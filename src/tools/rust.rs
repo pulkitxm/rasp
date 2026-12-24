@@ -48,6 +48,40 @@ pub(crate) fn take_notes() -> Vec<String> {
         .collect()
 }
 
+fn without_nightly_options(stderr: &str) -> String {
+    let option = |line: &str| -> Option<String> {
+        let (setting, reason) = line
+            .strip_prefix("Warning: can't set `")?
+            .split_once("`, ")?;
+        let name = setting.split_once(" =")?.0;
+        reason.contains("nightly").then(|| name.to_owned())
+    };
+    let options: BTreeSet<String> = stderr
+        .lines()
+        .filter_map(option)
+        .filter(|name| name != "ignore")
+        .collect();
+    let mut names: Vec<String> = options.into_iter().collect();
+    if let Some(last) = names.pop() {
+        let names = if names.is_empty() {
+            last
+        } else {
+            format!("{} and {last}", names.join(", "))
+        };
+        _ = NOTES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(format!(
+                "only nightly rustfmt reads {names} from rustfmt.toml, so Rust files were formatted without; set RUSTUP_TOOLCHAIN=nightly to use nightly rustfmt"
+            ));
+    }
+    stderr
+        .lines()
+        .filter(|line| option(line).is_none())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn rustup_home() -> Option<PathBuf> {
     std::env::var_os("RUSTUP_HOME")
         .map(PathBuf::from)
@@ -168,7 +202,18 @@ fn edition(path: &Path) -> Option<String> {
     };
     let member = manifest(path)?;
     let table = read(member.clone())?;
-    let package = table.get("package")?;
+    let shared = |workspace: &toml::Value| {
+        Some(
+            workspace
+                .get("package")?
+                .get("edition")?
+                .as_str()?
+                .to_owned(),
+        )
+    };
+    let Some(package) = table.get("package") else {
+        return shared(table.get("workspace")?);
+    };
     let edition = package.get("edition")?;
     if let Some(edition) = edition.as_str() {
         return Some(edition.to_owned());
@@ -183,7 +228,7 @@ fn edition(path: &Path) -> Option<String> {
         .map(|dir| dir.join("Cargo.toml"))
         .filter_map(read)
         .find_map(|mut table| table.remove("workspace"))?;
-    Some(root.get("package")?.get("edition")?.as_str()?.to_owned())
+    shared(&root)
 }
 
 const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
@@ -258,19 +303,44 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     let output =
         piped(command, text).with_context(|| format!("cannot run {}", rustfmt.display()))?;
+    let stderr = without_nightly_options(&String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         bail!(
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
-                .replace("<stdin>", &path.display().to_string())
+            super::message::message(&stderr).replace("<stdin>", &path.display().to_string())
         );
     }
     let formatted = String::from_utf8(output.stdout)?;
     if drops_a_comment(text, &formatted) {
         bail!("rustfmt drops a comment from this file, so it was left as it was");
     }
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if formatted != text
+        && formatted == body.replace("\r\n", "\n")
+        && keeps_line_endings(&rustfmt, &dir)
+    {
+        return Ok(text.to_owned());
+    }
     Ok(formatted)
+}
+
+fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
+    static KEEPS: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Mutex::default);
+    *KEEPS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(dir.to_path_buf())
+        .or_insert_with(|| {
+            Command::new(rustfmt)
+                .args(["--print-config", "current"])
+                .arg(dir.join("lib.rs"))
+                .env("RUSTUP_AUTO_INSTALL", "0")
+                .current_dir(dir)
+                .output()
+                .is_ok_and(|output| {
+                    String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
+                })
+        })
 }
 
 fn drops_a_comment(before: &str, after: &str) -> bool {
@@ -563,7 +633,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                 }
                 for path in culprits(&edits, &new) {
                     if let Some((_, before)) = edits.remove(&path) {
-                        std::fs::write(root.join(&path), before)?;
+                        crate::write::replace(&root.join(&path), before)?;
                     }
                     _ = wanted.remove(&path);
                 }
@@ -627,7 +697,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         }
         let updated = code.finish()?;
         if updated != text {
-            std::fs::write(&file, updated)?;
+            crate::write::replace(&file, updated)?;
             drop(edits.insert(path, (package, text)));
         }
     }

@@ -1,1025 +1,456 @@
-use std::ops::Range;
+use std::borrow::Cow;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Dialect {
-    Html,
-    Template,
-    Angular,
-    Vue,
-    Svelte,
-    Astro,
-    Jsx,
-    Markdown,
-}
-
-impl Dialect {
-    pub(crate) fn detect(path: &str) -> Option<Self> {
-        let name = path.rsplit('/').next()?.to_ascii_lowercase();
-        if name.ends_with(".component.html") {
-            return Some(Self::Angular);
-        }
-        Some(match name.rsplit_once('.')?.1 {
-            "html" | "htm" | "njk" | "jinja" | "jinja2" | "j2" | "twig" | "liquid" | "hbs"
-            | "handlebars" | "mustache" | "vto" | "ejs" | "erb" => Self::Template,
-            "vue" => Self::Vue,
-            "svelte" => Self::Svelte,
-            "astro" => Self::Astro,
-            "jsx" | "tsx" | "js" | "mjs" | "ts" | "mts" => Self::Jsx,
-            "md" | "mdx" | "markdown" => Self::Markdown,
-            _ => return None,
-        })
-    }
-
-    const fn braces(self) -> bool {
-        matches!(self, Self::Svelte | Self::Astro)
-    }
-
-    const fn placeholders(self) -> bool {
-        matches!(
-            self,
-            Self::Template | Self::Angular | Self::Vue | Self::Markdown
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Value {
-    Empty,
-    Static(String),
-    Dynamic,
-}
-
-impl Value {
-    pub(crate) fn text(&self) -> Option<&str> {
-        match self {
-            Self::Empty => Some(""),
-            Self::Static(text) => Some(text),
-            Self::Dynamic => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Attr {
-    pub(crate) name: String,
-    pub(crate) name_span: Range<usize>,
-    pub(crate) value: Value,
-    pub(crate) value_span: Option<Range<usize>>,
-    pub(crate) span: Range<usize>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Text {
-    pub(crate) fixed: String,
-    pub(crate) dynamic: bool,
-}
-
-const TEXT_LIMIT: usize = 400;
-
-impl Text {
-    pub(crate) fn push(&mut self, text: &str) {
-        for word in text.split_whitespace() {
-            if self.fixed.len() > TEXT_LIMIT {
-                self.dynamic = true;
-                return;
-            }
-            if !self.fixed.is_empty() {
-                self.fixed.push(' ');
-            }
-            self.fixed.push_str(word);
-        }
-    }
-}
+const SOON: u64 = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Tag {
     pub(crate) name: String,
-    pub(crate) span: Range<usize>,
-    pub(crate) name_end: usize,
-    pub(crate) attrs: Vec<Attr>,
-    pub(crate) open_ended: bool,
-    pub(crate) conditional: bool,
-    pub(crate) text: Text,
-    pub(crate) parent: Option<usize>,
+    pub(crate) line: usize,
+    pub(crate) attributes: Vec<(String, String)>,
 }
 
 impl Tag {
-    pub(crate) fn attr(&self, name: &str) -> Option<&Attr> {
-        self.attrs.iter().find(|attr| attr.name == name)
-    }
-
-    fn vary_between(&mut self, first: usize, last: usize) {
-        self.conditional = true;
-        for attr in &mut self.attrs {
-            if attr.span.end > first && attr.span.start < last {
-                attr.value = Value::Dynamic;
-            }
-        }
-    }
-
-    pub(crate) fn insert_at(&self, source: &str) -> usize {
-        if self.conditional {
-            let tag = source.get(self.span.clone()).unwrap_or_default();
-            let open = tag.strip_suffix('>').unwrap_or(tag);
-            let open = open.strip_suffix('/').unwrap_or(open);
-            return self.span.start + open.trim_end().len();
-        }
-        self.attrs
-            .last()
-            .map_or(self.name_end, |attr| attr.span.end)
-    }
-}
-
-const RAW: [&str; 9] = [
-    "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript",
-];
-
-pub(crate) const VOID: [&str; 14] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-    "track", "wbr",
-];
-
-#[derive(Debug)]
-enum Frame {
-    Element { tag: usize },
-    Expression { depth: usize },
-}
-
-struct Scanner<'s> {
-    source: &'s str,
-    bytes: &'s [u8],
-    dialect: Dialect,
-    texts: bool,
-    tags: Vec<Tag>,
-    frames: Vec<Frame>,
-}
-
-pub(crate) fn scan(source: &str, dialect: Dialect) -> Vec<Tag> {
-    run(source, dialect, true)
-}
-
-pub(crate) fn scan_page(source: &str) -> Vec<Tag> {
-    run(source, Dialect::Html, false)
-}
-
-fn run(source: &str, dialect: Dialect, texts: bool) -> Vec<Tag> {
-    if dialect == Dialect::Jsx {
-        return Vec::new();
-    }
-    let mut scanner = Scanner {
-        source,
-        bytes: source.as_bytes(),
-        dialect,
-        texts,
-        tags: Vec::new(),
-        frames: Vec::new(),
-    };
-    scanner.all();
-    scanner.tags
-}
-
-pub(crate) fn front_matter_end(source: &str) -> usize {
-    let start = source.len() - source.trim_start().len();
-    let Some(body) = source
-        .get(start..)
-        .and_then(|rest| rest.strip_prefix("---"))
-    else {
-        return 0;
-    };
-    memchr::memmem::find(body.as_bytes(), b"\n---").map_or(0, |end| start + 3 + end + 4)
-}
-
-const fn is_name(byte: u8) -> bool {
-    !byte.is_ascii_whitespace() && byte != b'/' && byte != b'>'
-}
-
-impl Scanner<'_> {
-    fn byte(&self, at: usize) -> Option<u8> {
-        self.bytes.get(at).copied()
-    }
-
-    fn at(&self, at: usize, text: &str) -> bool {
-        self.bytes
-            .get(at..)
-            .is_some_and(|rest| rest.starts_with(text.as_bytes()))
-    }
-
-    fn after(&self, at: usize, needle: &str) -> usize {
-        self.bytes
-            .get(at..)
-            .and_then(|rest| memchr::memmem::find(rest, needle.as_bytes()))
-            .map_or(self.bytes.len(), |found| at + found + needle.len())
-    }
-
-    fn placeholder_end(&self, at: usize) -> Option<usize> {
-        if !self.dialect.placeholders() {
-            return None;
-        }
-        if let Some(end) = self.liquid_comment_end(at) {
-            return Some(end);
-        }
-        [
-            ("{{!--", "--}}"),
-            ("{{/*", "*/}}"),
-            ("{{", "}}"),
-            ("{%", "%}"),
-            ("{#", "#}"),
-            ("<%", "%>"),
-            ("<?", "?>"),
-        ]
-        .into_iter()
-        .find(|(open, _)| self.at(at, open))
-        .map(|(open, close)| self.after(at + open.len(), close))
-    }
-
-    fn liquid_comment_end(&self, at: usize) -> Option<usize> {
-        if !self.at(at, "{%") {
-            return None;
-        }
-        let inner = at + 2 + usize::from(self.byte(at + 2) == Some(b'-'));
-        self.source
-            .get(inner..)?
-            .trim_start()
-            .strip_prefix("comment")?
-            .starts_with([' ', '-', '%'])
-            .then(|| self.after(self.after(inner, "endcomment"), "%}"))
-    }
-
-    fn all(&mut self) {
-        let mut at = if matches!(
-            self.dialect,
-            Dialect::Astro | Dialect::Template | Dialect::Markdown
-        ) {
-            front_matter_end(self.source)
-        } else {
-            0
-        };
-        while at < self.bytes.len() {
-            at = if matches!(self.frames.last(), Some(Frame::Expression { .. })) {
-                self.expression(at)
-            } else {
-                self.markup(at)
-            };
-        }
-    }
-
-    fn open_elements(&self) -> impl Iterator<Item = usize> {
-        self.frames.iter().filter_map(|frame| match frame {
-            Frame::Element { tag, .. } => Some(*tag),
-            Frame::Expression { .. } => None,
-        })
-    }
-
-    fn say(&mut self, text: Range<usize>) {
-        if !self.texts {
-            return;
-        }
-        let open: Vec<usize> = self.open_elements().collect();
-        let decoded = decode(self.source.get(text).unwrap_or_default());
-        for tag in open {
-            if let Some(tag) = self.tags.get_mut(tag) {
-                match &decoded {
-                    Some(text) => tag.text.push(text),
-                    None => tag.text.dynamic = true,
-                }
-            }
-        }
-    }
-
-    fn vary(&mut self) {
-        let open: Vec<usize> = self.open_elements().collect();
-        for tag in open {
-            if let Some(tag) = self.tags.get_mut(tag) {
-                tag.text.dynamic = true;
-            }
-        }
-    }
-
-    fn markup(&mut self, at: usize) -> usize {
-        if let Some(end) = self.placeholder_end(at) {
-            self.vary();
-            return end;
-        }
-        if let Some(end) = self.code_block_end(at) {
-            return end;
-        }
-        match self.byte(at) {
-            Some(b'<') => self.angle(at),
-            Some(b'{') if self.dialect == Dialect::Astro => {
-                self.vary();
-                self.frames.push(Frame::Expression { depth: 0 });
-                at + 1
-            }
-            Some(b'{') if self.dialect == Dialect::Svelte => {
-                self.vary();
-                self.braces_end(at)
-            }
-            Some(b'`') if self.dialect == Dialect::Markdown => self.code_end(at),
-            _ => {
-                let end = self
-                    .bytes
-                    .get(at + 1..)
-                    .and_then(|rest| {
-                        rest.iter().position(|b| {
-                            matches!(b, b'<' | b'{') || (matches!(b, b'`' | b'\n') && self.ticks())
-                        })
-                    })
-                    .map_or(self.bytes.len(), |next| at + 1 + next);
-                self.say(at..end);
-                end
-            }
-        }
-    }
-
-    fn ticks(&self) -> bool {
-        self.dialect == Dialect::Markdown
-    }
-
-    fn code_block_end(&self, at: usize) -> Option<usize> {
-        if self.dialect != Dialect::Markdown {
-            return None;
-        }
-        let start = match at {
-            0 => 0,
-            _ if self.byte(at) == Some(b'\n') => at + 1,
-            _ => return None,
-        };
-        let rest = self.source.get(start..)?;
-        let line = rest.lines().next()?;
-        let indented = |line: &str| line.starts_with("    ") || line.starts_with('\t');
-        if line.trim_start().starts_with("~~~") && !indented(line) {
-            return Some(self.after(start + line.len(), "\n~~~"));
-        }
-        let before = self.source.get(..at)?;
-        let blank_before = before
-            .rsplit('\n')
-            .next()
-            .is_none_or(|line| line.trim().is_empty());
-        if !blank_before || !indented(line) || line.trim().is_empty() {
-            return None;
-        }
-        let length: usize = rest
-            .split_inclusive('\n')
-            .take_while(|line| indented(line) || line.trim().is_empty())
-            .map(str::len)
-            .sum();
-        let end = start + length;
-        Some(if self.source.get(..end)?.ends_with('\n') {
-            end - 1
-        } else {
-            end
-        })
-    }
-
-    fn code_end(&self, at: usize) -> usize {
-        let run = self
-            .bytes
-            .get(at..)
-            .map_or(1, |rest| rest.iter().take_while(|b| **b == b'`').count());
-        let fence = "`".repeat(run);
-        let end = self.after(at + run, &fence);
-        if end == self.bytes.len() && !self.source.ends_with(&fence) {
-            at + run
-        } else {
-            end
-        }
-    }
-
-    fn angle(&mut self, at: usize) -> usize {
-        if self.at(at, "<!--") {
-            return if self.at(at + 4, ">") {
-                at + 5
-            } else if self.at(at + 4, "->") {
-                at + 6
-            } else {
-                self.after(at + 4, "-->")
-            };
-        }
-        match self.byte(at + 1) {
-            Some(b'!' | b'?') => self.after(at + 1, ">"),
-            Some(b'/') => {
-                let end = self.after(at + 2, ">");
-                let name = self
-                    .source
-                    .get(at + 2..end)
-                    .unwrap_or_default()
-                    .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
-                    .next()
-                    .unwrap_or_default();
-                self.close(name);
-                end
-            }
-            Some(b'>') if self.dialect == Dialect::Astro => at + 2,
-            Some(first) if first.is_ascii_alphabetic() => self.element(at),
-            _ => {
-                self.say(at..at + 1);
-                at + 1
-            }
-        }
-    }
-
-    fn close(&mut self, name: &str) {
-        let found = self
-            .frames
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
+        self.attributes
             .iter()
-            .rposition(|frame| match frame {
-                Frame::Element { tag, .. } => self
-                    .tags
-                    .get(*tag)
-                    .is_some_and(|tag| tag.name.eq_ignore_ascii_case(name)),
-                Frame::Expression { .. } => true,
-            })
-            .filter(|index| matches!(self.frames.get(*index), Some(Frame::Element { .. })));
-        if let Some(index) = found {
-            self.frames.truncate(index);
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+fn unescaped(text: &str) -> String {
+    let text = text.replace("&nbsp;", "\u{a0}");
+    quick_xml::escape::unescape(&text).map_or_else(|_| text.clone(), Cow::into_owned)
+}
+
+fn tag_end(rest: &str) -> usize {
+    let mut quote = None;
+    for (index, byte) in rest.bytes().enumerate() {
+        match (quote, byte) {
+            (None, b'>') => return index,
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (Some(open), _) if open == byte => quote = None,
+            _ => {}
         }
     }
+    rest.len()
+}
 
-    fn element(&mut self, at: usize) -> usize {
-        let name_end = self
-            .bytes
-            .get(at + 1..)
-            .and_then(|rest| rest.iter().position(|b| !is_name(*b)))
-            .map_or(self.bytes.len(), |length| at + 1 + length);
-        let raw_name = self.source.get(at + 1..name_end).unwrap_or_default();
-        let name = if matches!(
-            self.dialect,
-            Dialect::Html | Dialect::Template | Dialect::Angular
-        ) {
-            raw_name.to_ascii_lowercase()
-        } else {
-            raw_name.to_owned()
+fn attributes(mut text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    loop {
+        text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let name_end = text
+            .find(|c: char| c.is_whitespace() || c == '=')
+            .unwrap_or(text.len());
+        let (name, rest) = text.split_at(name_end);
+        if name.is_empty() && rest.is_empty() {
+            return found;
+        }
+        let after = rest.trim_start();
+        let Some(value) = after.strip_prefix('=') else {
+            found.push((name.to_ascii_lowercase(), String::new()));
+            text = after;
+            continue;
         };
-        let mut tag = Tag {
-            name,
-            span: at..self.bytes.len(),
-            name_end,
-            attrs: Vec::new(),
-            open_ended: false,
-            conditional: false,
-            text: Text::default(),
-            parent: self.open_elements().last(),
-        };
-        let Some((end, closed)) = self.attributes(name_end, &mut tag) else {
-            return self.bytes.len();
-        };
-        tag.span.end = end;
-        let foreign = self.in_foreign();
-        let raw = RAW.contains(&tag.name.as_str()) && !foreign;
-        let leaf = VOID.contains(&tag.name.as_str())
-            || (closed && (self.dialect != Dialect::Html || foreign));
-        let index = self.tags.len();
-        if tag.name == "slot" || tag.name.starts_with(|c: char| c.is_ascii_uppercase()) {
-            self.vary();
-        }
-        let name = tag.name.clone();
-        self.tags.push(tag);
-        if leaf {
-            return end;
-        }
-        self.frames.push(Frame::Element { tag: index });
-        if raw {
-            let close = self.raw_end(end, &name);
-            self.raw_text(&name, end..close);
-            self.close(&name);
-            return self.after(close, ">");
-        }
-        end
-    }
-
-    fn in_foreign(&self) -> bool {
-        self.open_elements()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .filter_map(|tag| self.tags.get(tag))
-            .find_map(|tag| match tag.name.as_str() {
-                "svg" | "math" => Some(true),
-                "foreignObject" | "foreignobject" | "desc" => Some(false),
-                _ => None,
-            })
-            .unwrap_or(false)
-    }
-
-    fn raw_end(&self, from: usize, name: &str) -> usize {
-        let rest = self.bytes.get(from..).unwrap_or_default();
-        memchr::memmem::find_iter(rest, b"</")
-            .find(|found| {
-                rest.get(found + 2..found + 2 + name.len())
-                    .is_some_and(|text| text.eq_ignore_ascii_case(name.as_bytes()))
-                    && rest
-                        .get(found + 2 + name.len())
-                        .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'))
-            })
-            .map_or(self.bytes.len(), |found| from + found)
-    }
-
-    fn raw_text(&mut self, name: &str, span: Range<usize>) {
-        if !matches!(name, "title" | "textarea") {
-            return;
-        }
-        let text = self.source.get(span.clone()).unwrap_or_default();
-        let dynamic = (self.dialect.placeholders()
-            && ["{{", "{%", "<%", "<?"].iter().any(|m| text.contains(m)))
-            || (self.dialect.braces() && text.contains('{'));
-        if dynamic {
-            self.vary();
-        } else {
-            self.say(span);
-        }
-    }
-
-    fn attributes(&self, from: usize, tag: &mut Tag) -> Option<(usize, bool)> {
-        let mut at = from;
-        let mut first = None;
-        let mut last = from;
-        loop {
-            if let Some(end) = self.placeholder_end(at) {
-                tag.open_ended = true;
-                first = first.or(Some(at));
-                last = at;
-                at = end;
-                continue;
-            }
-            let closed = match self.byte(at)? {
-                b'>' => Some((at + 1, false)),
-                b'/' if self.byte(at + 1) == Some(b'>') => Some((at + 2, true)),
-                _ => None,
-            };
-            if closed.is_some() {
-                if let Some(first) = first {
-                    tag.vary_between(first, last);
-                }
-                return closed;
-            }
-            match self.byte(at)? {
-                b'/' => at += 1,
-                b if b.is_ascii_whitespace() => at += 1,
-                b'{' if self.dialect.braces() => at = self.braced_attribute(at, tag),
-                _ => at = self.attribute(at, tag),
-            }
-        }
-    }
-
-    fn braced_attribute(&self, at: usize, tag: &mut Tag) -> usize {
-        let end = self.braces_end(at);
-        let inner = self
-            .source
-            .get(at + 1..end.saturating_sub(1))
-            .unwrap_or_default()
-            .trim();
-        if !inner.is_empty()
-            && inner
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
-        {
-            tag.attrs.push(Attr {
-                name: inner.to_owned(),
-                name_span: at..end,
-                value: Value::Dynamic,
-                value_span: None,
-                span: at..end,
-            });
-        } else if !inner.starts_with("/*") {
-            tag.open_ended = true;
-        }
-        end
-    }
-
-    fn attribute(&self, at: usize, tag: &mut Tag) -> usize {
-        let mut name_end = at + 1;
-        while self.byte(name_end).is_some_and(|b| is_name(b) && b != b'=')
-            && self.placeholder_end(name_end).is_none()
-        {
-            name_end += 1;
-        }
-        if self.placeholder_end(name_end).is_some() {
-            tag.open_ended = true;
-        }
-        let mut next = name_end;
-        while self.byte(next).is_some_and(|b| b.is_ascii_whitespace()) {
-            next += 1;
-        }
-        let raw = self.source.get(at..name_end).unwrap_or_default();
-        let (value, value_span, end) = if self.byte(next) == Some(b'=') {
-            let mut from = next + 1;
-            while self.byte(from).is_some_and(|b| b.is_ascii_whitespace()) {
-                from += 1;
-            }
-            let (value, end) = self.value(from);
-            (value, Some(from..end), end)
-        } else {
-            (Value::Empty, None, name_end)
-        };
-        let Some((name, dynamic)) = self.attribute_name(raw, tag) else {
-            return end;
-        };
-        if tag.attr(&name).is_some_and(|before| {
-            before.value != Value::Dynamic && !dynamic && value != Value::Dynamic
-        }) {
-            return end;
-        }
-        tag.attrs.push(Attr {
-            name,
-            name_span: at..name_end,
-            value: if dynamic { Value::Dynamic } else { value },
-            value_span,
-            span: at..end,
+        let value = value.trim_start();
+        let quoted = ['"', '\''].into_iter().find_map(|quote| {
+            let inner = value.strip_prefix(quote)?;
+            Some(inner.split_once(quote).unwrap_or((inner, "")))
         });
-        end
-    }
-
-    fn attribute_name(&self, raw: &str, tag: &mut Tag) -> Option<(String, bool)> {
-        let lower = raw.to_ascii_lowercase();
-        match self.dialect {
-            Dialect::Vue => {
-                if lower == "v-bind" {
-                    tag.open_ended = true;
-                    return None;
-                }
-                if matches!(lower.as_str(), "v-html" | "v-text") {
-                    tag.text.dynamic = true;
-                    return None;
-                }
-                if lower.starts_with('@') || lower.starts_with('#') || lower.starts_with("v-on:") {
-                    return None;
-                }
-                if let Some(name) = lower
-                    .strip_prefix("v-bind:")
-                    .or_else(|| lower.strip_prefix(':'))
-                {
-                    if name.starts_with('[') {
-                        tag.open_ended = true;
-                        return None;
-                    }
-                    let name = name.split('.').next().unwrap_or_default();
-                    return Some((name.to_owned(), true));
-                }
-                if lower.starts_with("v-") {
-                    return None;
-                }
-            }
-            Dialect::Svelte => {
-                if lower.starts_with("on:")
-                    || lower.starts_with("use:")
-                    || lower.starts_with("transition:")
-                    || lower.starts_with("in:")
-                    || lower.starts_with("out:")
-                    || lower.starts_with("animate:")
-                {
-                    return None;
-                }
-                if lower.starts_with("class:") {
-                    return Some(("class".to_owned(), true));
-                }
-                if lower.starts_with("style:") {
-                    return Some(("style".to_owned(), true));
-                }
-                if let Some(name) = lower.strip_prefix("bind:") {
-                    return Some((name.to_owned(), true));
-                }
-            }
-            Dialect::Astro => {
-                if lower == "class:list" {
-                    return Some(("class".to_owned(), true));
-                }
-                if lower == "set:html" || lower == "set:text" {
-                    tag.text.dynamic = true;
-                    return None;
-                }
-                if lower.contains(':') && !lower.starts_with("xml") && !lower.starts_with("xlink") {
-                    return None;
-                }
-            }
-            Dialect::Angular => {
-                if lower.starts_with('(') || lower.starts_with('*') || lower.starts_with('#') {
-                    return None;
-                }
-                if let Some(name) = lower
-                    .strip_prefix('[')
-                    .and_then(|name| name.strip_suffix(']'))
-                {
-                    let name = name.strip_prefix("attr.").unwrap_or(name);
-                    let name = name.split('.').next().unwrap_or_default();
-                    return Some((name.to_owned(), true));
-                }
-            }
-            Dialect::Html | Dialect::Template | Dialect::Jsx | Dialect::Markdown => {}
+        let (value, rest) = quoted.unwrap_or_else(|| {
+            value.split_at(value.find(char::is_whitespace).unwrap_or(value.len()))
+        });
+        if !name.is_empty() {
+            found.push((name.to_ascii_lowercase(), unescaped(value)));
         }
-        Some((lower, false))
+        text = rest;
     }
+}
 
-    fn value(&self, from: usize) -> (Value, usize) {
-        match self.byte(from) {
-            Some(quote @ (b'"' | b'\'')) => {
-                let mut at = from + 1;
-                let mut dynamic = false;
-                loop {
-                    if let Some(end) = self.placeholder_end(at) {
-                        dynamic = true;
-                        at = end;
-                        continue;
-                    }
-                    match self.byte(at) {
-                        None => return (Value::Dynamic, self.bytes.len()),
-                        Some(b) if b == quote => break,
-                        Some(b'{') if self.dialect == Dialect::Svelte => {
-                            dynamic = true;
-                            at = self.braces_end(at);
-                        }
-                        Some(_) => at += 1,
-                    }
-                }
-                let text = self.source.get(from + 1..at).unwrap_or_default();
-                (fixed(text, dynamic), at + 1)
-            }
-            Some(b'{') if self.dialect.braces() => {
-                let end = self.braces_end(from);
-                let inner = self
-                    .source
-                    .get(from + 1..end.saturating_sub(1))
-                    .unwrap_or_default();
-                (literal(inner), end)
-            }
-            Some(b'`') if self.dialect == Dialect::Astro => (Value::Dynamic, self.string_end(from)),
-            _ => {
-                let mut at = from;
-                let mut dynamic = false;
-                while let Some(byte) = self.byte(at) {
-                    if let Some(end) = self.placeholder_end(at) {
-                        dynamic = true;
-                        at = end;
-                        continue;
-                    }
-                    if byte.is_ascii_whitespace() || byte == b'>' {
-                        break;
-                    }
-                    at += 1;
-                }
-                let text = self.source.get(from..at).unwrap_or_default();
-                (fixed(text, dynamic), at)
-            }
-        }
+pub(crate) fn tag(text: &str) -> Option<Tag> {
+    let inner = text.strip_prefix('<')?;
+    let length = inner
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | ':')))
+        .unwrap_or(inner.len());
+    let (name, rest) = inner.split_at(length);
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
     }
+    let (body, _) = rest.split_at(tag_end(rest));
+    Some(Tag {
+        name: name.to_ascii_lowercase(),
+        line: 1,
+        attributes: attributes(body),
+    })
+}
 
-    fn string_end(&self, at: usize) -> usize {
-        let Some(quote) = self.byte(at) else {
-            return self.bytes.len();
+fn after_comment(rest: &str) -> &str {
+    rest.match_indices("--")
+        .filter_map(|(at, _)| rest.get(at + 2..))
+        .find_map(|after| after.strip_prefix('>').or_else(|| after.strip_prefix("!>")))
+        .unwrap_or_default()
+}
+
+fn from_closing<'a>(rest: &'a str, name: &str) -> &'a str {
+    rest.match_indices("</")
+        .filter_map(|(at, _)| rest.get(at..))
+        .find(|tail| {
+            tail.get(2..2 + name.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(name))
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn tags(source: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Tag> {
+    scan(source, wanted, true)
+}
+
+fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, without_scripts: bool) -> Vec<Tag> {
+    let mut found = Vec::new();
+    let mut line = 1;
+    let mut rest = source;
+    while let Some(at) = rest.find('<') {
+        let (before, tail) = rest.split_at(at);
+        line += before.matches('\n').count();
+        let next = if tail.starts_with("<!--") {
+            after_comment(tail)
+        } else if let Some(mut tag) = tag(tail) {
+            let after = tail.get(1 + tag_end(tail.get(1..).unwrap_or_default())..);
+            let after = after.unwrap_or_default();
+            let next = if matches!(tag.name.as_str(), "script" | "style")
+                || (!without_scripts
+                    && matches!(
+                        tag.name.as_str(),
+                        "noscript" | "template" | "textarea" | "title" | "iframe"
+                    )) {
+                from_closing(after, &tag.name)
+            } else {
+                after
+            };
+            tag.line = line;
+            if wanted(&tag.name) {
+                found.push(tag);
+            }
+            next
+        } else {
+            tail.get(1..).unwrap_or_default()
         };
-        let mut next = at + 1;
-        while let Some(byte) = self.byte(next) {
-            match byte {
-                b'\\' => next += 2,
-                b'$' if quote == b'`' && self.byte(next + 1) == Some(b'{') => {
-                    next = self.braces_end(next + 1);
-                }
-                b'\n' if quote != b'`' => return next,
-                b if b == quote => return next + 1,
-                _ => next += 1,
-            }
-        }
-        self.bytes.len()
+        let passed = tail.len() - next.len();
+        line += tail
+            .get(..passed)
+            .map_or(0, |passed| passed.matches('\n').count());
+        rest = next;
     }
+    found
+}
 
-    fn braces_end(&self, at: usize) -> usize {
-        let mut depth = 0_usize;
-        let mut next = at;
-        while let Some(byte) = self.byte(next) {
-            match byte {
-                b'{' => depth += 1,
-                b'}' => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        return next + 1;
-                    }
-                }
-                b'"' | b'\'' | b'`' => {
-                    next = self.string_end(next);
-                    continue;
-                }
-                b'/' if self.at(next, "/*") => {
-                    next = self.after(next + 2, "*/");
-                    continue;
-                }
-                _ => {}
-            }
-            next += 1;
-        }
-        self.bytes.len()
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Page,
+    Unindexed,
+    Copy,
+    Redirect,
+    Fragment,
+}
 
-    fn expression(&mut self, at: usize) -> usize {
-        let Some(byte) = self.byte(at) else {
-            return self.bytes.len();
-        };
-        match byte {
-            b'"' | b'\'' | b'`' => self.string_end(at),
-            b'/' if self.at(at, "/*") => self.after(at + 2, "*/"),
-            b'/' if self.at(at, "//") => self.after(at + 2, "\n"),
-            b'{' => {
-                if let Some(Frame::Expression { depth }) = self.frames.last_mut() {
-                    *depth += 1;
-                }
-                at + 1
-            }
-            b'}' => {
-                match self.frames.last_mut() {
-                    Some(Frame::Expression { depth }) if *depth > 0 => *depth -= 1,
-                    _ => _ = self.frames.pop(),
-                }
-                at + 1
-            }
-            b'<' if self
-                .byte(at + 1)
-                .is_some_and(|next| next.is_ascii_alphabetic())
-                && self.starts_element(at) =>
-            {
-                self.element(at)
-            }
-            _ => at + 1,
-        }
-    }
-
-    fn starts_element(&self, at: usize) -> bool {
-        let before = self.source.get(..at).unwrap_or_default().trim_end();
-        before.ends_with("return")
-            || before
-                .chars()
-                .next_back()
-                .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '$' | ')' | ']')))
+pub(crate) fn decoded(bytes: &[u8]) -> String {
+    let wide = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| unit(*pair))
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
-fn fixed(text: &str, dynamic: bool) -> Value {
-    if dynamic {
-        return Value::Dynamic;
+fn refresh(content: &str) -> Option<&str> {
+    let content = content.trim_start();
+    let after = content.trim_start_matches(|c: char| c.is_ascii_digit());
+    let seconds = content.get(..content.len() - after.len())?;
+    let after = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let soon = match seconds {
+        "" => content.starts_with('.'),
+        seconds => seconds.parse::<u64>().is_ok_and(|seconds| seconds <= SOON),
+    };
+    if !soon {
+        return None;
     }
-    decode(text).map_or(Value::Dynamic, Value::Static)
-}
-
-pub(crate) fn literal(expression: &str) -> Value {
-    let text = expression.trim();
-    if text.parse::<f64>().is_ok() || text == "true" {
-        return Value::Static(text.to_owned());
-    }
-    for quote in ['"', '\'', '`'] {
-        if let Some(inner) = text
-            .strip_prefix(quote)
-            .and_then(|rest| rest.strip_suffix(quote))
-            && !inner.contains(quote)
-            && !inner.contains('\\')
-            && !(quote == '`' && inner.contains("${"))
-        {
-            return Value::Static(inner.to_owned());
-        }
-    }
-    Value::Dynamic
-}
-
-pub(crate) fn decode(text: &str) -> Option<String> {
-    if !text.contains('&') {
-        return Some(text.to_owned());
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once('&') {
-        out.push_str(before);
-        let known = [
-            ("amp;", '&'),
-            ("lt;", '<'),
-            ("gt;", '>'),
-            ("quot;", '"'),
-            ("apos;", '\''),
-            ("nbsp;", '\u{a0}'),
-            ("copy;", '\u{a9}'),
-        ]
+    let target = after.strip_prefix(|c: char| c.is_whitespace() || matches!(c, ';' | ','))?;
+    let target = target.trim_start().trim_start_matches([';', ',']).trim();
+    let target = target
+        .get(..3)
+        .filter(|start| start.eq_ignore_ascii_case("url"))
+        .and_then(|_| target.get(3..)?.trim_start().strip_prefix('='))
+        .map_or(target, str::trim_start);
+    let quoted = ['"', '\'']
         .into_iter()
-        .find_map(|(name, c)| after.strip_prefix(name).map(|rest| (c, rest)));
-        if let Some((c, tail)) = known {
-            out.push(c);
-            rest = tail;
-            continue;
+        .find_map(|quote| target.strip_prefix(quote)?.split(quote).next());
+    Some(quoted.unwrap_or(target)).filter(|target| !target.is_empty())
+}
+
+fn refreshes(tag: &Tag) -> Option<&str> {
+    let refreshing = tag.name == "meta"
+        && tag
+            .get("http-equiv")
+            .is_some_and(|found| found.eq_ignore_ascii_case("refresh"));
+    refreshing.then(|| refresh(tag.get("content")?)).flatten()
+}
+
+fn landing(tags: &[Tag], page: &url::Url) -> Option<url::Url> {
+    let mut base = None;
+    for tag in tags {
+        if tag.name == "base" && base.is_none() {
+            base = tag.get("href").and_then(|href| page.join(href).ok());
         }
-        if let Some(numeric) = after.strip_prefix('#') {
-            let (digits, tail) = numeric.split_once(';')?;
-            let code = digits.strip_prefix(['x', 'X']).map_or_else(
-                || digits.parse().ok(),
-                |hex| u32::from_str_radix(hex, 16).ok(),
-            )?;
-            out.push(char::from_u32(code)?);
-            rest = tail;
-            continue;
+        if let Some(target) = refreshes(tag) {
+            let target = base.as_ref().unwrap_or(page).join(target).ok()?;
+            return matches!(target.scheme(), "http" | "https").then_some(target);
         }
-        if after
-            .split_once(';')
-            .is_some_and(|(name, _)| name.bytes().all(|b| b.is_ascii_alphanumeric()))
-        {
-            return None;
-        }
-        out.push('&');
-        rest = after;
     }
-    out.push_str(rest);
-    Some(out)
+    None
+}
+
+fn leaves(tags: &[Tag], path: &str) -> bool {
+    let own = path.replace('%', "%25").replace('?', "%3F");
+    let own = format!("http://folder.invalid/{}", own.replace('#', "%23"));
+    let Ok(own) = url::Url::parse(&own) else {
+        return false;
+    };
+    landing(tags, &own).is_some_and(|target| super::live::another_page(&own, &target))
+}
+
+pub(crate) fn redirect(source: &str, page: &url::Url) -> Option<url::Url> {
+    let wanted = |name: &str| matches!(name, "meta" | "base");
+    landing(&scan(source, &wanted, false), page)
+}
+
+fn starts_whole(source: &str) -> bool {
+    let mut rest = source.trim_start();
+    while let Some(comment) = rest.strip_prefix("<!--") {
+        rest = after_comment(comment).trim_start();
+    }
+    is_html(rest.as_bytes())
+}
+
+pub(crate) fn kind(source: &str, path: &str) -> Kind {
+    let whole = starts_whole(source);
+    let wanted = |name: &str| {
+        matches!(
+            name,
+            "html" | "head" | "body" | "meta" | "link" | "title" | "base"
+        )
+    };
+    let head = scan(source, &wanted, false);
+    if !whole
+        && !head
+            .iter()
+            .any(|tag| matches!(tag.name.as_str(), "html" | "head" | "body" | "title"))
+    {
+        return Kind::Fragment;
+    }
+    let meta = |key: &str, value: &str| {
+        head.iter()
+            .filter(|tag| tag.name == "meta")
+            .find(|tag| {
+                tag.get(key)
+                    .is_some_and(|found| found.eq_ignore_ascii_case(value))
+            })
+            .and_then(|tag| tag.get("content"))
+            .map(str::to_ascii_lowercase)
+    };
+    if leaves(&head, path) {
+        return Kind::Redirect;
+    }
+    if meta("name", "robots").is_some_and(|content| content.contains("noindex")) {
+        return Kind::Unindexed;
+    }
+    let canonical = head
+        .iter()
+        .find(|tag| {
+            tag.name == "link"
+                && tag
+                    .get("rel")
+                    .is_some_and(|rel| rel.eq_ignore_ascii_case("canonical"))
+        })
+        .and_then(|tag| tag.get("href"));
+    let elsewhere = canonical.is_some_and(|href| {
+        let target =
+            url::Url::parse(href).map_or_else(|_| href.to_owned(), |u| u.path().to_owned());
+        let own = super::pages::key(&format!("/{path}"));
+        let canonical = super::pages::key(&target);
+        let own = own.trim_end_matches(".html").trim_end_matches('/');
+        let canonical = canonical.trim_end_matches(".html").trim_end_matches('/');
+        href.starts_with(['/', 'h']) && !canonical.ends_with(own)
+    });
+    if elsewhere { Kind::Copy } else { Kind::Page }
+}
+
+pub(crate) fn is_html(bytes: &[u8]) -> bool {
+    bytes
+        .trim_ascii_start()
+        .get(..14)
+        .is_some_and(|start| start.eq_ignore_ascii_case(b"<!doctype html"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Dialect, Tag, Value, decode, scan};
+    use super::{Kind, decoded, kind, redirect, tag, tags};
 
-    fn names(tags: &[Tag]) -> Vec<&str> {
-        tags.iter().map(|tag| tag.name.as_str()).collect()
+    #[test]
+    fn tags_keep_lines_attributes_and_skip_scripts_and_comments() {
+        let source = "<!doctype html>\n<!-- <img>\n -->\n<script>\nlet a = '<img>';</script><img src=a.png alt=\"x > y\"\n  data-x='1 &amp; 2' hidden>\n<img/>";
+        let found = tags(source, &|name| name == "img");
+        assert_eq!(found.len(), 2, "{found:#?}");
+        assert_eq!(found[0].line, 5);
+        assert_eq!(found[0].get("src"), Some("a.png"));
+        assert_eq!(found[0].get("alt"), Some("x > y"));
+        assert_eq!(found[0].get("data-x"), Some("1 & 2"));
+        assert_eq!(found[0].get("hidden"), Some(""));
+        assert_eq!(found[1].line, 7);
+        assert_eq!(tag("text"), None);
+        assert_eq!(tag("</p>"), None);
+        for odd in ["<a =", "<a b=\"", "<é>", "<", "<a / / x", "<a b='c'd>"] {
+            drop(tags(odd, &|_| true));
+        }
     }
 
     #[test]
-    fn html_skips_comments_and_raw_text() {
-        let source = "<!doctype html><HTML lang=en><!-- <img> --><script>'<img>'</script><title>A &amp; B</title><IMG src='a.png' alt></html>";
-        let tags = scan(source, Dialect::Html);
-        assert_eq!(names(&tags), ["html", "script", "title", "img"], "names");
-        assert_eq!(tags[2].text.fixed, "A & B", "text");
-        assert_eq!(
-            tags[3].attr("src").unwrap().value,
-            Value::Static("a.png".to_owned())
-        );
-        assert_eq!(tags[3].attr("alt").unwrap().value, Value::Empty, "empty");
-        assert_eq!(
-            source.get(tags[3].span.clone()),
-            Some("<IMG src='a.png' alt>")
-        );
-    }
-
-    #[test]
-    fn templates_mark_what_they_fill_in() {
-        let tags = scan(
-            "---\ntitle: <b>\n---\n<a href=\"{{ url | default('x\"y') }}\" class=\"nav\" {% if x %}target=\"_blank\"{% endif %}>Go {{ name }}</a>",
-            Dialect::Template,
-        );
-        assert_eq!(names(&tags), ["a"], "names");
-        assert_eq!(tags[0].attr("href").unwrap().value, Value::Dynamic, "href");
-        assert!(tags[0].open_ended, "conditional attributes");
-        assert!(tags[0].text.dynamic, "text");
-        assert_eq!(tags[0].text.fixed, "Go", "fixed part");
-    }
-
-    #[test]
-    fn astro_finds_elements_inside_expressions_only() {
-        let source = "---\nconst a = \"<img>\";\n---\n<ul>{list.map((x) => <li class=\"x\">don't {x < 3 && \"<b>\"}</li>)}</ul>{a < b}<Image src={logo} {...rest} />";
-        let tags = scan(source, Dialect::Astro);
-        assert_eq!(names(&tags), ["ul", "li", "Image"], "names");
-        assert_eq!(tags[1].text.fixed, "don't", "text");
-        assert!(tags[1].text.dynamic, "dynamic");
-        assert!(tags[2].open_ended, "spread");
-    }
-
-    #[test]
-    fn vue_and_svelte_bindings_are_dynamic() {
-        let vue = scan(
-            "<template><img :src=\"logo\" v-if=\"a > b\" alt=\"Logo\"><button @click=\"go\" v-bind=\"attrs\">{{ label }}</button></template>",
-            Dialect::Vue,
-        );
-        assert_eq!(names(&vue), ["template", "img", "button"], "vue");
-        assert_eq!(vue[1].attr("src").unwrap().value, Value::Dynamic, "bound");
-        assert_eq!(vue[1].attrs.len(), 2, "directives are not attributes");
-        assert!(vue[2].open_ended, "v-bind object");
-        let svelte = scan(
-            "{#if a < b}<img {src} alt=\"{name}'s\" class:big={x}>{/if}<p>{\"<i>\"}</p>",
-            Dialect::Svelte,
-        );
-        assert_eq!(names(&svelte), ["img", "p"], "svelte");
-        assert_eq!(svelte[0].attr("src").unwrap().value, Value::Dynamic, "src");
-        assert_eq!(svelte[0].attr("alt").unwrap().value, Value::Dynamic, "alt");
-    }
-
-    #[test]
-    fn markdown_ignores_code() {
-        let tags = scan(
-            "# Hi\n\n```html\n<img src=\"x\">\n```\n\n`<b>` <img src=\"y\">\n",
-            Dialect::Markdown,
-        );
-        assert_eq!(names(&tags), ["img"], "names");
-    }
-
-    #[test]
-    fn entities() {
-        assert_eq!(decode("a &#39;b&#x27; &lt; & c").unwrap(), "a 'b' < & c");
-        assert_eq!(decode("&hellip;"), None, "unknown names are not guessed");
-    }
-
-    #[test]
-    fn hostile_input_ends() {
-        for source in [
-            "<", "<a", "<a b", "<a b=", "<a b=\"", "{", "<!--", "</", "<a {", "{%",
+    fn pages_say_what_they_are() {
+        let page = |head: &str| format!("<html><head>{head}</head><body></body></html>");
+        for (source, expected) in [
+            (page("<title>x</title>"), Kind::Page),
+            (
+                page("<meta name=Robots content='NOINDEX, follow'>"),
+                Kind::Unindexed,
+            ),
+            (
+                page("<meta http-equiv=refresh content='0;url=/new/'>"),
+                Kind::Redirect,
+            ),
+            (page("<meta http-equiv=refresh content='300'>"), Kind::Page),
+            (
+                page("<link rel=canonical href='https://a.test/docs/a/'>"),
+                Kind::Page,
+            ),
+            (
+                page("<link rel=canonical href='https://a.test/base/docs/a'>"),
+                Kind::Page,
+            ),
+            (
+                page("<link rel=canonical href='https://a.test/docs/b/'>"),
+                Kind::Copy,
+            ),
+            (
+                page("<link rel=canonical href='https://a.test/'>"),
+                Kind::Copy,
+            ),
+            (
+                page("<meta http-equiv=refresh content='0;URL=new.html'>"),
+                Kind::Redirect,
+            ),
+            (
+                page("<noscript><meta http-equiv=refresh content='0;url=/plain/'></noscript>"),
+                Kind::Page,
+            ),
+            (
+                page("<meta http-equiv=refresh content='1800;url=/logged-out/'>"),
+                Kind::Page,
+            ),
+            (
+                page("<meta http-equiv=refresh content='5;url=/docs/a/'>"),
+                Kind::Page,
+            ),
+            (
+                page("<meta http-equiv=refresh content='0;url=/en/docs/a/'>"),
+                Kind::Redirect,
+            ),
+            (
+                page("<meta http-equiv=refresh content='5;url=#a'>"),
+                Kind::Page,
+            ),
+            (
+                page("<base href='/docs/a/'><meta http-equiv=refresh content='5;url=./'>"),
+                Kind::Page,
+            ),
+            (
+                page("<base href='/deep/'><meta http-equiv=refresh content='0;url=x'>"),
+                Kind::Redirect,
+            ),
+            (
+                page("<template><meta http-equiv=refresh content='0;url=/x/'></template>"),
+                Kind::Page,
+            ),
+            (
+                "<!-- made --><!doctype html><meta charset=utf-8><h1>x".to_owned(),
+                Kind::Page,
+            ),
+            (
+                page("<!-- for <noscript> users --><meta name=robots content=noindex>"),
+                Kind::Unindexed,
+            ),
+            (
+                page("<title>The <script> tag</title><meta name=robots content=noindex>"),
+                Kind::Unindexed,
+            ),
+            (
+                page("<SCRIPT>a</SCRIPT><meta name=robots content=noindex>"),
+                Kind::Unindexed,
+            ),
+            (
+                "<!doctype html>\n<meta charset=utf-8><h1>Home".to_owned(),
+                Kind::Page,
+            ),
+            ("google-site-verification: x".to_owned(), Kind::Fragment),
+            ("<div>part</div>".to_owned(), Kind::Fragment),
         ] {
-            for dialect in [
-                Dialect::Html,
-                Dialect::Template,
-                Dialect::Vue,
-                Dialect::Svelte,
-                Dialect::Astro,
-                Dialect::Markdown,
-            ] {
-                drop(scan(source, dialect));
-            }
+            assert_eq!(kind(&source, "docs/a/index.html"), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn refresh_tags_are_read_as_browsers_read_them() {
+        let page = |head: &str| format!("<html><head>{head}</head><body></body></html>");
+        for (content, target) in [
+            ("0;url=/New/", Some("https://a.test/New/")),
+            ("4; URL = 'https://a.test/x'", Some("https://a.test/x")),
+            ("0,/x", Some("https://a.test/x")),
+            ("0;next.html", Some("https://a.test/docs/next.html")),
+            ("0 url=next.html", Some("https://a.test/docs/next.html")),
+            ("0 next.html", Some("https://a.test/docs/next.html")),
+            ("url=/x", None),
+            ("5;url=", None),
+            ("99999999999999999999999;url=/x", None),
+            ("0;url=mailto:a@a.test", None),
+            ("300", None),
+            ("1800;url=/logged-out/", None),
+        ] {
+            let source = page(&format!("<meta http-equiv=Refresh content=\"{content}\">"));
+            let own = url::Url::parse("https://a.test/docs/").unwrap();
+            let found = redirect(&source, &own).map(|url| url.to_string());
+            assert_eq!(found.as_deref(), target, "{content}");
+        }
+        let wide: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain("<html>é".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(decoded(&wide), "<html>é");
+        for canonical in [
+            "https://a.test/",
+            "https://a.test",
+            "/",
+            "https://a.test/index.html",
+        ] {
+            let home = page(&format!("<link rel=canonical href='{canonical}'>"));
+            assert_eq!(kind(&home, "index.html"), Kind::Page, "{canonical}");
         }
     }
 }

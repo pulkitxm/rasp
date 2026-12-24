@@ -203,6 +203,41 @@ fn lint_matches_clang_tidy_without_a_compile_database() {
 }
 
 #[test]
+fn a_config_with_the_removed_temporary_dtors_key_still_applies() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "---\nChecks: '-*,bugprone-sizeof-expression'\nAnalyzeTemporaryDtors: false\nCheckOptions:\n  - key: bugprone-sizeof-expression.WarnOnSizeOfPointer\n    value: true\n...\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/size.c"),
+        "int size(int *p) {\n  int unused = 1 / 2;\n  return sizeof(p);\n}\n",
+    )
+    .unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        let found: Vec<(u64, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["line"].as_u64().unwrap(), d["rule"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            found,
+            [(3, "clang-tidy/bugprone-sizeof-expression")],
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn clang_tidy_file_replaces_the_default_checks() {
     let Some(tidy) = official() else {
         return;
@@ -334,6 +369,49 @@ fn every_chunk_of_a_large_project_is_reported() {
 }
 
 #[test]
+fn headers_missing_without_a_compile_database_get_one_hint() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("include")).unwrap();
+    std::fs::write(root.join("include/size.h"), "int size(void);\n").unwrap();
+    for name in ["a.c", "b.c"] {
+        std::fs::write(root.join(name), "#include \"size.h\"\n").unwrap();
+    }
+    let stderr = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .current_dir(&root)
+            .env("RASP_CLANG_TIDY", &tidy)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let hint = "warning: clang-tidy could not find headers included in 2 files, because there is no compile_commands.json";
+    assert_eq!(stderr().matches(hint).count(), 1, "{}", stderr());
+    let commands: Vec<serde_json::Value> = ["a.c", "b.c"]
+        .iter()
+        .map(|name| {
+            serde_json::json!({
+                "directory": root,
+                "file": name,
+                "arguments": ["clang", "-I", "include", "-c", name],
+            })
+        })
+        .collect();
+    std::fs::write(
+        root.join("compile_commands.json"),
+        serde_json::to_string(&commands).unwrap(),
+    )
+    .unwrap();
+    assert!(!stderr().contains("compile_commands.json"), "{}", stderr());
+}
+
+#[test]
 fn clang_tidy_and_oxlint_both_report_in_one_run() {
     let Some(tidy) = official() else {
         return;
@@ -456,6 +534,31 @@ fn a_header_finding_shared_by_several_files_is_reported_once_cold_warm_and_uncac
     write("src/size.hpp", &header.replace("/ sizeof(int *)", "/ 2"));
     for cached in [true, false] {
         assert_eq!(findings(cached), [], "cached {cached}");
+    }
+}
+
+#[test]
+fn findings_are_read_when_the_config_asks_for_colours() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "UseColor: true\nChecks: '-*,bugprone-sizeof-expression'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("size.c"),
+        "int size(int *p) { return sizeof(p) / sizeof(int *); }\n",
+    )
+    .unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = value["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{value}");
+        assert_eq!(found[0]["rule"], "clang-tidy/bugprone-sizeof-expression");
     }
 }
 

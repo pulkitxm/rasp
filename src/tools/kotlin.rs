@@ -6,9 +6,10 @@ use std::sync::OnceLock;
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::Found;
+use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
+use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -101,7 +102,27 @@ pub(crate) fn available() -> bool {
     java().is_some()
 }
 
-pub(crate) const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+
+pub(crate) fn jvm(java: &Path) -> Command {
+    let mut command = Command::new(java);
+    _ = command.args(JVM_LOGS_TO_STDERR);
+    if cfg!(target_os = "linux") && !utf8_locale() {
+        _ = command.env("LC_ALL", "C.UTF-8");
+    }
+    command
+}
+
+fn utf8_locale() -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| {
+            let name = value.to_string_lossy().to_ascii_lowercase();
+            name.contains("utf-8") || name.contains("utf8")
+        })
+}
 
 fn ktlint(
     args: &[String],
@@ -111,13 +132,8 @@ fn ktlint(
 ) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
-    let mut command = Command::new(java);
-    _ = command
-        .args(JVM_LOGS_TO_STDERR)
-        .arg("-jar")
-        .arg(&jar)
-        .args(args)
-        .current_dir(dir);
+    let mut command = jvm(java);
+    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
@@ -131,13 +147,16 @@ fn failure(output: &Output) -> String {
     if text.trim().is_empty() {
         super::reason(output)
     } else {
-        text
+        super::message::message(&text)
     }
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !super::project_formatter::formats_kotlin(path) {
         return Ok(text.to_owned());
+    }
+    if COMMENT_BEFORE_HANDLER.is_match(text) {
+        return format_alone(path, text);
     }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let args = [
@@ -150,10 +169,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
-    let formatted = String::from_utf8(output.stdout)?;
+    let formatted = without_split_semicolons(path, text, &String::from_utf8(output.stdout)?)?;
     if keeps_bars(text, &formatted) {
         return Ok(formatted);
     }
+    format_alone(path, text)
+}
+
+fn format_alone(path: &Path, text: &str) -> Result<String> {
     format_all(&[(path, text)])?
         .pop()
         .context("ktlint formatted no file")?
@@ -161,6 +184,36 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 fn keeps_bars(before: &str, after: &str) -> bool {
     before.matches('|').count() == after.matches('|').count()
+}
+
+fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<String> {
+    if !before.contains(';') {
+        return Ok(after.to_owned());
+    }
+    if empty_else_branches(before) != empty_else_branches(after) {
+        bail!(
+            "ktlint would remove the `;` that ends an empty `else` in {}",
+            path.display()
+        );
+    }
+    let written = accessor_semicolons(before);
+    if written.iter().all(|semicolon| semicolon.split) {
+        return Ok(after.to_owned());
+    }
+    if written.iter().any(|semicolon| semicolon.split) {
+        bail!("ktlint would break an accessor in {}", path.display());
+    }
+    let mut kept = String::with_capacity(after.len());
+    let mut copied = 0;
+    for semicolon in accessor_semicolons(after) {
+        if semicolon.split {
+            let code = after.get(copied..semicolon.start).unwrap_or_default();
+            kept.push_str(code.trim_end_matches([' ', '\t']));
+            copied = semicolon.start + 1;
+        }
+    }
+    kept.push_str(after.get(copied..).unwrap_or_default());
+    Ok(kept)
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
@@ -171,8 +224,39 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     )
 }
 
+static COMMENT_BEFORE_HANDLER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    #[expect(clippy::expect_used, reason = "the pattern is a constant")]
+    regex::Regex::new(r"(?://[^\n]*\n|\*/)\s*(?:catch|finally)\b").expect("the pattern compiles")
+});
+
+const WHEN_BRACES: &str = "when-entry-bracing";
+
+const TRY_SPACING: &str = "try-catch-finally-spacing";
+
 fn format_all_with_ktlint(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    let mut results = format_mirrored(files, WhenBraces::Added)?;
+    let (commented, plain): (Vec<_>, Vec<_>) = files
+        .iter()
+        .copied()
+        .enumerate()
+        .partition(|(_, (_, text))| COMMENT_BEFORE_HANDLER.is_match(text));
+    let mut results = Vec::with_capacity(files.len());
+    for (members, disabled) in [(plain, &[][..]), (commented, &[TRY_SPACING][..])] {
+        if members.is_empty() {
+            continue;
+        }
+        let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = members.into_iter().unzip();
+        results.extend(
+            places
+                .into_iter()
+                .zip(format_keeping_bars(&sources, disabled)?),
+        );
+    }
+    results.sort_unstable_by_key(|(place, _)| *place);
+    Ok(results.into_iter().map(|(_, result)| result).collect())
+}
+
+fn format_keeping_bars(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Result<String>>> {
+    let mut results = format_mirrored(files, disabled)?;
     let damaged: Vec<usize> = files
         .iter()
         .zip(&results)
@@ -191,13 +275,13 @@ fn format_all_with_ktlint(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>
         .iter()
         .filter_map(|index| files.get(*index).copied())
         .collect();
-    let unbraced = format_mirrored(&sources, WhenBraces::Unchanged)?;
+    let unbraced = format_mirrored(&sources, &[disabled, &[WHEN_BRACES]].concat())?;
     let retried: Vec<_> = sources
         .iter()
         .zip(&unbraced)
         .map(|((path, text), result)| (*path, result.as_deref().unwrap_or(text)))
         .collect();
-    let braced = format_mirrored(&retried, WhenBraces::Added)?;
+    let braced = format_mirrored(&retried, disabled)?;
     for (((index, (path, text)), unbraced), braced) in
         damaged.into_iter().zip(sources).zip(unbraced).zip(braced)
     {
@@ -216,15 +300,7 @@ fn format_all_with_ktlint(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>
     Ok(results)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WhenBraces {
-    Added,
-    Unchanged,
-}
-
-const KEEP_WHEN_BRACES: &str = "\n[*.{kt,kts}]\nktlint_standard_when-entry-bracing = disabled\n";
-
-fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Result<String>>> {
+fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Result<String>>> {
     let mirror = Mirror::new(files)?;
     let mut configs = BTreeSet::new();
     for (path, _) in files {
@@ -238,10 +314,15 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
     for config in configs.iter().filter(|config| config.is_file()) {
         mirror.copy(config)?;
     }
-    if braces == WhenBraces::Unchanged {
+    if !disabled.is_empty() {
+        let rules: String = disabled
+            .iter()
+            .flat_map(|rule| ["ktlint_standard_", rule, " = disabled\n"])
+            .collect();
+        let settings = format!("\n[*.{{kt,kts}}]\n{rules}");
         let folders: BTreeSet<_> = mirror.targets.iter().filter_map(|t| t.parent()).collect();
         for folder in folders {
-            mirror.append(&folder.join(".editorconfig"), KEEP_WHEN_BRACES)?;
+            mirror.append(&folder.join(".editorconfig"), &settings)?;
         }
     }
     let cwd = mirror.cwd();
@@ -269,7 +350,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
     Ok(files
         .iter()
         .zip(&mirror.targets)
-        .map(|((path, _), target)| {
+        .map(|((path, text), target)| {
             if let Some(error) = invalid.get(target) {
                 bail!(
                     "ktlint failed on {}: {}:{}: {}",
@@ -279,7 +360,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
                     error.message
                 );
             }
-            mirror.read(target)
+            without_split_semicolons(path, text, &mirror.read(target)?)
         })
         .collect())
 }
@@ -287,7 +368,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
 fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
     let mut args = vec!["--format".to_owned()];
     args.extend(chunk.iter().cloned());
-    lint_reports(args, cwd, crate::child::Limits::per_file(chunk.len()))
+    lint_reports(args, cwd, crate::child::Limits::per_batch(chunk.len()))
 }
 
 fn lint_reports(
@@ -343,9 +424,14 @@ fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
     Ok(reports)
 }
 
-pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Fixed {
+    corrected(files).unwrap_or_else(|error| Err(error).into())
+}
+
+fn corrected(files: &[PathBuf]) -> Result<Fixed> {
+    let mut fixed = Fixed::default();
     if !available() {
-        return Ok(0);
+        return Ok(fixed);
     }
     let texts: Vec<_> = files
         .iter()
@@ -355,13 +441,25 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         .iter()
         .map(|(file, text)| (*file, text.as_str()))
         .collect();
-    let mut fixed = 0;
-    for ((file, text), result) in sources.iter().zip(format_all(&sources)?) {
-        if let Ok(formatted) = result
-            && formatted != *text
-        {
-            std::fs::write(file, formatted)?;
-            fixed += 1;
+    let changed: Vec<_> = sources
+        .iter()
+        .zip(format_all(&sources)?)
+        .filter_map(|((file, text), result)| {
+            let formatted = result.ok().filter(|formatted| formatted != text)?;
+            Some((*file, *text, formatted))
+        })
+        .collect();
+    let written: Vec<_> = changed
+        .iter()
+        .map(|(file, _, after)| (*file, after.as_str()))
+        .collect();
+    for ((file, before, after), again) in changed.iter().zip(format_all(&written)?) {
+        if again.is_ok() {
+            fixed.save([Corrected {
+                path: file.to_path_buf(),
+                before: before.as_bytes().to_vec(),
+                after: after.as_bytes().to_vec(),
+            }]);
         }
     }
     Ok(fixed)

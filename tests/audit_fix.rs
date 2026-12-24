@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -57,13 +58,6 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     )
 }
 
-fn photo(width: u32, height: u32) -> Vec<u8> {
-    picture(width, height, |column, row| {
-        let ramp = |value: u32| (value % 510).min(510 - value % 510) >> 2;
-        u8::try_from(60 + ramp(column) + ramp(row) + (column * 7 + row * 13) % 5).unwrap()
-    })
-}
-
 fn picture(width: u32, height: u32, color: impl Fn(u32, u32) -> u8) -> Vec<u8> {
     let mut pixels = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
     for row in 0..height {
@@ -104,10 +98,29 @@ fn track(root: &Path) {
     git(root, &["add", "-A"]);
 }
 
-fn problems(output: &Output) -> Vec<Value> {
-    let report: Value = serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("{error}: {}", said(output)));
-    report["problems"].as_array().unwrap().clone()
+fn report(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", said(output)))
+}
+
+fn left(output: &Output, rule: &str) -> String {
+    report(output)["fixes"]["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|left| left["rule"] == rule)
+        .map(|left| left["reason"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn count(output: &Output, state: &str) -> usize {
+    report(output)["fixes"]["repairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|repair| repair["state"] == state)
+        .count()
 }
 
 const BROKEN: &str = r#"<html>
@@ -129,8 +142,7 @@ const BROKEN: &str = r#"<html>
 </html>
 "#;
 
-const REPAIRED: &str = r#"<!doctype html>
-<html lang="en-US">
+const REPAIRED: &str = r#"<html lang="en-US">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -139,12 +151,12 @@ const REPAIRED: &str = r#"<!doctype html>
   <link rel="canonical" href="https://garden.example/">
 </head>
 <body>
-  <nav><a href="https://garden.example/plants">Plants</a></nav>
+  <nav role="navigation"><a href="http://garden.example/plants">Plants</a></nav>
   <p id="note">One</p>
-  <p>Two</p>
-  <img src="rose.png" alt="A rose" width="640" height="480">
-  <img src="line.png" role="presentation" width="4" height="4" alt="">
-  <button type="button">Water</button>
+  <p id="note">Two</p>
+  <img src="rose.png" alt="A rose" width="320" height="240">
+  <img src="line.png" role="presentation" width="4" height="4">
+  <button>Water</button>
   <input aria-labelledby="x" title="q">
   <a href="https://other.example/" target="_blank" rel="nofollow noopener">Other</a>
 </body>
@@ -153,7 +165,7 @@ const REPAIRED: &str = r#"<!doctype html>
 
 fn garden() -> tempfile::TempDir {
     let dir = project(&[("site/index.html", BROKEN)]);
-    write(dir.path(), "site/rose.png", png(640, 480));
+    write(dir.path(), "site/rose.png", png(320, 240));
     write(dir.path(), "site/line.png", png(4, 4));
     dir
 }
@@ -169,10 +181,18 @@ fn a_plain_folder_is_fixed_in_place_and_only_once() {
         "{}",
         said(&first)
     );
-    assert!(said(&first).contains("Fixed "), "{}", said(&first));
+    assert!(
+        said(&first).contains("6 fixes made and checked"),
+        "{}",
+        said(&first)
+    );
     let second = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
     assert_eq!(read(dir.path(), "site/index.html"), REPAIRED, "again");
-    assert!(!said(&second).contains("Fixed "), "{}", said(&second));
+    assert!(
+        said(&second).contains("0 fixes made and checked"),
+        "{}",
+        said(&second)
+    );
 }
 
 #[test]
@@ -187,7 +207,7 @@ fn windows_line_ends_stay() {
     drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
     assert_eq!(
         read(dir.path(), "site/index.html"),
-        "<!doctype html>\r\n<html lang=\"en\">\r\n<head>\r\n  <meta charset=\"utf-8\">\r\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n"
+        "<html lang=\"en\">\r\n<head>\r\n  <meta charset=\"utf-8\">\r\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n"
     );
 }
 
@@ -197,17 +217,14 @@ fn a_diff_writes_nothing() {
     track(dir.path());
     let output = rasp(
         dir.path(),
-        &["site", "--static-only", "--fix", "--diff"],
+        &["site", "--static-only", "--fix", "--dry-run"],
         &[],
     );
     assert_eq!(read(dir.path(), "site/index.html"), BROKEN, "untouched");
     let text = said(&output);
-    assert!(text.contains("+<!doctype html>"), "{text}");
-    assert!(
-        text.contains("+  <button type=\"button\">Water</button>"),
-        "{text}"
-    );
-    assert!(text.contains("Would fix "), "{text}");
+    assert!(text.contains("+  <meta charset=\"utf-8\">"), "{text}");
+    assert!(text.contains("+<html lang=\"en-US\">"), "{text}");
+    assert!(text.contains("6 fixes to make"), "{text}");
 }
 
 #[test]
@@ -219,15 +236,8 @@ fn a_folder_that_git_does_not_track_is_left_alone() {
         &[],
     );
     assert_eq!(read(dir.path(), "site/index.html"), BROKEN, "untouched");
-    let all = problems(&output);
-    let size = all
-        .iter()
-        .find(|problem| problem["rule"] == "image-dimensions")
-        .unwrap();
-    assert!(
-        size["reason"].as_str().unwrap().contains("not in git"),
-        "{size}"
-    );
+    let reason = left(&output, "image-dimensions");
+    assert!(reason.contains("not in git"), "{reason}");
 }
 
 #[test]
@@ -291,6 +301,11 @@ fn unsafe_fixes_wait_for_unsafe() {
     track(dir.path());
     let safe = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
     assert_eq!(read(dir.path(), "site/index.html"), page, "{}", said(&safe));
+    assert_eq!(
+        read(dir.path(), "site/a.css"),
+        css.replace("{\n", "{\n  font-display: swap;\n"),
+        "a font is safe"
+    );
     let more = rasp(
         dir.path(),
         &["site", "--static-only", "--fix", "--unsafe"],
@@ -302,11 +317,6 @@ fn unsafe_fixes_wait_for_unsafe() {
             .replace("src=\"a.js\"", "src=\"a.js\" defer"),
         "{}",
         said(&more)
-    );
-    assert_eq!(
-        read(dir.path(), "site/a.css"),
-        css.replace("{\n", "{\n  font-display: swap;\n"),
-        "font"
     );
     let alone = rasp(dir.path(), &["site", "--static-only", "--unsafe"], &[]);
     assert_eq!(alone.status.code(), Some(2), "{}", said(&alone));
@@ -320,32 +330,13 @@ fn whole(head: &str, body: &str) -> String {
 
 #[test]
 fn what_the_page_depends_on_stays() {
-    let ids = "<p id=\"note\">One</p><p id=\"note\">Two</p>";
     let image = "<img id=\"big\" src=\"a.png\" alt=\"x\">";
-    let list = "<ul role=\"list\"><li>One</li></ul>";
-    let table = "<table role=\"table\"><tr role=\"row\"><td role=\"cell\">1</td></tr></table>";
     for (head, body) in [
-        ("<style>[id^='no']{color: red}</style>\n", ids),
-        (
-            "<style>#n\\6f te{color: red}</style>\n",
-            "<p id=\"no.te\">1</p><p id=\"no.te\">2</p>",
-        ),
-        ("<script>for (const h of all) go(h.id)</script>\n", ids),
-        (
-            "<script type=\"module\">import \"./more.js\"</script>\n",
-            ids,
-        ),
         ("", "<p><a id=\"intro\">Intro\n<p>First\n<p>Second</a>"),
         (
             "",
             "<table><form action=\"/go\"><tr><td><button>Go</button></td></tr></form></table>",
         ),
-        (
-            "<style>button[type]{color: red}</style>\n",
-            "<button>Go</button>",
-        ),
-        ("", list),
-        ("", table),
         ("", "<div role=\"tabs\">x</div><div role=\"slide\">x</div>"),
         ("", "<nav role=\"navigation\" role=\"banner\">x</nav>"),
         (
@@ -378,14 +369,44 @@ fn what_the_page_depends_on_stays() {
             "<img src=\"a.png\" alt=\"x\" onclick=\"this.closest('img').src='b.png'\">",
         ),
         (
-            "<link rel=\"canonical\" href=\"https://own.example/\">\n<style>a[href^=\"http://\"]{color: red}</style>\n",
-            "<a href=\"http://own.example/x\">x</a>",
+            "<script>const s = document.createElement('style'); s.textContent = css</script>\n",
+            image,
+        ),
+        (
+            "<script>document.styleSheets[0].insertRule(rule)</script>\n",
+            image,
+        ),
+        ("<script>big.style.width = '50%'</script>\n", image),
+        ("<script>big.width = innerWidth / 2</script>\n", image),
+        ("<script>$('#big').css('height', 40)</script>\n", image),
+        ("", "<img src=\"styled.svg\" alt=\"x\">"),
+        (
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"style-src 'sha256-x'\">\n<style>@font-face{font-family:A;src:url(a.woff2)}</style>\n",
+            "x",
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"font.css\" integrity=\"sha384-x\">\n",
+            "x",
+        ),
+        (
+            "<meta name=\"generator\" content=\"Hugo 0.120.4\">\n",
+            "<a href=\"https://x.example/\" target=\"_blank\">x</a>",
+        ),
+        (
+            "",
+            "<a href=\"https://x.example/\" target=\"_blank\">x</a><footer><p>Generated using TypeDoc</p></footer>",
         ),
     ] {
         let page = whole(head, body);
+        let drawing = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"6\" height=\"4\"><style>svg{}</style></svg>",
+            "{width:10px}"
+        );
         let dir = project(&[
             ("site/index.html", &page),
             ("site/wide.css", "img{max-width:100%}"),
+            ("site/font.css", FACE),
+            ("site/styled.svg", &drawing),
         ]);
         write(dir.path(), "site/a.png", png(300, 200));
         track(dir.path());
@@ -396,7 +417,180 @@ fn what_the_page_depends_on_stays() {
             "{}",
             said(&output)
         );
+        assert_eq!(read(dir.path(), "site/font.css"), FACE, "a pinned file");
     }
+}
+
+const FACE: &str = "@font-face{font-family:A;src:url(a.woff2)}\n";
+
+#[test]
+fn words_stay_apart_and_hidden_ones_stay_out() {
+    let page = whole(
+        "",
+        "<h1><a href=\"#x\">#</a><svg><title>Logo</title></svg>Fresh <b>br</b>ead<br>every day<span hidden>!</span></h1>\n<figure><img src=\"a.png\" width=\"3\" height=\"2\"><figcaption><p>One fox.</p><p>In snow.</p></figcaption></figure>",
+    )
+    .replace("<title>x</title>\n", "");
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(300, 200));
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    let fixed = read(dir.path(), "site/index.html");
+    for wanted in [
+        "<title>Fresh bread every day</title>",
+        "alt=\"One fox. In snow.\"",
+    ] {
+        assert!(fixed.contains(wanted), "{wanted}: {fixed}");
+    }
+}
+
+#[test]
+fn a_viewport_gets_its_width_and_its_zoom_in_one_run() {
+    let page = whole("", "x").replace("width=device-width", "initial-scale=1, maximum-scale=1");
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix", "--unsafe"];
+    drop(rasp(dir.path(), &args, &[]));
+    let fixed = read(dir.path(), "site/index.html");
+    assert!(
+        fixed.contains("content=\"width=device-width, initial-scale=1\""),
+        "{fixed}"
+    );
+    drop(rasp(dir.path(), &args, &[]));
+    assert_eq!(read(dir.path(), "site/index.html"), fixed, "a second run");
+}
+
+const GARDEN_LAYOUT: &str = "---\nconst x = 1;\n---\n<html class=\"garden\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n<meta property=\"og:locale\" content=\"en\">\n</head>\n<body><slot /></body>\n</html>\n";
+
+#[test]
+fn a_layout_of_more_than_one_language_gets_none() {
+    let page = GARDEN_LAYOUT
+        .replace("---\nconst x = 1;\n---\n", "<!doctype html>\n")
+        .replace("<slot />", "x");
+    let config = |locales: &str| {
+        format!("export default {{ i18n: {{ defaultLocale: 'en', locales: [{locales}] }} }}")
+    };
+    for (locales, site, fixes) in [
+        ("'en'", "dist", 1),
+        ("'en', 'de'", "dist", 0),
+        (
+            "{ path: 'e', codes: ['en', 'en-GB'] }, { path: 'd', codes: ['de'] }",
+            "dist",
+            0,
+        ),
+        ("'en'", "dist/en", 0),
+    ] {
+        let config = config(locales);
+        let dir = built(
+            &[
+                ("src/L.astro", GARDEN_LAYOUT),
+                ("astro.config.mjs", &config),
+            ],
+            &page,
+        );
+        write(dir.path(), "dist/en/index.html", &page);
+        let output = proposed(&dir, site);
+        assert_eq!(count(&output, "planned"), fixes, "{locales} {site}");
+        assert_eq!(
+            left(&output, "html-lang").contains("more than one language"),
+            fixes == 0,
+            "{locales} {site}"
+        );
+    }
+}
+
+#[test]
+fn a_language_that_the_page_itself_disputes_is_not_set() {
+    let page = whole(
+        "<meta property=\"og:locale\" content=\"en_US\">\n",
+        "<p>Read me</p>",
+    )
+    .replace(" lang=\"en\"", "");
+    let german = page.replace("<p>", "<div lang=\"de\">Lies mich bitte</div><p>");
+    let dir = project(&[
+        ("site/en/index.html", &page),
+        ("site/de/index.html", &page),
+        ("site/mixed.html", &german),
+    ]);
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    assert!(read(dir.path(), "site/en/index.html").contains("<html lang=\"en-US\">"));
+    assert_eq!(read(dir.path(), "site/de/index.html"), page, "its folder");
+    assert_eq!(read(dir.path(), "site/mixed.html"), german, "its text");
+}
+
+#[test]
+fn a_file_that_other_packages_use_gets_no_value_of_one_site() {
+    let page = GARDEN_LAYOUT
+        .replace("---\nconst x = 1;\n---\n", "<!doctype html>\n")
+        .replace("<slot />", "<img src=\"/a.png\" alt=\"x\">");
+    let layout = GARDEN_LAYOUT.replace("<slot />", "<img src=\"/a.png\" alt=\"x\">");
+    let needs = |name: &str| format!(r#"{{"name":"{name}","dependencies":{{"ui":"*"}}}}"#);
+    for shared in [false, true] {
+        let dir = project(&[
+            ("package.json", r#"{"private":true}"#),
+            (".gitignore", "dist/\n"),
+            ("packages/ui/package.json", r#"{"name":"ui"}"#),
+            ("packages/ui/L.astro", &layout),
+            ("apps/a/package.json", &needs("a")),
+            ("apps/a/astro.config.mjs", "export default {}"),
+            ("apps/a/dist/index.html", &page),
+        ]);
+        write(dir.path(), "apps/a/dist/a.png", png(300, 200));
+        if shared {
+            write(dir.path(), "apps/b/package.json", needs("b"));
+        }
+        track(dir.path());
+        let output = proposed(&dir, "apps/a/dist");
+        assert_eq!(count(&output, "planned"), if shared { 0 } else { 2 });
+        for rule in ["html-lang", "image-dimensions"] {
+            assert_eq!(
+                left(&output, rule).contains("other packages"),
+                shared,
+                "{rule}"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn one_fix_that_would_not_read_back_leaves_the_others() {
+    let layout = "export default function Layout({ children }) {\n  return (\n    <html lang=\"en\">\n      <head>\n        <meta property=\"og:title\" content=\"Fixed title\" />\n      </head>\n      <body>{children}</body>\n    </html>\n  );\n}\n";
+    let page = "<!doctype html><html lang=\"en\"><head><meta property=\"og:title\" content=\"Fixed title\"></head><body>x</body></html>";
+    let dir = built(&[("app/layout.jsx", layout)], page);
+    let diff = said(&proposed(&dir, "dist"));
+    for wanted in ["<title>Fixed title</title>", "charSet=", "viewport"] {
+        assert!(diff.contains(wanted), "{wanted}: {diff}");
+    }
+    assert!(!diff.contains("</title />"), "{diff}");
+}
+
+#[test]
+fn deep_and_long_scripts_do_not_stop_the_run() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">Read more</a>";
+    let page = whole("", link);
+    let nested = format!(
+        "export const A = () => {}{link}{};\n",
+        "<div>".repeat(3000),
+        "</div>".repeat(3000)
+    );
+    let long = format!("export const b = \"</b>\"{};\n", " + \"x\"".repeat(20_000));
+    let chain = format!(
+        "let h = \"</b>\"; if (a) b(){};\n",
+        "\nelse if (a) b()".repeat(1500)
+    );
+    let dir = built(
+        &[
+            ("src/a.jsx", &nested),
+            ("src/b.js", &long),
+            ("src/c.js", &chain),
+            ("vite.config.js", &long),
+        ],
+        &page,
+    );
+    let output = proposed(&dir, "dist");
+    assert!(output.status.code().is_some_and(|code| code < 2));
+    assert!(left(&output, "noopener").contains("src/a.jsx"), "named");
 }
 
 #[test]
@@ -454,6 +648,924 @@ fn the_language_of_one_page_is_not_the_language_of_another() {
     );
 }
 
+const COPY: &str = "rm -rf dist && mkdir dist && cp -R public/. dist/ && sed 's|/src/style.css|/assets/index-BMhZpfSR.css|' index.html > dist/index.html";
+const ASTRO: &str = "rm -rf dist && mkdir dist && cp -R public/. dist/ && sed '1,/^---$/d' src/pages/index.astro | sed '/Layout>/d;/<Layout/d' > dist/page.txt && sed '1,/^---$/d' src/layouts/Layout.astro | sed -e '/<slot/{' -e 'r dist/page.txt' -e 'd' -e '}' > dist/index.html && rm dist/page.txt";
+const NEXT: &str = "rm -rf out && mkdir out && cp -R public/. out/ && sed -n '/<html/,/<\\/html>/p' app/layout.tsx | sed -e 's/className=/class=/g' -e 's/charSet=/charset=/g' -e 's/{children}/<p>Hi<\\/p>/' > out/index.html";
+
+fn fix(dir: &tempfile::TempDir, site: &str, build: &str) -> Output {
+    rasp(
+        dir.path(),
+        &[
+            site,
+            "--static-only",
+            "--fix",
+            "--build",
+            build,
+            "--output-format",
+            "json",
+        ],
+        &[],
+    )
+}
+
+fn untouched(dir: &tempfile::TempDir, site: &str) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![dir.path().to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.ends_with(".git") || path.ends_with(".rasp") || path == dir.path().join(site) {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                drop(found.insert(path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_vite_page_is_fixed_in_its_source_and_built_again() {
+    let source = "<html>\n  <head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width\">\n    <meta property=\"og:title\" content=\"Shop\">\n    <meta property=\"og:locale\" content=\"nl_NL\">\n    <meta property=\"og:description\" content=\"Fresh &amp; local\">\n    <link rel=\"stylesheet\" href=\"/src/style.css\">\n  </head>\n  <body>\n    <img src=\"/a.png\" title=\"A rose\">\n    <figure><img src=\"/a.png\" width=\"3\" height=\"2\"><figcaption>Two roses</figcaption></figure>\n  </body>\n</html>\n";
+    let dir = project(&[
+        ("vite.config.js", "export default {}\n"),
+        ("package.json", "{\"scripts\":{\"build\":\"vite build\"}}"),
+        (".gitignore", "dist/\n"),
+        ("index.html", source),
+    ]);
+    write(dir.path(), "public/a.png", png(300, 200));
+    track(dir.path());
+    let output = fix(&dir, "dist", COPY);
+    let after = read(dir.path(), "index.html");
+    for part in [
+        "<html lang=\"nl-NL\">",
+        "<title>Shop</title>",
+        "<meta name=\"description\" content=\"Fresh &amp; local\">",
+        "<img src=\"/a.png\" title=\"A rose\" alt=\"A rose\"",
+        "<img src=\"/a.png\" width=\"3\" height=\"2\" alt=\"Two roses\">",
+    ] {
+        assert!(after.contains(part), "{part}: {after}\n{}", said(&output));
+    }
+    assert_eq!(
+        read(dir.path(), "dist/index.html"),
+        after.replace("/src/style.css", "/assets/index-BMhZpfSR.css"),
+        "built again"
+    );
+    assert_eq!(count(&output, "undone"), 0, "{}", said(&output));
+    let again = fix(&dir, "dist", COPY);
+    assert_eq!(read(dir.path(), "index.html"), after, "{}", said(&again));
+}
+
+const LAYOUT: &str = "---\nconst wide = 1 < 2;\n---\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<meta property=\"og:locale\" content=\"de_DE\">\n<title>Laden</title>\n</head>\n<body>\n<slot />\n</body>\n</html>\n";
+const INDEX: &str = "---\nimport Layout from \"../layouts/Layout.astro\";\n---\n<Layout>\n<a class=\"help\" href=\"https://help.example/\" target=\"_blank\">Hilfe</a>\n<img class=\"rose\" src=\"/a.png\" alt=\"Rose\">\n</Layout>\n";
+
+fn astro() -> tempfile::TempDir {
+    let dir = project(&[
+        ("astro.config.mjs", "export default {};\n"),
+        (".gitignore", "dist/\n"),
+        ("src/layouts/Layout.astro", LAYOUT),
+        ("src/pages/index.astro", INDEX),
+    ]);
+    write(dir.path(), "public/a.png", png(300, 200));
+    track(dir.path());
+    dir
+}
+
+#[test]
+fn an_astro_site_is_fixed_in_its_layout_and_its_page() {
+    let dir = astro();
+    let output = fix(&dir, "dist", ASTRO);
+    assert_eq!(
+        read(dir.path(), "src/layouts/Layout.astro"),
+        LAYOUT.replace("<html>", "<html lang=\"de-DE\">"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(
+        read(dir.path(), "src/pages/index.astro"),
+        INDEX
+            .replace("\"_blank\"", "\"_blank\" rel=\"noopener\"")
+            .replace("alt=\"Rose\"", "alt=\"Rose\" width=\"300\" height=\"200\""),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(count(&output, "fixed"), 3, "{}", said(&output));
+}
+
+#[test]
+fn a_built_site_without_a_build_command_is_left_alone() {
+    let dir = astro();
+    drop(fix(&dir, "dist", ASTRO));
+    write(dir.path(), "src/pages/index.astro", INDEX);
+    write(
+        dir.path(),
+        "dist/index.html",
+        read(dir.path(), "dist/index.html").replace(" rel=\"noopener\"", ""),
+    );
+    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("pass --build \"npx astro build\"")
+            || said(&output).contains("pass --build \"astro build\""),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(
+        read(dir.path(), "src/pages/index.astro"),
+        INDEX,
+        "untouched"
+    );
+    let dry = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--dry-run"],
+        &[],
+    );
+    assert!(
+        said(&dry).contains("+<a class=\"help\" href=\"https://help.example/\" target=\"_blank\" rel=\"noopener\">Hilfe</a>"),
+        "{}",
+        said(&dry)
+    );
+    assert_eq!(
+        read(dir.path(), "src/pages/index.astro"),
+        INDEX,
+        "untouched"
+    );
+}
+
+#[test]
+fn a_next_layout_gets_jsx_names() {
+    let source = "export default function Layout({ children }) {\n  return (\n    <html>\n      <head>\n        <title>Shop</title>\n        <meta property=\"og:locale\" content=\"nl\" />\n      </head>\n      <body>\n        <img className=\"photo\" src=\"/a.png\" alt=\"Shop\" />\n        {children}\n      </body>\n    </html>\n  );\n}\n";
+    let dir = project(&[
+        (
+            "next.config.mjs",
+            "export default { output: \"export\" };\n",
+        ),
+        ("package.json", "{\"dependencies\":{\"next\":\"*\"}}"),
+        (".gitignore", "out/\n"),
+        ("app/layout.tsx", source),
+    ]);
+    write(dir.path(), "public/a.png", png(120, 80));
+    track(dir.path());
+    let output = fix(&dir, "out", NEXT);
+    let after = read(dir.path(), "app/layout.tsx");
+    for part in [
+        "<html lang=\"nl\">",
+        "<meta charSet=\"utf-8\" />",
+        "alt=\"Shop\" width=\"120\" height=\"80\" />",
+    ] {
+        assert!(after.contains(part), "{part}: {after}\n{}", said(&output));
+    }
+    assert!(!after.contains("doctype"), "{after}");
+}
+
+#[test]
+fn a_build_that_fails_or_breaks_a_page_undoes_only_its_fix() {
+    for (guard, rule) in [
+        (
+            "! grep -q 'rel=\"noopener\"' src/pages/index.astro",
+            "noopener",
+        ),
+        (
+            "! grep -q 'lang=\"de-DE\"' src/layouts/Layout.astro",
+            "html-lang",
+        ),
+    ] {
+        let dir = astro();
+        let output = fix(&dir, "dist", &format!("{guard} && {ASTRO}"));
+        let undone: Vec<Value> = report(&output)["fixes"]["repairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|repair| repair["state"] == "undone")
+            .cloned()
+            .collect();
+        assert_eq!(undone.len(), 1, "{undone:?}");
+        assert_eq!(undone[0]["rule"], rule, "{undone:?}");
+        assert!(
+            undone[0]["reason"].as_str().unwrap().contains("failed"),
+            "{undone:?}"
+        );
+        assert_eq!(count(&output, "fixed"), 2, "{}", said(&output));
+        let page = read(dir.path(), "src/pages/index.astro");
+        assert!(page.contains("width=\"300\""), "{page}");
+        assert_eq!(page.contains("noopener"), rule != "noopener", "{page}");
+        assert!(
+            read(dir.path(), "dist/index.html").contains("width=\"300\""),
+            "the last build has the fixes that stay"
+        );
+    }
+}
+
+#[test]
+fn a_fix_that_the_build_drops_is_undone() {
+    let dir = astro();
+    let output = fix(
+        &dir,
+        "dist",
+        &format!(
+            "{ASTRO} && sed 's/ rel=\"noopener\"//' dist/index.html > dist/x && mv dist/x dist/index.html"
+        ),
+    );
+    assert!(
+        !read(dir.path(), "src/pages/index.astro").contains("noopener"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(count(&output, "undone"), 1, "{}", said(&output));
+    assert_eq!(count(&output, "fixed"), 2, "{}", said(&output));
+    assert!(
+        said(&output).contains("the finding is still there"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_build_that_never_worked_changes_nothing() {
+    let dir = astro();
+    write(dir.path(), "dist/index.html", BUILT);
+    let output = fix(&dir, "dist", "echo no such theme >&2; exit 3");
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(said(&output).contains("no such theme"), "{}", said(&output));
+    assert_eq!(read(dir.path(), "src/pages/index.astro"), INDEX, "page");
+    assert_eq!(
+        read(dir.path(), "src/layouts/Layout.astro"),
+        LAYOUT,
+        "layout"
+    );
+}
+
+fn states(output: &Output) -> BTreeMap<String, String> {
+    report(output)["fixes"]["repairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|repair| {
+            let text = |key: &str| repair[key].as_str().unwrap().to_owned();
+            (format!("{} {}", text("rule"), text("file")), text("state"))
+        })
+        .collect()
+}
+
+#[test]
+fn what_the_report_says_is_what_the_files_hold() {
+    let dir = astro();
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    write(dir.path(), "public/f.css", face);
+    write(
+        dir.path(),
+        "src/layouts/Layout.astro",
+        LAYOUT.replace(
+            "</head>",
+            "<link rel=\"stylesheet\" href=\"/f.css\">\n</head>",
+        ),
+    );
+    track(dir.path());
+    let output = fix(
+        &dir,
+        "dist",
+        &format!(
+            "! grep -q 'lang=\"de-DE\"' src/layouts/Layout.astro && {ASTRO} && if grep -q swap public/f.css; then sed 's/ rel=\"noopener\"//' dist/index.html > dist/x && mv dist/x dist/index.html; fi"
+        ),
+    );
+    let states = states(&output);
+    let fixed = |key: &str| states.get(key).map(String::as_str) == Some("fixed");
+    let page = read(dir.path(), "src/pages/index.astro");
+    assert_eq!(
+        fixed("noopener src/pages/index.astro"),
+        page.contains("noopener"),
+        "{states:?}\n{page}"
+    );
+    assert_eq!(
+        fixed("font-display public/f.css"),
+        read(dir.path(), "public/f.css").contains("swap"),
+        "{states:?}"
+    );
+    assert!(!fixed("html-lang src/layouts/Layout.astro"), "{states:?}");
+    assert!(
+        fixed("image-dimensions src/pages/index.astro"),
+        "{states:?}"
+    );
+    assert_eq!(count(&output, "undone"), 2, "{states:?}");
+}
+
+#[test]
+fn one_fix_that_does_not_help_leaves_the_others_of_its_rule() {
+    let dir = astro();
+    write(
+        dir.path(),
+        "src/pages/index.astro",
+        INDEX.replace(
+            "</Layout>",
+            "<a class=\"shop\" href=\"https://shop.example/\" target=\"_blank\">Laden</a>\n</Layout>",
+        ),
+    );
+    track(dir.path());
+    let output = fix(
+        &dir,
+        "dist",
+        &format!(
+            "{ASTRO} && sed '/shop/s/ rel=\"noopener\"//' dist/index.html > dist/x && mv dist/x dist/index.html"
+        ),
+    );
+    let page = read(dir.path(), "src/pages/index.astro");
+    assert_eq!(page.matches("noopener").count(), 1, "{}", said(&output));
+    assert!(
+        page.lines()
+            .any(|line| line.contains("help") && line.contains("noopener")),
+        "{page}"
+    );
+    assert_eq!(count(&output, "undone"), 1, "{}", said(&output));
+    assert_eq!(count(&output, "fixed"), 3, "{}", said(&output));
+}
+
+#[test]
+fn a_config_for_another_folder_does_not_make_a_folder_built() {
+    let page = whole("", LINK);
+    for (config, text) in [
+        ("vite.config.js", "export default {}"),
+        (
+            "webpack.config.js",
+            "module.exports = { output: { path: __dirname + '/dist' } }",
+        ),
+    ] {
+        let dir = project(&[(config, text), ("docs/index.html", &page)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert!(
+            read(dir.path(), "docs/index.html").contains("noopener"),
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_build_folder_with_another_name_is_not_edited() {
+    let page = whole("", "<a href=\"https://x.example/\" target=\"_blank\">x</a>");
+    for config in ["astro.config.mjs", "hugo.toml", "eleventy.config.js"] {
+        let dir = project(&[(config, ""), ("docs/index.html", &page)]);
+        track(dir.path());
+        let args = ["docs", "--static-only", "--fix", "--output-format", "json"];
+        let output = rasp(dir.path(), &args, &[]);
+        assert_eq!(output.status.code(), Some(2), "{config}: {}", said(&output));
+        assert!(said(&output).contains("--build"), "{}", said(&output));
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{config}");
+        let kept = page.replace('\'', "'\\''");
+        let output = fix(
+            &dir,
+            "docs",
+            &format!("mkdir -p docs && printf '%s' '{kept}' > docs/index.html"),
+        );
+        assert_eq!(count(&output, "fixed"), 0, "{}", said(&output));
+        assert!(!left(&output, "noopener").is_empty(), "{}", said(&output));
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{config}");
+    }
+}
+
+#[test]
+fn a_page_that_the_build_writes_again_is_reported_and_the_source_is_fixed() {
+    let dir = astro();
+    write(
+        dir.path(),
+        "hand/index.html",
+        whole("", "<a href=\"https://x.example/\" target=\"_blank\">x</a>"),
+    );
+    std::fs::remove_file(dir.path().join("astro.config.mjs")).unwrap();
+    write(
+        dir.path(),
+        "package.json",
+        r#"{"scripts":{"build":"make-site"}}"#,
+    );
+    write(dir.path(), "hand/keep", read(dir.path(), "hand/index.html"));
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &[
+            "dist",
+            "hand",
+            "--static-only",
+            "--fix",
+            "--build",
+            &format!("{ASTRO} && cp hand/keep hand/index.html"),
+            "--output-format",
+            "json",
+        ],
+        &[],
+    );
+    let states = states(&output);
+    assert_eq!(states["noopener hand/index.html"], "undone", "{states:?}");
+    assert_eq!(count(&output, "fixed"), 3, "{}", said(&output));
+    assert!(
+        said(&output).contains("the build writes this file"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_stylesheet_that_cannot_be_written_is_named() {
+    let dir = project(&[
+        (
+            "site/index.html",
+            &whole("<link rel=\"stylesheet\" href=\"a.css\">", "x"),
+        ),
+        (
+            "site/a.css",
+            "@font-face{font-family:Pen;src:url(pen.woff2)}",
+        ),
+    ]);
+    track(dir.path());
+    let path = dir.path().join("site/a.css");
+    let access = std::fs::metadata(&path).unwrap().permissions();
+    let mut closed = access.clone();
+    closed.set_readonly(true);
+    std::fs::set_permissions(&path, closed).unwrap();
+    let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+    let output = rasp(dir.path(), &args, &[]);
+    std::fs::set_permissions(&path, access).unwrap();
+    assert!(
+        left(&output, "font-display").contains("read-only"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn every_image_without_a_size_is_counted() {
+    let dir = project(&[(
+        "site/index.html",
+        &whole(
+            "",
+            "<img src=\"gone.png\" alt=\"\"><img srcset=\"a.png 1x\" alt=\"\">",
+        ),
+    )]);
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+    let output = rasp(dir.path(), &args, &[]);
+    let found: u64 = report(&output)["fixes"]["left"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|left| left["rule"] == "image-dimensions")
+        .map(|left| left["findings"].as_u64().unwrap())
+        .sum();
+    assert_eq!(found, 2, "{}", said(&output));
+}
+
+#[test]
+fn chosen_pages_limit_the_stylesheets_too() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">x</a>";
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let page = |sheet: &str| {
+        whole(
+            &format!("<link rel=\"stylesheet\" href=\"/{sheet}\">"),
+            link,
+        )
+    };
+    for (config, more) in [
+        ("[audit.web]\n", &["--page", "/"][..]),
+        ("[audit.web]\nexclude = [\"/old/**\"]\n", &[][..]),
+    ] {
+        let dir = project(&[
+            ("rasp.toml", config),
+            ("site/index.html", &page("a.css")),
+            ("site/old/index.html", &page("old/b.css")),
+            ("site/a.css", face),
+            ("site/old/b.css", face),
+        ]);
+        track(dir.path());
+        let mut args = vec!["site", "--static-only", "--fix", "--output-format", "json"];
+        args.extend(more);
+        let output = rasp(dir.path(), &args, &[]);
+        assert!(read(dir.path(), "site/index.html").contains("noopener"));
+        assert!(
+            read(dir.path(), "site/a.css").contains("swap"),
+            "{}",
+            said(&output)
+        );
+        assert_eq!(read(dir.path(), "site/old/b.css"), face, "{config}");
+        assert_eq!(
+            read(dir.path(), "site/old/index.html"),
+            page("old/b.css"),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn a_run_that_was_stopped_is_put_back_by_the_next_one() {
+    let dir = astro();
+    let build = format!(
+        "if grep -q noopener src/pages/index.astro; then touch waiting; until test -e again; do sleep 0.1; done; fi; {ASTRO}"
+    );
+    let args = [
+        "dist",
+        "--static-only",
+        "--fix",
+        "--build",
+        &build,
+        "--output-format",
+        "json",
+    ];
+    let mut first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web"])
+        .args(args)
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while !dir.path().join("waiting").exists() {
+        assert!(start.elapsed().as_secs() < 60, "the build never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let second = rasp(dir.path(), &args, &[]);
+    assert!(
+        said(&second).contains("another rasp audit web --fix is running"),
+        "{}",
+        said(&second)
+    );
+    first.kill().unwrap();
+    _ = first.wait().unwrap();
+    assert!(read(dir.path(), "src/pages/index.astro").contains("noopener"));
+    write(dir.path(), "again", "");
+    let output = rasp(dir.path(), &args, &[]);
+    let notes = report(&output)["notes"].to_string();
+    assert!(notes.contains("was stopped"), "{notes}");
+    assert_eq!(count(&output, "fixed"), 3, "{}", said(&output));
+}
+
+#[test]
+fn a_dry_run_does_not_save_a_baseline_and_a_url_is_refused_before_the_build() {
+    let dir = astro();
+    for flags in [
+        &["dist", "--fix", "--dry-run", "--update-baseline"][..],
+        &["dist", "--fix", "--no-static"],
+        &[
+            "https://x.example/",
+            "--fix",
+            "--static-only",
+            "--build",
+            "touch built",
+        ],
+    ] {
+        let output = rasp(dir.path(), flags, &[]);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    }
+    assert!(!dir.path().join("built").exists(), "no build");
+}
+
+#[test]
+fn a_file_that_the_build_deletes_comes_back() {
+    let dir = astro();
+    let page = "src/pages/index.astro";
+    let output = fix(
+        &dir,
+        "dist",
+        &format!("{ASTRO} && if grep -q noopener {page}; then rm {page}; exit 1; fi"),
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert_eq!(read(dir.path(), page), INDEX, "{}", said(&output));
+}
+
+#[test]
+fn a_site_outside_the_project_is_not_edited() {
+    let dir = project(&[
+        ("own/rasp.toml", ""),
+        (
+            "other/index.html",
+            &whole("", "<a href=\"https://x.example/\" target=\"_blank\">x</a>"),
+        ),
+    ]);
+    track(dir.path());
+    let before = read(dir.path(), "other/index.html");
+    let args = [
+        "../other",
+        "--static-only",
+        "--fix",
+        "--build",
+        "touch built",
+    ];
+    let output = rasp(&dir.path().join("own"), &args, &[]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert_eq!(read(dir.path(), "other/index.html"), before);
+    assert!(!dir.path().join("own/built").exists(), "no build");
+}
+
+#[test]
+fn a_source_that_rasp_cannot_read_is_named_and_no_other_file_is_edited() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">Garten</a>";
+    let page = whole("", link);
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        ("src/unused.njk", &page),
+        ("dist/index.html", &page),
+        (".gitignore", "dist"),
+    ]);
+    let mut source = page.replace("Garten", "Garten ").into_bytes();
+    source.extend(b"<!-- gr\xfcn -->");
+    write(dir.path(), "src/index.njk", source);
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &[
+            "dist",
+            "--static-only",
+            "--fix",
+            "--dry-run",
+            "--output-format",
+            "json",
+        ],
+        &[],
+    );
+    assert_eq!(count(&output, "planned"), 0, "{}", said(&output));
+    let why = left(&output, "noopener");
+    assert!(why.contains("src/index.njk, and it is not UTF-8"), "{why}");
+}
+
+#[test]
+fn a_page_in_another_encoding_says_so() {
+    let dir = project(&[]);
+    let mut page = whole("", "<img src=\"a.png\" alt=\"x\">").into_bytes();
+    page.extend(b"<p>gr\xfcn</p>");
+    write(dir.path(), "site/index.html", &page);
+    write(dir.path(), "site/a.png", png(3, 2));
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix", "--output-format", "json"];
+    let output = rasp(dir.path(), &args, &[]);
+    let why = left(&output, "image-dimensions");
+    assert!(why.contains("the page is not UTF-8"), "{}", said(&output));
+    assert_eq!(
+        std::fs::read(dir.path().join("site/index.html")).unwrap(),
+        page
+    );
+}
+
+#[test]
+fn a_build_that_changes_a_page_in_place_is_named() {
+    let dir = astro();
+    write(
+        dir.path(),
+        "hand/index.html",
+        whole("", "<a href=\"https://x.example/\" target=\"_blank\">x</a>"),
+    );
+    std::fs::remove_file(dir.path().join("astro.config.mjs")).unwrap();
+    write(
+        dir.path(),
+        "package.json",
+        r#"{"scripts":{"build":"make-site"}}"#,
+    );
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &[
+            "dist",
+            "hand",
+            "--static-only",
+            "--fix",
+            "--build",
+            &format!("{ASTRO} && echo '<!-- stamp -->' >> hand/index.html"),
+        ],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let named = Path::new("hand").join("index.html").display().to_string();
+    assert!(
+        said(&output).contains("could not put back") && said(&output).contains(&named),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), "src/pages/index.astro"), INDEX);
+}
+
+#[test]
+fn an_edit_of_a_stopped_run_is_named_even_when_the_build_fails() {
+    let dir = astro();
+    let page = "src/pages/index.astro";
+    let build = format!("if grep -q noopener {page}; then touch waiting; sleep 3; fi; {ASTRO}");
+    let mut first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "dist", "--static-only", "--fix", "--build"])
+        .arg(&build)
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while !dir.path().join("waiting").exists() {
+        assert!(start.elapsed().as_secs() < 60, "the build never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    first.kill().unwrap();
+    _ = first.wait().unwrap();
+    let mine = format!("{}<!-- mine -->\n", read(dir.path(), page));
+    write(dir.path(), page, &mine);
+    let output = fix(&dir, "dist", "exit 1");
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains(&format!("{page} may hold a fix of an earlier run")),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), page), mine);
+}
+
+#[test]
+fn a_minified_build_is_never_edited_and_nothing_else_changes() {
+    let dir = astro();
+    write(dir.path(), "src/unrelated.astro", "<p>x</p>");
+    write(dir.path(), "notes ü.md", "# Notes\n");
+    track(dir.path());
+    let before = untouched(&dir, "dist");
+    drop(fix(&dir, "dist", ASTRO));
+    let after = untouched(&dir, "dist");
+    let changed: Vec<&PathBuf> = before
+        .iter()
+        .filter(|(path, bytes)| after.get(*path) != Some(*bytes))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            &dir.path().join("src/layouts/Layout.astro"),
+            &dir.path().join("src/pages/index.astro")
+        ]
+    );
+    assert_eq!(before.len(), after.len(), "no file came or went");
+}
+
+#[test]
+fn a_rule_that_is_off_is_not_fixed() {
+    let dir = garden();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[audit.web.static.rules]\nhtml-lang = \"off\"\nimage-dimensions = \"off\"\n",
+    );
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    let page = read(dir.path(), "site/index.html");
+    assert!(page.starts_with("<html>"), "{page}\n{}", said(&output));
+    assert!(page.contains("alt=\"A rose\">"), "{page}");
+    assert!(page.contains("nofollow noopener"), "{page}");
+}
+
+#[test]
+fn only_the_named_page_is_fixed() {
+    let page = whole("", "<a href=\"https://o.example/\" target=\"_blank\">x</a>");
+    let dir = project(&[("site/index.html", &page), ("site/b/index.html", &page)]);
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--page", "/b/"],
+        &[],
+    );
+    assert_eq!(read(dir.path(), "site/index.html"), page, "not named");
+    assert!(
+        read(dir.path(), "site/b/index.html").contains("noopener"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn google_fonts_get_swap_and_an_early_connection() {
+    let link =
+        "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">\n";
+    let page = whole(link, "x");
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    assert_eq!(
+        read(dir.path(), "site/index.html"),
+        page.replace(
+            link,
+            "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter&display=swap\">\n"
+        ),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn odd_files_are_kept_byte_for_byte_outside_the_fix() {
+    let link = "<a href=\"https://o.example/\" target=\"_blank\">für 你好 👩‍👩‍👧</a>";
+    let fixed = link.replace("\"_blank\"", "\"_blank\" rel=\"noopener\"");
+    let page = whole("", link);
+    let filler = "<p>filler text</p>\n".repeat(60_000);
+    for (name, before) in [
+        ("windows line ends", page.replace('\n', "\r\n")),
+        ("a byte order mark", format!("\u{feff}{page}")),
+        ("no final newline", page.trim_end().to_owned()),
+        ("mixed line ends", page.replacen('\n', "\r\n", 3)),
+        (
+            "large",
+            page.replace("</body>", &format!("{filler}</body>")),
+        ),
+    ] {
+        let dir = project(&[("my site/a b.html", &before)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["my site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "my site/a b.html"),
+            before.replace(link, &fixed),
+            "{name}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn empty_broken_and_binary_pages_stay() {
+    let dir = project(&[
+        ("site/index.html", &whole("", "x")),
+        ("site/empty.html", ""),
+        (
+            "site/cut.html",
+            "<html><head><title>x</title><body><a href=\"https://o.example/\" target=\"_bl",
+        ),
+        ("site/part.html", "<p>One <a href=\"/x\">two</a>\n"),
+    ]);
+    write(
+        dir.path(),
+        "site/latin.html",
+        b"<html><head><title>\xe9</title></head><body></body></html>",
+    );
+    track(dir.path());
+    let before = untouched(&dir, "none");
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    let after = untouched(&dir, "none");
+    for name in ["index.html", "empty.html", "part.html", "latin.html"] {
+        let path = dir.path().join("site").join(name);
+        assert_eq!(before[&path], after[&path], "{name}: {}", said(&output));
+    }
+}
+
+#[test]
+fn every_finding_that_stays_has_a_reason() {
+    let page = whole("", "<img src=\"a.png\" width=\"3\" height=\"2\">")
+        .replace("<title>x</title>", "<title></title>");
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", vec![0; 400_000]);
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--output-format", "json"],
+        &[],
+    );
+    let all = report(&output);
+    for finding in all["static"].as_array().unwrap() {
+        let rule = finding["rule"].as_str().unwrap();
+        assert!(!left(&output, rule).is_empty(), "{rule}: {}", said(&output));
+    }
+    assert_eq!(left(&output, "large-asset"), "rasp has no fix for it");
+    assert_eq!(output.status.code(), Some(1), "the audit still fails");
+}
+
+#[test]
+fn a_read_only_file_is_named_and_left() {
+    let dir = garden();
+    track(dir.path());
+    let path = dir.path().join("site/index.html");
+    let mut rights = std::fs::metadata(&path).unwrap().permissions();
+    rights.set_readonly(true);
+    std::fs::set_permissions(&path, rights.clone()).unwrap();
+    let output = rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--output-format", "json"],
+        &[],
+    );
+    assert_eq!(read(dir.path(), "site/index.html"), BROKEN, "untouched");
+    let reason = left(&output, "charset");
+    assert!(reason.contains("read-only"), "{}", said(&output));
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "Windows cannot delete a read-only file of a temporary folder"
+    )]
+    rights.set_readonly(false);
+    std::fs::set_permissions(&path, rights).unwrap();
+}
+
+#[test]
+fn flags_that_only_make_sense_with_fix_need_it() {
+    let dir = garden();
+    for args in [
+        &["site", "--static-only", "--dry-run"][..],
+        &["site", "--static-only", "--build", "true"],
+        &["site", "--fix", "--shard", "1/2"],
+    ] {
+        let output = rasp(dir.path(), args, &[]);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+}
+
+const BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head><body><a class=\"help astro-x1\" href=\"https://help.example/\" target=\"_blank\">Get help</a></body></html>";
+
 fn built(files: &[(&str, &str)], page: &str) -> tempfile::TempDir {
     let dir = project(&[
         ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
@@ -468,109 +1580,132 @@ fn built(files: &[(&str, &str)], page: &str) -> tempfile::TempDir {
     dir
 }
 
+fn proposed(dir: &tempfile::TempDir, site: &str) -> Output {
+    let before = untouched(dir, "none");
+    let output = rasp(
+        dir.path(),
+        &[
+            site,
+            "--static-only",
+            "--fix",
+            "--unsafe",
+            "--dry-run",
+            "--output-format",
+            "json",
+        ],
+        &[],
+    );
+    assert!(before == untouched(dir, "none"), "a dry run writes nothing");
+    output
+}
+
+fn files(output: &Output) -> Vec<String> {
+    let mut files: Vec<String> = report(output)["fixes"]["repairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|repair| repair["file"].as_str().unwrap().to_owned())
+        .collect();
+    files.dedup();
+    files
+}
+
 #[test]
 fn newer_edits_in_the_source_are_kept() {
     for (page, source) in [
-        (
-            "<img class=\"hero\" src=\"/a.png\" role=\"presentation\" width=\"3\" height=\"2\">",
-            "<img class=\"hero\" src=\"/a.png\" role=\"presentation\" width=\"3\" height=\"2\" alt=\"A rose\">",
-        ),
         (
             "<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>",
             "<a class=\"h\" href=\"https://o.example/\" target=\"_blank\" rel=\"nofollow\">Get</a>",
         ),
         (
-            "<button class=\"h\">Get</button>",
-            "<button class=\"h\" type=\"submit\">Get</button>",
-        ),
-        (
-            "<nav class=\"h\" role=\"navigation\">Get</nav>",
-            "<nav class=\"h\" role=\"menubar\">Get</nav>",
-        ),
-        (
             "<img class=\"hero\" src=\"/a.png\" alt=\"x\">",
             "<img class=\"hero\" src=\"/a.png\" alt=\"x\" width=\"150\" height=\"100\">",
         ),
+        (
+            "<img class=\"hero\" src=\"/a.png\" title=\"x\" width=\"3\" height=\"2\">",
+            "<img class=\"hero\" src=\"/a.png\" title=\"x\" width=\"3\" height=\"2\" alt=\"A rose\">",
+        ),
     ] {
         let dir = built(&[("src/a.astro", source)], &whole("", page));
-        let output = rasp(
-            dir.path(),
-            &["dist", "--static-only", "--fix", "--unsafe"],
-            &[],
-        );
-        assert_eq!(read(dir.path(), "src/a.astro"), source, "{}", said(&output));
+        let output = proposed(&dir, "dist");
+        assert!(files(&output).is_empty(), "{}", said(&output));
     }
 }
 
 #[test]
 fn a_look_alike_is_not_the_source() {
-    let button = "<button class=\"btn\">Save</button>\n";
-    let page = whole("", button);
+    let link = "<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>\n";
+    let page = whole("", link);
     for (alike, text, real) in [
         (
             "README.md",
-            button,
-            ("src/B.astro", "<button class={c}><slot/></button>\n"),
-        ),
-        (
-            "old/index.html",
-            button,
-            ("src/index.pug", "button.btn Save\n"),
-        ),
-        (
-            "old/index.html",
-            button,
+            link,
             (
-                "src/index.php",
-                "<button class=\"<?= $c ?>\">Save</button>\n",
+                "src/B.astro",
+                "<a class={c} href={h} target={t}><slot/></a>\n",
             ),
         ),
         (
             "old/index.html",
-            button,
+            link,
+            (
+                "src/index.pug",
+                "a.h(href=\"https://o.example/\" target=\"_blank\") Get\n",
+            ),
+        ),
+        (
+            "old/index.html",
+            link,
+            (
+                "src/index.php",
+                "<a class=\"<?= $c ?>\" href=\"https://o.example/\" target=\"_blank\">Get</a>\n",
+            ),
+        ),
+        (
+            "old/index.html",
+            link,
             (
                 "src/a.js",
-                "root.innerHTML = `<button class=\"btn\">Save</button>`;\n",
+                "root.innerHTML = `<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>`;\n",
             ),
         ),
         (
             "docs/a.md",
-            "~~~html\n<button class=\"btn\">Save</button>\n~~~\n",
+            "~~~html\n<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>\n~~~\n",
             ("src/a.txt", ""),
         ),
         (
             "docs/a.md",
-            "Text\n\n    <button class=\"btn\">Save</button>\n",
+            "Text\n\n    <a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>\n",
             ("src/a.txt", ""),
         ),
         (
             "v/a.liquid",
-            "{% comment %}<button class=\"btn\">Save</button>{% endcomment %}\n",
+            "{% comment %}<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>{% endcomment %}\n",
             ("src/a.txt", ""),
         ),
         (
             "v/a.hbs",
-            "{{!-- {{x}} <button class=\"btn\">Save</button> --}}\n",
+            "{{!-- {{x}} <a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a> --}}\n",
             ("src/a.txt", ""),
         ),
         (
             "packages/b/a.html",
-            button,
+            link,
             ("packages/b/package.json", "{\"name\":\"b\"}"),
         ),
         (
             "themes/b/a.html",
-            button,
+            link,
             ("themes/b/.git", "gitdir: ../../modules/b\n"),
         ),
     ] {
         let dir = built(&[(alike, text)], &page);
         write(dir.path(), real.0, real.1);
-        let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), alike),
-            text,
-            "{} {}",
+        let output = proposed(&dir, "dist");
+        assert!(
+            files(&output).is_empty(),
+            "{alike} {}: {}",
             real.0,
             said(&output)
         );
@@ -582,67 +1717,21 @@ fn a_look_alike_is_not_the_source() {
                 r#"{"scripts":{"build":"make-site"},"dependencies":{"b":"*"}}"#,
             ),
             ("packages/b/package.json", r#"{"name":"b"}"#),
-            ("packages/b/a.html", button),
+            ("packages/b/a.html", link),
         ],
         &page,
     );
-    let output = rasp(used.path(), &["dist", "--static-only", "--fix"], &[]);
-    assert!(
-        read(used.path(), "packages/b/a.html").contains("type=\"button\""),
+    let output = proposed(&used, "dist");
+    assert_eq!(
+        files(&output),
+        ["packages/b/a.html"],
         "a package of the site: {}",
         said(&output)
     );
 }
 
 #[test]
-fn a_file_with_a_head_is_the_layout_only_when_it_shares_more() {
-    let page = "<!doctype html><html><head><meta property=\"og:locale\" content=\"de_DE\"><title>x</title></head><body><nav class=\"top\">Start</nav></body></html>";
-    let letter = "<html>\n<head>\n</head>\n<body>\n<p>Welcome aboard</p>\n</body>\n</html>\n";
-    let layout = "<html>\n<head>\n<title>{{ title }}</title>\n</head>\n<body>\n<nav class=\"top\">Start</nav>\n{{ content }}\n</body>\n</html>\n";
-    let dir = built(&[("mail/welcome.html", letter)], page);
-    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
-    assert_eq!(
-        read(dir.path(), "mail/welcome.html"),
-        letter,
-        "{}",
-        said(&output)
-    );
-    let dir = built(
-        &[("mail/welcome.html", letter), ("src/layout.njk", layout)],
-        page,
-    );
-    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
-    assert_eq!(
-        read(dir.path(), "mail/welcome.html"),
-        letter,
-        "{}",
-        said(&output)
-    );
-    assert!(
-        read(dir.path(), "src/layout.njk").contains("<html lang=\"de-DE\">"),
-        "{}",
-        said(&output)
-    );
-}
-
-#[test]
-fn an_attribute_does_not_land_in_a_condition() {
-    let source = "<button class=\"b\" {% if off %}disabled{% endif %}>Go</button>\n";
-    let dir = built(
-        &[("src/a.njk", source)],
-        &whole("", "<button class=\"b\" disabled>Go</button>"),
-    );
-    drop(rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]));
-    assert_eq!(
-        read(dir.path(), "src/a.njk"),
-        source.replace("%}>", "%} type=\"button\">")
-    );
-}
-
-const BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head><body><a class=\"help astro-x1\" href=\"https://help.example/\" target=\"_blank\">Get help</a></body></html>";
-
-#[test]
-fn the_source_is_fixed_and_the_build_is_not() {
+fn every_kind_of_source_is_found() {
     for (name, source) in [
         (
             "src/pages/index.astro",
@@ -675,47 +1764,16 @@ fn the_source_is_fixed_and_the_build_is_not() {
             (name, source),
         ]);
         track(dir.path());
-        let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), name),
-            source.replace("target=\"_blank\"", "target=\"_blank\" rel=\"noopener\""),
-            "{name}: {}",
-            said(&output)
+        let output = proposed(&dir, "dist");
+        assert_eq!(files(&output), [name], "{}", said(&output));
+        let diff = report(&output)["fixes"]["diff"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            diff.contains("target=\"_blank\" rel=\"noopener\">Get help</a>"),
+            "{diff}"
         );
-        assert_eq!(read(dir.path(), "dist/index.html"), BUILT, "{name}");
-        assert!(said(&output).contains("npm run build"), "{}", said(&output));
-        let fixed = read(dir.path(), name);
-        drop(rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]));
-        assert_eq!(read(dir.path(), name), fixed, "{name} twice");
-    }
-}
-
-#[test]
-fn jsx_gets_jsx_names() {
-    let source = "import photo from \"./photo.png\";\n\nexport default function Layout({ children }) {\n  return (\n    <html>\n      <head>\n        <title>Shop</title>\n      </head>\n      <body>\n        <img className=\"photo\" src={photo} alt=\"Shop\" />\n        {children}\n      </body>\n    </html>\n  );\n}\n";
-    let dir = project(&[
-        ("package.json", "{\"scripts\":{\"build\":\"make-site\"}}"),
-        ("rasp.toml", ""),
-        ("src/layout.tsx", source),
-        (
-            "out/index.html",
-            "<!doctype html><html><head><title>Shop</title><meta http-equiv=\"content-language\" content=\"nl\"></head><body><img class=\"photo\" src=\"/assets/photo-Bx81kQ2z.png\" alt=\"Shop\"><p>Hi</p></body></html>",
-        ),
-    ]);
-    write(dir.path(), "out/assets/photo-Bx81kQ2z.png", png(120, 80));
-    track(dir.path());
-    let output = rasp(
-        dir.path(),
-        &["out", "--static-only", "--fix", "--unsafe"],
-        &[],
-    );
-    let after = read(dir.path(), "src/layout.tsx");
-    for part in [
-        "<html lang=\"nl\">",
-        "<meta charSet=\"utf-8\" />",
-        "alt=\"Shop\" width=\"120\" height=\"80\" />",
-    ] {
-        assert!(after.contains(part), "{part}: {after}\n{}", said(&output));
     }
 }
 
@@ -728,9 +1786,8 @@ fn a_file_that_says_it_is_generated_is_left_alone() {
         ("src/a.astro", source),
     ]);
     track(dir.path());
-    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
-    assert_eq!(read(dir.path(), "src/a.astro"), source, "{}", said(&output));
-    assert_eq!(read(dir.path(), "dist/index.html"), BUILT, "build");
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
 }
 
 #[test]
@@ -779,366 +1836,1929 @@ fn links_are_not_followed_to_the_file_they_name() {
 #[test]
 fn two_places_that_look_the_same_are_reported_and_not_edited() {
     let link = "<a class=\"help\" href=\"https://help.example/\" target=\"_blank\">Get help</a>\n";
-    let image = "<img class=\"hero\" src=\"/hero.png\">\n";
-    let page = BUILT.replace("</body>", "<img class=\"hero\" src=\"/hero.png\"></body>");
     let dir = project(&[
         ("package.json", "{\"scripts\":{\"build\":\"make-site\"}}"),
-        ("dist/index.html", &page),
-        ("src/a.astro", &format!("{link}{image}")),
-        ("src/b.astro", &format!("{link}\n{image}")),
+        ("dist/index.html", BUILT),
+        ("src/a.astro", link),
+        ("src/b.astro", &format!("\n{link}")),
         ("ignored/c.astro", link),
         (".gitignore", "ignored/\n"),
     ]);
     track(dir.path());
-    let output = rasp(
-        dir.path(),
-        &["dist", "--static-only", "--fix", "--output-format", "json"],
-        &[],
-    );
-    assert_eq!(
-        read(dir.path(), "src/a.astro"),
-        format!("{link}{image}"),
-        "a"
-    );
-    assert_eq!(
-        read(dir.path(), "src/b.astro"),
-        format!("{link}\n{image}"),
-        "b"
-    );
-    let all = problems(&output);
-    let missing = all
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    let all = report(&output)["fixes"]["left"].clone();
+    let places: Vec<String> = all
+        .as_array()
+        .unwrap()
         .iter()
-        .find(|problem| problem["rule"] == "image-alt")
-        .unwrap();
-    assert_eq!(missing["page"], "dist/index.html", "{missing}");
-    assert_eq!(missing["file"], Value::Null, "{missing}");
-    let places: Vec<String> = missing["candidates"]
+        .find(|left| left["rule"] == "noopener")
+        .unwrap()["places"]
         .as_array()
         .unwrap()
         .iter()
         .map(|place| format!("{}:{}", place["file"].as_str().unwrap(), place["line"]))
         .collect();
-    assert_eq!(places, ["src/a.astro:2", "src/b.astro:3"], "{missing}");
-}
-
-#[test]
-fn a_problem_says_where_it_is_and_what_would_be_enough() {
-    let page = BUILT.replace("</body>", "<img class=\"hero\" src=\"/hero.png\"></body>");
-    let dir = project(&[
-        ("package.json", "{\"scripts\":{\"build\":\"make-site\"}}"),
-        ("dist/index.html", &page),
-        ("src/a.astro", "\n<img class=\"hero\" src=\"/hero.png\">\n"),
-    ]);
-    track(dir.path());
-    let output = rasp(
-        dir.path(),
-        &["dist", "--static-only", "--output-format", "json"],
-        &[],
-    );
-    let all = problems(&output);
-    let missing = all
-        .iter()
-        .find(|problem| problem["rule"] == "image-alt")
-        .unwrap();
-    assert_eq!(missing["selector"], "body > img.hero", "{missing}");
-    assert_eq!(missing["file"], "src/a.astro", "{missing}");
-    assert_eq!(missing["line"], 2, "{missing}");
-    assert!(
-        missing["message"].as_str().unwrap().contains("no alt"),
-        "{missing}"
-    );
-    assert!(
-        missing["expected"].as_str().unwrap().contains("alt"),
-        "{missing}"
-    );
-    assert_eq!(missing["fix"], Value::Null, "never invented");
+    assert_eq!(places, ["src/a.astro:1", "src/b.astro:2"], "{all}");
 }
 
 #[test]
 fn a_source_tag_that_makes_different_elements_is_left_alone() {
-    let source = "{items.map((item) => <img class=\"card\" src={item.src} alt=\"\" />)}\n<button class=\"go\">{label}</button>\n";
+    let source = "{items.map((item) => <img class=\"card\" src={item.src} alt=\"\" />)}\n";
     let dir = project(&[
         ("package.json", "{\"scripts\":{\"build\":\"make-site\"}}"),
         (
             "dist/index.html",
-            "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=width=device-width><title>x</title></head><body><img class=card src=/a.png alt=\"\"><img class=card src=/b.png alt=\"\"><button class=go>One</button><form><button class=go>Two</button></form></body></html>",
+            &whole(
+                "",
+                "<img class=card src=/a.png alt=\"\"><img class=card src=/b.png alt=\"\">",
+            ),
         ),
         ("src/a.astro", source),
     ]);
     write(dir.path(), "dist/a.png", png(10, 10));
     write(dir.path(), "dist/b.png", png(20, 10));
     track(dir.path());
-    let output = rasp(
-        dir.path(),
-        &["dist", "--static-only", "--fix", "--unsafe"],
-        &[],
-    );
-    assert_eq!(read(dir.path(), "src/a.astro"), source, "{}", said(&output));
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    let reason = left(&output, "image-dimensions");
+    assert!(reason.contains("the source fills in the image"), "{reason}");
 }
 
 #[cfg(unix)]
 mod lighthouse {
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{
-        Path, PathBuf, git, photo, png, problems, project, rasp, read, said, track, write,
-    };
+    use super::{count, png, project, rasp, read, report, said, track, write};
 
     const FAKE: &str = r#"#!/bin/sh
-url="$1"
-ff=mobile
-saved=
-for arg in "$@"; do
-  case "$arg" in
-    --preset=desktop) ff=desktop ;;
-    -GA=*) saved="${arg#-GA=}" ;;
-  esac
-done
-page="$FAKE_SITE/index.html"
+here=$(dirname "$0")
+while IFS= read -r line; do
+url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
+page="$here/site/index.html"
+echo x >> "$here/log"
 speed=0.80
-grep -q defer "$page" && speed=0.95
+grep -q defer "$page" && speed=$(cat "$here/speed")
+[ -f "$here/noise" ] && [ "$(wc -l < "$here/log")" -eq 3 ] && speed=0.50
 access=0.90
-grep -q 'aria-labelledby' "$page" && access="$FAKE_ACCESS"
-echo "$ff" >> "$FAKE_LOG"
-if [ -f "$FAKE_SITE/../.git/flaky" ]; then
-  rm "$FAKE_SITE/../.git/flaky"
-  echo "The page did not paint any content. (NO_FCP)" >&2
-  exit 1
-fi
-big=
-[ -f "$FAKE_SITE/big.png" ] && big=',{"id":"image-delivery-insight","weight":0}'
-if [ -n "$saved" ]; then
-  mkdir -p "$saved"
-  cat > "$saved/artifacts.json" <<JSON
-{"ViewportDimensions":{"innerHeight":800,"devicePixelRatio":1},"ImageElements":[
-{"src":"${url}a.png","displayedWidth":300,"displayedHeight":200,"clientRect":{"top":0},"isCss":false,"loading":"auto","node":{"devtoolsNodePath":"1,HTML,1,BODY,0,IMG","selector":"body > img.top"}},
-{"src":"${url}a.png","displayedWidth":300,"displayedHeight":200,"clientRect":{"top":2000},"isCss":false,"loading":"auto","node":{"devtoolsNodePath":"1,HTML,1,BODY,1,IMG","selector":"body > img.low"}},
-{"src":"${url}big.png","displayedWidth":100,"displayedHeight":50,"clientRect":{"top":300},"isCss":false,"loading":"auto","node":{"devtoolsNodePath":"1,HTML,1,BODY,4,IMG","selector":"body > img"}}]}
+grep -q 'aria-labelledby' "$page" && access=$(cat "$here/access")
+large=
+grep -qs 'minify: false' "$here/vite.config.js" && large='{"url":"'$url'a.js","wastedBytes":4000}'
+tr -d '\n' <<JSON
+{"report":{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$url","runWarnings":[],
+"categories":{"performance":{"score":$speed,"auditRefs":[]},"accessibility":{"score":$access,"auditRefs":[]},
+"best-practices":{"score":1,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
+"audits":{"largest-contentful-paint":{"numericValue":1000},
+"network-requests":{"details":{"items":[{"url":"$url","statusCode":200,"resourceType":"Document","transferSize":2048},{"url":"https://cdn.example/a.woff2","statusCode":200,"resourceType":"Font","transferSize":10}]}},
+"unminified-javascript":{"score":0.5,"details":{"items":[$large]}},
+"network-dependency-tree-insight":{"score":0,"details":{"type":"list","items":[{"type":"list-section","value":{"type":"table","items":[{"origin":"https://cdn.example","wastedMs":300}]}}]}}}}}
 JSON
-fi
-cat <<JSON
-{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url",
-"categories":{"performance":{"score":$speed,"auditRefs":[{"id":"lcp-discovery-insight","weight":0}$big]},"accessibility":{"score":$access,"auditRefs":[{"id":"color-contrast","weight":7}]},"best-practices":{"score":1},"seo":{"score":1}},
-"audits":{
-"image-delivery-insight":{"score":0,"scoreDisplayMode":"metricSavings","title":"Improve image delivery","description":"d","details":{"type":"table","items":[{"url":"${url}big.png","totalBytes":9,"wastedBytes":8}]}},
-"color-contrast":{"score":0,"scoreDisplayMode":"binary","title":"Contrast is too low","description":"Low-contrast text is hard to read. [Learn more](https://x.test).","details":{"type":"table","items":[{"node":{"type":"node","path":"1,HTML,1,BODY,2,P","selector":"body > p","snippet":"<p>","explanation":"Expected contrast ratio of 4.5:1"}}]}},
-"lcp-discovery-insight":{"score":0,"scoreDisplayMode":"numeric","title":"LCP","description":"d","details":{"type":"list","items":[{"type":"checklist","items":{"priorityHinted":{"value":false},"eagerlyLoaded":{"value":true}}},{"type":"node","path":"1,HTML,1,BODY,0,IMG","selector":"body > img.top"}]}},
-"network-dependency-tree-insight":{"score":0,"scoreDisplayMode":"numeric","details":{"type":"list","items":[{"type":"list-section","value":{"type":"table","items":[{"origin":"https://cdn.example","wastedMs":300}]}}]}}
-}}
-JSON
+echo
+done
 "#;
 
-    const PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width\">\n  <title>x</title>\n  <script src=\"a.js\"></script>\n</head>\n<body>\n  <img class=\"top\" src=\"a.png\" alt=\"a\" width=\"300\" height=\"200\">\n  <img class=\"low\" src=\"a.png\" alt=\"b\" width=\"300\" height=\"200\">\n  <p>Pale words</p>\n  <input aria-labeledby=\"x\" title=\"q\">\n</body>\n</html>\n";
+    const PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width\">\n  <title>x</title>\n  <script src=\"a.js\"></script>\n</head>\n<body>\n<input aria-labeledby=\"p\">\n<p id=\"p\">Text</p>\n</body>\n</html>\n";
 
-    struct Setup {
-        dir: tempfile::TempDir,
-        fake: PathBuf,
-        log: PathBuf,
-    }
-
-    fn setup() -> Setup {
-        let dir = project(&[("site/index.html", PAGE), ("site/a.js", "window.a = 1;")]);
+    fn setup(speed: &str, access: &str) -> tempfile::TempDir {
+        let dir = project(&[
+            ("site/index.html", PAGE),
+            ("site/a.js", "window.a = 1;"),
+            ("speed", speed),
+            ("access", access),
+            ("chrome", ""),
+            (
+                "rasp.toml",
+                "[audit.web]\nform-factors = [\"mobile\"]\nruns = 1\n",
+            ),
+        ]);
         write(dir.path(), "site/a.png", png(300, 200));
+        write(dir.path(), "fake", FAKE);
+        std::fs::set_permissions(
+            dir.path().join("fake"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
         track(dir.path());
-        let fake = dir.path().join(".git/fake-lighthouse");
-        std::fs::write(&fake, FAKE).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let log = dir.path().join(".git/log");
-        Setup { dir, fake, log }
+        dir
     }
 
-    impl Setup {
-        fn run(&self, args: &[&str], access: &str) -> std::process::Output {
-            let mut all = vec!["site", "--runs", "1"];
-            all.extend(args);
-            rasp(
-                self.dir.path(),
-                &all,
-                &[
-                    ("RASP_LIGHTHOUSE", &self.fake),
-                    ("CHROME_PATH", &self.fake),
-                    ("FAKE_SITE", &self.dir.path().join("site")),
-                    ("FAKE_LOG", &self.log),
-                    ("FAKE_ACCESS", Path::new(access)),
-                ],
-            )
-        }
-
-        fn page(&self) -> String {
-            read(self.dir.path(), "site/index.html")
-        }
+    fn run(dir: &tempfile::TempDir) -> std::process::Output {
+        rasp(
+            dir.path(),
+            &[
+                "site",
+                "--chrome",
+                "chrome",
+                "--no-cache",
+                "--fix",
+                "--unsafe",
+                "--output-format",
+                "json",
+            ],
+            &[("RASP_LIGHTHOUSE", &dir.path().join("fake"))],
+        )
     }
 
     #[test]
-    fn a_run_that_painted_nothing_is_repeated() {
-        let setup = setup();
-        write(setup.dir.path(), ".git/flaky", "");
-        let output = setup.run(&["--form-factor", "mobile"], "1");
-        assert!(
-            said(&output).contains("performance 80"),
-            "{}",
-            said(&output)
-        );
-        let runs = std::fs::read_to_string(&setup.log).unwrap();
-        assert_eq!(runs.lines().count(), 2, "{runs}");
-    }
-
-    #[test]
-    fn scores_before_and_after_are_shown() {
-        let setup = setup();
-        let output = setup.run(&["--fix"], "1");
-        assert_eq!(
-            setup.page(),
-            PAGE.replace("labeledby", "labelledby"),
-            "{}",
-            said(&output)
-        );
-        assert!(
-            said(&output).contains("/ [mobile]: performance 80 to 80, accessibility 90 to 100"),
-            "{}",
-            said(&output)
-        );
+    fn scores_rise_and_the_origin_that_lighthouse_names_is_connected_early() {
+        let dir = setup("0.95", "1");
+        let output = run(&dir);
+        let page = read(dir.path(), "site/index.html");
+        for part in [
+            "<link rel=\"preconnect\" href=\"https://cdn.example\" crossorigin>",
+            "<script src=\"a.js\" defer>",
+            "aria-labelledby",
+        ] {
+            assert!(page.contains(part), "{part}: {page}\n{}", said(&output));
+        }
+        let scores = report(&output)["fixes"]["scores"].clone();
+        assert_eq!(scores.as_array().unwrap().len(), 2, "{scores}");
+        drop(run(&dir));
+        assert_eq!(read(dir.path(), "site/index.html"), page, "twice");
     }
 
     #[test]
     fn a_fix_that_lowers_a_score_is_undone_and_the_others_stay() {
-        let setup = setup();
-        let output = setup.run(&["--fix", "--unsafe"], "0.5");
-        let page = setup.page();
-        assert!(page.contains("aria-labeledby"), "{page}");
-        assert!(page.contains("<script src=\"a.js\" defer>"), "{page}");
-        assert!(
-            said(&output).contains(
-                "Undid aria-attribute in 1 place: accessibility on / [mobile] went from 90 to 50"
+        for (speed, access, gone, kept, reason) in [
+            (
+                "0.95",
+                "0.5",
+                "aria-labelledby",
+                "defer",
+                "went from 90 to 50",
             ),
-            "{}",
-            said(&output)
-        );
-        git(setup.dir.path(), &["add", "-A"]);
-        drop(setup.run(&["--fix", "--unsafe"], "0.5"));
-        assert_eq!(setup.page(), page, "twice");
-    }
-
-    #[test]
-    fn what_lighthouse_measured_is_used() {
-        let setup = setup();
-        let output = setup.run(&["--fix", "--unsafe"], "1");
-        let page = setup.page();
-        for part in [
-            "alt=\"a\" width=\"300\" height=\"200\" fetchpriority=\"high\">",
-            "alt=\"b\" width=\"300\" height=\"200\" loading=\"lazy\">",
-            "  <link rel=\"preconnect\" href=\"https://cdn.example\">\n  <script src=\"a.js\" defer>",
+            ("0.6", "1", "defer", "aria-labelledby", "went from 80 to 60"),
         ] {
-            assert!(page.contains(part), "{part}: {page}\n{}", said(&output));
+            let dir = setup(speed, access);
+            let output = run(&dir);
+            let page = read(dir.path(), "site/index.html");
+            assert!(!page.contains(gone), "{gone}: {page}\n{}", said(&output));
+            assert!(page.contains(kept), "{kept}: {page}\n{}", said(&output));
+            assert_eq!(count(&output, "undone"), 1, "{}", said(&output));
+            assert!(said(&output).contains(reason), "{}", said(&output));
         }
-        drop(setup.run(&["--fix", "--unsafe"], "1"));
-        assert_eq!(setup.page(), page, "twice");
     }
 
     #[test]
-    fn an_image_far_larger_than_shown_is_shrunk_once() {
-        let setup = setup();
-        let root = setup.dir.path();
-        let page = PAGE.replace(
-            "</body>",
-            "<img src=\"big.png\" alt=\"c\" width=\"100\" height=\"50\">\n</body>",
-        );
-        write(root, "site/index.html", &page);
-        write(root, "site/big.png", photo(1600, 800));
-        git(root, &["add", "-A"]);
-        let before = std::fs::metadata(root.join("site/big.png")).unwrap().len();
-        drop(setup.run(&["--fix"], "1"));
-        let same = std::fs::metadata(root.join("site/big.png")).unwrap().len();
-        assert_eq!(same, before, "only with --unsafe");
-        let output = setup.run(&["--fix", "--unsafe"], "1");
-        let small = std::fs::read(root.join("site/big.png")).unwrap();
-        assert!((small.len() as u64) < before, "{}", said(&output));
-        let width = u32::from_be_bytes(small[16..20].try_into().unwrap());
-        assert!((200..=300).contains(&width), "{width}");
-        assert!(
-            setup.page().contains("width=\"100\" height=\"50\""),
-            "attributes"
-        );
-        drop(setup.run(&["--fix", "--unsafe"], "1"));
-        assert_eq!(
-            std::fs::read(root.join("site/big.png")).unwrap(),
-            small,
-            "twice"
-        );
-    }
-
-    #[test]
-    fn an_image_that_git_cannot_restore_is_left_alone() {
-        let setup = setup();
-        let root = setup.dir.path();
-        let page = PAGE.replace(
-            "</body>",
-            "<img src=\"big.png\" alt=\"c\" width=\"100\" height=\"50\">\n</body>",
-        );
-        write(root, "site/index.html", &page);
-        write(root, "site/big.png", photo(1500, 750));
-        git(root, &["add", "-A"]);
-        let changed = photo(1600, 800);
-        write(root, "site/big.png", &changed);
-        drop(setup.run(&["--fix", "--unsafe"], "1"));
-        assert_eq!(
-            std::fs::read(root.join("site/big.png")).unwrap(),
-            changed,
-            "not in git"
-        );
-    }
-
-    #[test]
-    #[ignore = "downloads Chrome for Testing and Lighthouse; run with --ignored"]
-    fn real_lighthouse_scores_rise() {
-        let has_node = std::process::Command::new("node")
-            .arg("--version")
-            .output()
-            .is_ok();
-        if !has_node {
-            return;
-        }
-        let dir = super::garden();
+    fn minifying_is_turned_on_when_lighthouse_finds_files_that_are_not_minified() {
+        let config = "export default { build: { minify: false } };\n";
+        let dir = setup("0.95", "1");
+        write(dir.path(), "vite.config.js", config);
+        write(dir.path(), ".gitignore", "dist/\n");
+        write(dir.path(), "index.html", super::whole("", "x"));
+        write(dir.path(), "public/a.js", "window.a = 1;");
         track(dir.path());
         let output = rasp(
             dir.path(),
-            &["site", "--runs", "1", "--fix", "--output-format", "json"],
-            &[],
+            &[
+                "dist",
+                "--chrome",
+                "chrome",
+                "--no-cache",
+                "--fix",
+                "--unsafe",
+                "--build",
+                super::COPY,
+                "--output-format",
+                "json",
+            ],
+            &[("RASP_LIGHTHOUSE", &dir.path().join("fake"))],
         );
-        let report: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .unwrap_or_else(|error| panic!("{error}: {}", said(&output)));
-        for (before, after) in report["before"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(report["results"].as_array().unwrap())
-        {
-            for category in ["accessibility", "best-practices"] {
-                let score = |result: &serde_json::Value| {
-                    result["median"]["scores"][category].as_f64().unwrap()
-                };
-                assert!(score(after) > score(before), "{category}: {report}");
-            }
-        }
-        assert_eq!(read(dir.path(), "site/index.html"), super::REPAIRED);
+        assert_eq!(
+            read(dir.path(), "vite.config.js"),
+            config.replace("false", "true"),
+            "{}",
+            said(&output)
+        );
+        assert_eq!(count(&output, "fixed"), 2, "{}", said(&output));
     }
 
     #[test]
-    fn problems_from_lighthouse_have_a_place() {
-        let setup = setup();
-        let output = setup.run(&["--output-format", "json"], "1");
-        let all = problems(&output);
-        let contrast: Vec<_> = all
-            .iter()
-            .filter(|problem| problem["rule"] == "color-contrast")
-            .collect();
-        assert_eq!(contrast.len(), 1, "one for both form factors: {all:?}");
-        let contrast = contrast[0];
-        assert_eq!(contrast["from"], "lighthouse", "{contrast}");
-        assert_eq!(contrast["file"], "site/index.html", "{contrast}");
-        assert_eq!(contrast["line"], 12, "{contrast}");
-        assert_eq!(contrast["message"], "Expected contrast ratio of 4.5:1");
-        assert_eq!(contrast["expected"], "Low-contrast text is hard to read.");
-        assert_eq!(setup.page(), PAGE, "an audit never edits");
+    fn one_slow_run_does_not_undo_a_fix() {
+        let dir = setup("0.95", "1");
+        write(dir.path(), "noise", "");
+        let output = run(&dir);
+        assert_eq!(count(&output, "undone"), 0, "{}", said(&output));
     }
+}
+
+#[test]
+fn a_folder_built_from_files_that_rasp_cannot_read_is_not_edited() {
+    let text = "Water the roses early in the morning, before the sun is high.";
+    let page = whole(
+        "",
+        &format!("<p>{text}</p><a href=\"https://x.example/\" target=\"_blank\">More</a>"),
+    );
+    for (path, source) in [
+        ("views/index.pug", format!("p {text}\n")),
+        ("content/index.adoc", format!("= Roses\n\n{text}\n")),
+        (
+            "src/index.php",
+            format!("<?php head(); ?>\n<p>{text}</p>\n"),
+        ),
+        ("content/index.md", format!("# Roses\n\n{text}\n")),
+        (
+            "content/roses.json",
+            format!("{{ \"text\": \"{text}\" }}\n"),
+        ),
+        (
+            "Makefile",
+            "docs: src\n\tpandoc src/a.md -o docs/index.html\n\ttool src docs\n".to_owned(),
+        ),
+    ] {
+        let dir = project(&[("docs/index.html", &page), (path, &source)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert_eq!(output.status.code(), Some(2), "{path}: {}", said(&output));
+        assert!(said(&output).contains("--build"), "{path}");
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{path}");
+    }
+    let dir = project(&[
+        ("docs/index.html", &page),
+        (
+            "package.json",
+            r#"{"scripts":{"start":"http-server docs","build":"tsc"}}"#,
+        ),
+        ("README.md", text),
+    ]);
+    track(dir.path());
+    drop(rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]));
+    assert!(
+        read(dir.path(), "docs/index.html").contains("noopener"),
+        "written by hand"
+    );
+}
+
+#[test]
+fn scripts_of_one_page_change_together_or_not_at_all() {
+    let head = |scripts: &str| {
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n{scripts}</head>\n<body>x</body>\n</html>\n"
+        )
+    };
+    let (one, two, three) = (
+        "<script src=\"one.js\"></script>\n",
+        "<script src=\"two.js\"></script>\n",
+        "<script src=\"three.js\"></script>\n",
+    );
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        (".gitignore", "dist/\n"),
+        ("dist/a.html", &head(&format!("{one}{two}"))),
+        ("dist/b.html", &head(&format!("{three}{one}"))),
+        ("src/one.njk", one),
+        ("src/two.njk", two),
+        ("src/three.njk", three),
+    ]);
+    for name in ["one", "two", "three"] {
+        write(dir.path(), &format!("dist/{name}.js"), "window.x = 1;");
+    }
+    track(dir.path());
+    let output = proposed(&dir, "dist");
+    assert_eq!(count(&output, "planned"), 3, "{}", said(&output));
+    let locked = dir.path().join("src/two.njk");
+    let mut rights = std::fs::metadata(&locked).unwrap().permissions();
+    rights.set_readonly(true);
+    std::fs::set_permissions(&locked, rights).unwrap();
+    let output = proposed(&dir, "dist");
+    assert_eq!(count(&output, "planned"), 0, "{}", said(&output));
+    assert!(left(&output, "render-blocking-script").contains("change together"));
+}
+
+#[test]
+fn a_source_that_cannot_be_parsed_is_named() {
+    let page = whole("", "<img src=\"p.png\" alt=\"A plum\">");
+    let image = "<b><img src=\"p.png\" alt=\"A plum\" /></b>";
+    let large = format!("const a = {image};\n// {}\n", "x".repeat(1_100_000));
+    for (source, reason) in [
+        (format!("const a = {image};\nconst = 1;\n"), "cannot parse"),
+        (large, "larger than 1 MB"),
+    ] {
+        let dir = built(&[("src/a.jsx", &source)], &page);
+        write(dir.path(), "dist/p.png", png(30, 20));
+        let output = proposed(&dir, "dist");
+        let why = left(&output, "image-dimensions");
+        assert!(why.contains("src/a.jsx"), "{why}");
+        if cfg!(feature = "js") || reason.contains("larger") {
+            assert!(why.contains(reason), "{why}");
+        }
+    }
+}
+
+#[test]
+fn a_header_value_that_the_build_prints_is_hidden() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = built(&[("src/index.html", &page)], &page);
+    for build in [
+        "grep -q noopener src/index.html && echo $TOKEN && exit 1; mkdir -p dist && cp src/index.html dist/",
+        "echo $TOKEN; exit 1",
+    ] {
+        let secret = Path::new("supersecretvalue");
+        let output = rasp(
+            dir.path(),
+            &[
+                "dist",
+                "--static-only",
+                "--fix",
+                "--header-env",
+                "X-Token=TOKEN",
+                "--build",
+                build,
+            ],
+            &[("TOKEN", secret)],
+        );
+        let said = said(&output);
+        assert!(said.contains("failed (exit"), "{said}");
+        assert!(!said.contains("supersecretvalue"), "{said}");
+    }
+}
+
+fn mcp(dir: &Path, arguments: &Value) -> Value {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for request in [
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"audit_fix","arguments":arguments}}),
+    ] {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let answer = lines
+        .find_map(|line| {
+            let answer: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            (answer["id"] == 2).then_some(answer)
+        })
+        .unwrap();
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "clean exit");
+    answer["result"]["structuredContent"].clone()
+}
+
+#[test]
+fn the_tool_for_agents_shows_a_diff_first_and_fixes_when_told() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let mut asked = serde_json::json!({ "target": "site", "static_only": true, "dry_run": true });
+    let shown = mcp(dir.path(), &asked);
+    assert!(
+        shown["diff"].as_str().unwrap().contains("noopener"),
+        "{shown}"
+    );
+    assert_eq!(shown["repairs"][0]["state"], "planned", "{shown}");
+    assert_eq!(read(dir.path(), "site/index.html"), page, "a dry run");
+    asked["dry_run"] = false.into();
+    let done = mcp(dir.path(), &asked);
+    assert_eq!(done["repairs"][0]["state"], "fixed", "{done}");
+    assert!(read(dir.path(), "site/index.html").contains("rel=\"noopener\""));
+}
+
+fn kept(files: &[(&str, &str)], page: &str) -> Option<String> {
+    let mut all = vec![("index.html", page)];
+    all.extend(files);
+    let dir = project(&all);
+    write(dir.path(), "a.png", png(600, 400));
+    write(dir.path(), "logo.png", png(400, 100));
+    track(dir.path());
+    let output = rasp(dir.path(), &[".", "--static-only", "--fix"], &[]);
+    let after = read(dir.path(), "index.html");
+    (after != page).then(|| format!("{after}\n{}", said(&output)))
+}
+
+#[test]
+fn css_that_the_other_dimension_would_wake_up_is_seen() {
+    let image = "<img class=\"i\" src=\"logo.png\" alt=\"x\">";
+    for (css, body) in [
+        (
+            "img{max-width:100%;height:auto}",
+            "<img src=\"logo.png\" alt=\"x\" height=\"40\">",
+        ),
+        (
+            ".i{width:auto}",
+            "<img class=\"i\" src=\"logo.png\" alt=\"x\" width=\"200\">",
+        ),
+        (
+            ".i{color:red; @media (min-width:1px){max-width:50%}}",
+            image,
+        ),
+        (
+            "@layer u{.i{@media (width >= 48rem){ height:2.5rem }}}",
+            image,
+        ),
+        ("img{&.round{border-radius:50%} max-width:50%;}", image),
+        ("@MEDIA (min-width:1px){.i{max-width:50%}}", image),
+        ("@scope (body){:scope img{max-width:50%}}", image),
+        (
+            "b{background:url(//x.example/*.png)}.i{max-width:50%}/* x */",
+            image,
+        ),
+        ("b:after{content:\"/*\"}.i{max-width:50%}/* x */", image),
+        ("img{width:50%;height:100}", image),
+        ("img{width:50%;height:auto}.i{height:revert-layer}", image),
+        (".i{content:url(a.png)}", image),
+    ] {
+        let page = whole(&format!("<style>{css}</style>\n"), body);
+        assert_eq!(kept(&[], &page), None, "{css}");
+    }
+    for css in [
+        "img{width:50%;height:auto}",
+        "b{&.x{ width:3px } color:red}",
+        ".i{width:200px;height:50px;@media print{max-width:50%}}",
+    ] {
+        let page = whole(&format!("<style>{css}</style>\n"), image);
+        assert!(kept(&[], &page).is_some(), "{css}");
+    }
+}
+
+#[test]
+fn sizes_that_a_script_brings_need_unsafe() {
+    let image = "<div class=\"box\" id=\"b\"><img src=\"a.png\" alt=\"x\"></div>";
+    for (head, script, file) in [
+        (
+            "",
+            "<script src=\"https://cdn.tailwindcss.com\"></script>",
+            "",
+        ),
+        (
+            "",
+            "<script src=\"m.js\"></script>",
+            "document.head.insertAdjacentHTML('beforeend', '<style>img{max-width:100%}</style>')",
+        ),
+        (
+            "",
+            "<script src=\"m.js\"></script>",
+            "t.innerHTML = `<slot></slot>`; s = '::slotted(img){max-width:50%}'",
+        ),
+        (
+            "",
+            "<x-card><template shadowrootmode=\"open\"><style>::slotted(img){max-width:50%}</style></template></x-card>",
+            "",
+        ),
+        (
+            "",
+            "<script type=\"module\">import './m.js'</script>",
+            "document.images[0].style.width = '50%'",
+        ),
+        (
+            "<style>.box.open img{max-width:90%}</style>\n",
+            "<script src=\"m.js\"></script>",
+            "b.classList.add('open')",
+        ),
+        (
+            "<style>.box[data-open=true] img{max-height:100px}</style>\n",
+            "<script src=\"m.js\"></script>",
+            "b.dataset.open = true",
+        ),
+        (
+            "<style>.full{max-width:50%}</style>\n",
+            "<script src=\"m.js\"></script>",
+            "const k = 'full'; b.firstChild.classList.toggle(k)",
+        ),
+    ] {
+        let page = whole(head, &format!("{image}\n{script}"));
+        assert_eq!(kept(&[("m.js", file)], &page), None, "{head}{script}{file}");
+    }
+    for (head, script, file) in [
+        (
+            "<style>.menu.open{max-height:90%}</style>\n",
+            "<script src=\"m.js\"></script>",
+            "b.classList.add('open')",
+        ),
+        (
+            "",
+            "<script async src=\"https://www.googletagmanager.com/gtag/js?id=1\"></script>",
+            "",
+        ),
+    ] {
+        let page = whole(head, &format!("{image}\n{script}"));
+        assert!(kept(&[("m.js", file)], &page).is_some(), "{head}{script}");
+    }
+}
+
+#[test]
+fn an_aria_name_that_a_script_writes_stays() {
+    let page = whole(
+        "",
+        "<nav id=\"m\" aria-hiden=\"true\"><a href=\"/\">Home</a></nav><script src=\"m.js\"></script>",
+    );
+    for script in [
+        "m.setAttribute('aria-hiden', 'false')",
+        "m.removeAttribute(\"aria-hiden\")",
+    ] {
+        assert_eq!(kept(&[("m.js", script)], &page), None, "{script}");
+    }
+    assert!(kept(&[("m.js", "go()")], &page).is_some(), "not named");
+}
+
+#[test]
+fn a_page_with_a_fixed_width_gets_no_viewport_by_itself() {
+    let bare = |head: &str, body: &str| {
+        whole(head, body).replace(
+            "<meta name=\"viewport\" content=\"width=device-width\">\n",
+            "",
+        )
+    };
+    let wide =
+        "<style>.page{ width:960px } @media (prefers-color-scheme: dark){b{color:red}}</style>\n";
+    let no_width = "<meta name=\"viewport\" content=\"user-scalable=no\">\n";
+    for (head, body) in [
+        (wide, "<p>x</p>"),
+        ("", "<table width=\"960\"><tr><td>x</td></tr></table>"),
+        ("", "<div style=\"width: 960px\">x</div>"),
+        ("", "<div style=\"width:960px !important\">x</div>"),
+        ("", "<div style=\"width:60em\">x</div>"),
+        (no_width, "<div style=\"width: 960px\">x</div>"),
+        (
+            "",
+            "<img src=\"a.png\" alt=\"x\" width=\"600\" height=\"400\">",
+        ),
+    ] {
+        assert_eq!(kept(&[], &bare(head, body)), None, "{head}{body}");
+    }
+    for head in [
+        "",
+        "<style>@media (max-width: 600px){b{width:9px}}</style>\n",
+    ] {
+        let after = kept(&[], &bare(head, "<p style=\"width: 100px\">x</p>"));
+        assert!(after.is_some_and(|after| after.contains("width=device-width")));
+    }
+    let after = kept(&[], &bare(no_width, "<p>x</p>")).unwrap();
+    assert!(
+        after.contains("content=\"width=device-width, initial-scale=1, user-scalable=no\""),
+        "{after}"
+    );
+}
+
+#[test]
+fn text_that_is_filled_in_later_is_not_copied() {
+    let page = |body: &str| whole("", body).replace("<title>x</title>\n", "");
+    for body in [
+        "<h1>{{ heading }}</h1>",
+        "<h1 x-text=\"name\">Loading</h1>",
+        "<h1><span data-i18n=\"home\">Home</span></h1>",
+        "<h1 style=\"display: none\">Hidden</h1>",
+    ] {
+        assert_eq!(kept(&[], &page(body)), None, "{body}");
+    }
+    for (body, title) in [
+        (
+            "<h1><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>の本</h1>",
+            "<title>漢字の本</title>",
+        ),
+        (
+            "<h1>Not found<button>Close</button></h1>",
+            "<title>Not found</title>",
+        ),
+    ] {
+        let after = kept(&[], &page(body)).unwrap_or_default();
+        assert!(after.contains(title), "{after}");
+    }
+    let figure = |caption: &str| {
+        whole(
+            "",
+            &format!(
+                "<figure><img src=\"a.png\" width=\"600\" height=\"400\"><figcaption>{caption}</figcaption></figure>"
+            ),
+        )
+    };
+    assert_eq!(kept(&[], &figure("{{ cap }}")), None, "a caption");
+    let after = kept(
+        &[],
+        &figure("A fox <a href=\"#fn1\">[1]</a><button>Zoom</button>"),
+    );
+    assert!(after.is_some_and(|after| after.contains("alt=\"A fox\"")));
+}
+
+#[test]
+fn a_hash_in_the_settings_of_the_server_pins_the_styles() {
+    let page = whole(
+        "<style>@font-face{font-family:Foo;src:url(f.woff2)}</style>\n",
+        "x",
+    );
+    let policy = "Content-Security-Policy: style-src 'sha256-AbCd='";
+    for file in ["_headers", "vercel.json", ".htaccess"] {
+        assert_eq!(kept(&[(file, policy)], &page), None, "{file}");
+    }
+    assert!(kept(&[("_headers", "X-A: b")], &page).is_some(), "no hash");
+    let icons = whole(
+        "<style>@font-face{font-family:\"mysite\";src:url(f.woff2)}\n[class^=\"i-\"]:before{font-family:mysite}.i-home:before{content:\"\\68\"}</style>\n",
+        "x",
+    );
+    assert_eq!(kept(&[], &icons), None, "an icon font");
+}
+
+#[test]
+fn a_language_that_the_text_does_not_speak_is_not_set() {
+    let german =
+        "<p>Wir haben das Haus mit dem Garten nicht gefunden, und der Weg war sehr weit.</p>";
+    let english = "<p>We have not found the house with the garden, and the way is far for you.</p>";
+    let page = |head: &str, body: &str| whole(head, body).replace(" lang=\"en\"", "");
+    let locale = "<meta property=\"og:locale\" content=\"en_US\">\n";
+    assert_eq!(kept(&[], &page(locale, german)), None, "its own tag");
+    assert!(kept(&[], &page(locale, english)).is_some(), "it agrees");
+}
+
+#[test]
+fn folders_that_git_marks_as_generated_are_not_edited() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    for (attributes, edited) in [
+        ("docs/** linguist-generated\n", false),
+        (
+            "docs/** -linguist-generated\nother/** linguist-generated\n",
+            true,
+        ),
+    ] {
+        let dir = project(&[("docs/index.html", &page), (".gitattributes", attributes)]);
+        track(dir.path());
+        drop(rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]));
+        let after = read(dir.path(), "docs/index.html");
+        assert_eq!(after != page, edited, "{attributes}");
+    }
+}
+
+#[test]
+fn blank_dimensions_count_as_missing_in_the_audit_and_in_the_fix() {
+    let page = whole(
+        "",
+        "<img src=\"a.png\" width=\"\" height=\"\" alt=\"\"><img src=\"a.png\" width=\"50%\" alt=\"\">",
+    );
+    let after = kept(&[], &page).unwrap();
+    assert!(after.contains("width=\"600\" height=\"400\""), "{after}");
+}
+
+#[test]
+fn words_about_generating_do_not_make_a_page_generated() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">More</a>";
+    for head in [
+        "<meta name=\"description\" content=\"Power generated by wind\">\n",
+        "<meta name=\"generator\" content=\"Hugo Boss CMS\">\n",
+    ] {
+        assert!(kept(&[], &whole(head, link)).is_some(), "{head}");
+    }
+    for head in [
+        "<!-- generated by pages.py -->\n",
+        "<meta name=\"generator\" content=\"Hugo 0.111\">\n",
+        "<meta name=\"generator\" content=\"Hugo Blox Builder 5.9.6\">\n",
+        "<meta name=\"generator\" content=\"mkdocs-1.5.3, mkdocs-material-9\">\n",
+    ] {
+        assert_eq!(kept(&[], &whole(head, link)), None, "{head}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_cleans_ignored_files_and_two_built_folders_work() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[
+        (".gitignore", "one/\ntwo/\n.rasp/\n"),
+        ("src/a.njk", &page),
+        ("src/b.njk", &page.replace("More", "Less")),
+        ("one/index.html", &page),
+        ("two/index.html", &page.replace("More", "Less")),
+    ]);
+    track(dir.path());
+    let build = "git clean -fdXq; mkdir -p one two; cp src/a.njk one/index.html; cp src/b.njk two/index.html";
+    let output = rasp(
+        dir.path(),
+        &["one", "two", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    for source in ["src/a.njk", "src/b.njk"] {
+        assert!(
+            read(dir.path(), source).contains("noopener"),
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_css_state_or_a_class_that_a_script_changes_never_hides_a_size() {
+    let image = "<div class=\"box\" id=\"b\"><img src=\"a.png\" alt=\"x\"></div>";
+    for (css, script) in [
+        (".box{&.open img{max-width:50%}}", "b.classList.add('open')"),
+        ("img:not(:hover){max-width:50%}", ""),
+        (
+            ".box:not(.open) img{max-width:50%}",
+            "b.classList.toggle('open')",
+        ),
+        (
+            "img{width:50%}.box img{ height:auto }",
+            "b.classList.remove('box')",
+        ),
+        (
+            ".box.open img{max-width:50%}",
+            "jsx('div', { className: t ? 'box open' : 'box' })",
+        ),
+        (".box.open img{max-width:50%}", "toggle_class(b, 'open', e)"),
+    ] {
+        let page = whole(
+            &format!("<style>{css}</style>\n"),
+            &format!("{image}\n<script src=\"m.js\"></script>"),
+        );
+        assert_eq!(kept(&[("m.js", script)], &page), None, "{css} {script}");
+    }
+    for script in [
+        "<script type=\"importmap\">{\"imports\":{\"tw\":\"https://cdn.example/tw.js\"}}</script><script type=\"module\">import 'tw'</script>",
+        "<script>import('./m.js')</script>",
+        "<script>j=d.createElement('script');j.src='https://www.googletagmanager.com/gtm.js?id='+i</script>",
+    ] {
+        let page = whole("", &format!("{image}\n{script}"));
+        let module = [("m.js", "document.images[0].style.width = '50%'")];
+        assert_eq!(kept(&module, &page), None, "{script}");
+    }
+}
+
+#[test]
+fn a_page_whose_head_is_not_written_gets_its_tags() {
+    let page = "<!doctype html>\n<html lang=\"en\"><body><p>Hello</p></body></html>\n";
+    let after = kept(&[], page).unwrap();
+    assert!(
+        after.contains("<meta charset=\"utf-8\">") && after.contains("width=device-width"),
+        "{after}"
+    );
+}
+
+#[test]
+fn a_manifest_that_describes_the_site_is_not_its_source() {
+    let page = whole(
+        "",
+        "<p>Fast notes for busy people, today and tomorrow.</p><a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let about = "{\"description\":\"Fast notes for busy people, today and tomorrow.\"}";
+    let dir = project(&[("web/index.html", &page), ("package.json", about)]);
+    track(dir.path());
+    drop(rasp(dir.path(), &["web", "--static-only", "--fix"], &[]));
+    assert!(read(dir.path(), "web/index.html").contains("noopener"));
+}
+
+#[test]
+fn a_font_that_stays_as_it_is_has_a_reason() {
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">\n", "x");
+    let face = "@font-face{font-family:Acme;src:url(a.woff2)}";
+    for (css, reason) in [
+        (
+            format!("{face} .a-x:before{{font-family:Acme;content:'x'}}"),
+            "icon font",
+        ),
+        (format!("/* generated by a tool */ {face}"), "generated"),
+    ] {
+        let dir = project(&[("index.html", &page), ("a.css", &css)]);
+        track(dir.path());
+        let output = proposed(&dir, ".");
+        assert!(left(&output, "font-display").contains(reason), "{css}");
+    }
+    let css = format!("{face} .icon-list li{{font-family:Acme}}");
+    let dir = project(&[("index.html", &page), ("a.css", &css)]);
+    track(dir.path());
+    assert_eq!(count(&proposed(&dir, "."), "planned"), 1, "a text font");
+}
+
+#[test]
+fn chosen_pages_keep_script_groups_whole_and_only_report_themselves() {
+    let page = |scripts: &str| whole("", "x").replace("</head>", &format!("{scripts}</head>"));
+    let shared = "<script src=\"one.js\"></script>\n";
+    let more = "<script src=\"two.js\"></script>\n";
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        (".gitignore", "dist/\n"),
+        ("dist/a.html", &page(shared)),
+        ("dist/b.html", &page(&format!("{shared}{more}"))),
+        ("dist/one.js", "x = 1"),
+        ("dist/two.js", "y = 1"),
+        ("src/one.njk", shared),
+        ("src/two.njk", more),
+    ]);
+    track(dir.path());
+    assert_eq!(count(&proposed(&dir, "dist"), "planned"), 2);
+    let output = rasp(
+        dir.path(),
+        &[
+            "dist",
+            "--static-only",
+            "--fix",
+            "--unsafe",
+            "--dry-run",
+            "--page",
+            "/a.html",
+            "--output-format",
+            "json",
+        ],
+        &[],
+    );
+    let text = left(&output, "render-blocking-script");
+    if count(&output, "planned") == 0 {
+        assert!(text.contains("did not choose"), "{text}");
+    }
+    let left = &report(&output)["fixes"]["left"];
+    assert!(!left.to_string().contains("b.html"), "{left}");
+}
+
+#[test]
+fn the_reason_for_no_language_says_that_the_text_is_in_another_one() {
+    let german =
+        "<p>Wir haben das Haus mit dem Garten nicht gefunden, und der Weg war sehr weit.</p>";
+    let page = whole("<meta property=\"og:locale\" content=\"en_US\">\n", german)
+        .replace(" lang=\"en\"", "");
+    let dir = project(&[("index.html", &page)]);
+    track(dir.path());
+    assert!(left(&proposed(&dir, "."), "html-lang").contains("another one"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_is_killed_while_a_build_cleans_the_folder_is_put_back() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = built(&[("src/index.html", &page)], &page);
+    write(dir.path(), ".gitignore", "dist/\n.rasp/\n");
+    let build = "git clean -fdXq; mkdir -p dist; cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; sleep 1; fi";
+    let args = ["dist", "--static-only", "--fix", "--build", build];
+    let output = rasp(dir.path(), &args, &[]);
+    assert_eq!(output.status.code(), None, "{}", said(&output));
+    assert!(read(dir.path(), "src/index.html").contains("noopener"));
+    let calm = "mkdir -p dist; cp src/index.html dist/";
+    let args = [
+        "dist",
+        "--static-only",
+        "--fix",
+        "--page",
+        "/none/",
+        "--build",
+        calm,
+    ];
+    let output = rasp(dir.path(), &args, &[]);
+    assert!(
+        said(&output).contains("put 1 file back"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), "src/index.html"), page);
+}
+
+#[test]
+fn a_closed_pipe_with_a_header_stays_silent() {
+    let page = whole("", "<img src=\"a.png\">".repeat(3000).as_str());
+    let dir = project(&[("site/index.html", &page)]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "site", "--static-only"])
+        .args(["--output-format", "json", "--header-env", "X-Token=TOKEN"])
+        .env("TOKEN", "supersecretvalue")
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
+#[test]
+fn a_page_that_a_program_or_a_recipe_writes_is_a_built_page() {
+    let page = whole(
+        "",
+        "<h1>Report</h1>\n<p>Fast notes for busy people, today and tomorrow.</p>\n<p>Nothing else is needed for a good day.</p>\n<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let body = "<p>Fast notes for busy people, today and tomorrow.</p>\n<p>Nothing else is needed for a good day.</p>";
+    let program = format!("PAGE = \"\"\"{body}\"\"\"\n");
+    for (name, text) in [
+        ("gen.py", program.as_str()),
+        ("gen.rb", program.as_str()),
+        ("src/main.rs", program.as_str()),
+        ("notes.typ", program.as_str()),
+        ("notes.xsl", body),
+        ("guide.md", body),
+        (
+            "Makefile",
+            "docs/index.html: page.in head.in\n\tcat head.in page.in > docs/index.html\n",
+        ),
+        ("Makefile", "all:\n\tpandoc guide.rst -o docs/index.html\n"),
+        (
+            "package.json",
+            "{\"scripts\":{\"build\":\"node build.js > docs/index.html\"}}",
+        ),
+        (
+            "build.js",
+            "fs.writeFileSync('docs/index.html', render())\n",
+        ),
+        ("scripts/build.sh", "cat page.in > docs/index.html\n"),
+        (
+            ".github/workflows/p.yml",
+            "jobs:\n  a:\n    steps:\n      - run: cat page.in > docs/index.html\n",
+        ),
+    ] {
+        let dir = project(&[("docs/index.html", &page), (name, text)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{name}");
+        assert!(!output.status.success(), "{name}: {}", said(&output));
+    }
+}
+
+#[test]
+fn a_program_that_only_reads_or_checks_a_page_does_not_own_it() {
+    let page = whole(
+        "",
+        "<p>Fast notes for busy people, today and tomorrow.</p>\n<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    for (name, text) in [
+        ("serve.py", "print(open_page('docs/index.html'))\n"),
+        ("scripts/check.sh", "grep -q title docs/index.html\n"),
+        ("scripts/copy.sh", "cp docs/index.html /tmp/x.html\n"),
+        ("Makefile", "serve:\n\tpython3 -m http.server -d docs\n"),
+        (
+            ".github/workflows/p.yml",
+            "on:\n  push:\n    paths: [docs/index.html]\n",
+        ),
+    ] {
+        let dir = project(&[("docs/index.html", &page), (name, text)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert!(
+            read(dir.path(), "docs/index.html").contains("noopener"),
+            "{name}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn the_journal_is_never_a_part_of_the_site() {
+    let lines = "<p>lorem ipsum dolor sit amet</p>\n".repeat(20_000);
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">More</a>\n";
+    let page = whole("", &format!("{link}{lines}"));
+    let dir = project(&[("index.html", &page), ("log.html", &page)]);
+    track(dir.path());
+    let output = rasp(dir.path(), &[".", "--static-only", "--fix"], &[]);
+    assert!(!said(&output).contains("journal"), "{}", said(&output));
+    assert!(!said(&output).contains("undone"), "{}", said(&output));
+    assert!(read(dir.path(), "index.html").contains("noopener"));
+    assert!(read(dir.path(), "log.html").contains("noopener"));
+}
+
+#[cfg(unix)]
+#[test]
+fn cleaning_the_cache_keeps_the_way_back() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = built(&[("src/index.html", &page)], &page);
+    let build =
+        "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; fi";
+    let args = ["dist", "--static-only", "--fix", "--build", build];
+    assert_eq!(rasp(dir.path(), &args, &[]).status.code(), None);
+    let cleaned = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["cache", "clean"])
+        .env("RASP_CACHE_DIR", dir.path().join("cache"))
+        .env("HOME", dir.path())
+        .env("XDG_CACHE_HOME", dir.path().join("cache"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(cleaned.status.success(), "{}", said(&cleaned));
+    let args = [
+        "dist",
+        "--static-only",
+        "--fix",
+        "--build",
+        "cp src/index.html dist/",
+    ];
+    let output = rasp(dir.path(), &args, &[]);
+    assert!(
+        said(&output).contains("put 1 file back"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_a_stopped_run_left_running_keeps_the_next_run_out() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = built(&[("src/index.html", &page)], &page);
+    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; sleep 9; fi";
+    let args = ["dist", "--static-only", "--fix", "--build", build];
+    assert_eq!(rasp(dir.path(), &args, &[]).status.code(), None);
+    let args = [
+        "dist",
+        "--static-only",
+        "--fix",
+        "--build",
+        "cp src/index.html dist/",
+    ];
+    let output = rasp(dir.path(), &args, &[]);
+    assert!(!output.status.success());
+    assert!(
+        said(&output).contains("something that a build started still runs"),
+        "{}",
+        said(&output)
+    );
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let output = rasp(dir.path(), &args, &[]);
+    assert!(
+        said(&output).contains("put 1 file back"),
+        "{}",
+        said(&output)
+    );
+    assert!(read(dir.path(), "src/index.html").contains("noopener"));
+}
+
+#[test]
+fn tags_are_written_the_way_the_file_writes_them() {
+    let closed = "<?xml version=\"1.0\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"en\">\n<head>\n<title>A page</title>\n</head>\n<body>\n<p>One<br />two</p>\n</body>\n</html>\n";
+    let after = kept(&[], closed).unwrap();
+    assert!(after.contains("<meta charset=\"utf-8\" />"), "{after}");
+    assert!(!after.contains("scale=1\">"), "{after}");
+    let open = closed.replace("<br />", "<br>");
+    let after = kept(&[], &open).unwrap();
+    assert!(after.contains("<meta charset=\"utf-8\">"), "{after}");
+}
+
+#[test]
+fn a_font_rule_inside_a_string_stays() {
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">\n", "x");
+    let css = "a::after{content:\"@font-face{font-family:Q;src:url(q.woff2)}\"}\n@font-face {\n  /* k */\n  font-family: X;\n  src: url(x.woff2);\n}\n";
+    let dir = project(&[("index.html", &page), ("a.css", css)]);
+    track(dir.path());
+    drop(rasp(dir.path(), &[".", "--static-only", "--fix"], &[]));
+    assert_eq!(
+        read(dir.path(), "a.css"),
+        css.replace("  /* k */", "  font-display: swap;\n  /* k */")
+    );
+}
+
+#[test]
+fn a_font_that_draws_symbols_on_a_page_stays() {
+    for (body, planned) in [
+        ("<span class=\"mi\">home</span>", 0),
+        ("<i class=\"mi\">&#xe001;</i>", 0),
+        ("<span class=\"mi\">Our Home</span>", 1),
+    ] {
+        let page = whole("<link rel=\"stylesheet\" href=\"a.css\">\n", body);
+        let css = "@font-face{font-family:Acme;src:url(a.woff2)} .mi{font-family:Acme}";
+        let dir = project(&[("index.html", &page), ("a.css", css)]);
+        track(dir.path());
+        assert_eq!(count(&proposed(&dir, "."), "planned"), planned, "{body}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_source_that_the_build_deletes_is_never_called_fixed() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = built(&[("src/index.html", &page)], &page);
+    let build =
+        "cp src/index.html dist/; if grep -q noopener src/index.html; then rm src/index.html; fi";
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    assert!(!output.status.success(), "{}", said(&output));
+    assert_eq!(read(dir.path(), "src/index.html"), page);
+}
+
+#[test]
+fn a_page_that_does_not_exist_is_an_error_and_a_folder_counts_once() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[("index.html", &page)]);
+    track(dir.path());
+    let output = rasp(
+        dir.path(),
+        &[".", "--static-only", "--fix", "--page", "/nope"],
+        &[],
+    );
+    assert!(!output.status.success());
+    assert!(said(&output).contains("--page"), "{}", said(&output));
+    let output = rasp(dir.path(), &[".", ".", "--static-only", "--fix"], &[]);
+    assert!(said(&output).contains("1 fix made"), "{}", said(&output));
+}
+
+const LINK: &str = "<a href=\"https://x.example/\" target=\"_blank\">More</a>";
+
+#[test]
+fn a_folder_that_is_only_read_or_copied_from_is_the_source() {
+    let page = whole("", LINK);
+    for script in [
+        "aws s3 sync docs s3://b --delete",
+        "pa11y-ci docs",
+        "find docs -name *.html | xargs tidy -e",
+        "vite docs",
+        "esbuild src/app.ts --bundle --outdir=docs",
+        "cp -r docs dist",
+    ] {
+        let package = serde_json::json!({ "scripts": { "check": script } }).to_string();
+        let dir = project(&[("docs/index.html", &page), ("package.json", &package)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert!(
+            read(dir.path(), "docs/index.html").contains("noopener"),
+            "{script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_task_in_a_toml_file_can_write_the_folder() {
+    let page = whole("", LINK);
+    for (file, text, built) in [
+        (
+            "pyproject.toml",
+            "[tool.poe.tasks]\nsite = \"python gen.py docs\"\n",
+            true,
+        ),
+        (
+            "mise.toml",
+            "[tasks.build]\nrun = [\"tool src -o docs\"]\n",
+            true,
+        ),
+        (
+            "mise.toml",
+            "[tasks.up]\nrun = \"rsync -a docs/ host:/www\"\n",
+            false,
+        ),
+        ("pyproject.toml", "[project]\nname = \"docs\"\n", false),
+    ] {
+        let dir = project(&[
+            ("docs/index.html", &page),
+            ("gen.py", "import sys\n"),
+            (file, text),
+        ]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        let edited = read(dir.path(), "docs/index.html") != page;
+        assert_eq!(edited, !built, "{text}: {}", said(&output));
+    }
+}
+
+#[test]
+fn a_setting_says_whether_a_folder_is_built() {
+    let page = whole("", LINK);
+    let made = ("gen.py", "open('docs/index.html', 'w').write(page)\n");
+    let dir = project(&[("docs/index.html", &page), made]);
+    track(dir.path());
+    let run = || rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+    let output = run();
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let text = said(&output);
+    assert!(
+        text.contains("gen.py writes it") && text.contains("built = false"),
+        "{text}"
+    );
+    write(dir.path(), "rasp.toml", "[audit.web]\nbuilt = false\n");
+    let output = run();
+    assert!(
+        read(dir.path(), "docs/index.html").contains("noopener"),
+        "{}",
+        said(&output)
+    );
+    let dir = project(&[
+        ("docs/index.html", &page),
+        ("rasp.toml", "[audit.web]\nbuilt = true\n"),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+    assert!(
+        said(&output).contains("rasp.toml says so"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), "docs/index.html"), page);
+}
+
+#[test]
+fn a_folder_that_git_ignores_needs_its_build() {
+    let page = whole("", LINK);
+    let dir = project(&[
+        ("web/index.html", &page),
+        (
+            "page.jsx",
+            "export const P = () => <a href=\"https://x.example/\" target=\"_blank\">More</a>;\n",
+        ),
+        (".gitignore", "web/\n"),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["web", "--static-only", "--fix"], &[]);
+    assert!(
+        said(&output).contains("git ignores it"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn text_that_does_not_name_the_page_or_the_picture_is_not_used() {
+    let titled = |head: &str, body: &str| whole(head, body).replace("<title>x</title>\n", "");
+    for (head, body) in [
+        (
+            "<style>.de{ display:none }</style>\n",
+            "<h1><span class=\"en\">Welcome</span><span class=\"de\">Willkommen</span></h1>",
+        ),
+        (
+            "",
+            "<h1><span lang=\"en\">Welcome</span><span lang=\"de\">Willkommen</span></h1>",
+        ),
+        ("", "<div hidden><h1>Payment failed</h1></div>"),
+        (
+            "<style>.hide{ display:none }</style>\n",
+            "<h1 class=\"hide\">Error</h1>",
+        ),
+        ("", "<dialog><h1>Subscribe</h1></dialog>"),
+        (
+            "",
+            "<div class=\"cookie-banner\"><h1>We use cookies</h1></div>",
+        ),
+        ("", "<h1>Loading...</h1>"),
+        (
+            "",
+            "<h1><img src=\"a.png\" alt=\"Bakery\" width=\"4\" height=\"3\"> Smith</h1>",
+        ),
+        (
+            "",
+            "<h1 id=\"t\">Hi</h1><script>document.getElementById('t').textContent = name</script>",
+        ),
+    ] {
+        let dir = project(&[("index.html", &titled(head, body))]);
+        track(dir.path());
+        let output = proposed(&dir, ".");
+        assert!(!left(&output, "document-title").is_empty(), "{body}");
+    }
+    for caption in [
+        "Photo: Jane Doe / Unsplash",
+        "\u{a9} 2024 Jane Doe",
+        "Click to enlarge",
+        "Fig. 1",
+    ] {
+        let body = format!(
+            "<figure><img src=\"a.png\" width=\"4\" height=\"3\"><figcaption>{caption}</figcaption></figure>"
+        );
+        let dir = project(&[("index.html", &whole("", &body))]);
+        track(dir.path());
+        assert!(
+            !left(&proposed(&dir, "."), "image-alt").is_empty(),
+            "{caption}"
+        );
+    }
+}
+
+#[test]
+fn more_ways_to_size_an_image_never_hide_from_the_fix() {
+    let image = "<div class=\"box\"><img class=\"l\" src=\"a.png\" alt=\"x\"></div>";
+    for (css, script) in [
+        (
+            "@keyframes p{0%{width:100px}50%{width:140px}} .l{animation:p 1s infinite}",
+            "",
+        ),
+        ("", "img.style='width:200px'"),
+        ("", "Object.assign(img.style,{maxWidth:'200px'})"),
+        ("", "img.style['width']='200px'"),
+        ("", "Object.assign(img,{src:'t.png'})"),
+        ("", "const s = img.style; s['width'] = '200px'"),
+        ("", "const { style } = img; style.display = 'x'"),
+        ("img{object-view-box:inset(10%)}", ""),
+        (
+            ".t-dark img{ width:300px }",
+            "document.body.className=`t-${t}`",
+        ),
+        (".is-open img{ width:300px }", "b.classList.add('is-'+s)"),
+        ("\u{feff}img{ width:300px }", ""),
+        (".l{contain:size}", ""),
+    ] {
+        let page = whole(
+            "<link rel=\"stylesheet\" href=\"a.css\">\n",
+            &format!("{image}\n<script src=\"m.js\"></script>"),
+        );
+        assert_eq!(
+            kept(&[("m.js", script), ("a.css", css)], &page),
+            None,
+            "{css} {script}"
+        );
+    }
+    let themes = "<link rel=\"stylesheet\" href=\"a.css\">\n<link rel=\"alternate stylesheet\" title=\"b\" href=\"b.css\">\n";
+    let files = [
+        ("a.css", "img{ width:300px }"),
+        ("b.css", "img{height:auto}"),
+    ];
+    assert_eq!(kept(&files, &whole(themes, image)), None, "another theme");
+    let zero = whole("", "<img src=\"a.png\" alt=\"x\" width=\"0\">");
+    assert_eq!(kept(&[], &zero), None, "zero");
+}
+
+#[test]
+fn a_fixed_width_next_to_a_width_query_gets_no_viewport_by_itself() {
+    let page = |css: &str| {
+        whole(
+            &format!("<style>{css}</style>\n"),
+            "<div class=\"w\">x</div>",
+        )
+        .replace(
+            "<meta name=\"viewport\" content=\"width=device-width\">\n",
+            "",
+        )
+    };
+    let query = "@media (max-width:300px){a{color:red}}";
+    for rule in [
+        ".w{width:960px;margin:0 auto}",
+        ".w{min-width:60em}",
+        ".w{display:grid;grid-template-columns:300px 700px}",
+    ] {
+        assert_eq!(kept(&[], &page(&format!("{query} {rule}"))), None, "{rule}");
+    }
+    for rule in [
+        ".w{width:960px;max-width:100%}",
+        "@media (min-width:1000px){.w{ width:960px }}",
+        ".w{width:90%}",
+    ] {
+        assert!(
+            kept(&[], &page(&format!("{query} {rule}"))).is_some(),
+            "{rule}"
+        );
+    }
+}
+
+#[test]
+fn an_icon_font_is_known_by_the_other_stylesheets() {
+    let links =
+        "<link rel=\"stylesheet\" href=\"fonts.css\">\n<link rel=\"stylesheet\" href=\"a.css\">\n";
+    let face = "@font-face{font-family:Pics6;src:url(p.woff2)}";
+    for (css, body, planned) in [
+        (".pic::before{font-family:Pics6;content:'x'}", "", 0),
+        (
+            ":root{--ico:Pics6} .pic{font-family:var(--ico)}",
+            "<i class=\"pic\">home</i>",
+            0,
+        ),
+        ("body{font-family:Pics6,serif}", "Our home", 1),
+    ] {
+        let dir = project(&[
+            ("index.html", &whole(links, body)),
+            ("fonts.css", face),
+            ("a.css", css),
+        ]);
+        track(dir.path());
+        assert_eq!(count(&proposed(&dir, "."), "planned"), planned, "{css}");
+    }
+}
+
+#[test]
+fn a_copied_site_maps_every_page_to_its_own_file() {
+    let page = |name: &str| {
+        whole("", &format!("<h1>{name}</h1>\n{LINK}"))
+            .replace("<title>x</title>", "<title>One</title>")
+    };
+    let (one, two) = (page("One"), page("Two"));
+    let dir = project(&[
+        ("public/index.html", &one),
+        ("public/more/index.html", &two),
+        ("web/index.html", &one),
+        ("web/more/index.html", &two),
+        (".gitignore", "web/\n"),
+    ]);
+    track(dir.path());
+    let build = "rm -rf web; cp -r public web";
+    let output = rasp(
+        dir.path(),
+        &["web", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    assert!(said(&output).contains("2 fixes made"), "{}", said(&output));
+    for file in ["public/index.html", "public/more/index.html"] {
+        assert!(read(dir.path(), file).contains("noopener"), "{file}");
+    }
+}
+
+#[test]
+fn a_build_that_undoes_some_fixes_keeps_the_others() {
+    let links: Vec<String> = (0..60)
+        .map(|at| {
+            let kind = if at % 4 == 0 { "good" } else { "bad" };
+            format!("<a href=\"https://{kind}{at}.example/\" target=\"_blank\">{at}</a>")
+        })
+        .collect();
+    let page = whole("", &links.join("\n"));
+    let dir = built(&[("src/index.html", &page)], &page);
+    let build = "sed '/bad/s/ rel=\"noopener\"//' src/index.html > dist/index.html";
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    assert_eq!(
+        read(dir.path(), "src/index.html")
+            .matches("noopener")
+            .count(),
+        15,
+        "{}",
+        said(&output)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_search_that_runs_out_of_tries_goes_on_in_the_next_run() {
+    let page = |at: usize| {
+        let kind = if at < 34 { "bad" } else { "good" };
+        whole(
+            "",
+            &format!(
+                "<h1>{at}</h1><a href=\"https://{kind}{at}.example/\" target=\"_blank\">x</a>"
+            ),
+        )
+    };
+    let pages: Vec<(String, String)> = (0..40)
+        .map(|at| (format!("src/p{at}.html"), page(at)))
+        .collect();
+    let mut files: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    files.push((".gitignore", "web/\n"));
+    files.push(("web/p0.html", &pages[0].1));
+    let dir = project(&files);
+    track(dir.path());
+    let build = "if cat src/*.html | grep noopener | grep -q bad; then exit 1; fi; rm -rf web; cp -r src web";
+    let mut fixed = Vec::new();
+    for _ in 0..4 {
+        drop(rasp(
+            dir.path(),
+            &["web", "--static-only", "--fix", "--build", build],
+            &[],
+        ));
+        fixed.push(
+            (0..40)
+                .filter(|at| read(dir.path(), &format!("src/p{at}.html")).contains("noopener"))
+                .count(),
+        );
+    }
+    assert_eq!(fixed.last(), Some(&6), "{fixed:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_is_asked_to_stop_puts_the_files_back() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    for signal in ["INT", "TERM"] {
+        let build = format!(
+            "cp src/index.html dist/; if grep -q noopener src/index.html; then cp src/index.html late; kill -{signal} $PPID; n=0; while [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; fi"
+        );
+        let output = rasp(
+            dir.path(),
+            &["dist", "--static-only", "--fix", "--build", &build],
+            &[],
+        );
+        assert_eq!(output.status.code(), None, "{}", said(&output));
+        assert_eq!(read(dir.path(), "src/index.html"), page, "{signal}");
+        assert!(
+            said(&output).contains("so rasp put 1 file back: src/index.html"),
+            "{}",
+            said(&output)
+        );
+        let next = || {
+            said(&rasp(
+                dir.path(),
+                &["dist", "--static-only", "--fix", "--build", "false"],
+                &[],
+            ))
+        };
+        let late = read(dir.path(), "late");
+        assert!(late.contains("noopener"), "{late}");
+        write(dir.path(), "src/index.html", &late);
+        assert!(next().contains("so rasp put 1 file back"), "{signal}");
+        assert_eq!(read(dir.path(), "src/index.html"), page, "{signal}");
+        std::fs::remove_file(dir.path().join("late")).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_ends_the_build_and_later_edits_are_no_trouble() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then cp src/index.html /dev/null; (sleep 1; cp dist/index.html src/index.html) & kill -TERM $PPID; sleep 20; fi";
+    let run = |build: &str| {
+        said(&rasp(
+            dir.path(),
+            &["dist", "--static-only", "--fix", "--build", build],
+            &[],
+        ))
+    };
+    drop(run(build));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(read(dir.path(), "src/index.html"), page, "the build ended");
+    let mine = page.replace("More", "Much more");
+    write(dir.path(), "src/index.html", &mine);
+    let text = run("false");
+    assert!(!text.contains("earlier"), "{text}");
+    assert_eq!(read(dir.path(), "src/index.html"), mine);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_killed_run_is_put_back_from_another_folder_and_never_over_a_commit() {
+    let page = whole("", LINK);
+    for committed in [false, true] {
+        let dir = project(&[
+            ("web/src/index.html", &page),
+            ("web/dist/index.html", &page),
+            (
+                "web/rasp.toml",
+                "[audit.web]\ndir = \"dist\"\nbuild = \"cp src/index.html dist/\"\n",
+            ),
+            ("rasp.toml", "root = true\n"),
+            (".gitignore", "dist/\n"),
+        ]);
+        track(dir.path());
+        std::fs::remove_file(dir.path().join("rasp.toml")).unwrap();
+        let build = "cd web; cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; fi";
+        let output = rasp(
+            dir.path(),
+            &["web/dist", "--static-only", "--fix", "--build", build],
+            &[],
+        );
+        assert_eq!(output.status.code(), None, "{}", said(&output));
+        let edited = read(dir.path(), "web/src/index.html");
+        assert!(edited.contains("noopener"));
+        if committed {
+            track(dir.path());
+            git(
+                dir.path(),
+                &[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.com",
+                    "commit",
+                    "-qm",
+                    "x",
+                ],
+            );
+        }
+        let output = rasp(
+            &dir.path().join("web"),
+            &["--static-only", "--fix", "--page", "/none/"],
+            &[],
+        );
+        let now = read(dir.path(), "web/src/index.html");
+        if committed {
+            assert_eq!(now, edited, "{}", said(&output));
+            assert!(
+                said(&output).contains("committed since"),
+                "{}",
+                said(&output)
+            );
+        } else {
+            assert_eq!(now, page, "{}", said(&output));
+            assert!(
+                said(&output).contains("put 1 file back"),
+                "{}",
+                said(&output)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_folder_inside_another_one_is_fixed_once() {
+    let page = whole("", LINK);
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", ".", "--static-only", "--fix"], &[]);
+    assert!(said(&output).contains("1 fix made"), "{}", said(&output));
+}
+
+#[test]
+fn a_generated_folder_inside_a_written_one_is_left() {
+    let page = whole("", LINK);
+    let package = |script: &str| serde_json::json!({ "scripts": { "docs": script } }).to_string();
+    let jsdoc = package("jsdoc src -d docs/api");
+    let nyc = package("nyc report --reporter=html --report-dir docs/api");
+    for (file, text) in [
+        ("package.json", jsdoc.as_str()),
+        ("package.json", nyc.as_str()),
+        ("Makefile", "api:\n\tpdoc mylib -o docs/api\n"),
+        (
+            "tools/api.py",
+            "OUT = 'docs/api'\nwith open(f'{OUT}/{c}.html','w') as f: f.write(x)\n",
+        ),
+    ] {
+        let dir = project(&[
+            ("docs/index.html", &page),
+            ("docs/api/a.html", &page),
+            (file, text),
+        ]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        let text = said(&output);
+        assert!(
+            read(dir.path(), "docs/index.html").contains("noopener"),
+            "{text}"
+        );
+        assert_eq!(read(dir.path(), "docs/api/a.html"), page, "{text}");
+        assert!(
+            text.contains(&format!(
+                "{file} writes the file, so the fix belongs in its source"
+            )),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn programs_and_settings_that_write_the_folder_are_found() {
+    let page = whole("", LINK);
+    for files in [
+        vec![(
+            "build.sh",
+            "OUT_DIR=\"docs\"\npython3 tools/render.py plants.csv \"$OUT_DIR\"\n",
+        )],
+        vec![(
+            "build.py",
+            "def save(path, text):\n    with open(path, 'w') as f:\n        f.write(text)\n\nsave('docs/index.html', page)\n",
+        )],
+        vec![
+            ("tools/paths.mjs", "export const OUT = 'docs';\n"),
+            (
+                "tools/build.mjs",
+                "import { OUT } from './paths.mjs';\nwriteFileSync(`${OUT}/index.html`, html);\n",
+            ),
+        ],
+        vec![(
+            "build.mjs",
+            "execSync('pandoc in.md -o docs/index.html');\n",
+        )],
+        vec![(
+            ".gitlab-ci.yml",
+            "pages:\n  script:\n    - python3 gen.py --output docs\n",
+        )],
+        vec![(
+            "site/.eleventy.js",
+            "module.exports = { dir: { output: '../docs' } };\n",
+        )],
+    ] {
+        let mut all = files.clone();
+        all.push(("docs/index.html", &page));
+        let dir = project(&all);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{files:?}: {}",
+            said(&output)
+        );
+        assert_eq!(read(dir.path(), "docs/index.html"), page, "{files:?}");
+    }
+}
+
+#[test]
+fn a_class_that_a_script_takes_from_the_page_makes_the_size_unsafe() {
+    for (body, script) in [
+        (
+            "<select id=\"s\"><option value=\"large\">L</option></select>",
+            "s.onchange = e => g.className = e.target.value",
+        ),
+        ("<button>large</button>", "g.classList.add(b.textContent)"),
+        ("", "document.body.className = 'on ' + localStorage.size"),
+        ("", "g.classList.add('on', state.size)"),
+        ("", "$(g).attr('class', size)"),
+        (
+            "<a href=\"#large\">L</a>",
+            "g.setAttribute('class', location.hash.slice(1))",
+        ),
+        ("", "g.className = ['large', s].join('-')"),
+    ] {
+        let page = whole(
+            "<style>.large img{ width:80% } .large-x img{ width:80% }</style>\n",
+            &format!(
+                "{body}<div id=\"g\"><img src=\"a.png\" alt=\"x\"></div><script>{script}</script>"
+            ),
+        );
+        assert_eq!(kept(&[], &page), None, "{script}");
+    }
+}
+
+#[test]
+fn a_caption_heading_or_title_about_something_else_is_not_used() {
+    for body in [
+        "<figure><img src=\"a.png\" width=\"4\" height=\"3\"><table><tr><td>1</td></tr></table><figcaption>Sales by quarter</figcaption></figure>",
+        "<figure><img src=\"a.png\" width=\"4\" height=\"3\"><pre>x</pre><figcaption>The main loop</figcaption></figure>",
+        "<img src=\"a.png\" width=\"4\" height=\"3\" title=\"IMG_2031.JPG\">",
+    ] {
+        let dir = project(&[("index.html", &whole("", body))]);
+        track(dir.path());
+        assert!(
+            !left(&proposed(&dir, "."), "image-alt").is_empty(),
+            "{body}"
+        );
+    }
+    let titled = |body: &str| whole("", body).replace("<title>x</title>\n", "");
+    for body in [
+        "<h1>Tea <s>10</s> 8</h1>",
+        "<h1>Hello <span data-user>Guest</span></h1><script>document.querySelector('[data-user]').textContent = name</script>",
+        "<div id=\"top\"><h1>Guest</h1></div><script>document.getElementById('top').firstElementChild.textContent = name</script>",
+        "<div class=\"hero\"><h1>Hello, <span>Guest</span></h1></div><script>document.querySelector('.hero h1 span').textContent = name</script>",
+        "<h1 id=\"who\">Guest</h1><script>who.textContent = name</script>",
+        "<h1>Inbox (<span id=\"n\">0</span>)</h1><script>document.getElementById('n').textContent = 3</script>",
+    ] {
+        let dir = project(&[("index.html", &titled(body))]);
+        track(dir.path());
+        assert!(
+            !left(&proposed(&dir, "."), "document-title").is_empty(),
+            "{body}"
+        );
+    }
+    let page = titled("<header><h1>Acme Shop</h1></header>");
+    let dir = project(&[("index.html", &page), ("tea.html", &page)]);
+    track(dir.path());
+    let why = left(&proposed(&dir, "."), "document-title");
+    assert!(why.contains("also on other pages"), "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_at_the_end_never_leaves_half_of_the_fixes() {
+    let page = whole("", LINK);
+    let names: Vec<String> = (0..120).map(|at| format!("docs/p{at}.html")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), page.as_str()))
+        .collect();
+    let dir = project(&files);
+    track(dir.path());
+    for round in 0..8_u64 {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["audit", "web", "docs", "--static-only", "--fix"])
+            .current_dir(dir.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let lines = std::io::BufRead::lines(std::io::BufReader::new(child.stderr.take().unwrap()));
+        for line in lines.map_while(Result::ok) {
+            if line.contains("auditing again") {
+                std::thread::sleep(std::time::Duration::from_millis(round * 12));
+                let id = child.id().to_string();
+                drop(Command::new("kill").args(["-TERM", &id]).status());
+            }
+        }
+        let status = child.wait().unwrap();
+        let fixed = names
+            .iter()
+            .filter(|name| read(dir.path(), name).contains("noopener"))
+            .count();
+        assert!(fixed == 0 || fixed == names.len(), "{fixed} in {round}");
+        assert!(fixed > 0 || !status.success(), "{round}");
+        let left_over = std::fs::read_dir(dir.path().join("docs")).unwrap().count();
+        assert_eq!(left_over, names.len(), "{round}");
+        for name in &names {
+            write(dir.path(), name, &page);
+        }
+    }
+}
+
+#[test]
+fn a_generated_part_is_left_wherever_its_maker_stands() {
+    let page = whole("", LINK);
+    let jsdoc = |to: &str| format!("{{\"scripts\":{{\"api\":\"jsdoc src -d {to}\"}}}}");
+    let (near, far) = (jsdoc("api"), jsdoc("docs/api"));
+    for (file, text, folder, part, more) in [
+        ("package.json", near.as_str(), ".", "api/a.html", ""),
+        (
+            "docs/package.json",
+            near.as_str(),
+            "docs",
+            "docs/api/a.html",
+            "",
+        ),
+        (
+            "package.json",
+            far.as_str(),
+            "docs",
+            "docs/api/a.html",
+            "[audit.web]\nbuilt = false\n",
+        ),
+        (
+            "build.sh",
+            "OUT=docs/api\r\npandoc a.md -o \"$OUT/a.html\"\r\n",
+            "docs",
+            "docs/api/a.html",
+            "",
+        ),
+        (
+            "package.json",
+            "{\"scripts\":{\"build\":\"marked README.md -o about.html\"}}",
+            ".",
+            "about.html",
+            "",
+        ),
+        (
+            "tools/build.mjs",
+            "writeFileSync(path.join(__dirname, '../about.html'), html)",
+            ".",
+            "about.html",
+            "",
+        ),
+    ] {
+        let index = if folder == "." {
+            "index.html"
+        } else {
+            "docs/index.html"
+        };
+        let dir = project(&[
+            (file, text),
+            (index, &page),
+            (part, &page),
+            ("rasp.toml", more),
+        ]);
+        track(dir.path());
+        let output = rasp(dir.path(), &[folder, "--static-only", "--fix"], &[]);
+        let text = said(&output);
+        assert!(
+            read(dir.path(), index).contains("noopener"),
+            "{file}: {text}"
+        );
+        assert_eq!(read(dir.path(), part), page, "{file}: {text}");
+    }
+}
+
+#[test]
+fn a_folder_that_other_tools_only_read_or_fill_with_assets_is_fixed() {
+    let page = whole("", LINK);
+    for (file, text) in [
+        ("check.sh", "[ -d docs ] || exit 1\n"),
+        (
+            "Makefile",
+            "css:\n\tcp src/*.css docs/\n\trm -f docs/*.map\n",
+        ),
+        (
+            "esbuild.config.mjs",
+            "build({ entryPoints: ['a.ts'], outdir: 'docs' })\n",
+        ),
+        (
+            "tsconfig.json",
+            "{ \"compilerOptions\": { \"outDir\": \"./docs\" } }\n",
+        ),
+        ("serve.mjs", "const out = 'docs'\nserve(out)\n"),
+        (
+            "packages/api/package.json",
+            "{ \"scripts\": { \"docs\": \"rm -rf docs && typedoc --out docs src\" } }\n",
+        ),
+        (
+            "bump.mjs",
+            "const f = 'docs/index.html'\nwriteFileSync(f, readFileSync(f, 'utf8').replace(/v1/, 'v2'))\n",
+        ),
+    ] {
+        let dir = project(&[(file, text), ("docs/index.html", &page)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+        let fixed = read(dir.path(), "docs/index.html");
+        assert!(fixed.contains("noopener"), "{file}: {}", said(&output));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_asks_on_the_terminal_does_not_wait_for_ever() {
+    let dir = astro();
+    let output = fix(&dir, "dist", &format!("{ASTRO} && kill -TTIN 0"));
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("waits for an answer on the terminal"),
+        "{text}"
+    );
 }

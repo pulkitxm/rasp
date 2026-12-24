@@ -1,13 +1,16 @@
-use std::collections::BTreeMap;
-use std::process::{Command, Stdio};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
-use super::detail::{self, Detail};
+use super::live::{Headers, another_page, another_query, sent_to};
+use super::problem::{Audits, Problem, problems};
 use super::runtime::Runtime;
+use super::static_audit::printable;
+use super::worker::Worker;
 
 pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
     ("lcp", "largest-contentful-paint"),
@@ -31,13 +34,57 @@ pub(crate) struct Measurement {
     pub(crate) resources: BTreeMap<String, Resource>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Origin {
+    pub(crate) url: String,
+    pub(crate) crossorigin: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Hints {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) preconnect: Vec<Origin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unminified: Vec<String>,
+}
+
+impl Hints {
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.preconnect.is_empty() && self.unminified.is_empty()
+    }
+
+    fn of(report: &Value) -> Self {
+        Self {
+            preconnect: preconnect(report),
+            unminified: unminified(report),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Run {
     pub(crate) measurement: Measurement,
-    pub(crate) detail: Detail,
     pub(crate) lighthouse_version: Option<String>,
+    pub(crate) moved: Option<String>,
     pub(crate) warnings: Vec<String>,
+    pub(crate) problems: Vec<Problem>,
+    pub(crate) audits: Audits,
+    pub(crate) requested: BTreeSet<String>,
+    pub(crate) served: BTreeSet<String>,
+    pub(crate) elsewhere: BTreeSet<String>,
+    pub(crate) hints: Hints,
 }
+
+#[derive(Debug)]
+pub(crate) struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
 
 fn number(value: &Value) -> Option<f64> {
     value.as_f64()
@@ -98,12 +145,127 @@ fn resources_from_network(report: &Value) -> BTreeMap<String, Resource> {
     resources
 }
 
+fn served(item: &Value) -> bool {
+    item.get("statusCode")
+        .and_then(Value::as_u64)
+        .is_some_and(|status| (200..300).contains(&status))
+}
+
+fn requested(report: &Value, origin: &str, counts: fn(&Value) -> bool) -> BTreeSet<String> {
+    report
+        .pointer("/audits/network-requests/details/items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| counts(item))
+        .filter_map(|item| item.get("url")?.as_str()?.strip_prefix(origin))
+        .filter_map(|path| path.split(['?', '#']).next())
+        .filter(|path| path.starts_with('/'))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn elsewhere(report: &Value, origin: &str) -> BTreeSet<String> {
+    report
+        .pointer("/audits/network-requests/details/items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            !matches!(
+                item.get("resourceType").and_then(Value::as_str),
+                Some("Ping" | "Preflight" | "WebSocket" | "CSPViolationReport")
+            )
+        })
+        .filter_map(|item| url::Url::parse(item.get("url")?.as_str()?).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .filter(|url| url.origin().ascii_serialization() != origin)
+        .map(String::from)
+        .collect()
+}
+
+fn preconnect(report: &Value) -> Vec<Origin> {
+    let loads_fonts = |origin: &str| {
+        report
+            .pointer("/audits/network-requests/details/items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|item| item.get("resourceType").and_then(Value::as_str) == Some("Font"))
+            .filter_map(|item| item.get("url")?.as_str())
+            .any(|url| url.starts_with(&format!("{origin}/")))
+    };
+    let mut found: Vec<Origin> = Vec::new();
+    for item in report
+        .pointer("/audits/network-dependency-tree-insight/details/items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|section| section.pointer("/value/items")?.as_array())
+        .flatten()
+        .filter(|item| item.get("wastedMs").is_some())
+    {
+        let Some(url) = item.get("origin").and_then(Value::as_str) else {
+            continue;
+        };
+        let url = url.trim_end_matches('/');
+        if found.iter().all(|known| known.url != url) {
+            found.push(Origin {
+                crossorigin: loads_fonts(url),
+                url: url.to_owned(),
+            });
+        }
+    }
+    found
+}
+
+fn unminified(report: &Value) -> Vec<String> {
+    ["unminified-css", "unminified-javascript"]
+        .iter()
+        .filter_map(|audit| {
+            report
+                .pointer(&format!("/audits/{audit}/details/items"))?
+                .as_array()
+        })
+        .flatten()
+        .filter_map(|item| Some(item.get("url")?.as_str()?.to_owned()))
+        .collect()
+}
+
+fn moved(report: &Value) -> Option<String> {
+    let address = |name: &str| url::Url::parse(report.get(name)?.as_str()?).ok();
+    let asked = address("requestedUrl")?;
+    let shown = address("finalDisplayedUrl")?;
+    if another_page(&asked, &shown) {
+        return Some(shown.to_string());
+    }
+    address("loadedUrl")
+        .filter(|loaded| another_page(&asked, loaded) || another_query(&asked, loaded))
+        .map(String::from)
+}
+
+fn clean(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains(char::is_control) => {
+            *text = printable(std::mem::take(text));
+        }
+        Value::Array(items) => items.iter_mut().for_each(clean),
+        Value::Object(entries) => entries.values_mut().for_each(clean),
+        _ => {}
+    }
+}
+
 pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     if let Some(error) = report
         .pointer("/runtimeError/message")
         .and_then(Value::as_str)
     {
-        bail!("Lighthouse could not load the page: {error}");
+        let error = format!("Lighthouse could not load the page: {error}");
+        let code = report.pointer("/runtimeError/code").and_then(Value::as_str);
+        if code == Some("ERRORED_DOCUMENT_REQUEST") {
+            return Err(Refused(error).into());
+        }
+        bail!(error);
     }
     let mut measurement = Measurement::default();
     for category in CATEGORIES {
@@ -145,9 +307,24 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         }
         _ => measurement.resources = resources_from_network(report),
     }
+    let origin = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|name| url::Url::parse(report.get(name)?.as_str()?).ok())
+            .map_or_else(String::new, |url| url.origin().ascii_serialization())
+    };
+    let asked = origin(["requestedUrl", "finalDisplayedUrl"]);
+    let origin = origin(["finalDisplayedUrl", "finalUrl"]);
+    let (problems, audits) = problems(report, &origin);
     Ok(Run {
+        problems,
+        audits,
+        requested: requested(report, &asked, |_| true),
+        served: requested(report, &asked, served),
+        elsewhere: elsewhere(report, &asked),
+        moved: moved(report),
+        hints: Hints::of(report),
         measurement,
-        detail: detail::read(report),
         lighthouse_version: report
             .get("lighthouseVersion")
             .and_then(Value::as_str)
@@ -165,75 +342,83 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     })
 }
 
-fn artifacts(folder: &std::path::Path) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(folder.join("artifacts.json")).ok()?).ok()
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Options<'a> {
+    pub(crate) runtime: &'a Runtime,
+    pub(crate) headers: &'a Headers,
+    pub(crate) timeout: Duration,
 }
 
-const EMPTY_PAGE_RETRIES: usize = 2;
+fn request(url: &str, form_factor: FormFactor, headers: &Headers) -> Result<Value> {
+    let mut request = serde_json::json!({
+        "url": url,
+        "desktop": form_factor == FormFactor::Desktop,
+    });
+    let address = url::Url::parse(url)?;
+    if headers.go_to(&address)
+        && let Some(fields) = request.as_object_mut()
+    {
+        drop(fields.insert("headers".to_owned(), headers.json()));
+        drop(fields.insert("origins".to_owned(), sent_to(&address).into()));
+    }
+    Ok(request)
+}
+
+impl Run {
+    fn redact(&mut self, headers: &Headers) {
+        if headers.is_empty() {
+            return;
+        }
+        let hide = |text: &mut String| *text = headers.redact(text);
+        self.warnings.iter_mut().for_each(hide);
+        self.moved.iter_mut().for_each(hide);
+        for place in self.problems.iter_mut().flat_map(|p| &mut p.places) {
+            [
+                &mut place.element,
+                &mut place.selector,
+                &mut place.resource,
+                &mut place.message,
+            ]
+            .into_iter()
+            .flatten()
+            .for_each(hide);
+        }
+    }
+}
 
 pub(crate) fn run_once(
-    runtime: &Runtime,
+    worker: &mut Option<Worker>,
+    options: &Options<'_>,
     url: &str,
     form_factor: FormFactor,
-    look_closer: bool,
 ) -> Result<Run> {
-    let saved = look_closer.then(tempfile::tempdir).transpose()?;
-    let (program, prefix) = runtime
-        .lighthouse
-        .split_first()
-        .ok_or_else(|| anyhow!("no Lighthouse command"))?;
-    let mut command = Command::new(program);
-    _ = command
-        .args(prefix)
-        .arg(url)
-        .args([
-            "--output=json",
-            "--output-path=stdout",
-            "--quiet",
-            "--only-categories=performance,accessibility,best-practices,seo",
-            "--chrome-flags=--headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu",
-        ])
-        .env("CHROME_PATH", &runtime.chrome)
-        .stdin(Stdio::null());
-    if let Some(saved) = &saved {
-        _ = command.arg(format!("-GA={}", saved.path().display()));
-    }
-    match form_factor {
-        FormFactor::Desktop => _ = command.arg("--preset=desktop"),
-        FormFactor::Mobile => _ = command.arg("--form-factor=mobile"),
-    }
-    let mut start = || {
-        command
-            .output()
-            .with_context(|| format!("cannot start Lighthouse ({})", runtime.lighthouse_label))
+    let mut current = match worker.take().filter(|worker| !worker.worn_out()) {
+        Some(worker) => worker,
+        None => Worker::start(options.runtime)?,
     };
-    let mut output = start()?;
-    for _ in 0..EMPTY_PAGE_RETRIES {
-        let painted_nothing = !output.status.success()
-            && String::from_utf8_lossy(&output.stderr).contains("(NO_FCP)");
-        if !painted_nothing {
-            break;
+    let request = request(url, form_factor, options.headers)?;
+    let run = current
+        .ask(&request, options.timeout)
+        .and_then(|mut report| {
+            clean(&mut report);
+            parse_report(&report)
+        });
+    match run {
+        Ok(mut run) => {
+            *worker = Some(current);
+            run.redact(options.headers);
+            Ok(run)
         }
-        output = start()?;
-    }
-    if !output.status.success() {
-        bail!(
-            "Lighthouse failed on {url} ({}):\n{}",
+        Err(error) if error.downcast_ref::<Refused>().is_some() => {
+            *worker = Some(current);
+            Err(Refused(options.headers.redact(&error.to_string())).into())
+        }
+        Err(error) => Err(anyhow!(
+            "{url} ({}): {}",
             form_factor.name(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+            options.headers.redact(&format!("{error:#}"))
+        )),
     }
-    let report: Value = serde_json::from_slice(&output.stdout).with_context(|| {
-        format!(
-            "Lighthouse printed no JSON report for {url}:\n{}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )
-    })?;
-    let mut run = parse_report(&report)?;
-    if let Some(artifacts) = saved.as_ref().and_then(|saved| artifacts(saved.path())) {
-        detail::add_artifacts(&mut run.detail, &artifacts);
-    }
-    Ok(run)
 }
 
 pub(crate) fn median_of(values: &mut [f64]) -> Option<f64> {
@@ -324,6 +509,40 @@ mod tests {
     }
 
     #[test]
+    fn a_report_of_another_page_says_so() {
+        let moved = |asked: &str, shown: &str| {
+            let report = json!({
+                "requestedUrl": asked,
+                "finalDisplayedUrl": shown,
+                "categories": { "seo": { "score": 1 } }
+            });
+            parse_report(&report).unwrap().moved
+        };
+        for same in [
+            "https://a.test/b",
+            "https://www.a.test/b/",
+            "https://a.test/b/?x=1#y",
+        ] {
+            assert_eq!(moved("http://a.test/b/", same), None, "{same}");
+        }
+        for other in ["https://a.test/login", "https://b.test/b/"] {
+            assert_eq!(moved("https://a.test/b/", other).as_deref(), Some(other));
+        }
+        let loaded = |loaded: &str| {
+            let report = json!({
+                "requestedUrl": "https://a.test/b/?tab=1",
+                "finalDisplayedUrl": "https://a.test/b/?tab=2",
+                "loadedUrl": loaded,
+                "categories": { "seo": { "score": 1 } }
+            });
+            parse_report(&report).unwrap().moved
+        };
+        assert_eq!(loaded("https://a.test/b/?tab=1"), None);
+        let other = "https://a.test/b/?tab=2";
+        assert_eq!(loaded(other).as_deref(), Some(other));
+    }
+
+    #[test]
     fn falls_back_to_network_requests() {
         let report = json!({
             "finalDisplayedUrl": "https://site.test/",
@@ -359,6 +578,16 @@ mod tests {
             },
             "3p"
         );
+    }
+
+    #[test]
+    fn a_page_that_is_not_there_is_refused_and_not_flaky() {
+        let report = json!({ "runtimeError": { "code": "ERRORED_DOCUMENT_REQUEST", "message": "Status code: 404" } });
+        let error = parse_report(&report).unwrap_err();
+        assert!(error.downcast_ref::<super::Refused>().is_some(), "{error}");
+        let report = json!({ "runtimeError": { "code": "NO_FCP", "message": "no paint" } });
+        let error = parse_report(&report).unwrap_err();
+        assert!(error.downcast_ref::<super::Refused>().is_none(), "{error}");
     }
 
     #[test]

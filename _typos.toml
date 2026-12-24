@@ -1,17 +1,20 @@
 [files]
-extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "schema/rasp.schema.json", "tests/fixtures/", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-markup-fmt/", "src/i18n/plural.rs", "packaging/keys/"]
+extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "schema/rasp.schema.json", "tests/fixtures/", "tests/encrypted_files.rs", "eval/results/", "REPORT.md", "PARITY.md", "data/vulture-whitelists/", "data/knip-plugins.json", "data/knip-global-binaries.json", "data/LICENSE-knip", "data/LICENSE-vulture", "crates/rasp-oxc-*/", "crates/rasp-oxlint/", "crates/rasp-ruff/", "src/i18n/plural.rs", "src/audit/fix/languages.rs", "packaging/keys/", "site/public/research/"]
 
 [default]
 locale = "en"
-extend-ignore-re = ["LANGUAGES: &str = \"[a-z ]+\"", "\"[0-9a-v]{60,}\"", "m[aá]s informacion"]
 
 [default.extend-words]
 abd = "abd"
+dialgo = "dialgo"
 fpr = "fpr"
-writeable = "writeable"
+hiden = "hiden"
+klick = "klick"
 labeledby = "labeledby"
-paeth = "paeth"
+navigaton = "navigaton"
+styl = "styl"
+writeable = "writeable"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"
-hIST = "hIST"
+Vertica = "Vertica"

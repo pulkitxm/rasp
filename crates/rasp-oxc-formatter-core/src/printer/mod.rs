@@ -79,7 +79,8 @@ impl<'a> Printer<'a> {
             }
         };
         let buffer = CodeBuffer::with_capacity_and_indent(capacity, indent_char, indent_width);
-        Self { options, state: PrinterState::new(buffer, sorted_tailwind_classes) }
+        let state = PrinterState::new(buffer, sorted_tailwind_classes);
+        Self { options, state }
     }
 
     /// Prints the passed in element as well as all its content
@@ -231,6 +232,7 @@ impl<'a> Printer<'a> {
                         }
                     }
                 } else {
+                    self.state.measured_group_fits = true;
                     PrintMode::Expanded
                 };
 
