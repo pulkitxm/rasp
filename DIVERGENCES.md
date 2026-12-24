@@ -503,7 +503,8 @@ of its own, shared by all SQL files of a run. When that process ends early, rasp
 checks each file that was open in it again, in a process for that file alone. So
 only the file that is the cause is named with the reason and stays as it was, and
 all other files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
-`rasp lint` and `rasp lint --fix` end with exit code 2. The same holds for a file
+`rasp lint` and `rasp lint --fix` end with exit code 2, also with `--exit-zero`,
+which is only about findings. The same holds for a file
 that takes longer or needs more memory than `[limits]` allows. A config that
 makes sqruff panic costs the files of its folder and of the folders below it.
 When no such process can start, for example because of a limit on processes, the
