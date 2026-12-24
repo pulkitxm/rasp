@@ -42,7 +42,8 @@ RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 refused = Hash.new do |known, config|
   RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  known[config] = nil
+  left = defined?(Partial) && Partial.missing.any? && !Partial.keeps_layout?
+  known[config] = left ? { 'config' => config, 'reason' => '' } : nil
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
 end

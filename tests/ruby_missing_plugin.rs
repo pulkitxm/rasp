@@ -28,6 +28,11 @@ fn official() -> Option<PathBuf> {
     None
 }
 
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
 struct Project {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -46,9 +51,7 @@ impl Project {
         let root = dir.path().canonicalize().unwrap().join("a project");
         std::fs::create_dir_all(root.join(".git")).unwrap();
         for (rel, text) in files.concat() {
-            let path = root.join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
+            write(&root.join(rel), text);
         }
         Some(Self {
             _dir: dir,
@@ -168,7 +171,7 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
     for (config, told) in [
         (
             "plugins: rubocop-graphql\nStyle/NoSuchCop:\n  Enabled: true\n",
-            "rubocop-graphql",
+            "Style/NoSuchCop",
         ),
         ("GraphQL/Foo:\n  Enabled: true\n", "GraphQL/Foo"),
     ] {
@@ -178,8 +181,78 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
         let shown = project.rasp(&["fmt", "."]);
         assert_eq!(shown.code, Some(2), "{}", shown.text);
         assert!(shown.text.contains(told), "{}", shown.text);
+        assert!(!shown.text.contains("change the layout"), "{}", shown.text);
+        assert_eq!(project.sources(), as_written());
+        drop(project.rasp(&["lint", "--fix", "."]));
         assert_eq!(project.sources(), as_written());
     }
+}
+
+#[test]
+fn a_shared_config_of_a_missing_plugin_is_not_taken_for_its_cops() {
+    for keys in [
+        "inherit_gem:\n  rubocop-performance: config/style.yml\n",
+        "plugins: rubocop-performance\ninherit_gem:\n  rubocop-performance: config/style.yml\n",
+    ] {
+        let Some(project) = with(&format!("{keys}{QUIET}")) else {
+            return;
+        };
+        let shown = project.rasp(&["fmt", "."]);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
+        assert!(shown.text.contains("change the layout"), "{}", shown.text);
+        let shown = project.rasp(&["lint", "--fix", "."]);
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert!(
+            shown
+                .text
+                .contains("only the syntax of 8 files was checked"),
+            "{}",
+            shown.text
+        );
+        assert!(!shown.text.contains("rubocop/"), "{}", shown.text);
+        assert_eq!(project.sources(), as_written());
+    }
+}
+
+#[test]
+fn a_core_cop_that_a_missing_plugin_patches_neither_reports_nor_fixes() {
+    let source = "# frozen_string_literal: true\n\nA = T.type_alias { Integer }\n";
+    let strict = "Style/MutableConstant:\n  EnforcedStyle: strict\n  SafeAutoCorrect: true\n";
+    for (plugin, runs) in [("rubocop-sorbet", false), ("rubocop-graphql", true)] {
+        let config = format!("plugins: {plugin}\n{QUIET}{strict}");
+        let Some(project) = Project::new(&[&[(".rubocop.yml", &config), ("a.rb", source)]]) else {
+            return;
+        };
+        let shown = project.rasp(&["lint", "."]);
+        let told = shown.text.contains("rubocop/Style/MutableConstant");
+        assert_eq!(told, runs, "{}", shown.text);
+        drop(project.rasp(&["lint", "--fix", "."]));
+        assert_eq!(project.read("a.rb") != source, runs, "{plugin}");
+    }
+}
+
+#[test]
+fn a_file_that_takes_too_long_without_the_plugin_stops_no_other_file() {
+    let slow = "module Slow\n  def on_new_investigation\n    sleep if processed_source.path.end_with?('c.rb')\n    super\n  end\nend\nRuboCop::Cop::Layout::TrailingWhitespace.prepend(Slow)\n";
+    let config = format!("plugins: rubocop-graphql\nrequire: ./slow.rb\n{QUIET}");
+    let names = ["a.rb", "b.rb", "c.rb", "d.rb", "e.rb"];
+    let Some(project) = Project::new(&[
+        &[
+            (".rubocop.yml", &config),
+            ("slow.rb", slow),
+            ("rasp.toml", "[limits]\ntimeout = 8\n"),
+        ],
+        &names.map(|name| (name, UGLY)),
+    ]) else {
+        return;
+    };
+    let shown = project.rasp(&["fmt", "."]);
+    for name in names {
+        let expected = if name == "c.rb" { UGLY } else { NEAT };
+        assert_eq!(project.read(name), expected, "{name} {}", shown.text);
+    }
+    assert!(!shown.text.contains("change the layout"), "{}", shown.text);
+    assert!(shown.text.contains("c.rb"), "{}", shown.text);
 }
 
 #[test]
@@ -233,7 +306,7 @@ fn fix_applies_the_cops_that_ran_and_no_others() {
         (
             "plugins: rubocop-graphql\n",
             fixed,
-            "3 files were not checked by its cops",
+            "4 files were not checked by its cops",
         ),
         (
             "plugins: rubocop-rails\n",
@@ -243,7 +316,7 @@ fn fix_applies_the_cops_that_ran_and_no_others() {
         (
             "plugins: rubocop-no-such-style\n",
             source,
-            "only the syntax of 3 files was checked",
+            "only the syntax of 4 files was checked",
         ),
     ] {
         let Some(project) = Project::new(&[&[
@@ -255,14 +328,9 @@ fn fix_applies_the_cops_that_ran_and_no_others() {
         ]]) else {
             return;
         };
-        let told = if config.contains("rails") {
-            told.to_owned()
-        } else {
-            told.replace('3', "4")
-        };
         let shown = project.rasp(&["lint", "--fix", "."]);
         assert_eq!(shown.code, Some(1), "{config}{}", shown.text);
-        assert!(shown.text.contains(&told), "{config}{}", shown.text);
+        assert!(shown.text.contains(told), "{config}{}", shown.text);
         for rel in ["a.rb", "sub dir/b.rb"] {
             assert_eq!(project.read(rel), expected, "{config}{}", shown.text);
         }
@@ -280,25 +348,29 @@ fn fix_applies_the_cops_that_ran_and_no_others() {
 #[test]
 fn a_file_from_standard_input_is_formatted_without_a_missing_plugin() {
     use std::io::Write as _;
-    let Some(project) = with(&format!("plugins: rubocop-graphql\n{QUIET}")) else {
-        return;
-    };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--stdin-filepath", "a.rb"])
-        .current_dir(&project.root)
-        .env("RASP_RUBOCOP", Path::new(&project.rubocop))
-        .env_remove("BUNDLE_GEMFILE")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(UGLY.as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&output.stdout), NEAT);
-    assert_eq!(output.status.code(), Some(0));
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let home = tempfile::tempdir().unwrap();
+    write(&home.path().join(".rubocop.yml"), &config);
+    for files in [[(".rubocop.yml", config.as_str())].as_slice(), &[]] {
+        let Some(project) = Project::new(&[files]) else {
+            return;
+        };
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--stdin-filepath", "a.rb"])
+            .current_dir(&project.root)
+            .env("RASP_RUBOCOP", &project.rubocop)
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env_remove("BUNDLE_GEMFILE")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(UGLY.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), NEAT, "{files:?}");
+        assert_eq!(output.status.code(), Some(0), "{files:?}");
+    }
 }

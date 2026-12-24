@@ -753,7 +753,7 @@ fn files_that_rubocop_never_got_to_are_told() {
             return;
         };
         assert!(
-            report.failed[0].contains("RuboCop stopped after "),
+            report.failed[0].contains("RuboCop stopped after 1 of 5 files; 4 files not checked"),
             "{:?}",
             report.failed
         );

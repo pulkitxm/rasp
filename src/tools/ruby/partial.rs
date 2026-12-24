@@ -30,6 +30,7 @@ pub(super) struct Missing {
     unlisted: Vec<String>,
     skipped: Vec<String>,
     syntax_only: bool,
+    keeps_layout: bool,
 }
 
 pub(super) fn lacks_a_gem(told: &str) -> bool {
@@ -90,9 +91,8 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
-    pub(super) fn keeps_layout(&self) -> bool {
-        let layout = |cop: &String| cop.starts_with("Layout/");
-        self.unlisted.is_empty() && !self.syntax_only && !self.skipped.iter().any(layout)
+    pub(super) const fn keeps_layout(&self) -> bool {
+        self.keeps_layout
     }
 
     pub(super) fn unformatted(&self) -> Option<String> {

@@ -35,7 +35,9 @@ module Partial
     'rubocop-rspec_rails' => [],
     'rubocop-require_tools' => [],
     'rubocop-sequel' => [],
-    'rubocop-sorbet' => ['Layout/LeadingCommentSpace', 'Lint/SelfAssignment'],
+    'rubocop-sorbet' => [
+      'Layout/LeadingCommentSpace', 'Lint/SelfAssignment', 'Lint/Void', 'Style/MutableConstant'
+    ],
     'rubocop-thread_safety' => []
   }.freeze
   DEPARTMENTS = {
@@ -73,6 +75,10 @@ module Partial
       @gems ||= []
     end
 
+    def shared
+      @shared ||= []
+    end
+
     def note_unlisted(name)
       return if missing.include?(name)
 
@@ -85,44 +91,73 @@ module Partial
 
       missing << name
       gems << name if name.start_with?('rubocop')
-      like_rails if name == 'rubocop-rails'
-      File.write(File.join(__dir__, 'missing'), JSON.generate(report))
+      like_rails if name.tr('/', '-') == 'rubocop-rails'
+      save
+    end
+
+    def note_shared(name)
+      shared << name
+      note(name)
+      save
     end
 
     def attempt(name, gem: false)
       gems << name if gem
       yield
     rescue ::LoadError, StandardError => e
+      raise if e.is_a?(::LoadError) && !absent?(e)
+
       plugin = e.class.name == 'RuboCop::Plugin::LoadError'
       raise if e.is_a?(RuboCop::Error) && !plugin
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
       note(e.path) if e.is_a?(::LoadError) && own_cops(e.path)
-      told = " (#{e.message.lines.first.to_s.strip})" if name.start_with?('.') && e.is_a?(StandardError)
+      told = " (#{e.message.lines.first.to_s.strip})" if e.is_a?(StandardError) && !plugin
       note("#{name}#{told}")
       nil
     end
 
-    def checks?(cop)
-      own = missing.map { |name| own_cops(name) }
-      missing.empty? || !(own.any?(&:nil?) || (DIRECTIVES + own.flatten).include?(cop))
+    def own_cops(name)
+      OWN_COPS_ONLY[name.to_s.tr('/', '-')] unless shared.include?(name)
     end
 
-    def own_cops(name)
-      OWN_COPS_ONLY[name.to_s.tr('/', '-')]
+    def syntax_only?
+      missing.any? { |name| own_cops(name).nil? }
+    end
+
+    def skipped
+      DIRECTIVES + missing.flat_map { |name| own_cops(name).to_a }
+    end
+
+    def corrects?(cop)
+      missing.empty? || !(unlisted.any? || syntax_only? || skipped.include?(cop))
+    end
+
+    def keeps_layout?
+      unlisted.empty? && !syntax_only? && skipped.none? { |cop| cop.start_with?('Layout/') }
     end
 
     private
 
+    def absent?(error)
+      return error.message.start_with?('cannot load such file') unless error.is_a?(Gem::LoadError)
+
+      [error, error.cause].any?(Gem::MissingSpecError)
+    end
+
+    def save
+      File.write(File.join(__dir__, 'missing'), JSON.generate(report))
+    end
+
     def report
-      own = missing.map { |name| own_cops(name) }
       {
         'missing' => missing,
         'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
-        'skipped' => DIRECTIVES + own.compact.flatten,
-        'syntax_only' => own.any?(&:nil?)
+        'skipped' => skipped,
+        'syntax_only' => syntax_only?,
+        'keeps_layout' => keeps_layout?
       }
     end
 
@@ -164,10 +199,12 @@ module Partial
     def resolve_inheritance_from_gems(hash)
       gems = hash.delete('inherit_gem') || {}
       gems.each_pair do |name, config|
-        Partial.attempt(name, gem: true) do
+        found = Partial.attempt(name, gem: true) do
           hash['inherit_gem'] = { name => config }
           super(hash)
+          true
         end
+        Partial.note_shared(name) unless found
       end
       hash.delete('inherit_gem')
     end
@@ -177,7 +214,7 @@ module Partial
     private
 
     def alert_about_unrecognized_cops(names)
-      return if Partial.missing.any? { |name| Partial.own_cops(name).nil? }
+      return if Partial.syntax_only?
 
       loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
       absent = Partial::DEPARTMENTS.reject { |name, _| loaded.include?(name) }
@@ -202,7 +239,7 @@ end
 module Partial
   module Correction
     def autocorrect_enabled?
-      super && Partial.checks?(cop_name)
+      super && Partial.corrects?(cop_name)
     end
   end
 end
