@@ -1687,6 +1687,46 @@ fn lint_names_a_file_that_only_looks_held_by_a_checked_crate() {
 }
 
 #[test]
+fn lint_fix_says_why_it_could_not_save_a_file() {
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "locked",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/lib.rs", "pub mod first;\npub mod locked;\n"),
+            ("src/first.rs", UNTIDY),
+            ("src/locked.rs", UNTIDY),
+        ],
+    );
+    let locked = root.join("src/locked.rs");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&locked)
+        .is_ok()
+    {
+        return;
+    }
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(
+        said.contains("locked.rs") && !said.contains("changed while"),
+        "{said}"
+    );
+    for rel in ["src/first.rs", "src/locked.rs"] {
+        assert_eq!(std::fs::read_to_string(root.join(rel)).unwrap(), UNTIDY);
+    }
+}
+
+#[test]
 fn lint_fix_leaves_a_file_of_another_crate_alone() {
     let Some(_) = cargo() else {
         return;

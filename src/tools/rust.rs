@@ -42,7 +42,10 @@ static RESOLVED: LazyLock<Mutex<HashMap<Option<PathBuf>, Resolved>>> =
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn can_format() -> bool {
-    program("RASP_RUSTFMT", "rustfmt").is_some() || program("RASP_RUSTUP", "rustup").is_some()
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        program("RASP_RUSTFMT", "rustfmt").is_some() || program("RASP_RUSTUP", "rustup").is_some()
+    })
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
@@ -1098,20 +1101,36 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return result;
     };
-    let mut wanted: BTreeSet<String> = files
-        .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .collect();
+    let mut by_manifest: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        if let Some(manifest) = manifest(&canonical(file)) {
+            let of_package = by_manifest.entry(canonical(&manifest)).or_default();
+            of_package.push(file.clone());
+        }
+    }
     let mut fixed = BTreeSet::new();
     for workspace in workspaces(&cargo, files).0 {
+        let own: Vec<PathBuf> = workspace
+            .packages
+            .iter()
+            .filter_map(|package| by_manifest.remove(&canonical(&package.manifest_path)))
+            .flatten()
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
         let check = || {
-            let before = digests(files)
+            let before = digests(&own)
                 .into_iter()
                 .map(|(file, digest)| (crate::engine::relative(root, &file), digest))
                 .collect();
             Ok((before, clippy(&cargo, root, &workspace, online)?))
         };
-        if let Err(error) = fix_workspace(root, &workspace, &check, &mut wanted, &mut fixed) {
+        let wanted = own
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        if let Err(error) = fix_workspace(root, &workspace, &check, wanted, &mut fixed) {
             result.fail(error);
         }
     }
@@ -1123,25 +1142,15 @@ fn fix_workspace(
     root: &Path,
     workspace: &Workspace,
     check: &dyn Fn() -> Result<(Digests, Run)>,
-    wanted: &mut BTreeSet<String>,
+    mut wanted: BTreeSet<String>,
     fixed: &mut BTreeSet<String>,
 ) -> Result<()> {
     let Ok((mut before, mut offered)) = check() else {
         return Ok(());
     };
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
-    let members: BTreeSet<PathBuf> = workspace
-        .packages
-        .iter()
-        .map(|package| canonical(&package.manifest_path))
-        .collect();
-    let mut own = wanted.clone();
-    own.retain(|path| {
-        manifest(&canonical(&root.join(path)))
-            .is_some_and(|manifest| members.contains(&canonical(&manifest)))
-    });
     for _ in 0..FIX_PASSES {
-        let mut edits = apply(root, &workspace.root, &own, &before, offered)?;
+        let mut edits = apply(root, &workspace.root, &wanted, &before, offered)?;
         (before, offered) = loop {
             if edits.is_empty() {
                 return Ok(());
@@ -1171,7 +1180,6 @@ fn fix_workspace(
                 .partition(|(path, _)| guilty.contains(path));
             restore(root, taken_back)?;
             wanted.retain(|path| !guilty.contains(path));
-            own.retain(|path| !guilty.contains(path));
         };
         known = (offered.broken.clone(), offered.unchecked(workspace));
         fixed.extend(edits.into_keys());
@@ -1196,6 +1204,7 @@ fn restore(root: &Path, edits: Edits) -> Result<()> {
     for (path, edit) in edits {
         let file = root.join(&path);
         let written = match std::fs::read(&file) {
+            Ok(now) if now == edit.before.as_bytes() => continue,
             Ok(now) if now != edit.after.as_bytes() => Err(crate::engine::changed()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             _ => crate::write::replace(&file, edit.before),
