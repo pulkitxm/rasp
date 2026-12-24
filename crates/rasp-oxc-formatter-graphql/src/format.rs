@@ -135,14 +135,20 @@ fn parse_document<'a>(
             .into_arena_slice();
 
     let document = allocator.alloc(ast.into_root());
-    if let Some(schema) = document.definitions.iter().find_map(|definition| match definition {
-        Definition::Schema(schema) if schema.root_operations.is_empty() => Some(schema),
+    if let Some(span) = document.definitions.iter().find_map(|definition| match definition {
+        Definition::Schema(schema) if schema.root_operations.is_empty() => Some(schema.span),
+        Definition::SchemaExtension(schema)
+            if schema.root_operations.is_empty()
+                && to_span(schema.span).source_text(source_text).ends_with('}') =>
+        {
+            Some(schema.span)
+        }
         _ => None,
     }) {
         return Err(OxcDiagnostic::error(
             "Syntax error: a schema names at least one operation type",
         )
-        .with_label(to_span(schema.span)));
+        .with_label(to_span(span)));
     }
 
     Ok((document, comments))

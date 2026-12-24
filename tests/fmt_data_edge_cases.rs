@@ -76,6 +76,7 @@ fn a_flow_scalar_may_end_in_a_hyphen() {
         "a.yaml",
         &[
             ("[y:: ]\n", "[y:: ]\n"),
+            ("{-: }\n", "{ -:  }\n"),
             ("{y:: }\n", "{ y::  }\n"),
             ("{y:: , a: 1}\n", "{ y:: , a: 1 }\n"),
         ],
@@ -288,4 +289,18 @@ fn a_yaml_text_key_at_the_end_of_a_file_gets_no_line_break() {
         "a.yaml",
         &[("? |\n k", "? |\n  k"), ("? |\n k\n", "? |\n  k\n")],
     );
+}
+
+#[test]
+fn text_below_a_list_that_ends_in_a_tag_stays_outside_the_list() {
+    becomes(
+        "a.md",
+        &[(" - c\n{{ x }}\n\n  text\n", "- c\n{{ x }}\n\ntext\n")],
+    );
+}
+
+#[test]
+fn an_empty_schema_extension_and_a_lone_nan_key_are_errors() {
+    refuses("a.graphql", &["extend schema @e {}\n"]);
+    refuses("a.json5", &["{NaN, a: 1}\n"]);
 }

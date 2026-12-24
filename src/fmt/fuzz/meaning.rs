@@ -240,9 +240,13 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
         return Ok(false);
     }
     compare(before, after, |text| {
+        let text = match text.trim_start().strip_prefix('\u{feff}') {
+            Some(rest) => rest,
+            None => text,
+        };
         let text = text
             .replace(['\u{85}', '\u{2028}', '\u{2029}'], "x")
-            .trim_start_matches([' ', '\n', '\r', '\u{feff}'])
+            .replace("---\n\u{feff}", "---\n")
             .replace('\u{feff}', "x");
         serde_yaml_ng::Deserializer::from_str(&text)
             .map(|document| {
@@ -700,6 +704,9 @@ pub(super) fn markdown(before: &str, after: &str) -> Result<bool, String> {
 
 fn cells(line: &str) -> usize {
     let line = line.trim_start_matches(['>', ' ']).trim_end();
+    if line == "|" {
+        return 0;
+    }
     let line = line.strip_prefix('|').unwrap_or(line);
     let line = line.strip_suffix('|').unwrap_or(line);
     line.replace("\\|", "").matches('|').count() + 1
@@ -736,7 +743,7 @@ fn page(text: &str) -> String {
     } else {
         text
     };
-    let text = match text.strip_prefix('\u{feff}') {
+    let text = match text.trim_start().strip_prefix('\u{feff}') {
         Some(rest) => rest.trim_start_matches(' ').to_owned(),
         None => text,
     };
@@ -776,6 +783,11 @@ fn page(text: &str) -> String {
                     column + 1
                 }
             });
+        let inner = content.trim_start_matches(['>', ' ']);
+        let quoted = &content[..content.len() - inner.len()];
+        let indent_inside = quoted
+            .rfind('>')
+            .map_or(indent, |at| quoted.len().saturating_sub(at + 2));
         let mut line = " ".repeat(indent) + content;
         let label = content
             .trim_start_matches(['>', ' '])
@@ -793,19 +805,25 @@ fn page(text: &str) -> String {
         let blank = |line: &str| line.len() == quotes(line);
         let looks_like_a_row = !content.starts_with("- ")
             && content.contains('|')
+            && content.contains('-')
             && content
                 .chars()
                 .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'));
         if looks_like_a_row && !is_delimiter_row(&line) {
-            line = line.replace('|', "!");
+            line = line.replace('|', "\\|");
         }
-        if indent < 4
+        if indent_inside < 4
             && is_delimiter_row(&line)
             && let Some(header) = page.pop()
         {
             let is_item =
                 matches!(header.trim(), "-" | "*" | "+") || header.trim().starts_with('#');
-            if !blank(&header) && !is_item && cells(&header) == cells(&line) {
+            let depth = |line: &str| line[..quotes(line)].matches('>').count();
+            if !blank(&header)
+                && depth(&header) == depth(&line)
+                && !is_item
+                && cells(&header) == cells(&line)
+            {
                 in_table = true;
                 if page.last().is_some_and(|above| !blank(above)) {
                     page.push(header[..quotes(&header)].to_owned());
@@ -818,6 +836,7 @@ fn page(text: &str) -> String {
                 });
             } else {
                 page.push(header);
+                line = line.replace('|', "\\|");
             }
         } else if in_table && (indent >= 4 || blank(&line)) {
             in_table = false;
@@ -832,11 +851,16 @@ fn page(text: &str) -> String {
         if below_tag && indent < 4 && !blank(&line) {
             page.push(String::new());
         }
-        let is_tag = content.starts_with("{%") && content.contains("%}");
+        let is_tag =
+            content.starts_with("{%") && content.get(2..).is_some_and(|tag| tag.contains("%}"));
         below_tag = indent >= 4 && (below_tag || after_tag);
         after_tag = is_tag;
         match page.last_mut().filter(|last| {
-            last.ends_with("- [x]") || last.ends_with("- [X]") || last.ends_with("- [ ]")
+            let last = last.trim_start_matches(['>', ' ']);
+            ["-", "*", "+"].iter().any(|marker| {
+                last.strip_prefix(marker)
+                    .is_some_and(|task| matches!(task.trim(), "[x]" | "[X]" | "[ ]"))
+            })
         }) {
             Some(last)
                 if !content.is_empty()

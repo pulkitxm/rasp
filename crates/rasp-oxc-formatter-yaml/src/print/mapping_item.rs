@@ -75,8 +75,8 @@ pub fn write_mapping_item<'a>(
 
     if is_empty_value {
         let ends_in_colon = |key: &Node<'_>| {
-            matches!(key.content, Content::Plain(_))
-                && f.context().source_text().text_for(&to_span(key.span)).ends_with(':')
+            let text = f.context().source_text().text_for(&to_span(key.span));
+            matches!(key.content, Content::Plain(_)) && (text.ends_with(':') || text == "-")
         };
         if in_flow != FlowParent::No && key_content.is_some_and(ends_in_colon) {
             write_key(item, f);

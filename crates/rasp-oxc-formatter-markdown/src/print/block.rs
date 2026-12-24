@@ -117,6 +117,9 @@ pub fn write_blocks<'a>(
         if parent == Parent::Root
             && let Some(end) = tagged_list_end(blocks, index, f.context())
         {
+            if let Some(indent) = line_indent(block, f) {
+                write!(f, text(indent));
+            }
             write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
             index = end + 1;
             continue;
@@ -159,6 +162,7 @@ pub fn write_blocks<'a>(
 
         if parent == Parent::Root
             && below_liquid
+            && !(index > 0 && matches!(blocks[index - 1], Block::List(_)))
             && let Some(indent) =
                 line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
         {
