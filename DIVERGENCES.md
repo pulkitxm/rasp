@@ -746,6 +746,10 @@ syntax error. For formatting, rasp then reads the file once more as the newest
 Ruby that RuboCop knows. `rasp lint` still reports syntax that is too new for the
 project.
 
+A generator template that holds ERB but is named `.rb` does not parse either. List
+such files under `AllCops: Exclude` in `.rubocop.yml`, or in `.prettierignore`, to
+skip them.
+
 ## Ruby: `lint --fix` leaves out corrections that change the program
 
 Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written.
