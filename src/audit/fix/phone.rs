@@ -7,18 +7,26 @@ const ROOM: f64 = 360.0;
 const PADDING: f64 = 10.0;
 const FIELD: f64 = 170.0;
 const CONTROLS: f64 = 40.0;
+const MOST_PARTS: usize = 2_000;
+
+const fn is_wide(c: char) -> bool {
+    c >= '\u{2e80}'
+}
 
 fn letters(text: &str) -> f64 {
-    let count: usize = text.chars().map(|c| if c == '\t' { 8 } else { 1 }).sum();
-    u32::try_from(count).map_or(f64::INFINITY, |count| LETTER * f64::from(count))
+    text.chars()
+        .map(|c| match c {
+            '\t' => 8.0 * LETTER,
+            c if is_wide(c) => 2.0 * LETTER,
+            _ => LETTER,
+        })
+        .sum()
 }
 
-fn longest<'a>(parts: impl Iterator<Item = &'a str>) -> f64 {
-    parts.map(letters).fold(0.0, f64::max)
-}
-
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || c == '-' || !c.is_ascii())
+fn longest_word(text: &str) -> f64 {
+    text.split(|c: char| c.is_whitespace() || c == '-' || is_wide(c))
+        .map(letters)
+        .fold(0.0, f64::max)
 }
 
 fn has(styles: &Styles, element: &ElementRef<'_>, property: &str, known: &[&str]) -> bool {
@@ -28,26 +36,67 @@ fn has(styles: &Styles, element: &ElementRef<'_>, property: &str, known: &[&str]
         .any(|value| value.split([' ', '!']).any(|part| known.contains(&part)))
 }
 
+fn is_unseen(element: &ElementRef<'_>) -> bool {
+    matches!(
+        element.value().name(),
+        "datalist" | "head" | "noscript" | "script" | "style" | "template" | "title"
+    ) || element.attr("hidden").is_some()
+        || element
+            .attr("type")
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden"))
+}
+
+fn is_a_field(element: &ElementRef<'_>) -> bool {
+    match element.value().name() {
+        "select" | "textarea" => true,
+        "input" => !element.attr("type").is_some_and(|kind| {
+            let small = [
+                "button", "checkbox", "hidden", "image", "radio", "reset", "submit",
+            ];
+            small
+                .iter()
+                .any(|known| kind.trim().eq_ignore_ascii_case(known))
+        }),
+        _ => false,
+    }
+}
+
+fn text(element: &ElementRef<'_>) -> String {
+    element.text().take(MOST_PARTS).collect()
+}
+
 fn narrowest(styles: &Styles, element: &ElementRef<'_>) -> f64 {
-    if has(styles, element, "display", &["none"]) {
+    if is_unseen(element) || has(styles, element, "display", &["none"]) {
         return 0.0;
     }
-    let field = matches!(element.value().name(), "input" | "select" | "textarea");
-    let text = if field {
-        FIELD
-    } else if has(styles, element, "white-space", &["nowrap"]) {
-        let text: String = element.text().collect();
-        letters(text.trim())
+    let inside = if has(styles, element, "white-space", &["nowrap"]) {
+        letters(text(element).trim())
     } else {
         element
-            .text()
-            .map(|text| longest(words(text)))
+            .descendants()
+            .take(MOST_PARTS)
+            .map(|part| {
+                part.value()
+                    .as_text()
+                    .filter(|_| {
+                        let around = part.parent().and_then(ElementRef::wrap);
+                        !around.is_some_and(|around| is_unseen(&around))
+                    })
+                    .map(|text| longest_word(text))
+                    .or_else(|| {
+                        ElementRef::wrap(part)
+                            .filter(is_a_field)
+                            .filter(|field| styles.on_a_phone(field, "width").is_empty())
+                            .map(|_| FIELD)
+                    })
+                    .unwrap_or_default()
+            })
             .fold(0.0, f64::max)
     };
     element
         .attr("width")
         .and_then(|width| width.trim_end_matches("px").parse().ok())
-        .map_or(text, |width: f64| width.max(text))
+        .map_or(inside, |width: f64| width.max(inside))
 }
 
 fn row(styles: &Styles, element: &ElementRef<'_>) -> f64 {
@@ -70,7 +119,7 @@ fn is_a_row(styles: &Styles, element: &ElementRef<'_>) -> bool {
             })
 }
 
-fn own_width(styles: &Styles, element: &ElementRef<'_>) -> f64 {
+fn field_width(element: &ElementRef<'_>) -> f64 {
     let count = |name: &str| {
         element
             .attr(name)
@@ -78,45 +127,90 @@ fn own_width(styles: &Styles, element: &ElementRef<'_>) -> f64 {
             .map_or(0.0, |count| LETTER * f64::from(count))
     };
     match element.value().name() {
-        "head" | "script" | "style" | "template" | "title" | "noscript" => 0.0,
-        "tr" => row(styles, element),
         "input" => count("size"),
         "textarea" => count("cols"),
-        "option" => {
-            let text: String = element.text().collect();
-            letters(text.trim()) + CONTROLS
-        }
-        "pre"
-            if !has(
-                styles,
-                element,
-                "white-space",
-                &["break-spaces", "normal", "pre-line", "pre-wrap"],
-            ) =>
-        {
-            let text: String = element.text().collect();
-            longest(text.lines())
-        }
-        _ if has(styles, element, "white-space", &["nowrap"]) => narrowest(styles, element),
-        _ if is_a_row(styles, element) => row(styles, element),
-        _ => {
-            let breaks = ["overflow-wrap", "word-break", "word-wrap"]
+        _ => element
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .filter(|part| part.value().name() == "option")
+            .map(|option| letters(text(&option).trim()) + CONTROLS)
+            .fold(0.0, f64::max),
+    }
+}
+
+fn breaks_words(styles: &Styles, element: &ElementRef<'_>) -> bool {
+    std::iter::once(*element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .any(|around| {
+            ["overflow-wrap", "word-break", "word-wrap"]
                 .iter()
                 .any(|property| {
                     let anywhere = ["anywhere", "break-all", "break-word"];
-                    element
-                        .ancestors()
-                        .filter_map(ElementRef::wrap)
-                        .chain([*element])
-                        .any(|around| has(styles, &around, property, &anywhere))
-                });
+                    has(styles, &around, property, &anywhere)
+                })
+        })
+}
+
+fn own_width(styles: &Styles, element: &ElementRef<'_>) -> f64 {
+    let is_a_block = |element: &ElementRef<'_>| {
+        let blocks = ["block", "contents", "flex", "grid", "inline-block"];
+        has(styles, element, "display", &blocks)
+    };
+    match element.value().name() {
+        "option" => 0.0,
+        "tr" => {
+            let mut cells = element.children().filter_map(ElementRef::wrap);
+            if is_a_block(element) || cells.any(|cell| is_a_block(&cell)) {
+                0.0
+            } else {
+                row(styles, element)
+            }
+        }
+        "pre" => {
+            let wraps = |element: &ElementRef<'_>| {
+                let known = ["break-spaces", "normal", "pre-line", "pre-wrap"];
+                has(styles, element, "white-space", &known)
+            };
+            let mut code = element.children().filter_map(ElementRef::wrap);
+            if wraps(element) || code.any(|code| wraps(&code) || is_cut(styles, &code)) {
+                0.0
+            } else {
+                text(element).lines().map(letters).fold(0.0, f64::max)
+            }
+        }
+        _ if is_a_field(element) => {
+            if styles.on_a_phone(element, "width").is_empty() {
+                field_width(element)
+            } else {
+                0.0
+            }
+        }
+        _ if has(styles, element, "white-space", &["nowrap"]) => narrowest(styles, element),
+        _ if is_a_row(styles, element) => row(styles, element),
+        name => {
             let own = element
                 .children()
-                .filter_map(|child| child.value().as_text().map(|text| longest(words(text))))
+                .filter_map(|child| child.value().as_text().map(|text| longest_word(text)))
                 .fold(0.0, f64::max);
-            if breaks { 0.0 } else { own }
+            let own = match name {
+                "h1" => own * 2.0,
+                "h2" => own * 1.5,
+                _ => own,
+            };
+            if own > ROOM && breaks_words(styles, element) {
+                0.0
+            } else {
+                own
+            }
         }
     }
+}
+
+fn is_cut(styles: &Styles, element: &ElementRef<'_>) -> bool {
+    ["overflow", "overflow-x"].iter().any(|property| {
+        let cut = ["auto", "clip", "hidden", "scroll"];
+        has(styles, element, property, &cut)
+    })
 }
 
 pub(crate) fn needs_more_room(styles: &Styles, element: &ElementRef<'_>) -> bool {
@@ -124,10 +218,8 @@ pub(crate) fn needs_more_room(styles: &Styles, element: &ElementRef<'_>) -> bool
         && !std::iter::once(*element)
             .chain(element.ancestors().filter_map(ElementRef::wrap))
             .any(|around| {
-                has(styles, &around, "display", &["none"])
-                    || ["overflow", "overflow-x"].iter().any(|property| {
-                        let cut = ["auto", "clip", "hidden", "scroll"];
-                        has(styles, &around, property, &cut)
-                    })
+                is_unseen(&around)
+                    || is_cut(styles, &around)
+                    || has(styles, &around, "display", &["none"])
             })
 }

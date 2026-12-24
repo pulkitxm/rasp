@@ -130,7 +130,12 @@ fn generator(dir: &Path, folder: &Path) -> Option<&'static str> {
         .or_else(|| {
             ["config.toml", "config.yaml", "config.yml"]
                 .iter()
-                .filter(|config| config.ends_with("toml") || first == "public")
+                .filter(|config| {
+                    let folders = ["archetypes", "content", "layouts", "themes"];
+                    config.ends_with("toml")
+                        || first == "public"
+                            && folders.iter().any(|folder| dir.join(folder).is_dir())
+                })
                 .filter_map(|config| std::fs::read_to_string(dir.join(config)).ok())
                 .any(|config| config.to_ascii_lowercase().contains("baseurl"))
                 .then_some("hugo")

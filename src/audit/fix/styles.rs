@@ -770,7 +770,7 @@ impl Sheet {
             self.unclear.extend(found.iter().cloned());
         }
         let by_name = plain.contains(['.', '[', '#']);
-        if by_name && found.iter().any(makes_a_box) {
+        if found.iter().any(makes_a_box) {
             self.boxing.push(plain.clone());
         }
         let named = by_name && found.iter().any(sizes_or_auto);
@@ -1340,6 +1340,12 @@ impl Styles {
                 .iter()
                 .any(|(part, near)| (*near || !by_neighbours) && part.matches(element))
         })
+    }
+
+    pub(crate) fn boxes(&self) -> impl Iterator<Item = &str> {
+        self.sheets
+            .iter()
+            .flat_map(|sheet| sheet.boxing.iter().map(String::as_str))
     }
 
     pub(crate) fn boxed_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {

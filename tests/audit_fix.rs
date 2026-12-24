@@ -4771,6 +4771,26 @@ fn a_menu_button_keeps_a_size_safe_and_a_new_place_or_sheet_does_not() {
             false,
         ),
         (SHEET, "document.querySelector(\"a\").href=\"/x\"", true),
+        (
+            "<style>.box.open{ display:flex }</style><div class=\"box\"></div>",
+            "const b=document.querySelector(\".box\");b.replaceChildren(document.querySelector(\".pic\"));b.classList.add(\"open\")",
+            false,
+        ),
+        (
+            "<style>#box.open{ display:flex }</style><div id=\"box\"></div>",
+            "const b=document.getElementById(\"box\");b.append(document.querySelector(\".pic\"));b.classList.add(\"open\")",
+            false,
+        ),
+        (
+            "<style>.drawer p{display:flex;height:120px}</style><div class=\"drawer\"></div>",
+            "document.querySelector(\".drawer\").append(document.querySelector(\".pic\").parentElement)",
+            false,
+        ),
+        (
+            "<style>main{ display:flex }</style>",
+            "document.querySelector(\"main\").append(document.querySelector(\".pic\"))",
+            false,
+        ),
     ] {
         let page = whole(
             "",
@@ -4834,6 +4854,26 @@ fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
             format!("{phone}<nav style=\"flex-wrap:wrap\">{links}</nav>"),
             true,
         ),
+        (
+            "<input size=\"60\" style=\"width:100%\" aria-label=\"x\">".to_owned(),
+            true,
+        ),
+        (
+            format!("<pre><code style=\"overflow-x:auto\">{line}</code></pre>"),
+            true,
+        ),
+        (
+            format!("<table><tr style=\"display:block\">{cells}</tr></table>"),
+            true,
+        ),
+        (
+            format!(
+                "<div style=\"overflow-wrap:break-word\"><table><tr>{cells}</tr></table></div>"
+            ),
+            false,
+        ),
+        (format!("<pre>{}</pre>", "\u{6f22}".repeat(30)), false),
+        (format!("<h2>{}</h2>", "Long".repeat(8)), false),
     ] {
         let page = format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
@@ -4909,6 +4949,17 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             true,
         ),
         ("data-main", "console.log(\"[data-main]\")", true),
+        (
+            "id=\"one\" onclick=\"show(this.id)\"",
+            "function show(i){document.getElementById(i).src=u}",
+            false,
+        ),
+        ("id=\"big\"", "big[\"src\"]=u", false),
+        (
+            "onclick=\"show()\"",
+            "function show(){window.event.srcElement.src=u}",
+            false,
+        ),
     ] {
         let page = whole(
             "",

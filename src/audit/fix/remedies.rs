@@ -451,6 +451,11 @@ impl<'a> Doctor<'a> {
                 || says(&["grid-template-columns", "grid-template"], &tracks)
                 || (!limited && says(&["width", "inline-size", "flex", "flex-basis"], &wide));
             let video = element.value().name() == "video";
+            let widths = styles.on_a_phone(&element, "width");
+            let sized = !widths.is_empty()
+                && widths
+                    .iter()
+                    .all(|value| length(value).is_some() || value.ends_with('%'));
             let natural = || {
                 blank(attr(&element, "width")) && video
                     || image
@@ -460,8 +465,8 @@ impl<'a> Doctor<'a> {
                             .is_some_and(|size| f64::from(size.width) > PHONE)
             };
             inline
-                || (!limited && attr(&element, "width").is_some_and(pixels))
-                || (!limited && natural())
+                || (!limited && !sized && attr(&element, "width").is_some_and(pixels))
+                || (!limited && !sized && natural())
                 || (!limited && needs_more_room(styles, &element))
         })
     }
@@ -1646,26 +1651,23 @@ fn is_an_item(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 }
 
 fn names_a_place(entry: &SitePage) -> bool {
-    let named = |element: &ElementRef<'_>| {
-        let (value, tag) = (element.value(), element.value().name());
-        entry.scripts.iter().any(|script| {
-            moves(script)
-                && (value
-                    .id()
-                    .into_iter()
-                    .chain(value.classes())
-                    .any(|name| script.says(name))
-                    || script.recall(&format!("selects <{tag}"), || selects_tag(script, tag)))
-        })
-    };
-    entry.page.elements().any(|element| {
-        named(&element)
-            && entry
-                .page
-                .styles
-                .values(&element, "display")
-                .iter()
-                .any(|value| value.contains("flex") || value.contains("grid"))
+    let movers: Vec<_> = entry
+        .scripts
+        .iter()
+        .filter(|script| moves(script))
+        .collect();
+    let named = |name: &str| movers.iter().any(|script| script.says(name));
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    entry.page.styles.boxes().any(|selector| {
+        selector
+            .split(|c| !is_part(c))
+            .any(|name| !name.is_empty() && named(name))
+    }) || entry.page.elements().any(|element| {
+        let value = element.value();
+        element
+            .attr("style")
+            .is_some_and(|style| style.contains("flex") || style.contains("grid"))
+            && value.id().into_iter().chain(value.classes()).any(named)
     })
 }
 
@@ -1923,7 +1925,7 @@ fn swaps(script: &Script) -> bool {
     script.matches(
         &SWAPS,
         concat!(
-            r#"\(["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
+            r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
         ),
     )
@@ -1942,12 +1944,29 @@ fn swaps_beside(script: &Script) -> bool {
 
 fn hands_over(code: &str) -> bool {
     static ITSELF: OnceLock<Option<Regex>> = OnceLock::new();
-    ITSELF
-        .get_or_init(|| {
-            Regex::new(r"\bevent\b|\bthis\s*(?:[^.\w\s]|$)|\bthis\.[\w.]+\s*(?:=[^=]|[(\[])").ok()
-        })
-        .as_ref()
-        .is_none_or(|itself| itself.is_match(code))
+    says(code, "event")
+        || ITSELF
+            .get_or_init(|| Regex::new(r"\bthis\b\s*(?:\.\s*(\w+)\s*)?(.?)").ok())
+            .as_ref()
+            .is_none_or(|itself| {
+                itself.captures_iter(code).any(|found| {
+                    let part = |at| {
+                        found
+                            .get(at)
+                            .map_or("", |part: regex::Match<'_>| part.as_str())
+                    };
+                    let read = [
+                        "alt",
+                        "currentSrc",
+                        "dataset",
+                        "href",
+                        "src",
+                        "title",
+                        "value",
+                    ];
+                    !read.contains(&part(1)) || matches!(part(2), "=" | "+" | "?" | "|")
+                })
+            })
 }
 
 fn acts_on(
@@ -1977,7 +1996,9 @@ fn acts_on(
             .scripts
             .iter()
             .any(|script| acts(script) && script.recall("images", || script.contains(".images")))
-    }) || ["img", "IMG", "HTMLImageElement"].into_iter().any(named)
+    }) || ["img", "IMG", "HTMLImageElement", "srcElement"]
+        .into_iter()
+        .any(named)
         || std::iter::once(*image)
             .chain(image.ancestors().filter_map(ElementRef::wrap))
             .any(|element| {
