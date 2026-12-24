@@ -228,17 +228,20 @@ jobs:
           key: speed
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y valgrind
-      - name: Build rasp before and after this change
+      - name: Build rasp before and after this change, with every literal aligned
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
         run: |
+          echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
+          build() { cargo rustc --release --locked --bin rasp --config "$ONE_UNIT" -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
           after=$(git rev-parse HEAD)
           if [ "$BEFORE" != "HEAD^1" ]; then git fetch --depth=1 origin "$BEFORE"; fi
           git checkout "$BEFORE"
-          cargo build --release --locked --bin rasp --config "$ONE_UNIT"
+          build
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
-          cargo build --release --locked --bin rasp --config "$ONE_UNIT"
+          build
       - name: Compare instructions and size
         shell: bash
         run: |
