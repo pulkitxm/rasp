@@ -40,7 +40,7 @@ pub(super) fn format_svelte(
     #[cfg(feature = "js")]
     let result = {
         let embedder = embed::Embedder::new(options, text, &allocator);
-        format(
+        let result = format(
             &allocator,
             text,
             &svelte,
@@ -52,7 +52,9 @@ pub(super) fn format_svelte(
                 formatted
             },
             &embed::always_plain,
-        )
+        );
+        embedder.refuse_lost_sign()?;
+        result
     };
     #[cfg(not(feature = "js"))]
     let _ = keeps_code;
@@ -134,6 +136,10 @@ mod embed {
             Self { settings, session }
         }
 
+        pub(super) fn refuse_lost_sign(&self) -> anyhow::Result<()> {
+            self.settings.refuse_lost_sign()
+        }
+
         pub(super) fn format(
             &self,
             code: Code<'_>,
@@ -165,7 +171,9 @@ mod embed {
                         _ => CssVariant::Css,
                     };
                     let options = self.settings.css_options(variant);
-                    oxc_formatter_css::format_to_ir(&self.session, text, options, None).ok()?
+                    oxc_formatter_css::format_to_ir(&self.session, text, options, None)
+                        .inspect_err(|error| self.settings.note_lost_sign(error))
+                        .ok()?
                 }
             };
             Some(ir.ir.iter().cloned().collect())

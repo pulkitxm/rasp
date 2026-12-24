@@ -356,8 +356,40 @@ fn an_address_keeps_every_blank_and_comment_sign() {
 }
 
 #[test]
-fn a_style_block_that_would_lose_a_sign_stays_as_written() {
-    let page = "<style>\n{b:(;>>>{})}\n</style>\n";
+fn a_page_whose_style_block_would_lose_a_sign_is_refused_by_name() {
+    let reason = "in a style sheet: formatting would change how often `>` stands here";
+    let page = "<style>\na{b:(;>>>{});c:\"x\\\n    y\"}\n</style>\n";
+    for name in ["a.vue", "a.html", "a.svelte", "a.astro"] {
+        assert_refused(name, page, reason);
+    }
+    assert_refused("a.md", "```css\na{b:(;>>>{})}\n```\n", reason);
+}
+
+#[test]
+fn a_refused_page_is_named_and_fails_the_run() {
+    let project = tempfile::tempdir().unwrap();
+    let page = "<style>\na{b:(;>>>{})}\n</style>\n";
+    std::fs::write(project.path().join("page.vue"), page).unwrap();
+    for arguments in [&["fmt"][..], &["fmt", "--check"]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(arguments)
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(!output.status.success(), "{arguments:?} {said}");
+        assert!(
+            said.contains("page.vue") && said.contains("how often `>` stands here"),
+            "{arguments:?} {said}"
+        );
+    }
+    let kept = std::fs::read_to_string(project.path().join("page.vue")).unwrap();
+    assert_eq!(kept, page);
+}
+
+#[test]
+fn a_style_block_that_does_not_parse_stays_as_written() {
+    let page = "<style>\na{b:\n</style>\n";
     assert_formats("a.vue", page, page);
 }
 

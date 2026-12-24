@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -131,6 +131,7 @@ pub(crate) struct Settings {
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
     embedded: bool,
+    lost_sign: OnceLock<String>,
 }
 
 impl Settings {
@@ -155,7 +156,20 @@ impl Settings {
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
+            lost_sign: OnceLock::new(),
         }
+    }
+
+    pub(super) fn note_lost_sign(&self, error: &OxcDiagnostic) {
+        if oxc_formatter_css::is_lost_sign(error) {
+            drop(self.lost_sign.set(error.to_string()));
+        }
+    }
+
+    pub(super) fn refuse_lost_sign(&self) -> Result<()> {
+        self.lost_sign
+            .get()
+            .map_or(Ok(()), |error| Err(anyhow!("in a style sheet: {error}")))
     }
 
     pub(super) const fn css_options(&self, variant: CssVariant) -> CssFormatOptions {
@@ -194,7 +208,10 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     settings.js.arrow_type_parameter_comma =
         matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
     settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
-    format_with(&Arc::new(settings), language, text)
+    let settings = Arc::new(settings);
+    let formatted = format_with(&settings, language, text)?;
+    settings.refuse_lost_sign()?;
+    Ok(formatted)
 }
 
 pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
@@ -438,6 +455,7 @@ fn dispatch<'a>(
                 settings.css_options(variant),
                 embedded_in,
             )
+            .inspect_err(|error| settings.note_lost_sign(error))
             .map_err(Into::into)
         }
         Language::Yaml => {

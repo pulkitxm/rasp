@@ -2,6 +2,7 @@ use cow_utils::CowUtils;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::FormatElement;
 
+const LOST_SIGN: &str = "lost-sign";
 const SIGNS: &[u8] = b"{}()[]><~#@=%&!|^$:*?`/_";
 
 /// # Errors
@@ -20,7 +21,12 @@ pub fn keeps_signs(before: &str, after: &str) -> Result<(), OxcDiagnostic> {
     if holds_marks && changed_sign(&without(before), &without(after)).is_none() {
         return Ok(());
     }
-    Err(OxcDiagnostic::error(format!("formatting would change how often `{sign}` stands here")))
+    let message = format!("formatting would change how often `{sign}` stands here");
+    Err(OxcDiagnostic::error(message).with_error_code("css", LOST_SIGN))
+}
+
+pub fn is_lost_sign(error: &OxcDiagnostic) -> bool {
+    error.code.number.as_deref() == Some(LOST_SIGN)
 }
 
 /// [`keeps_signs`] for a part that its host prints
