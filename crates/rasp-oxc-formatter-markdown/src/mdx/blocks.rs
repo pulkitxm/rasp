@@ -170,7 +170,7 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
 }
 
 fn holds_markers(source: &str, paragraph: &Node) -> bool {
-    slice(source, paragraph.position).is_ok_and(|raw| holds_marker(raw))
+    slice(source, paragraph.position).is_ok_and(holds_marker)
 }
 
 fn phrasing(path: &Path<'_>, f: &Fmt<'_, '_>) -> Vec<Piece> {
