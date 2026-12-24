@@ -46,14 +46,12 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
           {new Set(runner.repos.map((entry) => entry.language)).size} languages,
           on a {runner.cores.join(" or ")}-core machine (
           {Object.keys(runner.cpus).join(", ")}). Every command is timed{" "}
-          {runner.runs}
-          times in each repository, {runner.timed_runs.toLocaleString(
-            "en-US",
-          )}{" "}
-          timed runs in all, and the median of those is kept. The tables show
-          the median of these across the repositories. The tools of a comparison
-          take turns, so a slow minute hits them alike. Look at the number of
-          repositories before trusting a row: one or two say little.
+          {runner.runs} times in each repository,{" "}
+          {runner.timed_runs.toLocaleString("en-US")} timed runs in all, and the
+          median of those is kept. The tables show the median of these across
+          the repositories. The tools of a comparison take turns, so a slow
+          minute hits them alike. Look at the number of repositories before
+          trusting a row: one or two say little.
         </p>
         <h3 id={`${runner.runner}-slower`}>
           Where rasp is slower than the tool it replaces on{" "}
