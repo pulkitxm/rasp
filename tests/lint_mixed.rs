@@ -219,10 +219,14 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for name in ["hadolint", "shellcheck", "actionlint"] {
+    for failure in [
+        "hadolint failed: ",
+        "shellcheck could not lint run.sh: shellcheck is broken",
+        "actionlint failed: ",
+    ] {
         assert!(
-            stderr.contains(&format!("rasp: {name} failed: ")),
-            "{name}: {stderr}"
+            stderr.contains(&format!("rasp: {failure}")),
+            "{failure}: {stderr}"
         );
     }
     let parallel = lint("3");
