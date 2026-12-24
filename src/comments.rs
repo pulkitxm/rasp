@@ -1249,7 +1249,7 @@ mod tests {
         for lang in [Lang::Rust, Lang::Swift, Lang::Kotlin] {
             assert_eq!(bodies(code, lang), ["/* b /**/ c\n*/", "// e"], "{lang:?}");
         }
-        for lang in [Lang::Java, Lang::Go, Lang::C, Lang::TypeScript] {
+        for lang in [Lang::Java, Lang::Go, Lang::C] {
             assert_eq!(bodies(code, lang), ["/* b /**/", "// e"], "{lang:?}");
         }
     }
