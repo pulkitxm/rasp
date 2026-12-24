@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::{LazyLock, OnceLock};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use etcetera::BaseStrategy as _;
 use rayon::prelude::*;
 use regex::Regex;
