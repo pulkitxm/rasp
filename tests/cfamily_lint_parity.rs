@@ -657,3 +657,27 @@ fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder()
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_a_line_break_in_its_name_is_named_and_blames_no_other() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let broken = "int missing(int a) {\n  if (a) {\n    return 1;\n  }\n}\n";
+    std::fs::write(dir.path().join("new\nline.c"), broken).unwrap();
+    std::fs::write(dir.path().join("line.c"), "int keep(void) { return 1; }\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(dir.path())
+        .env("RASP_CLANG_TIDY", &tidy)
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagnostics"], serde_json::json!([]), "{report}");
+    let failed = report["failed"].to_string();
+    assert!(failed.contains("new\\nline.c"), "{report}");
+    assert_eq!(output.status.code(), Some(2), "{report}");
+}

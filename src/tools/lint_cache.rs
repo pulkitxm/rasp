@@ -225,6 +225,10 @@ pub(crate) fn prepare(
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
+        if linter == Linter::Actionlint && sources_a_script(file) {
+            misses.push(file.clone());
+            continue;
+        }
         match results.lookup(file, &rel, |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
@@ -258,7 +262,7 @@ fn namespace(
     settings: &str,
 ) -> Option<u128> {
     let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
-    if linter == Linter::Shellcheck && options.to_string_lossy().contains('x') {
+    if matches!(linter, Linter::Shellcheck | Linter::Actionlint) && !options.is_empty() {
         return None;
     }
     let mut key = Key::new(settings.to_owned());
@@ -298,6 +302,19 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
 )]
 fn uses_pattern() -> Regex {
     Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+fn sources_pattern() -> Regex {
+    Regex::new(r#"(?m)(?:^|[\s;&|({"'`])(?:\.|source)\s+\S"#).expect("source pattern compiles")
+}
+
+fn sources_a_script(workflow: &Path) -> bool {
+    static SOURCES: LazyLock<Regex> = LazyLock::new(sources_pattern);
+    std::fs::read_to_string(workflow).map_or(true, |text| SOURCES.is_match(&text))
 }
 
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {

@@ -469,6 +469,13 @@ struct Run {
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
+    if super::breaks_the_line(&root.join(rel)) {
+        return Ok(Run {
+            found: Vec::new(),
+            stderr: String::new(),
+            failure: Some(super::BREAKS_THE_LINE.to_owned()),
+        });
+    }
     let mut args = base.to_vec();
     if let Some(config) = root.join(rel).parent().and_then(config_without_removed_key) {
         args.push(format!("--config={config}"));

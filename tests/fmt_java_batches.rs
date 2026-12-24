@@ -82,7 +82,11 @@ exit ${failed:-0}
 "#;
     std::fs::write(&formatter, script).unwrap();
     std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for names in [["a.java", "b:3.java"], ["a.java", "b\nc.java"]] {
+    for names in [
+        ["a.java", "b:3.java"],
+        ["a.java", "a.java:3.java"],
+        ["a.java", "b\nc.java"],
+    ] {
         let folder = project.path().join(names[1]);
         std::fs::create_dir(&folder).unwrap();
         for name in names {

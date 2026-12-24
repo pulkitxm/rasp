@@ -46,7 +46,7 @@ fn one_terraform_formats_many_files() {
     std::fs::set_permissions(&terraform, std::fs::Permissions::from_mode(0o755)).unwrap();
     let starts = tools.path().join("starts");
     let project = tempfile::tempdir().unwrap();
-    for name in 0..40 {
+    for name in 0..100 {
         std::fs::write(project.path().join(format!("{name}.tf")), "a =   1\n").unwrap();
     }
     std::fs::write(project.path().join("7.tf"), "broken\n").unwrap();
@@ -58,7 +58,7 @@ fn one_terraform_formats_many_files() {
         1,
         "{shown}"
     );
-    for name in 0..40 {
+    for name in 0..100 {
         let text = std::fs::read_to_string(project.path().join(format!("{name}.tf"))).unwrap();
         let expected = if name == 7 { "broken\n" } else { "a = 1\n" };
         assert_eq!(text, expected, "{name}");

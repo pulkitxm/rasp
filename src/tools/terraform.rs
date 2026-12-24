@@ -134,12 +134,16 @@ fn with_end_of(text: &str, mut formatted: String) -> String {
     formatted
 }
 
-const BATCH: usize = 256;
+const MOST_FILES: usize = 256;
+const FEWEST_FILES: usize = 128;
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
-    batches::format(files, BATCH, &format_together, &|path, text| {
-        format(path, text).map(Formatted::from)
-    })
+    batches::format(
+        files,
+        batches::share(files.len(), MOST_FILES).max(FEWEST_FILES),
+        &format_together,
+        &|path, text| format(path, text).map(Formatted::from),
+    )
 }
 
 fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {

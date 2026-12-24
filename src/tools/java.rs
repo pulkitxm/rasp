@@ -11,7 +11,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_tool};
+use super::{Crashed, FileFailure, Found, LINE_BREAKS, run_tool};
 
 #[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -494,7 +494,7 @@ fn format_chunk(
 }
 
 fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
-    if relative.iter().any(|rel| rel.contains(['\n', '\r'])) {
+    if relative.iter().any(|rel| rel.contains(LINE_BREAKS)) {
         return None;
     }
     let index: HashMap<&str, usize> = relative
@@ -505,7 +505,7 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
     let mut errors: HashMap<usize, String> = HashMap::new();
     let mut current = None;
     for line in stderr.split_inclusive('\n') {
-        let owner = line.match_indices(':').find_map(|(colon, _)| {
+        let owner = line.rmatch_indices(':').find_map(|(colon, _)| {
             let (file, rest) = line.split_at_checked(colon)?;
             Some((*index.get(file)?, rest.strip_prefix(':')?))
         });
@@ -607,6 +607,19 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let rules = rules(root, options)?;
+    if options.engine == Engine::Checkstyle {
+        let (broken, files): (Vec<_>, Vec<_>) = files
+            .iter()
+            .cloned()
+            .partition(|file| super::breaks_the_line(&root.join(file)));
+        let mut linted = checkstyle_all(root, &batches(root, &files), rules)?;
+        linted.failed.extend(broken.iter().map(|file| FileFailure {
+            tool: "checkstyle",
+            path: crate::engine::relative(root, file),
+            reason: super::BREAKS_THE_LINE.to_owned(),
+        }));
+        return Ok(linted);
+    }
     let chunks = batches(root, files);
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
@@ -679,22 +692,11 @@ fn run_halves(
     Ok(linted)
 }
 
-#[derive(Debug)]
-struct Crashed(&'static str);
-
-impl std::fmt::Display for Crashed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "java ran into {}", self.0)
-    }
-}
-
-impl std::error::Error for Crashed {}
-
 pub(super) fn crashed(stderr: &str) -> Option<Crashed> {
     ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
         .into_iter()
         .find(|error| stderr.contains(error))
-        .map(Crashed)
+        .map(|error| Crashed(format!("java ran into {error}")))
 }
 
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {

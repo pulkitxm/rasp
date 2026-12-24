@@ -1115,3 +1115,51 @@ fn a_library_that_shellcheck_opts_lets_in_is_read_again() {
             .any(|(path, rule)| path == "a.sh" && rule.contains("SC2154"))
     );
 }
+
+#[test]
+fn an_rcfile_that_shellcheck_opts_names_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/a.sh", "#!/bin/sh\nls $1\n");
+    let rcfile = dir.path().join("rcfile");
+    let run = || {
+        let output = rasp(&dir.path().join("app"))
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("SHELLCHECK_OPTS", format!("--rcfile={}", rcfile.display()))
+            .output()
+            .unwrap();
+        rules(&serde_json::from_slice(&output.stdout).unwrap()).len()
+    };
+    std::fs::write(&rcfile, "disable=SC2086\n").unwrap();
+    assert_eq!(run(), 0);
+    std::fs::write(&rcfile, "").unwrap();
+    assert_eq!(run(), 1);
+}
+
+#[test]
+fn a_script_that_a_workflow_step_sources_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".github/workflows/a.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          value=1\n          . ./lib.sh\n",
+    );
+    write(dir.path(), ".git/HEAD", "ref: refs/heads/main\n");
+    let run = || {
+        let output = rasp(dir.path())
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .output()
+            .unwrap();
+        let report = serde_json::from_slice(&output.stdout).unwrap();
+        rules(&report)
+            .into_iter()
+            .filter(|(path, _)| path.contains("a.yml"))
+            .count()
+    };
+    write(dir.path(), "lib.sh", "#!/bin/sh\necho \"$value\"\n");
+    let before = run();
+    write(dir.path(), "lib.sh", "#!/bin/sh\necho hi\n");
+    let after = run();
+    assert!(after > before, "{before} {after}");
+}

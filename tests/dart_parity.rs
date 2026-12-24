@@ -959,36 +959,39 @@ fn a_dart_server_that_hangs_is_not_asked_again_for_every_package() {
 
 #[cfg(unix)]
 #[test]
-fn a_line_break_in_a_name_never_costs_the_file_or_hides_it() {
+fn a_line_break_in_a_path_never_costs_the_file_or_hides_it() {
     let Some(dart) = official() else {
         return;
     };
     let ugly = "void main( ) { print( 'aaaaaaaaaa', ); }\n";
     let neat = "void main() {\n  print('aaaaaaaaaa');\n}\n";
-    for names in [
-        &["new\nline.dart"][..],
-        &["re\rturn.dart", "new\nline/b.dart", "new\nline/c.dart"],
+    for (folder, names) in [
+        ("a", &["new\nline.dart"][..]),
+        ("b\nc", &["plain.dart"][..]),
+        (
+            "d",
+            &["re\rturn.dart", "new\nline/b.dart", "new\nline/c.dart"][..],
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(folder);
         for name in names {
-            let path = dir.path().join(name);
+            let path = root.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, ugly).unwrap();
         }
-        let output = rasp(dir.path(), &dart, &["fmt", "."]);
+        let output = rasp(&root, &dart, &["fmt", "."]);
         assert!(output.status.success(), "{output:?}");
         for name in names {
-            let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            let now = std::fs::read_to_string(root.join(name)).unwrap();
             assert_eq!(now, neat, "{name:?}");
-            std::fs::write(dir.path().join(name), "void main( {\n").unwrap();
+            std::fs::write(root.join(name), "void main( {\n").unwrap();
         }
-        let output = rasp(dir.path(), &dart, &["lint", "--output-format", "json"]);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let output = rasp(&root, &dart, &["lint", "--output-format", "json"]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(
-            report["failed"].as_array().unwrap().len(),
-            names.len(),
-            "{report}"
-        );
+        let found = report["diagnostics"].as_array().unwrap();
+        for name in names {
+            assert!(found.iter().any(|item| item["path"] == *name), "{report}");
+        }
     }
 }

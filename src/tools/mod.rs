@@ -212,6 +212,15 @@ impl std::fmt::Display for FixFailure {
 
 impl std::error::Error for FixFailure {}
 
+const LINE_BREAKS: [char; 2] = ['\n', '\r'];
+
+const BREAKS_THE_LINE: &str =
+    "its path holds a line break, and the report of the tool cannot be read then";
+
+fn breaks_the_line(path: &Path) -> bool {
+    path.to_string_lossy().contains(LINE_BREAKS)
+}
+
 #[derive(Debug)]
 struct Crashed(String);
 
@@ -1175,7 +1184,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => return kotlin::lint(root, files),
-        Linter::Dart => return dart::lint(root, files),
+        Linter::Dart => dart::lint(root, files),
         Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => return php::lint(root, files),

@@ -7,9 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{FileFailure, Found};
+use super::{Found, LINE_BREAKS};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -120,8 +119,6 @@ pub(super) fn language_version(path: &Path) -> Option<String> {
             lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
         })
 }
-
-const LINE_BREAKS: [char; 2] = ['\n', '\r'];
 
 fn name_on_one_line(path: &Path) -> String {
     let full = path.display().to_string();
@@ -326,7 +323,11 @@ fn fields(line: &str) -> Vec<String> {
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => field.extend(chars.next()),
+            '\\' => field.extend(chars.next().map(|escaped| match escaped {
+                'n' => '\n',
+                'r' => '\r',
+                other => other,
+            })),
             '|' => fields.push(std::mem::take(&mut field)),
             _ => field.push(c),
         }
@@ -369,7 +370,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         column,
         end_line: line_no,
         end_column: column,
-        message: message.clone(),
+        message: message.replace(LINE_BREAKS, " "),
         fixes: Vec::new(),
     })
 }
@@ -382,18 +383,8 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let (broken, files): (Vec<_>, Vec<_>) = in_scope(root, files)
-        .into_iter()
-        .partition(|file| crate::engine::relative(root, file).contains(LINE_BREAKS));
-    let failed = broken
-        .iter()
-        .map(|file| FileFailure {
-            tool: "dart",
-            path: crate::engine::relative(root, file),
-            reason: "dart analyze cannot report a file with a line break in its name".to_owned(),
-        })
-        .collect();
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+    let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
@@ -458,11 +449,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }
         }
     }
-    Ok(Linted {
-        found,
-        failed,
-        ..Linted::default()
-    })
+    Ok(found)
 }
 
 #[cfg(test)]

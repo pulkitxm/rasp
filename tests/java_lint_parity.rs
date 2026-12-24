@@ -613,3 +613,26 @@ fn pmd_reads_a_path_with_a_comma() {
     assert!(!want.is_empty(), "PMD reports the plain path");
     assert_eq!(at(named), want);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_java_file_with_a_line_break_in_its_name_is_named_as_not_checked() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let all = rasp_findings(&root, &java, "checkstyle/");
+    std::fs::copy(
+        root.join("src/main/java/demo/Box.java"),
+        root.join("src/main/java/demo/new\nline.java"),
+    )
+    .unwrap();
+    let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    assert_eq!(reported(&output, "checkstyle/"), all);
+    assert_eq!(output.status.code(), Some(2));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        report["failed"].to_string().contains("new\\nline.java"),
+        "{report}"
+    );
+}
