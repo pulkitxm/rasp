@@ -113,6 +113,24 @@ fn relative(root: &Path, path: &str) -> String {
         .replace('\\', "/")
 }
 
+fn official(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
+    let pattern =
+        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
+            .unwrap();
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| pattern.captures(line))
+        .map(|caps| {
+            (
+                relative(root, &caps[1]),
+                caps[2].parse().unwrap(),
+                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
+                format!("checkstyle/{}", &caps[4]),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn lint_matches_checkstyle() {
     let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
@@ -128,21 +146,7 @@ fn lint_matches_checkstyle() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
-            .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| pattern.captures(line))
-        .map(|caps| {
-            (
-                relative(&root, &caps[1]),
-                caps[2].parse().unwrap(),
-                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
-                format!("checkstyle/{}", &caps[4]),
-            )
-        })
-        .collect();
+    let want = official(&root, &output);
     assert!(want.len() >= 5, "{want:?}");
     assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
 }
@@ -176,21 +180,7 @@ fn lint_over_many_chunks_matches_one_checkstyle_run() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
-            .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| pattern.captures(line))
-        .map(|caps| {
-            (
-                relative(&root, &caps[1]),
-                caps[2].parse().unwrap(),
-                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
-                format!("checkstyle/{}", &caps[4]),
-            )
-        })
-        .collect();
+    let want = official(&root, &output);
     let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
     assert_eq!(
         files.len(),
@@ -607,4 +597,45 @@ fn pmd_reads_a_path_with_a_comma() {
     let want = at("src/main/java/demo/Box.java");
     assert!(!want.is_empty(), "PMD reports the plain path");
     assert_eq!(at(named), want);
+}
+
+#[test]
+fn checkstyle_reads_the_newest_java_syntax() {
+    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
+    else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let new = "sealed interface Shape permits Dot, Pair {}\n\nrecord Dot(int x) implements Shape {\n  Dot {\n    int Wrong = 1;\n  }\n}\n\nrecord Pair(Dot a, Dot b) implements Shape {}\n\nclass Use {\n  int f(Shape s) {\n    return switch (s) {\n      case Dot(int x) when x > 3 -> x;\n      case Pair(Dot(var x), _) -> x;\n      case Dot _ -> 0;\n    };\n  }\n\n  void g() {\n    String Wrong = \"\"\"\n        é \"quoted\"\n        \"\"\";\n    try (var _ = open()) {\n      run(_ -> stop());\n    }\n  }\n}\n";
+    for (folder, text) in [
+        ("lf", new.to_owned()),
+        ("cr lf", new.replace('\n', "\r\n")),
+        ("open", new.trim_end().to_owned()),
+        ("bom", format!("\u{feff}{new}")),
+    ] {
+        write(&root, &[(&format!("{folder}/Shape.java"), &text)]);
+    }
+    let output = Command::new(&java)
+        .arg("-jar")
+        .arg(&jar)
+        .args(["-c", "/google_checks.xml"])
+        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(["lf", "cr lf", "open", "bom"].map(|folder| format!("{folder}/Shape.java")))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let want = official(&root, &output);
+    for folder in ["lf", "cr lf", "open", "bom"] {
+        let path = format!("{folder}/Shape.java");
+        let named = |line| {
+            want.iter().any(|(at, row, _, rule)| {
+                *at == path && *row == line && rule == "checkstyle/LocalVariableName"
+            })
+        };
+        assert!(named(5) && named(21), "{path}: {want:?}");
+    }
+    let run = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    assert_eq!(findings(&run, "checkstyle/"), want);
+    let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], true, "{report}");
 }
