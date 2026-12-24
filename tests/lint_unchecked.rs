@@ -319,6 +319,118 @@ fn a_package_that_go_cannot_build_does_not_hide_the_findings_of_the_others() {
     );
 }
 
+fn loose_files() -> Vec<(&'static str, String)> {
+    let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
+    vec![
+        (
+            "mod/go.mod",
+            "module example.com/app\n\ngo 1.21\n".to_owned(),
+        ),
+        ("mod/a.go", "package app\n".to_owned()),
+        (
+            "scripts one/a.go",
+            format!("package main\n\n{}\nfunc main() {{}}\n", assign("run")),
+        ),
+        (
+            "scripts one/b.go",
+            "package main\n\nvar run func()\n\nfunc main() {\n\tif run == nil {\n\t}\n}\n"
+                .to_owned(),
+        ),
+        (
+            "whole/a.go",
+            format!("\u{feff}package p\r\n\r\n{}", assign("é")),
+        ),
+        (
+            "whole/b.go",
+            "package p\n\ntype T struct{}\n\nfunc (T) M() {}\n".to_owned(),
+        ),
+        (
+            "whole/b_test.go",
+            "package p\n\nfunc ExampleT_M() {\n}\n\nfunc ExampleT_N() {\n}".to_owned(),
+        ),
+        ("broken/a.go", "package p\n\nfunc {\n".to_owned()),
+        ("broken/b.go", format!("package p\n\n{}", assign("b"))),
+        ("broken/_c.go", "func {\n".to_owned()),
+        ("empty/a.go", String::new()),
+        ("testdata/a.go", "func {\n".to_owned()),
+        ("vendor/x/a.go", "func {\n".to_owned()),
+    ]
+}
+
+#[test]
+fn go_files_outside_every_module_are_checked_without_types_and_told() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = go_project(&loose_files());
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(
+        report.rules,
+        [
+            "broken/a.go:3 govet/compile",
+            "broken/b.go:4 govet/assign",
+            "empty/a.go:1 govet/compile",
+            "scripts one/a.go:4 govet/assign",
+            "whole/a.go:4 govet/assign",
+            "whole/b_test.go:6 govet/tests",
+        ],
+        "{:?}",
+        report.failed
+    );
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(
+        report.stderr.contains(
+            "warning: 8 Go files are in no module, so go vet cannot load them and they were only checked for what vet finds without types: broken, empty, scripts one, whole\n"
+        ),
+        "{}",
+        report.stderr
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_named_go_file_outside_every_module_is_checked_in_its_package() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let mut files = loose_files();
+    files.push((
+        "whole/c_test.go",
+        "package p\n\nfunc ExampleT_M() {\n}\n".to_owned(),
+    ));
+    let project = go_project(&files);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint_paths(&["whole/c_test.go"], &env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert!(
+        report.stderr.contains("warning: 1 Go file is in no module"),
+        "{}",
+        report.stderr
+    );
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    let report = project.lint_paths(&["whole/a.go"], &env);
+    assert_eq!(report.rules, ["whole/a.go:4 govet/assign"]);
+    let report = project.lint_paths(&["mod"], &env);
+    assert!(!report.stderr.contains("in no module"), "{}", report.stderr);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+}
+
+#[test]
+fn go_files_outside_every_module_are_checked_without_a_go_toolchain() {
+    let project = go_project(&loose_files());
+    let bare = empty();
+    let report = project.lint(&[("PATH", bare.path())]);
+    assert_eq!(report.rules.len(), 6, "{:?}", report.rules);
+    assert!(
+        report
+            .stderr
+            .contains("warning: Go is not installed, so Go files were only checked"),
+        "{}",
+        report.stderr
+    );
+    assert!(!report.stderr.contains("in no module"), "{}", report.stderr);
+}
+
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";
 
 fn package(name: &str, rest: &str) -> String {

@@ -1,6 +1,7 @@
 mod buildtag;
 mod calls;
 mod directive;
+mod loose;
 mod methods;
 mod names;
 mod operands;
@@ -14,8 +15,9 @@ use std::thread;
 use bumpalo::Bump;
 
 use crate::ast::{Comments, Expr, File};
+use crate::parser::{self, ParseFailure};
 use crate::source::{Lines, Pos};
-use crate::{DEEP_STACK, DEEPEST_NESTING, parser, printer};
+use crate::{DEEP_STACK, DEEPEST_NESTING, printer};
 
 use names::{Names, Package};
 pub use platform::Platform;
@@ -109,9 +111,9 @@ fn is_one_package(files: &[Parsed<'_>]) -> bool {
         .all(|pair| pair[0].package() == pair[1].package())
 }
 
-fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
-    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING).ok()?;
-    Some(Parsed {
+fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFailure> {
+    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING)?;
+    Ok(Parsed {
         name: source.name,
         lines: parsed.lines,
         file: parsed.file,
@@ -133,7 +135,7 @@ fn check_directory(
             continue;
         }
         let is_built = platform.builds(source);
-        let Some(parsed) = parse(&arena, source) else {
+        let Ok(parsed) = parse(&arena, source) else {
             if is_built {
                 return false;
             }
@@ -161,18 +163,30 @@ fn check_directory(
     true
 }
 
-#[must_use]
-pub fn vet(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+fn on_deep_stack(check: impl FnOnce(&mut Vec<Finding>) -> bool + Send) -> Option<Vec<Finding>> {
     let mut findings = thread::scope(|scope| {
         let worker = thread::Builder::new()
             .stack_size(DEEP_STACK)
             .spawn_scoped(scope, || {
                 let mut findings = Vec::new();
-                check_directory(platform, sources, &mut findings).then_some(findings)
+                check(&mut findings).then_some(findings)
             });
         worker.ok()?.join().ok()?
     })?;
     findings.sort();
     findings.dedup();
     Some(findings)
+}
+
+#[must_use]
+pub fn vet(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+    on_deep_stack(|findings| check_directory(platform, sources, findings))
+}
+
+#[must_use]
+pub fn vet_loose(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+    on_deep_stack(|findings| {
+        loose::check(platform, sources, findings);
+        true
+    })
 }

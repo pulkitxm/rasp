@@ -9,7 +9,10 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
+mod loose;
 mod partial;
+
+pub(crate) use loose::outside_modules;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -418,7 +421,11 @@ fn vet_package(platform: &rasp_go::Platform, root: &Path, dir: &Path) -> Option<
         .iter()
         .map(|(name, text)| rasp_go::Source { name, text })
         .collect();
-    let found = rasp_go::vet(platform, &sources)?
+    Some(reported(root, dir, rasp_go::vet(platform, &sources)?))
+}
+
+fn reported(root: &Path, dir: &Path, findings: Vec<rasp_go::Finding>) -> Vec<Found> {
+    findings
         .into_iter()
         .map(|finding| Found {
             rule: format!("govet/{}", finding.analyzer),
@@ -431,8 +438,7 @@ fn vet_package(platform: &rasp_go::Platform, root: &Path, dir: &Path) -> Option<
             message: finding.message,
             fixes: Vec::new(),
         })
-        .collect();
-    Some(found)
+        .collect()
 }
 
 #[derive(Default)]
@@ -463,6 +469,14 @@ fn is_test(name: &str) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
+    let mut linted = lint_modules(root, files, online);
+    let (found, failed) = loose::vet(root, files);
+    linted.found.extend(found);
+    linted.failed.extend(failed);
+    linted
+}
+
+fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
         let dirs = package_dirs(files);
         let untyped = vet_without_go(root, dirs.into_iter().map(|(_, dir)| dir));

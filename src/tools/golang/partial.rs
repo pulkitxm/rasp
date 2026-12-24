@@ -256,7 +256,7 @@ fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap
     counts
 }
 
-fn covering(
+pub(super) fn covering(
     root: &Path,
     module: &Path,
     chosen: &BTreeSet<PathBuf>,
