@@ -853,30 +853,41 @@ const CLEAR_EVERY: Duration = Duration::from_millis(25);
 
 const GONE_FOR: usize = 4;
 
-fn clear(folder: &Path) {
+const NAMED_WITHIN: Duration = Duration::from_secs(2);
+
+fn clear(folders: &[&Path]) {
     let started = Instant::now();
-    let mut gone = 0;
-    while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
-        let unused = gone + 1 < GONE_FOR || !is_named_by_a_process(folder);
-        if let Err(error) = std::fs::remove_dir_all(folder)
-            && error.kind() == ErrorKind::NotFound
-            && !folder.exists()
-            && unused
-        {
-            gone += 1;
+    let mut left: Vec<(&Path, usize)> = folders.iter().map(|folder| (*folder, 0)).collect();
+    while !left.is_empty() && started.elapsed() < CLEAR_WITHIN {
+        let ready = left.iter().any(|(_, gone)| gone + 1 == GONE_FOR);
+        let words = if ready && started.elapsed() < NAMED_WITHIN {
+            words_of_processes()
         } else {
-            gone = 0;
-        }
-        if gone < GONE_FOR {
+            Vec::new()
+        };
+        left.retain_mut(|(folder, gone)| {
+            let named = *gone + 1 == GONE_FOR && is_named(folder, &words);
+            let removed = std::fs::remove_dir_all(*folder);
+            let missing = removed.is_err_and(|error| error.kind() == ErrorKind::NotFound);
+            *gone = if missing && !folder.exists() && !named {
+                *gone + 1
+            } else {
+                0
+            };
+            *gone < GONE_FOR
+        });
+        if !left.is_empty() {
             thread::sleep(CLEAR_EVERY);
         }
     }
 }
 
-fn is_named_by_a_process(folder: &Path) -> bool {
-    let Some(name) = folder.file_name().map(std::ffi::OsStr::to_string_lossy) else {
-        return false;
-    };
+fn is_named(folder: &Path, words: &[String]) -> bool {
+    let name = folder.file_name().map(std::ffi::OsStr::to_string_lossy);
+    name.is_some_and(|name| words.iter().any(|word| word.contains(&*name)))
+}
+
+fn words_of_processes() -> Vec<String> {
     let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::All,
@@ -889,10 +900,9 @@ fn is_named_by_a_process(folder: &Path) -> bool {
         .processes()
         .values()
         .filter(|process| process.status() != sysinfo::ProcessStatus::Zombie)
-        .any(|process| {
-            let mut words = process.cmd().iter();
-            words.any(|word| word.to_string_lossy().contains(&*name))
-        })
+        .flat_map(sysinfo::Process::cmd)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect()
 }
 
 #[derive(Debug)]
@@ -947,7 +957,7 @@ impl Companion {
             ask_to_end(self.tree.id());
             let_them_tidy(&[(self.tree.id(), &self.scratch)]);
             self.tree.kill();
-            clear(&self.scratch);
+            clear(&[&self.scratch]);
         }
         drop(companions);
     }
@@ -984,7 +994,8 @@ pub(crate) fn watch_signals() {
                             .collect();
                         let_them_tidy(&all);
                         companions.keys().copied().for_each(kill_group);
-                        companions.values().for_each(|folder| clear(folder));
+                        let folders: Vec<&Path> = all.iter().map(|(_, folder)| *folder).collect();
+                        clear(&folders);
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);

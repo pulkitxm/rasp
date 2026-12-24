@@ -14,7 +14,9 @@ import os, sys, time
 folder, log = sys.argv[1:]
 os.setpgid(0, 0)
 open(log + ".away", "w").close()
-time.sleep(1)
+while os.path.exists(folder):
+    time.sleep(0.005)
+time.sleep(0.3)
 os.makedirs(folder, exist_ok=True)
 open(folder + "/report", "w").close()
 open(log + ".late", "w").close()
@@ -34,6 +36,9 @@ case "$path" in
   *rebuilt*) [ "$tries" = 1 ] && echo '<p>new</p>' >> "$(dirname "$FAKE_LOG")/dist${path}index.html" ;;
   *crash*) echo "Chrome went away $headers" >&2; exit 1 ;;
   *hang*) "$0" stand-in-for-chrome ;;
+  *stays*)
+    python3 -c 'import os, time; os.setpgid(0, 0); time.sleep(60)' "$2" </dev/null >/dev/null 2>&1 &
+    echo $! > "$FAKE_LOG.stays" ;;
   *reports*)
     python3 -c "$LATE" "$2" "$FAKE_LOG" </dev/null >/dev/null 2>&1 &
     until [ -e "$FAKE_LOG.away" ]; do sleep 0.05; done ;;
@@ -1096,6 +1101,19 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
     assert!(settles(&|| site.root().join("log.late").exists()));
     let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
+    let site = Site::new(ONE, &["/stays/"]);
+    let started = std::time::Instant::now();
+    let output = site.audit(&[]);
+    let took = started.elapsed();
+    let pid = std::fs::read_to_string(site.root().join("log.stays")).unwrap();
+    let ended = Command::new("kill").arg(pid.trim()).status().unwrap();
+    assert!(ended.success(), "it outlived rasp");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(took.as_secs() < 30, "{took:?}");
 }
 
 #[test]
