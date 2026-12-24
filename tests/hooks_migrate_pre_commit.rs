@@ -118,11 +118,15 @@ fn hooks_that_rasp_would_run_in_another_way_stay_with_pre_commit() {
             remote("{id: ruff-check, args: [--config, tools/ruff.toml]}"),
         ),
         ("flake8", remote("{id: flake8, args: ['--ignore=E501']}")),
+        ("black", remote("{id: black, language: system}")),
         (
-            "flake8",
-            remote("{id: flake8, additional_dependencies: [flake8-bugbear]}"),
+            "wide",
+            local("{id: wide, name: x, entry: \"grep -LE 'x{2} y'\", language: system}"),
         ),
-        ("black", remote("{id: black, entry: black --check}")),
+        (
+            "named",
+            local("{id: named, name: x, entry: tool, args: ['{files}'], language: system}"),
+        ),
         (
             "tidy",
             local("{id: tidy, name: x, entry: echo a && rm b, language: system}"),
@@ -394,6 +398,20 @@ fn an_entry_or_a_plugin_of_a_known_hook_keeps_it_with_pre_commit() {
     }
     let own = remote("{ id: prettier, additional_dependencies: ['prettier@3.1.0'] }");
     assert_eq!(run_of(&own, "pre-commit"), ["rasp fmt {files}"]);
+}
+
+#[test]
+fn a_commit_message_hook_with_a_script_of_its_own_still_runs_it() {
+    let own = "{ id: commitlint, entry: ./my-lint.sh, language: script }";
+    let run = run_of(&remote(own), "commit-msg");
+    assert_eq!(
+        run,
+        ["pre-commit run commitlint --hook-stage commit-msg --commit-msg-filename {1}"]
+    );
+    let known = "{ id: commitlint, additional_dependencies: ['@commitlint/config-conventional'] }";
+    let dir = staged(&remote(known), &[]);
+    let config = std::fs::read_to_string(dir.path().join("rasp.toml")).unwrap();
+    assert!(config.contains("conventional = true"), "{config}");
 }
 
 #[test]
