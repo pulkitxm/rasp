@@ -1,6 +1,8 @@
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::tools::batches::Formatted;
+
 pub(crate) const MAX_PASSES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,12 +41,14 @@ impl Settled {
 
 pub(crate) struct Passes {
     texts: Vec<String>,
+    runs: usize,
 }
 
 impl Passes {
     pub(crate) fn new(text: &str) -> Self {
         Self {
             texts: vec![text.to_owned()],
+            runs: 0,
         }
     }
 
@@ -57,9 +61,10 @@ impl Passes {
     }
 
     pub(crate) fn record(&mut self, output: String) -> Option<Settled> {
+        self.runs += 1;
         let Some(start) = self.texts.iter().position(|text| *text == output) else {
             self.texts.push(output);
-            return (self.texts.len() > MAX_PASSES).then_some(Settled::Never);
+            return (self.runs >= MAX_PASSES).then_some(Settled::Never);
         };
         let cycle = self.texts.get(start..).unwrap_or_default();
         let chosen = cycle
@@ -87,6 +92,22 @@ impl Passes {
             output.context("its formatted text could not be formatted again")?
         };
         Ok(self.record(output))
+    }
+
+    pub(crate) fn step_with(&mut self, output: Result<Formatted>) -> Result<Option<Settled>> {
+        let (output, again) = match output {
+            Ok(Formatted {
+                text,
+                settled,
+                passes,
+            }) => {
+                self.runs += passes.saturating_sub(1);
+                (Ok(text.clone()), settled.then_some(text))
+            }
+            Err(error) => (Err(error), None),
+        };
+        let settled = self.step(output)?;
+        Ok(settled.or_else(|| again.and_then(|text| self.record(text))))
     }
 }
 
@@ -148,7 +169,8 @@ pub(crate) fn unsettled(rel: &str) -> String {
 mod tests {
     use anyhow::bail;
 
-    use super::{Left, MAX_PASSES, Settled, settle};
+    use super::{Left, MAX_PASSES, Passes, Settled, settle};
+    use crate::tools::batches::Formatted;
 
     fn by(table: &[(&str, &str)], text: &str) -> (Option<String>, usize) {
         let mut runs = 0;
@@ -199,6 +221,34 @@ mod tests {
         });
         assert!(matches!(settled, Ok(Settled::Never)), "{settled:?}");
         assert_eq!(runs, MAX_PASSES);
+    }
+
+    fn two_runs_a_start(needed: usize) -> Settled {
+        let run = |text: &str| "x".repeat((text.len() + 1).min(needed));
+        let mut passes = Passes::new("");
+        loop {
+            let once = run(passes.latest());
+            let twice = run(&once);
+            let output = Formatted {
+                settled: once == twice,
+                passes: if once == twice { 1 } else { 2 },
+                text: twice,
+            };
+            if let Some(settled) = passes.step_with(Ok(output)).unwrap() {
+                return settled;
+            }
+        }
+    }
+
+    #[test]
+    fn two_runs_in_one_start_are_given_up_as_late_as_two_starts() {
+        for needed in 1..=MAX_PASSES + 4 {
+            let alone = settle("", |text| Ok("x".repeat((text.len() + 1).min(needed))));
+            let is_given_up = matches!(alone.unwrap(), Settled::Never);
+            assert_eq!(is_given_up, needed >= MAX_PASSES, "{needed}");
+            let together = matches!(two_runs_a_start(needed), Settled::Never);
+            assert_eq!(together, is_given_up, "{needed}");
+        }
     }
 
     #[test]

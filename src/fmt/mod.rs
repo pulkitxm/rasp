@@ -30,7 +30,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,6 +40,7 @@ use anyhow::{Context as _, Result, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
+use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
@@ -620,6 +621,27 @@ impl FileOutcome {
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
+    let (old, new) = (before.tokenize_lines(), after.tokenize_lines());
+    let numbers: HashMap<&str, u32> = old.iter().copied().zip(0..).collect();
+    let shared: Vec<u32> = new
+        .iter()
+        .filter_map(|line| numbers.get(line).copied())
+        .collect();
+    let in_both: HashSet<u32> = shared.iter().copied().collect();
+    let kept: Vec<u32> = old
+        .iter()
+        .filter_map(|line| numbers.get(line).copied())
+        .filter(|number| in_both.contains(number))
+        .collect();
+    let equal: usize = similar::capture_diff_slices(similar::Algorithm::Myers, &kept, &shared)
+        .iter()
+        .filter(|op| matches!(op.tag(), similar::DiffTag::Equal))
+        .map(|op| op.old_range().len())
+        .sum();
+    (new.len() - equal, old.len() - equal)
+}
+
+fn shown_changes(before: &str, after: &str) -> (usize, usize) {
     let diff = similar::TextDiff::from_lines(before, after);
     diff.iter_all_changes()
         .fold((0, 0), |(added, removed), change| match change.tag() {
@@ -1192,65 +1214,104 @@ fn format_batch(
     caches: &external_cache::Caches,
     config: &crate::config::FmtConfig,
 ) -> Outcomes {
+    let looked_up: Vec<Looked<'_>> = files
+        .par_iter()
+        .filter_map(|(path, rel, _)| look_up(tool, path, rel, mode, caches))
+        .collect();
     let mut outcomes = Vec::new();
     let mut active = Vec::with_capacity(files.len());
-    for (path, rel, _) in files {
-        let pending = match caches.lookup(tool, path, rel) {
-            external_cache::Cached::Known(Settled::Clean) => {
-                outcomes.push((FileOutcome::Clean, None));
-                continue;
-            }
-            external_cache::Cached::Known(settled) => {
-                if let Some(text) = source(tool, path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
-                    continue;
-                }
-                None
-            }
-            external_cache::Cached::Miss(pending) => pending,
-        };
-        match source(tool, path, rel) {
-            Some(text) => active.push((path, rel, Passes::new(&text), pending)),
-            None if !engine::skip_by_name(rel) => {
-                outcomes.push((FileOutcome::NotText(rel.clone()), None));
-            }
-            None => {}
+    for found in looked_up {
+        match found {
+            Looked::Known(outcome) => outcomes.push((outcome, None)),
+            Looked::Open(file) => active.push(file),
         }
     }
     while !active.is_empty() {
         let sources: Vec<(&Path, &str)> = active
             .iter()
-            .map(|(path, _, passes, _)| (path.as_path(), passes.latest()))
+            .map(|file| (file.path, file.passes.latest()))
             .collect();
-        let formatted = crate::tools::format_all(tool, &sources, config);
-        let mut results = match formatted {
-            Ok(results) => results.into_iter(),
+        let results = match crate::tools::format_all(tool, &sources, config) {
+            Ok(results) if results.len() == active.len() => results,
+            Ok(_) => active
+                .iter()
+                .map(|_| Err(anyhow::anyhow!("the formatter returned no result")))
+                .collect(),
             Err(error) => {
                 outcomes.extend(
                     active
                         .iter()
-                        .map(|(_, rel, ..)| (FileOutcome::external_error(rel, &error), None)),
+                        .map(|file| (FileOutcome::external_error(file.rel, &error), None)),
                 );
                 break;
             }
         };
-        let mut unsettled = Vec::new();
-        for (path, rel, mut passes, pending) in active {
-            let output = results
-                .next()
-                .unwrap_or_else(|| bail!("the formatter returned no result"));
-            match passes.step(output) {
+        let stepped: Vec<Looked<'_>> = active
+            .into_par_iter()
+            .zip(results)
+            .map(|(mut file, output)| match file.passes.step_with(output) {
                 Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
+                    caches.store(tool, file.pending, &settled);
+                    let text = file.passes.original();
+                    Looked::Known(finish(file.path, file.rel, text, &settled, mode))
                 }
-                Ok(None) => unsettled.push((path, rel, passes, pending)),
-                Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
+                Ok(None) => Looked::Open(file),
+                Err(error) => Looked::Known(FileOutcome::external_error(file.rel, &error)),
+            })
+            .collect();
+        let mut open = Vec::new();
+        for file in stepped {
+            match file {
+                Looked::Known(outcome) => outcomes.push((outcome, None)),
+                Looked::Open(file) => open.push(file),
             }
         }
-        active = unsettled;
+        active = open;
     }
     outcomes
+}
+
+struct Unsettled<'a> {
+    path: &'a Path,
+    rel: &'a str,
+    passes: Passes,
+    pending: Option<crate::cache::Pending>,
+}
+
+enum Looked<'a> {
+    Known(FileOutcome),
+    Open(Unsettled<'a>),
+}
+
+fn look_up<'a>(
+    tool: crate::tools::Formatter,
+    path: &'a Path,
+    rel: &'a str,
+    mode: &Mode,
+    caches: &external_cache::Caches,
+) -> Option<Looked<'a>> {
+    let pending = match caches.lookup(tool, path, rel) {
+        external_cache::Cached::Known(Settled::Clean) => {
+            return Some(Looked::Known(FileOutcome::Clean));
+        }
+        external_cache::Cached::Known(settled) => {
+            if let Some(text) = source(tool, path, rel) {
+                return Some(Looked::Known(finish(path, rel, &text, &settled, mode)));
+            }
+            None
+        }
+        external_cache::Cached::Miss(pending) => pending,
+    };
+    let Some(text) = source(tool, path, rel) else {
+        return (!engine::skip_by_name(rel))
+            .then(|| Looked::Known(FileOutcome::NotText(rel.to_owned())));
+    };
+    Some(Looked::Open(Unsettled {
+        path,
+        rel,
+        passes: Passes::new(&text),
+        pending,
+    }))
 }
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
@@ -1286,7 +1347,12 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
-    let (added, removed) = line_changes(text, formatted);
+    let count = if mode.diff {
+        shown_changes
+    } else {
+        line_changes
+    };
+    let (added, removed) = count(text, formatted);
     if mode.write
         && let Err(error) = engine::overwrite(path, text, formatted)
     {

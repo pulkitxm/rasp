@@ -2207,20 +2207,17 @@ fn without_too_deep(
     prepared: &Prepared,
     level: LogLevel,
     others: Option<python::Others>,
-) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
+) -> Result<(Option<python::Invocation>, u8, usize)> {
     let found = python::formattable(
         &prepared.root,
         &invocation.user_args,
         &prepared.overrides,
         others,
     )?;
-    let counted = PythonFiles {
-        formattable: found.files.len(),
-        too_deep: found.too_deep.len(),
-    };
+    let too_deep = found.too_deep.len();
     if found.too_deep.is_empty() {
         let any = !found.files.is_empty();
-        return Ok((any.then_some(invocation), 0, counted));
+        return Ok((any.then_some(invocation), 0, too_deep));
     }
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
@@ -2235,7 +2232,7 @@ fn without_too_deep(
         }
     }
     if found.files.is_empty() {
-        return Ok((None, 2, counted));
+        return Ok((None, 2, too_deep));
     }
     let args: Vec<OsString> = invocation
         .user_args
@@ -2251,7 +2248,7 @@ fn without_too_deep(
         .collect();
     let invocation = python::parse(python::Mode::Format, &args, &prepared.overrides)
         .unwrap_or_else(|error| error.exit());
-    Ok((Some(invocation), 2, counted))
+    Ok((Some(invocation), 2, too_deep))
 }
 
 struct Ruff {
@@ -2264,35 +2261,29 @@ enum Native {
     Report(fmt::Report),
 }
 
-#[derive(Debug, Clone, Copy)]
-struct PythonFiles {
-    formattable: usize,
-    too_deep: usize,
-}
-
 fn python_tally(
-    files: PythonFiles,
+    too_deep: usize,
     captured: Option<&ruff_capture::Captured>,
 ) -> Option<output::Others> {
     let Some(captured) = captured else {
-        return (files.too_deep > 0).then_some(output::Others {
+        return (too_deep > 0).then_some(output::Others {
             changed: 0,
-            failed: files.too_deep,
-            files: files.too_deep,
+            failed: too_deep,
+            files: too_deep,
             duration: std::time::Duration::ZERO,
         });
     };
     let tally = captured.tally?;
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
-        files.formattable.saturating_sub(accounted).max(1)
+        captured.failed.max(1)
     } else {
         0
     };
     Some(output::Others {
         changed: tally.changed,
-        failed: failed + files.too_deep,
-        files: accounted + failed + files.too_deep,
+        failed: failed + too_deep,
+        files: accounted + failed + too_deep,
         duration: captured.duration,
     })
 }
@@ -2397,7 +2388,8 @@ fn format_python(
     summarized: bool,
 ) -> Result<(u8, Option<Ruff>)> {
     let terse = flags.list_different || flags.level() < LogLevel::Log;
-    let (invocation, code, files) = without_too_deep(invocation, prepared, flags.level(), others)?;
+    let (invocation, code, too_deep) =
+        without_too_deep(invocation, prepared, flags.level(), others)?;
     let invocation = invocation.map(|invocation| {
         python::without_markdown(invocation, &prepared.overrides)
             .unwrap_or_else(|error| error.exit())
@@ -2416,7 +2408,7 @@ fn format_python(
         None => None,
     };
     let ruff = summarized.then(|| Ruff {
-        others: python_tally(files, captured.as_ref()),
+        others: python_tally(too_deep, captured.as_ref()),
         captured,
     });
     Ok((codes.into_iter().max().unwrap_or(0), ruff))

@@ -135,6 +135,10 @@ pub(crate) fn run(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) const fn failed_files() -> usize {
+    0
+}
+
 pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }

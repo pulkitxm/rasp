@@ -1,13 +1,17 @@
 mod shader;
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
 
+use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::mirror::{Mirror, Probe};
+use super::shell_groups::Scripts;
+use super::{Crashed, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -191,6 +195,137 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
     }
 }
 
+const MOST_SCRIPTS: usize = 64;
+
+pub(crate) fn format_all(files: &[Source<'_>], options: &ShellFormat) -> Results<Formatted> {
+    batches::format(
+        files,
+        batches::share(files.len(), MOST_SCRIPTS),
+        &|files| format_together(files, options),
+        &|path, text| format(path, text, options).map(Formatted::from),
+    )
+}
+
+fn format_together(
+    files: &[Source<'_>],
+    options: &ShellFormat,
+) -> Result<Option<Results<Formatted>>> {
+    let scripts: Vec<Source<'_>> = files
+        .iter()
+        .copied()
+        .filter(|(_, text)| !shader::is_shader(text))
+        .collect();
+    if scripts.is_empty() {
+        return Ok(Some(
+            files
+                .iter()
+                .map(|(_, text)| Ok((*text).to_owned().into()))
+                .collect(),
+        ));
+    }
+    if scripts.iter().any(|(path, _)| path.to_str().is_none()) {
+        return Ok(None);
+    }
+    let mirror = Mirror::new(&scripts)?;
+    mirror.editorconfigs(&scripts)?;
+    let names: Vec<String> = mirror
+        .relative
+        .iter()
+        .map(|name| Path::new(".").join(name).to_string_lossy().into_owned())
+        .collect();
+    let mut args = shfmt_args(options);
+    args.extend([
+        "--apply-ignore".to_owned(),
+        "-l".to_owned(),
+        "-w".to_owned(),
+    ]);
+    args.extend(names.iter().cloned().cycle().take(names.len() * 2));
+    let probe = Probe::new(
+        mirror.root(),
+        "rasp-probe.sh",
+        "if  true\nthen echo a\nfi\n",
+    )?;
+    args.push(probe.path.display().to_string());
+    let limits = crate::child::Limits::per_batch(scripts.len());
+    let output = run_tool(&SHFMT, &args, None, Some(&mirror.cwd()), limits)?;
+    if !probe.was_formatted() {
+        return Ok(None);
+    }
+    let failed = failures(&String::from_utf8_lossy(&output.stderr), &names);
+    let Some(mut failed) = failed.filter(|failed| output.status.success() == failed.is_empty())
+    else {
+        return Ok(None);
+    };
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut listed: HashMap<&str, usize> = HashMap::new();
+    for name in listing.lines().filter(|name| known.contains(name)) {
+        *listed.entry(name).or_default() += 1;
+    }
+    if failed.keys().any(|name| listed.contains_key(name.as_str())) {
+        return Ok(None);
+    }
+    let mut formatted =
+        scripts
+            .iter()
+            .zip(&names)
+            .zip(&mirror.targets)
+            .map(|(((path, text), name), target)| {
+                failed.remove(name).map_or_else(
+                    || {
+                        let changes = listed.get(name.as_str()).copied().unwrap_or(0);
+                        let formatted = mirror.read(target)?;
+                        let is_same = formatted == *text;
+                        if is_same && changes > 0 {
+                            return format(path, text, options).map(Formatted::from);
+                        }
+                        Ok(Formatted {
+                            settled: changes == usize::from(!is_same)
+                                && text.ends_with('\n') == formatted.ends_with('\n'),
+                            passes: changes.max(1),
+                            text: formatted,
+                        })
+                    },
+                    |place| {
+                        let told = format!("{}:{place}", path.display());
+                        Err(anyhow!("{}", super::message::message(&told)))
+                    },
+                )
+            });
+    Ok(files
+        .iter()
+        .map(|(_, text)| {
+            if shader::is_shader(text) {
+                Some(Ok((*text).to_owned().into()))
+            } else {
+                formatted.next()
+            }
+        })
+        .collect())
+}
+
+fn failures(stderr: &str, names: &[String]) -> Option<HashMap<String, String>> {
+    let names: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut failed: HashMap<String, String> = HashMap::new();
+    for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
+        let mut known = line
+            .match_indices(':')
+            .map(|(at, _)| line.split_at(at))
+            .filter(|(name, _)| names.contains(name));
+        let (name, place) = known.next().filter(|_| known.next().is_none())?;
+        let place = place.strip_prefix(':')?;
+        if !place.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        let told = failed.entry(name.to_owned()).or_default();
+        if !told.lines().any(|line| line == place) {
+            told.push_str(place);
+            told.push('\n');
+        }
+    }
+    Some(failed)
+}
+
 fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
     error
         .to_string()
@@ -275,15 +410,73 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
+    let names: Vec<String> = files
         .iter()
         .filter(|file| {
             !std::fs::read(file)
                 .is_ok_and(|text| shader::is_shader(&String::from_utf8_lossy(&text)))
         })
-        .cloned()
+        .map(|file| crate::engine::relative(root, file))
         .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+    let known: HashSet<String> = names.iter().cloned().collect();
+    let mut scripts = Scripts::read(root, names);
+    let cores = super::cores();
+    let groups = scripts.groups(cores);
+    let mut linted = super::lint_chunks(SHELLCHECK.name, cores, groups, |rels| {
+        check_with_sourced(root, &scripts, rels)
+    })?;
+    let mut elsewhere = HashSet::new();
+    linted.found.retain(|found| {
+        known.contains(&found.path)
+            || elsewhere.insert((
+                found.path.clone(),
+                found.rule.clone(),
+                found.line,
+                found.column,
+                found.message.clone(),
+            ))
+    });
+    Ok(linted)
+}
+
+fn check_with_sourced(root: &Path, scripts: &Scripts, rels: &[String]) -> Result<Vec<Found>> {
+    let mut sourced: BTreeSet<String> = scripts.sourced_by(rels).into_iter().collect();
+    let mut found = loop {
+        let all: Vec<String> = rels.iter().chain(&sourced).cloned().collect();
+        let found = match check(root, &all) {
+            Err(_) if rels.len() == 1 && !sourced.is_empty() => check(root, rels)?,
+            checked => checked?,
+        };
+        let missed: BTreeSet<String> = found
+            .iter()
+            .filter_map(|found| scripts.named(not_followed(&found.message)?))
+            .filter(|name| !sourced.contains(*name) && !rels.contains(name))
+            .cloned()
+            .collect();
+        let bytes: usize = all.iter().chain(&missed).map(|name| name.len() + 1).sum();
+        if missed.is_empty() {
+            break found;
+        }
+        if bytes > batches::ARGS_BYTES {
+            if rels.len() == 1 {
+                break found;
+            }
+            let (first, last) = rels.split_at(rels.len().div_ceil(2));
+            let mut found = check_with_sourced(root, scripts, first)?;
+            found.extend(check_with_sourced(root, scripts, last)?);
+            return Ok(found);
+        }
+        sourced.extend(missed);
+    };
+    found.retain(|found| !sourced.contains(&found.path));
+    Ok(found)
+}
+
+fn not_followed(message: &str) -> Option<&str> {
+    let (path, _) = message
+        .strip_prefix("Not following: ")?
+        .split_once(" was not specified as input")?;
+    Some(path)
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
@@ -296,7 +489,10 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
         Some(root),
         crate::child::Limits::per_file(rels.len()),
     )?;
-    if output.status.code().is_none_or(|code| code > 1) {
+    if output.status.code().is_none() {
+        return Err(Crashed(super::reason(&output)).into());
+    }
+    if output.status.code().is_some_and(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
     let report: Report =

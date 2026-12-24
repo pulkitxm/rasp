@@ -119,12 +119,12 @@ fn small_c_files_share_clang_format_runs_and_format_as_alone() {
         .any(|run| run.contains("--output-replacements-xml") && run.contains("empty.h"));
     assert!(!shared_an_empty_file);
     let first = runs();
-    assert!(first * 2 <= files.len() * 3, "{first} runs");
+    assert!(first * 4 <= files.len(), "{first} runs");
     std::fs::remove_file(&log).unwrap();
     let output = fmt(&root, &script);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let again = runs();
-    assert!(again * 2 <= files.len(), "{again} runs");
+    assert!(again * 8 <= files.len(), "{again} runs");
 }
 
 #[test]

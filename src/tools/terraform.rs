@@ -1,10 +1,11 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{FileFailure, Found, run_tool};
@@ -133,58 +134,70 @@ fn with_end_of(text: &str, mut formatted: String) -> String {
     formatted
 }
 
-const BATCH: usize = 256;
+const MOST_FILES: usize = 128;
+const WORTH_A_SECOND_PASS: usize = 32;
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    files.par_chunks(BATCH).flat_map(format_batch).collect()
+pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
+    batches::format(
+        files,
+        batches::share(files.len(), MOST_FILES).max(WORTH_A_SECOND_PASS),
+        &format_together,
+        &|path, text| format(path, text).map(Formatted::from),
+    )
 }
 
-fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
-    let mut formatted = format_together(files).unwrap_or_default();
-    formatted.resize(files.len(), None);
-    files
-        .par_iter()
-        .zip(formatted)
-        .map(|((path, text), formatted)| formatted.map_or_else(|| format(path, text), Ok))
-        .collect()
-}
-
-fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
-    if files.len() == 1 {
-        return Ok(Vec::new());
-    }
+fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
     let dir = tempfile::tempdir()?;
-    let target = |index: usize| dir.path().join(format!("{index}.tf"));
+    let name = |index: usize| format!("{index}.tf");
     for (index, (_, text)) in files.iter().enumerate() {
-        std::fs::write(target(index), text)?;
+        std::fs::write(dir.path().join(name(index)), text)?;
+    }
+    let twice = files.len() <= WORTH_A_SECOND_PASS;
+    let mut args = ["fmt", "-no-color"].map(str::to_owned).to_vec();
+    for index in 0..files.len() {
+        args.extend(std::iter::repeat_n(name(index), if twice { 2 } else { 1 }));
     }
     let output = run_tool(
         &TERRAFORM,
-        &["fmt", "-no-color", "-list=false", "."].map(str::to_owned),
+        &args,
         None,
         Some(dir.path()),
         crate::child::Limits::per_batch(files.len()),
     )?;
     let reason = String::from_utf8_lossy(&output.stderr);
-    let broken: Vec<usize> = reason.lines().filter_map(broken_file).collect();
+    let broken: BTreeSet<usize> = reason.lines().filter_map(broken_file).collect();
     let errors = reason
         .lines()
         .filter(|line| line.starts_with("Error: "))
         .count();
-    if !output.status.success() && (errors == 0 || broken.len() < errors) {
-        bail!("{reason}");
+    let named = reason.lines().filter_map(broken_file).count();
+    if !output.status.success() && (errors == 0 || named < errors) {
+        return Ok(None);
+    }
+    let listed = String::from_utf8_lossy(&output.stdout);
+    let mut changes: HashMap<&str, usize> = HashMap::new();
+    for line in listed.lines() {
+        *changes.entry(line.trim()).or_default() += 1;
     }
     files
-        .iter()
+        .par_iter()
         .enumerate()
-        .map(|(index, (_, text))| {
-            if broken.contains(&index) {
-                return Ok(None);
+        .map(|(index, (path, text))| {
+            let name = name(index);
+            let changes = changes.get(name.as_str()).copied().unwrap_or(0);
+            if changes > 1 || broken.contains(&index) {
+                return Ok(format(path, text).map(Formatted::from));
             }
-            let formatted = std::fs::read_to_string(target(index))?;
-            Ok(Some(with_end_of(text, formatted)))
+            let formatted = std::fs::read_to_string(dir.path().join(name))?;
+            let listed = changes == usize::from(formatted != *text);
+            Ok(Ok(Formatted {
+                settled: twice && listed && text.ends_with('\n') == formatted.ends_with('\n'),
+                passes: 1,
+                text: with_end_of(text, formatted),
+            }))
         })
-        .collect()
+        .collect::<Result<_>>()
+        .map(Some)
 }
 
 fn broken_file(line: &str) -> Option<usize> {

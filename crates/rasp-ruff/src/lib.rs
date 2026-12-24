@@ -25,6 +25,8 @@ use crate::args::{
 };
 use crate::printer::{Flags as PrinterFlags, Printer};
 
+pub use crate::commands::format::failed_files;
+
 pub mod args;
 mod cache;
 mod commands;

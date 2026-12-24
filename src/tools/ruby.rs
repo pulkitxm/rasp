@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::batches::{self, Formatted, Results, Source};
 use super::tool_key::Key;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
@@ -228,8 +229,6 @@ const PROJECT: [&str; 10] = [
     "gems.locked",
 ];
 
-type Source<'a> = (&'a Path, &'a str);
-
 fn is_project(dir: &Path) -> bool {
     PROJECT.iter().any(|name| dir.join(name).is_file()) || !gemspecs(dir).is_empty()
 }
@@ -305,7 +304,7 @@ fn code_loaders(config: PathBuf, seen: &mut BTreeSet<PathBuf>, loaders: &mut BTr
     }
 }
 
-pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
+pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     let mut known = HashMap::new();
     let mut configs: HashMap<&Path, bool> = HashMap::new();
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
@@ -386,11 +385,13 @@ fn governs(config: &Path, path: &Path) -> bool {
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Text(Option<String>),
+    Settled(String),
     TimedOut(bool),
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
+fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
+    let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
         let answers = together(rest);
@@ -405,7 +406,12 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .into_par_iter()
                 .zip(rest)
                 .map(|(answer, (path, text))| match answer {
-                    Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
+                    Answer::Text(Some(printed)) => Ok(undo_text_mode(printed).into()),
+                    Answer::Settled(printed) => Ok(Formatted {
+                        text: undo_text_mode(printed),
+                        settled: true,
+                        passes: 1,
+                    }),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
@@ -688,9 +694,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         return Ok(Vec::new());
     }
     let projects = by_project(root, files);
-    let chunks: Vec<(&Path, &[PathBuf])> = projects
+    let chunks: Vec<(&Path, Vec<String>)> = projects
         .iter()
-        .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
+        .flat_map(|(dir, files)| {
+            let names = files.iter().map(|file| argument(dir, file)).collect();
+            batches::within_args(names, MOST_LINTED)
+                .into_iter()
+                .map(|chunk| (*dir, chunk))
+        })
         .collect();
     let found: Vec<Vec<Found>> = chunks
         .par_iter()
@@ -699,7 +710,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     Ok(found.into_iter().flatten().collect())
 }
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> {
+const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
+
+fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
@@ -707,7 +720,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> 
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend(chunk.iter().map(|p| argument(dir, p)));
+    args.extend_from_slice(chunk);
     let output = run(
         &args,
         None,
@@ -844,7 +857,11 @@ mod tests {
             .collect();
         let batched: Vec<Result<String, String>> = format_all(&files)
             .into_iter()
-            .map(|result| result.map_err(|error| error.to_string()))
+            .map(|result| {
+                result
+                    .map(|formatted| formatted.text)
+                    .map_err(|error| error.to_string())
+            })
             .collect();
         let alone: Vec<Result<String, String>> = files
             .par_iter()

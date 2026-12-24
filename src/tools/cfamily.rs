@@ -9,6 +9,7 @@ use anyhow::{Result, bail};
 use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
+use super::mirror::Mirror;
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
@@ -687,12 +688,48 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
     })
 }
 
+const STYLES: [&str; 3] = [".clang-format", "_clang-format", ".clang-format-ignore"];
+
+fn names_no_absolute_path(style: &[u8]) -> bool {
+    !style
+        .split(|byte| *byte == b'\n')
+        .map(<[u8]>::trim_ascii_start)
+        .any(|line| line.strip_prefix(b"!").unwrap_or(line).starts_with(b"/"))
+}
+
+fn is_on_disk(path: &Path, text: &str) -> bool {
+    std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes())
+}
+
 fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
-    let on_disk =
-        |path: &Path, text: &str| std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes());
-    if !files.iter().all(|(path, text)| on_disk(path, text)) {
+    if files.iter().all(|(path, text)| is_on_disk(path, text)) {
+        return format_on_disk(files);
+    }
+    let mirror = Mirror::new(files).ok()?;
+    if !mirror
+        .configs(files, &STYLES, names_no_absolute_path)
+        .ok()?
+    {
         return None;
     }
+    let paths: Vec<PathBuf> = mirror
+        .targets
+        .iter()
+        .map(|target| mirror.root().join(target))
+        .collect();
+    let copies: Vec<(&Path, &str)> = paths
+        .iter()
+        .zip(files)
+        .map(|(path, (_, text))| (path.as_path(), *text))
+        .collect();
+    format_on_disk(&copies)?
+        .into_iter()
+        .zip(files)
+        .map(|(formatted, (path, text))| Some(formatted.or_else(|_| format(path, text))))
+        .collect()
+}
+
+fn format_on_disk(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
     let mut args = vec![
         "--output-replacements-xml".to_owned(),
         "--verbose".to_owned(),
@@ -724,7 +761,7 @@ fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
     let formatted: Option<Vec<Result<String>>> = files
         .iter()
         .map(|(path, text)| {
-            if !on_disk(path, text) {
+            if !is_on_disk(path, text) {
                 return None;
             }
             if listed.next_if(|name| path.to_str() == Some(name)).is_some() {

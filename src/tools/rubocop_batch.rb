@@ -80,7 +80,7 @@ rescue StandardError, LoadError
   true
 end
 
-request['files'].each do |path, text, folder, name|
+format = lambda do |path, text, folder, name|
   turn.synchronize { started = now.call }
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
@@ -102,14 +102,21 @@ request['files'].each do |path, text, folder, name|
     end
   end
   source.close
-  text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
-  turn.synchronize do
-    started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
-  end
+  turn.synchronize { started = nil }
+  after = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
+  [refusal, after]
 ensure
   $stdin = input
   $stdout = output
+end
+
+request['files'].each do |path, text, folder, name|
+  refusal, once = format.call(path, text, folder, name)
+  piped = Gem.win_platform? ? once&.gsub("\r\n", "\n") : once
+  settled = once && piped != text && format.call(path, piped, folder, name) == [nil, once]
+  turn.synchronize do
+    answer.call(refusal ? { 'refused' => refusal } : { (settled ? 'settled' : 'text') => once })
+  end
 end
 
 exit!(0)

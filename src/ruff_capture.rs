@@ -13,6 +13,7 @@ pub(crate) struct Captured {
     pub(crate) code: u8,
     pub(crate) stdout: String,
     pub(crate) tally: Option<Tally>,
+    pub(crate) failed: usize,
     pub(crate) duration: std::time::Duration,
     pub(crate) terse: bool,
 }
@@ -93,6 +94,7 @@ pub(crate) fn run_captured(
         code,
         stdout,
         tally,
+        failed: crate::python::failed_files(),
         duration: started.elapsed(),
         terse,
     })

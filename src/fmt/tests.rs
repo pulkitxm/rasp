@@ -772,6 +772,31 @@ fn diff_summary_counts_lines() {
 }
 
 #[test]
+fn the_diff_summary_of_a_short_text_counts_what_the_whole_diff_shows() {
+    let mut seed = 7_u64;
+    let mut next = |most: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(seed >> 33).unwrap() % most
+    };
+    for round in 0..3000 {
+        let mut text = || {
+            let lines = (0..next(14)).map(|_| {
+                let end = ["\n", "\n", "\r\n", "\r", "\n\n"][next(5)];
+                format!("{}{end}", ["a", "b", "c", " d", "\u{e9}", ""][next(6)])
+            });
+            let text: String = lines.collect();
+            text + ["", "", "z"][next(3)]
+        };
+        let (before, after) = (text(), text());
+        assert_eq!(
+            super::line_changes(&before, &after),
+            super::shown_changes(&before, &after),
+            "{round}: {before:?} {after:?}"
+        );
+    }
+}
+
+#[test]
 #[cfg(all(feature = "markup", feature = "js"))]
 fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_characters() {
     let text = "<script>\n  let \u{3b1}\u{3b2} = 1; // \u{65e5}\u{672c}\n</script>\n\n{#each things as \u{102a7}}\n  <p class=\u{3b1}\u{3b2}>{\u{102a7}}</p>\n{/each}\n";
