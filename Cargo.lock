@@ -4722,8 +4722,11 @@ dependencies = [
  "memchr",
  "oxc-markdown-parser",
  "oxc_allocator",
+ "oxc_ast",
  "oxc_diagnostics",
+ "oxc_parser",
  "oxc_span",
+ "oxc_syntax",
  "rasp-oxc-formatter-core",
  "unicode-general-category",
 ]

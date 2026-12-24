@@ -167,6 +167,8 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) lint: LintConfig,
     #[serde(default)]
+    pub(crate) sql: crate::tools::SqlConfig,
+    #[serde(default)]
     #[schemars(extend("propertyNames" = { "enum": crate::hooks::config::GIT_HOOKS }))]
     pub(crate) hooks: crate::hooks::config::Hooks,
     #[serde(default)]
@@ -387,6 +389,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         let config = Config::default();
+        crate::tools::configure_sql(&config.sql);
         crate::keep::start(&root, &config.fix, false);
         return Ok(Loaded { config, root });
     };
@@ -396,6 +399,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
+    crate::tools::configure_sql(&config.sql);
     crate::keep::start(&root, &config.fix, true);
     Ok(Loaded { config, root })
 }

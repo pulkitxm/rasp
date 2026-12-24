@@ -57,6 +57,13 @@ fn the_section_name_after_the_front_matter_of_a_draft_stays_on_its_line() {
 }
 
 #[test]
+fn another_word_after_the_dashes_ends_no_front_matter() {
+    let text = "***\n\ntext\n--- other\nmore\n";
+    assert_eq!(format("---\ntext\n--- other\nmore\n"), text);
+    assert_eq!(format(text), text);
+}
+
+#[test]
 fn a_line_of_dashes_before_the_section_name_ends_the_front_matter() {
     assert_eq!(
         format("---\na:   b\n---\n\n--- abstract\n\nText.\n"),

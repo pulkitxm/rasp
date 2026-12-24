@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 const TEXT: &str = "{\"a\":1,   \"b\":\"c\"}  \n";
 
@@ -245,8 +245,8 @@ fn a_pipe_or_a_device_with_the_name_of_a_list_does_not_stop_a_run() {
     }
     std::os::unix::fs::symlink("/dev/zero", dir.path().join("b.sha256")).unwrap();
     let mut child = command(dir.path(), &["fmt"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
     let started = std::time::Instant::now();

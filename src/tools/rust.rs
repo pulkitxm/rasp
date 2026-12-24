@@ -48,7 +48,7 @@ pub(crate) fn take_notes() -> Vec<String> {
         .collect()
 }
 
-fn without_nightly_options(stderr: &str) -> String {
+pub(super) fn without_nightly_options(stderr: &str) -> String {
     let option = |line: &str| -> Option<String> {
         let (setting, reason) = line
             .strip_prefix("Warning: can't set `")?
@@ -160,7 +160,7 @@ fn installed(rustup_binary: &Path, dir: &Path, scope: Option<&Path>) -> Resolved
     Ok(PathBuf::from(path))
 }
 
-fn resolve(dir: &Path) -> Resolved {
+pub(super) fn resolve(dir: &Path) -> Resolved {
     if let Some(path) = std::env::var_os("RASP_RUSTFMT") {
         return Ok(PathBuf::from(path));
     }
@@ -184,7 +184,7 @@ fn resolve(dir: &Path) -> Resolved {
         .clone()
 }
 
-fn file_dir(path: &Path) -> PathBuf {
+pub(super) fn file_dir(path: &Path) -> PathBuf {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
@@ -196,7 +196,7 @@ fn manifest(path: &Path) -> Option<PathBuf> {
         .find(|manifest| manifest.is_file())
 }
 
-fn edition(path: &Path) -> Option<String> {
+pub(super) fn edition(path: &Path) -> Option<String> {
     let read = |manifest: PathBuf| -> Option<toml::Table> {
         toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
     };
@@ -231,7 +231,7 @@ fn edition(path: &Path) -> Option<String> {
     shared(&root)
 }
 
-const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
+pub(super) const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
@@ -256,18 +256,17 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
-fn ignored_by_config(path: &Path) -> bool {
-    let Ok(path) = std::path::absolute(path) else {
-        return false;
-    };
-    let Some(config) = path
+pub(super) fn config_of(path: &Path) -> Option<PathBuf> {
+    std::path::absolute(path)
+        .ok()?
         .ancestors()
         .skip(1)
         .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
-        .find(|config| {
-            std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
-        })
-    else {
+        .find(|config| std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+}
+
+pub(super) fn ignored_by_config(path: &Path) -> bool {
+    let (Ok(path), Some(config)) = (std::path::absolute(path), config_of(path)) else {
         return false;
     };
     let patterns = crate::engine::read_text(&config)
@@ -311,13 +310,22 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         );
     }
     let formatted = String::from_utf8(output.stdout)?;
+    finished(&rustfmt, path, text, formatted)
+}
+
+pub(super) fn finished(
+    rustfmt: &Path,
+    path: &Path,
+    text: &str,
+    formatted: String,
+) -> Result<String> {
     if drops_a_comment(text, &formatted) {
         bail!("rustfmt drops a comment from this file, so it was left as it was");
     }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
         && formatted == body.replace("\r\n", "\n")
-        && keeps_line_endings(&rustfmt, &dir)
+        && keeps_line_endings(rustfmt, &file_dir(path))
     {
         return Ok(text.to_owned());
     }

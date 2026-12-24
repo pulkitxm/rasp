@@ -24,7 +24,28 @@ pub(crate) fn dir(top: &Path) -> Result<PathBuf> {
     git::git_path(top, "rasp-unstaged")
 }
 
+fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
+    Path::new(file)
+        .ancestors()
+        .skip(1)
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .find(|folder| {
+            top.join(folder)
+                .symlink_metadata()
+                .is_ok_and(|meta| !meta.is_dir())
+        })
+        .map(Path::to_path_buf)
+}
+
 pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
+    for file in files {
+        if let Some(path) = in_the_way(top, file) {
+            bail!(
+                "{} is no folder any more, but {file} in it is staged; move {0} away or unstage {file}",
+                path.display()
+            );
+        }
+    }
     let mut unstaged = Unstaged {
         top: top.to_owned(),
         dir: dir(top)?,
