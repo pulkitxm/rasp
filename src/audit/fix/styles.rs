@@ -149,8 +149,8 @@ pub(crate) struct Sheet {
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
     sizing: Vec<String>,
-    placed: BTreeSet<String>,
-    places: OnceLock<Vec<Selector>>,
+    placed: BTreeSet<(String, bool)>,
+    places: OnceLock<Vec<(Selector, bool)>>,
     boxing: Vec<String>,
     shifting: bool,
     pub(crate) partly: bool,
@@ -310,6 +310,20 @@ fn sizes(declaration: &Declaration) -> bool {
             declaration.value.as_str(),
             "auto" | "none" | "initial" | "unset"
         )
+}
+
+fn settles_both(found: &[Declaration]) -> bool {
+    let sets = |names: [&str; 2]| {
+        found.iter().any(|declaration| {
+            names.contains(&declaration.property)
+                && (declaration.value == "auto" || is_length(&declaration.value))
+        })
+    };
+    sets(["width", "inline-size"])
+        && sets(["height", "block-size"])
+        && !found
+            .iter()
+            .any(|found| matches!(found.property, "all" | "content" | "zoom"))
 }
 
 fn without_blocks(body: &str) -> String {
@@ -752,13 +766,15 @@ impl Sheet {
             self.boxing.push(plain.clone());
         }
         let named = by_name && found.iter().any(sizes_or_auto);
-        if named && found.iter().any(sizes) {
+        let settled = settles_both(found);
+        if named && !settled && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
-        if found.iter().any(sizes_or_auto)
-            && let Some(part) = last_part(&plain)
+        if !settled
+            && found.iter().any(sizes_or_auto)
+            && let Some(part) = place_of(&plain)
         {
-            _ = self.placed.insert(part.to_owned());
+            _ = self.placed.insert(part);
         }
         let index = self.rules.len();
         self.rules.push(Rule {
@@ -1012,21 +1028,33 @@ const STATES: [&str; 12] = [
     "visited",
 ];
 
-fn last_part(selector: &str) -> Option<&str> {
+fn place_of(selector: &str) -> Option<(String, bool)> {
+    const NEAR: [&str; 7] = [
+        ":empty", ":first-", ":has(", ":last-", ":nth-", ":only-", ":root",
+    ];
+    let by_name = |text: &str| NEAR.iter().any(|name| text.contains(name));
     let mut depth = 0_usize;
     let mut start = 0;
+    let mut near = by_name(selector);
     let selector = selector.trim();
     for (at, c) in selector.char_indices() {
         match c {
             '(' | '[' => depth += 1,
             ')' | ']' => depth = depth.saturating_sub(1),
-            ' ' | '\t' | '\n' | '>' | '+' | '~' if depth == 0 => start = at + 1,
+            ' ' | '\t' | '\n' | '>' | '+' | '~' if depth == 0 => {
+                start = at + 1;
+                near |= matches!(c, '+' | '~');
+            }
             _ => {}
         }
     }
-    selector
-        .get(start..)
-        .filter(|part| start > 0 && !part.is_empty())
+    let part = selector.get(start..).filter(|part| !part.is_empty())?;
+    if by_name(part) {
+        let named = part.split(':').next().unwrap_or_default();
+        let named = if named.is_empty() { "*" } else { named };
+        return Some((named.to_owned(), true));
+    }
+    (start > 0).then(|| (part.to_owned(), near))
 }
 
 fn without_open(selector: &str) -> String {
@@ -1251,16 +1279,19 @@ impl Styles {
         self.when(|sheet| &sheet.sizing, switched)
     }
 
-    pub(crate) fn sizes_by_place(&self, element: &ElementRef<'_>) -> bool {
+    pub(crate) fn sizes_by_place(&self, element: &ElementRef<'_>, by_neighbours: bool) -> bool {
         self.sheets.iter().any(|sheet| {
             sheet
                 .places
                 .get_or_init(|| {
-                    let parsed = sheet.placed.iter().map(|part| Selector::parse(part));
-                    parsed.filter_map(Result::ok).collect()
+                    let parsed = sheet
+                        .placed
+                        .iter()
+                        .map(|(part, near)| Some((Selector::parse(part).ok()?, *near)));
+                    parsed.flatten().collect()
                 })
                 .iter()
-                .any(|part| part.matches(element))
+                .any(|(part, near)| (*near || !by_neighbours) && part.matches(element))
         })
     }
 

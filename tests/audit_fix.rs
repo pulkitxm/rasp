@@ -4690,6 +4690,15 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
         format!(
             "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\"),b=document.body;b.append(w)</script>\n"
         ),
+        format!(
+            "{small}<style>div:first-child img{{height:auto;}}</style><script>document.querySelector(\"aside\").remove()</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img:first-child{{height:auto;}}</style><script>document.querySelector(\"aside\").textContent=\"\"</script>\n"
+        ),
+        format!(
+            "{small}{auto}<link rel=\"stylesheet\" id=\"late\" media=\"print\" href=\"x.css\"><script>document.getElementById(\"late\").media=\"all\"</script>\n"
+        ),
     ] {
         let page = whole(
             &head,
@@ -4702,6 +4711,46 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
         assert_eq!(
             read(dir.path(), "site/index.html"),
             page,
+            "{head}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_script_that_cannot_size_the_image_keeps_a_size_safe() {
+    let auto = "<style>img{height:auto;}</style>\n";
+    let small = "<style>.p{width:200px;}</style>\n";
+    for head in [
+        format!(
+            "{small}{auto}<style>.card img{{width:100%;height:auto;}}</style><script>const box=document.createElement(\"div\");document.querySelector(\".w\").append(box)</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>#logo img{{width:40px;height:40px;}}</style><script>document.querySelectorAll(\"h2\").forEach(h=>{{h.id=h.textContent}})</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>aside img{{height:auto;}}</style><script>const box=document.createElement(\"div\");document.body.append(box)</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>#logo img{{height:50px;}}</style><script>document.getElementById(\"logo\").addEventListener(\"click\",e=>console.log(e))</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>p{{color:red;}}</style><script>fetch(\"/s.json\").then(r=>r.json()).then(j=>{{document.querySelector(\"aside\").innerHTML=j.title}})</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>p{{color:red;}}</style><script>var root=self||Function(\"return this\")();root.x=1</script>\n"
+        ),
+    ] {
+        let page = whole(
+            &head,
+            "<div class=\"w\"><img class=\"p\" src=\"a.png\" alt=\"x\"></div><aside></aside>",
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert!(
+            read(dir.path(), "site/index.html").contains("width=\"300\" height=\"200\""),
             "{head}: {}",
             said(&output)
         );

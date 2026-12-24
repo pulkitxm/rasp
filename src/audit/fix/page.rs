@@ -299,6 +299,12 @@ fn only_fonts(address: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(['?', '2']))
 }
 
+pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
+    page.elements()
+        .filter(|element| element.value().name() == "style" || is_stylesheet(element))
+        .any(|element| only_for_print(element.attr("media")))
+}
+
 fn only_for_print(media: Option<&str>) -> bool {
     media.is_some_and(|media| media.trim().eq_ignore_ascii_case("print"))
 }

@@ -212,8 +212,13 @@ fn without_optional(source: &str) -> String {
             3 => (code.is_match(said), said.starts_with('}') || ends),
             _ => {
                 let half = matches!(word, "hasSection" | "sectionMissing");
+                let given = source.get(whole.end()..).unwrap_or_default();
+                let given = given.split(')').next().unwrap_or_default();
+                let shows =
+                    word == "section" && ["@show", "@stop"].iter().any(|end| source.contains(end));
                 (
-                    half || ended.contains(word),
+                    half || (ended.contains(word) || shows)
+                        && !(word == "section" && given.contains(',')),
                     ends || matches!(word, "show" | "stop"),
                 )
             }
@@ -488,6 +493,7 @@ mod tests {
             "{{ if .X }}{{/* draft */}}<i class=\"i\">a</i>{{ end }}",
             "{{ if .X }}{{- /* draft */ -}}<i class=\"i\">a</i>{{ end }}",
             "{% if a %}{# {% endif %} #}<i class=\"i\">a</i>{% endif %}",
+            "@section('t', 'x')@section('side')<i class=\"i\">a</i>@show",
             "<?php $a = 1; if ($x): ?><i class=\"i\">a</i><?php else: ?><b id=\"b\">a</b><?php endif; ?>",
             "<?php foreach ($a as $b) { ?><i class=\"i\">a</i><?php } if ($c) d(); ?>",
             "{% set a %}<i class=\"i\">a</i>{% endset %}",

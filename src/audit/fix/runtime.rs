@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-const OF_NEXT: [(&str, &str); 17] = [
+const OF_NEXT: [(&str, &str); 19] = [
     ("Minified React error #", "; visit "),
     ("error-decoder.html?invariant=\"+", "Minified"),
     ("\"next-route-announcer\"", "attachShadow"),
@@ -19,6 +19,11 @@ const OF_NEXT: [(&str, &str); 17] = [
     (".next-error-h1{", "Segoe UI Emoji"),
     ("var(--next-error-btn-bg)", "var(--next-error-btn-border)"),
     ("[data-next-head]", "isEqualNode"),
+    ("__html:this.rootHtml", "this.htmlAttributes"),
+    (
+        "An unexpected response was received from the server.",
+        "RSC_CONTENT_TYPE_HEADER",
+    ),
     ("numHashes:this.numHashes", "bitArray:this.bitArray"),
     ("._bfl_s.import(", "._bfl_d.import("),
     (
@@ -190,10 +195,49 @@ fn is_media(url: &str) -> bool {
         })
 }
 
+fn without_markup(text: &str) -> String {
+    const START: &str = "[\"$\",\"";
+    static MARKUP: OnceLock<Option<Regex>> = OnceLock::new();
+    static ACTS: OnceLock<Option<Regex>> = OnceLock::new();
+    let known = (
+        MARKUP.get_or_init(|| {
+            Regex::new(r#""dangerouslySetInnerHTML":\{"__html":"(?:[^"\\]|\\.)*"\}"#).ok()
+        }),
+        ACTS.get_or_init(|| {
+            Regex::new(
+                r"(?i)(?:<|\\u003c)(?:script|style|link|iframe)\b|\bon[a-z]+\s*=|javascript:",
+            )
+            .ok()
+        }),
+    );
+    let (Some(markup), Some(acts)) = known else {
+        return text.to_owned();
+    };
+    let quiet = !acts.is_match(text);
+    let mut out = String::with_capacity(text.len());
+    for (at, part) in text.split(START).enumerate() {
+        if at > 0 {
+            out.push_str(START);
+        }
+        let kind = part.split('"').next().unwrap_or_default();
+        let shown = match kind {
+            "script" => part.contains(r#""type":"application/ld+json""#),
+            "style" => false,
+            _ => quiet && kind.starts_with(|c: char| c.is_ascii_lowercase()),
+        };
+        if at > 0 && shown {
+            out.push_str(&markup.replacen(part, 1, ""));
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
 pub(crate) fn read_payload(text: &str) -> Payload {
     static FILES: OnceLock<Option<Regex>> = OnceLock::new();
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
-    let text = &text.replace(NOT_FOUND, "");
+    let text = &without_markup(&text.replace(NOT_FOUND, ""));
     let code = found_by(
         &CODE,
         r#"(=>|\bfunction\s*[\w$]*\s*\(|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"children":\s*"[^"]*[\w$]\([^"\s]*\);?")"#,
@@ -301,6 +345,9 @@ mod tests {
             r#"["$","$L5",null,{"src":"https://x.example/embed.php"}]"#,
             r#"["$","script",null,{"src":"/run"}],["$","img",null,{"src":"/a.png","alt":""}]"#,
             r#"["$","$L5",null,{"id":"x","children":"resizeAll()"}]"#,
+            r#"["$","$L5",null,{"dangerouslySetInnerHTML":{"__html":"run()"}}]"#,
+            r#"["$","script",null,{"dangerouslySetInnerHTML":{"__html":"run()"}}]"#,
+            r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"<style>@import url(a.css)</style>"}}]"#,
         ] {
             assert!(read_payload(code).holds_code, "{code}");
         }
@@ -313,6 +360,8 @@ mod tests {
             r#"["$","script","script-0",{"src":"/_next/static/chunks/a.js","async":true}]"#,
             r#"["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{b:c}"}}]"#,
             r#"["$","p",null,{"children":"The function of a fox"}]"#,
+            r#"["$","script",null,{"type":"application/ld+json","dangerouslySetInnerHTML":{"__html":"{\"a\":\"window.x\"}"}}]"#,
+            r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"<p>a =&gt; b</p>"}}]"#,
         ] {
             assert!(!read_payload(data).holds_code, "{data}");
         }

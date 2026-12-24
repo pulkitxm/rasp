@@ -10,7 +10,7 @@ use super::assets::names_icons;
 use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
-use super::page::{Page, attributes, blocks_parsing, in_svg, is_stylesheet};
+use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
 use super::scripts::Script;
 use super::scripts::data_key;
 use super::site::{Code, Site, SitePage};
@@ -609,16 +609,7 @@ impl<'a> Doctor<'a> {
         self.same_shape(image, natural)?;
         let (width, height) = filled(natural, width_attr, height_attr)?;
         let entry = self.entry;
-        let scripted = entry.scripts_select("width")
-            || entry.scripts_select("height")
-            || entry.recall("resizes", || {
-                entry.scripts.iter().any(|script| {
-                    script.recall("resizes", || {
-                        script.contains("stylesheet") || resizes(script)
-                    })
-                })
-            });
-        let risky = if scripted {
+        let risky = if is_resized(entry) {
             Some("a script of the page sets sizes or adds styles")
         } else if swaps_source(entry, image) {
             Some("a script of the page may show another image in its place")
@@ -629,7 +620,11 @@ impl<'a> Doctor<'a> {
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
-        } else if is_moved(entry, image) && styles.sizes_by_place(image) {
+        } else if rearranges(entry) && styles.sizes_by_place(image, true) {
+            Some(
+                "the CSS sizes it by what stands next to it, and a script of the page may change that",
+            )
+        } else if is_moved(entry, image) && styles.sizes_by_place(image, false) {
             Some(
                 "a script of the page may move it to a place where the CSS sizes it in another way",
             )
@@ -1541,7 +1536,7 @@ fn resizes(script: &str) -> bool {
                 r"|\.(?:css|width|height|animate)\(",
                 r#"|\[\s*["'`](?:max|min)?(?:[wW]idth|[hH]eight)["'`]\s*\]\s*=[^=]"#,
                 r#"|\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`]style"#,
-                r"|<style|::slotted|:host\b|\.innerHTML\b.*\bstyle=",
+                r"|<style|\bpreinit\b|::slotted|:host\b|\.innerHTML\b.*\bstyle=",
                 r#"|setAttribute\(\s*["'`](?:style|width|height)"#,
             ))
             .ok()
@@ -1775,6 +1770,81 @@ fn names_vertical(entry: &SitePage) -> bool {
     })
 }
 
+fn is_resized(entry: &SitePage) -> bool {
+    entry.scripts_select("width")
+        || entry.scripts_select("height")
+        || entry.recall("resizes", || {
+            entry.scripts.iter().any(|script| {
+                script.recall("resizes", || {
+                    script.contains("stylesheet") || resizes(script)
+                })
+            })
+        })
+        || entry.recall("shows the print sheet", || {
+            has_a_print_sheet(&entry.page)
+                && entry
+                    .scripts
+                    .iter()
+                    .any(|script| script.recall("sets media", || sets_media(script)))
+        })
+}
+
+fn sets_media(script: &str) -> bool {
+    static SETS: OnceLock<Option<Regex>> = OnceLock::new();
+    SETS.get_or_init(|| {
+        Regex::new(
+            r#"\.media\s*=[^=]|\.media\.mediaText\b|["'`]media["'`]\s*[,)\]]|\{\s*media\s*:"#,
+        )
+        .ok()
+    })
+    .as_ref()
+    .is_none_or(|sets| sets.is_match(script))
+}
+
+fn rearranges(entry: &SitePage) -> bool {
+    static CHANGES: OnceLock<Option<Regex>> = OnceLock::new();
+    entry.recall("rearranges", || {
+        entry.scripts.iter().any(|script| {
+            script.recall("rearranges", || {
+                CHANGES
+                    .get_or_init(|| {
+                        Regex::new(concat!(
+                            r"\b(?:appendChild|insertBefore|removeChild|replaceChild|replaceWith|replaceChildren)\b",
+                            r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|innerText|moveBefore|wrap|(?:ap|pre)pendTo)\b",
+                            r"|\.(?:append|prepend|before|after|remove|detach|empty)\(|\btextContent\s*=[^=]",
+                        ))
+                        .ok()
+                    })
+                    .as_ref()
+                    .is_none_or(|changes| changes.is_match(script))
+            })
+        })
+    })
+}
+
+fn selects_tag(script: &str, name: &str) -> bool {
+    static SELECTS: OnceLock<Option<Regex>> = OnceLock::new();
+    SELECTS
+        .get_or_init(|| {
+            Regex::new(concat!(
+                r"(?:\$|\b(?:querySelector(?:All)?|getElementsByTagName|closest|find|children|jQuery))",
+                r#"\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)"#,
+            ))
+            .ok()
+        })
+        .as_ref()
+        .is_none_or(|selects| {
+            selects
+                .captures_iter(script)
+                .filter_map(|found| (1..=3).find_map(|at| found.get(at)))
+                .flat_map(|selector| selector.as_str().split([' ', '>', '+', '~', ',', '(', ')']))
+                .any(|part| {
+                    let tag = part.split(['.', '#', ':', '[']).next().unwrap_or_default();
+                    tag == "*" || tag.eq_ignore_ascii_case(name)
+                })
+        })
+}
+
 fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     static MOVES: OnceLock<Option<Regex>> = OnceLock::new();
     static INSIDES: OnceLock<Option<Regex>> = OnceLock::new();
@@ -1813,14 +1883,14 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
         || image
             .ancestors()
             .filter_map(ElementRef::wrap)
-            .any(|parent| {
-                let name = parent.value().name();
+            .map(|parent| parent.value().name())
+            .filter(|name| !matches!(*name, "html" | "body"))
+            .any(|name| {
                 entry.recall(&format!("moves <{name}"), || {
                     entry.scripts.iter().any(|script| {
                         moves(script)
-                            && ['"', '\'', '`']
-                                .iter()
-                                .any(|mark| script.contains(&format!("{mark}{name}{mark}")))
+                            && script
+                                .recall(&format!("selects <{name}"), || selects_tag(script, name))
                     })
                 })
             })

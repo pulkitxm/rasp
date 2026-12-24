@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
@@ -154,16 +155,30 @@ impl Script {
         static SOURCES: OnceLock<Option<Regex>> = OnceLock::new();
         static MADE: OnceLock<Option<Regex>> = OnceLock::new();
         static SETS: OnceLock<Option<Regex>> = OnceLock::new();
-        static FETCHES: OnceLock<Option<Regex>> = OnceLock::new();
-        static WRITES: OnceLock<Option<Regex>> = OnceLock::new();
-        let text = self.text.as_str();
+        static FUNCTIONS: OnceLock<Option<Regex>> = OnceLock::new();
+        static FRAMES: OnceLock<Option<Regex>> = OnceLock::new();
+        static ADDRESSES: OnceLock<Option<Regex>> = OnceLock::new();
+        static SNIPPETS: OnceLock<Option<Regex>> = OnceLock::new();
+        let text = pattern(
+            &SNIPPETS,
+            concat!(
+                r"\(function\(h,\s*o,\s*t,\s*j,\s*a,\s*r\)\s*\{[^/`]{0,600}\}\)\(window,\s*document,\s*",
+                r#"["']https://static\.hotjar\.com/c/hotjar-["'],\s*["']\.js\?sv=["']\)"#,
+                r"|\(function\(i,\s*s,\s*o,\s*g,\s*r,\s*a,\s*m\)\s*\{[^/`]{0,600}\}\)\(window,\s*document,\s*",
+                r#"["']script["'],\s*["'](?:https:)?//www\.google-analytics\.com/analytics\.js["'],\s*["']ga["']\)"#,
+            ),
+        )
+        .map_or(Cow::Borrowed(self.text.as_str()), |snippets| {
+            snippets.replace_all(&self.text, "")
+        });
+        let text = text.as_ref();
         let has = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
             pattern(known, shape).is_none_or(|shape| shape.is_match(text))
         };
         if has(
             &ANY,
             concat!(
-                r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|\beval\b|\bFunction\(\s*[^)\s]"#,
+                r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|\beval\s*\(|[=,(:]\s*(?:(?:window|globalThis|self)\.)?eval\b"#,
                 r#"|(?i:<|%3c|\\x3c|\\u003c)(?i:script\b|s(?:c(?:r(?:i(?:pt?)?)?)?)?["'`])"#,
                 r#"|(?i:["'`]s(?:c(?:r(?:ip?)?)?)?["'`])\s*\+\s*["'`]"#,
                 r#"|(?i:createElement)\(\s*(?:["'`]\w*["'`]\s*[^)\s,]|\[)"#,
@@ -172,23 +187,41 @@ impl Script {
         ) {
             return true;
         }
-        if has(&FETCHES, r"\bfetch\(|\bXMLHttpRequest\b")
-            && has(
-                &WRITES,
-                r"\b(?:inner|outer)HTML\s*\+?=|\binsertAdjacentHTML\b|\bcreateContextualFragment\b|\bsetHTMLUnsafe\b|\bDOMParser\b",
-            )
-        {
+        let made = pattern(&FUNCTIONS, r"\bFunction\(\s*([^)\s][^)]*)")
+            .into_iter()
+            .flat_map(|made| made.captures_iter(text))
+            .filter_map(|found| found.get(1))
+            .any(|code| {
+                let code = code.as_str().trim().trim_matches(['"', '\'', '`']);
+                !matches!(
+                    code.trim_end_matches(';'),
+                    "return this" | "r\",\"regeneratorRuntime = r" | "r', 'regeneratorRuntime = r"
+                )
+            });
+        let frames = || {
+            has(&FRAMES, r"\biframe\b")
+                && pattern(&ADDRESSES, r"\.src\s*=\s*([^=\s][^;,\n]{0,12})").is_none_or(|sets| {
+                    sets.captures_iter(text)
+                        .filter_map(|found| found.get(1))
+                        .map(|value| value.as_str().trim_start_matches(['"', '\'', '`']))
+                        .any(|value| !(value.starts_with("https://") || value.starts_with("//")))
+                })
+        };
+        if made || frames() {
             return true;
         }
         if !has(&NAMED, r#"(?i)["'`]script["'`]"#) {
             return false;
         }
-        let urls: Vec<&str> = pattern(&SOURCES, r#"\.src\s*=\s*["'`]([^"'`\s]*)["'`]"#)
-            .into_iter()
-            .flat_map(|sources| sources.captures_iter(text))
-            .filter_map(|found| found.get(1))
-            .map(|url| url.as_str())
-            .collect();
+        let urls: Vec<&str> = pattern(
+            &SOURCES,
+            r#"(?:\.src\s*=|["'`]src["'`]\s*,)\s*["'`]([^"'`\s]*)["'`]"#,
+        )
+        .into_iter()
+        .flat_map(|sources| sources.captures_iter(text))
+        .filter_map(|found| found.get(1))
+        .map(|url| url.as_str())
+        .collect();
         let count = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
             pattern(known, shape).map_or(usize::MAX, |shape| shape.find_iter(text).count())
         };
@@ -300,12 +333,72 @@ fn sets_an_id(script: &str) -> bool {
     static SITES: OnceLock<Option<Regex>> = OnceLock::new();
     pattern(
         &SITES,
-        r#"\.id\s*(?:\|\||\?\?|\+)?=[^=]|["'`]id["'`]\s*[,)\]]|\battributes\.id\b|\battr\(\s*\{[^{}]*\bid\b"#,
+        concat!(
+            r#"\.id\s*(?:\|\||\?\?|\+)?=[^=]|["'`]id["'`]\s*[,)\]]|\battributes\.id\b"#,
+            r"|\battr\(\s*\{[^{}]*\bid\b|<\w[^<>]*\sid=|\bassign\([^)]*\bid\b",
+        ),
     )
     .is_none_or(|sites| sites.is_match(script))
 }
 
-pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str) -> bool {
+fn sets_any_attribute(script: &str) -> bool {
+    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
+    pattern(&SITES, r#"\bsetAttribute\(\s*[^"'`\s]"#).is_none_or(|sites| sites.is_match(script))
+}
+
+fn works_out_an_id(script: &str) -> bool {
+    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
+    pattern(
+        &SITES,
+        concat!(
+            r#"\.id\s*(?:(?:\|\||\?\?|\+)=|=\s*(?:[^=\s"'`]|["'`][^"'`\n]*["'`]\s*\+|`[^`]*\$\{))"#,
+            r#"|["'`]id["'`]\s*(?:[)\]]|,\s*(?:[^\s"'`]|["'`][^"'`\n]*["'`]\s*\+|`[^`]*\$\{))"#,
+            r#"|\battributes\.id\b|\battr\(\s*\{[^{}]*\bid\b|<\w[^<>]*\sid=\\?["'`]?\s*(?:\+|\$\{|["'`]\s*\+)"#,
+        ),
+    )
+    .is_none_or(|sites| sites.is_match(script))
+}
+
+fn has_text_in(scripts: &[Rc<Script>]) -> bool {
+    static FETCHES: OnceLock<Option<Regex>> = OnceLock::new();
+    static READS: OnceLock<Option<Regex>> = OnceLock::new();
+    static WRITES: OnceLock<Option<Regex>> = OnceLock::new();
+    let any = |question: &str, known: &'static OnceLock<Option<Regex>>, shape: &str| {
+        scripts.iter().any(|script| {
+            script.recall(question, || {
+                pattern(known, shape).is_none_or(|shape| shape.is_match(script))
+            })
+        })
+    };
+    any("fetches", &FETCHES, r"\bfetch\b|\bXMLHttpRequest\b")
+        && any(
+            "reads text",
+            &READS,
+            r"\.text\(\)|\bresponseText\b|\bresponseXML\b|\.response\b",
+        )
+        && any(
+            "writes markup",
+            &WRITES,
+            concat!(
+                r"\b(?:inner|outer)HTML\s*\+?=[^=]|\b(?:inner|outer)HTML\s*:|\b__html\b|\binsertAdjacentHTML\b",
+                r"|\bcreateContextualFragment\b|\bsetHTMLUnsafe\b|\bDOMParser\b",
+            ),
+        )
+}
+
+fn may_run(address: &str) -> bool {
+    const SHOWN: [&str; 9] = [
+        "avif", "gif", "jpeg", "jpg", "mp3", "mp4", "pdf", "png", "webp",
+    ];
+    let path = address.split(['?', '#']).next().unwrap_or_default();
+    !Path::new(path).extension().is_some_and(|extension| {
+        SHOWN
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
+pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str, off: bool) -> bool {
     let says = |name: &str| {
         scripts
             .iter()
@@ -320,10 +413,15 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str) -> bool {
                     .is_some_and(|key| says(&data_key(key)))
         }
         None if name.starts_with('#') => {
-            says(name.trim_start_matches('#'))
-                || scripts
+            let any = |question: &str, sets: fn(&str) -> bool| {
+                scripts
                     .iter()
-                    .any(|script| script.recall("sets an id", || sets_an_id(script)))
+                    .any(|script| script.recall(question, || sets(script)))
+            };
+            let named = || says(name.trim_start_matches('#'));
+            any("sets an id", sets_an_id)
+                && (off || named() || any("works out an id", works_out_an_id))
+                || !off && named() && any("sets any attribute", sets_any_attribute)
         }
         None => name.strip_prefix('.').is_some_and(says),
     }
@@ -523,14 +621,17 @@ impl Scripts {
             }
             found.scripts.push(script);
         }
-        found.unseen |= page.named("iframe").any(|frame| {
-            frame
-                .attr("srcdoc")
-                .is_some_and(|inside| inside.contains('<'))
-                || frame
-                    .attr("src")
-                    .is_some_and(|src| page.local(folder, path, src).is_some())
-        });
+        let inside = page
+            .named("iframe")
+            .filter_map(|frame| frame.attr("src"))
+            .chain(page.named("embed").filter_map(|frame| frame.attr("src")))
+            .chain(page.named("object").filter_map(|frame| frame.attr("data")))
+            .any(|src| may_run(src) && page.local(folder, path, src).is_some());
+        found.unseen |= inside
+            || page
+                .named("iframe")
+                .filter_map(|frame| frame.attr("srcdoc"))
+                .any(|inside| inside.contains('<'));
         self.preloaded(folder, path, page, &mut found);
         self.of_next(folder, path, page, &payload, &mut found);
         let handlers: String = page
@@ -571,20 +672,40 @@ impl Scripts {
         if !bindings.is_empty() && (found.running || found.unseen) {
             found.bindings = Some(Rc::new(Script::new(bindings)));
         }
-        found.unseen |= found
-            .scripts
-            .iter()
-            .any(|script| script.recall("loads from elsewhere", || script.loads_from_elsewhere()));
+        found.unseen |=
+            found.scripts.iter().any(|script| {
+                script.recall("loads from elsewhere", || script.loads_from_elsewhere())
+            }) || has_text_in(&found.scripts);
         found
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Script, Scripts, may_switch};
+    use super::{Script, Scripts, has_text_in, may_switch};
     use crate::audit::discover::Folder;
     use crate::audit::fix::page::Page;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
+
+    const HOTJAR: &str = "(function(h,o,t,j,a,r){h.hj=h.hj||function(){(h.hj.q=h.hj.q||[]).push(arguments)};a=o.getElementsByTagName('head')[0];r=o.createElement('script');r.async=1;r.src=t+h._hjSettings.hjid+j+h._hjSettings.hjsv;a.appendChild(r);})(window,document,'https://static.hotjar.com/c/hotjar-','.js?sv=');";
+
+    #[test]
+    fn fetched_text_that_becomes_markup_is_not_seen() {
+        let has = |parts: [&str; 2]| {
+            has_text_in(&parts.map(|part| Rc::new(Script::new(part.to_owned()))))
+        };
+        assert!(has(["f=u=>fetch(u).then(r=>r.text())", "e.innerHTML=f(1)"]));
+        assert!(!has([
+            "f=u=>fetch(u).then(r=>r.json())",
+            "e.innerHTML=f(1)"
+        ]));
+        assert!(!has([
+            "f=u=>fetch(u).then(r=>r.text())",
+            "e.textContent=f(1)"
+        ]));
+        assert!(!has(["f=u=>fetch(u).then(r=>r.text())", "x=e.innerHTML"]));
+    }
 
     #[test]
     fn names_that_a_script_may_switch() {
@@ -599,24 +720,38 @@ mod tests {
             "[open",
             ".md:h-10",
         ] {
-            assert!(may_switch(&script, name), "{name}");
+            assert!(may_switch(&script, name, false), "{name}");
         }
         let parts = [Rc::new(Script::new(
             "b.className = `t-${t}`; c.classList.add('is-' + s, `${s}_on`)".to_owned(),
         ))];
         for name in [".t-dark", ".is-open", ".big_on"] {
-            assert!(may_switch(&parts, name), "{name}");
+            assert!(may_switch(&parts, name, false), "{name}");
         }
         for name in [".tt-dark", ".isopen", ".big_off"] {
-            assert!(!may_switch(&parts, name), "{name}");
+            assert!(!may_switch(&parts, name, false), "{name}");
         }
         let named = [Rc::new(Script::new("document.body.id = 'dark'".to_owned()))];
-        assert!(may_switch(&named, "#dark"));
-        assert!(may_switch(&named, "#light"), "any id may go");
-        assert!(may_switch(&script, "#box"));
-        assert!(!may_switch(&script, "#light"));
+        assert!(may_switch(&named, "#dark", false));
+        assert!(may_switch(&named, "#light", true), "any id may go");
+        assert!(!may_switch(&named, "#light", false));
+        assert!(!may_switch(&script, "#light", true));
+        for (code, id, on) in [
+            ("d.getElementById('box').onclick=f", "#box", false),
+            ("e.innerHTML='<p id=\"box\">'", "#box", true),
+            ("e.innerHTML='<p id=\"box\">'", "#top", false),
+            ("h.id=slug(h)", "#box", true),
+            ("o={id:'box'};h.setAttribute(k,o[k])", "#box", true),
+            ("s.src='https://x.example/gtag/js?id='+box", "#box", false),
+            ("h.id=`${x}`", "#box", true),
+            ("h.setAttribute('id',x)", "#box", true),
+            ("h.setAttribute('id','top')", "#box", false),
+        ] {
+            let script = [Rc::new(Script::new(code.to_owned()))];
+            assert_eq!(may_switch(&script, id, false), on, "{code} {id}");
+        }
         for name in [".ope", ".opened", "[data-on", "[hidden", ".md:h-1x", ""] {
-            assert!(!may_switch(&script, name), "{name}");
+            assert!(!may_switch(&script, name, false), "{name}");
         }
     }
 
@@ -667,6 +802,24 @@ mod tests {
             assert!(of(inside).1, "{inside}");
         }
         assert!(!of("<iframe src=https://player.example/x></iframe>").1);
+        write("a.pdf", "");
+        write("a.svg", "");
+        assert!(!of("<iframe src=a.pdf></iframe>").1);
+        assert!(of("<object data=a.svg></object>").1);
+        assert!(of("<embed src=a.svg>").1);
+    }
+
+    #[test]
+    fn a_script_that_loads_something_unknown_is_known() {
+        let folder = Folder {
+            dir: PathBuf::from("gone"),
+            mount: String::new(),
+        };
+        let of = |html: &str| {
+            let page = Page::parse("a.html", html.to_owned());
+            let loaded = Scripts::default().of(&folder, Path::new("gone/a.html"), &page);
+            (loaded.scripts.len(), loaded.unseen)
+        };
         let gtag = "https://www.googletagmanager.com/gtag/js";
         let made = "s=d.createElement('script');s.src=";
         for (code, unseen) in [
@@ -696,11 +849,29 @@ mod tests {
             ),
             (format!("{made}w?'{gtag}':'/w.js'"), true),
             ("fetch(u).then(t=>eval(t))".to_owned(), true),
-            ("fetch(u).then(t=>{e.innerHTML=t})".to_owned(), true),
-            ("fetch(u).then(t=>{e.textContent=t})".to_owned(), false),
             ("add('scr'+'ipt',u)".to_owned(), true),
             ("(0,r.jsx)('script',{ src:u })".to_owned(), true),
             ("e.innerHTML='<b>x</b>'".to_owned(), false),
+            ("x=self||Function('return this')()".to_owned(), false),
+            ("Function('r','a=r')(r)".to_owned(), true),
+            (
+                "Function(\"r\",\"regeneratorRuntime = r\")(r)".to_owned(),
+                false,
+            ),
+            ("f=d.createElement('iframe');f.src=u".to_owned(), true),
+            (
+                "f=d.createElement('iframe');f.src='https://player.example/'+u".to_owned(),
+                false,
+            ),
+            ("/* never eval */log('eval')".to_owned(), false),
+            ("(0,eval)(t)".to_owned(), true),
+            (HOTJAR.to_owned(), false),
+            (HOTJAR.replace("static.hotjar.com", "x.example"), true),
+            (
+                "s=d.createElement('script');s.setAttribute('src','https://www.googletagmanager.com/gtag/js?id=1')"
+                    .to_owned(),
+                false,
+            ),
         ] {
             assert_eq!(of(&format!("<script>{code}</script>")).1, unseen, "{code}");
         }

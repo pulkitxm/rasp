@@ -453,20 +453,28 @@ impl SitePage {
         })
     }
 
-    fn may_switch(&self, name: &str) -> bool {
-        may_switch(&self.switchers, name) || (name.starts_with('.') && self.takes_classes())
+    fn may_switch(&self, name: &str, off: bool) -> bool {
+        may_switch(&self.switchers, name, off) || (name.starts_with('.') && self.takes_classes())
     }
 
     pub(crate) fn may_be_sized(&self, element: &ElementRef<'_>) -> bool {
         self.switches
-            .get_or_init(|| self.page.styles.sized_when(&|name| self.may_switch(name)))
+            .get_or_init(|| {
+                self.page
+                    .styles
+                    .sized_when(&|name| self.may_switch(name, false))
+            })
             .as_ref()
             .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
     }
 
     pub(crate) fn may_be_a_box(&self, element: &ElementRef<'_>) -> bool {
         self.boxed
-            .get_or_init(|| self.page.styles.boxed_when(&|name| self.may_switch(name)))
+            .get_or_init(|| {
+                self.page
+                    .styles
+                    .boxed_when(&|name| self.may_switch(name, false))
+            })
             .as_ref()
             .is_none_or(|found| found.iter().any(|selector| selector.matches(element)))
     }
@@ -474,7 +482,7 @@ impl SitePage {
     pub(crate) fn may_lose(&self, element: &ElementRef<'_>, property: &str) -> bool {
         self.page
             .styles
-            .sets_only_when(element, property, &|name| self.may_switch(name))
+            .sets_only_when(element, property, &|name| self.may_switch(name, true))
     }
 
     pub(crate) fn names_in_scripts(&self, word: &str) -> bool {
