@@ -43,22 +43,26 @@ struct Branch<T> {
 
 impl<T> Branch<T> {
     fn end(self, comes_first: impl Fn(&T) -> bool) -> Vec<T> {
-        let known = self.before.len();
-        let comes_first = |end: &Vec<T>| end.last().is_some_and(&comes_first);
-        let mut ends = self.ends;
-        if (!self.has_an_else && comes_first(&self.before)) || ends.iter().any(comes_first) {
-            if !self.has_an_else {
-                ends.insert(0, self.before);
-            }
-            ends.retain(comes_first);
-        }
-        let lengths = || ends.iter().map(Vec::len);
-        let wanted = lengths()
+        let depth_before = self.before.len();
+        let ends = self.possible_ends(comes_first);
+        let depths = || ends.iter().map(Vec::len);
+        let wanted = depths()
             .min()
-            .filter(|shortest| *shortest < known)
-            .or_else(|| lengths().max());
+            .filter(|shortest| *shortest < depth_before)
+            .or_else(|| depths().max());
         let end = ends.into_iter().rev().find(|end| Some(end.len()) == wanted);
         end.unwrap_or_default()
+    }
+
+    fn possible_ends(self, comes_first: impl Fn(&T) -> bool) -> Vec<Vec<T>> {
+        let ends_first = |end: &Vec<T>| end.last().is_some_and(&comes_first);
+        let skipped = (!self.has_an_else).then_some(self.before);
+        if skipped.iter().chain(&self.ends).any(ends_first) {
+            let ends = skipped.into_iter().chain(self.ends);
+            ends.filter(ends_first).collect()
+        } else {
+            self.ends
+        }
     }
 }
 
@@ -71,34 +75,41 @@ struct Level {
 #[derive(Clone, Copy, Default)]
 struct Braces {
     left_open: i32,
-    open_code: bool,
+    opens_code: bool,
 }
 
 #[derive(Default)]
 struct Definition<'a> {
     name: Option<&'a str>,
     braces: Braces,
-    header: Header<'a>,
+    preceding: Preceding<'a>,
 }
 
 #[derive(Default)]
-struct Header<'a> {
+struct Preceding<'a> {
     names_a_namespace: bool,
     last: &'a str,
     before_last: &'a str,
 }
 
-impl<'a> Header<'a> {
+impl<'a> Preceding<'a> {
     fn opens_a_scope(&self) -> bool {
         self.names_a_namespace || self.before_last == "extern" && self.last.ends_with('"')
+    }
+
+    fn may_start_a_namespace(&self) -> bool {
+        matches!(
+            self.last,
+            "" | ";" | "{" | "}" | ")" | "]" | "inline" | "export"
+        ) || names_a_macro(self.last)
     }
 
     fn read(&mut self, text: &'a str, kind: Kind, style: &FormatStyle) {
         if matches!(kind, Kind::LBrace | Kind::RBrace | Kind::Semi) {
             self.names_a_namespace = false;
         } else {
-            self.names_a_namespace |=
-                text == "namespace" || style.namespace_macros.iter().any(|name| name == text);
+            self.names_a_namespace |= text == "namespace" && self.may_start_a_namespace()
+                || style.namespace_macros.iter().any(|name| name == text);
         }
         self.before_last = std::mem::replace(&mut self.last, text);
     }
@@ -113,7 +124,7 @@ pub struct IncludePlaces<'a> {
     definition: Option<Definition<'a>>,
     macros: FxHashMap<&'a str, Braces>,
     starts_a_line: bool,
-    header: Header<'a>,
+    preceding: Preceding<'a>,
 }
 
 impl<'a> IncludePlaces<'a> {
@@ -151,12 +162,12 @@ impl<'a> IncludePlaces<'a> {
                 Some(braces) => self.open_or_close(braces),
                 None => self.read_code(text, kind),
             }
-            self.header.read(text, kind, style);
+            self.preceding.read(text, kind, style);
         }
     }
 
     fn read_definition(&mut self, text: &'a str, kind: Kind, style: &FormatStyle) {
-        let known = self.macros.get(text).copied().unwrap_or_default();
+        let nested = self.macros.get(text).copied().unwrap_or_default();
         let Some(definition) = &mut self.definition else {
             return;
         };
@@ -168,13 +179,13 @@ impl<'a> IncludePlaces<'a> {
         let opened = match kind {
             Kind::LBrace => 1,
             Kind::RBrace => -1,
-            _ => known.left_open,
+            _ => nested.left_open,
         };
-        braces.open_code |= opened > 0
-            && !definition.header.opens_a_scope()
-            && (kind == Kind::LBrace || known.open_code);
+        braces.opens_code |= opened > 0
+            && !definition.preceding.opens_a_scope()
+            && (kind == Kind::LBrace || nested.opens_code);
         braces.left_open = (braces.left_open + opened).clamp(-MOST_BRACES, MOST_BRACES);
-        definition.header.read(text, kind, style);
+        definition.preceding.read(text, kind, style);
     }
 
     fn end_definition(&mut self) {
@@ -193,7 +204,7 @@ impl<'a> IncludePlaces<'a> {
     }
 
     fn open_or_close(&mut self, braces: Braces) {
-        let opens_code = braces.open_code && !self.header.opens_a_scope();
+        let opens_code = braces.opens_code && !self.preceding.opens_a_scope();
         self.set_open(false);
         for _ in 0..braces.left_open {
             self.enter(opens_code);
@@ -223,11 +234,11 @@ impl<'a> IncludePlaces<'a> {
     }
 
     fn read_code(&mut self, text: &'a str, kind: Kind) {
-        let last = self.header.last;
+        let last = self.preceding.last;
         match kind {
             Kind::LBrace => {
                 self.set_open(matches!(last, "=" | ","));
-                self.enter(!self.header.opens_a_scope());
+                self.enter(!self.preceding.opens_a_scope());
             }
             Kind::LParen | Kind::LSquare => {
                 if kind == Kind::LSquare || !last.ends_with(is_a_name_character) {
@@ -244,8 +255,8 @@ impl<'a> IncludePlaces<'a> {
                     && text.ends_with(is_a_name_character);
                 let follows_a_name = last.ends_with(is_a_name_character)
                     && !names_a_macro(last)
-                    && !(last == "end" && self.header.before_last == "@");
-                if !is_a_name || follows_a_name {
+                    && !(last == "end" && self.preceding.before_last == "@");
+                if !is_a_name || follows_a_name || is_a_word_of_a_declaration(text) {
                     self.set_open(true);
                 }
             }
@@ -255,4 +266,30 @@ impl<'a> IncludePlaces<'a> {
 
 fn is_a_name_character(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+fn is_a_word_of_a_declaration(word: &str) -> bool {
+    matches!(
+        word,
+        "static"
+            | "extern"
+            | "typedef"
+            | "const"
+            | "volatile"
+            | "enum"
+            | "struct"
+            | "union"
+            | "class"
+            | "auto"
+            | "void"
+            | "bool"
+            | "char"
+            | "short"
+            | "int"
+            | "long"
+            | "float"
+            | "double"
+            | "signed"
+            | "unsigned"
+    )
 }

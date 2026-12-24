@@ -80,7 +80,7 @@ Two more, found by hand:
 - With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches. When an `else` follows a body and an `#if` splits an `if` in that body, the body gets no braces either, because the `else` could belong to another `if` in the other branch.
 - With `RemoveBracesLLVM`, braces stay when a directive such as `#endif` is on the line before the opening one. The `if` in front of it may be in one branch only.
 - With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
-- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. Without it the code does not compile. A name in capitals counts as a macro here, and so does any macro of the same file. It also stays after a constructor whose name has only capitals.
+- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. Without it the code does not compile. A name in capitals counts as a macro here, and so does any macro of the same file. A function that starts with a macro of the same file keeps its `;` too. It also stays after a constructor whose name has only capitals.
 - With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.
 - With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values, before an `#else` or `#elif`, or when a value in another `#if` follows.
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
@@ -184,7 +184,7 @@ The check stops these files, because clang-format changes their code. These are 
 - With `CompactNamespaces`, a line comment behind two namespaces on one line when a third one starts on the next line, as in `namespace a { namespace b { // c`.
 - With `InsertBraces`, a condition that comes from a macro with its parentheses, as in `if COND f();`.
 - `#define A\` with `(x)` at the very start of the next line.
-- A path in angle brackets with `//` in it, as in `#include <a//b.h>`, next to other includes.
+- A path in angle brackets with `//` in it, as in `#include <a//b.h>`.
 - `__asm` instructions without braces and without a semicolon, as in `__asm mov eax, 1`, with a statement on the next line.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
 - With `RemoveBracesLLVM`, a body in a lambda that starts in two branches of an `#if` and ends after it.

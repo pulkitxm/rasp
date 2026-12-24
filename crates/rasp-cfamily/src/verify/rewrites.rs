@@ -10,8 +10,8 @@ use crate::style::{
 };
 use crate::token::{
     follows_a_result_type, holds_an_angle, is_a_declaration, is_a_declaration_with_a_scope,
-    is_a_hint, is_decltype, is_in_angles, may_name_a_macro, may_need_double_parentheses,
-    names_a_macro, starts_a_declaration, takes_a_type,
+    is_a_hint, is_behind_parameters, is_decltype, is_in_angles, may_name_a_macro,
+    may_need_double_parentheses, names_a_macro, starts_a_declaration, takes_a_type,
 };
 use crate::using_sorter::{UsedName, used_names};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -302,17 +302,8 @@ fn may_lose_its_semicolon(
                 .and_then(Item::code)
                 .is_some_and(|next| {
                     starts_with_a_letter(next)
-                        && !matches!(
-                            next,
-                            "const"
-                                | "volatile"
-                                | "noexcept"
-                                | "override"
-                                | "final"
-                                | "else"
-                                | "while"
-                                | "catch"
-                        )
+                        && !is_behind_parameters(next)
+                        && !matches!(next, "else" | "while" | "catch")
                 }) =>
             {
                 break;
@@ -342,7 +333,8 @@ fn may_lose_its_semicolon(
             "return" | "co_return" | "co_yield" => return false,
             "throw" if code_at(items, index + 1) != Some("(") => return false,
             "=" | "co_await" if code_before(items, index) != Some("operator") => return false,
-            "const" | "volatile" | "noexcept" | "override" | "final" | "&" | "&&" => {}
+            "&" | "&&" => {}
+            _ if is_behind_parameters(code) => {}
             "->" | ":" | "requires" => {
                 has_colon |= code == ":";
                 is_after_parameters = true;
@@ -1012,6 +1004,26 @@ fn is_a_body(
     }
 }
 
+fn belongs_to_an_attribute(items: &[Item<'_>], open: usize, close: usize) -> bool {
+    let Some(name) = open.checked_sub(1) else {
+        return false;
+    };
+    let comes_before_a_name = code_at(items, close + 1).is_some_and(|next| {
+        starts_with_a_letter(next)
+            && !names_a_macro(next)
+            && !is_behind_parameters(next)
+            && !matches!(next, "try" | "requires")
+    });
+    let is_behind_the_key = matches!(code_before(items, name), Some("class" | "struct" | "union"));
+    comes_before_a_name
+        || is_behind_the_key
+        || code_at(items, name).is_some_and(|name| {
+            names_a_macro(name)
+                || matches!(name, "alignas" | "_Alignas" | "__declspec" | "(")
+                || name.starts_with("__attribute")
+        })
+}
+
 fn opens_a_class(
     items: &[Item<'_>],
     partners: &[Option<usize>],
@@ -1039,31 +1051,8 @@ fn opens_a_class(
                 let Some(open) = partner(partners, at).filter(|_| !ends_a_body) else {
                     return false;
                 };
-                let is_behind_the_key = open
-                    .checked_sub(1)
-                    .and_then(|name| code_before(items, name))
-                    .is_some_and(|key| matches!(key, "class" | "struct" | "union"));
-                let is_an_attribute = is_behind_the_key
-                    || code_at(items, at + 1).is_some_and(|next| {
-                        starts_with_a_letter(next)
-                            && !names_a_macro(next)
-                            && !matches!(
-                                next,
-                                "const"
-                                    | "volatile"
-                                    | "noexcept"
-                                    | "override"
-                                    | "final"
-                                    | "try"
-                                    | "requires"
-                            )
-                    })
-                    || code_before(items, open).is_some_and(|name| {
-                        names_a_macro(name)
-                            || matches!(name, "alignas" | "_Alignas" | "__declspec" | "(")
-                            || name.starts_with("__attribute")
-                    });
-                has_parameters |= code == ")" && angles == 0 && !is_an_attribute;
+                has_parameters |=
+                    code == ")" && angles == 0 && !belongs_to_an_attribute(items, open, at);
                 at = open;
             }
             ";" | "{" | "->" => return false,

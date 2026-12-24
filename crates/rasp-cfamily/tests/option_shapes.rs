@@ -1364,3 +1364,55 @@ fn constants_without_a_type_keep_every_qualifier() {
         "volatile const v = 2;\nconst volatile w = 2;\nvoid f() {\n  for (const i = 0;;)\n    ;\n}\nstatic int const z = 1;\n",
     );
 }
+
+#[test]
+fn a_variable_called_namespace_is_no_namespace() {
+    becomes(
+        "",
+        "x.c",
+        "int namespace[] = {\n#include \"b.inc\"\n#include \"a.inc\"\n};\n",
+        "int namespace[] = {\n#include \"b.inc\"\n#include \"a.inc\"\n};\n",
+    );
+    becomes(
+        "",
+        "x.c",
+        "static void set(Oid namespace) {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "static void set(Oid namespace) {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "inline namespace a {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "inline namespace a {\n#include \"a.inc\"\n#include \"b.inc\"\n} // namespace a\n",
+    );
+}
+
+#[test]
+fn a_keyword_alone_opens_a_statement() {
+    stays(
+        "",
+        "static\n#include \"b.inc\"\n#include \"a.inc\"\n    ;\n",
+    );
+    stays(
+        "",
+        "API int\n#include \"b.inc\"\n#include \"a.inc\"\n    x;\n",
+    );
+}
+
+#[test]
+fn a_template_with_a_call_in_its_base_keeps_its_semicolon() {
+    stays(
+        "RemoveSemicolon: true\n",
+        "template <class T> struct Foo : decltype(b(std::declval<T>())) { int x; };\n",
+    );
+    stays(
+        "RemoveSemicolon: true\n",
+        "static struct Foo : decltype(b()) { int x; };\nstruct [[nodiscard]] Foo : decltype(b()) { int x; };\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "template <class T> Foo<T>::Foo(int a = b ? 1 : 2) : c(a) { g(); };\n",
+        "template <class T> Foo<T>::Foo(int a = b ? 1 : 2) : c(a) { g(); }\n",
+    );
+}

@@ -211,6 +211,14 @@ const fn qualifier_text(qualifier: Kind) -> &'static str {
 }
 
 fn is_a_name_without_a_type(qualifier: Tok<'_>, name: Tok<'_>) -> bool {
+    let ends_the_name = (Kind::Equal, Kind::Semi, Kind::Comma, Kind::LSquare);
+    let is_the_whole_name = name.is(Kind::Identifier)
+        && name
+            .next_non_comment()
+            .is_some_and(|next| next.is(ends_the_name));
+    if !is_the_whole_name {
+        return false;
+    }
     let is_a_specifier = (
         Kind::KwConst,
         Kind::KwVolatile,
@@ -222,18 +230,12 @@ fn is_a_name_without_a_type(qualifier: Tok<'_>, name: Tok<'_>) -> bool {
     while let Some(specifier) = first.filter(|tok| tok.is(is_a_specifier)) {
         first = specifier.previous_non_comment();
     }
-    let starts_a_declaration = first.is_none_or(|open| {
+    first.is_none_or(|open| {
         open.is(Kind::LParen)
             && open
                 .previous_non_comment()
                 .is_some_and(|word| word.is(Kind::KwFor))
-    });
-    let ends_the_name = (Kind::Equal, Kind::Semi, Kind::Comma, Kind::LSquare);
-    starts_a_declaration
-        && name.is(Kind::Identifier)
-        && name
-            .next_non_comment()
-            .is_some_and(|next| next.is(ends_the_name))
+    })
 }
 
 impl<'q> LeftRightQualifierAlignmentFixer<'q> {

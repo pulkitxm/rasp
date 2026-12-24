@@ -13,7 +13,9 @@ use crate::macros::Names;
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
-use crate::token::{FormatToken, OptTok, Tok, follows_a_result_type, names_a_macro};
+use crate::token::{
+    FormatToken, OptTok, Tok, follows_a_result_type, is_behind_parameters, names_a_macro,
+};
 use crate::verify::has_line_break;
 
 const FOUNDATION_IDENTIFIERS: [&str; 75] = [
@@ -324,10 +326,29 @@ impl Analyzer for EnumTrailingCommaEditor<'_> {
 }
 
 fn follows_parameters(tok: Tok<'_>) -> bool {
-    matches!(
-        tok.text.get(),
-        "const" | "volatile" | "noexcept" | "override" | "final"
-    )
+    is_behind_parameters(tok.text.get())
+}
+
+fn names_a_base<'a>(header_backwards: impl Iterator<Item = Tok<'a>>) -> bool {
+    let mut depth = 0_usize;
+    let mut has_a_colon = false;
+    for tok in header_backwards {
+        if tok.is(Kind::RParen) {
+            depth += 1;
+        } else if tok.is(Kind::LParen) {
+            depth = depth.saturating_sub(1);
+        }
+        has_a_colon |= depth == 0 && tok.is(Kind::Colon);
+        if has_a_colon
+            && tok.is((Kind::KwClass, Kind::KwStruct, Kind::KwUnion))
+            && !tok
+                .previous_non_comment()
+                .is_some_and(|before| before.is((Kind::Less, Kind::Comma)))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn starts_with_a_macro(
@@ -339,11 +360,7 @@ pub fn starts_with_a_macro(
         return true;
     }
     let first = header().filter(|tok| tok.is_not(Kind::Comment)).last();
-    if first.is_some_and(|first| {
-        is_defined(first.text.get())
-            || first.is((Kind::KwClass, Kind::KwStruct, Kind::KwUnion))
-                && header().any(|tok| tok.is(Kind::Colon))
-    }) {
+    if first.is_some_and(|first| is_defined(first.text.get())) || names_a_base(header()) {
         return true;
     }
     let mut last = before_the_brace.and_then(|tok| {

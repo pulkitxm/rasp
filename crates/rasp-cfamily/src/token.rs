@@ -789,6 +789,13 @@ pub fn is_a_hint(attribute: &str) -> bool {
     )
 }
 
+pub fn is_behind_parameters(word: &str) -> bool {
+    matches!(
+        word,
+        "const" | "volatile" | "noexcept" | "override" | "final"
+    )
+}
+
 pub fn is_decltype(name: &str) -> bool {
     matches!(name, "decltype" | "__decltype")
 }
