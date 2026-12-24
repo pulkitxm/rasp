@@ -111,7 +111,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // yet reformats that own output into the canonical form above;
         // we normalize directly to the fixed point.
         //
-        // Only comments that END their source line stay before the `|`:
+        // Only comments that END their source line stay before the `|`, with a block of several lines right after them:
         // moving one would force a break between the `|` and its member.
         // ```ts
         // type X = /* c */

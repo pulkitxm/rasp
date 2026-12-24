@@ -1,9 +1,9 @@
 #![cfg(feature = "js")]
 
-#[path = "support/prettier.rs"]
-mod prettier;
+#[path = "support/prettier_options.rs"]
+mod prettier_options;
 
-use prettier::assert_matches_prettier;
+use prettier_options::{assert_formats_to, assert_matches_prettier};
 
 const SOURCE: &str = "type A = // c
  /* d
@@ -61,4 +61,13 @@ type O = X & (
 #[test]
 fn a_run_of_comments_before_a_union_stays_together() {
     assert_matches_prettier("input.ts", SOURCE);
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
+    assert_formats_to(
+        "input.ts",
+        "type T = X |\n /*\n  * d\n  */ A;\n",
+        "type T =\n  | X\n  | /*\n     * d\n     */ A;\n",
+    );
 }
