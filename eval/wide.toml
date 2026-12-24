@@ -80,7 +80,13 @@ message = "could not be parsed"
 reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
 files = [
   "test/api/serialized_plans/cases/geo_update_3.sql",
+  "test/api/serialized_plans/cases/lambda_invoke.sql",
+  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
+  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
+  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
+  "test/api/serialized_plans/cases/struct_update_new_field.sql",
   "test/load.sql",
+  "test/schema.sql",
   "test/sql/storage_version/generate_storage_version.sql",
 ]
 

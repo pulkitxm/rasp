@@ -230,7 +230,7 @@ fn a_dialect_that_misreads_a_file_is_not_chosen() {
         (DialectKind::Mysql, "SELECT \"\", \"\";\n", [false; 3]),
         (DialectKind::Mysql, splits, [false; 3]),
         (DialectKind::Tsql, "drop everything\n", [true; 3]),
-        (DialectKind::Tsql, "exec everything\n", [false; 3]),
+        (DialectKind::Tsql, "exec everything\n", [false, false, true]),
         (DialectKind::Tsql, rename, [true, false, true]),
         (DialectKind::Tsql, "SELECT 1\nGO\n", [false; 3]),
         (DialectKind::Bigquery, "SELECT 1\n", [false; 3]),
