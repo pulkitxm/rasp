@@ -2392,7 +2392,7 @@ fn a_page_with_a_fixed_width_gets_no_viewport_by_itself() {
         "<style>.page{ width:960px } @media (prefers-color-scheme: dark){b{color:red}}</style>\n";
     let no_width = "<meta name=\"viewport\" content=\"user-scalable=no\">\n";
     for (head, body) in [
-        (wide, "<p>x</p>"),
+        (wide, "<p class=\"page\">x</p>"),
         ("", "<table width=\"960\"><tr><td>x</td></tr></table>"),
         ("", "<div style=\"width: 960px\">x</div>"),
         ("", "<div style=\"width:960px !important\">x</div>"),
@@ -4834,6 +4834,16 @@ fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
         ("<p>\u{6f22}\u{5b57}</p>".repeat(30), true),
         (phone("p{ width:50%;padding:20px }", "<p>A word</p>"), true),
         (
+            "<style>body{ font:16px/1.5 Arial;max-width:800px;margin:0 auto;padding:0 20px }a:hover{ color:red }</style><p>A <a href=\"/\">word</a></p>".to_owned(),
+            true,
+        ),
+        (
+            phone("@media (min-width:768px){p{ width:700px }}", "<p>A word</p>"),
+            true,
+        ),
+        (phone(".a::after{ content:'';display:table;clear:both }", "<p class=\"a\">x</p>"), true),
+        ("<svg width=\"40\" height=\"40\"></svg>".to_owned(), true),
+        (
             phone("img{ max-width:100% }", "<img src=\"big.png\" alt=\"x\">"),
             true,
         ),
@@ -4872,6 +4882,38 @@ fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
                 "p:hover img{ max-width:98% }",
                 "<p><img src=\"big.png\" alt=\"x\"></p>",
             ),
+            phone("p{ white-space:nowrap }", "<p>x</p>"),
+            phone("p{ position:relative;inset:0 0 0 40px }", "<p>x</p>"),
+            phone("p{ some-new-property:1px }", "<p>x</p>"),
+            phone("p{ width:300px;aspect-ratio:4/1 }", "<p>x</p>"),
+            phone("p{ border-width:0 200px }", "<p>x</p>"),
+            phone("p{ padding-inline:350px 0 }", "<p>x</p>"),
+            phone("p{ max-width:initial }", "<p>x</p>"),
+            phone("p::before{ content:url(big.png) }", "<p>x</p>"),
+            phone(
+                "br{ display:none }",
+                "<h1>Accommodation<br>Recommendations</h1>",
+            ),
+            phone("@media (max-width:380px){p{ width:700px }}", "<p>x</p>"),
+            phone(
+                "@media not all and (min-width:600px){p{ width:700px }}",
+                "<p>x</p>",
+            ),
+            phone("@media (min-width:600px){p{ width:960px }}", "<p>x</p>"),
+            phone("@supports (color:red){p{ width:700px }}", "<p>x</p>"),
+            phone("p{b{ width:700px }}", "<p><b>x</b></p>"),
+            phone(
+                "@font-face{ font-family:X;src:url(x.woff2) }",
+                "<h1>Documentation</h1>",
+            ),
+            phone(
+                "img{ width:auto;height:auto }",
+                "<img src=\"big.png\" alt=\"x\" width=\"200\" height=\"44\">",
+            ),
+            "<svg viewBox=\"0 0 900 100\" height=\"100\"></svg>".to_owned(),
+            "<p style=\"color:red;/* wide */width:700px\">x</p>".to_owned(),
+            "<p>{{ content }}</p>".to_owned(),
+            "<img src=\"200.png\" alt=\"x\" width=\"300\" hspace=\"60\">".to_owned(),
         ]
         .map(|body| (body, false)),
     );
@@ -4917,6 +4959,13 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         (
             "",
             "document.querySelector(\"h1\").nextElementSibling.src=u",
+            false,
+        ),
+        ("", "on(\"click\",e=>{e.target.src=u})", false),
+        ("", "on(\"click\",e=>{const t=e.target;t.src=u})", false),
+        (
+            "",
+            "for(const i of document.querySelector(\"main\").children)i.src=u",
             false,
         ),
         (

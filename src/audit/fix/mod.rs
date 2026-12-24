@@ -16,6 +16,7 @@ mod origin;
 pub(crate) mod outcome;
 mod page;
 mod phone;
+mod plain;
 mod plan;
 mod programs;
 mod remedies;

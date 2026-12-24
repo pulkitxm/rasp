@@ -417,11 +417,10 @@ impl<'a> Doctor<'a> {
 
     fn fits_a_phone(&self) -> bool {
         let page = &self.entry.page;
-        let styles = &page.styles;
         let picture = |image: &ElementRef<'_>| self.site.picture(self.entry, attr(image, "src")?);
         self.entry.code == Code::Nothing
-            && (styles.are_fluid() || styles.are_none())
-            && fits_a_phone(styles, page.root(), &picture)
+            && (page.styles.are_none() || has_doctype(&page.source))
+            && fits_a_phone(page, &picture)
     }
 
     fn images(&mut self) {
@@ -1760,11 +1759,22 @@ fn reaches_inside(script: &Script) -> bool {
             r"\.(?:childNodes|(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling)\b",
             r"|\b(?:extract|surround)Contents\b|\.children(?:\[|\.item\b)",
             r"|(?:\.\.\.|\b(?:from|call|apply)\()[\w$.]+\.children\b",
-            r"|\]\s*=\s*[^;\n]*\.children\b|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
             r"|\.(?:append|prepend|before|after|appendChild)\([^()]*\.(?:parentElement|parentNode|offsetParent)\)",
             r"|\.(?:append|prepend|before|after|appendChild|insertBefore)\((?:this|[\w.]*\b(?:currentT|t)arget)\s*[,)]",
         ),
     )
+}
+
+fn points_at_any(script: &Script) -> bool {
+    static POINTS: Shape = OnceLock::new();
+    script.matches(
+        &POINTS,
+        concat!(
+            r"\.children\b|\b(?:elementFromPoint|activeElement|composedPath)\b",
+            r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
+        ),
+    ) || reaches_inside(script)
+        || selects_tag(script, "img")
 }
 
 fn selects_tag(script: &str, name: &str) -> bool {
@@ -1816,9 +1826,10 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     acts_on(entry, image, "swaps", swaps)
         || entry.recall("swaps beside", || {
-            entry.scripts.iter().any(|script| {
-                swaps(script) && (reaches_inside(script) || selects_tag(script, "img"))
-            })
+            entry
+                .scripts
+                .iter()
+                .any(|script| swaps(script) && points_at_any(script))
         })
 }
 

@@ -9,8 +9,9 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 use super::length::{closing, is_length};
+use super::plain::Plain;
 
-const TRACKED: [&str; 74] = [
+const TRACKED: [&str; 55] = [
     "align-items",
     "align-self",
     "all",
@@ -21,8 +22,6 @@ const TRACKED: [&str; 74] = [
     "border",
     "border-style",
     "box-sizing",
-    "column-count",
-    "columns",
     "contain",
     "container",
     "container-type",
@@ -36,8 +35,6 @@ const TRACKED: [&str; 74] = [
     "flex-grow",
     "flex-shrink",
     "flex-wrap",
-    "font",
-    "font-size",
     "grid-template",
     "grid-template-columns",
     "height",
@@ -45,14 +42,6 @@ const TRACKED: [&str; 74] = [
     "inline-size",
     "justify-items",
     "justify-self",
-    "left",
-    "letter-spacing",
-    "margin",
-    "margin-inline",
-    "margin-inline-end",
-    "margin-inline-start",
-    "margin-left",
-    "margin-right",
     "max-block-size",
     "max-height",
     "max-inline-size",
@@ -71,13 +60,6 @@ const TRACKED: [&str; 74] = [
     "place-items",
     "place-self",
     "position",
-    "right",
-    "scale",
-    "text-indent",
-    "text-transform",
-    "text-wrap",
-    "transform",
-    "translate",
     "visibility",
     "white-space",
     "width",
@@ -158,13 +140,6 @@ struct Declaration {
 }
 
 #[derive(Debug)]
-pub(crate) struct Given {
-    pub(crate) property: &'static str,
-    pub(crate) value: String,
-    pub(crate) always: bool,
-}
-
-#[derive(Debug)]
 struct Rule {
     text: Option<Box<str>>,
     selector: Selector,
@@ -176,13 +151,13 @@ struct Rule {
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
     text: String,
+    plain: OnceLock<Option<Plain>>,
     rules: Vec<Rule>,
     by_id: HashMap<String, Vec<usize>>,
     by_class: HashMap<String, Vec<usize>>,
     by_tag: HashMap<String, Vec<usize>>,
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
-    drawn: Vec<Declaration>,
     sizing: Vec<String>,
     placed: BTreeSet<(String, bool)>,
     places: OnceLock<Vec<(Selector, bool)>>,
@@ -193,7 +168,6 @@ pub(crate) struct Sheet {
     pub(crate) cased: usize,
     moving: Vec<String>,
     depth: usize,
-    fluid: bool,
     pub(crate) imports: Vec<String>,
 }
 
@@ -212,7 +186,7 @@ pub(crate) fn string_end(bytes: &[u8], at: usize) -> usize {
     bytes.len()
 }
 
-fn block_end(bytes: &[u8], open: usize) -> usize {
+pub(super) fn block_end(bytes: &[u8], open: usize) -> usize {
     let mut depth = 0_usize;
     let mut at = open;
     while let Some(byte) = bytes.get(at) {
@@ -507,7 +481,7 @@ fn declarations(body: &str) -> Vec<Declaration> {
         .collect()
 }
 
-fn split_top(text: &str, separator: u8) -> Vec<&str> {
+pub(super) fn split_top(text: &str, separator: u8) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut from = 0;
@@ -575,15 +549,15 @@ fn nested(parent: &str, prelude: &str) -> Option<String> {
     Some(whole)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Key {
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(super) enum Key {
     Id(String),
     Class(String),
     Tag(String),
     Anywhere,
 }
 
-fn key_of(selector: &str) -> Key {
+pub(super) fn key_of(selector: &str) -> Key {
     let mut depth = 0_usize;
     let mut start = 0;
     for (at, c) in selector.char_indices() {
@@ -689,7 +663,6 @@ impl Sheet {
         }
         if let Some(query) = after_name(prelude, "@media") {
             if !only_print(query) {
-                self.fluid |= query.to_ascii_lowercase().contains("width");
                 self.inside(body, screens.and(screens_of(query)), parent);
             }
             return;
@@ -779,7 +752,6 @@ impl Sheet {
 
     fn add(&mut self, text: &str, found: &Arc<[Declaration]>, screens: Screens) {
         if text.contains("::") || [":before", ":after"].iter().any(|p| text.ends_with(p)) {
-            self.drawn.extend(found.iter().cloned());
             return;
         }
         let plain = without_states(&without_open(text));
@@ -1041,7 +1013,7 @@ fn is_balanced(css: &str) -> bool {
     open.is_empty()
 }
 
-fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.get(..name.len())
         .filter(|start| start.eq_ignore_ascii_case(name))
         .and_then(|_| text.get(name.len()..))
@@ -1120,7 +1092,7 @@ fn without_open(selector: &str) -> String {
     out
 }
 
-fn without_states(selector: &str) -> String {
+pub(super) fn without_states(selector: &str) -> String {
     let selector = without_not(selector, &|inside| {
         STATES
             .iter()
@@ -1209,24 +1181,6 @@ impl Styles {
             let (sheet, rule) = found.get(at)?;
             self.sheets.get(*sheet)?.rules.get(*rule)
         })
-    }
-
-    pub(crate) fn given_on_a_phone(&self, element: &ElementRef<'_>) -> Vec<Given> {
-        let given = |declaration: &Declaration, always| Given {
-            property: declaration.property,
-            value: declaration.value.clone(),
-            always,
-        };
-        let style = declarations(element.attr("style").unwrap_or_default());
-        self.rules(element)
-            .filter(|rule| rule.screens.mobile)
-            .flat_map(|rule| {
-                rule.declarations
-                    .iter()
-                    .map(|declaration| given(declaration, rule.screens.every))
-            })
-            .chain(style.iter().map(|declaration| given(declaration, true)))
-            .collect()
     }
 
     pub(crate) fn values(&self, element: &ElementRef<'_>, property: &str) -> Vec<String> {
@@ -1411,13 +1365,6 @@ impl Styles {
             })
     }
 
-    pub(crate) fn draws(&self, properties: &[&str]) -> bool {
-        self.sheets
-            .iter()
-            .flat_map(|sheet| &sheet.drawn)
-            .any(|declaration| properties.contains(&declaration.property))
-    }
-
     pub(crate) fn react_to(&self, attribute: &str) -> bool {
         self.sheets.iter().any(|sheet| {
             mentions_attribute(&sheet.text, attribute) || prints_attribute(&sheet.text, attribute)
@@ -1428,8 +1375,19 @@ impl Styles {
         self.complete && self.sheets.is_empty()
     }
 
-    pub(crate) fn are_fluid(&self) -> bool {
-        self.sheets.iter().any(|sheet| sheet.fluid)
+    pub(crate) fn plain(&self) -> Option<Vec<&Plain>> {
+        if self.unclear(&[]) {
+            return None;
+        }
+        self.sheets
+            .iter()
+            .map(|sheet| {
+                sheet
+                    .plain
+                    .get_or_init(|| Plain::read(&sheet.text))
+                    .as_ref()
+            })
+            .collect()
     }
 
     pub(crate) fn mentions(&self, text: &str) -> bool {
