@@ -1259,13 +1259,14 @@ fn format_batch(
                 Err(error) => Looked::Known(FileOutcome::external_error(file.rel, &error)),
             })
             .collect();
-        active = Vec::new();
+        let mut open = Vec::new();
         for file in stepped {
             match file {
                 Looked::Known(outcome) => outcomes.push((outcome, None)),
-                Looked::Open(file) => active.push(file),
+                Looked::Open(file) => open.push(file),
             }
         }
+        active = open;
     }
     outcomes
 }
