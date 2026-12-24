@@ -152,3 +152,205 @@ fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
         assert_eq!(read(&root, "src/main/kotlin/App.kt"), KOTLIN, "{stderr}");
     }
 }
+
+const LONG_STRING: &str = "class App {\n  String text =\n      \"This text is far longer than one hundred columns, so the string has to be split over two lines\";\n}\n";
+const SPLIT_STRING: &str = "class App {\n  String text =\n      \"This text is far longer than one hundred columns, so the string has to be split over two\"\n          + \" lines\";\n}\n";
+const OWN_ORDER: &str = "import org.junit.Test;\n\nimport java.util.List;\n\nimport static java.util.Map.entry;\n\nclass App {\n  @Test\n  List<Object> all() {\n    return List.of(entry(1, 2));\n  }\n}\n";
+const GOOGLE_ORDER: &str = "import static java.util.Map.entry;\n\nimport java.util.List;\nimport org.junit.Test;\n\nclass App {\n  @Test\n  List<Object> all() {\n    return List.of(entry(1, 2));\n  }\n}\n";
+const JAVADOC: &str = "class App {\n  /**\n   * One.\n   * Two.\n   */\n  int one;\n}\n";
+const JOINED_JAVADOC: &str = "class App {\n  /** One. Two. */\n  int one;\n}\n";
+
+fn spotless(steps: &str) -> String {
+    format!(
+        "plugins {{\n  id 'com.diffplug.spotless'\n}}\nspotless {{\n  java {{\n    {steps}\n  }}\n}}\n"
+    )
+}
+
+fn formatted(files: &[(&str, &str)], java: &str) -> String {
+    let mut files = files.to_vec();
+    files.push(("src/main/java/App.java", java));
+    let (_dir, root) = project(&files);
+    let stderr = fmt(&root, "src");
+    let text = read(&root, "src/main/java/App.java");
+    assert!(!stderr.contains("could not be"), "{stderr}");
+    text
+}
+
+#[test]
+fn java_follows_the_settings_of_the_spotless_step() {
+    for (steps, before, after) in [
+        ("googleJavaFormat()", LONG_STRING, LONG_STRING),
+        (
+            "googleJavaFormat('1.28.0').reflowLongStrings()",
+            LONG_STRING,
+            SPLIT_STRING,
+        ),
+        (
+            "googleJavaFormat().reflowLongStrings(false)",
+            LONG_STRING,
+            LONG_STRING,
+        ),
+        ("googleJavaFormat()", OWN_ORDER, GOOGLE_ORDER),
+        (
+            "googleJavaFormat()\n    importOrder('org', 'java', '\\\\#')",
+            OWN_ORDER,
+            OWN_ORDER,
+        ),
+        ("googleJavaFormat()", JAVADOC, JOINED_JAVADOC),
+        ("googleJavaFormat().formatJavadoc(false)", JAVADOC, JAVADOC),
+        ("googleJavaFormat().formatJavadoc false", JAVADOC, JAVADOC),
+        (
+            "googleJavaFormat().reflowLongStrings true",
+            LONG_STRING,
+            SPLIT_STRING,
+        ),
+        (
+            "googleJavaFormat().skipJavadocFormatting()",
+            JAVADOC,
+            JAVADOC,
+        ),
+    ] {
+        assert_eq!(
+            formatted(&[("build.gradle", &spotless(steps))], before),
+            after,
+            "{steps}"
+        );
+    }
+    let pom = |settings: &str| {
+        format!(
+            "<project><plugin><artifactId>spotless-maven-plugin</artifactId><java>{settings}</java></plugin></project>\n"
+        )
+    };
+    for (settings, before, after) in [
+        ("<googleJavaFormat/>", LONG_STRING, LONG_STRING),
+        (
+            "<googleJavaFormat><reflowLongStrings>true</reflowLongStrings></googleJavaFormat>",
+            LONG_STRING,
+            SPLIT_STRING,
+        ),
+        (
+            "<googleJavaFormat/><importOrder><order>org,java,\\#</order></importOrder>",
+            OWN_ORDER,
+            OWN_ORDER,
+        ),
+        (
+            "<googleJavaFormat><formatJavadoc>false</formatJavadoc></googleJavaFormat>",
+            JAVADOC,
+            JAVADOC,
+        ),
+    ] {
+        assert_eq!(
+            formatted(&[("pom.xml", &pom(settings))], before),
+            after,
+            "{settings}"
+        );
+    }
+}
+
+#[test]
+fn aosp_style_in_spotless_sorts_imports_in_google_order_unless_the_build_asks_otherwise() {
+    let own = OWN_ORDER.replace("  ", "    ");
+    let google = GOOGLE_ORDER.replace("  ", "    ");
+    let android = google.replace(
+        "import java.util.List;\nimport org.junit.Test;\n",
+        "import org.junit.Test;\n\nimport java.util.List;\n",
+    );
+    for (steps, after) in [
+        ("googleJavaFormat().aosp()", &google),
+        ("googleJavaFormat().aosp().reorderImports(false)", &google),
+        ("googleJavaFormat().style('AOSP')", &google),
+        ("googleJavaFormat().aosp().reorderImports(true)", &android),
+        ("googleJavaFormat().aosp().reorderImports true", &android),
+    ] {
+        let build = spotless(steps);
+        assert_eq!(
+            &formatted(&[("build.gradle", &build)], &own),
+            after,
+            "{steps}"
+        );
+        assert_eq!(
+            &formatted(&[("build.gradle", &build)], after),
+            after,
+            "{steps}"
+        );
+    }
+}
+
+#[test]
+fn an_import_order_counts_only_after_google_java_format() {
+    for (steps, after) in [
+        ("importOrder('org')\n    googleJavaFormat()", GOOGLE_ORDER),
+        ("googleJavaFormat()\n    importOrder('org')", OWN_ORDER),
+        ("googleJavaFormat() // importOrder('org')", GOOGLE_ORDER),
+        (
+            "googleJavaFormat() /* }\n    importOrder('org') */",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    custom 'x', { it.replace('}', '\\'}') }\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    licenseHeader '// importOrder of files'",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    licenseHeader(\"\"\"\n    Its a brace }\n    \"\"\")\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    replaceRegex('x', /\\}\\s*'/, 'y')\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    replaceRegex 'x', /\\{\"/, 'y' /*/ importOrder() */",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    importOrder order as String[]",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    importOrderFile rootProject.file('x')",
+            OWN_ORDER,
+        ),
+    ] {
+        assert_eq!(
+            formatted(&[("build.gradle", &spotless(steps))], OWN_ORDER),
+            after,
+            "{steps}"
+        );
+    }
+    let groovy = "spotless {\n  java {\n    target({ 'src' })\n    googleJavaFormat()\n  }\n  groovy {\n    importOrder()\n    reflowLongStrings()\n  }\n}\n";
+    let pom = "<project><plugin><artifactId>spotless-maven-plugin</artifactId><java><googleJavaFormat/></java><groovy><importOrder/></groovy></plugin></project>\n";
+    for (name, build) in [("build.gradle", groovy), ("pom.xml", pom)] {
+        assert_eq!(formatted(&[(name, build)], OWN_ORDER), GOOGLE_ORDER);
+        assert_eq!(formatted(&[(name, build)], LONG_STRING), LONG_STRING);
+    }
+    let build = spotless("googleJavaFormat()\n    importOrder('org')");
+    let named = format!("ext {{\n  set('googleJavaFormat', '1.28.0')\n}}\n{build}");
+    assert_eq!(formatted(&[("build.gradle", &named)], OWN_ORDER), OWN_ORDER);
+    let files = [
+        ("build.gradle", build.as_str()),
+        ("rasp.toml", "[fmt.java]\nsort_imports = true\n"),
+    ];
+    assert_eq!(formatted(&files, OWN_ORDER), GOOGLE_ORDER);
+}
+
+#[test]
+fn rasp_toml_and_builds_without_spotless_keep_every_step() {
+    let build = spotless("googleJavaFormat()");
+    assert_eq!(
+        formatted(
+            &[
+                ("build.gradle", &build),
+                ("rasp.toml", "[fmt.java]\nreflow_long_strings = true\n"),
+            ],
+            LONG_STRING,
+        ),
+        SPLIT_STRING
+    );
+    let plugin = "<project><plugin><artifactId>fmt-maven-plugin</artifactId></plugin></project>\n";
+    assert_eq!(formatted(&[("pom.xml", plugin)], LONG_STRING), SPLIT_STRING);
+    assert_eq!(formatted(&[], LONG_STRING), SPLIT_STRING);
+}
