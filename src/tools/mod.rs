@@ -22,6 +22,7 @@ pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
+mod settings_keys;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -51,6 +52,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+pub(crate) use settings_keys::SettingsKeys;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -68,6 +70,17 @@ pub(crate) enum Formatter {
     Rubocop,
     #[cfg(feature = "sql")]
     Sqruff,
+}
+
+impl Formatter {
+    pub(crate) const fn is_built_in(self) -> bool {
+        match self {
+            Self::Gofmt => true,
+            #[cfg(feature = "sql")]
+            Self::Sqruff => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -312,6 +325,36 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn has_settings_in_key(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn has_settings_in_key(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn settings_in_key(path: &Path) -> Option<u128> {
+    sql::settings_hash(path).ok()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn settings_in_key(_: &Path) -> Option<u128> {
+    None
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn asked_the_project(path: &Path) -> bool {
+    sql::asked_the_project(path)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn asked_the_project(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
     error.is::<sql::RefusedFix>()
 }
@@ -475,7 +518,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = path.file_name()?.to_str()?;
+    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name)
         && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
     {
@@ -1027,6 +1070,28 @@ fn run_fixers(
     (fixed, notes)
 }
 
+fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
+    files.retain(|file| {
+        file.to_str().is_some()
+            || match linter(file) {
+                None => true,
+                #[cfg(feature = "sql")]
+                Some(Linter::Sqruff) => true,
+                Some(linter) => readable(root, file, linter.tool()),
+            }
+    });
+    files
+}
+
+pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
+    let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
+    if !readable {
+        let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
+        crate::skipped::report(file, &reason);
+    }
+    readable
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -1035,7 +1100,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), false, None)?;
+    let files = &with_readable_names(root, in_scope(root, files.to_vec(), false, None)?);
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();

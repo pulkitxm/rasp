@@ -228,7 +228,7 @@ mod jsx {
     use oxc_ast_visit::{Visit, walk};
     use oxc_parser::Parser;
     use oxc_semantic::ScopeFlags;
-    use oxc_span::{GetSpan, SourceType};
+    use oxc_span::GetSpan;
 
     use crate::i18n::ast::{factory_call, namespace_of};
 
@@ -382,7 +382,7 @@ mod jsx {
         function: &str,
     ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
-        let source_type = SourceType::from_path(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();
         let mut bindings = Bindings {
             function,
@@ -400,7 +400,12 @@ mod jsx {
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
-        let source_type = SourceType::from_path(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        if let Some(reason) =
+            crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
+        {
+            anyhow::bail!("{} is {reason}", path.display());
+        }
         let parsed = Parser::new(&allocator, source, source_type).parse();
         if !parsed.diagnostics.is_empty() && parsed.program.body.is_empty() {
             anyhow::bail!("cannot parse {}", path.display());

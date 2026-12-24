@@ -1,10 +1,11 @@
-use std::collections::HashMap;
-use std::ops::Range;
+use std::collections::{HashMap, HashSet};
+use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
+const PRIVATE: RangeInclusive<char> = '\u{E000}'..='\u{F8FF}';
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
 
 static FLUID: LazyLock<Option<Regex>> =
@@ -256,7 +257,8 @@ struct Marks {
 
 impl Marks {
     fn unused_in(text: &str) -> Option<Self> {
-        let mut unused = ('\u{E000}'..='\u{F8FF}').filter(|private| !text.contains(*private));
+        let used: HashSet<char> = text.chars().filter(|c| PRIVATE.contains(c)).collect();
+        let mut unused = PRIVATE.filter(|private| !used.contains(private));
         Some(Self {
             open: unused.next()?,
             close: unused.next()?,
@@ -496,6 +498,13 @@ impl<'a> Html<'a> {
                 State::Name
             }
             State::Raw => {
+                #[cfg(test)]
+                assert_eq!(
+                    self.backslashes % 2 == 1,
+                    before::is_escaped(self.source, at),
+                    "{at} in {:?}",
+                    self.source
+                );
                 self.script_quote = quote_after(self.script_quote, next, self.backslashes % 2 == 1);
                 State::Raw
             }
@@ -571,3 +580,6 @@ const fn quote_after(open: Option<char>, next: char, escaped: bool) -> Option<ch
         _ => open,
     }
 }
+
+#[cfg(test)]
+mod before;

@@ -143,18 +143,19 @@ rasp check src/payments`}</code></pre>
       <code>rasp spell</code>: the misspellings in each file.
     </li>
     <li>
-      <code>rasp fmt</code>: whether each file is already formatted, for the
-      languages rasp formats in process, and for files formatted by a downloaded
-      or toolchain tool such as shfmt or rustfmt, their formatted text too,
-      keyed by the tool's version, its config files and the environment
-      variables it reads. Python, SQL and Go files and runs with{" "}
-      <code>--range</code> are not cached yet.
+      <code>rasp fmt</code>: whether each file is already formatted and, if not,
+      how many lines differ, for the languages rasp formats in process, so that
+      a repeated <code>rasp fmt --check</code> formats only files that changed.
+      For Go and SQL files and files formatted by a downloaded or toolchain tool
+      such as shfmt or rustfmt, their formatted text too, keyed by the tool's
+      version, its config files and the environment variables it reads. Python
+      files and runs with <code>--range</code> are not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      actionlint and lychee for each file, except online link checks. See{" "}
-      <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
-      what each result depends on.
+      actionlint, lychee and sqruff for each file, except online link checks.
+      See <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
+      for what each result depends on.
     </li>
     <li>
       <code>rasp i18n check</code>: the keys each source file uses, for the

@@ -25,11 +25,15 @@ use crate::args::{
 };
 use crate::printer::{Flags as PrinterFlags, Printer};
 
+pub use crate::commands::format::{Found, format_found, found_files};
+pub use crate::diagnostics::refuse_sources_with;
+
 pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
 mod printer;
+mod render;
 pub mod resolve;
 mod stdin;
 mod version;
@@ -337,6 +341,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
             reason_opt,
             suppression_kind,
         )?;
+        let refused = diagnostics::report_refused();
         if modifications > 0 && config_arguments.log_level >= LogLevel::Default {
             let s = if modifications == 1 { "" } else { "s" };
             let suppression = match suppression_kind {
@@ -348,7 +353,11 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
                 eprintln!("Added {modifications} {suppression}{s}.");
             }
         }
-        return Ok(ExitStatus::Success);
+        return Ok(if refused {
+            ExitStatus::Failure
+        } else {
+            ExitStatus::Success
+        });
     }
 
     let printer = Printer::new(
@@ -458,6 +467,8 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         )?;
     }
 
+    let refused = (cli.diff || fix_only) && diagnostics::report_refused();
+
     if !cli.exit_zero {
         let max_severity = diagnostics
             .inner
@@ -483,9 +494,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() {
+            if !diagnostics.fixed.is_empty() || refused {
                 return Ok(ExitStatus::Failure);
             }
+        } else if refused {
+            return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable
             // violations), unless we're explicitly asked to exit non-zero on fix.

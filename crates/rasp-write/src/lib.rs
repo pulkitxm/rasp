@@ -5,6 +5,8 @@ use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub mod stack;
+
 static WRITING: RwLock<()> = RwLock::new(());
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {

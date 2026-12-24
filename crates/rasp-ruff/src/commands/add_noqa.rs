@@ -25,6 +25,7 @@ use ruff_workspace::resolver::{ResolvedFile, RootProject, match_exclusion, proje
 use ruff_workspace::script::{ScriptSettingsError, script};
 
 use crate::args::ConfigArguments;
+use crate::diagnostics::refused;
 
 /// Add suppression directives to a collection of files.
 pub(crate) fn add_noqa(
@@ -97,6 +98,9 @@ pub(crate) fn add_noqa(
                     return Ok(0);
                 }
             };
+            if refused(Some(path), &source_kind).is_some() {
+                return Ok(0);
+            }
             let script = script(
                 project,
                 config_arguments,

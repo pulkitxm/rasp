@@ -10,16 +10,16 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
+    warn(path, &format!("skipped {}: {reason}", shown(path)));
+}
+
+pub(crate) fn warn(path: &Path, text: &str) {
     let first = REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(path.to_path_buf());
     if first {
-        drop(writeln!(
-            std::io::stderr().lock(),
-            "warning: skipped {}: {reason}",
-            shown(path)
-        ));
+        drop(writeln!(std::io::stderr().lock(), "warning: {text}"));
     }
 }
 

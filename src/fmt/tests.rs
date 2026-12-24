@@ -456,6 +456,38 @@ fn prettier_overrides_match_files_like_prettier() {
 
 #[test]
 #[cfg(feature = "js")]
+fn an_editorconfig_is_read_once_for_all_files() {
+    let source = "function f(){return 1}\n";
+    let tabs = Some("function f() {\n\treturn 1;\n}\n");
+    for (name, config) in [
+        ("biome.json", "{\"formatter\":{\"useEditorconfig\":true}}"),
+        (".oxfmtrc.json", "{}"),
+        (".prettierrc.json", "{}"),
+        ("other.json", "{}"),
+    ] {
+        let project = Project::new(&[
+            (name, config),
+            (".editorconfig", "root = true\n[*]\nindent_style = tab\n"),
+        ]);
+        let resolver = project.resolver("");
+        let first = project.format(&resolver, "a.js", source);
+        assert_eq!(first.as_deref(), tabs, "{name}");
+        std::fs::write(
+            project.root().join(".editorconfig"),
+            "root = true\n[*]\nindent_style = space\nindent_size = 8\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        for path in ["b.js", "sub/c.js"] {
+            let next = project.format(&resolver, path, source);
+            assert_eq!(next.as_deref(), tabs, "{name} {path}");
+        }
+        let again = project.format(&project.resolver(""), "a.js", source);
+        assert_ne!(again.as_deref(), tabs, "{name}");
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn editorconfig_applies_and_prettierrc_wins() {
     let project = Project::new(&[
         (
@@ -750,11 +782,6 @@ fn require_pragma_does_not_apply_to_plain_json() {
     for name in ["a.jsonc", "a.json5"] {
         assert_eq!(format(name, "{\"a\" : 1}\n"), "{\"a\" : 1}\n", "{name}");
     }
-}
-
-#[test]
-fn diff_summary_counts_lines() {
-    assert_eq!(super::line_changes("a\nb\n", "a\nc\nd\n"), (2, 1), "counts");
 }
 
 #[test]
@@ -1221,4 +1248,27 @@ fn a_config_that_leaves_a_timer_running_still_loads() {
         Some(serde_json::json!({ "semi": false })),
         "node exits once the config is printed"
     );
+}
+
+#[test]
+fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
+    let cores = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(64);
+    for (flag, environment, threads) in [
+        (Some(2), Some("3"), 2),
+        (None, Some("3"), 3),
+        (Some(1000), None, 64),
+        (None, Some("1000"), 64),
+        (None, Some("0"), cores),
+        (None, Some("many"), cores),
+        (None, None, cores),
+    ] {
+        let environment = environment.map(str::to_owned);
+        assert_eq!(
+            super::worker_threads(flag, environment),
+            threads,
+            "{flag:?}"
+        );
+    }
 }

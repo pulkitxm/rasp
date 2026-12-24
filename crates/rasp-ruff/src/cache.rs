@@ -3,8 +3,8 @@ use std::fs;
 use std::hash::Hasher;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
@@ -77,10 +77,16 @@ pub(crate) struct FileCacheKey {
     file_permissions_mode: u32,
     /// Files with nested configurations can share a package cache with a different preview mode.
     script_mode: ScriptCacheMode,
+    /// The settings of the file, which can come from a configuration below the package root.
+    settings: u64,
 }
 
 impl FileCacheKey {
-    pub(crate) fn from_path(path: &Path, script_mode: ScriptCacheMode) -> io::Result<FileCacheKey> {
+    fn from_path(
+        path: &Path,
+        script_mode: ScriptCacheMode,
+        settings: u64,
+    ) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
         let metadata = path.metadata()?;
 
@@ -96,6 +102,7 @@ impl FileCacheKey {
             file_last_modified: metadata.modified()?.into(),
             file_permissions_mode: permissions,
             script_mode,
+            settings,
         })
     }
 }
@@ -124,6 +131,40 @@ pub(crate) struct Cache {
     /// [`FileCache::last_seen`]
     #[expect(clippy::struct_field_names)]
     last_seen_cache: u64,
+    settings: SettingsKeys,
+}
+
+/// The key of all settings of a run, found by their address.
+#[derive(Debug, Clone)]
+struct SettingsKeys {
+    known: Arc<FxHashMap<usize, u64>>,
+    key: fn(&Path, &Settings) -> u64,
+}
+
+impl SettingsKeys {
+    fn new(resolver: &Resolver, key: fn(&Path, &Settings) -> u64) -> Self {
+        let known = resolver.settings().map(|settings| {
+            (
+                std::ptr::from_ref(settings).addr(),
+                Self::hash(settings, key),
+            )
+        });
+        Self {
+            known: Arc::new(known.collect()),
+            key,
+        }
+    }
+
+    fn hash(settings: &Settings, key: fn(&Path, &Settings) -> u64) -> u64 {
+        key(&settings.file_resolver.project_root, settings)
+    }
+
+    fn of(&self, settings: &Settings) -> u64 {
+        self.known
+            .get(&std::ptr::from_ref(settings).addr())
+            .copied()
+            .unwrap_or_else(|| Self::hash(settings, self.key))
+    }
 }
 
 impl Cache {
@@ -135,21 +176,21 @@ impl Cache {
     ///
     /// Finally `settings` is used to ensure we don't open a cache for different
     /// settings. It also defines the directory where to store the cache.
-    fn open(package_root: PathBuf, settings: &Settings) -> Self {
+    fn open(package_root: PathBuf, settings: &Settings, keys: SettingsKeys) -> Self {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
-        let key = format!("{}", cache_key(&package_root, settings));
+        let key = (keys.key)(&package_root, settings).to_string();
         let path = PathBuf::from_iter([&settings.cache_dir, Path::new(VERSION), Path::new(&key)]);
 
         let serialized = match fs::read(&path) {
             Ok(serialized) => serialized,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 // No cache exist yet, return an empty cache.
-                return Cache::empty(path, package_root);
+                return Cache::empty(path, package_root, keys);
             }
             Err(err) => {
                 warn_user!("Failed to open cache file `{}`: {err}", path.display());
-                return Cache::empty(path, package_root);
+                return Cache::empty(path, package_root, keys);
             }
         };
 
@@ -160,7 +201,7 @@ impl Cache {
                 Ok(package) => package,
                 Err(err) => {
                     warn_user!("Failed parse cache file `{}`: {err}", path.display());
-                    return Cache::empty(path, package_root);
+                    return Cache::empty(path, package_root, keys);
                 }
             };
 
@@ -173,20 +214,20 @@ impl Cache {
             );
             package.files.clear();
         }
-        Cache::new(path, package)
+        Cache::new(path, package, keys)
     }
 
     /// Create an empty `Cache`.
-    fn empty(path: PathBuf, package_root: PathBuf) -> Self {
+    fn empty(path: PathBuf, package_root: PathBuf, settings: SettingsKeys) -> Self {
         let package = PackageCache {
             package_root,
             files: FxHashMap::default(),
         };
-        Cache::new(path, package)
+        Cache::new(path, package, settings)
     }
 
     #[expect(clippy::cast_possible_truncation)]
-    fn new(path: PathBuf, package: PackageCache) -> Self {
+    fn new(path: PathBuf, package: PackageCache, settings: SettingsKeys) -> Self {
         Cache {
             path,
             package,
@@ -194,6 +235,7 @@ impl Cache {
             // SAFETY: this will be truncated to the year ~2554 (so don't use
             // this code after that!).
             last_seen_cache: SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,
+            settings,
         }
     }
 
@@ -298,6 +340,16 @@ impl Cache {
     /// Returns `None` if `path` is not within the package.
     pub(crate) fn relative_path<'a>(&self, path: &'a Path) -> Option<&'a RelativePath> {
         path.strip_prefix(&self.package.package_root).ok()
+    }
+
+    /// The key of a file that is linted or formatted with these settings.
+    pub(crate) fn file_key(
+        &self,
+        path: &Path,
+        script_mode: ScriptCacheMode,
+        settings: &Settings,
+    ) -> io::Result<FileCacheKey> {
+        FileCacheKey::from_path(path, script_mode, self.settings.of(settings))
     }
 
     /// Get the cached results for a single file at relative `path`. This
@@ -411,10 +463,23 @@ struct FileCacheData {
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
 /// version.
-fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
+pub(crate) fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
     let mut hasher = CacheKeyHasher::new();
     package_root.cache_key(&mut hasher);
     settings.cache_key(&mut hasher);
+
+    hasher.finish()
+}
+
+/// Like `cache_key`, without the settings that only choose the files, and never equal to the key
+/// of the linter, which can run at the same time.
+pub(crate) fn format_cache_key(package_root: &Path, settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    package_root.cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
 
     hasher.finish()
 }
@@ -472,6 +537,7 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
+        key: fn(&Path, &Settings) -> u64,
     ) -> Self {
         fn init_cache(path: &Path) {
             if let Err(e) = init(path) {
@@ -483,6 +549,7 @@ impl<'a> PackageCacheMap<'a> {
             init_cache(&settings.cache_dir);
         }
 
+        let keys = SettingsKeys::new(resolver, key);
         Self(
             package_roots
                 .iter()
@@ -493,7 +560,7 @@ impl<'a> PackageCacheMap<'a> {
                 .par_bridge()
                 .map(|cache_root| {
                     let settings = resolver.resolve(cache_root);
-                    let cache = Cache::open(cache_root.to_path_buf(), settings);
+                    let cache = Cache::open(cache_root.to_path_buf(), settings, keys.clone());
                     (cache_root, cache)
                 })
                 .collect(),

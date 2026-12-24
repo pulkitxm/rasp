@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -17,7 +18,9 @@ pub(super) fn format_markdown<E>(
     if blocks.is_empty() {
         return format(text);
     }
-    let Some(mark) = ('\u{E000}'..='\u{F8FF}').find(|mark| !text.contains(*mark)) else {
+    let private = '\u{E000}'..='\u{F8FF}';
+    let used: HashSet<char> = text.chars().filter(|c| private.contains(c)).collect();
+    let Some(mark) = private.into_iter().find(|mark| !used.contains(mark)) else {
         return Ok(text.to_owned());
     };
     let mut hidden = String::with_capacity(text.len());
@@ -44,14 +47,16 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
     let Some(open) = OPEN.as_ref().filter(|open| open.is_match(text)) else {
         return blocks;
     };
-    let Some(close) = CLOSE.as_ref() else {
-        return blocks;
-    };
+    let ends = ends(text);
     let mut fence: Option<&str> = None;
     let mut start = 0;
-    while let Some(rest) = text.get(start..).filter(|rest| !rest.is_empty()) {
-        let line = rest.split_inclusive('\n').next().unwrap_or(rest);
-        let end = start + line.len();
+    let mut end = 0;
+    while start < text.len() {
+        if start >= end {
+            end = memchr::memchr(b'\n', text.as_bytes().get(start..).unwrap_or_default())
+                .map_or(text.len(), |at| start + at + 1);
+        }
+        let line = text.get(start..end).unwrap_or_default();
         let code = line.trim_start_matches([' ', '\t', '>']).trim_end();
         if let Some(marker) = fence {
             if code.starts_with(marker) && code.trim_matches(|c| marker.starts_with(c)).is_empty() {
@@ -68,14 +73,9 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
             .filter(|(at, _)| line.get(..*at).unwrap_or_default().matches('`').count() % 2 == 0)
             .and_then(|(at, name)| {
                 let after = start + name.end();
-                close
-                    .captures_iter(text.get(after..)?)
-                    .find(|tag| {
-                        tag.get(1)
-                            .or_else(|| tag.get(2))
-                            .is_some_and(|closed| closed.as_str() == name.as_str())
-                    })
-                    .and_then(|tag| Some(start + at..after + tag.get(0)?.end()))
+                let ends = ends.get(name.as_str())?;
+                let next = ends.partition_point(|end| end.start < after);
+                ends.get(next).map(|closed| start + at..closed.end)
             });
         start = block.map_or(end, |block| {
             let next = block.end;
@@ -84,6 +84,16 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
         });
     }
     blocks
+}
+
+fn ends(text: &str) -> HashMap<&str, Vec<Range<usize>>> {
+    let mut ends: HashMap<&str, Vec<Range<usize>>> = HashMap::new();
+    for tag in CLOSE.iter().flat_map(|close| close.captures_iter(text)) {
+        if let (Some(whole), Some(name)) = (tag.get(0), tag.get(1).or_else(|| tag.get(2))) {
+            ends.entry(name.as_str()).or_default().push(whole.range());
+        }
+    }
+    ends
 }
 
 fn fence_marker(line: &str) -> Option<&str> {
@@ -122,3 +132,6 @@ fn restore(formatted: &str, kept: &[(&str, String)], mark: char) -> Option<Strin
     out.push_str(rest);
     (!out.contains(mark)).then_some(out)
 }
+
+#[cfg(test)]
+mod before;

@@ -2,7 +2,7 @@
 name = "rasp-write"
 version.workspace = true
 edition = "2024"
-description = "Replaces a file in one step, or leaves it alone"
+description = "Replaces a file in one step, or leaves it alone, and sizes the stacks of threads"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT"
 rust-version = "1.98"

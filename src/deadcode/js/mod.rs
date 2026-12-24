@@ -400,11 +400,10 @@ impl std::fmt::Debug for Graph<'_> {
 }
 
 fn is_declaration(path: &Path) -> bool {
-    path.to_str().is_some_and(|p| {
-        [".d.ts", ".d.mts", ".d.cts"]
-            .iter()
-            .any(|ext| p.ends_with(ext))
-    })
+    let path = path.to_string_lossy();
+    [".d.ts", ".d.mts", ".d.cts"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
 }
 
 fn declared_script(path: &Path) -> Option<PathBuf> {
@@ -1788,7 +1787,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
                 continue;
             };
             let dir = path.parent().unwrap_or(root);
-            let page = html::page(&text);
+            let page = html::page(&path, &text);
             globs.extend(page.globs.iter().map(|glob| {
                 let patterns: Vec<String> = glob
                     .iter()

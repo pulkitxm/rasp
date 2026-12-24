@@ -70,6 +70,8 @@ jobs:
           path: ${{ runner.temp }}/rasp-tools
           key: rasp-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.managed-tools.outputs.pins }}
       - run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --no-fail-fast
+      - name: Test the vendored Markdown parser
+        run: cargo test --locked -p rasp-oxc-formatter-markdown --lib
       - name: Fuzz the formatters
         if: runner.os == 'Linux'
         env:
@@ -115,6 +117,19 @@ jobs:
       - name: The audit found the image without dimensions
         shell: bash
         run: grep -q image-dimensions tests/fixtures/action/out/audit/report.md
+
+  macos-pr:
+    name: Stacks and line ends (macOS)
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --test hard_inputs --test lint_json_labels --test lint_threads
 
   coverage:
     name: Coverage (end to end)
@@ -247,6 +262,10 @@ jobs:
           cat "$RUNNER_TEMP/speed.txt"
           sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - name: Hard inputs take instructions in proportion to their size
+        env:
+          RASP_LINEAR_TIME: ${{ github.workspace }}/target/release/rasp
+        run: cargo test --locked --test hard_inputs -- --ignored --skip every_case
 
   versions:
     name: Versions match

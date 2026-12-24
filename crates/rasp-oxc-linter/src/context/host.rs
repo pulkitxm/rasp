@@ -6,9 +6,12 @@ use std::{
     sync::Arc,
 };
 
+use rustc_hash::FxHashMap;
+
 use oxc_allocator::{Allocator, ArenaBox};
+use oxc_diagnostics::OxcDiagnostic;
 use oxc_parser::Token;
-use oxc_semantic::Semantic;
+use oxc_semantic::{NodeId, Semantic};
 use oxc_span::SourceType;
 
 use crate::{
@@ -177,9 +180,23 @@ pub struct ContextHost<'a> {
     /// every rule in the React Compiler family (`react/hooks`, `react/refs`, …).
     /// Stays empty until the first such rule runs on this file.
     pub(super) react_compiler_results: OnceCell<ReactCompilerResults>,
+    /// Answers that a rule finds for a whole chain of nodes at its first node
+    /// and gives at each later one. See [`ChainAnswers`].
+    chain_answers: RefCell<ChainAnswers>,
     /// Config-derived environment additions for that shared run (from the
     /// `react/capitalized-calls` rule's options).
     react_compiler_env_options: ReactCompilerEnvOptions,
+}
+
+/// A rule runs once per node. When the answer for one node of a chain needs the
+/// rest of the chain, asking again at every node takes time that grows with the
+/// square of the chain, so the first node answers for all of them.
+///
+/// Keys hold the index of the sub host, because node ids are per script.
+#[derive(Default)]
+struct ChainAnswers {
+    constant_left_sides: FxHashMap<(usize, NodeId), bool>,
+    diagnostics: FxHashMap<(&'static str, usize, NodeId), Vec<OxcDiagnostic>>,
 }
 
 impl std::fmt::Debug for ContextHost<'_> {
@@ -220,6 +237,7 @@ impl<'a> ContextHost<'a> {
             frameworks: options.framework_hints,
             with_ignore_fixes: options.with_ignore_fixes,
             react_compiler_results: OnceCell::new(),
+            chain_answers: RefCell::default(),
             react_compiler_env_options: ReactCompilerEnvOptions::default(),
         }
         .sniff_for_frameworks()
@@ -368,6 +386,37 @@ impl<'a> ContextHost<'a> {
             }
         }
         self.diagnostics.borrow_mut().extend(diagnostics);
+    }
+
+    /// Remember whether the left side of the logical expression `node_id` is constant.
+    pub(crate) fn set_constant_left_side(&self, node_id: NodeId, is_constant: bool) {
+        let key = (self.current_sub_host_index.get(), node_id);
+        self.chain_answers.borrow_mut().constant_left_sides.insert(key, is_constant);
+    }
+
+    pub(crate) fn constant_left_side(&self, node_id: NodeId) -> Option<bool> {
+        let key = (self.current_sub_host_index.get(), node_id);
+        self.chain_answers.borrow().constant_left_sides.get(&key).copied()
+    }
+
+    /// Remember what `rule` has to report when it reaches `node_id`.
+    pub(crate) fn set_chain_diagnostics(
+        &self,
+        rule: &'static str,
+        node_id: NodeId,
+        diagnostics: Vec<OxcDiagnostic>,
+    ) {
+        let key = (rule, self.current_sub_host_index.get(), node_id);
+        self.chain_answers.borrow_mut().diagnostics.insert(key, diagnostics);
+    }
+
+    pub(crate) fn take_chain_diagnostics(
+        &self,
+        rule: &'static str,
+        node_id: NodeId,
+    ) -> Option<Vec<OxcDiagnostic>> {
+        let key = (rule, self.current_sub_host_index.get(), node_id);
+        self.chain_answers.borrow_mut().diagnostics.remove(&key)
     }
 
     pub fn rewind_sub_hosts(&self) {

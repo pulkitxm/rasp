@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +116,13 @@ impl PartialOrd for Diagnostic {
 #[derive(Debug)]
 pub(crate) struct LineIndex {
     starts: Vec<usize>,
+    chars: OnceLock<Vec<usize>>,
+}
+
+const COUNTED_BLOCK: usize = 1024;
+
+fn char_starts(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
 }
 
 impl LineIndex {
@@ -122,7 +131,29 @@ impl LineIndex {
         let mut starts = Vec::with_capacity(text.len() / 32 + 1);
         starts.push(0);
         starts.extend(memchr::memchr_iter(b'\n', text.as_bytes()).map(|at| at + 1));
-        Self { starts }
+        Self {
+            starts,
+            chars: OnceLock::new(),
+        }
+    }
+
+    fn chars_before(&self, text: &str, offset: usize) -> usize {
+        let chars = self.chars.get_or_init(|| {
+            let blocks = text.as_bytes().chunks(COUNTED_BLOCK);
+            blocks
+                .scan(0, |before, block| {
+                    let start = *before;
+                    *before += char_starts(block);
+                    Some(start)
+                })
+                .collect()
+        });
+        let block = offset
+            .div_euclid(COUNTED_BLOCK)
+            .min(chars.len().saturating_sub(1));
+        let counted = chars.get(block).copied().unwrap_or(0);
+        let rest = text.as_bytes().get(block * COUNTED_BLOCK..offset);
+        counted + rest.map_or(0, char_starts)
     }
 
     pub(crate) fn line_of(&self, offset: usize) -> usize {
@@ -135,60 +166,37 @@ impl LineIndex {
     pub(crate) fn position(&self, text: &str, offset: usize) -> (usize, usize) {
         let line = self.line_of(offset);
         let start = self.starts.get(line).copied().unwrap_or(0);
-        let column = text
-            .get(start..offset)
-            .map_or(1, |prefix| prefix.chars().count() + 1);
+        let column = text.get(start..offset).map_or(1, |prefix| {
+            1 + if prefix.len() < COUNTED_BLOCK {
+                char_starts(prefix.as_bytes())
+            } else {
+                self.chars_before(text, offset) - self.chars_before(text, start)
+            }
+        });
         (line + 1, column)
     }
 
-    pub(crate) const fn positions<'text>(&'text self, text: &'text str) -> Positions<'text> {
-        Positions {
-            index: self,
-            text,
-            offset: 0,
-            line: 0,
-            column: 1,
-        }
-    }
-
-    pub(crate) fn line_text<'text>(&self, text: &'text str, line: usize) -> &'text str {
-        let start = self
-            .starts
-            .get(line.saturating_sub(1))
-            .copied()
-            .unwrap_or(0);
+    pub(crate) fn rest_of_line<'text>(
+        &self,
+        text: &'text str,
+        line: usize,
+        from: usize,
+    ) -> &'text str {
         let end = self
             .starts
             .get(line)
             .map_or(text.len(), |next| next.saturating_sub(1));
-        text.get(start..end).unwrap_or("").trim_end_matches('\r')
+        text.get(from..end).unwrap_or("").trim_end_matches('\r')
+    }
+
+    pub(crate) fn line_text<'text>(&self, text: &'text str, line: usize) -> &'text str {
+        let start = self.starts.get(line.saturating_sub(1));
+        self.rest_of_line(text, line, start.copied().unwrap_or(0))
     }
 }
 
-pub(crate) struct Positions<'text> {
-    index: &'text LineIndex,
-    text: &'text str,
-    offset: usize,
-    line: usize,
-    column: usize,
-}
-
-impl Positions<'_> {
-    pub(crate) fn at(&mut self, offset: usize) -> (usize, usize) {
-        let line = self.index.line_of(offset);
-        if line != self.line || offset < self.offset {
-            self.offset = self.index.starts.get(line).copied().unwrap_or(0);
-            self.line = line;
-            self.column = 1;
-        }
-        let Some(passed) = self.text.get(self.offset..offset) else {
-            return (line + 1, 1);
-        };
-        self.column += passed.chars().count();
-        self.offset = offset;
-        (line + 1, self.column)
-    }
-}
+#[cfg(test)]
+mod before;
 
 #[cfg(test)]
 mod tests {
@@ -206,6 +214,33 @@ mod tests {
             message: message.to_owned(),
             source: None,
             fixable: false,
+        }
+    }
+
+    #[test]
+    fn columns_count_characters_on_lines_of_any_length() {
+        let long = "ab\u{e9}\u{65e5}".repeat(2000);
+        for text in [
+            format!("{long}\n{long}"),
+            "ab".repeat(4000),
+            format!("a\n{}\u{e9}", "b".repeat(1022)),
+        ] {
+            let index = LineIndex::new(&text);
+            for offset in (0..=text.len() + 1).filter(|at| at % 7 == 0 || *at + 9 > text.len()) {
+                let before = text.get(..offset);
+                let line = text.as_bytes()[..offset.min(text.len())]
+                    .split(|byte| *byte == b'\n')
+                    .count()
+                    - 1;
+                let column = before.map_or(1, |before| {
+                    before.rsplit('\n').next().unwrap_or("").chars().count() + 1
+                });
+                assert_eq!(
+                    index.position(&text, offset),
+                    (line + 1, column),
+                    "{offset}"
+                );
+            }
         }
     }
 
@@ -251,20 +286,5 @@ mod tests {
         assert_eq!(index.position(text, 0), (1, 1), "start");
         assert_eq!(index.position(text, 4), (2, 2), "second line");
         assert_eq!(index.line_text(text, 2), "cd", "line text");
-    }
-
-    #[test]
-    fn positions_in_any_order_equal_single_positions() {
-        let text = "ab\u{e9}cd\u{4e2d}ef\n\ngh\r\nij";
-        let index = LineIndex::new(text);
-        let mut positions = index.positions(text);
-        let forwards = 0..=text.len();
-        for offset in forwards.clone().chain(forwards.rev()).chain([3, 9, 5, 4]) {
-            assert_eq!(
-                positions.at(offset),
-                index.position(text, offset),
-                "{offset}"
-            );
-        }
     }
 }

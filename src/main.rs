@@ -30,6 +30,8 @@ mod env;
 mod files;
 mod fmt;
 mod footer;
+#[cfg(test)]
+mod generate;
 mod github;
 mod hooks;
 mod i18n;
@@ -37,6 +39,7 @@ mod jvm_package;
 mod lang;
 mod loc;
 mod migrate;
+mod nesting;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;
@@ -77,6 +80,7 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();
@@ -89,6 +93,13 @@ fn main() -> ExitCode {
     match cli::run() {
         Ok(code) => {
             footer::finish();
+            if nesting::refused_under_a_memory_limit() {
+                drop(writeln!(
+                    std::io::stderr().lock(),
+                    "rasp: not every file could be checked under this memory limit"
+                ));
+                return ExitCode::from(2);
+            }
             code
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,

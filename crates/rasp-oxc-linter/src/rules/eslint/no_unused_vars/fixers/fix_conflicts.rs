@@ -5,16 +5,24 @@ use oxc_semantic::{Reference, ScopeId, Scoping};
 use oxc_span::GetSpan;
 use oxc_str::{CompactStr, Ident};
 
-use super::{NoUnusedVars, Symbol};
+use super::{DeclarationAnswers, NoUnusedVars, Symbol};
 use crate::rules::eslint::no_unused_vars::options::IgnorePattern;
 
 impl NoUnusedVars {
-    pub(super) fn get_unused_arg_name(&self, symbol: &Symbol<'_, '_>) -> Option<CompactStr> {
-        Self::get_unused_name(symbol, &self.args_ignore_pattern)
+    pub(super) fn get_unused_arg_name(
+        &self,
+        symbol: &Symbol<'_, '_>,
+        answers: &DeclarationAnswers<'_>,
+    ) -> Option<CompactStr> {
+        Self::get_unused_name(symbol, &self.args_ignore_pattern, answers)
     }
 
-    pub(super) fn get_unused_var_name(&self, symbol: &Symbol<'_, '_>) -> Option<CompactStr> {
-        Self::get_unused_name(symbol, &self.vars_ignore_pattern)
+    pub(super) fn get_unused_var_name(
+        &self,
+        symbol: &Symbol<'_, '_>,
+        answers: &DeclarationAnswers<'_>,
+    ) -> Option<CompactStr> {
+        Self::get_unused_name(symbol, &self.vars_ignore_pattern, answers)
     }
 
     /// Build a replacement name that satisfies the configured ignore pattern
@@ -33,6 +41,7 @@ impl NoUnusedVars {
     fn get_unused_name(
         symbol: &Symbol<'_, '_>,
         ignore_pattern: &IgnorePattern<Regex>,
+        answers: &DeclarationAnswers<'_>,
     ) -> Option<CompactStr> {
         let scopes = symbol.scoping();
         let scope_id = symbol.scope_id();
@@ -51,7 +60,7 @@ impl NoUnusedVars {
         let mut i = 0;
         let mut new_name = ignored_name.clone();
         while scopes.scope_has_binding(scope_id, Ident::from(new_name.as_str()))
-            || Self::would_capture_existing_reference(symbol, &new_name)
+            || Self::would_capture_existing_reference(symbol, &new_name, answers)
         {
             new_name = format!("{ignored_name}{i}");
             i += 1;
@@ -84,12 +93,16 @@ impl NoUnusedVars {
     ///     }
     /// }
     /// ```
-    fn would_capture_existing_reference(symbol: &Symbol<'_, '_>, new_name: &str) -> bool {
+    fn would_capture_existing_reference(
+        symbol: &Symbol<'_, '_>,
+        new_name: &str,
+        answers: &DeclarationAnswers<'_>,
+    ) -> bool {
         let scoping = symbol.scoping();
         let renamed_scope_id = symbol.scope_id();
 
-        for symbol_id in scoping.symbol_ids() {
-            if symbol_id == symbol.id() || scoping.symbol_name(symbol_id) != new_name {
+        for &symbol_id in answers.symbols_named(new_name) {
+            if symbol_id == symbol.id() {
                 continue;
             }
 

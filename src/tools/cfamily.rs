@@ -353,7 +353,7 @@ fn lint_cached(
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        match results.lookup(file, &rel, |cached: &Cached| {
+        match results.lookup(file, (&rel, 0), |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
@@ -391,7 +391,7 @@ fn lint_cached(
                     missing,
                     digest,
                 };
-                results.store(pending, &cached);
+                results.store_unchanged(&root.join(&rel), pending, &cached);
                 cached.found
             }
             _ => run.found,

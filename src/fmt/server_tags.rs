@@ -6,20 +6,106 @@ fn pattern(text: &str) -> Option<Regex> {
     Regex::new(text).ok()
 }
 
-static NOT_SERVER_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static TEMPLATE_SCRIPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r#"(?is)<!--.*?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
+        r#"(?is)^<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>"#,
     )
 });
+static SCRIPT_END: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)</script\s*>"));
 static MAKO_LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?m)^[ \t]*%[ \t]*end(?:if|for|while|try|with)[ \t]*\r?$"));
 pub(super) fn has(html: &str) -> bool {
     is_cms_page(html)
         || MAKO_LINE.as_ref().is_some_and(|line| line.is_match(html))
-        || html.contains("<%")
-            && NOT_SERVER_CODE
-                .as_ref()
-                .is_some_and(|other| other.replace_all(html, "").contains("<%"))
+        || html.contains("<%") && outside_browser_code(html).contains("<%")
+}
+
+fn outside_browser_code(html: &str) -> String {
+    let mut kept = String::with_capacity(html.len());
+    let mut copied = 0;
+    let mut at = 0;
+    let mut comment_ends = Ahead::default();
+    let mut script_ends = Ahead::default();
+    let mut tag_ends = Ahead::default();
+    let mut plain_until = 0;
+    while let Some(open) = html
+        .as_bytes()
+        .get(at..)
+        .and_then(|rest| memchr::memchr(b'<', rest))
+    {
+        let start = at + open;
+        let rest = html.get(start..).unwrap_or_default();
+        at = start + 1;
+        let end = if rest.starts_with("<!--") {
+            comment_ends.next(start + 4, |from| {
+                let end = from + html.get(from..)?.find("-->")? + 3;
+                Some((end - 3, end))
+            })
+        } else if rest
+            .get(..7)
+            .is_some_and(|name| name.eq_ignore_ascii_case("<script"))
+        {
+            let tag_end = tag_ends.next(start, |from| {
+                let end = from + html.get(from..)?.find('>')? + 1;
+                Some((end - 1, end))
+            });
+            let script_end = tag_end.filter(|end| *end > plain_until).and_then(|end| {
+                script_ends.next(end, |from| {
+                    SCRIPT_END
+                        .as_ref()?
+                        .find_at(html, from)
+                        .map(|found| (found.start(), found.end()))
+                })
+            });
+            let tag = tag_end.and_then(|end| html.get(start..end)).unwrap_or("");
+            let template = script_end.is_some()
+                && TEMPLATE_SCRIPT
+                    .as_ref()
+                    .is_some_and(|script| script.is_match(tag));
+            if !template && tag.chars().nth(7).is_some_and(char::is_whitespace) {
+                plain_until = start + tag.len();
+            }
+            script_end.filter(|_| template)
+        } else {
+            None
+        };
+        if let Some(end) = end {
+            kept.push_str(html.get(copied..start).unwrap_or_default());
+            copied = end;
+            at = end;
+        }
+    }
+    kept.push_str(html.get(copied..).unwrap_or_default());
+    kept
+}
+
+#[derive(Clone, Copy, Default)]
+enum Ahead {
+    #[default]
+    Unknown,
+    Found {
+        start: usize,
+        end: usize,
+    },
+    Nowhere,
+}
+
+impl Ahead {
+    fn next(
+        &mut self,
+        from: usize,
+        find: impl Fn(usize) -> Option<(usize, usize)>,
+    ) -> Option<usize> {
+        if matches!(self, Self::Unknown)
+            || matches!(self, Self::Found { start, .. } if *start < from)
+        {
+            *self = find(from).map_or(Self::Nowhere, |(start, end)| Self::Found { start, end });
+        }
+        match self {
+            Self::Found { end, .. } => Some(*end),
+            Self::Unknown | Self::Nowhere => None,
+        }
+    }
 }
 
 fn is_cms_page(html: &str) -> bool {
@@ -29,6 +115,9 @@ fn is_cms_page(html: &str) -> bool {
             line.len() > 1 && line.bytes().all(|byte| byte == b'=')
         })
 }
+
+#[cfg(test)]
+mod before;
 
 #[cfg(test)]
 mod tests {

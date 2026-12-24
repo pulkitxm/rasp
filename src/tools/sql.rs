@@ -7,7 +7,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
+pub(crate) use self::dialect::{asked_the_project, configure, take_note};
 use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
@@ -42,6 +42,10 @@ mod sources;
 mod template;
 mod trail;
 mod withheld;
+
+pub(crate) fn settings_hash(path: &Path) -> Result<u128> {
+    Ok(config::hash(&settings(path)?))
+}
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -343,6 +347,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for result in results {
         linted.found.extend(result.found);
         linted.failed.extend(result.failed);
+        linted.settings.extend(result.settings);
     }
     Ok(linted)
 }
@@ -361,7 +366,9 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         message,
         fixes: Vec::new(),
     };
+    let used = config::hash(&settings);
     if let Err(error) = Limits::new(&settings, Use::Lint)?.require(&text) {
+        _ = linted.settings.insert(rel.to_owned(), used);
         let rule = LARGE_FILE.to_owned();
         linted
             .found
@@ -378,6 +385,9 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         |setup: &Setup, result: &Checked| result.has_errors().then(|| setup.unparsed(result.all()));
     let read = |setup: &Setup, _: &Settings| setup.lint(file, &text);
     let (result, failed) = reader.read(read, failure)?;
+    if !asked_the_project(file) {
+        _ = linted.settings.insert(rel.to_owned(), used);
+    }
     let chosen = dialect::remembered(file);
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
