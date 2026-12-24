@@ -15,7 +15,7 @@ const SURE: [usize; 2] = [12, 4];
 const REFUSED: &str = "needs more than the chosen lines to be formatted";
 
 fn as_written(line: &str) -> String {
-    line.to_owned()
+    line.trim_end_matches(['\r', '\n']).to_owned()
 }
 
 fn without_space(line: &str) -> String {

@@ -202,3 +202,39 @@ fn python_in_new_markdown_is_formatted_whatever_way_its_path_is_given() {
         assert_eq!(formatted, "# T\n\n```python\nf(\"a\")\n```\n", "{path}");
     }
 }
+
+#[test]
+fn a_range_in_a_file_with_windows_line_endings_leaves_the_other_lines_alone() {
+    let dir = messy_repo();
+    let many = "para\n\n".repeat(40);
+    let text = format!("x\n\n{many}1) x\n2) y\n\n{many}* far\n\n\n");
+    for text in [text.clone(), text.replace('\n', "\r\n")] {
+        for range in ["83-83", "84-84", "83-84"] {
+            let args = ["fmt", "--stdin-filepath", "a.md", "--range", range];
+            let output = rasp(dir.path(), &args, Some(&text));
+            let updated = String::from_utf8(output.stdout).unwrap();
+            let lines = |text: &str| -> Vec<String> {
+                text.split_inclusive('\n').map(str::to_owned).collect()
+            };
+            let (old, new) = (lines(&text), lines(&updated));
+            assert_eq!(old.len(), new.len(), "{range}");
+            let changed = old.iter().zip(&new).enumerate();
+            let changed: Vec<usize> = changed
+                .filter(|(_, (old, new))| old != new)
+                .map(|(at, _)| at + 1)
+                .collect();
+            let is_whole = range == "83-84";
+            assert_eq!(
+                changed,
+                if is_whole { vec![83, 84] } else { vec![] },
+                "{range}"
+            );
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                said.contains("needs more than"),
+                !is_whole,
+                "{range}: {said}"
+            );
+        }
+    }
+}
