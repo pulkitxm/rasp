@@ -338,9 +338,9 @@ fn a_range_keeps_windows_line_endings() {
         ),
         (
             "a.css",
-            ".a{color:red}\r\n.b{color:red}",
+            ".a{ color:red}\r\n.b{ color:red}",
             "2-2",
-            ".a{color:red}\r\n.b {\r\n  color: red;\r\n}\r\n",
+            ".a{ color:red}\r\n.b {\r\n  color: red;\r\n}\r\n",
         ),
         ("a.yaml", "a: 1\r\nb:   2\r\n", "1-1", "a: 1\r\nb:   2\r\n"),
         ("b.js", "x  = 1\r\n", "1-1", "x = 1;\r\n"),
