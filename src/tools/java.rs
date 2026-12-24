@@ -949,11 +949,10 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
-    if !matches!(output.status.code(), Some(0 | 4 | 5)) {
-        let crashed = crash(&output, false);
-        return Err(crashed
-            .unwrap_or_else(|| Crashed(super::reason(&output)))
-            .into());
+    if !matches!(output.status.code(), Some(0 | 4 | 5))
+        && let Some(crashed) = crash(&output, false)
+    {
+        return Err(crashed.into());
     }
     let mut found = Vec::new();
     for file in report.files {

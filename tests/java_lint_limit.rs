@@ -20,6 +20,11 @@ case "$*" in *PmdCli*)
     bad='{"filename": "Quoted.java", "message": "PmdXPathException"}'
     echo 'class Quoted { void run() throws java.lang.OutOfMemoryError {} }' >&2 ;;
   esac
+  case "$*" in *Logged.java*)
+    code=1
+    bad='{"filename": "Logged.java", "message": "SemanticException"}'
+    echo '[main] ERROR net.sourceforge.pmd.cli - Exiting with an error' >&2 ;;
+  esac
   case "$*" in *Worker.java*)
     code=1
     echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2 ;;
@@ -240,17 +245,16 @@ fn a_file_that_ends_pmd_is_not_called_clean() {
 }
 
 #[test]
-fn source_text_that_pmd_prints_with_an_error_is_no_crash() {
-    let (value, runs) = lint_with(
-        "[lint.java]\nengine = \"pmd\"\n",
-        &[
-            ("A.java", "class A {}\n"),
-            ("Quoted.java", "class Quoted {}\n"),
-        ],
-    );
-    assert_eq!(linted(&value), ["Quoted.java"], "{value}");
-    assert_eq!(value["summary"]["complete"], true, "{value}");
-    assert_eq!(runs.lines().count(), 1, "{runs}");
+fn a_file_that_pmd_reports_as_broken_is_a_finding_and_no_crash() {
+    for name in ["Quoted.java", "Logged.java"] {
+        let (value, runs) = lint_with(
+            "[lint.java]\nengine = \"pmd\"\n",
+            &[("A.java", "class A {}\n"), (name, "class B {}\n")],
+        );
+        assert_eq!(linted(&value), [name], "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(runs.lines().count(), 1, "{runs}");
+    }
 }
 
 #[test]
