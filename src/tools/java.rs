@@ -1078,7 +1078,11 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
     let crash = crashed(&stderr);
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         let died = output.status.code().is_none();
-        if let Some(crash) = crash.or_else(|| died.then_some(ENDED_EARLY)) {
+        let thrown = || uncaught(&stderr).filter(|_| !output.stdout.is_empty());
+        if let Some(crash) = crash
+            .or_else(thrown)
+            .or_else(|| died.then_some(ENDED_EARLY))
+        {
             return Err(crash.into());
         }
         bail!("pmd failed: {}", super::reason(&output));

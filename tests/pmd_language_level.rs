@@ -86,7 +86,7 @@ for arg in "$@"; do
   esac
 done
 echo "$level$names" >> "$LOG"
-files= errors= crash=
+files= errors= crash= cut=
 fail() {
   errors="$errors${errors:+,}{\"filename\":\"$1\",\"message\":\"$2\"}"
 }
@@ -103,6 +103,8 @@ for name in $names; do
   Stop.java:*) echo "no such level" >&2; exit 1 ;;
   Deep.java:*) crash=java.lang.StackOverflowError ;;
   Killed.java:*) kill -9 $$ ;;
+  Cut.java:*) crash="java.lang.NoClassDefFoundError: java/sql/Date" cut=1 ;;
+  Early.java:*) echo 'Exception in thread "main" java.lang.UnsupportedClassVersionError: net/sourceforge/pmd/cli/PmdCli' >&2; exit 1 ;;
   Gone.java:*) crash="java.lang.NoClassDefFoundError: java/sql/Date" ;;
   Slow.java:*) sleep 30 ;;
   Wait.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
@@ -122,6 +124,7 @@ if [ -n "$crash" ]; then
   files=
   echo "Exception in thread \"main\" $crash" >&2
 fi
+[ -n "$cut" ] && printf '{"files":[{"filename":"A.java","viol' && exit 1
 printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files" "$errors"
 "#;
 
@@ -246,18 +249,27 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
 
     #[test]
     fn any_error_that_ends_pmd_leaves_out_only_its_own_file() {
-        let (run, _) = scripted(&["A.java", "Bad.java", "Gone.java", "Z.java"]);
+        let (run, _) = scripted(&["A.java", "Bad.java", "Cut.java", "Gone.java", "Z.java"]);
         assert_eq!(seen(&run, "A.java"), ["Seen at newest"]);
         assert_eq!(seen(&run, "Z.java"), ["Seen at newest"]);
         assert_eq!(
             run.unchecked(),
             [
                 "pmd could not lint Bad.java: 2:7: Encountered <EOF>.",
+                "pmd could not lint Cut.java: java ran into java.lang.NoClassDefFoundError: java/sql/Date",
                 "pmd could not lint Gone.java: java ran into java.lang.NoClassDefFoundError: java/sql/Date",
             ]
         );
         assert_eq!(run.report["summary"]["complete"], false);
         assert_ne!(run.code, Some(0), "{}", run.stderr);
+    }
+
+    #[test]
+    fn a_java_that_cannot_start_pmd_is_tried_once() {
+        let (run, runs) = scripted(&["A.java", "Early.java", "Z.java"]);
+        assert_eq!(runs, ["newest A.java Early.java Z.java"]);
+        assert_eq!(run.unchecked().len(), 1, "{}", run.report);
+        assert_eq!(run.report["summary"]["complete"], false);
     }
 
     #[test]
