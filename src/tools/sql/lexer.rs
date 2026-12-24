@@ -1059,6 +1059,9 @@ impl<'a> Lexer<'a> {
                 self.previous = Previous::Start;
             }
         }
+        if token.kind == Kind::Symbol && self.head == Head::InsertFormat {
+            self.head = Head::Insert;
+        }
         if token.kind == Kind::Symbol && token.text == ";" {
             self.head = if self.head == Head::CopyInput {
                 Head::CopiedRows

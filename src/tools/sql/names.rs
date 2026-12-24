@@ -1,4 +1,4 @@
-use hashbrown::HashSet;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 
@@ -113,7 +113,7 @@ struct Names<'a> {
     calls: Vec<&'a str>,
     in_query: bool,
     waiting: Option<Waiting<'a>>,
-    before_two_more: HashSet<usize>,
+    arguments: HashMap<usize, usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -146,7 +146,7 @@ impl<'a> Names<'a> {
             calls: Vec::new(),
             in_query: false,
             waiting: None,
-            before_two_more: HashSet::new(),
+            arguments: HashMap::new(),
         }
     }
 
@@ -232,12 +232,11 @@ impl<'a> Names<'a> {
         let closes = next.is_some_and(|next| next.text == ")");
         let from = next.is_some_and(|next| next.text.eq_ignore_ascii_case("from"));
         let extracts = call.eq_ignore_ascii_case("extract") && from;
-        let is_in_place = match self.dialect {
-            DialectKind::Bigquery => closes && !opens,
-            DialectKind::Clickhouse => {
-                opens && next.is_some_and(|next| self.before_two_more.contains(&next.start))
-            }
-            _ => opens,
+        let is_in_place = if self.dialect == DialectKind::Bigquery {
+            closes && !opens
+        } else {
+            let arguments = next.and_then(|next| self.arguments.get(&next.start));
+            opens && arguments == Some(&arguments_with_a_unit(call))
         };
         extracts
             || (self.units.contains(word.text.to_uppercase().as_str())
@@ -254,20 +253,25 @@ fn ends_a_name(next: Option<Token<'_>>) -> bool {
     })
 }
 
-fn commas_before_two_more(tokens: &[Token<'_>]) -> HashSet<usize> {
-    let mut calls: Vec<Vec<usize>> = Vec::new();
-    let mut found = HashSet::new();
+fn arguments_with_a_unit(call: &str) -> usize {
+    let call = call.to_uppercase();
+    if call.ends_with("ADD") || call.ends_with("DIFF") {
+        3
+    } else {
+        2
+    }
+}
+
+fn arguments_from_first_comma(tokens: &[Token<'_>]) -> HashMap<usize, usize> {
+    let mut calls: Vec<Option<(usize, usize)>> = Vec::new();
+    let mut found = HashMap::new();
     for token in tokens.iter().filter(|token| token.kind == Kind::Symbol) {
         match token.text {
-            "(" | "[" | "{" => calls.push(Vec::new()),
-            ")" | "]" | "}" => {
-                if let Some([first, _]) = calls.pop().as_deref() {
-                    _ = found.insert(*first);
-                }
-            }
+            "(" | "[" | "{" => calls.push(None),
+            ")" | "]" | "}" => found.extend(calls.pop().flatten()),
             "," => {
-                if let Some(commas) = calls.last_mut().filter(|commas| commas.len() < 3) {
-                    commas.push(token.start);
+                if let Some(call) = calls.last_mut() {
+                    call.get_or_insert((token.start, 1)).1 += 1;
                 }
             }
             _ => {}
@@ -281,8 +285,8 @@ pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize
         .filter(|token| token.kind != Kind::Comment)
         .collect();
     let mut names = Names::new(dialect);
-    if dialect.name() == DialectKind::Clickhouse {
-        names.before_two_more = commas_before_two_more(&tokens);
+    if names.counts_case && dialect.name() != DialectKind::Bigquery {
+        names.arguments = arguments_from_first_comma(&tokens);
     }
     let tokens = tokens.into_iter().map(Some).chain([None]);
     tokens

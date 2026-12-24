@@ -21,6 +21,8 @@ const FILES: &[File] = &[
 <Select> sum(value) <Over> (<Partition> <By> user <Order> <By> day <Desc>), f(value, day) <From> t;
 <Select> date + <Interval> 1 <Day>, day <As> value <From> t <Order> <By> day, date <Limit> 1;
 <Insert> <Into> t (day, date, value, user) <Values> (1, 2, 3, 4);
+<Insert> <Into> t (format, day) <Values> (1, 2);
+<Insert> <Into> t (day, format) <Select> day, value <From> t;
 ",
     },
     File {
@@ -42,6 +44,21 @@ const FILES: &[File] = &[
 <Select> sum(value) <Over> (<Partition> <By> date <Order> <By> day <Desc>) <From> t;
 <Select> day <As> value <From> t <Order> <By> day, date <Limit> 1;
 <Insert> <Into> t (day, date, value) <Values> (1, 2, 3);
+",
+    },
+    File {
+        dialect: "tsql",
+        text: "\
+<Select> month(day), year(month), day(day), day, month <From> t <Where> month = 1;
+<Select> DATEADD(<Day>, 1, day), DATEDIFF(<Day>, day, month), DATENAME(<Month>, day) <From> t;
+<Select> DATEPART(<Day>, month), DATETRUNC(<Month>, day), day <As> year <From> t;
+",
+    },
+    File {
+        dialect: "databricks",
+        text: "\
+<Select> date_add(day, 1), datediff(day, week), date_diff(day, week), day <From> t;
+<Select> date_add(<Day>, 1, day), datediff(<Day>, day, week), dateadd(<Month>, 1, day) <From> t;
 ",
     },
 ];

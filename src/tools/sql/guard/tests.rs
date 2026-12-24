@@ -35,6 +35,16 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
 
 const SAME: &[(DialectKind, &str, &str)] = &[
     (
+        DialectKind::Clickhouse,
+        "insert into t (format, a) values (1,2)",
+        "insert into t (format, a) values (1, 2)",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "insert into t (a, format /* b */) select 1,2",
+        "insert into t (a, format /* b */) select 1, 2",
+    ),
+    (
         DialectKind::Ansi,
         "SELECT 'it\\'s' AS a,  'b\\'s' AS b",
         "SELECT 'it\\'s' AS a, 'b\\'s' AS b",
@@ -129,6 +139,11 @@ const SAME: &[(DialectKind, &str, &str)] = &[
 ];
 
 const DIFFERENT: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Clickhouse,
+        "insert into t (a, format) format CSV\n1,2",
+        "insert into t (a, format) format CSV\n1, 2",
+    ),
     (
         DialectKind::Sparksql,
         "select /*+ a(1,b c) */ d",
@@ -392,6 +407,59 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
         "select dateadd(day, toIntervalDay(f(1, 2, 3)))",
         "select dateadd(DAY, toIntervalDay(f(1, 2, 3)))",
     ),
+    (
+        DialectKind::Tsql,
+        "select month(day), year(month), day(day)",
+        "select month(DAY), year(MONTH), day(DAY)",
+    ),
+    (
+        DialectKind::Tsql,
+        "select datediff(day, day, month)",
+        "select datediff(day, DAY, MONTH)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select date_add(day, 1), datediff(day, week)",
+        "select date_add(DAY, 1), datediff(DAY, WEEK)",
+    ),
+    (
+        DialectKind::Sparksql,
+        "select date_add(day, f(1, 2, 3))",
+        "select date_add(DAY, f(1, 2, 3))",
+    ),
+];
+
+const UNITS: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Tsql,
+        "select datename(month, day), datepart(day, a), datetrunc(day, a)",
+        "select datename(MONTH, day), datepart(DAY, a), datetrunc(DAY, a)",
+    ),
+    (
+        DialectKind::Tsql,
+        "select dateadd(day, 1, day), datediff(day, f(a, b), c)",
+        "select dateadd(DAY, 1, day), datediff(DAY, f(a, b), c)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select date_add(day, 1, a), date_diff(day, week, day)",
+        "select date_add(DAY, 1, a), date_diff(DAY, week, day)",
+    ),
+    (
+        DialectKind::Redshift,
+        "select date_part(day, a), dateadd(day, 1, a)",
+        "select date_part(DAY, a), dateadd(DAY, 1, a)",
+    ),
+    (
+        DialectKind::Mysql,
+        "select timestampdiff(day, a, day)",
+        "select timestampdiff(DAY, a, day)",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select dateadd(day, 1, day)",
+        "select dateadd(DAY, 1, day)",
+    ),
 ];
 
 fn changed_names(dialect: DialectKind, before: &str, after: &str) -> Vec<bool> {
@@ -415,7 +483,7 @@ fn a_word_in_the_place_of_a_name_is_a_name() {
         let names = changed_names(*dialect, before, after);
         assert!(!names.is_empty() && !names.contains(&false), "{before}");
     }
-    for (dialect, before, after) in SAME {
+    for (dialect, before, after) in SAME.iter().chain(UNITS) {
         let names = changed_names(*dialect, before, after);
         assert!(!names.contains(&true), "{before}");
     }
