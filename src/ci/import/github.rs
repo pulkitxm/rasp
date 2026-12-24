@@ -186,6 +186,7 @@ struct Built {
     steps: Vec<Step>,
     outputs: Vec<String>,
     loses_outputs: bool,
+    is_past_setup: bool,
     toolchain: Option<String>,
 }
 
@@ -544,11 +545,7 @@ impl Reader<'_> {
                 .entry(name.clone())
                 .or_insert_with(|| value.clone());
         }
-        let is_early = built
-            .steps
-            .iter()
-            .all(|step| step.lang != Lang::Python && commands::only_shows(&step.run));
-        if !is_early {
+        if built.is_past_setup {
             built.steps.push(step);
             return;
         }
@@ -558,7 +555,10 @@ impl Reader<'_> {
                 built.installs.push(install);
             }
         }
-        built.steps.extend(left);
+        if let Some(step) = left {
+            built.is_past_setup = step.lang == Lang::Python || !commands::only_shows(&step.run);
+            built.steps.push(step);
+        }
     }
 
     fn action(

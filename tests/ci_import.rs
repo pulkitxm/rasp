@@ -860,3 +860,55 @@ fn an_import_is_the_same_before_and_after_a_build() {
     drop(ok(root, &["ci", "import"]));
     assert_eq!(read(root, "rasp.toml"), first);
 }
+
+#[test]
+fn gitlab_includes_literal_variables_and_folders_are_followed() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "include:\n  - local: 'ci/*.yml'\n  - local: 'more/**.yml'\nvariables:\n  PATTERN: {value: 'a$b', expand: false}\n  USES: \"x-$PATTERN\"\nseen:\n  script:\n    - test \"$PATTERN\" = 'a$b'\n    - test \"$USES\" = 'x-a$b'\nshared:\n  script:\n    - cd web\n    - rm -rf src\n  artifacts:\n    reports: {dotenv: build.env}\n",
+    );
+    write(root, "ci/one.yml", "one:\n  script: [echo one]\n");
+    write(root, "ci/deep/two.yml", "two:\n  script: [echo two]\n");
+    write(root, "more/a/b.yml", "three:\n  script: [echo three]\n");
+    write(root, "web/src/a.ts", "x\n");
+    drop(git(root, &["add", "."]));
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("[tasks.one]"), "{config}");
+    assert!(config.contains("[tasks.three]"), "{config}");
+    assert!(!config.contains("[tasks.two]"), "one level: {config}");
+    assert!(!config.contains("rm -rf src"), "{config}");
+    assert!(shown.contains("rm -rf src"), "{shown}");
+    assert!(shown.contains("dotenv"), "{shown}");
+    drop(ok(root, &["ci", "--job", "seen"]));
+}
+
+#[test]
+fn an_unknown_command_waits_for_its_name_in_allow() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo first\n      - run: frobnicate --all\n      - run: python -c 'import json; print(1)'\n",
+    );
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("name it in `allow` under [ci]"),
+        "says what to do: {shown}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("frobnicate"), "{config}");
+    write(
+        root,
+        "rasp.toml",
+        &format!("[ci]\nallow = [\"frobnicate\"]\n\n{config}"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("frobnicate --all"), "{config}");
+    assert!(config.starts_with("[ci]\nallow"), "{config}");
+}

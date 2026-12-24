@@ -124,13 +124,16 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
             .filter(|path| !path.contains("://"))
             .or_else(|| yaml::text(&item, "local"));
         let file = local.map(|path| path.trim_start_matches('/').to_owned());
-        let text = match &file {
-            Some(file) if depth < DEEPEST && !file.contains('*') && !file.contains("..") => {
-                yaml::read(root, file)?
+        let is_followed = depth < DEEPEST && !file.iter().any(|file| file.contains(".."));
+        let mut files = Vec::new();
+        for file in file.iter().filter(|_| is_followed) {
+            for file in matching(root, file) {
+                if let Some(text) = yaml::read(root, &file)? {
+                    files.push((file, text));
+                }
             }
-            _ => None,
-        };
-        let (Some(file), Some(text)) = (file, text) else {
+        }
+        if files.is_empty() {
             let shown = ["template", "project", "remote", "component", "local"]
                 .iter()
                 .find_map(|key| yaml::text(&item, key))
@@ -138,14 +141,50 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
                 .unwrap_or_else(|| "another file".to_owned());
             found.leave_out("include", shown, "is not a file of this project");
             continue;
-        };
-        let mut other = yaml::parse(&text, &file)?;
-        include(root, &mut other, found, depth + 1)?;
-        merge(&mut base, &other);
+        }
+        for (file, text) in files {
+            let mut other = yaml::parse(&text, &file)?;
+            include(root, &mut other, found, depth + 1)?;
+            merge(&mut base, &other);
+        }
     }
     merge(&mut base, config);
     *config = base;
     Ok(())
+}
+
+fn matching(root: &Path, pattern: &str) -> Vec<String> {
+    if !pattern.contains('*') {
+        return vec![pattern.to_owned()];
+    }
+    let anywhere = pattern.replace("**.", "**/*.");
+    let Ok(glob) = globset::GlobBuilder::new(&anywhere)
+        .literal_separator(true)
+        .build()
+    else {
+        return Vec::new();
+    };
+    let glob = glob.compile_matcher();
+    let fixed: Vec<&str> = pattern
+        .split('/')
+        .take_while(|part| !part.contains('*'))
+        .collect();
+    let walk = ignore::WalkBuilder::new(root.join(fixed.join("/")))
+        .hidden(false)
+        .sort_by_file_path(Ord::cmp)
+        .build();
+    walk.flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| {
+            let inside = entry.path().strip_prefix(root).ok()?;
+            let shown = inside.to_str()?.replace('\\', "/");
+            glob.is_match(&shown).then_some(shown)
+        })
+        .collect()
+}
+
+fn is_literal(value: &Yaml) -> bool {
+    value.get("expand").and_then(Yaml::as_bool) == Some(false)
 }
 
 fn merge(base: &mut Yaml, over: &Yaml) {
@@ -157,6 +196,11 @@ fn merge(base: &mut Yaml, over: &Yaml) {
             }
         }
     }
+}
+
+struct Variables {
+    values: BTreeMap<String, String>,
+    literal: BTreeSet<String>,
 }
 
 const BY_HAND: &str = "runs only when someone starts it";
@@ -395,16 +439,18 @@ impl Reader<'_> {
             .or_else(|| self.config.get(key))
     }
 
-    fn variables(
-        &self,
-        job: &Yaml,
-        leg: &BTreeMap<String, String>,
-    ) -> Option<BTreeMap<String, String>> {
+    fn variables(&self, job: &Yaml, leg: &BTreeMap<String, String>) -> Option<Variables> {
         let mut variables = BTreeMap::new();
+        let mut literal = BTreeSet::new();
         let global = inherits(job, "variables").then_some(self.config);
         for owner in global.into_iter().chain([job]) {
             for (name, value) in yaml::entries(owner.get("variables")) {
                 if let Some(text) = yaml::scalar(value).or_else(|| yaml::text(value, "value")) {
+                    if is_literal(value) {
+                        _ = literal.insert(name.clone());
+                    } else {
+                        _ = literal.remove(&name);
+                    }
                     drop(variables.insert(name, text));
                 }
             }
@@ -412,9 +458,15 @@ impl Reader<'_> {
         variables.extend(leg.clone());
         for _ in 0..DEEPEST {
             let known = variables.clone();
-            for value in variables.values_mut() {
+            let expanded = variables
+                .iter_mut()
+                .filter(|(name, _)| !literal.contains(*name));
+            for (_, value) in expanded {
                 for (name, replacement) in &known {
-                    if script::mentions(value, name) && !script::mentions(replacement, name) {
+                    if !literal.contains(name)
+                        && script::mentions(value, name)
+                        && !script::mentions(replacement, name)
+                    {
                         *value = filled(value, name, replacement);
                     }
                 }
@@ -423,7 +475,10 @@ impl Reader<'_> {
                 }
             }
         }
-        Some(variables)
+        Some(Variables {
+            values: variables,
+            literal,
+        })
     }
 
     fn legs(&self, name: &str, job: &Yaml, found: &mut Found) -> Vec<Job> {
@@ -490,7 +545,7 @@ impl Reader<'_> {
                 .iter()
                 .any(|part| name.starts_with(part))
         };
-        for (name, value) in variables {
+        for (name, value) in variables.values {
             let is_read = || {
                 lines
                     .iter()
@@ -500,7 +555,7 @@ impl Reader<'_> {
             if is_for_the_runner(&name) && !is_read() {
                 continue;
             }
-            if value.contains('$') {
+            if value.contains('$') && !variables.literal.contains(&name) {
                 drop(looked_up.insert(name, lively(&value)));
             } else {
                 drop(env.insert(name, value));
@@ -508,7 +563,11 @@ impl Reader<'_> {
         }
         let unset = unset(&mut looked_up);
         let mut kept: Vec<String> = Vec::new();
-        let project = Project::at(self.root, None);
+        let mut values = env.clone();
+        values.extend(looked_up.clone());
+        let project = Project::at(self.root, None).with_values(&values);
+        let whole: Vec<&str> = lines.iter().flatten().map(String::as_str).collect();
+        let is_safe = risk::risk_in(&whole.join("\n"), &project).is_none();
         for line in lines {
             let Some(line) = line else {
                 found.leave_out(
@@ -528,7 +587,13 @@ impl Reader<'_> {
                     .find(|(name, _)| step.uses(name))
                     .map(|(_, host)| host.clone())
             };
-            let why = risk::risk_in(&step.run, &project)
+            let judged = || {
+                let so_far = format!("{}\n{}", kept.join("\n"), step.run);
+                risk::risk_in(&so_far, &project)
+            };
+            let why = (!is_safe)
+                .then(judged)
+                .flatten()
                 .or_else(|| {
                     of_the_runner(&step)
                         .or_else(|| script::host_variable(&step))
@@ -557,6 +622,14 @@ impl Reader<'_> {
             found.leave_out(name, "", "has no command to run on this machine");
             return None;
         };
+        let reports = job.get("artifacts").and_then(|made| made.get("reports"));
+        if reports.is_some_and(|reports| reports.get("dotenv").is_some()) {
+            found.leave_out(
+                name,
+                "artifacts:reports:dotenv",
+                "hands variables to later jobs; rasp does not",
+            );
+        }
         let (outputs, loses_outputs) = self.artifacts(job);
         Some(Job {
             source: format!("{FILE}#{name}"),

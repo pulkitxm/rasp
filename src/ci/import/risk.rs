@@ -402,11 +402,63 @@ const RUNS_RASP: &str = "already runs a rasp pipeline";
 
 const STOPS: &str = "stops programs on your machine";
 const LOSES: &str = "deletes files outside a named folder of the project";
+const IGNORED: &str = "deletes files git ignores, which may be your own";
 const OUTSIDE: &str = "writes outside the project";
 const SETTINGS: &str = "overwrites settings that may be your own";
 const FROM_THE_NETWORK: &str = "runs a script from the network, install what it needs yourself";
 const TRACKED: &str = "changes files that are in git";
 const DEEPEST: usize = 40;
+const MADE_AGAIN: &[&str] = &[
+    "artifact",
+    "bench",
+    "bin",
+    "build",
+    "bundle",
+    "cache",
+    "cov",
+    "dist",
+    "doc",
+    "egg",
+    "gen",
+    "junit",
+    "log",
+    "node_modules",
+    "obj",
+    "out",
+    "profile",
+    "release",
+    "report",
+    "result",
+    "site",
+    "target",
+    "temp",
+    "test",
+    "tmp",
+    "vendor",
+    "venv",
+];
+const MADE_ENDINGS: &[&str] = &[
+    "a",
+    "class",
+    "d",
+    "dll",
+    "dylib",
+    "exe",
+    "gcda",
+    "gcno",
+    "gz",
+    "o",
+    "profdata",
+    "profraw",
+    "pyc",
+    "so",
+    "tar",
+    "tgz",
+    "tsbuildinfo",
+    "whl",
+    "xml",
+    "zip",
+];
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -685,6 +737,20 @@ impl Project {
             !inside.is_empty()
                 && crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", &inside])
         })
+    }
+
+    fn may_be_your_data(&self, target: &str) -> bool {
+        let target = target.trim_end_matches('/');
+        let ending = Path::new(target).extension().and_then(|end| end.to_str());
+        let is_made = ending.is_some_and(|ending| MADE_ENDINGS.contains(&ending))
+            || target.split('/').any(|part| {
+                let part = part.to_ascii_lowercase();
+                super::GENERATED.contains(&part.as_str())
+                    || part.starts_with('.') && !part.starts_with(".env")
+                    || part.ends_with('~')
+                    || MADE_AGAIN.iter().any(|made| part.contains(made))
+            });
+        !is_made && (self.is_ignored(target) || self.is_ignored(&format!("{target}/")))
     }
 
     fn may_be_your_settings(&self, target: &str, is_copied: bool) -> bool {
@@ -1134,6 +1200,9 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
         | "truncate" => {
             if removes_too_much(&given, project) {
                 return Some(LOSES);
+            }
+            if given.iter().any(|target| project.may_be_your_data(target)) {
+                return Some(IGNORED);
             }
             given.into_iter().find_map(writes)
         }
@@ -2534,7 +2603,10 @@ mod tests {
 
     #[test]
     fn settings_git_does_not_track_are_not_overwritten() {
-        let (dir, project) = project_of(&[(".gitignore", "config/database.yml\ndist/\n*.log\n")]);
+        let (dir, project) = project_of(&[(
+            ".gitignore",
+            "config/database.yml\ndist/\n*.log\ndata/\n*.db\n.env\n",
+        )]);
         let copy = "cp config/database.ci.yml config/database.yml";
         assert!(risk_in(copy, &project).is_some(), "a copy");
         assert_eq!(
@@ -2552,7 +2624,15 @@ mod tests {
             risk_in("rm config/database.yml", &project).is_some(),
             "mine"
         );
-        for script in ["cp a.yml dist/a.yml", "npm test > test.log"] {
+        for script in ["rm -rf data", "rm -f web/shop.db", "rm .env"] {
+            assert!(risk_in(script, &project).is_some(), "{script}");
+        }
+        for script in [
+            "cp a.yml dist/a.yml",
+            "npm test > test.log",
+            "rm -f *.log",
+            "rm -rf dist unknown",
+        ] {
             assert_eq!(risk_in(script, &project), None, "{script}");
         }
     }

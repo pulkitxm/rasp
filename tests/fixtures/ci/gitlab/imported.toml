@@ -45,7 +45,6 @@ set -o pipefail
 export PIP_CACHE_DIR="${CI_PROJECT_DIR}/.pip"
 export REPORTS="${CI_PROJECT_DIR}/reports"
 cd site
-./build.sh
 )
 '''
 
