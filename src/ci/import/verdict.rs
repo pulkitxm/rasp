@@ -6,20 +6,19 @@ use serde_yaml_ng::Value as Yaml;
 use super::script::Step;
 use super::{shell, yaml};
 
-static READS_A_STEP: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"steps\.(\*|[A-Za-z_][\w-]*)\.(outcome|outputs)(\s*==\s*'success')?").ok()
-});
+static READS_A_STEP: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"steps\.(\*|[A-Za-z_][\w-]*)\.(outcome|outputs)").ok());
 
 static COMPARES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"contains\(\s*steps\.\*\.outcome\s*,\s*'failure'\s*\)|steps\.[A-Za-z_][\w-]*\.outcome\s*(!=|==)\s*'(success|failure)'",
+        r"contains\(\s*steps\.\*\.outcome\s*,\s*'failure'\s*\)|steps\.([A-Za-z_][\w-]*)\.outcome\s*(!=|==)\s*'(success|failure)'",
     )
     .ok()
 });
 
 static FAILS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r#"(?m)(?:^|[;&|{(]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?-?[1-9$]|(?:/usr)?(?:/bin/)?false\b|throw\b)|^\s*(?:\[|test )|setFailed\(|\bprocess\.exit\(\s*[^0)\s]|\bsys\.exit\(\s*[^0)\s]"#,
+        r#"(?m)(?:^|[;&|{()]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?-?[1-9$]|(?:/usr)?(?:/bin/)?false\b|throw\b)|^\s*(?:\[|test )|setFailed\(|\bprocess\.exit\(\s*[^0)\s]|\bsys\.exit\(\s*[^0)\s]"#,
     )
     .ok()
 });
@@ -140,7 +139,6 @@ pub(super) fn set_by_a_step(condition: &str, steps: &[Step]) -> Option<String> {
 struct Read {
     id: String,
     is_output: bool,
-    wants_a_pass: bool,
 }
 
 fn reads(text: &str) -> Vec<Read> {
@@ -149,7 +147,6 @@ fn reads(text: &str) -> Vec<Read> {
         Some(Read {
             id: part(1)?.to_owned(),
             is_output: part(2) == Some("outputs"),
-            wants_a_pass: part(3).is_some(),
         })
     };
     READS_A_STEP.as_ref().map_or_default(|pattern| {
@@ -174,38 +171,55 @@ fn judged(read: &Read, is_clear: bool) -> Verdict {
     }
 }
 
+fn when_failed(condition: &str, has_failed: impl Fn(&str) -> bool) -> String {
+    let answer = |found: &Captures<'_>| {
+        let part = |index: usize| found.get(index).map(|part| part.as_str());
+        let Some(id) = part(1) else {
+            return "true".to_owned();
+        };
+        let is_wanted = (part(3) == Some("failure")) == has_failed(id);
+        ((part(2) == Some("==")) == is_wanted).to_string()
+    };
+    COMPARES
+        .as_ref()
+        .map_or_default(|compares| compares.replace_all(condition, answer).into_owned())
+}
+
 fn by_condition(
     condition: &str,
-    script: &str,
+    is_certain: bool,
     truth: impl Fn(&str) -> Option<bool>,
 ) -> Vec<Verdict> {
-    let all = reads(condition);
-    let is_negated = condition.contains("!(");
-    let of_a_failure: Vec<&Read> = all
+    let mut found: Vec<Verdict> = Vec::new();
+    for read in reads(condition) {
+        let alone = truth(&when_failed(condition, |id| id == read.id));
+        let together = truth(&when_failed(condition, |_| true));
+        if alone == Some(false) && together == Some(false) {
+            continue;
+        }
+        let verdict = judged(&read, is_certain && alone == Some(true));
+        if !found.contains(&verdict) {
+            found.push(verdict);
+        }
+    }
+    found
+}
+
+pub(super) fn outcome_in(text: &str) -> Option<String> {
+    let read = reads(text).into_iter().find(|read| !read.is_output)?;
+    Some(read.id)
+}
+
+fn does_work(run: &str) -> bool {
+    const REPORTS: &[&str] = &[
+        "", "cat", "cd", "cp", "curl", "date", "docker", "du", "echo", "env", "find", "gh", "git",
+        "grep", "head", "jq", "ls", "mkdir", "printf", "ps", "sed", "sleep", "tail", "tar", "tee",
+        "true", "zip",
+    ];
+    shell::commands(run)
         .iter()
-        .filter(|read| read.is_output || !read.wants_a_pass || is_negated)
-        .collect();
-    if of_a_failure.is_empty() {
-        return Vec::new();
-    }
-    let is_mixed = all.len() > 1 && (condition.contains("&&") || is_negated);
-    let when_it_failed = |found: &Captures<'_>| {
-        let part = |index: usize| found.get(index).map(|part| part.as_str());
-        let is_met = (part(1) != Some("==")) == (part(2) != Some("failure"));
-        is_met.to_string()
-    };
-    let assumed = COMPARES
-        .as_ref()
-        .map_or_default(|compares| compares.replace_all(condition, when_it_failed).into_owned());
-    let holds = truth(&assumed);
-    if holds == Some(false) && reads(&assumed).is_empty() {
-        return Vec::new();
-    }
-    let is_clear = holds == Some(true) && !is_mixed && always_fails(script);
-    of_a_failure
-        .into_iter()
-        .map(|read| judged(read, is_clear))
-        .collect()
+        .filter_map(|command| command.words.first())
+        .any(|word| !REPORTS.contains(&shell::program(word)))
 }
 
 fn block_of(parts: &[String]) -> String {
@@ -254,10 +268,14 @@ fn by_shell(script: &str, aliases: &[(String, Vec<Read>)]) -> Vec<Verdict> {
                 let sets = inside
                     .split_whitespace()
                     .any(|word| shell::assignment(word).is_some());
-                if !can_fail(inside) && !sets {
+                let after = parts.get(at + 1..).unwrap_or_default().join("\n");
+                if can_fail(inside) || sets {
+                    here.len() < 2 || !part.contains("&&")
+                } else if inside.contains("exit 0") && can_fail(&after) {
+                    here.len() < 2 || !part.contains("||")
+                } else {
                     continue;
                 }
-                here.len() < 2 || !part.contains("&&")
             }
             "test" | "for" | "case" => true,
             _ => first.starts_with(['[', '(', '{']) || here.len() == 1 && can_fail(part),
@@ -276,11 +294,21 @@ pub(super) fn decided_by(step: &Yaml, truth: impl Fn(&str) -> Option<bool>) -> V
     let script = run
         .or_else(|| step.get("with").and_then(|with| yaml::text(with, "script")))
         .unwrap_or_default();
-    if !can_fail(&script) || is("continue-on-error", &["true"]) {
+    if is("continue-on-error", &["true"]) {
         return Vec::new();
     }
     let condition = step.get("if").and_then(yaml::scalar).unwrap_or_default();
-    let mut found = by_condition(&condition, &script, truth);
+    if !can_fail(&script) {
+        let may_fail = is_shell && does_work(&script) && outcome_in(&condition).is_some();
+        return if may_fail {
+            let mut found = by_condition(&condition, false, truth);
+            found.retain(|_| !condition.contains(".outputs."));
+            found
+        } else {
+            Vec::new()
+        };
+    }
+    let mut found = by_condition(&condition, always_fails(&script), truth);
     let aliases: Vec<(String, Vec<Read>)> = yaml::entries(step.get("env"))
         .into_iter()
         .filter_map(|(name, value)| Some((name, reads(&yaml::scalar(value)?))))
@@ -351,39 +379,37 @@ mod tests {
 
     #[test]
     fn a_condition_names_the_steps_that_must_pass() {
-        let of = |text: &str, truth: Option<bool>| by_condition(text, "exit 1", |_| truth);
-        let yes = Some(true);
-        assert_eq!(of("steps.a.outcome == 'failure'", yes), must(&["a"]));
-        assert_eq!(of("steps.a.outcome == 'success'", yes), must(&[]));
+        let of = |text: &str| {
+            by_condition(text, true, |text| {
+                super::super::expr::condition(text, &super::super::expr::Scope::default())
+            })
+        };
+        assert_eq!(of("steps.a.outcome == 'failure'"), must(&["a"]));
+        assert_eq!(of("steps.a.outcome == 'success'"), must(&[]));
+        assert_eq!(of("!(steps.a.outcome == 'success')"), must(&["a"]));
+        for both in [
+            "steps.a.outcome != 'success' || steps.b.outcome == 'failure'",
+            "always() && (steps.a.outcome == 'failure' || steps.b.outcome == 'failure')",
+            "!(steps.a.outcome == 'success' && steps.b.outcome == 'success')",
+        ] {
+            assert_eq!(of(both), must(&["a", "b"]), "{both}");
+        }
         assert_eq!(
-            of(
-                "steps.a.outcome != 'success' || steps.b.outcome == 'failure'",
-                yes
-            ),
-            must(&["a", "b"])
-        );
-        assert_eq!(
-            of("contains(steps.*.outcome, 'failure')", yes),
+            of("contains(steps.*.outcome, 'failure')"),
             [Verdict::AllMustPass]
         );
         for unclear in [
-            of(
-                "steps.a.outcome == 'failure' && steps.a.outputs.x == '1'",
-                yes,
-            ),
-            of("steps.a.outputs.x == '1'", None),
-            of("github.ref == 'x' && steps.a.outcome == 'failure'", None),
+            "steps.a.outcome == 'failure' && steps.b.outcome == 'failure'",
+            "steps.a.outcome == 'failure' && steps.a.outputs.x == '1'",
+            "steps.a.outputs.x == '1'",
+            "github.ref == 'x' && steps.a.outcome == 'failure'",
         ] {
+            let found = of(unclear);
             assert!(
-                !unclear.is_empty() && unclear.iter().all(|v| matches!(v, Verdict::Unclear(_))),
-                "{unclear:?}"
+                !found.is_empty() && found.iter().all(|v| matches!(v, Verdict::Unclear(_))),
+                "{unclear}: {found:?}"
             );
         }
-        let never = of(
-            "matrix.x == 'y' && steps.a.outcome == 'failure'",
-            Some(false),
-        );
-        assert_eq!(never, must(&[]));
     }
 
     #[test]
@@ -396,6 +422,10 @@ mod tests {
         assert_eq!(by_shell(both, &[]), must(&["a", "b"]));
         let warns = "if [ \"${{ steps.a.outcome }}\" = failure ]; then\n  echo warning\nfi\nif [ \"${{ steps.b.outcome }}\" = failure ]; then\n  exit 1\nfi";
         assert_eq!(by_shell(warns, &[]), must(&["b"]));
+        let leaves = "if [ \"${{ steps.a.outcome }}\" == success ]; then\n  echo ok\n  exit 0\nfi\necho failed\nexit 1";
+        assert_eq!(by_shell(leaves, &[]), must(&["a"]));
+        let cases = "case \"${{ steps.a.outcome }}\" in failure) exit 1 ;; esac";
+        assert_eq!(by_shell(cases, &[]), must(&["a"]));
         let either = "if [ \"${{ steps.a.outcome }}\" = failure ] && [ \"${{ steps.b.outcome }}\" = failure ]; then exit 1; fi";
         assert!(
             by_shell(either, &[])

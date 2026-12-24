@@ -1536,9 +1536,15 @@ fn a_lock_file_is_never_resolved_anew() {
     let root = dir.path();
     let matrix = |env: &str, step: &str| {
         format!(
-            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        how: [highest, lowest-direct]\n{env}    steps:\n      - run: python --version\n      - run: {step}\n"
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        how: [lowest, lowest-direct]\n{env}    steps:\n      - run: python --version\n      - run: {step}\n"
         )
     };
+    let usual = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      UV_RESOLUTION: highest\n    steps:\n      - run: uv sync\n      - run: uv run --no-sync --resolution lowest python --version\n";
+    write(root, CI, usual);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("uv run --no-sync"), "{config}");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
     let by_env = matrix(
         "    env:\n      UV_RESOLUTION: ${{ matrix.how }}\n",
         "uv sync",
@@ -1668,7 +1674,7 @@ fn a_build_folder_is_found_wherever_it_is_named() {
         drop(rasp(root, &["ci", "import"]));
         let config = read(root, "rasp.toml");
         let wanted = format!(
-            "\nrm -rf \"{folders}/CMakeCache.txt\" \"{folders}/CMakeFiles\" \"{folders}\"/_deps/*-subbuild\n"
+            "\nrm -rf \"{folders}/CMakeCache.txt\" \"{folders}/CMakeFiles\" \"{folders}\"/_deps/*-subbuild \"{folders}\"/*-prefix\n"
         );
         assert_eq!(config.matches(&wanted).count(), 2, "{text}\n{config}");
         std::fs::remove_file(root.join("rasp.toml")).unwrap();
@@ -1765,6 +1771,7 @@ fn a_verdict_counts_for_the_steps_it_names() {
         "      - if: steps.lint.outcome == 'failure'\n        run: echo \"::error::lint failed\" && exit 1\n",
         "      - if: always() && contains(steps.*.outcome, 'failure')\n        run: |\n          {\n            echo no\n            exit 1\n          }\n",
         "      - if: steps.lint.outcome == 'failure'\n        run: sh bad.sh\n",
+        "      - if: always() && (steps.lint.outcome == 'failure' || steps.unit.outcome == 'failure')\n        run: exit 1\n",
         "      - env:\n          LINT: ${{ steps.lint.outcome }}\n        run: |\n          if [ \"$LINT\" != success ]; then\n            exit 1\n          fi\n",
     ];
     for judge in red {
@@ -1785,6 +1792,7 @@ fn a_verdict_counts_for_the_steps_it_names() {
     for unclear in [
         "      - if: steps.lint.outcome == 'failure' && steps.unit.outcome == 'failure'\n        run: exit 1\n",
         "      - if: steps.lint.outcome == 'failure'\n        run: if test -e strict; then exit 1; fi\n",
+        "      - if: steps.lint.outcome == 'failure'\n        run: sh bad.sh --last-failed\n",
     ] {
         write(root, CI, &two(unclear));
         let shown = ok(root, &["ci", "import"]);
@@ -1810,6 +1818,105 @@ fn says_when_two_jobs_write_what_a_third_one_reads() {
     let shown = ok(root, &["ci", "import"]);
     assert!(
         shown.contains("new, old each write dist, and test reads it"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_build_inside_a_script_is_followed() {
+    let dir = made_of(&[
+        ("CMakeLists.txt", ""),
+        (
+            "ci/build.sh",
+            "mkdir -p build\ncd build\ncmake .. $CMAKE_ARGS\ncmake --build .\n",
+        ),
+    ]);
+    let root = dir.path();
+    let by_matrix = legs(
+        "cxx: [g++, clang++]",
+        "    env:\n      CXX: ${{ matrix.cxx }}\n",
+        "      - run: bash ci/build.sh\n",
+    );
+    let by_job = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash ci/build.sh\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash ci/build.sh\n        env:\n          CMAKE_ARGS: -DSTRICT=ON\n";
+    for text in [by_matrix.as_str(), by_job] {
+        write(root, CI, text);
+        drop(ok(root, &["ci", "import"]));
+        let config = read(root, "rasp.toml");
+        assert_eq!(
+            config.matches("\nrm -rf \"build/CMakeCache").count(),
+            2,
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn a_configure_script_with_other_options_is_another_build() {
+    let dir = made_of(&[("configure", "echo ok > config.h\n"), ("Makefile.in", "")]);
+    let root = dir.path();
+    let text = legs(
+        "options: [\"\", \"--enable-strict\"]",
+        "",
+        "      - run: sh ./configure ${{ matrix.options }}\n      - run: make\n      - run: make check\n",
+    );
+    write(root, CI, &text);
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("builds in the folder . that"), "{shown}");
+}
+
+#[test]
+fn a_makefile_that_compiles_nothing_keeps_every_job() {
+    let go = "test:\n\tgo test $(GOFLAGS) -coverprofile=coverage.out golang.org/x/tools ./...\n";
+    let dir = made_of(&[("Makefile", go), ("go.mod", "module a\n")]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  plain:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n  race:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test GOFLAGS=-race\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("tasks = [\"plain\", \"race\"]"), "{config}");
+    write(root, "Makefile", "test:\n\tcd src && $(MAKE) $@\n");
+    write(root, "src/Makefile", "test:\n\tls\n");
+    write(
+        root,
+        CI,
+        &text.replace("GOFLAGS=-race", "SANITIZER=address"),
+    );
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("race: builds in the folder"), "{shown}");
+}
+
+#[test]
+fn a_build_folder_outside_the_project_is_refused() {
+    let dir = made_of(&[("CMakeLists.txt", "")]);
+    let root = dir.path();
+    let steps = "      - run: cargo test\n      - run: cmake -S . -B ../build\n      - run: cmake --build ../build\n      - run: ctest --test-dir ../build\n      - run: cmake -B../build\n";
+    write(root, CI, &workflow(steps));
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("../build"), "{config}");
+    assert_eq!(
+        shown.matches("writes outside the project").count(),
+        4,
+        "{shown}"
+    );
+}
+
+#[test]
+fn an_action_that_a_later_step_judges_fails_the_job() {
+    let dir = made_of(&[]);
+    let root = dir.path();
+    let steps = "      - id: lint\n        uses: golangci/golangci-lint-action@v6\n        continue-on-error: true\n      - if: steps.lint.outcome == 'failure'\n        run: exit 1\n";
+    write(root, CI, &workflow(steps));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("golangci-lint run"), "{config}");
+    assert!(!config.contains("set +e"), "{config}");
+
+    let text = "on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    outputs:\n      lint: ${{ steps.lint.outcome }}\n    steps:\n      - id: lint\n        run: ls none\n        continue-on-error: true\n  gate:\n    needs: ci\n    runs-on: ubuntu-latest\n    steps:\n      - if: needs.ci.outputs.lint == 'failure'\n        run: exit 1\n";
+    write(root, CI, text);
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("another job looks at the result of `lint`"),
         "{shown}"
     );
 }

@@ -483,6 +483,16 @@ impl Reader<'_> {
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
+        let whole = serde_yaml_ng::to_string(self.workflow).unwrap_or_default();
+        for (name, value) in yaml::entries(job.get("outputs")) {
+            let judged = yaml::scalar(value)
+                .and_then(|value| verdict::outcome_in(&value))
+                .filter(|_| whole.contains(&format!(".outputs.{name}")));
+            let is_kept = |id: &String| built.steps.iter().any(|step| step.id.as_ref() == Some(id));
+            if let Some(id) = judged.filter(is_kept) {
+                built.unchecked = Some(format!("another job looks at the result of `{id}`"));
+            }
+        }
         let unset: Vec<&str> = env
             .missing
             .iter()
@@ -733,6 +743,7 @@ impl Reader<'_> {
                 };
                 for found in steps {
                     let found = Step {
+                        id: yaml::text(step, "id"),
                         name: name(step, scope),
                         may_fail: may_fail(step, scope),
                         env: env.clone(),
