@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use super::intent;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
-use super::shell::{Command, commands, joined, program};
+use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
 struct Risk {
@@ -276,6 +277,16 @@ const RISKS: &[Risk] = &[
         programs: &["playwright"],
         any: &["--with-deps", "install-deps"],
         why: SYSTEM,
+    },
+    Risk {
+        programs: &["terraform", "tofu"],
+        any: &["test"],
+        why: "may create real resources",
+    },
+    Risk {
+        programs: &["cypress"],
+        any: &["--record"],
+        why: "reports to a service",
     },
     Risk {
         programs: &["sysctl"],
@@ -681,6 +692,19 @@ impl Project {
         root.map_or_default(|root| crate::hooks::git::paths(root, args).unwrap_or_default())
     }
 
+    #[cfg(unix)]
+    fn can_run(&self, name: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt as _;
+        self.path(name)
+            .and_then(|path| std::fs::metadata(path).ok())
+            .is_some_and(|found| found.permissions().mode() & 0o111 != 0)
+    }
+
+    #[cfg(not(unix))]
+    fn can_run(&self, _name: &str) -> bool {
+        true
+    }
+
     fn is_tracked(&self, name: &str) -> bool {
         let (Some(root), Some(path)) = (&self.root, self.path(name)) else {
             return false;
@@ -887,6 +911,16 @@ impl Project {
                 ..self.deeper()
             })
             .collect()
+    }
+
+    fn risk_of_more(&self, script: &str, given: &[String]) -> Option<String> {
+        let updates = given.iter().any(|word| word == "-u");
+        let scripts = self.npm_scripts();
+        let text = scripts.get(script)?.as_str()?;
+        let takes_snapshots = ["jest", "vitest", "ava", "mocha", "react-scripts"]
+            .iter()
+            .any(|tool| text.contains(tool));
+        (updates && takes_snapshots).then(|| TRACKED.to_owned())
     }
 
     fn risk_of_npm_script(&self, name: &str) -> Option<String> {
@@ -1252,11 +1286,13 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
                 .skip(usize::from(!has_script))
                 .find_map(writes)
         }
-        "chmod" | "chgrp" => given
-            .iter()
-            .skip(1)
-            .any(|target| project.is_outside(target))
-            .then_some(OUTSIDE),
+        "chmod" | "chgrp" => given.iter().skip(1).find_map(|target| {
+            if project.is_outside(target) {
+                return Some(OUTSIDE);
+            }
+            let is_a_change = name != "chmod" || !project.can_run(target);
+            (is_a_change && project.is_tracked(target)).then_some(TRACKED)
+        }),
         "tar" | "unzip" | "bsdtar" => after_flag(words, &["-C", "--directory", "-d"])
             .filter(|target| project.is_outside(target))
             .and_then(writes),
@@ -1296,7 +1332,6 @@ fn risk_of_find(words: &[String], project: &Project) -> Option<String> {
     risk_of(&inner, project)
 }
 
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 const INTERPRETERS: &[&str] = &[
     "node", "python", "python3", "ruby", "perl", "deno", "tsx", "ts-node", "php", "pwsh", "source",
     ".",
@@ -1416,6 +1451,10 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     let name = program(first);
     let late = || Some(Err(KNOWN_LATE.to_owned()));
     let is_shell = SHELLS.contains(&name) || matches!(first.as_str(), "." | "source");
+    let verb = words.get(1).map_or("", String::as_str);
+    if name == "deno" && verb != "run" && !verb.contains('.') {
+        return None;
+    }
     let file = if is_shell && first != "." && first != "source" {
         match shell_script(words) {
             Ok(file) => file,
@@ -1576,7 +1615,11 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
                 .chain(bare)
                 .map(move |script| (place, script))
         })
-        .find_map(|(place, script)| place.risk_of_npm_script(script))?;
+        .find_map(|(place, script)| {
+            place
+                .risk_of_npm_script(script)
+                .or_else(|| place.risk_of_more(script, rest))
+        })?;
     Some(format!("runs {why}"))
 }
 
@@ -1660,41 +1703,49 @@ fn pushes_an_image(name: &str, rest: &[String]) -> bool {
         })
 }
 
-fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
-    let first = words.first()?;
-    if project.is_function(first) {
-        return None;
+fn run_by_go(name: &str, rest: &[String]) -> Option<Vec<String>> {
+    const OWN: &[&str] = &[
+        "addr2line",
+        "asm",
+        "buildid",
+        "compile",
+        "cover",
+        "covdata",
+        "link",
+        "nm",
+        "objdump",
+        "pprof",
+        "test2json",
+        "trace",
+        "vet",
+    ];
+    let (verb, rest) = rest.split_first().filter(|_| name == "go")?;
+    let at = rest.iter().position(|word| !word.starts_with('-'))?;
+    let given = rest.get(at)?;
+    let program = match verb.as_str() {
+        "run" => intent::program_of_a_module(given)?,
+        "tool" if !OWN.contains(&given.as_str()) => {
+            intent::program_of_a_module(given).unwrap_or(given)
+        }
+        _ => return None,
+    };
+    let mut inner = vec![program.to_owned()];
+    inner.extend(rest.iter().skip(at + 1).cloned());
+    Some(inner)
+}
+
+fn risk_of_a_tool(
+    words: &[String],
+    name: &str,
+    rest: &[String],
+    project: &Project,
+) -> Option<&'static str> {
+    let writes_here = after_flag(rest, &["-o", "--out", "--output", "--output-file"])
+        .is_some_and(|file| project.is_tracked(file));
+    if writes_here {
+        return Some(TRACKED);
     }
-    if first.contains(char::is_whitespace) {
-        return risk_in(&words.join(" "), &project.deeper());
-    }
-    let is_a_folder_we_know = matches!(project.spot(first), Spot::Inside(_));
-    if first.starts_with('$') && !is_a_folder_we_know {
-        let sets_a_variable = words.get(1).is_some_and(|word| word == "=")
-            || first.starts_with("$env:") && first.contains('=');
-        return (!sets_a_variable).then(|| KNOWN_LATE.to_owned());
-    }
-    let name = program(first);
-    let rest = words.get(1..).unwrap_or_default();
-    if name == "rasp" {
-        let is_pipeline = matches!(rest.first().map(String::as_str), Some("run" | "ci"));
-        let edits = known::edits_sources(name, rest);
-        return is_pipeline
-            .then_some(RUNS_RASP)
-            .or_else(|| edits.then_some(TRACKED))
-            .map(str::to_owned);
-    }
-    if let Some(inner) = known::wrapped(name, rest) {
-        return risk_of_words(inner, project);
-    }
-    let only_locks = name == "cargo"
-        && first_word(rest).is_some_and(|verb| matches!(verb, "update" | "generate-lockfile"))
-        && project.is_real()
-        && !project.is_tracked("Cargo.lock");
-    if !first.contains('/') && !only_locks && known::edits_sources(name, rest) {
-        return Some(TRACKED.to_owned());
-    }
-    let why = match name {
+    match name {
         "git" => changes_git(words).then_some(WORK_TREE).or_else(|| {
             let named = rest.iter().find_map(|word| word.strip_prefix("--output="));
             named
@@ -1722,7 +1773,50 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
         _ => known_risk(name, rest)
             .or_else(|| risk_in_a_container(name, rest))
             .or_else(|| risk_of_files(name, rest, project)),
-    };
+    }
+}
+
+fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
+    let first = words.first()?;
+    if project.is_function(first) {
+        return None;
+    }
+    if first.contains(char::is_whitespace) {
+        return risk_in(&words.join(" "), &project.deeper());
+    }
+    let is_a_folder_we_know = matches!(project.spot(first), Spot::Inside(_));
+    if first.starts_with('$') && !is_a_folder_we_know {
+        let sets_a_variable = words.get(1).is_some_and(|word| word == "=")
+            || first.starts_with("$env:") && first.contains('=');
+        return (!sets_a_variable).then(|| KNOWN_LATE.to_owned());
+    }
+    let name = program(first);
+    let rest = words.get(1..).unwrap_or_default();
+    if name == "rasp" {
+        let is_pipeline = matches!(rest.first().map(String::as_str), Some("run" | "ci"));
+        let edits = known::edits_sources(name, rest);
+        return is_pipeline
+            .then_some(RUNS_RASP)
+            .or_else(|| edits.then_some(TRACKED))
+            .map(str::to_owned);
+    }
+    if let Some(inner) = known::wrapped(name, rest) {
+        return risk_of_words(inner, project);
+    }
+    if intent::flag_publishes(rest) || intent::runs_a_release(name, rest) {
+        return Some(PUBLISHES.to_owned());
+    }
+    if let Some(inner) = run_by_go(name, rest) {
+        return risk_of_words(&inner, project);
+    }
+    let only_locks = name == "cargo"
+        && first_word(rest).is_some_and(|verb| matches!(verb, "update" | "generate-lockfile"))
+        && project.is_real()
+        && !project.is_tracked("Cargo.lock");
+    if !first.contains('/') && !only_locks && known::edits_sources(name, rest) {
+        return Some(TRACKED.to_owned());
+    }
+    let why = risk_of_a_tool(words, name, rest, project);
     if let Some(why) = why {
         return Some(why.to_owned());
     }
@@ -1774,7 +1868,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     followed.or_else(|| match known::judge(name, rest, &project.allow) {
         Judgement::Local => None,
         Judgement::Unknown(label) => Some(format!(
-            "rasp does not know what {label} changes, name it in `allow` under [ci] to import it"
+            "runs {label}, which rasp does not know; name it in `allow` under [ci] to import it"
         )),
     })
 }
@@ -1814,9 +1908,7 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         return Some(why.to_owned());
     }
     let words = command.words.as_slice();
-    let is_git = words.first().is_some_and(|word| program(word) == "git")
-        && !words.iter().any(|word| word == "submodule");
-    if is_git || super::commands::is_dated(words) {
+    if intent::reads_more_than_files(words) {
         project.seen.borrow_mut().reads_more_than_files = true;
     }
     if let Some(why) = risk_to_the_machine(command) {
@@ -1827,6 +1919,12 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         .is_some_and(|word| matches!(program(word), "rm" | "unlink" | "shred"));
     if command.through_xargs && (removes || rewrites(words)) {
         return Some(LOSES.to_owned());
+    }
+    if command.through_xargs
+        && let Some((first, rest)) = words.split_first()
+        && known::edits_sources(program(first), &[rest, &["a-file".to_owned()]].concat())
+    {
+        return Some(TRACKED.to_owned());
     }
     if command.is_module
         && let Some(module) = words.first()
@@ -1908,7 +2006,16 @@ fn changes_git(words: &[String]) -> bool {
         return words.iter().any(|word| {
             matches!(
                 word.as_str(),
-                "--force" | "-f" | "foreach" | "deinit" | "add" | "set-url"
+                "--force"
+                    | "-f"
+                    | "foreach"
+                    | "deinit"
+                    | "add"
+                    | "set-url"
+                    | "set-branch"
+                    | "sync"
+                    | "update"
+                    | "absorbgitdirs"
             )
         });
     }
@@ -2166,6 +2273,7 @@ mod tests {
             "npm link",
             "dotnet tool install -g foo",
             "uv pip install --system foo",
+            "git submodule update --init",
             "git submodule update --init --force",
             "git submodule foreach git reset --hard",
             "npx @changesets/cli publish",
@@ -2265,7 +2373,7 @@ mod tests {
             "npm ci --cache .npm",
             "make -j4 test",
             "(cd web && npm test)",
-            "git submodule update --init",
+            "git submodule status",
             "docker build -t shop .",
             "npm test -- --config jest.config.js",
             "go test ./...",
@@ -2534,6 +2642,88 @@ mod tests {
             "git itself"
         );
         assert!(!reads_more_than_files("make fine", &project), "only files");
+    }
+
+    #[test]
+    fn commands_that_publish_or_rewrite_under_another_name_are_left_out() {
+        let (_dir, project) = project_of(&[
+            ("lock.json", "{}"),
+            ("src/a.ts", "x"),
+            ("package.json", r#"{"scripts": {"test": "jest"}}"#),
+        ]);
+        for script in [
+            "nx affected --target=deploy",
+            "nx run-many --targets=build,deploy",
+            "go run ./cmd/deploy",
+            "go tool mage release",
+            "go tool goreleaser release",
+            "go run github.com/goreleaser/goreleaser/v2@latest release",
+            "yarn node scripts/deploy.ts",
+            "bun run scripts/deploy.ts",
+            "dart run tool/release.dart",
+            "swift run deploy",
+            "zig build deploy",
+            "dotnet run --project build/Deploy",
+            "./gradlew bootBuildImage --publishImage",
+            "xcrun altool --upload-app",
+            "cypress run --record",
+            "terraform test",
+            "find src -name '*.rs' | xargs rustfmt",
+            "git ls-files | xargs black",
+            "pip-compile requirements.in",
+            "codespell -w",
+            "djlint . --reformat",
+            "python manage.py makemigrations",
+            "pre-commit run --all-files",
+            "golangci-lint fmt",
+            "swift format -i src",
+            "clang-tidy -fix src/a.c",
+            "./gradlew ktlintFormat",
+            "./gradlew apiDump",
+            "sbt scalafixAll",
+            "tox -e format",
+            "nox -s format",
+            "uv tool run black .",
+            "buf generate",
+            "buf dep update",
+            "buf format -w",
+            "cbindgen --output lock.json",
+            "git-cliff -o lock.json",
+            "uv version --bump minor",
+            "mix deps.unlock --all",
+            "terraform providers lock",
+            "cargo insta accept",
+            "cargo hakari generate",
+            "npm test -- -u",
+            "chmod 600 lock.json",
+        ] {
+            assert!(risk_in(script, &project).is_some(), "{script}");
+        }
+        for script in [
+            "nx affected --target=test",
+            "go run ./cmd/check",
+            "go tool cover -func=cover.out",
+            "git ls-files | xargs black --check",
+            "codespell src",
+            "djlint . --check",
+            "golangci-lint run",
+            "./gradlew ktlintCheck",
+            "sbt 'scalafixAll --check'",
+            "tox -e lint",
+            "buf lint",
+            "buf format -d --exit-code",
+            "cargo insta test",
+            "cargo hakari verify",
+            "mix deps.unlock --check-unused",
+            "deno lint",
+            "mvn --batch-mode --update-snapshots verify",
+            "go mod tidy -diff",
+            "vendor/bin/php-cs-fixer fix --dry-run --diff",
+            "vendor/bin/pint --test",
+            "npm test",
+        ] {
+            assert_eq!(risk_in(script, &project), None, "{script}");
+        }
     }
 
     #[test]

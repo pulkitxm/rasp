@@ -175,11 +175,11 @@ impl Task {
                 .map(str::trim)
                 .find(|line| !line.is_empty() && *line != "set -e")
                 .unwrap_or_default();
-            return first
+            let title = first
                 .strip_prefix("echo '== ")
                 .and_then(|title| title.strip_suffix('\''))
-                .unwrap_or(first)
-                .to_owned();
+                .filter(|_| self.source.is_some());
+            return title.unwrap_or(first).to_owned();
         }
         if let Some(step) = self.step {
             let mut label = step.description().to_owned();

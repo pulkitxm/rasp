@@ -6,11 +6,10 @@ use serde_yaml_ng::{Mapping, Value as Yaml};
 
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
-use super::{Found, Job, commands, slug, yaml};
+use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
 
 const FILE: &str = ".gitlab-ci.yml";
 const DEEPEST: usize = 11;
-const MOST_LEGS: usize = 8;
 const MOST_TEXT: usize = 100_000;
 
 const KEYWORDS: &[&str] = &[
@@ -482,25 +481,30 @@ impl Reader<'_> {
     }
 
     fn legs(&self, name: &str, job: &Yaml, found: &mut Found) -> Vec<Job> {
-        let mut legs: Vec<BTreeMap<String, String>> = job
+        let matrix = job
             .get("parallel")
             .and_then(|parallel| parallel.get("matrix"))
-            .and_then(Yaml::as_sequence)
-            .map_or_else(
-                || vec![BTreeMap::new()],
-                |matrix| matrix.iter().flat_map(crossed).collect(),
-            );
-        if legs.len() > MOST_LEGS {
+            .and_then(Yaml::as_sequence);
+        let total = matrix.map_or(1, |matrix| {
+            matrix.iter().map(size).fold(0, usize::saturating_add)
+        });
+        let most = if total > MOST_LEGS { 1 } else { MOST_LEGS };
+        let legs: Vec<BTreeMap<String, String>> = matrix.map_or_else(
+            || vec![BTreeMap::new()],
+            |matrix| {
+                let all = matrix.iter().flat_map(|group| crossed(group, most));
+                all.take(most).collect()
+            },
+        );
+        if total > MOST_LEGS {
             found.leave_out(
                 name,
                 "",
                 format!(
-                    "{} of its {} matrix runs, only the first is imported",
-                    legs.len() - 1,
-                    legs.len()
+                    "{} of its {total} matrix runs, only the first is imported",
+                    total - 1
                 ),
             );
-            legs.truncate(1);
         }
         let services: Vec<String> = self
             .inherited(job, "services")
@@ -680,7 +684,14 @@ fn outside(job: &Yaml, services: &[String], tags: &[String]) -> Option<String> {
         .then(|| "it is allowed to fail".to_owned())
 }
 
-fn crossed(group: &Yaml) -> Vec<BTreeMap<String, String>> {
+fn size(group: &Yaml) -> usize {
+    yaml::entries(Some(group))
+        .into_iter()
+        .map(|(_, values)| yaml::strings(Some(values)).len())
+        .fold(1, usize::saturating_mul)
+}
+
+fn crossed(group: &Yaml, most: usize) -> Vec<BTreeMap<String, String>> {
     let mut legs = vec![BTreeMap::new()];
     for (key, values) in yaml::entries(Some(group)) {
         legs = legs
@@ -692,6 +703,7 @@ fn crossed(group: &Yaml) -> Vec<BTreeMap<String, String>> {
                     leg
                 })
             })
+            .take(most)
             .collect();
     }
     legs

@@ -25,6 +25,7 @@ pub(crate) struct Finished {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) failed: Vec<ToolFailure>,
     pub(crate) duration: Duration,
+    pub(crate) left_something_running: bool,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -41,6 +42,7 @@ pub(crate) struct Context<'a> {
 struct Captured {
     code: Option<i32>,
     output: String,
+    is_still_open: bool,
 }
 
 const LOOK_EVERY: Duration = Duration::from_millis(100);
@@ -97,6 +99,7 @@ fn capture(mut command: Command) -> Result<Captured> {
     Ok(Captured {
         code: status.code(),
         output,
+        is_still_open,
     })
 }
 
@@ -199,12 +202,14 @@ fn shell(shell: Shell) -> Result<Command> {
 
 pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
+    let mut left_something_running = false;
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
             _ = command.arg(script);
             base_env(&mut command, node, ctx);
             let captured = capture(command)?;
+            left_something_running = captured.is_still_open;
             StepResult::plain(captured.code, captured.output)
         }
         (None, Some(step)) => builtin(step, node, ctx)?,
@@ -221,6 +226,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         diagnostics: step.diagnostics,
         failed: step.failed,
         duration: started.elapsed(),
+        left_something_running,
     })
 }
 

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 use crate::hooks::run::quote;
 use crate::pipeline::config::{Shell, Task};
@@ -103,7 +104,10 @@ const PROVIDED: &[(&str, &str)] = &[
     ("GITHUB_SHA", "\"$(git rev-parse HEAD)\""),
     ("CI_COMMIT_SHA", "\"$(git rev-parse HEAD)\""),
     ("CI_COMMIT_SHORT_SHA", "\"$(git rev-parse --short=8 HEAD)\""),
-    ("RUNNER_OS", "\"$(uname -s | sed s/Darwin/macOS/)\""),
+    (
+        "RUNNER_OS",
+        "\"$(uname -s | sed 's/Darwin/macOS/; s/^[CM].*_NT.*/Windows/')\"",
+    ),
     ("GITHUB_STEP_SUMMARY", "/dev/null"),
     ("GITHUB_OUTPUT", "/dev/null"),
 ];
@@ -150,6 +154,19 @@ fn heredoc_mark(body: &str) -> String {
     mark
 }
 
+static MAKES_A_FOLDER: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"(?m)(^[ \t]*|&&[ \t]*|;[ \t]*)mkdir ([^-\s])").ok());
+
+fn makes_folders_again(run: &str) -> String {
+    MAKES_A_FOLDER
+        .as_ref()
+        .filter(|_| !run.contains("<<"))
+        .map_or_else(
+            || run.to_owned(),
+            |found| found.replace_all(run, "${1}mkdir -p $2").into_owned(),
+        )
+}
+
 fn body(step: &Step) -> String {
     let mut run = step.run.trim_end().to_owned();
     if run.ends_with('\\') {
@@ -161,7 +178,7 @@ fn body(step: &Step) -> String {
             "\"$(command -v python3 || command -v python)\" - <<'{mark}'\n{run}\n{mark}"
         );
     }
-    run
+    makes_folders_again(&run)
 }
 
 const READS_ENV: &str = r#"while IFS= read -r line || [ -n "$line" ]; do
@@ -269,7 +286,7 @@ pub(super) fn compose(steps: &[Step]) -> Task {
         let is_line = only.run.trim().lines().count() == 1 && !only.run.contains(';');
         if only.is_bare() && is_line && prelude(steps).is_empty() {
             return Task {
-                run: Some(only.run.trim().to_owned()),
+                run: Some(makes_folders_again(only.run.trim())),
                 shell: Some(Shell::Bash),
                 ..Task::default()
             };
@@ -313,7 +330,9 @@ fn prelude(steps: &[Step]) -> String {
 }
 
 fn pwsh(steps: &[Step]) -> Task {
-    let mut text = String::from("$ErrorActionPreference = 'Stop'\n");
+    const CHILD: &str = "& $rasp -NoProfile -NonInteractive -OutputFormat Text -Command {";
+    let mut text =
+        String::from("$ErrorActionPreference = 'Stop'\n$rasp = (Get-Process -Id $PID).Path\n");
     for step in steps {
         let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
         _ = writeln!(
@@ -321,22 +340,23 @@ fn pwsh(steps: &[Step]) -> Task {
             "Write-Output {}",
             literal(&format!("== {}", step.label()))
         );
+        _ = writeln!(text, "{CHILD}\n$ErrorActionPreference = 'Stop'");
         for (name, value) in &step.env {
             _ = writeln!(text, "$env:{name} = {}", literal(value));
         }
         if let Some(dir) = &step.dir {
-            _ = writeln!(text, "Push-Location {}", literal(dir));
+            _ = writeln!(text, "Set-Location -LiteralPath {}", literal(dir));
         }
         let run = step.run.trim_end();
-        if step.may_fail {
-            _ = writeln!(text, "try {{\n{run}\n}} catch {{ Write-Output $_ }}");
-        } else {
-            _ = writeln!(text, "{run}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}");
-        }
-        if step.dir.is_some() {
-            text.push_str("Pop-Location\n");
+        _ = writeln!(
+            text,
+            "{run}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\n}}"
+        );
+        if !step.may_fail {
+            text.push_str("if ($LASTEXITCODE) { exit $LASTEXITCODE }\n");
         }
     }
+    text.push_str("exit 0\n");
     Task {
         run: Some(text),
         shell: Some(Shell::Pwsh),

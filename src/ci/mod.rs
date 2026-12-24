@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 
-use crate::pipeline::config::DEFAULT_PIPELINE;
+use crate::pipeline::config::{DEFAULT_PIPELINE, Step};
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
 use crate::style::{Style, duration};
 
@@ -143,7 +143,9 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
                 .map(|(name, _)| name.clone())
                 .collect()
         };
-        let is_listed = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
+        let is_a_step = Step::from_name(job).is_some();
+        let is_listed =
+            is_a_step || pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
         if found.is_empty() && !is_listed {
             let mut known = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
             for (name, task) in tasks {

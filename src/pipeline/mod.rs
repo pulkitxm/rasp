@@ -713,14 +713,33 @@ impl Scheduler<'_> {
         })
     }
 
-    fn key_after_deps(&mut self, index: usize) -> Option<String> {
-        for next in self.with_deps(&[index], |_| true) {
-            if self.keys.get(next).is_none_or(Option::is_none) {
-                let key = self.key(next).ok().flatten();
-                self.remember(next, key);
+    fn own_key(&mut self, index: usize) -> Result<Option<String>> {
+        self.key_with(index, self.base.clone().as_ref())
+    }
+
+    fn key_with(&mut self, index: usize, base: Option<&String>) -> Result<Option<String>> {
+        let ring = Keyring {
+            graph: self.graph,
+            loaded: self.loaded,
+            base,
+        };
+        let key = node_key(ring, index, &self.keys, &mut self.hashes);
+        without_unreadable(key).map(|(key, _)| key)
+    }
+
+    fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
+        if !self.use_cache {
+            for next in self.with_deps(&[index], |dep| dep != index) {
+                if next != index && self.keys.get(next).is_none_or(Option::is_none) {
+                    let key = self.key(next).ok().flatten();
+                    self.remember(next, key);
+                }
             }
         }
-        self.keys.get(index).cloned().flatten()
+        let started_with = self.keys.get(index).cloned().flatten();
+        let own = self.own_key(index).ok().flatten();
+        let whole = self.key_with(index, None).ok().flatten();
+        [started_with, own, whole].into_iter().flatten().collect()
     }
 
     fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
@@ -913,6 +932,10 @@ impl Scheduler<'_> {
                 self.demand(&undemanded);
                 return Ok(Next::Demanded);
             }
+            if self.use_cache {
+                let key = self.own_key(index)?;
+                self.remember(index, key);
+            }
         }
         if let Some(slot) = self.started.get_mut(index) {
             *slot = true;
@@ -937,10 +960,12 @@ impl Scheduler<'_> {
             diagnostics: Vec::new(),
             failed: Vec::new(),
             duration: Duration::ZERO,
+            left_something_running: false,
         });
         let before = self.keys.get(message.index).cloned().flatten();
-        let after = if finished.success && before.is_some() {
-            self.key(message.index).ok().flatten()
+        let is_done = finished.success && !finished.left_something_running;
+        let after = if is_done && before.is_some() {
+            self.own_key(message.index).ok().flatten()
         } else {
             None
         };
@@ -969,12 +994,7 @@ impl Scheduler<'_> {
             }
         }
         if !finished.success {
-            let key = if self.use_cache {
-                self.keys.get(message.index).cloned().flatten()
-            } else {
-                self.key_after_deps(message.index)
-            };
-            if let Some(key) = key {
+            for key in self.keys_to_drop(message.index) {
                 self.cache.forget(&key);
             }
             self.stopped |= self.graph.fail_fast;
@@ -1139,6 +1159,8 @@ impl Done {
     }
 }
 
+const DEEPEST: usize = 5;
+
 fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
     let mut hasher = Sha256::new();
     hasher.update(loaded.root.to_string_lossy().as_bytes());
@@ -1148,7 +1170,7 @@ fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
     }
     let own = crate::output::hex(&hasher.finalize());
     let outer = std::env::var(exec::RUNNING).unwrap_or_default();
-    if outer.lines().any(|line| line == own) {
+    if outer.lines().filter(|line| *line == own).count() >= DEEPEST {
         bail!(
             "{} {} is running already and one of its tasks starts it again; take that command out of the task",
             graph.kind.label(),

@@ -14,6 +14,12 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - When a job loses steps and only `cd`, `echo` and the like are left, it is not imported. An empty task that passes would look like a check.
 - What stays unseen: what a known program does, and Python, Node and other scripts, which are only searched for calls that publish or push.
 - Dependency installs at the start of a job become shared `setup` tasks. Two jobs that both run `npm ci` in one folder would otherwise delete each other's `node_modules`.
+- Jobs that install different versions of the same thing into one environment (a matrix over a version, `uv sync` with and without extras) install inside their own task and run one at a time. Shared setup would leave both with whatever ran last.
+- Commands whose answer depends on git history or on a database of advisories (commitlint, gitleaks, `--affected`, `--since`, govulncheck and the like) are never cached.
+- `mkdir x` becomes `mkdir -p x`: a hosted runner starts from an empty checkout, a person's folder has the last build in it.
+- `git submodule update` is left out. It would move a submodule in which a person may be working.
+- `deno task` and `hatch run <script>` are not followed, so they are left out unless `allow` names them.
+- Conditions: a branch is not known, so `github.ref == 'refs/heads/main'` is left out and `github.ref != ...` holds. The head repository is this one.
 - `needs.*.outputs.*` in a condition counts as true: such gates exist to skip work that is not needed, and locally the cache does that.
 - Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.
 - Scripts that call git are not cached: their result depends on more than the files.
@@ -33,7 +39,10 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
-- A pipeline that starts itself is stopped through the `RASP_RUNNING` variable.
+- A pipeline that keeps starting itself is stopped after five rounds, through the `RASP_RUNNING` variable. One that ends by itself still works.
+- A task that leaves a process in the background is not cached: its outputs may not be complete. Seen only when that process still holds the output of the task; one that sends its output elsewhere is not noticed.
+- `--affected` looks up the pass of the whole project, but stores its own. A failure drops both.
+- Each PowerShell step runs in its own child process, as on a hosted runner.
 
 ## Hooks (`rasp hooks install --local-ci`)
 
@@ -46,3 +55,13 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The section is found by its two comments. Undo compares the words between them, so a formatter may rewrap it, and an edited section is kept and named.
 - The bytes around the section stay as they are, with line endings, BOM and a missing final newline.
 - The `ci` tool of the MCP server starts `rasp ci` as a child process, so a cancelled call stops every task it started. It takes no lock: a run can take minutes, and the agent must be able to format meanwhile. A pass over files that changed during the run is not cached.
+
+## Trusting a local result (`rasp ci --record`, `rasp ci verify`)
+
+- Off by default on both sides. Recording needs `--record` or `record = true` under `[ci]`, and hosted CI skips nothing unless the workflow sets `trust-local`.
+- The trust trade-off: GitHub knows who wrote the status, not what ran. Whoever may write to the repository can write a passing status without running anything. So it is for repositories where those people are trusted already, it speaks for one machine only, and it should not be the only gate before a release. `trusted-users` narrows it.
+- It is a commit status and not a check run: only a GitHub App can write check runs, and a status needs one permission (commit statuses, write).
+- The status holds the git tree, a hash of `rasp.toml`, the rasp version and the system. All of them must match, so a merge commit that brings in other files is checked as usual. The tree already covers every file, the hash covers a config given with `--config`.
+- Only a whole pass of the `ci` pipeline on a clean commit is recorded. `--job` and `--affected` never record. A later failure on the same commit turns an earlier success into a failure.
+- With `record = true` the pre-push hook runs the whole pipeline instead of the changed part. The commit is not on GitHub before the push is over, so a separate process posts it afterwards and gives up after two minutes; `.rasp/cache/ci-record.log` says how that went.
+- Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.

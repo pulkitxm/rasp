@@ -20,7 +20,7 @@ pub(super) fn joined(script: &str) -> String {
 }
 
 const DEEPEST: usize = 60;
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
+pub(super) const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Quote {

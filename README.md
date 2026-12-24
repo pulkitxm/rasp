@@ -117,7 +117,7 @@ rasp ci
 rasp hooks install --local-ci   # run it before every push
 ```
 
-Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).
+Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. `rasp init --agents` tells your coding agents to run it too. With `rasp ci --record` and `trust-local: true` in the rasp action, hosted CI skips the pipeline for files that passed on a trusted contributor's machine; it is off by default, because such a result is only as trustworthy as that machine. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).
 
 ## Docs
 

@@ -12,7 +12,7 @@ const guide: CommandGuide = {
         "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints.",
         {
           list: [
-            "It prints the output of a task only when the task fails. `--verbose` prints all of it.",
+            "It prints the output of a task that fails or has findings. `--verbose` prints all of it.",
             "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
             "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
           ],
@@ -32,6 +32,10 @@ const guide: CommandGuide = {
             {
               flag: "--push",
               text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this.",
+            },
+            {
+              flag: "--record",
+              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. [Read this first](/docs/local-ci/#record).",
             },
             {
               flag: "--verbose",
@@ -81,6 +85,21 @@ const guide: CommandGuide = {
             },
           ],
         },
+        { h3: "rasp ci verify" },
+        "Exits 0 when someone recorded a pass for exactly the files checked out here, with the same pipeline and rasp version, and 1 otherwise. The rasp action runs it when `trust-local` is set.",
+        {
+          options: [
+            {
+              flag: "--trusted <LOGIN,...>",
+              text: "Count only results these GitHub users recorded.",
+              default: "every person who may write to the repository",
+            },
+            {
+              flag: "--same-os",
+              text: "Count only results from the operating system and processor this runs on.",
+            },
+          ],
+        },
       ],
     },
     {
@@ -126,6 +145,10 @@ const guide: CommandGuide = {
             {
               command: "rasp ci --affected origin/main",
               text: "In a monorepo, run only what the branch touches.",
+            },
+            {
+              command: "rasp ci --record",
+              text: "Let hosted CI skip the pipeline for this commit when it passes here.",
             },
           ],
         },

@@ -131,7 +131,7 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         .find(|(known, ..)| known.eq_ignore_ascii_case(name))
     {
         let pinned = keys.iter().find_map(|key| with(key));
-        let from_ref = (*tool == "rust" && !version.is_empty() && version != "master")
+        let from_ref = (*tool == "rust" && is_channel(version))
             .then(|| version.to_owned())
             .filter(|_| name.eq_ignore_ascii_case("dtolnay/rust-toolchain"));
         return Action::Tool((*tool).to_owned(), pinned.or(from_ref));
@@ -257,4 +257,18 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
 
 pub(super) fn with(step: &Yaml, key: &str) -> Option<String> {
     step.get("with")?.get(key).and_then(yaml::scalar)
+}
+
+fn is_channel(version: &str) -> bool {
+    let has_date = |rest: &str| {
+        rest.is_empty() || rest.starts_with('-') && rest.contains(|c: char| c.is_ascii_digit())
+    };
+    let is_named = ["stable", "beta", "nightly"]
+        .iter()
+        .any(|name| version.strip_prefix(name).is_some_and(has_date));
+    let is_number = version.contains('.')
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    is_named || is_number
 }

@@ -8,6 +8,10 @@ pub(super) enum Judgement {
 
 const LOCAL: &[&str] = &[
     "asv",
+    "lscpu",
+    "php-cs-fixer",
+    "pint",
+    "rector",
     "build",
     "compileall",
     "doctest",
@@ -756,7 +760,7 @@ const VERBS: &[(&str, &[&str])] = &[
             "build", "doc", "env", "help", "list", "mod", "run", "test", "tool", "version", "vet",
         ],
     ),
-    ("go mod", &["download", "graph", "verify", "why"]),
+    ("go mod", &["download", "graph", "tidy", "verify", "why"]),
     (
         "dotnet",
         &[
@@ -976,9 +980,7 @@ const VERBS: &[(&str, &[&str])] = &[
     ("nix-build", &[]),
     (
         "buf",
-        &[
-            "breaking", "build", "config", "dep", "format", "generate", "lint", "ls-files", "mod",
-        ],
+        &["breaking", "build", "config", "format", "lint", "ls-files"],
     ),
     (
         "artisan",
@@ -1210,10 +1212,7 @@ const VERBS: &[(&str, &[&str])] = &[
     ("wasm-opt", &[]),
     ("wasmtime", &["run"]),
     ("vsce", &["ls", "package"]),
-    (
-        "pre-commit",
-        &["run", "validate-config", "validate-manifest"],
-    ),
+    ("pre-commit", &["validate-config", "validate-manifest"]),
 ];
 
 const SAME: &[(&str, &str)] = &[
@@ -1369,6 +1368,22 @@ const GOALS: &[&str] = &[
     "wrapper",
 ];
 
+fn rewrites(word: &str) -> bool {
+    const REWRITE: &[&str] = &[
+        "autocorrect",
+        "baseline",
+        "dump",
+        "fmt",
+        "format",
+        "scalafix",
+        "scalafmt",
+        "snapshots",
+    ];
+    let tokens = tokens(word);
+    let has = |wanted: &[&str]| tokens.iter().any(|token| wanted.contains(&token.as_str()));
+    has(REWRITE) && !has(&["check", "lint", "test", "verify"])
+}
+
 fn runs_known_goals(name: &str, words: &[&str]) -> Option<String> {
     let is_fine = |word: &&str| match name {
         "mvn" => word
@@ -1378,14 +1393,13 @@ fn runs_known_goals(name: &str, words: &[&str]) -> Option<String> {
             *word,
             "--install" | "install" | "uninstall" | "deploy" | "upload" | "flash" | "publish"
         ),
-        "tox" | "nox" => !tokens(word)
-            .iter()
-            .any(|token| CHANGE.contains(&token.as_str()) || token == "release"),
-        "sbt" => {
-            let tokens = tokens(word);
-            let has = |wanted: &str| tokens.iter().any(|token| token == wanted);
-            !changes(word) && (!has("scalafmt") || has("check"))
+        "tox" | "nox" => {
+            !rewrites(word)
+                && !tokens(word)
+                    .iter()
+                    .any(|token| CHANGE.contains(&token.as_str()) || token == "release")
         }
+        "gradle" | "sbt" => !changes(word) && !rewrites(word),
         _ => !changes(word),
     };
     words
@@ -1433,7 +1447,7 @@ pub(super) fn judge(name: &str, rest: &[String], allowed: &[String]) -> Judgemen
         return runs_known_goals(runner, &all)
             .map_or(Judgement::Local, |word| unknown(format!("{name} {word}")));
     }
-    let mut label = known.to_owned();
+    let mut label = name.to_owned();
     let mut words = given.iter();
     let Some(mut allowed_verbs) = VERBS
         .iter()
@@ -1493,9 +1507,8 @@ const CHECKING: &[&str] = &[
 
 const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("alejandra", ""),
-    ("autoflake", "-i"),
-    ("autopep8", "-i"),
     ("black", ""),
+    ("buf", "format"),
     ("cargo", "fmt"),
     ("cargo", "sort"),
     ("cargo", "rdme"),
@@ -1505,6 +1518,7 @@ const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("deno", "fmt"),
     ("dotnet", "format"),
     ("dune", "fmt"),
+    ("golangci-lint", "fmt"),
     ("hatch", "fmt"),
     ("isort", ""),
     ("ktfmt", ""),
@@ -1515,6 +1529,7 @@ const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("packer", "fmt"),
     ("php-cs-fixer", "fix"),
     ("pint", ""),
+    ("pip-compile", ""),
     ("prisma", "format"),
     ("pyupgrade", ""),
     ("rasp", "fmt"),
@@ -1525,6 +1540,7 @@ const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("scalafmt", ""),
     ("stylua", ""),
     ("swiftformat", ""),
+    ("manage.py", "makemigrations"),
     ("taplo", "fmt"),
     ("taplo", "format"),
     ("terraform", "fmt"),
@@ -1539,6 +1555,17 @@ const WRITE_WHEN_TOLD: &[(&str, &[&str])] = &[
     ("autopep8", &["-i"]),
     ("buf", &["-w"]),
     ("clang-format", &["-i"]),
+    (
+        "clang-tidy",
+        &["-fix", "-fix-errors", "--fix-errors", "--fix-notes"],
+    ),
+    ("codespell", &["-w", "--write-changes"]),
+    ("djlint", &["--reformat"]),
+    ("erb_lint", &["-a"]),
+    ("erblint", &["-a"]),
+    ("cargo", &["--accept"]),
+    ("swift", &["-i"]),
+    ("swift-format", &["-i"]),
     ("gofmt", &["-w"]),
     ("gofumpt", &["-w"]),
     ("goimports", &["-w"]),
@@ -1702,7 +1729,9 @@ pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
     let is_told = WRITE_WHEN_TOLD.iter().any(|(program, flags)| {
         *program == name && (flags.is_empty() && !has(&["-check"]) || has(flags))
     });
-    let is_fixed = has(WRITE_ANYWHERE) && !has(&["--fix-dry-run", "--dry-run", "--test"]);
+    let is_fixed = has(WRITE_ANYWHERE)
+        && !has(&["--fix-dry-run", "--dry-run", "--test"])
+        && !matches!(name, "mvn" | "mvnw");
     let relocks = name == "yarn" && rest.iter().any(|word| word.contains("update-lockfile"));
     let edits = EDIT
         .iter()
@@ -1714,13 +1743,34 @@ pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
     let locks =
         LOCK.contains(&name) && verb == "lock" && !has(&["--check", "--locked", "--frozen"]);
     let fixes = matches!(name, "npm" | "pnpm") && verb == "audit" && (given.contains(&"fix"));
+    let accepts = name == "cargo" && verb == "insta" && !has(CHECKING) && {
+        let how = given.get(1).copied().unwrap_or_default();
+        !matches!(how, "test" | "pending-snapshots" | "show")
+    } || name == "cargo"
+        && verb == "hakari"
+        && !matches!(given.get(1), None | Some(&("verify" | "explain")))
+        && !has(&["--diff", "--dry-run"]);
+    let unlocks = name == "mix" && verb == "deps.unlock" && !has(&["--check-unused"])
+        || matches!(name, "terraform" | "tofu") && given.contains(&"lock")
+        || name == "uv" && verb == "version" && has(&["--bump"]);
     let tidies = name == "go"
         && verb == "mod"
+        && !has(&["-diff"])
         && given
             .get(1)
             .is_some_and(|word| matches!(*word, "tidy" | "vendor" | "edit" | "init"));
     let may_fix = is_hidden && is_formatter;
-    is_told || is_fixed || edits || adds || locks || fixes || tidies || may_fix || relocks
+    is_told
+        || accepts
+        || unlocks
+        || is_fixed
+        || edits
+        || adds
+        || locks
+        || fixes
+        || tidies
+        || may_fix
+        || relocks
 }
 
 const RUN_OTHERS: &[(&str, &[&str])] = &[
@@ -1745,6 +1795,10 @@ const RUN_OTHERS: &[(&str, &[&str])] = &[
 ];
 
 pub(super) fn wrapped<'a>(name: &str, rest: &'a [String]) -> Option<&'a [String]> {
+    let rest = match rest {
+        [tool, after @ ..] if name == "uv" && tool == "tool" => after,
+        _ => rest,
+    };
     let (_, verbs) = RUN_OTHERS.iter().find(|(program, _)| *program == name)?;
     let at = rest
         .iter()

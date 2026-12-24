@@ -687,3 +687,63 @@ fn a_script_that_can_no_longer_run_is_not_a_cached_pass() {
     mode(0o644);
     drop(exits(root, &["ci"], 1));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_task_that_leaves_a_process_behind_is_not_cached() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, ".gitignore", "out/\nran.log\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.build]\nrun = \"echo ran >> ran.log; mkdir -p out; (sleep 4; echo x > out/x) &\"\ncache = true\ninputs = [\"rasp.toml\"]\noutputs = [\"out/**\"]\n\n[tasks.after]\ndeps = [\"build\"]\nrun = \"true\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"after\"]\n",
+    );
+    drop(exits(root, &["ci"], 0));
+    let shown = exits(root, &["ci"], 0);
+    assert!(shown.contains("(0 cached)"), "{shown}");
+    assert_eq!(runs(root), 2, "it ran again");
+}
+
+#[test]
+fn a_failure_of_the_changed_files_takes_back_the_whole_pass() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, ".gitignore", "broken\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"test ! -e broken\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["ci"], 0));
+    write(root, "broken", "");
+    drop(exits(root, &["ci", "--affected", "--force"], 1));
+    drop(exits(root, &["ci"], 1));
+    drop(exits(root, &["ci", "--affected"], 1));
+}
+
+#[test]
+fn a_built_in_step_can_be_picked_as_a_job() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"true\"\ndeps = [\"fmt\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    let shown = exits(root, &["ci", "--job", "fmt"], 0);
+    assert!(shown.contains("fmt: 1 passed"), "{shown}");
+}
+
+#[test]
+fn a_run_inside_a_run_that_ends_is_fine() {
+    let dir = repo();
+    let root = dir.path();
+    let config = format!(
+        "[tasks.outer]\nrun = '\"{}\" run inner'\n\n[tasks.inner]\nrun = \"echo inside\"\n\n[pipelines.ci]\ntasks = [\"outer\"]\n",
+        env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
+    );
+    write(root, "rasp.toml", &config);
+    let shown = exits(root, &["ci", "--verbose"], 0);
+    assert!(shown.contains("inside"), "{shown}");
+}

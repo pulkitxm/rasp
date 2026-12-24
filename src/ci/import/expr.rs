@@ -10,6 +10,7 @@ pub(super) enum Value {
     Null,
     Event,
     Person,
+    Branch,
     Gate,
     Unknown,
 }
@@ -19,6 +20,7 @@ impl Value {
         match self {
             Self::Event => !matches!(text, "push" | "pull_request" | "merge_group"),
             Self::Person => text.ends_with("[bot]"),
+            Self::Branch => text.starts_with("refs/pull/"),
             _ => false,
         }
     }
@@ -41,7 +43,7 @@ impl Value {
             Self::Bool(flag) => Some(*flag),
             Self::Null => Some(false),
             Self::Gate => Some(true),
-            Self::Event | Self::Person | Self::Unknown => None,
+            Self::Event | Self::Person | Self::Branch | Self::Unknown => None,
         }
     }
 
@@ -50,7 +52,7 @@ impl Value {
             Self::Text(text) => Some(text.clone()),
             Self::Bool(flag) => Some(flag.to_string()),
             Self::Null => Some(String::new()),
-            Self::Event | Self::Person | Self::Gate | Self::Unknown => None,
+            Self::Event | Self::Person | Self::Branch | Self::Gate | Self::Unknown => None,
         }
     }
 }
@@ -179,6 +181,10 @@ impl Parser<'_> {
                     return Some(Value::Gate);
                 }
                 let equal = left.equals(&right);
+                let is_a_branch = left == Value::Branch || right == Value::Branch;
+                if is_a_branch && equal.is_none() && wanted == Some(false) {
+                    return Some(Value::Bool(true));
+                }
                 return Some(match (equal, wanted) {
                     (Some(equal), Some(wanted)) => Value::Bool(equal == wanted),
                     _ => Value::Unknown,
@@ -268,9 +274,13 @@ fn lower(text: &str) -> String {
 fn lookup(name: &str, scope: &Scope) -> Value {
     match name {
         "true" => return Value::Bool(true),
-        "false" | "github.event.pull_request.draft" => return Value::Bool(false),
+        "false"
+        | "github.event.pull_request.draft"
+        | "github.event.pull_request.head.repo.fork" => return Value::Bool(false),
         "null" => return Value::Null,
-        "github.repository" => {
+        "github.event.head_commit.message" => return Value::Text(String::new()),
+        "github.ref" | "github.ref_name" | "github.head_ref" => return Value::Branch,
+        "github.repository" | "github.event.pull_request.head.repo.full_name" => {
             return scope.repository.clone().map_or(Value::Unknown, Value::Text);
         }
         "github.repository_owner" => {
@@ -361,6 +371,8 @@ pub(super) fn condition(text: &str, scope: &Scope) -> Option<bool> {
     }
 }
 
+const MOST_TEXT: usize = 100_000;
+
 pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
     let mut filled = String::new();
     let mut rest = text;
@@ -373,6 +385,9 @@ pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
             .text()
             .ok_or_else(|| format!("${{{{ {} }}}}", inner.trim()))?;
         filled.push_str(&value);
+        if filled.len() > MOST_TEXT {
+            return Err(format!("${{{{ {} }}}}", inner.trim()));
+        }
         rest = tail;
     }
     filled.push_str(rest);
@@ -434,6 +449,15 @@ mod tests {
             ("steps.cache.outputs.cache-hit != 'true'", Some(true)),
             ("hashFiles('no-such-file') == ''", Some(true)),
             ("github.actor != 'dependabot[bot]'", Some(true)),
+            ("github.ref != 'refs/heads/main'", Some(true)),
+            (
+                "github.event.pull_request.head.repo.full_name == github.repository",
+                Some(true),
+            ),
+            (
+                "!contains(github.event.head_commit.message, 'skip ci')",
+                Some(true),
+            ),
             ("", None),
         ] {
             assert_eq!(condition(text, &scope()), wanted, "{text}");

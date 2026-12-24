@@ -8,10 +8,9 @@ use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
-use super::{Found, Job, commands, slug, yaml};
+use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
 
 const DIR: &str = ".github/workflows";
-const MOST_LEGS: usize = 8;
 const MOST_COMBINATIONS: usize = 256;
 const DEEPEST: usize = 4;
 
