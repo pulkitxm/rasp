@@ -2,7 +2,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Deserializer;
-use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    DeserializeSeed, EnumAccess, Error, IgnoredAny, MapAccess, SeqAccess, VariantAccess as _,
+    Visitor,
+};
 use serde_yaml_ng::Value;
 
 type Place = (usize, usize);
@@ -61,6 +64,14 @@ impl<'de> Visitor<'de> for Walk<'_> {
         Ok(())
     }
 
+    fn visit_i128<E>(self, _: i128) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u128<E>(self, _: u128) -> Result<(), E> {
+        Ok(())
+    }
+
     fn visit_f64<E>(self, _: f64) -> Result<(), E> {
         Ok(())
     }
@@ -77,6 +88,11 @@ impl<'de> Visitor<'de> for Walk<'_> {
             self.seen.uses.push((kind, text.to_owned()));
         }
         Ok(())
+    }
+
+    fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<(), A::Error> {
+        let (IgnoredAny, value) = tagged.variant()?;
+        value.newtype_variant_seed(self)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<(), A::Error> {
@@ -240,8 +256,8 @@ mod tests {
 
     #[test]
     fn aliases_and_broken_text_are_no_trouble() {
-        let text = "jobs:\n  a:\n    steps: &s\n      - uses: ./x\n      - 3\n  b:\n    uses: ./b.yml\n  c:\n    steps: *s\n  d:\n    uses: ./b.yml\n";
-        assert_eq!(first(text, "\"./b.yml\""), Some((7, 11)));
+        let text = "jobs:\n  a:\n    steps: &s\n      - uses: ./x\n      - 3\n      - !x 1\n      - !y {uses: ./x}\n      - 99999999999999999999999\n      - 999999999999999999999999999999999999999999999\n  b:\n    uses: ./b.yml\n  c:\n    steps: *s\n  d:\n    uses: ./b.yml\n";
+        assert_eq!(first(text, "\"./b.yml\""), Some((11, 11)));
         assert_eq!(first("jobs: [", "\"./b.yml\""), None);
         assert_eq!(first("", "\"./b.yml\""), None);
     }
