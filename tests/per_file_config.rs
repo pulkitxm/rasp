@@ -705,3 +705,255 @@ fn a_broken_config_below_an_excluded_folder_name_is_never_read() {
     let run = repo.rasp("", &["check"]);
     assert_eq!(run.code, Some(0), "{}", run.both());
 }
+
+#[test]
+fn doctor_reads_both_sides_of_a_comparison_with_the_config_of_today() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"legacy/**\"]\n"),
+        ("legacy/a.js", "debugger;\n"),
+        ("src/b.js", "export const b = 1;\n"),
+    ]);
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+            .args(args)
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(repo.root.join("rasp.toml"), "").unwrap();
+    let run = repo.rasp("", &["doctor", "--base", "HEAD", "--format", "json"]);
+    let report: serde_json::Value =
+        serde_json::from_str(&run.stdout).unwrap_or_else(|error| panic!("{error}: {}", run.both()));
+    let old: Vec<&serde_json::Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["path"] == "legacy/a.js")
+        .collect();
+    assert!(!old.is_empty(), "{}", run.both());
+    assert!(old.iter().all(|found| found["status"] != "new"), "{old:?}");
+}
+
+#[test]
+fn a_package_formats_python_below_a_folder_name_that_is_skipped_elsewhere() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("vendor/pay/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("vendor/pay/a.py", "a = \"x\"\n"),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/dist/b.py", "b = \"x\"\n"),
+    ]);
+    for path in ["vendor/pay", "web/dist/b.py"] {
+        let run = repo.rasp("", &["fmt", "--check", path]);
+        assert_eq!(run.code, Some(1), "{path}: {}", run.both());
+    }
+    let run = repo.rasp("", &["fmt", "vendor/pay", "web/dist/b.py"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "vendor/pay/a.py"), "a = 'x'\n");
+    assert_eq!(read(&repo, "web/dist/b.py"), "b = 'x'\n");
+}
+
+#[test]
+fn python_in_markdown_follows_the_config_of_its_file() {
+    let page = "# Pay\n\n```python\na = \"x\"\n```\n";
+    let quoted = page.replace("\"x\"", "'x'");
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("README.md", page),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/README.md", page),
+    ]);
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "README.md"), page);
+    assert_eq!(read(&repo, "web/README.md"), quoted);
+    for dir in ["", "web"] {
+        let run = repo.rasp(dir, &["fmt", "--check"]);
+        assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
+    }
+}
+
+#[test]
+fn python_reports_of_several_configs_are_one_document() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", "a  = 1\n"),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/b.py", "b  = 1\n"),
+    ]);
+    let report = |format: &str| {
+        let run = repo.rasp("", &["fmt", "--check", "--output-format", format]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.stdout.contains("a.py"), "{}", run.both());
+        assert!(run.stdout.contains("b.py"), "{}", run.both());
+        run.stdout
+    };
+    let json = |format: &str| -> serde_json::Value {
+        let text = report(format);
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{format}: {error}: {text}"))
+    };
+    let sarif = json("sarif");
+    assert_eq!(sarif["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 2);
+    assert_eq!(json("gitlab").as_array().unwrap().len(), 2);
+    assert_eq!(json("rdjson")["diagnostics"].as_array().unwrap().len(), 2);
+    let junit = report("junit");
+    assert_eq!(junit.matches("<testsuites").count(), 1, "{junit}");
+    assert_eq!(junit.matches("</testsuites>").count(), 1, "{junit}");
+    assert!(junit.contains("failures=\"2\""), "{junit}");
+}
+
+#[test]
+fn ruff_globs_match_from_the_folder_of_their_config() {
+    let source = "import os\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nselect = [\"F\"]\n"),
+        ("tests/a.py", source),
+        (
+            "web/rasp.toml",
+            "[lint.python.per-file-ignores]\n\"tests/**\" = [\"F401\"]\n",
+        ),
+        ("web/tests/b.py", source),
+        ("web/src/c.py", source),
+    ]);
+    for dir in ["", "web", "web/src"] {
+        let up = "../".repeat(dir.split('/').filter(|part| !part.is_empty()).count());
+        let target = format!("{up}.");
+        let run = repo.rasp(dir, &["lint", &target]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.both().contains("a.py"), "{dir}: {}", run.both());
+        assert!(run.both().contains("c.py"), "{dir}: {}", run.both());
+        assert!(!run.both().contains("b.py"), "{dir}: {}", run.both());
+    }
+}
+
+#[cfg(unix)]
+fn recorder(repo: &Repo, name: &str) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = repo.root.parent().unwrap();
+    let (tool, log) = (folder.join(name), folder.join(format!("{name}.log")));
+    let script = format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display());
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (tool, log)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linter_path_starts_at_the_folder_of_its_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "packages/api/rasp.toml",
+            "[lint.cpp]\ncompile_commands = \"out\"\n",
+        ),
+        ("packages/api/out/compile_commands.json", "[]\n"),
+        ("packages/api/src/a.cpp", "int a() { return 1; }\n"),
+        ("b.cpp", "int b() { return 1; }\n"),
+    ]);
+    let (tool, log) = recorder(&repo, "clang-tidy");
+    let database = repo.root.join("packages/api/out");
+    for dir in ["", "packages/api", "packages/api/src"] {
+        drop(std::fs::remove_file(&log));
+        let run = repo.rasp_with(dir, &["lint"], "", |command| {
+            _ = command
+                .env("RASP_NO_CACHE", "1")
+                .env("RASP_CLANG_TIDY", &tool);
+        });
+        assert!(
+            !run.both().contains("compile_commands.json"),
+            "{}",
+            run.both()
+        );
+        let seen = std::fs::read_to_string(&log).unwrap();
+        for line in seen.lines().filter(|line| line.contains(".cpp")) {
+            let here = line.contains(&format!("-p {}", database.display()));
+            assert_eq!(here, line.contains("a.cpp"), "{dir}: {line}");
+        }
+        assert!(seen.contains("a.cpp"), "{dir}: {seen}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn packages_with_the_same_linter_settings_share_one_run() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.sh", "#!/bin/sh\necho a\n"),
+        ("web/rasp.toml", "[rules]\ntodo-comments = \"off\"\n"),
+        ("web/b.sh", "#!/bin/sh\necho b\n"),
+        ("api/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("api/c.sh", "#!/bin/sh\necho c\n"),
+    ]);
+    let (tool, log) = recorder(&repo, "shellcheck");
+    let run = repo.rasp_with("", &["lint"], "", |command| {
+        _ = command
+            .env("RASP_NO_CACHE", "1")
+            .env("RASP_SHELLCHECK", &tool);
+    });
+    let seen = std::fs::read_to_string(&log).unwrap_or_else(|_| panic!("{}", run.both()));
+    let runs: Vec<&str> = seen.lines().filter(|line| line.contains(".sh")).collect();
+    assert_eq!(runs.len(), 1, "{seen}");
+}
+
+#[test]
+fn python_outside_the_package_of_the_run_follows_its_own_config() {
+    let repo = Repo::new(&[
+        ("a.py", "import os\n"),
+        ("p/rasp.toml", "[lint.python.lint]\nselect = [\"E501\"]\n"),
+        ("p/b.py", "import os\n"),
+    ]);
+    let absolute = repo.root.join("a.py");
+    for path in ["../a.py", absolute.to_str().unwrap()] {
+        let run = repo.rasp("p", &["lint", path]);
+        assert_eq!(run.code, Some(1), "{path}: {}", run.both());
+        assert!(run.both().contains("F401"), "{path}: {}", run.both());
+    }
+    let run = repo.rasp("", &["lint", "p"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_python_file_follows_the_config_of_the_real_file() {
+    let repo = Repo::new(&[
+        ("p/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("p/a.py", "f(\"a\")\n"),
+    ]);
+    std::os::unix::fs::symlink("p/a.py", repo.root.join("top.py")).unwrap();
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "p/a.py"), "f('a')\n");
+    let run = repo.rasp("", &["fmt", "--check"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_exclude_holds_below_a_folder_whose_name_is_a_glob() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a*b/rasp.toml", "[files]\nexclude = [\"src/gen\"]\n"),
+        ("a*b/src/gen/x.ts", TODO),
+    ]);
+    assert!(repo.findings("", &[]).is_empty());
+}
+
+#[test]
+fn a_config_that_is_wrong_is_named() {
+    for text in [
+        "[files]\nexclude = [\"a[\"]\n",
+        "[rules]\nnope = \"off\"\n",
+        "bogus = 1\n",
+    ] {
+        let repo = Repo::new(&[("rasp.toml", ""), ("p/rasp.toml", text), ("p/a.ts", TODO)]);
+        let run = repo.rasp("", &["check"]);
+        assert_eq!(run.code, Some(2), "{}", run.both());
+        let shown = run.both().replace('\\', "/");
+        assert!(shown.contains("p/rasp.toml"), "{shown}");
+    }
+}

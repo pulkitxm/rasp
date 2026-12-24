@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::Excluded;
 use super::merge::Effective;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -93,24 +94,20 @@ impl Files {
         root: &Path,
         paths: &[PathBuf],
         patterns: Vec<String>,
-        tree: &Tree,
+        excluded: &Excluded<'_>,
     ) -> Result<Self> {
         let ignored = crate::config::globset(&patterns)?;
         let mut files = Self {
             ignored: patterns,
             ..Self::default()
         };
-        let walked: Vec<PathBuf> = crate::engine::walk(paths, false)
+        let mut all: Vec<PathBuf> = crate::engine::walk(paths, false)
             .into_iter()
             .filter(|entry| !entry.is_dir)
             .map(|entry| entry.path)
             .filter(|path| !ignored.is_match(crate::engine::relative(root, path)))
             .collect();
-        let mut all: Vec<PathBuf> = tree
-            .groups(walked)?
-            .into_iter()
-            .flat_map(|group| group.files)
-            .collect();
+        excluded.drop_from(root, &mut all)?;
         all.retain(|path| {
             let large = std::fs::metadata(path)
                 .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()));

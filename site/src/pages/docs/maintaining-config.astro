@@ -529,6 +529,15 @@ todo-comments = "warn"`}</code></pre>
     </li>
   </ul>
   <p>
+    Paths in <code>[lint.cpp]</code>, <code>[lint.java]</code> and{" "}
+    <code>[lint.terraform]</code> and the globs of <code>[lint.python]</code>{" "}
+    start at the folder of the config that holds them. A linter config or a{" "}
+    <code>compile_commands.json</code> that you do not name is looked up in the
+    project root of the run, so name it in the package's <code>rasp.toml</code>{" "}
+    to use it from every folder. Python files that the config of the run
+    excludes stay excluded, also below a package with <code>root = true</code>.
+  </p>
+  <p>
     <code>--config path/to/rasp.toml</code> uses that one file for every file in
     the run.
   </p>

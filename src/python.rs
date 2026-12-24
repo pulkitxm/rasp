@@ -108,12 +108,7 @@ fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn overrides(
-    config: &Config,
-    root: &Path,
-    targets: &[PathBuf],
-    user_args: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+pub(crate) fn settings(config: &Config) -> Vec<String> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
     python.layer(&crate::fmt::Options::from_rasp(
@@ -163,6 +158,41 @@ pub(crate) fn overrides(
     if !config.lint.python.is_empty() {
         values.push(ruff_sections(&config.lint.python).to_string());
     }
+    values
+}
+
+pub(crate) fn sets_excludes(config: &Config) -> bool {
+    let sections = ruff_sections(&config.lint.python);
+    let holds = |table: &toml::Table| {
+        ["exclude", "extend-exclude"]
+            .iter()
+            .any(|key| table.contains_key(*key))
+    };
+    holds(&sections)
+        || ["lint", "format"].iter().any(|key| {
+            sections
+                .get(*key)
+                .and_then(toml::Value::as_table)
+                .is_some_and(holds)
+        })
+}
+
+pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
+    if std::env::var_os("RUFF_CACHE_DIR").is_some() || config.lint.python.contains_key("cache-dir")
+    {
+        return None;
+    }
+    let dir = crate::cache::ruff_cache(root)?.to_str()?.to_owned();
+    Some(toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))]).to_string())
+}
+
+pub(crate) fn overrides(
+    config: &Config,
+    root: &Path,
+    targets: &[PathBuf],
+    user_args: &[OsString],
+) -> Result<(Vec<String>, Vec<Unreadable>)> {
+    let mut values = settings(config);
     let excluded = crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args))?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
@@ -174,16 +204,7 @@ pub(crate) fn overrides(
         );
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
-    if std::env::var_os("RUFF_CACHE_DIR").is_none()
-        && !config.lint.python.contains_key("cache-dir")
-        && let Some(dir) =
-            crate::cache::ruff_cache(root).and_then(|dir| dir.to_str().map(str::to_owned))
-    {
-        values.push(
-            toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))])
-                .to_string(),
-        );
-    }
+    values.extend(cache_dir(config, root));
     Ok((values, excluded.unreadable))
 }
 
@@ -508,6 +529,14 @@ impl Blocks {
         self.0.get(&path.canonicalize().ok()?)
     }
 
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        self.0.keys().cloned().collect()
+    }
+
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
     pub(crate) fn format(
         &self,
         path: &Path,
@@ -618,9 +647,21 @@ fn discover<T>(
 }
 
 pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
-    discover(&invocation.selection, &invocation.overrides, |files, _| {
-        files.iter().map(|file| file.path().to_path_buf()).collect()
-    })
+    discover(
+        &invocation.selection,
+        &invocation.overrides,
+        |files, resolver| {
+            files
+                .iter()
+                .filter(|file| {
+                    let settings = resolver.resolve(file.path());
+                    (file.is_root() && !settings.file_resolver.force_exclude)
+                        || !match_exclusion(file.path(), file.file_name(), &settings.linter.exclude)
+                })
+                .map(|file| file.path().to_path_buf())
+                .collect()
+        },
+    )
 }
 
 fn candidates<T>(

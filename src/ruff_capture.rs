@@ -4,7 +4,7 @@ use anyhow::Result;
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
 
-pub(crate) fn merge(runs: Vec<Captured>) -> Option<Captured> {
+pub(crate) fn merge(runs: Vec<Captured>, format: Option<&str>) -> Option<Captured> {
     if runs.len() < 2 {
         return runs.into_iter().next();
     }
@@ -26,7 +26,10 @@ pub(crate) fn merge(runs: Vec<Captured>) -> Option<Captured> {
             changed: left.changed + right.changed,
             unchanged: left.unchanged + right.unchanged,
         });
-    if let (Some(tally), Some(dry)) = (tally, dry) {
+    let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
+    if let Some(document) = format.and_then(|format| crate::ruff_reports::join(format, &texts)) {
+        stdout = document;
+    } else if let (Some(tally), Some(dry)) = (tally, dry) {
         stdout.push_str(&summary_line(tally, dry));
         stdout.push('\n');
     }

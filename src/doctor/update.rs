@@ -141,7 +141,10 @@ fn score(project: &Project, packs: &[Loaded]) -> Result<u8> {
         &project.root,
         &paths,
         &super::effective(&project.root, packs, &project.config),
-        &crate::config::Tree::new(&project.root, project.explicit.as_deref())?,
+        &super::Excluded {
+            root: &project.root,
+            tree: &crate::config::Tree::new(&project.root, project.explicit.as_deref())?,
+        },
     )?
     .scored
     .score)

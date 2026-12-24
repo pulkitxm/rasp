@@ -141,6 +141,7 @@ const sections: Section[] = [
           "Globs in `files.exclude`, `[[overrides]]`, `[[custom]]` and `[[fmt.overrides]]` match from the directory of the file that declares them, so `packages/utils/**` in the root file keeps matching when you run rasp inside `packages/utils`.",
           "`root = true` at the top of a file stops the search there, so nothing above it applies.",
           "A `rasp.toml` inside a directory that the config above it excludes is never read.",
+          "A git repository inside another one, such as a submodule, follows the configs of the outer repository when you run rasp there. Run inside it, rasp stops at its own root.",
           "A file outside the package you run in uses its own config too: `cd packages/web && rasp check ../utils` checks `packages/utils` with the config of `packages/utils`.",
           "`rasp lint` with `--statistics`, `--show-files`, `--show-settings` or `--watch` hands Python files to Ruff in one go, with the config of the directory you run in.",
         ],

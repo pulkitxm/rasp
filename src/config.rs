@@ -432,13 +432,19 @@ impl Home {
                 let anchored = layers.iter().rev().map(|layer| {
                     let mut table = layer.table.clone();
                     anchor(&mut table, &glob_prefix(&base, &layer.dir));
+                    anchor_lint(&mut table, &layer.dir);
                     table
                 });
-                Config::from_table(merged(anchored), &nearest.file)?
+                Config::from_table(merged(anchored), &nearest.file)
+                    .map_err(|error| in_file(error, &nearest.file))?
             }
             None => Config::default(),
         };
-        Self::with(base, config, layers)
+        let file = layers.last().map(|layer| layer.file.clone());
+        Self::with(base, config, layers).map_err(|error| match file {
+            Some(file) => in_file(error, &file),
+            None => error,
+        })
     }
 
     fn with(base: PathBuf, config: Config, layers: Vec<Layer>) -> Result<Self> {
@@ -474,6 +480,15 @@ impl Home {
         } else {
             crate::engine::relative(root, &self.base.join(rel))
         }
+    }
+}
+
+fn in_file(error: anyhow::Error, file: &Path) -> anyhow::Error {
+    let context = format!("invalid config {}", dunce::simplified(file).display());
+    if error.to_string() == context {
+        error
+    } else {
+        error.context(context)
     }
 }
 
@@ -681,6 +696,74 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
     }
 }
 
+const LINT_PATHS: [(&str, &str); 3] = [
+    ("cpp", "compile_commands"),
+    ("java", "config"),
+    ("terraform", "config"),
+];
+
+fn anchor_lint(table: &mut toml::Table, dir: &Path) {
+    let Some(toml::Value::Table(lint)) = table.get_mut("lint") else {
+        return;
+    };
+    let dir = dunce::simplified(dir);
+    for (language, key) in LINT_PATHS {
+        if let Some(toml::Value::String(path)) = lint
+            .get_mut(language)
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|options| options.get_mut(key))
+        {
+            *path = dir.join(&*path).to_string_lossy().into_owned();
+        }
+    }
+    if let Some(toml::Value::Table(python)) = lint.get_mut("python") {
+        let base = globset::escape(&dir.to_string_lossy());
+        anchor_ruff(python, &base);
+        for key in ["lint", "format"] {
+            if let Some(toml::Value::Table(section)) = python.get_mut(key) {
+                anchor_ruff(section, &base);
+            }
+        }
+    }
+}
+
+const RUFF_GLOB_LISTS: [&str; 4] = ["exclude", "extend-exclude", "include", "extend-include"];
+const RUFF_GLOB_TABLES: [&str; 3] = [
+    "per-file-ignores",
+    "extend-per-file-ignores",
+    "per-file-target-version",
+];
+
+fn anchor_ruff(options: &mut toml::Table, base: &str) {
+    for key in RUFF_GLOB_LISTS {
+        if let Some(toml::Value::Array(patterns)) = options.get_mut(key) {
+            for pattern in patterns {
+                if let toml::Value::String(text) = pattern {
+                    *text = from_folder(base, text);
+                }
+            }
+        }
+    }
+    for key in RUFF_GLOB_TABLES {
+        if let Some(toml::Value::Table(patterns)) = options.get_mut(key) {
+            *patterns = std::mem::take(patterns)
+                .into_iter()
+                .map(|(pattern, value)| (from_folder(base, &pattern), value))
+                .collect();
+        }
+    }
+}
+
+fn from_folder(base: &str, pattern: &str) -> String {
+    let (not, glob) = pattern
+        .strip_prefix('!')
+        .map_or(("", pattern), |glob| ("!", glob));
+    if !glob.contains('/') || glob.starts_with("**/") || Path::new(glob).is_absolute() {
+        return pattern.to_owned();
+    }
+    format!("{not}{base}/{}", glob.trim_start_matches("./"))
+}
+
 fn entries<'a>(table: &'a mut toml::Table, key: &str) -> impl Iterator<Item = &'a mut toml::Table> {
     let items = match table.get_mut(key) {
         Some(toml::Value::Array(items)) => items.as_mut_slice(),
@@ -854,7 +937,7 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     } else {
         format!("**/{pattern}")
     };
-    if normalized.ends_with("/**") || normalized.contains('*') {
+    if normalized.ends_with("/**") || normalized.replace("[*]", "").contains('*') {
         vec![normalized]
     } else {
         let below = format!("{normalized}/**");

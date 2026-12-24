@@ -45,6 +45,12 @@ impl Blocks {
     pub(crate) fn key(&self, _: &Path) -> String {
         String::new()
     }
+
+    pub(crate) const fn files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub(crate) const fn extend(&mut self, _: Self) {}
 }
 
 #[derive(Debug, Default)]
@@ -104,6 +110,18 @@ impl Unreadable {
     pub(crate) fn covers(&self, _: &Path) -> bool {
         match self.never {}
     }
+}
+
+pub(crate) const fn settings(_: &Config) -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) const fn sets_excludes(_: &Config) -> bool {
+    false
+}
+
+pub(crate) const fn cache_dir(_: &Config, _: &Path) -> Option<String> {
+    None
 }
 
 pub(crate) fn overrides(
