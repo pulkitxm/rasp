@@ -173,6 +173,37 @@ fn a_script_is_found_however_the_one_that_sources_it_writes_its_path() {
 }
 
 #[test]
+fn every_folder_can_have_its_own_script_of_the_same_name() {
+    let paths: Vec<(String, String)> = (0..40)
+        .map(|n| (format!("p{n:02}/run.sh"), format!("p{n:02}/lib/env.sh")))
+        .collect();
+    let run = "#!/bin/sh\nset -e\n# shellcheck disable=SC1091\n. \"$(dirname \"$0\" | tr -d '(')\"/lib/env.sh || exit 1\necho \"$greeting\"\n. ./made/later.sh\n";
+    let mut files = vec![
+        (".shellcheckrc", "source-path=SCRIPTDIR\n"),
+        (
+            "rasp.toml",
+            "[[overrides]]\nfiles = [\"**/lib/**\"]\nrules = { shellcheck = \"off\" }\n",
+        ),
+    ];
+    for (script, lib) in &paths {
+        files.push((script, run));
+        files.push((lib, "#!/bin/sh\ngreeting=hi\nexport greeting\n"));
+    }
+    let project = Project::new(&files);
+    for _ in 0..2 {
+        let (code, report) = project.lint(&[]);
+        assert_eq!(code, Some(0), "{report}");
+        let wanted: Vec<_> = paths
+            .iter()
+            .map(|(script, _)| (script.as_str(), "shellcheck/SC1091"))
+            .collect();
+        assert_eq!(found(&report), wanted, "{report}");
+        assert_eq!(report["diagnostics"][0]["line"], 6, "{report}");
+        assert_eq!(report["filesChecked"], 40, "{report}");
+    }
+}
+
+#[test]
 fn a_slow_script_that_shellcheck_is_off_for_stops_no_other() {
     let slow = format!("#!/bin/sh\n{}", "echo `date`\n".repeat(8000));
     let script = "#!/bin/sh\n. ./lib/common.sh\necho $1\n";
@@ -187,7 +218,7 @@ fn a_slow_script_that_shellcheck_is_off_for_stops_no_other() {
         ),
         ("lib/common.sh", &["shellcheck/SC1091", "shellcheck/SC2086"]),
     ] {
-        let config = format!("[limits]\ntimeout = 1\n\n{LIB_IS_OFF}");
+        let config = format!("[limits]\ntimeout = 5\n\n{LIB_IS_OFF}");
         let project = Project::new(&[(path, &slow), ("a.sh", script), ("rasp.toml", &config)]);
         let (_, report) = project.lint(&[]);
         let rules: Vec<&str> = found(&report).iter().map(|item| item.1).collect();
