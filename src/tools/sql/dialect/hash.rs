@@ -6,6 +6,17 @@ use sqruff_lib_core::parser::segments::ErasedSegment;
 use super::super::fixed::Setup;
 use super::Guess;
 
+pub(super) const WITH_COMMENTS: &[DialectKind] = &[
+    DialectKind::Ansi,
+    DialectKind::Mysql,
+    DialectKind::Mariadb,
+    DialectKind::Doris,
+    DialectKind::Starrocks,
+    DialectKind::Bigquery,
+    DialectKind::Snowflake,
+    DialectKind::Clickhouse,
+];
+
 const LONGEST_OPERATOR: usize = 16;
 
 fn operand(rest: &str) -> Option<&str> {
@@ -72,6 +83,9 @@ fn has_an_unclear_operator(tree: &ErasedSegment) -> bool {
 pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
     let comments = comments_in_statements(tree);
     if comments.iter().any(|word| is_an_operator(word.raw())) {
+        return true;
+    }
+    if !comments.is_empty() && !WITH_COMMENTS.contains(&guess.dialect) {
         return true;
     }
     if guess.shown == Some(guess.dialect) {

@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use self::syntax::Scores;
 use super::config;
 
 mod hash;
@@ -62,6 +63,7 @@ pub(super) struct Choice {
 #[derive(Debug)]
 pub(super) struct Signs {
     names_a_database: bool,
+    is_of_a_project: bool,
     shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
 }
@@ -413,17 +415,6 @@ fn place(file: &Path) -> (PathBuf, Project) {
     (file, project)
 }
 
-const WITH_HASH_COMMENTS: &[DialectKind] = &[
-    DialectKind::Ansi,
-    DialectKind::Mysql,
-    DialectKind::Mariadb,
-    DialectKind::Doris,
-    DialectKind::Starrocks,
-    DialectKind::Bigquery,
-    DialectKind::Snowflake,
-    DialectKind::Clickhouse,
-];
-
 const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
 
 pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -> Option<String> {
@@ -466,7 +457,7 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
 
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
     let shown = signs.shown.filter(|_| signs.names_a_database);
-    shown.is_some_and(|shown| !WITH_HASH_COMMENTS.contains(&shown))
+    shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {
@@ -496,7 +487,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| signs.shown.is_none());
+    let common = COMMON.iter().filter(|_| !signs.is_of_a_project);
     kin.map(because(false))
         .chain(common.map(because(true)))
         .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
@@ -519,6 +510,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         if evidence.rank.settles() {
             return Signs {
                 names_a_database: true,
+                is_of_a_project: true,
                 shown: choice.shown,
                 choices: vec![choice],
             };
@@ -533,11 +525,12 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     );
     let names_a_database = !choices.is_empty();
     let mut shown = choices.first().map(|choice| choice.dialect);
-    let (clear, others) = syntax::dialects(text);
+    let Scores { clear, all } = syntax::dialects(text);
     let syntax = |dialect| of(dialect, "their syntax");
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
+    let mut known = shown;
     shown = shown.or(around);
     choices.extend(around.map(|dialect| of(dialect, "the syntax of the files around them")));
     let nearest = RANKS.iter().filter_map(|rank| {
@@ -545,10 +538,16 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         Some(project.because(nearest))
     });
     let nearest: Vec<_> = nearest.collect();
-    shown = shown.or_else(|| nearest.first().map(|choice| choice.dialect));
+    let of_the_project = nearest.first().map(|choice| choice.dialect);
+    known = known.or(of_the_project);
+    shown = shown.or(of_the_project);
     choices.extend(nearest);
-    let fits = |other: &DialectKind| shown.is_none_or(|shown| are_kin(shown, *other));
-    choices.extend(others.into_iter().filter(fits).map(syntax));
+    let of_known = all
+        .iter()
+        .filter(|(dialect, _)| known.is_some_and(|known| are_kin(known, *dialect)));
+    let least = of_known.map(|(_, score)| *score).max().unwrap_or(0);
+    let others = all.iter().filter(|(_, score)| *score > least);
+    choices.extend(others.map(|(dialect, _)| syntax(*dialect)));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
@@ -557,6 +556,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     }
     Signs {
         names_a_database,
+        is_of_a_project: known.is_some(),
         shown,
         choices,
     }

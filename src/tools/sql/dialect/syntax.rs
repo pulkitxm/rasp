@@ -293,13 +293,21 @@ const HEADERS: &[(&str, DialectKind)] = &[
 ];
 
 pub(super) fn dialect(text: &str) -> Option<DialectKind> {
-    dialects(text).0
+    dialects(text).clear
 }
 
-pub(super) fn dialects(text: &str) -> (Option<DialectKind>, Vec<DialectKind>) {
+pub(super) struct Scores {
+    pub(super) clear: Option<DialectKind>,
+    pub(super) all: Vec<(DialectKind, u32)>,
+}
+
+pub(super) fn dialects(text: &str) -> Scores {
     let Tokens { words, header } = Tokens::of(text);
     if header.is_some() {
-        return (header, Vec::new());
+        return Scores {
+            clear: header,
+            all: Vec::new(),
+        };
     }
     let mut scores: Vec<(DialectKind, u32)> = Vec::new();
     for (sign, points) in SIGNS {
@@ -318,8 +326,7 @@ pub(super) fn dialects(text: &str) -> (Option<DialectKind>, Vec<DialectKind>) {
     let next = scores.get(1).map_or(0, |(_, score)| *score);
     let clear = scores.first().filter(|(_, score)| *score > next);
     let clear = clear.map(|(dialect, _)| *dialect);
-    let all = scores.into_iter().map(|(dialect, _)| dialect).collect();
-    (clear, all)
+    Scores { clear, all: scores }
 }
 
 struct Tokens {
