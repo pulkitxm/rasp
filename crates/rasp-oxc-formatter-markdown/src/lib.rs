@@ -14,10 +14,12 @@
 //! assert_eq!(out, "# Title\n");
 //! ```
 
+mod attribute_lines;
 mod context;
 mod format;
 #[cfg(test)]
 mod generate;
+pub mod mdx;
 mod options;
 mod parser;
 mod print;

@@ -25,8 +25,9 @@ use crate::{
 };
 
 use super::{
-    MarkdownFormatter, blockquote, code, column_of, format_with, inline, join_pieces, line_shape,
-    link, list, python_block, table, with_depth, write_indented_lines, write_lines, write_verbatim,
+    MarkdownFormatter, blockquote, code, column_of, ends_in_closing_hashes, format_with, inline,
+    join_pieces, line_shape, link, list, python_block, table, with_depth, write_indented_lines,
+    write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -243,32 +244,47 @@ pub fn write_definition_list(
     index: usize,
     f: &mut MarkdownFormatter<'_, '_>,
 ) -> Option<usize> {
-    let end = definition_end(siblings, index, f)?;
-    let column = column_of(f.context().source_text().as_str(), siblings[index].span().start);
-    write_kept_blocks(&siblings[index..=end], column, f);
-    Some(end)
+    let list = definition_list(siblings, index, f.context().source_text().as_str())?;
+    write_kept_blocks(&siblings[index..=list.end], list.column, f);
+    Some(list.end)
 }
 
 pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
     let [first, ..] = blocks else { return };
     let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
-    let lines = f.context().slice(span).trim_end_matches('\n').split('\n').enumerate();
-    write_lines(
-        lines.map(|(index, line)| {
-            let prefix = line.bytes().take(column).take_while(|byte| matches!(byte, b' ' | b'>'));
-            if index == 0 { line } else { &line[prefix.count()..] }
-        }),
-        exact_line_breaks(1),
-        f,
-    );
+    let mut start = span.start as usize;
+    for (index, line) in f.context().slice(span).trim_end_matches('\n').split('\n').enumerate() {
+        let body = line.trim_start_matches([' ', '\t', '>']);
+        let before = f.context().moved_from(start + line.len() - body.len());
+        start += line.len() + 1;
+        let (padding, line) = match before {
+            _ if index == 0 => (0, line),
+            Some(before) if width(before) <= column => (0, body),
+            Some(before) => (width(before) - column, body),
+            None => without_prefix(line, column),
+        };
+        if index > 0 {
+            write!(f, exact_line_breaks(1));
+        }
+        if !line.is_empty() {
+            for _ in 0..padding {
+                write!(f, token(" "));
+            }
+            write!(f, text(line));
+        }
+    }
 }
 
-pub fn definition_end(
+pub struct DefinitionList {
+    pub end: usize,
+    pub column: usize,
+}
+
+pub fn definition_list(
     siblings: &[Block<'_>],
     index: usize,
-    f: &MarkdownFormatter<'_, '_>,
-) -> Option<usize> {
-    let source = f.context().source_text().as_str();
+    source: &str,
+) -> Option<DefinitionList> {
     let Block::Paragraph(paragraph) = &siblings[index] else { return None };
     let mut start = paragraph.span.start as usize;
     let marker = paragraph
@@ -282,16 +298,52 @@ pub fn definition_end(
             text.strip_prefix(':')?.starts_with([' ', '\t']).then_some(at)
         })
         .last()?;
-    let column = source[..marker].len() - source[..marker].rfind('\n').map_or(0, |line| line + 1);
+    let marker = line_before(source, marker);
     let inside = siblings[index + 1..]
         .iter()
         .take_while(|block| {
-            let text = &source[block.span().start as usize..];
-            let indent = text.len() - text.trim_start_matches(' ').len();
-            column_of(source, block.span().start) + indent > column
+            let start = block.span().start as usize;
+            let text = &source[start..];
+            let indent = text.len() - text.trim_start_matches([' ', '\t']).len();
+            width(line_before(source, start + indent)) > width(marker)
         })
         .count();
-    (inside > 0).then_some(index + inside)
+    let term = line_before(source, paragraph.span.start as usize);
+    let quotes = |prefix: &str| prefix.bytes().filter(|&byte| byte == b'>').count();
+    let column =
+        if quotes(term) == quotes(marker) { width(term).min(width(marker)) } else { width(term) };
+    (inside > 0).then_some(DefinitionList { end: index + inside, column })
+}
+
+fn line_before(source: &str, offset: usize) -> &str {
+    &source[source[..offset].rfind('\n').map_or(0, |line| line + 1)..offset]
+}
+
+fn next_column(column: usize, byte: u8) -> usize {
+    if byte == b'\t' { column / 4 * 4 + 4 } else { column + 1 }
+}
+
+fn width(prefix: &str) -> usize {
+    prefix.bytes().fold(0, next_column)
+}
+
+fn without_prefix(line: &str, column: usize) -> (usize, &str) {
+    let mut at = 0;
+    let mut start = 0;
+    for byte in line.bytes() {
+        if at >= column || !matches!(byte, b' ' | b'\t' | b'>') {
+            break;
+        }
+        at = next_column(at, byte);
+        start += 1;
+    }
+    let rest = &line[start..];
+    let text = rest.trim_start_matches([' ', '\t']);
+    let indent = &rest[..rest.len() - text.len()];
+    if at <= column && (column == 0 || !indent.contains('\t')) {
+        return (0, rest);
+    }
+    (indent.bytes().fold(at, next_column).saturating_sub(column), text)
 }
 
 fn ends_in_open_math(block: &Block<'_>, source: &str) -> bool {
@@ -715,6 +767,13 @@ fn write_heading<'a>(
             with_depth(f, MarkdownFormatContext::no_wrap_depth, |f| {
                 inline::write_inlines(&heading.children, inline::InlineParent::default(), f);
             });
+            if let [first, .., last] | [first @ last] = heading.children.as_slice() {
+                let source = f.context().source_text();
+                let content = source.slice_range(first.span().start, last.span().end);
+                if ends_in_closing_hashes(content) {
+                    write!(f, token(" #"));
+                }
+            }
         }
         HeadingKind::Setext { underline, .. } => {
             // Multi-line like a paragraph: its source lines get the paragraph's line rules
@@ -743,7 +802,14 @@ fn write_footnote_definition<'a>(
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
     f.context().enter_container(Container::Indent(4));
-    let first = format_with(|f| write_block(first_child, children, 0, parent, f)).memoized();
+    let first_end =
+        definition_list(children, 0, f.context().source_text().as_str()).map_or(0, |list| list.end);
+    let first = format_with(|f| {
+        if write_definition_list(children, 0, f).is_none() {
+            write_block(first_child, children, 0, parent, f);
+        }
+    })
+    .memoized();
     let on_label_line = matches!(children.as_slice(), [Block::Paragraph(_)])
         && f.options().prose_wrap != ProseWrap::Always
         && !first.inspect(f).will_break();
@@ -753,9 +819,13 @@ fn write_footnote_definition<'a>(
         } else {
             write!(f, group(&format_args!(soft_line_break_or_space(), first)));
         }
-        for index in 1..children.len() {
+        let mut index = first_end + 1;
+        while index < children.len() {
             write_gap(children, index, parent, f);
-            write_block(&children[index], children, index, parent, f);
+            index = write_definition_list(children, index, f).unwrap_or_else(|| {
+                write_block(&children[index], children, index, parent, f);
+                index
+            }) + 1;
         }
     });
     // Also on the label's line: the 4-space guard of a block-start-looking line counts from the content column

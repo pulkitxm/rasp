@@ -292,6 +292,7 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
             (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
                 || item.raw
                 || t.is_non_html_sfc_block(id)
+                || t.holds_markdown(id)
         }
     }
 }

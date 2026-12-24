@@ -101,6 +101,7 @@ impl Caches {
         settled: &Settled,
     ) {
         if let (Some(results), Some(pending)) = (self.get(tool), pending)
+            && !tools::asked_the_project(path)
             && self
                 .settings
                 .still_hold(&tools::SettingsKeys::default(), path)

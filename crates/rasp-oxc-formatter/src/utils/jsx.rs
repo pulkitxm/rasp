@@ -134,6 +134,12 @@ pub fn is_whitespace_sensitive_element(name: &JSXElementName<'_>) -> bool {
     name.get_identifier_name().is_some_and(|name| name == "fbt")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsxWhitespace {
+    Text,
+    Expression,
+}
+
 #[derive(Debug, Clone)]
 pub enum JsxChild<'a, 'b> {
     /// A Single word in a JSX text. For example, the words for `a b\nc` are `[a, b, c]`
@@ -157,7 +163,7 @@ pub enum JsxChild<'a, 'b> {
     /// <div>a b</div>
     /// ```
     /// The space between `a` and `b` is not considered a whitespace.
-    Whitespace,
+    Whitespace(JsxWhitespace),
 
     /// A new line at the start or end of a JSXText with meaningful content. (that isn't all whitespace
     /// and contains a new line).
@@ -323,7 +329,7 @@ pub fn jsx_split_children<'a, 'b>(
 
                                 builder.entry(JsxChild::Newline);
                             } else {
-                                builder.entry(JsxChild::Whitespace);
+                                builder.entry(JsxChild::Whitespace(JsxWhitespace::Text));
                             }
                         }
                         _ => unreachable!(),
@@ -338,7 +344,7 @@ pub fn jsx_split_children<'a, 'b>(
                                 if whitespace.contains(['\n', '\r']) {
                                     builder.entry(JsxChild::Newline);
                                 } else {
-                                    builder.entry(JsxChild::Whitespace);
+                                    builder.entry(JsxChild::Whitespace(JsxWhitespace::Text));
                                 }
                             }
                         }
@@ -364,7 +370,7 @@ pub fn jsx_split_children<'a, 'b>(
             JSXChild::ExpressionContainer(container)
                 if is_whitespace_jsx_expression(container.as_ref(), comments) =>
             {
-                builder.entry(JsxChild::Whitespace);
+                builder.entry(JsxChild::Whitespace(JsxWhitespace::Expression));
             }
             _ => {
                 builder.entry(JsxChild::NonText(child));
@@ -392,8 +398,10 @@ impl<'a, 'b> JsxSplitChildrenBuilder<'a, 'b> {
 
     fn entry(&mut self, child: JsxChild<'a, 'b>) {
         match self.buffer.last_mut() {
-            Some(last @ (JsxChild::EmptyLine | JsxChild::Newline | JsxChild::Whitespace)) => {
-                if matches!(child, JsxChild::Whitespace) {
+            Some(JsxChild::Whitespace(JsxWhitespace::Expression))
+                if matches!(child, JsxChild::Whitespace(_)) => {}
+            Some(last @ (JsxChild::EmptyLine | JsxChild::Newline | JsxChild::Whitespace(_))) => {
+                if matches!(child, JsxChild::Whitespace(_)) {
                     *last = child;
                 } else if matches!(child, JsxChild::NonText(_) | JsxChild::Word(_)) {
                     self.buffer.push(child);

@@ -54,6 +54,10 @@ fn indented(depth: usize, unit: &str, line: &str, last: &str) -> String {
         + last
 }
 
+fn brackets(depth: usize) -> String {
+    format!("{}{}", "[".repeat(depth), "]".repeat(depth))
+}
+
 fn nested(depth: usize) -> Vec<(&'static str, String)> {
     let wrap = |open: &str, inner: &str, close: &str| {
         format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
@@ -63,6 +67,21 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
         ("footnotes.md", format!("{}x\n", "[^a]: ".repeat(depth))),
+        ("quotes.mdx", format!("{} x\n", ">".repeat(depth))),
+        ("array.mdx", format!("{{{}}}\n", brackets(depth - 1))),
+        ("inline.mdx", format!("a {{{}}} b\n", brackets(depth - 1))),
+        (
+            "module.mdx",
+            format!("# a\n\nexport const a = {};\n", brackets(depth)),
+        ),
+        (
+            "attribute.mdx",
+            format!("<A b={{{}}} />\n", brackets(depth - 2)),
+        ),
+        (
+            "fence.md",
+            format!("```mdx\n{{{}}}\n```\n", brackets(depth - 1)),
+        ),
         ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (
             "loops.js",
@@ -156,6 +175,16 @@ fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
     })
 }
 
+fn assert_next_check_passes(root: &Path) {
+    let left = rasp(root, &["fmt", "--check", "quotes.mdx"]);
+    let text = printed(&left);
+    assert_eq!(left.status.code(), Some(2), "{text}");
+    assert!(text.contains("it is nested too deeply"), "{text}");
+    std::fs::remove_file(root.join("quotes.mdx")).unwrap();
+    let again = rasp(root, &["fmt", "--check", "."]);
+    assert!(again.status.success(), "{}", printed(&again));
+}
+
 #[test]
 fn every_language_formats_1000_levels_and_rejects_1001() {
     let files = nested(1000);
@@ -163,8 +192,7 @@ fn every_language_formats_1000_levels_and_rejects_1001() {
     let output = rasp(&root, &["fmt", "."]);
     assert!(output.status.success(), "{}", printed(&output));
     assert_same_content(&root, &files);
-    let again = rasp(&root, &["fmt", "--check", "."]);
-    assert!(again.status.success(), "{}", printed(&again));
+    assert_next_check_passes(&root);
 
     let files = nested(1001);
     let (_dir, root) = project(&files);
@@ -189,12 +217,7 @@ fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
         let output = rasp(&root, &["fmt", "."]);
         assert!(output.status.success(), "{}", printed(&output));
         assert_same_content(&root, &files);
-        let again = rasp(&root, &["fmt", "--check", "."]);
-        assert!(
-            again.status.success(),
-            "tabWidth {tab_width}: {}",
-            printed(&again)
-        );
+        assert_next_check_passes(&root);
     }
 }
 
@@ -496,6 +519,27 @@ fn chains_that_overflowed_before_are_reported_without_aborting() {
     let labels = generate(70_000, |i| format!("l{i}: "));
     let files = vec![
         ("labels.js", format!("{labels}x;\n")),
+        ("expression.mdx", format!("{{{}}}\n", brackets(40_000))),
+        (
+            "unclosed.mdx",
+            format!("{}{{{}}}\n", "{ `\n\n".repeat(200), brackets(40_000)),
+        ),
+        (
+            "ternary.mdx",
+            format!("{{{}c}}\n", "a ? b : ".repeat(40_000)),
+        ),
+        (
+            "elements.mdx",
+            format!(
+                "{}\n\n{}\n",
+                "<p>\n\n".repeat(20_000),
+                "</p>\n\n".repeat(20_000)
+            ),
+        ),
+        (
+            "fragments.mdx",
+            format!("{}{}\n", "<>".repeat(40_000), "</>".repeat(40_000)),
+        ),
         (
             "emphasis.md",
             format!("{} b{}\n", "*a ".repeat(100_000), " a*".repeat(100_000)),
@@ -629,6 +673,37 @@ fn deep_chains_of_operators_and_types_never_stop_the_others() {
 }
 
 #[test]
+fn deep_code_in_mdx_and_front_matter_is_an_error_wherever_it_stands() {
+    let deep = brackets(40000);
+    let files = [
+        ("bom.mdx", format!("\u{feff}export const a = {deep}\n")),
+        ("tab.mdx", format!("export\tconst a = {deep}\n")),
+        ("matter.mdx", format!("---\na: {deep}\n---\n\nb\n")),
+        ("matter.md", format!("---\na: {deep}\n---\n\nb\n")),
+        ("other.md", format!("export const a = {deep}\n")),
+        (
+            ".prettierrc",
+            r#"{"overrides":[{"files":"other.md","options":{"parser":"mdx"}}]}"#.to_owned(),
+        ),
+    ];
+    let (_dir, root) = project(&files);
+    for (name, _) in files.iter().filter(|(name, _)| *name != ".prettierrc") {
+        let output = rasp(&root, &["fmt", "--no-cache", name]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{name}: {}",
+            printed(&output)
+        );
+        assert!(
+            printed(&output).contains(TOO_DEEP),
+            "{name}: {}",
+            printed(&output)
+        );
+    }
+}
+
+#[test]
 fn long_lists_of_comparisons_and_shifts_are_formatted() {
     let list = |item: &str| item.repeat(3000);
     let (_dir, root) = project(&[
@@ -653,4 +728,37 @@ fn long_lists_of_comparisons_and_shifts_are_formatted() {
     assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
     let output = rasp(&root, &["fmt", "--check", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+}
+
+#[test]
+fn text_in_front_matter_is_no_nesting() {
+    for line in ["  x { y\n", "  x <none>\n"] {
+        let text = format!("---\na: |\n{}---\n\n# b\n", line.repeat(1100));
+        let (_dir, root) = project(&[("page.mdx", text)]);
+        let output = rasp(&root, &["fmt", "--check", "--no-cache"]);
+        assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+    }
+}
+
+#[test]
+fn a_rule_that_looks_like_front_matter_hides_no_nesting() {
+    let deep = format!("{}{}", "[".repeat(20_000), "]".repeat(20_000));
+    for (index, text) in [
+        format!("----\n\na: |\n  <A b={{{deep}}}/>\n\n---\n"),
+        format!("----\n\nexport const a = {deep}\n\n---\n"),
+        format!("--- - x\n\n<A b={{{deep}}}/>\n\n---\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (_dir, root) = project(&[("page.mdx", text)]);
+        let output = rasp(&root, &["fmt", "--check", "--no-cache"]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{index}: {}",
+            printed(&output)
+        );
+        assert!(printed(&output).contains("nested more than 1000 levels deep"));
+    }
 }

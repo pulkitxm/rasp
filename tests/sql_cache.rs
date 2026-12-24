@@ -91,7 +91,7 @@ fn sql_files_are_known_until_they_or_their_settings_change() {
     assert!(start.contains("could not be parsed"), "{start}");
     let kept = || {
         let stats = rasp(root, Some(cache), &["cache", "stats"]);
-        assert!(stats.contains("fmt-sqruff  7 files"), "{stats}");
+        assert!(stats.contains("fmt-sqruff  6 files"), "{stats}");
         assert!(stats.contains("lint-sqruff 6 files"), "{stats}");
     };
     kept();
@@ -140,4 +140,23 @@ fn a_known_sql_file_is_written_as_without_the_cache() {
             "{rel}"
         );
     }
+}
+
+#[test]
+fn a_dialect_that_the_project_shows_is_not_remembered() {
+    let (_dir, root) = project();
+    let cache = tempfile::tempdir().unwrap();
+    let cache = cache.path();
+    let depends = |package: &str| format!("{{\"dependencies\": {{\"{package}\": \"1\"}}}}\n");
+    write(&root, "unread.sql", "SELECT a FROM t WHERE (;\n");
+    write(&root, "table.sql", "ALTER TABLE t DROP CONSTRAINT p;\n");
+    write(&root, "package.json", &depends("pg"));
+    let postgres = same(&root, cache, "a driver of postgres");
+    assert!(postgres.contains("postgres"), "{postgres}");
+    write(&root, "package.json", &depends("mysql2"));
+    let mysql = same(&root, cache, "a driver of mysql");
+    assert!(mysql.contains("mysql"), "{mysql}");
+    write(&root, "rasp.toml", "[sql]\ndialect = \"postgres\"\n");
+    let set = same(&root, cache, "a dialect in rasp.toml");
+    assert!(!set.contains("no SQL dialect is set"), "{set}");
 }

@@ -1,5 +1,5 @@
 use crate::parser::{
-    Parser, Span,
+    Parser, ParserReturn, Span,
     ast::{Block, Root},
 };
 use oxc_allocator::Allocator;
@@ -12,11 +12,12 @@ use oxc_formatter_core::{
 };
 
 use crate::{
+    attribute_lines::{as_liquid, attribute_lines, liquid_starts},
     context::MarkdownFormatContext,
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::{nests_python_block, part_python_blocks},
-    tag_lines::{outside_lines, settle_tag_lines},
+    tag_lines::{MovedTag, outside_lines, settle_tag_lines},
 };
 
 /// Parse `source_text` as a Markdown document and build its formatter IR.
@@ -62,7 +63,8 @@ pub fn format_with_session<'a>(
 
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, false)
         .with_front_matter(parsed.front_matter.is_some())
-        .with_outside_lines(parsed.outside_lines);
+        .with_outside_lines(parsed.outside_lines)
+        .with_moved_tags(parsed.moved_tags);
     // A root `Document` owns a fresh Tailwind class scope (a fenced code block's classes join it)
     let session = session.with_new_tailwind_scope();
     let mut state = FormatState::new_with_session(context, session.clone());
@@ -90,6 +92,7 @@ pub struct ParsedMarkdown<'a> {
     /// (what the parser saw; a verbatim slice overlapping it prints the blanks, as Prettier's does).
     pub source: &'a str,
     pub outside_lines: &'a [(usize, usize)],
+    pub moved_tags: &'a [(usize, &'a str)],
     /// The leading `---` / `+++` block (it is not markdown), sliced from the unblanked source.
     pub front_matter: Option<FrontMatter<'a>>,
     has_bom: bool,
@@ -153,13 +156,42 @@ pub fn format_to_ir<'a>(
     let options = with_nested_python_blocks(options, &parsed);
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, in_js_template)
         .with_front_matter(parsed.front_matter.is_some())
-        .with_outside_lines(parsed.outside_lines);
+        .with_outside_lines(parsed.outside_lines)
+        .with_moved_tags(parsed.moved_tags);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
 
     write!(&mut buffer, FormatMarkdownEmbedded { parsed: &parsed });
 
     Ok(EmbeddedIr { ir: buffer.into_vec() })
+}
+
+pub fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
+    parse_lines(allocator, source, false)
+}
+
+pub fn parse_lines<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    folds_tag_lines: bool,
+) -> ParserReturn<'a> {
+    let mut attributes = attribute_lines(source);
+    loop {
+        let masked: &'a str = if attributes.is_empty() {
+            source
+        } else {
+            allocator.alloc_str(&as_liquid(source, &attributes))
+        };
+        let parser = Parser::new(allocator, masked);
+        let parser = if folds_tag_lines { parser.folding_tag_lines() } else { parser };
+        let ret = parser.parse();
+        let liquid = liquid_starts(&ret.root, masked);
+        let found = attributes.len();
+        attributes.retain(|start| liquid.binary_search(start).is_ok());
+        if attributes.len() == found {
+            return ret;
+        }
+    }
 }
 
 fn with_nested_python_blocks(
@@ -226,7 +258,7 @@ fn parse_root<'a>(
         None => unblanked,
     };
 
-    let mut ret = Parser::new(allocator, source).parse();
+    let mut ret = parse_with_attributes(allocator, source);
     if !directives_fit(&ret.root.children) {
         return Err(OxcDiagnostic::error(format!(
             "Directives are nested more than {MAX_NESTED_DIRECTIVES} levels deep, too deep to format"
@@ -234,7 +266,7 @@ fn parse_root<'a>(
     }
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);
-        ret = Parser::new(allocator, source).parse();
+        ret = parse_with_attributes(allocator, source);
     }
     let (source, outside_tags, ret) = settle_tag_lines(allocator, source, ret, EXACT_BYTES);
     if let Some(diagnostic) = ret.diagnostics.first() {
@@ -247,8 +279,11 @@ fn parse_root<'a>(
 
     let outside_lines = outside_lines(root, source, &outside_tags);
     let outside_lines: &'a [(usize, usize)] = allocator.alloc_slice_copy(&outside_lines);
+    let moved_tag = |tag: &MovedTag<'a>| (tag.at, tag.before);
+    let moved_tags: Vec<(usize, &'a str)> = outside_tags.iter().map(moved_tag).collect();
+    let moved_tags: &'a [(usize, &'a str)] = allocator.alloc_slice_copy(&moved_tags);
 
-    Ok(ParsedMarkdown { root, blanks, source, outside_lines, front_matter, has_bom })
+    Ok(ParsedMarkdown { root, blanks, source, outside_lines, moved_tags, front_matter, has_bom })
 }
 
 /// Emits the front matter and the blocks with the final newline.

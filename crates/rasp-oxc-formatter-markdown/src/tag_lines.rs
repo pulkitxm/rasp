@@ -2,9 +2,12 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 
-use crate::parser::{
-    Parser, ParserReturn, Span,
-    ast::{Block, Root},
+use crate::{
+    format::{parse_lines, parse_with_attributes},
+    parser::{
+        ParserReturn, Span,
+        ast::{Block, Root},
+    },
 };
 
 #[cfg(test)]
@@ -25,15 +28,22 @@ pub struct TagLine {
     pub depth: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MovedTag<'a> {
+    pub at: usize,
+    pub before: &'a str,
+    pub depth: Option<usize>,
+}
+
 const FOLDS: usize = 16;
 
-struct Joined {
+struct Joined<'a> {
     text: String,
-    outside: Vec<(usize, usize)>,
+    outside: Vec<MovedTag<'a>>,
     lines: Vec<(usize, usize)>,
 }
 
-type Settled<'a> = (&'a str, Vec<(usize, usize)>, ParserReturn<'a>);
+type Settled<'a> = (&'a str, Vec<MovedTag<'a>>, ParserReturn<'a>);
 
 pub fn settle_tag_lines<'a>(
     allocator: &'a Allocator,
@@ -56,21 +66,21 @@ pub fn settle_tag_lines<'a>(
         source = allocator.alloc_str(&joined.text);
         outside = joined.outside;
         read += source.len();
-        ret = Parser::new(allocator, source).parse();
+        ret = parse_with_attributes(allocator, source);
     }
     (source, outside, ret)
 }
 
 fn fold_tag_lines<'a>(
     allocator: &'a Allocator,
-    source: &str,
-    outside: &[(usize, usize)],
+    source: &'a str,
+    outside: &[MovedTag<'a>],
 ) -> Option<Settled<'a>> {
     let folding = Allocator::default();
-    let found = Parser::new(&folding, source).folding_tag_lines().parse().tag_lines;
+    let found = parse_lines(&folding, source, true).tag_lines;
     let joined = join_tag_lines(&found, source, outside)?;
     let source = allocator.alloc_str(&joined.text);
-    let ret = Parser::new(allocator, source).parse();
+    let ret = parse_with_attributes(allocator, source);
     continue_their_blocks(&ret.root, source, &joined.lines).then_some((source, joined.outside, ret))
 }
 
@@ -89,14 +99,18 @@ fn continue_their_blocks(root: &Root<'_>, source: &str, lines: &[(usize, usize)]
     })
 }
 
-fn join_tag_lines(lines: &[TagLine], source: &str, outside: &[(usize, usize)]) -> Option<Joined> {
+fn join_tag_lines<'a>(
+    lines: &[TagLine],
+    source: &'a str,
+    outside: &[MovedTag<'a>],
+) -> Option<Joined<'a>> {
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::with_capacity(outside.len() + lines.len());
     let mut outside = outside.iter().peekable();
     let mut copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
-        while let Some((tag, depth)) = outside.next_if(|(tag, _)| *tag < part.end) {
-            if *tag >= part.start {
-                moved.push((joined.len() + tag - part.start, *depth));
+        while let Some(tag) = outside.next_if(|tag| tag.at < part.end) {
+            if tag.at >= part.start {
+                moved.push(MovedTag { at: joined.len() + tag.at - part.start, ..*tag });
             }
         }
         joined.push_str(&source[part]);
@@ -112,9 +126,8 @@ fn join_tag_lines(lines: &[TagLine], source: &str, outside: &[(usize, usize)]) -
         }
         copy(&mut joined, &mut moved, copied..line.start);
         joined.extend(source[prefix.clone()].chars().map(blanked));
-        if let Some(depth) = line.depth {
-            moved.push((joined.len(), depth));
-        }
+        let before = &source[line.start..line.tag];
+        moved.push(MovedTag { at: joined.len(), before, depth: line.depth });
         if !joined.ends_with(&source[line.start..line.tag]) || line.tag - line.start != prefix.len()
         {
             placed.push((text, joined.len()));
@@ -133,13 +146,9 @@ pub fn line_start(source: &str, at: usize) -> usize {
     memchr::memrchr(b'\n', &source.as_bytes()[..at]).map_or(0, |end| end + 1)
 }
 
-pub fn outside_lines(
-    root: &Root<'_>,
-    source: &str,
-    tags: &[(usize, usize)],
-) -> Vec<(usize, usize)> {
+pub fn outside_lines(root: &Root<'_>, source: &str, tags: &[MovedTag]) -> Vec<(usize, usize)> {
     let mut lines = Vec::new();
-    if tags.is_empty() {
+    if tags.iter().all(|tag| tag.depth.is_none()) {
         return lines;
     }
     visit(&root.children, source, &mut Vec::new(), &mut |block, containers| {
@@ -151,7 +160,8 @@ pub fn outside_lines(
             let before = &line[..line.len() - text.len()];
             let at = start + before.len();
             start += line.len();
-            let tag = tags.binary_search_by_key(&at, |tag| tag.0).ok().map(|tag| tags[tag].1);
+            let tag =
+                tags.binary_search_by_key(&at, |tag| tag.at).ok().and_then(|tag| tags[tag].depth);
             let reached = tag.or_else(|| containers_reached(before, containers.iter().copied()));
             outside = match (outside, tag) {
                 (None, None) => continue,

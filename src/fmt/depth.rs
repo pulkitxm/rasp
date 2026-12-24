@@ -1,5 +1,8 @@
 use std::sync::LazyLock;
 
+#[cfg(feature = "js")]
+use oxc_formatter_core::spec::{parse_front_matter, split_bom};
+
 pub(crate) const MAX_NESTING: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +13,7 @@ pub(crate) enum Syntax {
     Toml,
     Graphql,
     Markdown,
+    Mdx,
     Markup { expressions: bool },
     Astro,
     Python,
@@ -22,11 +26,15 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
-        Syntax::Script { jsx } => Script::new(bytes, 0, jsx).run(false).0,
+        Syntax::Script { jsx } => Script::new(bytes, 0, jsx).run(Stop::End).0,
         Syntax::Css => plain(bytes, Comments::Css),
         Syntax::Toml | Syntax::Graphql => plain(bytes, Comments::Hash),
         Syntax::Yaml => yaml(text),
-        Syntax::Markdown => markdown(text),
+        Syntax::Markdown => split_front_matter(text).0.max(markdown(text)),
+        Syntax::Mdx => {
+            let (deepest, body) = split_front_matter(text);
+            deepest.max(markdown(text)).max(mdx(body))
+        }
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
         Syntax::Astro => Markup::new(true).scan(bytes, after_front_matter(bytes)),
         Syntax::Python => python(bytes),
@@ -43,7 +51,7 @@ pub(crate) enum Patterns {
 pub(crate) fn script(bytes: &[u8], jsx: bool, patterns: Patterns, limit: usize) -> (usize, usize) {
     let mut script = Script::new(bytes, 0, jsx);
     script.patterns = patterns;
-    script.scan(false, limit);
+    script.scan(Stop::End, limit);
     (script.deepest, script.total)
 }
 
@@ -62,6 +70,7 @@ fn for_language(info: &str) -> Option<Syntax> {
         "toml" => Syntax::Toml,
         "graphql" | "gql" => Syntax::Graphql,
         "md" | "markdown" => Syntax::Markdown,
+        "mdx" => Syntax::Mdx,
         "py" | "python" | "py3" | "python3" | "pyi" | "pycon" => Syntax::Python,
         "astro" => Syntax::Astro,
         "html" | "htm" | "vue" | "svelte" => Syntax::Markup {
@@ -648,6 +657,173 @@ fn markdown(text: &str) -> usize {
     deepest
 }
 
+const UNCLOSED_RUNS: usize = 64;
+
+#[cfg(not(feature = "js"))]
+const fn split_front_matter(text: &str) -> (usize, &str) {
+    (0, text)
+}
+
+#[cfg(feature = "js")]
+fn split_front_matter(text: &str) -> (usize, &str) {
+    let text = split_bom(text).1;
+    let Some(front_matter) = parse_front_matter(text) else {
+        return (0, text);
+    };
+    let syntax = if front_matter.start_delimiter == "+++" {
+        Syntax::Toml
+    } else {
+        Syntax::Yaml
+    };
+    let body = text.get(front_matter.raw.len()..).unwrap_or_default();
+    (nesting(front_matter.value, syntax), body)
+}
+
+fn is_module_line(line: &str) -> bool {
+    line.strip_prefix("import")
+        .or_else(|| line.strip_prefix("export"))
+        .is_some_and(|rest| rest.starts_with([' ', '\t']))
+}
+
+fn mdx(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut tags = Markup {
+        expressions: true,
+        jsx: true,
+        open: Vec::new(),
+    };
+    let mut deepest = 0;
+    let mut index = 0;
+    let mut unclosed = 0;
+    let mut line_start = true;
+    while let Some(&byte) = bytes.get(index) {
+        if std::mem::take(&mut line_start) {
+            let line = text.get(index..line_end(bytes, index)).unwrap_or_default();
+            if let Some(end) = fence_end(text, index, line) {
+                index = end;
+                line_start = true;
+                continue;
+            }
+            if is_module_line(line) {
+                let (inner, end) = Script::new(bytes, index, true).run(Stop::BlankLine);
+                deepest = deepest.max(inner);
+                if end < bytes.len() || inner > MAX_NESTING {
+                    index = end;
+                    continue;
+                }
+                unclosed += 1;
+            }
+        }
+        index = match byte {
+            b'\n' => {
+                line_start = true;
+                index + 1
+            }
+            b'\\' if bytes.get(index + 1).is_some_and(u8::is_ascii_punctuation) => index + 2,
+            b'`' => code_span_end(bytes, index),
+            b'<' if bytes.get(index + 1..index + 4) == Some(b"!--") => {
+                find(bytes, index + 4, b"-->").map_or(index + 4, |at| at + 3)
+            }
+            b'<' if bytes.get(index + 1) == Some(&b'/') => tags.close_tag(bytes, index + 2),
+            b'<' if bytes.get(index + 1) == Some(&b'>') => {
+                tags.open.push(String::new());
+                index + 2
+            }
+            b'<' if bytes.get(index + 1).is_some_and(|c| is_name_byte(*c)) => {
+                let (end, inner) = tags.open_tag(bytes, index + 1);
+                deepest = deepest.max(inner);
+                end
+            }
+            b'{' => {
+                let (inner, end) = Script::new(bytes, index, true).run(Stop::Root);
+                deepest = deepest.max(tags.open.len() + inner);
+                if end < bytes.len() {
+                    end
+                } else {
+                    unclosed += 1;
+                    index + 1
+                }
+            }
+            _ => index + 1,
+        };
+        deepest = deepest.max(tags.open.len());
+        if deepest > MAX_NESTING {
+            break;
+        }
+        if unclosed > UNCLOSED_RUNS {
+            return deepest.max(brackets(bytes));
+        }
+    }
+    deepest
+}
+
+fn brackets(bytes: &[u8]) -> usize {
+    let mut open = 0_usize;
+    let mut deepest = 0;
+    for byte in bytes {
+        match byte {
+            b'(' | b'[' | b'{' => open += 1,
+            b')' | b']' | b'}' => open = open.saturating_sub(1),
+            _ => {}
+        }
+        deepest = deepest.max(open);
+    }
+    deepest
+}
+
+fn fence_end(text: &str, start: usize, line: &str) -> Option<usize> {
+    let (_, body) = markdown_markers(line);
+    let marker = body.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let info = body.trim_start_matches(marker);
+    let run = body.len() - info.len();
+    if run < 3 || marker == '`' && info.contains('`') {
+        return None;
+    }
+    let mut index = start;
+    for (number, line) in text.get(start..)?.split_inclusive('\n').enumerate() {
+        index += line.len();
+        let body = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        let closes = body.len() >= run && body.trim_start_matches(marker).is_empty();
+        if number > 0 && closes {
+            break;
+        }
+    }
+    Some(index)
+}
+
+fn code_span_end(bytes: &[u8], start: usize) -> usize {
+    let run = |from: usize| {
+        bytes
+            .iter()
+            .skip(from)
+            .take_while(|byte| **byte == b'`')
+            .count()
+    };
+    let ticks = run(start);
+    let mut index = start + ticks;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'`' {
+            let next = run(index);
+            index += next;
+            if next == ticks {
+                return index;
+            }
+            continue;
+        }
+        let blank = byte == b'\n'
+            && bytes
+                .iter()
+                .skip(index + 1)
+                .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+                .is_none_or(|byte| *byte == b'\n');
+        if blank {
+            break;
+        }
+        index += 1;
+    }
+    start + ticks
+}
+
 fn without_code_spans(line: &str) -> String {
     let bytes = line.as_bytes();
     let mut kept = Vec::with_capacity(bytes.len());
@@ -742,6 +918,7 @@ const fn is_name_byte(byte: u8) -> bool {
 
 struct Markup {
     expressions: bool,
+    jsx: bool,
     open: Vec<String>,
 }
 
@@ -749,6 +926,7 @@ impl Markup {
     const fn new(expressions: bool) -> Self {
         Self {
             expressions,
+            jsx: false,
             open: Vec::new(),
         }
     }
@@ -775,7 +953,7 @@ impl Markup {
                 }
                 b'{' if self.expressions => {
                     let block = next;
-                    let (inner, end) = Script::new(bytes, index, true).run(true);
+                    let (inner, end) = Script::new(bytes, index, true).run(Stop::Root);
                     deepest = deepest.max(self.open.len() + inner);
                     if block == Some(b'#') {
                         self.open.push("{#".to_owned());
@@ -824,7 +1002,7 @@ impl Markup {
         let raw = bytes.get(start..start + length).unwrap_or_default();
         let name = String::from_utf8_lossy(raw).to_ascii_lowercase();
         let after = bytes.get(start + length).copied();
-        if name.ends_with(':')
+        if name.ends_with(':') && !self.jsx
             || !after.is_some_and(|c| c.is_ascii_whitespace() || c == b'>' || c == b'/')
         {
             return (start, self.open.len());
@@ -863,19 +1041,27 @@ impl Markup {
                                     || attr.starts_with(b"v-")
                             });
                     if script {
-                        deepest = deepest
-                            .max(self.open.len() + 1 + Script::new(value, 0, true).run(false).0);
+                        deepest = deepest.max(
+                            self.open.len() + 1 + Script::new(value, 0, true).run(Stop::End).0,
+                        );
                     }
                     index = end + 1;
                 }
                 b'{' if self.expressions => {
-                    let (inner, end) = Script::new(bytes, index, true).run(true);
+                    let (inner, end) = Script::new(bytes, index, true).run(Stop::Root);
                     deepest = deepest.max(self.open.len() + 1 + inner);
                     index = end;
                 }
                 _ => index += 1,
             }
         };
+        if self.jsx {
+            let inner = deepest.max(self.open.len() + 1);
+            if !self_closing {
+                self.open.push(name);
+            }
+            return (index, inner);
+        }
         let implied = implied_closes(&name);
         while self
             .open
@@ -945,6 +1131,13 @@ const ASSIGN: usize = 5;
 const ANGLE: usize = 6;
 const LABEL: usize = 7;
 const CHAINS: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    End,
+    Root,
+    BlankLine,
+}
 
 enum Frame {
     Code {
@@ -1141,15 +1334,31 @@ impl<'b> Script<'b> {
         self.ended_operand = false;
     }
 
-    fn run(mut self, stop_at_root: bool) -> (usize, usize) {
-        self.scan(stop_at_root, MAX_NESTING);
+    fn at_blank_line(&self) -> bool {
+        self.peek(0) == Some(b'\n')
+            && self
+                .bytes
+                .iter()
+                .skip(self.index + 1)
+                .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+                .is_none_or(|byte| *byte == b'\n')
+    }
+
+    fn run(mut self, stop: Stop) -> (usize, usize) {
+        self.scan(stop, MAX_NESTING);
         (self.deepest, self.index)
     }
 
-    fn scan(&mut self, stop_at_root: bool, limit: usize) {
+    fn scan(&mut self, stop: Stop, limit: usize) {
         let mut started = false;
         while self.index < self.bytes.len() && self.deepest <= limit {
-            if stop_at_root && started && self.frames.len() == 1 {
+            if self.frames.len() == 1
+                && match stop {
+                    Stop::End => false,
+                    Stop::Root => started,
+                    Stop::BlankLine => self.at_blank_line(),
+                }
+            {
                 break;
             }
             match self.frames.last() {
@@ -1458,7 +1667,7 @@ impl<'b> Script<'b> {
             let rest = self.bytes.get(self.index..).unwrap_or_default();
             let blank = rest
                 .iter()
-                .position(|byte| !byte.is_ascii_whitespace())
+                .position(|next| !next.is_ascii_whitespace() || byte != b'\n' && *next == b'\n')
                 .unwrap_or(rest.len());
             self.newline |= rest
                 .get(..blank)

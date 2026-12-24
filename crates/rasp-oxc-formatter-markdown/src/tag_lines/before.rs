@@ -2,20 +2,14 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 
-use super::{containers_reached, fold_tag_lines, settle_tag_lines, visit};
+use super::{MovedTag, containers_reached, fold_tag_lines, settle_tag_lines, visit};
 use crate::{
+    format::parse_with_attributes,
     generate::Rng,
-    parser::{
-        Parser,
-        ast::{Block, Root},
-    },
+    parser::ast::{Block, Root},
 };
 
-fn old_join_tag_lines(
-    root: &Root<'_>,
-    source: &str,
-    outside: &[(usize, usize)],
-) -> Option<(String, Vec<(usize, usize)>)> {
+fn old_join_tag_lines(root: &Root<'_>, source: &str, outside: &[OldTag]) -> Option<OldJoined> {
     let mut tags = Vec::new();
     visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
         if let Block::HtmlBlock(html) = block
@@ -54,31 +48,34 @@ fn old_join_tag_lines(
     });
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::new();
-    let copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
-        let known = outside.iter().filter(|(tag, _)| part.contains(tag));
-        moved.extend(known.map(|(tag, depth)| (joined.len() + tag - part.start, *depth)));
-        joined.push_str(&source[part]);
-    };
+    let copy =
+        |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
+            let known = outside.iter().filter(|tag| part.contains(&tag.0));
+            moved.extend(known.map(|(tag, before, depth)| {
+                (joined.len() + tag - part.start, before.clone(), *depth)
+            }));
+            joined.push_str(&source[part]);
+        };
     let mut copied = 0;
     for (next, tag, before_text, reached) in lines {
         copy(&mut joined, &mut moved, copied..next);
         joined.extend(before_text.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }));
-        if let Some(depth) = reached {
-            moved.push((joined.len(), depth));
-        }
+        moved.push((joined.len(), source[next..tag].to_owned(), reached));
         copied = tag;
     }
     copy(&mut joined, &mut moved, copied..source.len());
     (joined != source).then_some((joined, moved))
 }
 
-type OldJoined = (String, Vec<(usize, usize)>);
+type OldTag = (usize, String, Option<usize>);
+
+type OldJoined = (String, Vec<OldTag>);
 
 fn old_joins(source: &str) -> OldJoined {
     let (mut source, mut tags) = (source.to_owned(), Vec::new());
     loop {
         let allocator = Allocator::default();
-        let root = Parser::new(&allocator, &source).parse().root;
+        let root = parse_with_attributes(&allocator, &source).root;
         let Some((joined, moved)) = old_join_tag_lines(&root, &source, &tags) else {
             return (source, tags);
         };
@@ -96,9 +93,11 @@ fn without_blanks(source: &str) -> String {
 
 fn new_joins(source: &str, exact_bytes: usize) -> OldJoined {
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source).parse();
+    let source = allocator.alloc_str(source);
+    let ret = parse_with_attributes(&allocator, source);
     let (joined, tags, _) = settle_tag_lines(&allocator, source, ret, exact_bytes);
-    (joined.to_owned(), tags)
+    let old_tag = |tag: &MovedTag<'_>| (tag.at, tag.before.to_owned(), tag.depth);
+    (joined.to_owned(), tags.iter().map(old_tag).collect())
 }
 
 const PREFIXES: &[&str] = &[
