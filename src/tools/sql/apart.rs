@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use serde::{Deserialize, Serialize};
 
+use super::dialect::{self, Learned, Named, Told};
 use super::helper::{self, Outcome};
 use crate::child::Limits;
 use crate::fmt::stable::Settled;
@@ -57,6 +58,7 @@ pub(super) enum Work {
     },
     Keeps {
         after: String,
+        dialect: Option<Named>,
     },
     Scope {
         files: Files,
@@ -112,6 +114,7 @@ pub(super) struct Request {
     pub(super) work: Work,
     path: Name,
     pub(super) text: String,
+    told: Told,
 }
 
 impl Request {
@@ -120,6 +123,7 @@ impl Request {
             work: Work::Warm,
             path: Name::of(&self.path()),
             text: String::new(),
+            told: self.told,
         }
     }
 
@@ -157,7 +161,11 @@ pub(super) struct Asked<T> {
 
 #[derive(Serialize, Deserialize)]
 pub(super) enum Answer {
-    Told { id: u64, reply: Reply },
+    Told {
+        id: u64,
+        reply: Reply,
+        learned: Learned,
+    },
     Panicked(String),
     Workers(usize),
 }
@@ -187,6 +195,7 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
         work,
         path: Name::of(path),
         text: text.to_owned(),
+        told: dialect::told(),
     };
     if cfg!(test) {
         return super::answer(&request);
@@ -195,12 +204,25 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
         .unwrap_or_else(|reason| Reply::Crashed(format!("sqruff could not start: {reason}")))
 }
 
+impl Work {
+    const fn chooses_a_dialect(&self) -> bool {
+        matches!(self, Self::Settle | Self::Fix | Self::Lint { .. })
+    }
+}
+
+fn take(request: &Request, reply: Reply, learned: Learned) -> Reply {
+    if request.work.chooses_a_dialect() {
+        dialect::learn(&request.path(), learned);
+    }
+    reply
+}
+
 fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
     loop {
         let shared = helper::shared()?;
         let outcome = shared.ask(request, limits);
-        if let Outcome::Answered(reply) = outcome {
-            return Ok(reply);
+        if let Outcome::Answered(reply, learned) = outcome {
+            return Ok(take(request, reply, learned));
         }
         helper::replace(&shared);
         match outcome {
@@ -213,7 +235,7 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
     }
     let (outcome, ended) = helper::ask_alone(request, limits)?;
     let reason = match outcome {
-        Outcome::Answered(reply) => return Ok(reply),
+        Outcome::Answered(reply, learned) => return Ok(take(request, reply, learned)),
         Outcome::Stopped(stopped) => return Ok(Reply::Crashed(stopped.to_string())),
         Outcome::Panicked(panic) => panic,
         Outcome::Ended | Outcome::NeverStarted => match ended {
@@ -284,8 +306,10 @@ fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Er
             return Ok(());
         };
         let seat = super::seats::Seat::take();
+        dialect::follow(request.told);
         let reply = super::answer(&request);
+        let learned = dialect::learned(&request.path());
         drop(seat);
-        send(&Answer::Told { id, reply })?;
+        send(&Answer::Told { id, reply, learned })?;
     }
 }

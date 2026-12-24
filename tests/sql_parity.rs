@@ -137,6 +137,51 @@ fn lint_matches_sqruff_with_config_and_rasp_rules() {
     assert_eq!(rasp_findings(&root), filtered);
 }
 
+#[test]
+fn a_file_in_a_chosen_dialect_gets_the_findings_of_sqruff_in_that_dialect() {
+    let Some(sqruff) = official() else {
+        return;
+    };
+    for (dialect, text) in [
+        (
+            "mysql",
+            "create table `t` (`id` int not null auto_increment, Name longtext,primary key (`id`)) engine=InnoDB;\nselect a,b from `t`\n",
+        ),
+        (
+            "postgres",
+            "CREATE TABLE t (id serial,b jsonb);\nselect b->>'a'  as x,b::int4 from t where b @> '{}'::jsonb\n",
+        ),
+        (
+            "sqlite",
+            "CREATE TABLE t (id integer primary key autoincrement,b text);\nPRAGMA foreign_keys=on;\n",
+        ),
+        (
+            "tsql",
+            "create table [dbo].[t] ([a] NVARCHAR(50) not null,[b] int);\nGO\nselect top 1 [a],[b] from [dbo].[t];\nGO\n",
+        ),
+        (
+            "clickhouse",
+            "create table t (a UInt64,b LowCardinality(String)) engine = MergeTree() order by a;\n",
+        ),
+    ] {
+        let (_dir, root) = project(None);
+        std::fs::write(root.join(FILES[0].0), text).unwrap();
+        for (rel, _) in &FILES[1..] {
+            std::fs::write(root.join(rel), "SELECT 1;\n").unwrap();
+        }
+        let found = rasp_findings(&root);
+        let config = format!("[sqruff]\ndialect = {dialect}\n");
+        std::fs::write(root.join(".sqruff"), config).unwrap();
+        let want = sqruff_findings(&sqruff, &root);
+        assert!(!want.is_empty(), "{dialect}");
+        assert!(
+            want.iter().all(|key| key.3 != "sqruff/????"),
+            "{dialect}: {want:?}"
+        );
+        assert_eq!(found, want, "{dialect}");
+    }
+}
+
 fn check_fmt(config: &str) {
     let Some(sqruff) = official() else {
         return;

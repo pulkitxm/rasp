@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -20,11 +21,13 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
 #[cfg(feature = "sql")]
 pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
+mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 mod threads;
@@ -36,6 +39,7 @@ pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -51,7 +55,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-use crate::fmt::stable::{self, Settled};
+use crate::fmt::stable::Settled;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -135,6 +139,12 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+}
+
+impl FileFailure {
+    pub(crate) fn leaves_sql_unread(&self) -> bool {
+        self.tool == "sqruff"
+    }
 }
 
 impl std::fmt::Display for FileFailure {
@@ -352,17 +362,14 @@ pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> Result<bool> {
     Ok(true)
 }
 
-pub(crate) fn settle(
-    formatter: Formatter,
-    path: &Path,
-    text: &str,
-    config: &FmtConfig,
-) -> Result<Settled> {
-    #[cfg(feature = "sql")]
-    if formatter.is_sqruff() {
-        return sql::settle(path, text);
-    }
-    stable::settle(text, |text| format(formatter, path, text, config))
+#[cfg(feature = "sql")]
+pub(crate) fn settle(path: &Path, text: &str) -> Result<Settled> {
+    sql::settle(path, text)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) fn settle(_: &Path, _: &str) -> Result<Settled> {
+    Ok(Settled::Clean)
 }
 
 pub(crate) fn format(
@@ -462,13 +469,15 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
+    Formatter::Rustfmt,
+    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -484,6 +493,8 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
+        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
+        Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))

@@ -7,10 +7,13 @@ use sqruff_lib::ignore::IgnoreFile;
 
 use self::apart::{Files, Reply, Request, Verdict, Work};
 pub(crate) use self::apart::{HELPER, serve};
-use self::config::settings;
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::config::{Settings, settings};
+use self::dialect::Named;
+pub(crate) use self::dialect::{configure, take_note};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;
+use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
 use super::threads::largest_first;
 use super::{Corrected, FileFailure, Fixed, Found};
@@ -21,9 +24,15 @@ use crate::fmt::Left;
 use crate::fmt::stable::{self, Settled};
 
 mod apart;
+mod blocks;
+mod client;
 mod config;
+mod cover;
+mod dialect;
 mod engine;
 mod fixed;
+mod forms;
+mod grammar;
 mod guard;
 mod helper;
 mod indents;
@@ -33,10 +42,14 @@ mod literals;
 mod names;
 mod noqa;
 mod pieces;
+mod plsql;
+mod reader;
 mod rows;
 mod rules;
 mod seats;
 mod shapes;
+mod sources;
+mod template;
 mod trail;
 mod withheld;
 
@@ -96,9 +109,9 @@ fn answer(request: &Request) -> Reply {
             other => other.into(),
         }),
         Work::Lint { shown } => lint_file(path, shown, text),
-        Work::Keeps { after } => settings(path)
-            .and_then(|settings| Setup::of(settings, text, Use::Format))
-            .map(|setup| Reply::Keeps(same_code(&setup, text, after).is_ok())),
+        Work::Keeps { after, dialect } => {
+            stays_the_same(path, dialect.as_ref(), text, after).map(Reply::Keeps)
+        }
         Work::Scope {
             files,
             formats,
@@ -125,12 +138,41 @@ impl From<Rewritten> for Reply {
 fn format_file(path: &Path, text: &str) -> Result<Rewritten> {
     let settings = settings(path)?;
     Limits::new(&settings, Use::Format)?.require(text)?;
-    pieces::format(path, &settings, text)
+    let reader = Reader {
+        path,
+        text,
+        settings,
+        used_for: Use::Format,
+    };
+    let read = |setup: &Setup, settings: &Settings| pieces::format(setup, settings, path, text);
+    let failure = |_: &Setup, rewritten: &Rewritten| rewritten.unparsed().cloned();
+    let (rewritten, failed) = reader.read(read, failure)?;
+    Ok(failed.map_or(rewritten, Rewritten::Unparsed))
+}
+
+fn stays_the_same(path: &Path, dialect: Option<&Named>, before: &str, after: &str) -> Result<bool> {
+    let mut settings = settings(path)?;
+    if !config::sets_dialect(&settings)
+        && let Some(Named(dialect)) = dialect
+    {
+        settings = config::choose_dialect(settings, *dialect);
+    }
+    settings = with_parameters(path, before, &settings).unwrap_or(settings);
+    for settings in [settings.clone(), config::read_more(settings)] {
+        let setup = Setup::of(settings, before, Use::Format)?;
+        if same_code(&setup, before, after).is_ok() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let after = after.to_owned();
-    match apart::run(Work::Keeps { after }, path, before) {
+    let work = Work::Keeps {
+        after: after.to_owned(),
+        dialect: dialect::remembered(path).map(Named),
+    };
+    match apart::run(work, path, before) {
         Reply::Keeps(kept) => Ok(kept),
         Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
         _ => bail!(NO_ANSWER),
@@ -382,11 +424,32 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
     }
-    let setup = Setup::of(settings, text, Use::Fix)?;
+    let reader = Reader {
+        path: file,
+        text,
+        settings,
+        used_for: Use::Fix,
+    };
+    let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
+    let failure = |_: &Setup, (rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
+    let (fixed, failed) = reader.read(read, failure)?;
+    Ok(failed.map_or(fixed, |unparsed| (Rewritten::Unparsed(unparsed), None)))
+}
+
+fn fix_until_it_stays(
+    setup: &Setup,
+    file: &Path,
+    text: &str,
+) -> Result<(Rewritten, Option<guard::Difference>)> {
     let mut versions = vec![text.to_owned()];
     let mut later = None;
     while let Some(version) = versions.last() {
-        let next = match setup.fix(file, version)? {
+        let next = match setup.fix(file, version) {
+            Ok(rewritten) => rewritten,
+            Err(error) if versions.len() == 1 => return Err(error),
+            Err(error) => Rewritten::Unparsed(error.downcast::<Left>()?.0.into()),
+        };
+        let next = match next {
             Rewritten::Text(next) => next,
             other if versions.len() == 1 => return Ok((other, None)),
             Rewritten::Refused(difference) => {
@@ -452,8 +515,7 @@ pub(crate) fn switched_on(
         .collect()
 }
 
-const WHAT_TO_DO: &str =
-    "; set the right dialect in .sqruff, or name the file in .sqruffignore to leave it out";
+const UNREAD: &str = "sqruff/unread";
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
@@ -496,30 +558,48 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
             unparsed: None,
         });
     }
-    let setup = Setup::of(settings, text, Use::Lint)?;
-    let result = setup.lint(file, text)?;
-    let unparsed = result
-        .has_parse_or_templating_errors()
-        .then(|| format!("it {}{WHAT_TO_DO}", setup.unparsed(result.violations())));
+    let reader = Reader {
+        path: file,
+        text,
+        settings: settings.clone(),
+        used_for: Use::Lint,
+    };
+    let failure =
+        |setup: &Setup, result: &Checked| result.has_errors().then(|| setup.unparsed(result.all()));
+    let read = |setup: &Setup, _: &Settings| setup.lint(file, text);
+    let (result, failed) = reader.read(read, failure)?;
+    let chosen = dialect::remembered(file);
+    let misfires =
+        |rule: &str| chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, text));
+    let unread = result.unread.iter().map(|part| {
+        let place = (part.line, part.column);
+        let message = part.message.clone();
+        found(UNREAD.to_owned(), Severity::Warn, place, message)
+    });
     Ok(Reply::Linted {
-        unparsed,
-        found: result
-            .violations()
-            .iter()
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
-            .map(|violation| {
-                let severity = if violation.warning {
-                    Severity::Warn
-                } else {
-                    Severity::Error
-                };
-                found(
-                    format!("sqruff/{}", violation.rule_code()),
-                    severity,
-                    (violation.line_no, violation.line_pos),
-                    violation.description.clone(),
-                )
-            })
+        unparsed: failed.map(|reason| format!("it {reason}")),
+        found: unread
+            .chain(
+                result
+                    .violations()
+                    .filter(|violation| !misfires(violation.rule_code()))
+                    .filter(|violation| {
+                        violation.rule.is_some() || violation.description != UNPARSABLE
+                    })
+                    .map(|violation| {
+                        let severity = if violation.warning {
+                            Severity::Warn
+                        } else {
+                            Severity::Error
+                        };
+                        found(
+                            format!("sqruff/{}", violation.rule_code()),
+                            severity,
+                            (violation.line_no, violation.line_pos),
+                            result.message(violation),
+                        )
+                    }),
+            )
             .collect(),
     })
 }
