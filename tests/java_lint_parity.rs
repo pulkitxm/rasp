@@ -804,3 +804,83 @@ fn java_is_linted_the_same_in_every_language_of_the_machine() {
         }
     }
 }
+
+#[test]
+fn an_old_config_with_its_own_language_loses_no_more_than_without_one() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let old = NAMED_RULES
+        .replace(
+            "<module name=\"MemberName\"/>",
+            "<module name=\"MemberName\"><property name=\"gone\" value=\"1\"/></module>\n    <module name=\"Gone\"/>",
+        );
+    let japanese = old.replacen(
+        "<module name=\"TreeWalker\">",
+        "<property name=\"localeLanguage\" value=\"ja\"/><module name=\"TreeWalker\">",
+        1,
+    );
+    let run = |config: &str, options: &[(&str, &str)]| {
+        let (_dir, root) = project(None);
+        write(&root, &[("checkstyle.xml", config)]);
+        let output = rasp_with(
+            &root,
+            &java,
+            &["lint", "--output-format", "json", "."],
+            options,
+        );
+        let mut told = messages(&output);
+        told.retain(|(rule, _)| rule == "checkstyle/config");
+        (findings(&output, "checkstyle/"), told)
+    };
+    let want = run(&old, &[]);
+    assert_eq!(want.1.len(), 2, "{want:?}");
+    assert!(
+        want.0
+            .iter()
+            .any(|found| found.3 == "checkstyle/MemberName")
+    );
+    assert_eq!(run(&japanese, &[]), want);
+    assert_eq!(run(&old, &[("_JAVA_OPTIONS", "-Duser.language=ja")]), want);
+}
+
+#[test]
+fn java_files_whose_names_look_like_options_are_linted() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    for (engine, rule) in [
+        ("checkstyle", "checkstyle/EmptyBlock"),
+        ("pmd", "pmd/EmptyControlStatement"),
+    ] {
+        let (_dir, root) = project(Some(&format!("[lint.java]\nengine = \"{engine}\"\n")));
+        let text = "class T {\n  void f(int x) { if (x == 1) {} }\n}\n";
+        let old = "class T {\n  void f(java.util.Enumeration enum) { if (enum.hasMoreElements()) {} }\n}\n";
+        let odd = ["-d.java", "@T.java", "@old/T.java"];
+        write(
+            &root,
+            &[
+                ("checkstyle.xml", NAMED_RULES),
+                ("T.java", text),
+                (odd[0], text),
+                (odd[1], if engine == "pmd" { old } else { text }),
+                (odd[2], text),
+                ("@Open.java", "class Open {\n"),
+            ],
+        );
+        let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+        let found = findings(&output, rule);
+        for path in odd {
+            let times = found.iter().filter(|found| found.0 == path).count();
+            assert_eq!(times, 1, "{engine} {path}: {found:?}");
+        }
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let failed = report["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(&format!("{engine} could not lint @Open.java: ")),
+            "{message}"
+        );
+    }
+}

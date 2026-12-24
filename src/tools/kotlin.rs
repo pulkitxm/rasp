@@ -104,9 +104,16 @@ pub(crate) fn available() -> bool {
 
 const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
 
+const IN_ENGLISH: &str = "-Duser.language=en";
+
 pub(crate) fn jvm(java: &Path) -> Command {
     let mut command = Command::new(java);
-    _ = command.args(JVM_LOGS_TO_STDERR).arg("-Duser.language=en");
+    _ = command.args(JVM_LOGS_TO_STDERR).arg(IN_ENGLISH);
+    if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
+        options.push(" ");
+        options.push(IN_ENGLISH);
+        _ = command.env("_JAVA_OPTIONS", options);
+    }
     if cfg!(target_os = "linux") && !utf8_locale() {
         _ = command.env("LC_ALL", "C.UTF-8");
     }

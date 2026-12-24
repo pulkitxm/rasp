@@ -30,6 +30,14 @@ pub(crate) fn adapt(
     let dir = tempfile::tempdir()?;
     let adapted = dir.path().join("checkstyle.xml");
     let mut text = std::fs::read_to_string(config)?;
+    let english = in_english(&text);
+    if english != text {
+        std::fs::write(&adapted, english)?;
+        let Some(told) = load(&adapted)? else {
+            return Ok(None);
+        };
+        error = told;
+    }
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
         let Some((next, note)) = step(&text, &error, folder) else {
@@ -37,10 +45,11 @@ pub(crate) fn adapt(
         };
         text = next;
         left_out.extend(note);
-        std::fs::write(&adapted, &text)?;
+        std::fs::write(&adapted, in_english(&text))?;
         match load(&adapted)? {
             Some(next) => error = next,
             None => {
+                std::fs::write(&adapted, &text)?;
                 return Ok(Some(Adapted {
                     config: adapted,
                     left_out,
@@ -50,6 +59,17 @@ pub(crate) fn adapt(
         }
     }
     Ok(None)
+}
+
+fn in_english(text: &str) -> String {
+    elements(text)
+        .and_then(|all| {
+            let language = all
+                .iter()
+                .find(|item| !item.module && item.name == "localeLanguage")?;
+            blanked(text, language.start, language.end)
+        })
+        .unwrap_or_else(|| text.to_owned())
 }
 
 #[derive(Debug, Clone)]

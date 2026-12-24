@@ -151,7 +151,7 @@ mod tests {
                 "Do not. Open an issue.",
             ),
             ("The String &quot;&amp;#x9;&quot;", "The String \"&#x9;\""),
-            ("x#x9;y #x7f;#x85;", "x\ty \u{7f}\u{85}"),
+            ("x#x9;y #x7f;#x85;z", "x\ty \u{7f}\u{85}z"),
             ("line=1 severity=info", "line=1 severity=info"),
             ("#x41; #xzz; &unknown;", "#x41; #xzz; &unknown;"),
         ] {

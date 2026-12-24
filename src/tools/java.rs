@@ -594,6 +594,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     Ok(linted)
 }
 
+fn argument(path: &str) -> String {
+    let dot = if path.starts_with(['-', '@']) {
+        "./"
+    } else {
+        ""
+    };
+    format!("{dot}{path}")
+}
+
 fn without_closed(
     root: &Path,
     files: &[PathBuf],
@@ -794,10 +803,7 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
             sources
                 .iter()
                 .enumerate()
-                .filter(|(_, source)| {
-                    line.strip_suffix(source.as_str())
-                        .is_some_and(|before| before.ends_with(' '))
-                })
+                .filter(|(_, source)| line.ends_with(&format!(" {}", argument(source))))
                 .max_by_key(|(_, source)| source.len())
                 .map(|(index, _)| index)
         })?;
@@ -834,7 +840,7 @@ fn run_checkstyle(
         "-c".to_owned(),
         config.to_string_lossy().into_owned(),
     ]);
-    args.extend(sources.iter().cloned());
+    args.extend(sources.iter().map(|path| argument(path)));
     run_java(
         &args,
         None,
@@ -1034,7 +1040,7 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
     ];
     args.extend(level.flag());
     args.push("--".to_owned());
-    args.extend(sources.iter().cloned());
+    args.extend(sources.iter().map(|path| argument(path)));
     let output = run_java(
         &args,
         None,

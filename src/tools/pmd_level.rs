@@ -39,6 +39,7 @@ impl Level {
         let (line, column) = problem
             .place
             .filter(|_| problem.reason.starts_with("Encountered "))?;
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         let mut before: Vec<&str> = lines.by_ref().take(line.checked_sub(1)?).collect();
         let units: Vec<u16> = lines
@@ -49,6 +50,7 @@ impl Level {
         let last = String::from_utf16_lossy(&units);
         before.push(&last);
         let before = before.join("\n");
+        let before = ASIDE.replace_all(&before, " ");
         let statement = before.rsplit([';', '{', '}']).next()?;
         let holds = |name: &str| {
             statement
@@ -122,6 +124,9 @@ impl std::fmt::Display for Problem {
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("valid pmd pattern")
 }
+
+static ASIDE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"(?s)/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#));
 
 static RESERVED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^Since Java (?:1\.)?(\d+), '\w+' is reserved"));
@@ -202,6 +207,13 @@ mod tests {
             ("\u{feff}class T { void f() { enum\u{1}.next();", enums),
             ("{ enum /* c */ \u{1}.next();", enums),
             ("{ enum // c\n    \u{1}.next();", enums),
+            ("{ enum /* ; */ \u{1}.next();", enums),
+            (
+                "{ call(enum, \";\", ';', '\\'', \"\\\";\", x\u{1}[] a);",
+                enums,
+            ),
+            ("{ a(); // enum\n b\u{1} c;", None),
+            ("{\r  int x;\r  enum\u{1}.next();\r}", enums),
             ("{\n\tenum\r\n\t\t\u{1}.next();", enums),
             ("{ call(a, enum\u{1}.next(), var);", enums),
             ("{ var\u{1}[] a;", var),
