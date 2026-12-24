@@ -135,7 +135,7 @@ fn with_visible_end(code: String, is_dropped: impl Fn(char) -> bool) -> String {
 
 pub fn format_svelte<'a>(
     allocator: &'a Allocator,
-    source: &str,
+    source: &'a str,
     options: &SvelteOptions,
     embed: &Embed<'a, '_>,
     always_plain: &AlwaysPlain<'_>,
@@ -148,7 +148,7 @@ pub fn format_svelte<'a>(
     let text: &'a str = if trimmed.contains('\r') {
         allocator.alloc_str(&unix_lines(trimmed))
     } else {
-        allocator.alloc_str(trimmed)
+        trimmed
     };
     let root = parser::parse(text).map_err(|error| {
         let before = text.get(..error.at).unwrap_or_default();

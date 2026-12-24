@@ -118,8 +118,8 @@ fn many_percent_signs_and_comments_in_styles_format_in_linear_time() {
     assert_formats_in_time("ends.scss", &format!("{ends}a{{b:c}}\n"));
     let rules = repeated(40_000, |at| format!("b:{{c:d}}\n%e{at}{{f:g}}\n"));
     assert_formats_in_time("rules.scss", &format!("a{{{rules}}}\n"));
-    let addresses = "url(a.-1.png),".repeat(60_000);
-    assert_formats_in_time("addresses.less", &format!(".m({addresses}2);\n"));
+    let ended = "url(a.-1.png);".repeat(60_000);
+    assert_formats_in_time("ended.less", &format!(".m({ended}2);\n"));
     let addresses = "url(a.-1.png),".repeat(60_000);
     assert_formats_in_time("addresses.less", &format!(".m({addresses}2);\n"));
     let comments = "/* a */ ".repeat(20_000);

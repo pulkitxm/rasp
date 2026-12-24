@@ -137,7 +137,7 @@ pub(crate) struct Settings {
 #[derive(Debug)]
 struct LostSign {
     error: String,
-    styles: String,
+    address: usize,
 }
 
 impl Settings {
@@ -178,7 +178,7 @@ impl Settings {
         if oxc_formatter_css::is_lost_sign(error) {
             let lost = LostSign {
                 error: error.to_string(),
-                styles: styles.trim().to_owned(),
+                address: styles.trim_start().as_ptr().addr(),
             };
             let first = self.swap_lost_sign(None).unwrap_or(lost);
             drop(self.swap_lost_sign(Some(first)));
@@ -186,15 +186,15 @@ impl Settings {
     }
 
     pub(super) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
-        let Some(LostSign { error, styles }) = self.swap_lost_sign(None) else {
+        let Some(LostSign { error, address }) = self.swap_lost_sign(None) else {
             return Ok(());
         };
-        let text = text.replace("\r\n", "\n");
-        let line = text
-            .split_once(&styles)
-            .map_or_else(String::new, |(before, _)| {
-                format!(" on line {}", before.matches('\n').count() + 1)
-            });
+        let before = address
+            .checked_sub(text.as_ptr().addr())
+            .and_then(|start| text.get(..start));
+        let line = before.map_or_else(String::new, |before| {
+            format!(" on line {}", before.matches('\n').count() + 1)
+        });
         Err(anyhow!("in the styles{line}: {error}"))
     }
 

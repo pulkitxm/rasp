@@ -400,6 +400,10 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
                 let mut depth = 0_usize;
                 let mut previous = ' ';
                 let after = address.trim_start_matches(|c: char| {
+                    if previous == '\\' {
+                        previous = ' ';
+                        return true;
+                    }
                     match c {
                         '{' if depth > 0 || previous == '#' => depth += 1,
                         '}' => depth = depth.saturating_sub(1),
@@ -628,16 +632,30 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    if let Some((start, end)) = unreadable_name(parse_source.as_bytes(), options.variant) {
-        let found = &parse_source[start as usize..end as usize];
-        let message = match found.as_bytes() {
-            [b'.', b'-', ..] => "a class name cannot start this way".to_owned(),
-            [b'@', ..] => format!("a call of `{found}` is no media query"),
-            _ => format!("`{found}` starts no name"),
-        };
-        return Err(OxcDiagnostic::error(format!("Syntax error: {message}"))
-            .with_label(Span::new(start, end)));
-    }
+    let hyphens =
+        unreadable_name(parse_source.as_bytes(), options.variant).map_err(|(start, end)| {
+            let found = &parse_source[start as usize..end as usize];
+            let message = match found.as_bytes() {
+                [b'.', b'-', ..] => "a class name cannot start this way".to_owned(),
+                [b'@', ..] => format!("a call of `{found}` is no media query"),
+                _ => format!("`{found}` starts no name"),
+            };
+            OxcDiagnostic::error(format!("Syntax error: {message}"))
+                .with_label(Span::new(start, end))
+        })?;
+    let parse_source = if hyphens.is_empty() {
+        parse_source
+    } else {
+        let mut masked = String::with_capacity(parse_source.len());
+        let mut copied = 0;
+        for hyphen in hyphens {
+            masked.push_str(&parse_source[copied..hyphen]);
+            masked.push('_');
+            copied = hyphen + 1;
+        }
+        masked.push_str(&parse_source[copied..]);
+        allocator.alloc_str(&masked)
+    };
 
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
@@ -944,7 +962,7 @@ fn takes_selectors(name: &[u8]) -> bool {
 
 const QUERY_RULES: [&[u8]; 3] = [b"@media", b"@import", b"@custom-media"];
 
-fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
+fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u32, u32)> {
     let less = variant == CssVariant::Less;
     let scss = variant == CssVariant::Scss;
     let slashes = |at: usize| less && source[at..].starts_with(b".//");
@@ -983,12 +1001,13 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
         || calls
         || holds_page_comment)
     {
-        return None;
+        return Ok(Vec::new());
     }
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
     let mut candidate = None;
+    let mut hyphens = Vec::new();
     let mut in_value = false;
     let mut in_query = false;
     let broken_extend = |within: std::ops::Range<usize>| {
@@ -1003,12 +1022,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let mut has_address = false;
     let mut reads_as_selector = false;
     let mut arguments = 0_usize;
+    let mut parens = 0_usize;
     let mut depth = 0_usize;
-    let mut call = 0;
-    let mut open_calls = 0_usize;
-    let mut closed_call = None;
-    let mut address_call = None;
-    let mut holds_comment = false;
+    let mut escape_end = usize::MAX;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
@@ -1016,12 +1032,13 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 .map_or(at + open, |end| at + open + end + close.len())
         };
         match byte {
-            b'\\' => at += if starts_with(at + 1, b"url(") { 1 } else { 2 },
-            b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
-            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => {
-                holds_comment = true;
-                at = end_of(2, b"\n");
+            b'\\' if starts_with(at + 1, b"url(") => at += 1,
+            b'\\' => {
+                at += 2;
+                escape_end = at;
             }
+            b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
+            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
             b'"' | b'\'' => {
                 has_address = true;
                 let start = at + 1;
@@ -1037,11 +1054,13 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 if memmem::find(&source[start..end], b"#{").is_some()
                     && let Some(mark) = broken_extend(start..end)
                 {
-                    return Some(offsets((mark, mark + 2)));
+                    return Err(offsets((mark, mark + 2)));
                 }
             }
             b'u' | b'U' if starts_with(at, b"url(") => {
-                let end = end_of(4, b")");
+                let is_written = |&end: &usize| !source[..end].ends_with(b"\\");
+                let mut closes = memchr::memchr_iter(b')', &source[at..]).map(|end| at + end);
+                let end = closes.find(is_written).map_or(at + 4, |end| end + 1);
                 let address = source.get(at + 4..end - 1).unwrap_or_default().trim_ascii();
                 let opens_comment = [&b"/*"[..], b"//"]
                     .iter()
@@ -1052,52 +1071,21 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && !(less
                         && !in_value
                         && reads_address_as_call(&source[statement..at], has_call, has_address))
-                    && !matches!(source[..at], [.., b'\\', byte] if byte == b'\\' || byte.is_ascii_whitespace())
+                    && escape_end != at
                     && !source[..at].last().is_some_and(|&byte| {
                         byte == b'.'
                             || byte.is_ascii_alphanumeric()
                             || b"-_#$".contains(&byte)
                             || !byte.is_ascii()
                     });
-                if less
-                    && is_plain
-                    && let Some(dot) = memmem::find_iter(address, b".-").find(|&dot| {
-                        address.get(dot + 2).is_none_or(|next| !next.is_ascii_alphabetic())
-                    })
-                {
-                    let is_argument = source[..at]
-                        .last()
-                        .is_none_or(|byte| b"(,;:".contains(byte) || byte.is_ascii_whitespace());
-                    let next = source.get(after_blanks(source, end, variant));
-                    let continues = open_calls == 0
-                        || next.is_some_and(|byte| {
-                            byte.is_ascii_alphanumeric() || b",;)@#\"'!-_".contains(byte)
-                        });
-                    let may_close = open_calls == 0
-                        || closed_call == Some(call)
-                        || !never_closes(&source[call..]);
-                    closed_call = Some(call);
-                    let is_read_once = is_argument
-                        && continues
-                        && may_close
-                        && address_call.is_none()
-                        && !(open_calls > 0 && holds_comment)
-                        && !names_class(&source[end..]);
-                    if is_read_once {
-                        has_call = true;
-                        has_address = true;
-                        at = end;
-                        continue;
-                    }
-                    let blanks =
-                        source[at + 4..].iter().take_while(|byte| byte.is_ascii_whitespace());
-                    let dot = at + 4 + blanks.count() + dot;
-                    return Some(offsets((dot, dot + 2)));
+                if less && is_plain {
+                    let dots = memmem::find_iter(&source[at..end], b".-").map(|dot| at + dot + 1);
+                    hyphens.extend(dots.filter(|&hyphen| lone_hyphen(hyphen)));
                 }
                 has_call |= is_plain;
                 has_address = true;
                 if is_plain && let Some(mark) = broken_extend(at..end) {
-                    return Some(offsets((mark, mark + 2)));
+                    return Err(offsets((mark, mark + 2)));
                 }
                 at = if is_plain { end } else { at + 3 };
             }
@@ -1106,14 +1094,19 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && page_comments.iter().any(|mark| starts_with(at, mark))
                     && after_blanks(source, statement, variant) == at =>
             {
-                return Some(offsets((at, at + 3)));
+                return Err(offsets((at, at + 3)));
             }
-            b'.' if slashes(at) => return Some(offsets((at, at + 3))),
+            b'.' if slashes(at) => return Err(offsets((at, at + 3))),
             b'.' if !scss && lone_hyphen(at + 1) => {
-                if less || !in_value || (reads_as_selector && arguments == 0) {
-                    return Some(offsets((at, at + 2)));
+                if !(in_value || less && has_call) || (reads_as_selector && arguments == 0) {
+                    return Err(offsets((at, at + 2)));
                 }
-                candidate = candidate.or(Some(at));
+                if less {
+                    hyphens.push(at + 1);
+                }
+                if in_value && (!less || arguments == 0) {
+                    candidate = candidate.or(Some(at));
+                }
                 at += 2;
             }
 
@@ -1125,12 +1118,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b'@' => {
                 has_call = true;
                 if let Some(mark) = broken_extend(at..at + 1) {
-                    return Some(offsets((mark, mark + 2)));
+                    return Err(offsets((mark, mark + 2)));
                 }
                 let name = name_length(&source[at + 1..]);
                 let end = at + 1 + name;
                 if in_query && name > 0 && source.get(end) == Some(&b'(') {
-                    return Some(offsets((at, end)));
+                    return Err(offsets((at, end)));
                 }
                 in_query |= less && is_query_rule(&source[at..end]);
                 at = end;
@@ -1141,17 +1134,16 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 }
                 in_value = false;
                 in_query = false;
-                open_calls = 0;
-                address_call = None;
                 depth += 1;
+                parens = 0;
                 at += 1;
                 (statement, has_call, has_address) = (at, false, false);
             }
             b';' if depth == 0 && candidate.is_some() => break,
+            b';' if less && parens > 0 => at += 1,
             b';' | b'}' => {
                 if byte == b'}' {
-                    open_calls = 0;
-                    address_call = None;
+                    parens = 0;
                     depth = depth.saturating_sub(1);
                 }
                 candidate = None;
@@ -1162,7 +1154,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             }
             b':' => {
                 at += 1;
-                if !in_value {
+                if !(in_value || less && parens > 0) {
                     in_value = true;
                     arguments = 0;
                     reads_as_selector = starts_selector(&source[at..]);
@@ -1170,16 +1162,6 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             }
             b'(' => {
                 has_call = true;
-                if open_calls == 0 {
-                    call = at;
-                    holds_comment = false;
-                }
-                let opens_address =
-                    at.checked_sub(3).is_some_and(|start| starts_with(start, b"url"));
-                if opens_address && address_call.is_none() {
-                    address_call = Some(open_calls);
-                }
-                open_calls += 1;
                 let name = name_before(&source[..at]);
                 let start = after_blanks(source, at + 1, variant);
                 if source.get(start) == Some(&b'+') && lone_hyphen(start + 1) {
@@ -1187,31 +1169,35 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                         source[statement..at].rsplit(|byte| b":/ \t\n".contains(byte)).next();
                     let name = without_escapes(written.unwrap_or_default());
                     if name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"nth-")) {
-                        return Some(offsets((start, start + 2)));
+                        return Err(offsets((start, start + 2)));
                     }
                 }
                 if arguments > 0 || !takes_selectors(name) {
                     arguments += 1;
                 }
+                parens += 1;
                 at += 1;
             }
             b')' => {
                 arguments = arguments.saturating_sub(1);
-                open_calls = open_calls.saturating_sub(1);
-                address_call = address_call.filter(|&outer| open_calls > outer);
+                parens = parens.saturating_sub(1);
                 at += 1;
             }
             _ => at += 1,
         }
     }
-    candidate.map(|at| offsets((at, at + 2)))
+    candidate.map_or(Ok(hyphens), |at| Err(offsets((at, at + 2))))
 }
 
 fn reads_address_as_call(statement: &[u8], has_call: bool, has_address: bool) -> bool {
-    let statement = statement.trim_ascii_start();
-    let is_query = |name: &[u8]| {
-        statement.get(..name.len()).is_some_and(|start| start.eq_ignore_ascii_case(name))
-    };
+    let statement = &statement[after_blanks(statement, 0, CssVariant::Less)..];
+    let written = statement.strip_prefix(b"@").map_or(&[][..], |rest| {
+        let length = name_length(rest);
+        &statement[..=length]
+    });
+    let unescaped = written.contains(&b'\\').then(|| without_escapes(written));
+    let name = unescaped.as_deref().unwrap_or(written);
+    let is_query = |rule: &[u8]| name.eq_ignore_ascii_case(rule);
     is_query(b"@import") && has_address
         || is_query(b"@media")
         || is_query(b"@custom-media")
@@ -1257,31 +1243,6 @@ fn without_escapes(name: &[u8]) -> Vec<u8> {
 
 fn offsets((start, end): (usize, usize)) -> (u32, u32) {
     (u32::try_from(start).unwrap_or_default(), u32::try_from(end).unwrap_or_default())
-}
-
-fn never_closes(call: &[u8]) -> bool {
-    let mut depth = 0_usize;
-    let mut quote = None;
-    for &byte in call {
-        match byte {
-            _ if quote == Some(byte) => quote = None,
-            _ if quote.is_some() => {}
-            b'"' | b'\'' => quote = Some(byte),
-            b'(' => depth += 1,
-            b')' if depth <= 1 => return false,
-            b')' => depth -= 1,
-            _ => {}
-        }
-    }
-    true
-}
-
-fn names_class(after_address: &[u8]) -> bool {
-    let end = after_address.iter().position(|byte| b",;(){}".contains(byte));
-    let rest = &after_address[..end.unwrap_or(after_address.len())];
-    rest.iter()
-        .enumerate()
-        .any(|(at, &byte)| byte == b'.' && !rest.get(at + 1).is_some_and(u8::is_ascii_digit))
 }
 
 fn after_blanks(source: &[u8], mut at: usize, variant: CssVariant) -> usize {

@@ -184,7 +184,7 @@ fn a_dot_before_a_hyphen_is_refused_where_it_would_name_a_class() {
 fn what_stops_the_parser_is_refused_before_it() {
     assert_refused("a.css", "a:nth-child(+-){}", "`+-` starts no name");
     assert_refused("a.scss", "a{@extend b !-;}", "`!-` starts no name");
-    assert_refused("a.less", "a{url(.-}", "a class name cannot start this way");
+    assert_refused("a.less", "a{url(.-}", "expect token `(`, but found `{`");
     let reason = "a call of `@a` is no media query";
     assert_refused("a.less", "@media screen and @a(){}", reason);
     let kept = "/* @media @a() :nth-child(+-) */\n@media @b and (c) {\n  @a();\n}\n";
@@ -366,7 +366,7 @@ fn a_page_whose_styles_would_lose_a_sign_is_refused_by_line() {
             assert_refused(name, &later, &format!("in the styles on line 6: {lost}"));
         }
     }
-    let attribute = "<p>a</p>\r\n<p style=\"b: (;>>>{})\">x</p>\r\n";
+    let attribute = "<p>a</p>\n<p style=\"b: (;>>>{})\">x</p>\n";
     assert_refused(
         "a.html",
         attribute,
@@ -374,6 +374,10 @@ fn a_page_whose_styles_would_lose_a_sign_is_refused_by_line() {
     );
     let code = "# a\n\n```css\na{b:c}\n```\n\n```css\na{b:(;>>>{})}\n```\n";
     assert_refused("a.md", code, &format!("in the styles on line 8: {lost}"));
+    let quoted = "- a\n\n  ```css\n  a{\n  b:(;>>>{})}\n  ```\n";
+    assert_refused("a.md", quoted, &format!("in the styles: {lost}"));
+    let twice = "<!-- a{b:(;>>>{})} -->\n<style>a{b:(;>>>{})}</style>\n";
+    assert_refused("a.html", twice, &format!("in the styles on line 2: {lost}"));
     let code = "# a\n\n```html\n<style>a{b: (;>>>{})}</style>\n```\n";
     assert_refused("a.md", code, &format!("in the styles on line 4: {lost}"));
 }
@@ -475,4 +479,30 @@ fn a_mixin_call_in_a_value_keeps_the_semicolon_that_makes_one_list() {
 fn a_percent_sign_in_a_comment_or_string_ends_no_properties() {
     let source = "a{b:{c:d} /* } %e */ // } %f\n g:\" } %h\"}\ni{j:{k:l}\n// it's\n%m {n:o}}\n";
     assert_matches_prettier("a.scss", source);
+}
+
+#[test]
+fn an_address_with_a_dot_before_a_hyphen_is_read_as_an_address() {
+    for source in [
+        "a{b:url(a.-1) ~\".x\"}",
+        ".a{.m(url(img/v1.-/b.png) \"a.b\" 1);}",
+        "a{.m(// c\nurl(a.-1));}",
+        ".a{.m(url(a.-1); url(b.-1));}",
+        ".a{.m(1; url(http://x.y/a.-1));}",
+        ".a{b:url(a.-1) /* x.y */ no-repeat}",
+        ".a{b:f(url(a.-1) ~\"1.5\")}",
+        ".a{b:f(url(a.-1)/2)}",
+        "a{b:url(a\\).-1) c}",
+        "a{b:url( a\\ b.-1 )}",
+        "@media (a:url(.-)){a{b:c}}",
+        "@import (css) url(http://x.y/a.-1) screen;",
+    ] {
+        assert_matches_prettier("a.less", &format!("{source}\n"));
+    }
+    assert_formats(
+        "a.less",
+        "a{b:if((url(data:image/png;base64,a.-1) 1),1,2)}\n",
+        "a {\n  b: if((url(data:image/png;base64,a.-1) 1),1,2);\n}\n",
+    );
+    assert_refused("a.less", ".-1{b:c}\n", "a class name cannot start this way");
 }

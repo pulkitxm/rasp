@@ -1259,6 +1259,17 @@ fn holds_loose_address(values: &[ComponentValue<'_>], source: SourceText<'_>) ->
     })
 }
 
+fn holds_spaced_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    values.iter().any(|value| {
+        let (before, after) = source.as_bytes().split_at(value.span().start as usize);
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && ends_with_url(before)
+            && !after[1..].trim_ascii_start().starts_with(b"\"")
+            && !after[1..].trim_ascii_start().starts_with(b"'")
+            && after.iter().take_while(|&&byte| byte != b')').any(|byte| b":;,{".contains(byte))
+    })
+}
+
 /// Whether `url(` opens no address the parser knows (`url(*a)()`), which makes its parts loose tokens.
 pub(super) fn opens_loose_address(paren: usize, source: SourceText<'_>) -> bool {
     let (before, after) = source.as_bytes().split_at(paren);
@@ -3665,6 +3676,7 @@ pub(super) fn write_function<'a>(
     let is_url = name_text.eq_ignore_ascii_case("url");
     let is_open = |arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)));
     let has_open_string = func.args.iter().any(is_open);
+    let spaces_address = holds_spaced_address(func.args, f.context().source_text());
     let open = (is_url || has_open_string)
         .then(|| {
             let call = f.context().source_text().text_for(&to_span(func.span()));
@@ -3674,7 +3686,7 @@ pub(super) fn write_function<'a>(
     if let Some((at, "interpolation")) = open {
         f.context().open_interpolation().set(Some(func.span().start as usize + at));
     }
-    if open.is_some() || has_open_string || (is_url && is_apart) {
+    if open.is_some() || has_open_string || spaces_address || (is_url && is_apart) {
         write_verbatim(to_span(func.span()), f);
         return;
     }
