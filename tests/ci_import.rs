@@ -1121,6 +1121,21 @@ fn a_check_that_a_later_step_judges_fails_the_job() {
     drop(ok(root, &["ci", "import"]));
     let out = rasp(root, &["ci"]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    for judge in [
+        "      - if: steps.lint.outcome == 'failure'\n        run: |\n          tail -50 lint.log\n          exit 1\n",
+        "      - if: steps.lint.outcome == 'failure'\n        run: grep bad lint.log || true; exit 1\n",
+        "      - if: ${{ !(steps.lint.outcome == 'success') }}\n        run: exit 1\n",
+        "      - run: node -e \"if ('${{ steps.lint.outcome }}' !== 'success') process.exit(1)\"\n",
+        "      - if: steps.lint.outcome != 'success'\n        uses: actions/github-script@v7\n        with:\n          script: |\n            throw new Error('lint')\n",
+    ] {
+        let steps = format!(
+            "      - id: lint\n        run: sh lint.sh\n        continue-on-error: true\n      - run: cargo --version\n{judge}"
+        );
+        write(root, CI, &workflow(&steps));
+        drop(ok(root, &["ci", "import"]));
+        let config = read(root, "rasp.toml");
+        assert!(!config.contains("set +e"), "{judge}: {config}");
+    }
     write(
         root,
         CI,
@@ -1133,6 +1148,8 @@ fn a_check_that_a_later_step_judges_fails_the_job() {
         "      - if: steps.lint.outcome == 'success'\n        run: cargo doc || exit 1\n",
         "      - if: steps.lint.outputs.sha != ''\n        run: cargo build --config net.offline=false\n",
         "      - if: steps.lint.outputs.sha != ''\n        run: git diff --exit-code\n",
+        "      - if: steps.lint.outcome == 'failure'\n        run: if test -e strict; then exit 1; fi\n",
+        "      - if: steps.lint.outcome == 'failure'\n        uses: actions/github-script@v7\n        with:\n          script: |\n            await github.rest.issues.createComment({ draft: false })\n",
     ] {
         let steps = format!(
             "      - id: lint\n        run: sh lint.sh\n        continue-on-error: true\n      - run: cargo --version\n{later}"
@@ -1300,6 +1317,54 @@ fn two_compilers_never_share_one_build_folder() {
 }
 
 #[test]
+fn a_job_outside_the_pipeline_never_takes_the_place_of_one_inside() {
+    let dir = made_of(&[("Makefile", "test:\n\tcargo test\nlint:\n\tcargo clippy\n")]);
+    let root = dir.path();
+    let job = |name: &str, flags: &str, target: &str, more: &str| {
+        format!(
+            "  {name}:\n    runs-on: ubuntu-latest\n{more}    env:\n      CFLAGS: {flags}\n    steps:\n      - run: make {target}\n"
+        )
+    };
+    let jobs = [
+        job(
+            "asan",
+            "-fsanitize=address",
+            "test",
+            "    continue-on-error: true\n",
+        ),
+        job("style", "-Wall", "lint", ""),
+        job("unit", "-O2", "test", ""),
+    ];
+    write(root, CI, &format!("on: push\njobs:\n{}", jobs.concat()));
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("tasks = [\"style\", \"unit\"]"), "{config}");
+    assert!(
+        shown.contains("asan: builds in the folder . that unit builds in"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_job_waits_past_a_left_out_job_for_a_called_workflow() {
+    let dir = made_of(&[
+        ("build.js", ""),
+        ("smoke.js", ""),
+        (
+            ".github/workflows/build.yml",
+            "on: workflow_call\njobs:\n  make:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node build.js\n",
+        ),
+    ]);
+    let root = dir.path();
+    let text = "on: push\njobs:\n  build:\n    uses: ./.github/workflows/build.yml\n  preview:\n    needs: build\n    environment: preview\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./preview.sh\n  smoke:\n    needs: preview\n    runs-on: ubuntu-latest\n    steps:\n      - run: node smoke.js\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    let smoke = config.split("[tasks.smoke]").nth(1).unwrap();
+    assert!(smoke.contains("deps = [\"build-make\"]"), "{config}");
+}
+
+#[test]
 fn copies_and_archives_never_go_over_tracked_files() {
     let dir = made_of(&[
         ("config/app.yml", "a: 1\n"),
@@ -1316,6 +1381,9 @@ fn copies_and_archives_never_go_over_tracked_files() {
         "cp -r fixtures/config/ ./",
         "tar xzf ci.tgz",
         "tar -xf ci.tgz -C config",
+        "cp -r --target-directory=. fixtures/config",
+        "cp -r -t . fixtures/config",
+        "unzip -o ci.zip -d config",
     ] {
         write(
             root,
@@ -1370,6 +1438,13 @@ fn legs_that_sync_one_environment_run_one_at_a_time() {
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
     assert!(config.contains("parallel = 1"), "{config}");
+
+    let text = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        py: ['3.11', '3.12']\n    env:\n      UV_PYTHON: ${{ matrix.py }}\n    steps:\n      - run: uv venv\n      - run: uv run pytest\n";
+    write(root, CI, text);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+    assert!(config.contains("uv venv --allow-existing"), "{config}");
 }
 
 #[test]

@@ -88,7 +88,7 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
         None => {
-            let (loaded, _turn) = in_turn(args.selection.config.as_deref())?;
+            let (loaded, _turn) = in_turn(&args)?;
             if args.push {
                 return before_push(&loaded, &mut args);
             }
@@ -199,8 +199,10 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     Ok(done.exit_code())
 }
 
-fn in_turn(config: Option<&Path>) -> Result<(Loaded, Option<File>)> {
+fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {
+    let config = args.selection.config.as_deref();
     let loaded = pipeline::load(config)?;
+    drop(chosen(&loaded, &args.jobs)?);
     if pipeline::is_inside_a_run() {
         return Ok((loaded, None));
     }

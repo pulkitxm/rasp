@@ -129,15 +129,9 @@ pub(super) fn only_prepares(script: &str) -> bool {
     })
 }
 
-pub(super) fn only_judges(script: &str) -> bool {
-    commands(script).iter().all(|command| {
-        let name = command.words.first().map_or("", |word| program(word));
-        matches!(
-            name,
-            "" | "[" | "[[" | "cat" | "echo" | "exit" | "false" | "printf" | "test"
-        )
-    })
-}
+const BUILDS_NOTHING: &[&str] = &[
+    "lint", "fmt", "format", "tidy", "cppcheck", "style", "docs", "doc", "help", "version", "spell",
+];
 
 pub(super) fn build_folders(steps: &[Step]) -> BTreeSet<String> {
     let mut folders = BTreeSet::new();
@@ -159,6 +153,22 @@ pub(super) fn build_folders(steps: &[Step]) -> BTreeSet<String> {
                     Some(value.trim_start_matches('='))
                 })
             };
+            let preset = after("--preset").map(|name| format!("preset {name}"));
+            if let Some(preset) = preset.filter(|_| matches!(name, "cmake" | "ctest")) {
+                _ = folders.insert(preset);
+                continue;
+            }
+            let targets = rest
+                .iter()
+                .filter(|word| !word.starts_with('-') && !word.contains('='));
+            let is_a_build = targets.clone().next().is_none()
+                || targets.clone().any(|target| {
+                    let mut parts = target.split(['-', '_', ':']);
+                    !parts.any(|part| BUILDS_NOTHING.contains(&part))
+                });
+            if matches!(name, "make" | "gmake" | "ninja") && !is_a_build {
+                continue;
+            }
             let folder = match name {
                 "cmake" => after("--build").or_else(|| after("-B")),
                 "ctest" => after("--test-dir"),
@@ -273,7 +283,13 @@ pub(super) fn changes_the_environment(script: &str) -> bool {
         "--all-extras",
         "--group",
         "--all-groups",
+        "--only-group",
+        "--no-group",
+        "--no-default-groups",
+        "--no-dev",
+        "--only-dev",
         "--python",
+        "-p",
     ];
     commands(script).iter().any(|command| {
         is_uv_run(&command.words)

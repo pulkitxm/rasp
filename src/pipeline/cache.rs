@@ -386,7 +386,9 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
-        let is_busy = std::fs::File::open(self.dir.join(LOCK))
+        let lock = std::fs::File::open(self.dir.join(LOCK));
+        let is_busy = lock
+            .as_ref()
             .is_ok_and(|lock| matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         let mut removed = false;
         for entry in entries {
@@ -406,6 +408,7 @@ impl Cache {
             .with_context(|| format!("cannot remove {}", path.display()))?;
             removed = true;
         }
+        drop(lock);
         drop(std::fs::remove_dir(&self.dir));
         Ok(removed)
     }

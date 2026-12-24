@@ -381,10 +381,12 @@ fn ancestors(jobs: &[Job]) -> Vec<BTreeSet<usize>> {
 
 fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
     let mut writers: Vec<(usize, String)> = Vec::new();
-    let is_one_environment = jobs
-        .iter()
-        .flat_map(|job| &job.steps)
-        .any(|step| commands::changes_the_environment(&step.run));
+    let is_one_environment = jobs.iter().any(|job| {
+        job.env.contains_key("UV_PYTHON")
+            || job.steps.iter().any(|step| {
+                step.env.contains_key("UV_PYTHON") || commands::changes_the_environment(&step.run)
+            })
+    });
     let ancestors = ancestors(jobs);
     let follows = |one: usize, other: usize| {
         ancestors
@@ -732,7 +734,17 @@ fn one_compiler_per_folder(found: &mut Found) {
     }
     let mut built: Vec<Built> = Vec::new();
     let mut dropped = Vec::new();
-    found.jobs.retain(|job| {
+    let mut order: Vec<usize> = (0..found.jobs.len()).collect();
+    order.sort_by_key(|index| {
+        found
+            .jobs
+            .get(*index)
+            .is_some_and(|job| job.outside.is_some())
+    });
+    for index in order {
+        let Some(job) = found.jobs.get(index) else {
+            continue;
+        };
         let with = compiler(job);
         let folders = commands::build_folders(&job.steps);
         let first = built.iter().find_map(|other| {
@@ -742,8 +754,8 @@ fn one_compiler_per_folder(found: &mut Found) {
             (is_compared && other.with != with).then(|| (other.name.clone(), folder.clone()))
         });
         if let Some((name, folder)) = first {
-            dropped.push((job.name.clone(), name, folder));
-            return false;
+            dropped.push((index, job.name.clone(), name, folder));
+            continue;
         }
         built.push(Built {
             name: job.name.clone(),
@@ -751,9 +763,12 @@ fn one_compiler_per_folder(found: &mut Found) {
             with,
             folders,
         });
-        true
-    });
-    for (job, first, folder) in dropped {
+    }
+    dropped.sort();
+    for (index, ..) in dropped.iter().rev() {
+        drop(found.jobs.remove(*index));
+    }
+    for (_, job, first, folder) in dropped {
         let folder = if folder.is_empty() { "." } else { &folder };
         found.leave_out(
             &job,
