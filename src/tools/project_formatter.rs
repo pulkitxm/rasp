@@ -233,11 +233,15 @@ fn build_of(dir: &Path) -> Build {
     known
 }
 
-pub(super) fn formatted_by(tool: &str, config: &Path, how: &str) -> LeftAlone {
-    let project = config.ancestors().find(|dir| dir.join(".git").exists());
-    let config = project
-        .or_else(|| config.parent())
-        .map_or_else(String::new, |dir| crate::engine::relative(dir, config));
+pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) -> LeftAlone {
+    let config = std::path::absolute(file)
+        .ok()
+        .and_then(|file| {
+            file.ancestors()
+                .find(|dir| dir.join(".git").exists())
+                .map(|project| crate::engine::relative(project, config))
+        })
+        .unwrap_or_else(|| crate::slash::path(dunce::simplified(config)));
     LeftAlone::new(format!("belongs to {tool}, which {config} sets up ({how})"))
 }
 
@@ -257,6 +261,7 @@ pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Result<Style
         Java::Other(tool) => Err(formatted_by(
             tool,
             &build,
+            path,
             "set `style` in `[fmt.java]` to use google-java-format",
         )),
     }
@@ -284,6 +289,7 @@ pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     Err(formatted_by(
         "ktfmt",
         &build,
+        path,
         "set `ktlint_code_style` in .editorconfig to use ktlint",
     ))
 }

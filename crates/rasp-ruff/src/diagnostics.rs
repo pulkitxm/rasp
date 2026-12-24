@@ -65,7 +65,6 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                // Report a file that is there but cannot be opened even when `E902` is not selected.
                 let closed = match err {
                     SourceError::Io(error) | SourceError::Notebook(NotebookError::Io(error)) => {
                         !matches!(

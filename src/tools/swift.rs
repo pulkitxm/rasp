@@ -106,6 +106,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Err(super::project_formatter::formatted_by(
             "SwiftFormat",
             &config,
+            path,
             "add a .swift-format file to use swift-format",
         )
         .into());

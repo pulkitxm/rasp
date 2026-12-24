@@ -75,7 +75,6 @@ pub(crate) struct FileCacheKey {
     file_last_modified: FileTime,
     /// Permissions of the file before the (cached) check.
     file_permissions_mode: u32,
-    /// When the owner, the permissions or the contents last changed, where the system records it.
     file_status_changed: Option<(i64, i64)>,
     /// Files with nested configurations can share a package cache with a different preview mode.
     script_mode: ScriptCacheMode,
@@ -84,7 +83,6 @@ pub(crate) struct FileCacheKey {
 impl FileCacheKey {
     pub(crate) fn from_path(path: &Path, script_mode: ScriptCacheMode) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
-        // An access list on Windows can close a file without changing its metadata, so open it.
         #[cfg(windows)]
         let metadata = fs::File::open(path)?.metadata()?;
         #[cfg(not(windows))]

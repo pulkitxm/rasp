@@ -536,18 +536,44 @@ mod closed {
             &["lint", "--no-cache"],
             &["lint", "--fix"],
             &["lint", "--ignore", "E902"],
+            &["lint", "--diff"],
+            &["lint", "--fix-only"],
             &["lint", "--output-format", "json"],
         ]
         .iter()
         .map(|args| project.rasp(args))
         .collect();
-        files.iter().for_each(|file| open(file));
+        for file in &files {
+            open(file);
+        }
         assert_eq!(before.code, Some(0), "{}", before.both());
         for ran in closed {
             assert_eq!(ran.code, Some(2), "{}", ran.both());
             assert!(ran.both().contains("closed.py"), "{}", ran.both());
             assert!(ran.both().contains("closed.ipynb"), "{}", ran.both());
             assert!(!ran.both().contains("cache key"), "{}", ran.both());
+            assert!(!ran.both().contains("no problems"), "{}", ran.both());
+        }
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_python_fix_that_cannot_be_written_is_not_called_clean() {
+        let project = Project::new(&[
+            ("shut/a.py", b"import os\n"),
+            ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+        ]);
+        let folder = project.root().join("shut");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::write(folder.join("probe"), "").is_ok() {
+            return;
+        }
+        let ran =
+            [&["lint", "--fix"][..], &["lint", "--fix", "shut"]].map(|args| project.rasp(args));
+        open(&folder);
+        for ran in ran {
+            assert_ne!(ran.code, Some(0), "{}", ran.both());
+            assert!(ran.both().contains("a.py"), "{}", ran.both());
             assert!(!ran.both().contains("no problems"), "{}", ran.both());
         }
     }
