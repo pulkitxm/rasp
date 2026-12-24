@@ -147,7 +147,11 @@ fn format_until_stable(text: &str, config: &Config) -> Result<String, Error> {
     }
     for _ in 0..MAX_PASSES {
         let next = format_checked(&current, config).map_err(|error| {
-            Error::from(format!("formatting breaks the code: {}", error.message))
+            if bug::is_limit(&error.message) {
+                Error::from(error.message)
+            } else {
+                Error::from(format!("formatting breaks the code: {}", error.message))
+            }
         })?;
         if next == current {
             return Ok(current);

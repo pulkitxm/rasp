@@ -1030,13 +1030,14 @@ fn random_imports_keep_every_name_and_settle() {
         let granularity = ["One", "Crate", "Module", "Item"][round % 4];
         let config = nightly(&format!("imports_granularity = \"{granularity}\"\n"));
         let visibility = ["", "", "pub "][pick(3)];
-        let mut text = String::new();
-        for _ in 0..=pick(6) {
-            let path: Vec<&str> = (0..=pick(3)).map(|_| names[pick(4)]).collect();
-            text += &format!("{visibility}use {};\n", path.join("::"));
-        }
+        let lines: Vec<String> = (0..=pick(6))
+            .map(|_| {
+                let path: Vec<&str> = (0..=pick(3)).map(|_| names[pick(4)]).collect();
+                format!("{visibility}use {};\n", path.join("::"))
+            })
+            .collect();
         let called = names[pick(4)];
-        text += &format!("fn f() {{\n    {called}();\n}}\n");
+        let text = format!("{}fn f() {{\n    {called}();\n}}\n", lines.concat());
         let formatted = format(&text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
         assert_eq!(format(&formatted, &config).unwrap(), formatted, "{text}");
         let (before, after) = (imported_paths(&text), imported_paths(&formatted));

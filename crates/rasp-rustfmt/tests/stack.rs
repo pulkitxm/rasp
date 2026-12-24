@@ -14,7 +14,12 @@ const LINKS: [&str; 12] = [
 
 fn message(text: &str) -> Option<String> {
     let error = format(text, &Config::default()).err()?;
-    assert!(LIMITS.contains(&error.message.as_str()), "{error}");
+    let is_valid = !text.contains("{}.y{}");
+    assert!(
+        LIMITS.contains(&error.message.as_str())
+            || !is_valid && error.message.starts_with("expected "),
+        "{error}"
+    );
     Some(error.message)
 }
 

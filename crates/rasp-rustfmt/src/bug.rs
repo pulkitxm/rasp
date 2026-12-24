@@ -42,6 +42,8 @@ const MIN_WORK: usize = 1 << 25;
 const FREE_WIDTH: usize = 1 << 10;
 const MAX_WIDTH: usize = 1 << 20;
 const MAX_WIDTHS: usize = 1 << 31;
+const TOO_DEEP: &str = "nested too deeply to format";
+const TOO_COMPLEX: &str = "too complex to format";
 
 fn stack_address() -> usize {
     let here = 0_u8;
@@ -89,14 +91,18 @@ fn stop(reason: &'static str) {
     }
 }
 
+pub(crate) fn is_limit(message: &str) -> bool {
+    [TOO_DEEP, TOO_COMPLEX].contains(&message)
+}
+
 pub(crate) fn refuse_nesting() {
-    stop("nested too deeply to format");
+    stop(TOO_DEEP);
 }
 
 fn spend(work: usize) {
     match WORK.get().checked_sub(work) {
         Some(left) => WORK.set(left),
-        None => stop("too complex to format"),
+        None => stop(TOO_COMPLEX),
     }
 }
 

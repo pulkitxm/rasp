@@ -710,9 +710,8 @@ impl UseTree {
 }
 
 fn would_lose_a_function(a: &[UseSegment], b: &[UseSegment], used: Used<'_>) -> bool {
-    let (only, first) = match (a, b) {
-        ([only], [first, _, ..]) | ([first, _, ..], [only]) => (only, first),
-        _ => return false,
+    let (([only], [first, _, ..]) | ([first, _, ..], [only])) = (a, b) else {
+        return false;
     };
     match &only.kind {
         UseSegmentKind::Ident(name, alias) => {
