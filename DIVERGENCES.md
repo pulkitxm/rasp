@@ -555,8 +555,7 @@ folders, the SQL itself, the SQL files around it and the database drivers of the
 project. It tries up to four dialects and takes the first that can read the file.
 When none of them can, it tries the statement that failed in the common dialects,
 except `tsql`, and takes the first of those that can read the whole file. It leaves
-this step out when a setting, a name, the files around it or a driver shows the
-database, because a broken file of a Postgres project would pass as another dialect. For a file in the
+this step out when a setting, a name or a driver shows the database, because a broken file of a Postgres project would pass as another dialect. For a file in the
 migrations folder of Prisma, the `out` folder of Drizzle or directly in a folder
 that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb`
 beside `mysql`, so a file in the wrong dialect still fails. It prints what it chose and
@@ -609,9 +608,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
   `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
   dialect, rasp lets the project decide what a `#` is. `#>> '{a}'` and `#> ARRAY['a']`
-  are always operators. Where nothing decides and both Postgres and MySQL can read the
-  file, it is named as one that could not be checked, and it is not changed. The same
-  holds for each `#` inside a statement where a setting or a name shows a database
+  are operators, except where the project shows MySQL. Where the two do not agree or
+  nothing decides, and both Postgres and MySQL can read the file, it is named as one
+  that could not be checked, and it is not changed. The same holds for each `#` inside a statement where a setting or a name shows a database
   without such comments, which is any but MySQL, MariaDB, Doris, StarRocks, BigQuery,
   Snowflake and ClickHouse, and where its grammar cannot read the `#`. sqruff cannot
   read the operator `#` of Postgres, so `SELECT a # b` is such a case.

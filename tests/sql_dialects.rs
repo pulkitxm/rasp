@@ -2477,6 +2477,29 @@ fn a_broken_operator_with_a_hash_is_named_by_lint_and_fmt() {
 }
 
 #[test]
+fn a_file_with_a_hash_is_formatted_whatever_its_size() {
+    let rows = "INSERT INTO t (a, b) VALUES (1, 'some text');\n".repeat(2500);
+    for first in ["# seed data", "SELECT '#';", "SELECT a FROM t; #one; two"] {
+        let text = format!("{first}\n{rows}");
+        let dir = project(&[("db/a.sql", &text)]);
+        let formatted = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert!(formatted.status.success(), "{first}: {formatted:?}");
+    }
+}
+
+#[test]
+fn a_sure_operator_in_a_mysql_project_is_named() {
+    let text = "SELECT a #>'{b}' as x\n, c FROM t;\n";
+    let dir = project(&[("mysql/a.sql", text), ("package.json", MYSQL2)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    for args in [["lint", "--fix"], ["fmt", "."]] {
+        drop(rasp(dir.path(), &args));
+        let kept = std::fs::read_to_string(dir.path().join("mysql/a.sql")).unwrap();
+        assert_eq!(kept, text);
+    }
+}
+
+#[test]
 fn nothing_moves_over_a_hash_that_may_be_an_operator() {
     let text = "SELECT a::int # b\n, c FROM t;\n";
     for args in [["lint", "--fix"], ["fmt", "."]] {

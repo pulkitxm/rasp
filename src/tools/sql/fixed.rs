@@ -293,10 +293,6 @@ impl Setup {
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
     }
 
-    pub(super) fn needs_the_whole_file(&self) -> bool {
-        config::only_the_parser_chose(&self.config)
-    }
-
     fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Rewritten, SeenCases)> {
         let Piece { text, last, ending } = piece;
         let body = text.trim_end_matches(['\r', '\n']);
