@@ -203,7 +203,7 @@ fn tag_end(text: &str, start: usize) -> Option<usize> {
             (None, b'"' | b'\'') if before == b'=' => quote = Some(byte),
             (None, b'{') => {
                 lexer.last = Some(at);
-                lexer.code(at + 1, true);
+                _ = lexer.code(at + 1, true);
                 at = lexer.end;
                 before = b'}';
                 continue;
@@ -227,6 +227,20 @@ fn trusted_tag_end(text: &str, start: usize) -> Option<usize> {
     (!hides || !inside.contains('\n')).then_some(end)
 }
 
+fn next_mark(bytes: &[u8], from: usize) -> Option<usize> {
+    memchr::memchr2(b'<', b'{', bytes.get(from..)?).map(|at| from + at)
+}
+
+fn braces(lexer: &mut Lexer<'_>, open: usize) -> usize {
+    let (strings, comments) = (lexer.found.strings.len(), lexer.found.comments.len());
+    lexer.last = Some(open);
+    if !lexer.code(open + 1, true) {
+        lexer.found.strings.truncate(strings);
+        lexer.found.comments.truncate(comments);
+    }
+    lexer.end
+}
+
 fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
     let bytes = text.as_bytes();
     let frontmatter = text
@@ -239,7 +253,18 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
     let last_close = text.rfind("</script").unwrap_or(0);
     let last_tag_end = text.rfind('>').unwrap_or(0);
     let mut all_tags_end = true;
-    while let Some(start) = find_from(text, from, "<") {
+    let last_script = text.rfind("<script").unwrap_or(0);
+    let last_style_end = text.rfind("</style").unwrap_or(0);
+    let mut lexer = Lexer::new(text, SCRIPT, false);
+    let mut read_until = 0;
+    while let Some(start) = next_mark(bytes, from) {
+        if bytes.get(start) == Some(&b'{') {
+            from = start + 1;
+            if read_until <= start && start < last_script {
+                read_until = braces(&mut lexer, start);
+            }
+            continue;
+        }
         let rest = text.get(start..).unwrap_or("");
         if rest.starts_with("<!--") {
             let found = markup_comment(text, start);
@@ -252,8 +277,16 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
         let is_script = rest.strip_prefix("<script").is_some_and(|behind| {
             behind.starts_with(|next: char| next.is_ascii_whitespace() || matches!(next, '/' | '>'))
         });
-        if !is_tag || !(all_tags_end || is_script && start < last_tag_end) {
+        let is_text = lexer.found.in_string(start) || {
+            let comment = lexer.found.comment_at(start);
+            comment.is_some_and(|comment| comment.body.starts_with("/*"))
+        };
+        if is_text || !is_tag || !(all_tags_end || is_script && start < last_tag_end) {
             continue;
+        }
+        if rest.starts_with("<style") && from <= last_style_end {
+            let style_end = find_from(text, from, "</style").unwrap_or(0);
+            read_until = read_until.max(style_end);
         }
         let careful = all_tags_end.then(|| trusted_tag_end(text, start)).flatten();
         all_tags_end &= careful.is_some();
@@ -261,11 +294,7 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
         let Some(end) = end else { continue };
         from = end + 1;
         let opens = bytes.get(end) == Some(&b'>') && bytes.get(end - 1) != Some(&b'/');
-        let is_quoted = start
-            .checked_sub(1)
-            .and_then(|before| bytes.get(before))
-            .is_some_and(|before| b"\"'`".contains(before));
-        if is_script && opens && !is_quoted {
+        if is_script && opens {
             let close = (from <= last_close)
                 .then(|| find_from(text, from, "</script"))
                 .flatten()
@@ -279,7 +308,7 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
 
 fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
     let mut lexer = Lexer::new(text, syntax, rust);
-    lexer.code(0, false);
+    _ = lexer.code(0, false);
     lexer.found
 }
 
@@ -306,9 +335,10 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn code(&mut self, from: usize, until_brace: bool) {
+    fn code(&mut self, from: usize, until_brace: bool) -> bool {
         let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
         let mut depth = 0_usize;
+        let mut outer = Vec::new();
         let mut i = from;
         while let Some(&byte) = bytes.get(i) {
             if syntax.escapes_outside_strings && byte == b'\\' {
@@ -321,8 +351,11 @@ impl<'a> Lexer<'a> {
                 continue;
             }
             if syntax.javascript && byte == b'`' {
-                i = self.template(i);
-                self.last = i.checked_sub(1);
+                let (end, is_open) = self.template(i, i + 1);
+                if is_open {
+                    outer.push(std::mem::take(&mut depth));
+                }
+                i = end;
                 continue;
             }
             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
@@ -342,12 +375,22 @@ impl<'a> Lexer<'a> {
                 i += 1;
                 continue;
             }
-            if until_brace {
+            if until_brace || !outer.is_empty() {
                 match byte {
                     b'{' => depth += 1,
                     b'}' if depth == 0 => {
-                        self.end = i + 1;
-                        return;
+                        let Some(depth_outside) = outer.pop() else {
+                            self.end = i + 1;
+                            return true;
+                        };
+                        let (end, is_open) = self.template(i, i + 1);
+                        if is_open {
+                            outer.push(depth_outside);
+                        } else {
+                            depth = depth_outside;
+                        }
+                        i = end;
+                        continue;
                     }
                     b'}' => depth -= 1,
                     _ => {}
@@ -364,6 +407,7 @@ impl<'a> Lexer<'a> {
             i += 1;
         }
         self.end = bytes.len();
+        false
     }
 
     fn string(&mut self, start: usize, end: usize) -> usize {
@@ -382,29 +426,20 @@ impl<'a> Lexer<'a> {
         None
     }
 
-    fn template(&mut self, open: usize) -> usize {
+    fn template(&mut self, segment: usize, from: usize) -> (usize, bool) {
         let bytes = self.bytes;
-        let mut segment = open;
-        let mut i = open + 1;
+        let mut i = from;
         while let Some(&byte) = bytes.get(i) {
             match byte {
                 b'\\' => i += 2,
-                b'`' => {
-                    self.found.strings.push((segment, i + 1));
-                    return i + 1;
-                }
+                b'`' => return (self.string(segment, i + 1), false),
                 b'$' if bytes.get(i + 1) == Some(&b'{') => {
-                    self.found.strings.push((segment, i + 2));
-                    self.last = Some(i + 1);
-                    self.code(i + 2, true);
-                    i = self.end;
-                    segment = i.saturating_sub(1);
+                    return (self.string(segment, i + 2), true);
                 }
                 _ => i += 1,
             }
         }
-        self.found.strings.push((segment, bytes.len()));
-        bytes.len()
+        (self.string(segment, bytes.len()), false)
     }
 
     fn comment(&self, i: usize) -> Option<usize> {
@@ -723,6 +758,35 @@ mod tests {
                 "<A b={`}${c('`')}>`} d='>' />\n<!-- a -->\n",
                 vec!["<!-- a -->"],
             ),
+            (
+                "<svelte:head>\n  {@html `\n    <script type=\"application/ld+json\">\n      ${a(b)}\n    </${'script'}>\n  `}\n</svelte:head>\n<!-- a -->\n<p>a</p>\n",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "{@html `${a}<script>${b}<${\"/\"}script>`}\n<!-- a -->\n<script>// b\n</script>",
+                vec!["<!-- a -->", "// b"],
+            ),
+            (
+                "<p>{'the <script> tag'}</p>\n<!-- a -->\n<script>\n// b\n</script>\n",
+                vec!["<!-- a -->", "// b"],
+            ),
+            (
+                "{/* a <script> */}\n<!-- a -->\n<script>\n// b\n</script>\n",
+                vec!["<!-- a -->", "// b"],
+            ),
+            ("<A b=\"c\" />\"<script>\n// a\n</script>\n", vec!["// a"]),
+            (
+                "<p>{ don't</p><script>// a\n</script><p>don't</p>",
+                vec!["// a"],
+            ),
+            (
+                "<style>a{b:url(//c)}</style><p>it's</p><script>// a\n</script><p>it's {d}</p>",
+                vec!["// a"],
+            ),
+            (
+                "{a && <p>b</p>}<script>// a\n</script>{'<b c=\"'}<!-- a -->",
+                vec!["// a", "<!-- a -->"],
+            ),
             ("a <b don't <!-- a --> don't", vec!["<!-- a -->"]),
             ("<a b=\"<!-- a -->", vec!["<!-- a -->"]),
             ("<a b=\"\n<script c>// a\n</script>", vec!["// a"]),
@@ -742,6 +806,11 @@ mod tests {
             "<a <",
             "<!--",
             "<a b='<script>",
+            "{",
+            "{`<script>`",
+            "{}<style>",
+            "<a b={`${",
+            "{`${<script>",
         ] {
             for end in ["", ">", "</script>", "\"'}>"] {
                 drop(find(&(part.repeat(200_000) + end), Lang::Vue));

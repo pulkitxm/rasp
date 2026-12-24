@@ -397,6 +397,29 @@ fn python_comments_behind_await_never_break_the_statement() {
     );
 }
 
+#[cfg(feature = "python")]
+#[test]
+fn python_context_managers_stay_as_many_as_they_are() {
+    refuses(
+        "a.py",
+        &["with ((a := b),): pass\n", "with ((a, b)): pass\n"],
+    );
+    becomes(
+        "a.py",
+        &[
+            ("with ((a := b)): pass\n", "with (a := b):\n    pass\n"),
+            (
+                "with ((a := b), c): pass\n",
+                "with (a := b), c:\n    pass\n",
+            ),
+            (
+                "with ((a, b)) as c: pass\n",
+                "with (a, b) as c:\n    pass\n",
+            ),
+        ],
+    );
+}
+
 #[test]
 fn a_template_tag_in_a_markdown_list_never_swallows_the_next_item() {
     becomes(

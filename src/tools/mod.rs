@@ -407,7 +407,17 @@ fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) 
         let lost = signs.find(|body| {
             let is_long = body.contains('\n');
             let read = |text: &str| signs_of(text, is_long);
-            let inside = |body: &str| read(body.trim_start_matches("//").trim_start_matches('#'));
+            let inside = |body: &str| {
+                let block = body
+                    .strip_prefix("/*")
+                    .and_then(|rest| rest.strip_suffix("*/"));
+                read(
+                    block
+                        .unwrap_or(body)
+                        .trim_start_matches("//")
+                        .trim_start_matches('#'),
+                )
+            };
             let signs = inside(body);
             if let Some(at) = kept.iter().position(|other| inside(other) == signs) {
                 _ = kept.swap_remove(at);
@@ -425,6 +435,13 @@ fn drops_a_comment(lang: Lang, before: &str, after: &str) -> bool {
     lost_comment(before, after, &written, &left).is_some()
 }
 
+fn is_rustdoc(body: &str, start: &str) -> bool {
+    let text = body
+        .strip_prefix("///")
+        .or_else(|| body.strip_prefix("//!"));
+    text.is_some_and(|text| text.trim_start().starts_with(start))
+}
+
 fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
     let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
     if differs_only_in_blanks(before, after)
@@ -432,7 +449,16 @@ fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
     {
         return Ok(());
     }
-    if let Some(word) = lost_comment(before, after, &written, &left) {
+    let has_code = lang == Lang::Rust && written.iter().any(|body| is_rustdoc(body, "```"));
+    let is_code = |body: &String| {
+        has_code && is_rustdoc(body, "") && !body.contains(|c: char| c.is_alphanumeric())
+    };
+    let notes: Vec<String> = written
+        .iter()
+        .filter(|body| !is_code(body))
+        .cloned()
+        .collect();
+    if let Some(word) = lost_comment(before, after, &notes, &left) {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
     }
     if lang == Lang::Rust

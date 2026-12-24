@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{Visitor, walk_stmt, walk_type_param};
-use ruff_python_ast::{Stmt, TypeParam};
+use ruff_python_ast::{Stmt, TypeParam, WithItem};
 use ruff_text_size::Ranged;
 
 const JOINED: &str =
@@ -187,7 +187,7 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     }
     if opens_a_with_twice(source) && statements(source) != statements(&output) {
         return Err(
-            "a tuple as the only context manager would become several context managers, remove the outer brackets if that is what you mean",
+            "the brackets behind `with` would switch between one tuple and several context managers, remove the outer ones or name the tuple above",
         );
     }
     let commented = Commented::find(&output);
@@ -253,7 +253,10 @@ struct Statements(usize);
 impl<'a> Visitor<'a> for Statements {
     fn visit_stmt(&mut self, statement: &'a Stmt) {
         self.0 += match statement {
-            Stmt::With(with) => with.items.len(),
+            Stmt::With(with) => {
+                let is_tuple = |item: &&WithItem| item.context_expr.is_tuple_expr();
+                with.items.len() + with.items.iter().filter(is_tuple).count() * 1000
+            }
             _ => 1,
         };
         walk_stmt(self, statement);

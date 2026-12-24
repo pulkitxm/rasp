@@ -143,7 +143,7 @@ fn a_visible_type_and_a_single_colon_stay() {
 
 #[cfg(unix)]
 #[test]
-fn split_imports_and_plain_doc_attributes_are_no_damage() {
+fn split_imports_and_documented_code_are_no_damage() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let project = tempfile::tempdir().unwrap();
@@ -155,6 +155,11 @@ fn split_imports_and_plain_doc_attributes_are_no_damage() {
             "#[doc = \"Example\"]\nfn a() {}\n",
             "/// Example\nfn a() {}\n",
         ),
+        (
+            "/// ```\n/// foo(\n///     a,\n/// );\n/// ```\nfn a() {}\n",
+            "/// ```\n/// foo(a);\n/// ```\nfn a() {}\n",
+        ),
+        ("/* --- */\nfn a() {}\n", "// ---\nfn a() {}\n"),
     ] {
         let script = format!("#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{wanted}END\n");
         std::fs::write(&rustfmt, script).unwrap();
