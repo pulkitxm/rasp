@@ -501,7 +501,7 @@ fn a_crate_that_clippy_did_not_reach_is_never_clean() {
         ),
         ("stock/src/shelf.rs", "pub const SIZE: usize = 4;\n"),
     ]);
-    let not_checked = "clippy could not lint price/Cargo.toml: cargo clippy failed in";
+    let not_checked = "clippy could not lint price/src/lib.rs: cargo clippy failed in";
 
     let (code, stdout, stderr) = lint(&root, &["price/src/lib.rs"], &[]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
@@ -522,6 +522,87 @@ fn a_crate_that_clippy_did_not_reach_is_never_clean() {
     assert!(stdout.contains(not_checked), "{stdout}");
     assert!(!stdout.contains("could not lint cart"), "{stdout}");
     assert!(!stdout.contains("could not lint stock"), "{stdout}");
+}
+
+#[test]
+fn a_target_that_clippy_did_not_reach_is_named_in_every_workspace() {
+    let manifest = |name: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+        )
+    };
+    let denied = "#![deny(clippy::needless_return)]\npub mod shelf;\npub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n";
+    let (_dir, root) = project(&[
+        ("a/Cargo.toml", &manifest("a")),
+        ("a/build.rs", "fn main() {\n    panic!(\"no protoc\");\n}\n"),
+        ("a/src/lib.rs", "pub const SIZE: usize = 4;\n"),
+        ("b/Cargo.toml", &manifest("b")),
+        ("b/src/lib.rs", denied),
+        ("b/src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+        (
+            "b/src/main.rs",
+            "#[path = \"flags.rs\"]\nmod options;\nfn main() {}\n",
+        ),
+        ("b/src/flags.rs", "pub const SIZE: usize = 4;\n"),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &[], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    for unlinted in ["a/src/lib.rs", "b/src/main.rs"] {
+        let message = format!("clippy could not lint {unlinted}: ");
+        assert!(stderr.contains(&message), "{stdout}{stderr}");
+    }
+    for (file, expected) in [
+        ("b/src/shelf.rs", Some(0)),
+        ("b/src/main.rs", Some(2)),
+        ("b/src/flags.rs", Some(2)),
+    ] {
+        let (code, stdout, stderr) = lint(&root, &[file], &[]);
+        assert_eq!(code, expected, "{file}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_fix_reaches_nothing_through_a_link_to_another_kind_of_file() {
+    let text = "SELECT a  from t\n";
+    let (_dir, root) = project(&[("notes.txt", text), ("sub/a.sql", text)]);
+    std::os::unix::fs::symlink("../notes.txt", root.join("sub/b.sql")).unwrap();
+    let (_, stdout, stderr) = lint(&root, &["--fix", "sub"], &[]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_ne!(read("sub/a.sql"), text, "{stdout}{stderr}");
+    assert_eq!(read("notes.txt"), text, "{stdout}{stderr}");
+}
+
+#[test]
+fn a_named_file_that_is_missing_or_unreadable_by_name_fails_and_changes_nothing() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let text = "SELECT a  from t\n";
+    let (_dir, root) = project(&[("a.js", "let a = 1;\nexport { a };\n"), ("sub/a.sql", text)]);
+    let lint_in_sub = |name: &[u8]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix"])
+            .arg(std::ffi::OsStr::from_bytes(name))
+            .current_dir(root.join("sub"))
+            .output()
+            .unwrap()
+    };
+    let mut names: Vec<&[u8]> = vec![b"../gone.js", b"gone.js", b"gone.sql"];
+    if std::fs::write(
+        root.join("sub")
+            .join(std::ffi::OsStr::from_bytes(b"x\xff.sql")),
+        text,
+    )
+    .is_ok()
+    {
+        names.push(b"x\xff.sql");
+    }
+    for name in names {
+        let output = lint_in_sub(name);
+        assert!(!output.status.success(), "{output:?}");
+        let after = std::fs::read_to_string(root.join("sub/a.sql")).unwrap();
+        assert_eq!(after, text, "{output:?}");
+    }
 }
 
 #[test]

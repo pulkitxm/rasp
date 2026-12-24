@@ -1068,6 +1068,9 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
+        if absolute.is_symlink() {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(&absolute) else {
             continue;
         };
@@ -1100,7 +1103,7 @@ fn run_fixers(
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
-            .filter(|file| linter(file) == Some(fixer))
+            .filter(|file| linter(file) == Some(fixer) && !file.is_symlink())
             .cloned()
             .collect()
     };

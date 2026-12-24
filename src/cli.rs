@@ -1152,7 +1152,7 @@ fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
     let named = named(&setup.extras.rest, &setup.cwd);
     if named.iter().any(|path| oxlint::is_lintable(path)) && !named.iter().any(|path| path.exists())
     {
-        return Vec::new();
+        return named;
     }
     targets(&setup.extras.rest, &setup.cwd)
 }
@@ -1170,11 +1170,14 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
+        let Some(text) = arg.to_str() else {
+            targets.push(cwd.join(arg));
+            continue;
+        };
         if text == "--" {
             continue;
         }
@@ -1226,7 +1229,15 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let targets = lint_targets(setup);
+    let mut targets = lint_targets(setup);
+    targets.retain(|path| path.exists());
+    if let Some(path) = targets.iter().find(|path| {
+        path.to_str().is_none()
+            && path.is_file()
+            && tools::linter(Path::new(&*path.to_string_lossy())).is_some()
+    }) {
+        bail!("cannot lint {}: its name is not UTF-8", path.display());
+    }
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
@@ -1239,23 +1250,21 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = if linted || resolve {
-            let target = canonical.path(&path).unwrap_or_else(|_| path.clone());
-            if linted
-                && target.file_name() != path.file_name()
-                && tools::linter(&target) != tools::linter(&path)
+        let target = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
+        } else {
+            path.clone()
+        };
+        if only
+            .as_ref()
+            .is_none_or(|selected| selected.contains(&target))
+        {
+            let path = if linted && target != path && tools::linter(&target) != tools::linter(&path)
             {
                 canonical.entry(&path).unwrap_or(path)
             } else {
                 target
-            }
-        } else {
-            path
-        };
-        if only
-            .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
-        {
+            };
             if linted {
                 external.push(path.clone());
             }

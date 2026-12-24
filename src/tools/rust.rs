@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
+use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -350,11 +351,11 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
-fn workspaces(files: &[PathBuf]) -> BTreeMap<PathBuf, BTreeSet<PathBuf>> {
+fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
-    let mut workspaces: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
-    for manifest in manifests {
-        let workspace = || {
+    manifests
+        .into_iter()
+        .filter_map(|manifest| {
             let output = Command::new(program("RASP_CARGO", "cargo")?)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
@@ -363,12 +364,8 @@ fn workspaces(files: &[PathBuf]) -> BTreeMap<PathBuf, BTreeSet<PathBuf>> {
                 .ok()?;
             let path = String::from_utf8(output.stdout).ok()?;
             Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        };
-        if let Some(workspace) = workspace() {
-            _ = workspaces.entry(workspace).or_default().insert(manifest);
-        }
-    }
-    workspaces
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -377,19 +374,26 @@ struct Event {
     #[serde(default)]
     package_id: String,
     message: Option<Message>,
-    manifest_path: Option<PathBuf>,
     target: Option<Target>,
 }
 
 #[derive(Deserialize)]
 struct Target {
-    kind: Vec<String>,
+    src_path: PathBuf,
+    #[serde(default, rename = "required-features")]
+    required_features: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    manifest_path: PathBuf,
+    targets: Vec<Target>,
 }
 
 #[derive(Default)]
 struct Checked {
     found: Vec<Found>,
-    packages: BTreeSet<PathBuf>,
+    reached: BTreeSet<PathBuf>,
     failure: Option<anyhow::Error>,
 }
 
@@ -453,21 +457,24 @@ fn ignored(root: &Path, path: &Path) -> bool {
 #[derive(Deserialize)]
 struct Metadata {
     target_directory: PathBuf,
+    packages: Vec<Package>,
 }
 
-fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf> {
-    if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
-        return None;
-    }
+fn metadata(cargo: &Path, workspace: &Path) -> Option<Metadata> {
     let output = Command::new(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace)
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    let target = serde_json::from_slice::<Metadata>(&output.stdout)
-        .ok()?
-        .target_directory;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf> {
+    if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
+        return None;
+    }
+    let target = metadata(cargo, workspace)?.target_directory;
     if target.exists() {
         return None;
     }
@@ -586,7 +593,7 @@ fn clippy(
         });
     }
     let mut found = Vec::new();
-    let mut packages = BTreeSet::new();
+    let mut reached = BTreeSet::new();
     let mut refused = BTreeSet::new();
     let mut broken = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -595,17 +602,14 @@ fn clippy(
             reason,
             package_id,
             message,
-            manifest_path,
             target,
         }) = serde_json::from_str::<Event>(line)
         else {
             continue;
         };
-        let manifest = manifest_path.and_then(|path| dunce::canonicalize(path).ok());
-        if reason == "compiler-artifact"
-            && target.is_none_or(|target| target.kind != ["custom-build"])
-        {
-            packages.extend(manifest.clone());
+        let source = target.and_then(|target| dunce::canonicalize(target.src_path).ok());
+        if reason == "compiler-artifact" {
+            reached.extend(source.clone());
         }
         let Some(message) = message else {
             continue;
@@ -627,9 +631,9 @@ fn clippy(
         if message.level == "error" {
             if code == "rustc" || compile_error(code) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
-                broken.extend(manifest);
+                broken.extend(source);
             } else {
-                refused.extend(manifest);
+                refused.extend(source);
             }
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
@@ -643,7 +647,7 @@ fn clippy(
         }
         found.push(finding(path, code, &message, span));
     }
-    packages.extend(&refused - &broken);
+    reached.extend(&refused - &broken);
     let failure = (!output.status.success()).then(|| {
         let failed = format!(
             "cargo clippy failed in {}: {}",
@@ -654,7 +658,7 @@ fn clippy(
     });
     Ok(Checked {
         found,
-        packages,
+        reached,
         failure,
     })
 }
@@ -676,7 +680,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(files).into_keys() {
+    for workspace in workspaces(files) {
         let mut offered = Fixes::default();
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?.or_failure()?);
         let known = offered.broken.clone();
@@ -763,28 +767,125 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-fn is_package(manifest: &Path) -> bool {
-    std::fs::read_to_string(manifest)
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .is_some_and(|table| table.contains_key("package"))
+fn modules(source: &Path) -> BTreeSet<PathBuf> {
+    static MODULE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?m)^\s*((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?(\w+)\s*;")
+            .ok()
+    });
+    static PATH: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"\bpath\s*=\s*"([^"]+)""#).ok());
+    let mut seen = BTreeSet::new();
+    let mut left = vec![(source.to_path_buf(), true)];
+    while let Some((file, is_root)) = left.pop() {
+        let (Ok(text), Some(dir)) = (std::fs::read_to_string(&file), file.parent()) else {
+            continue;
+        };
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let below = if is_root || file.ends_with("mod.rs") {
+            dir.to_path_buf()
+        } else {
+            file.with_extension("")
+        };
+        for module in MODULE.iter().flat_map(|module| module.captures_iter(&text)) {
+            let name = &module[2];
+            let named = PATH
+                .as_ref()
+                .and_then(|path| path.captures(&module[1]))
+                .map(|path| dir.join(&path[1]));
+            let places = [
+                below.join(format!("{name}.rs")),
+                below.join(name).join("mod.rs"),
+            ];
+            left.extend(
+                named
+                    .into_iter()
+                    .chain(places)
+                    .find_map(|place| dunce::canonicalize(place).ok())
+                    .map(|place| (place, false)),
+            );
+        }
+    }
+    seen
 }
 
-fn unchecked(root: &Path, members: BTreeSet<PathBuf>, checked: &Checked) -> BTreeSet<PathBuf> {
-    let explained: BTreeSet<PathBuf> = checked
+struct Sources {
+    root: PathBuf,
+    package: PathBuf,
+    files: BTreeSet<PathBuf>,
+}
+
+fn sources(cargo: &Path, workspace: &Path) -> Vec<Sources> {
+    let packages = metadata(cargo, workspace).map_or_else(Vec::new, |found| found.packages);
+    packages
+        .into_iter()
+        .filter_map(|package| {
+            Some((
+                dunce::canonicalize(package.manifest_path).ok()?,
+                package.targets,
+            ))
+        })
+        .flat_map(|(package, targets)| {
+            targets
+                .into_iter()
+                .filter(|target| target.required_features.is_empty())
+                .filter_map(|target| dunce::canonicalize(target.src_path).ok())
+                .map(move |root| Sources {
+                    files: modules(&root),
+                    package: package.clone(),
+                    root,
+                })
+        })
+        .collect()
+}
+
+fn unlinted(
+    root: &Path,
+    targets: &[Sources],
+    files: &[PathBuf],
+    checked: &Checked,
+) -> BTreeSet<String> {
+    let wrong: BTreeSet<PathBuf> = checked
         .found
         .iter()
         .filter(|item| item.severity == Severity::Error)
-        .filter_map(|item| manifest(&root.join(&item.path)))
+        .filter_map(|item| dunce::canonicalize(root.join(&item.path)).ok())
         .collect();
-    members
+    let mut unlinted = BTreeSet::new();
+    for file in files {
+        let Ok(file) = dunce::canonicalize(file) else {
+            continue;
+        };
+        let mut owners: Vec<&Sources> = targets
+            .iter()
+            .filter(|target| target.files.contains(&file))
+            .collect();
+        if owners.is_empty() {
+            let package = manifest(&file);
+            owners.extend(
+                targets
+                    .iter()
+                    .filter(|target| package.as_ref() == Some(&target.package)),
+            );
+        }
+        if owners
+            .iter()
+            .any(|target| checked.reached.contains(&target.root))
+        {
+            continue;
+        }
+        unlinted.extend(
+            owners
+                .into_iter()
+                .filter(|target| target.files.is_disjoint(&wrong))
+                .map(|target| target.root.as_path()),
+        );
+    }
+    let base = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    unlinted
         .into_iter()
-        .filter(|manifest| {
-            !explained.contains(manifest)
-                && !dunce::canonicalize(manifest)
-                    .is_ok_and(|manifest| checked.packages.contains(&manifest))
-                && is_package(manifest)
-        })
+        .map(|source| crate::engine::relative(&base, source))
         .collect()
 }
 
@@ -797,32 +898,43 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut linted = Linted::default();
-    for (workspace, members) in workspaces(files) {
+    let mut unbuilt = None;
+    let mut has_run = false;
+    for workspace in workspaces(files) {
         let mut checked = clippy(&cargo, root, &workspace, online, &mut Fixes::default())?;
         checked
             .found
             .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
         let Some(error) = checked.failure.take() else {
+            has_run = true;
             linted.found.extend(checked.found);
             continue;
         };
-        if checked.found.is_empty() && checked.packages.is_empty() {
-            return Err(error);
+        let failure = |path: String| FileFailure {
+            tool: Linter::Clippy.tool(),
+            path,
+            reason: error.to_string(),
+            excused: error.is::<super::NotBuilt>(),
+        };
+        if checked.found.is_empty() && checked.reached.is_empty() {
+            let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
+            linted.failed.push(failure(manifest));
+            unbuilt = unbuilt.or(Some(error));
+            continue;
         }
-        let excused = error.is::<super::NotBuilt>();
+        has_run = true;
+        let targets = sources(&cargo, &workspace);
         linted.failed.extend(
-            unchecked(root, members, &checked)
+            unlinted(root, &targets, files, &checked)
                 .into_iter()
-                .map(|manifest| FileFailure {
-                    tool: Linter::Clippy.tool(),
-                    path: crate::engine::relative(root, &manifest),
-                    reason: error.to_string(),
-                    excused,
-                }),
+                .map(failure),
         );
         linted.found.extend(checked.found);
     }
-    Ok(linted)
+    match unbuilt {
+        Some(error) if !has_run => Err(error),
+        _ => Ok(linted),
+    }
 }
 
 #[cfg(test)]
