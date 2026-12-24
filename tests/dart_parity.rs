@@ -1106,22 +1106,73 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
 }
 
 #[test]
-fn lint_skips_hidden_folders_as_dart_analyze_does_when_a_package_holds_another() {
+fn lint_and_fix_skip_hidden_folders_as_dart_does() {
     let Some(dart) = official() else {
         return;
     };
-    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    let wrong = "import 'dart:io';\nvoid main() {\n  int count = 'x';\n}\n";
+    for nested in [false, true] {
+        let mut files = vec![
+            ("pubspec.yaml", PUBSPEC),
+            ("lib/a.dart", wrong),
+            (".hidden/build/entry.dart", wrong),
+            ("lib/.entry.dart", wrong),
+        ];
+        if nested {
+            files.extend([
+                ("sub/pubspec.yaml", PUBSPEC),
+                ("sub/lib/b.dart", wrong),
+                ("sub/.hidden/entry.dart", wrong),
+            ]);
+        }
+        let (_dir, root) = demo(&files);
+        let want = analyze_findings(&dart, &root);
+        assert!(want.iter().any(|found| found.0 == "lib/a.dart"), "{want:?}");
+        assert!(!want.iter().any(|found| found.0.contains("entry")));
+        assert_eq!(rasp_findings(&root, &dart), want);
+        drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+        for (rel, _) in &files {
+            let text = std::fs::read_to_string(root.join(rel)).unwrap();
+            let is_fixed = rel.ends_with(".dart") && !rel.contains("entry");
+            assert_eq!(!text.contains("import") && is_fixed, is_fixed, "{rel}");
+            assert!(is_fixed || files.contains(&(*rel, text.as_str())), "{rel}");
+        }
+    }
+}
+
+#[test]
+fn lint_checks_a_hidden_file_that_is_named_and_a_project_in_a_hidden_folder() {
+    let Some(dart) = official() else {
+        return;
+    };
     let wrong = "void main() {\n  int count = 'x';\n}\n";
     let (_dir, root) = demo(&[
-        ("pubspec.yaml", pubspec),
-        ("lib/a.dart", wrong),
-        (".hidden/build/entry.dart", wrong),
-        ("sub/pubspec.yaml", pubspec),
+        ("pubspec.yaml", PUBSPEC),
+        ("lib/a.dart", ""),
+        (".hidden/entry.dart", wrong),
+        ("lib/.entry.dart", wrong),
+        ("sub/pubspec.yaml", PUBSPEC),
         ("sub/lib/b.dart", wrong),
-        ("sub/.hidden/entry.dart", wrong),
     ]);
-    let want = analyze_findings(&dart, &root);
-    assert!(want.iter().any(|found| found.0 == "lib/a.dart"), "{want:?}");
-    assert!(want.iter().all(|found| !found.0.contains(".hidden")));
-    assert_eq!(rasp_findings(&root, &dart), want);
+    for (dir, given, files) in [
+        ("", &[".hidden/entry.dart"][..], 1),
+        ("", &[".hidden"], 1),
+        ("", &["lib/.entry.dart"], 1),
+        ("", &[".hidden/entry.dart", "sub/lib/b.dart"], 2),
+        ("", &[".hidden/entry.dart", "."], 2),
+        (".hidden", &["."], 1),
+    ] {
+        let mut args = vec!["lint", "--no-cache", "--output-format", "json"];
+        args.extend(given);
+        let output = rasp(&root.join(dir), &dart, &args);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found: BTreeSet<&str> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|found| found["path"].as_str())
+            .collect();
+        assert_eq!(found.len(), files, "{dir} {given:?}: {found:?}");
+        assert_eq!(output.status.code(), Some(1), "{dir} {given:?}");
+    }
 }

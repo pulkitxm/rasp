@@ -380,7 +380,26 @@ fn is_hidden_in(package: &Path, file: &Path) -> bool {
     })
 }
 
+pub(super) fn is_left_out(roots: &[PathBuf], file: &Path) -> bool {
+    let is_code = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(is_dart);
+    let root = roots
+        .iter()
+        .filter(|root| file.starts_with(root))
+        .max_by_key(|root| root.components().count());
+    is_code
+        && root.is_some_and(|root| {
+            is_hidden_in(root, file)
+                && package(file).is_some_and(|package| is_hidden_in(&package, file))
+        })
+}
+
 fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    if is_hidden_in(package, file) {
+        return file.to_path_buf();
+    }
     let holds_another = |dir: &Path| {
         packages
             .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
@@ -418,11 +437,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     }
     let all: BTreeSet<&Path> = packages.iter().map(PathBuf::as_path).collect();
     let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    let shown = files
-        .iter()
-        .zip(&packages)
-        .filter(|(file, package)| !is_hidden_in(package, file));
-    for (file, package) in shown {
+    for (file, package) in files.iter().zip(&packages) {
         *targets.entry(own_part(&all, package, file)).or_default() += 1;
     }
     let mut found = Vec::new();
