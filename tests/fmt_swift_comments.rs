@@ -88,7 +88,7 @@ fn comments_stay_once_and_in_place() {
     let (code, printed, text) = fmt(project.path(), LOST);
     assert_eq!(text, LOST, "{printed}");
     assert!(
-        printed.contains("would drop the comment with `==`"),
+        printed.contains("would drop the comment with `/* == */`"),
         "{printed}"
     );
     assert_eq!(code, Some(2), "{printed}");

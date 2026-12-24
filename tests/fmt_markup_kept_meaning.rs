@@ -197,6 +197,6 @@ fn a_countdown_in_an_event_handler_is_no_comment() {
     assert_formats(
         "a.html",
         "<b onclick=\"for(var i=n;i-->0;){f(i)}\"></b>\n",
-        "<b\n  onclick=\"\n    for (var i = n; i-- > 0; ) {\n      f(i);\n    }\n  \"\n></b>\n",
+        "<b\n  onclick=\"\n    for (var i = n; i-- > 0;) {\n      f(i);\n    }\n  \"\n></b>\n",
     );
 }
