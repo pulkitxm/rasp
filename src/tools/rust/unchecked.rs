@@ -349,6 +349,7 @@ pub(super) struct Left {
     pub(super) asked: Vec<String>,
     pub(super) others: bool,
     pub(super) whole: BTreeSet<String>,
+    pub(super) borrowed: BTreeSet<PathBuf>,
     read: BTreeSet<PathBuf>,
     unread: BTreeSet<PathBuf>,
 }
@@ -435,6 +436,15 @@ pub(super) fn crates(
         .collect();
     let whole = packages.iter().filter(|(dir, _)| !left.contains(&***dir));
     let whole = whole.map(|(_, package)| package.id.clone()).collect();
+    let borrowed = packages
+        .iter()
+        .filter(|(dir, _)| left.contains(&***dir))
+        .flat_map(|(dir, package)| {
+            let roots = package.targets.iter().map(|target| real(&target.src_path));
+            roots.filter(move |root| !root.starts_with(dir))
+        })
+        .filter_map(|root| root.parent().map(Path::to_path_buf))
+        .collect();
     let mut asked: BTreeSet<&Path> = BTreeSet::new();
     let mut unread = BTreeSet::new();
     for path in files {
@@ -477,6 +487,7 @@ pub(super) fn crates(
         asked: names,
         others,
         whole,
+        borrowed,
         read,
         unread,
     })

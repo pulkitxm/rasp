@@ -493,11 +493,14 @@ struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     read: BTreeMap<String, String>,
+    denied: BTreeSet<String>,
     failure: Option<Failure>,
 }
 
+#[derive(Default)]
 struct Failure {
     whole: BTreeSet<String>,
+    borrowed: BTreeSet<PathBuf>,
     reason: String,
 }
 
@@ -517,6 +520,14 @@ impl Fixes {
         self.failure
             .as_ref()
             .is_none_or(|failure| failure.whole.contains(package))
+    }
+
+    fn is_shared(&self, file: &Path) -> bool {
+        let file = unchecked::real(file);
+        self.failure
+            .iter()
+            .flat_map(|failure| &failure.borrowed)
+            .any(|folder| file.starts_with(folder))
     }
 }
 
@@ -764,8 +775,8 @@ fn clippy(
     }
     if locked && !output.status.success() && lockfile_refused(&stderr) {
         fixes.failure = Some(Failure {
-            whole: BTreeSet::new(),
             reason: clippy_failed(workspace, &output),
+            ..Failure::default()
         });
         return Ok(Checked {
             found: vec![stale_lockfile(root, &lock)],
@@ -821,6 +832,8 @@ fn clippy(
             .map_or("rustc", |code| code.code.as_str());
         if message.level == "error" && (code == "rustc" || compile_error(code)) {
             _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        } else if message.level == "error" {
+            _ = fixes.denied.insert(package_id.clone());
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -848,10 +861,13 @@ fn clippy(
     built.failed(&stderr);
     let sources = wanted.iter().map(|path| root.join(path));
     let mut left = unchecked::crates(program, workspace, online, &built, &run, sources);
+    let (whole, borrowed) = left.as_mut().map_or_default(|left| {
+        let whole = std::mem::take(&mut left.whole);
+        (whole, std::mem::take(&mut left.borrowed))
+    });
     fixes.failure = Some(Failure {
-        whole: left
-            .as_mut()
-            .map_or_default(|left| std::mem::take(&mut left.whole)),
+        whole,
+        borrowed,
         reason: clippy_failed(workspace, &output),
     });
     Ok(Checked {
@@ -928,7 +944,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
                 }
                 let new = &offered.broken - &known;
                 let guilty = if new.is_empty() {
-                    unconfirmed(&edits, &offered)
+                    unconfirmed(root, &edits, &offered)
                 } else {
                     culprits(&edits, &new)
                 };
@@ -972,10 +988,12 @@ fn undo(
     }
 }
 
-fn unconfirmed(edits: &Edits, fixes: &Fixes) -> Vec<String> {
+fn unconfirmed(root: &Path, edits: &Edits, fixes: &Fixes) -> Vec<String> {
     edits
         .iter()
-        .filter(|(_, edit)| !fixes.is_checked(&edit.package))
+        .filter(|(path, edit)| {
+            !fixes.is_checked(&edit.package) || fixes.is_shared(&root.join(path))
+        })
         .map(|(path, _)| path.clone())
         .collect()
 }
@@ -1002,7 +1020,8 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
 fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: &Fixes) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     for (package, suggestion) in &fixes.suggestions {
-        if !fixes.is_checked(package) || fixes.broken.iter().any(|(at, _)| at == package) {
+        let is_worth_trying = fixes.is_checked(package) || fixes.denied.contains(package);
+        if !is_worth_trying || fixes.broken.iter().any(|(at, _)| at == package) {
             continue;
         }
         let paths: BTreeSet<String> = suggestion

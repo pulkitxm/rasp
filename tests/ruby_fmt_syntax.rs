@@ -130,7 +130,7 @@ const TEXTS: &str = "def f(a)
       e = %w[
         a\\ \n        b
       ]
-      f = /a [[:alpha:]
+      f = /(?#n)a [[:alpha:]
       b]\\[ # [see
       c/x
       h = /a [b] # [see
@@ -156,7 +156,7 @@ const LAID_OUT: &str = "def f(a)
   e = %w[
     a\\ \n    b
   ]
-  f = /a [[:alpha:]
+  f = /(?#n)a [[:alpha:]
       b]\\[ # [see
       c/x
   h = /a [b] # [see

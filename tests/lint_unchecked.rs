@@ -2506,3 +2506,50 @@ fn a_rust_fix_stays_only_where_clippy_can_confirm_it() {
         );
     }
 }
+
+#[test]
+fn a_denied_rust_lint_that_keeps_the_tests_from_being_built_is_fixed() {
+    let code = "#![deny(clippy::all)]\n\n#[must_use]\npub fn f() -> u8 {\n    return 1;\n}\n";
+    let bad = package("bad", "[dependencies]\nno-such-crate-here = \"1\"\n");
+    for others in [
+        &[][..],
+        &[("bad/Cargo.toml", &*bad), ("bad/src/lib.rs", "")],
+    ] {
+        let one = package("one", "");
+        let mut files = vec![
+            ("one/Cargo.toml", &*one),
+            ("one/src/lib.rs", code),
+            (
+                "one/tests/t.rs",
+                "#[test]\nfn t() {\n    assert_eq!(one::f(), 1);\n}\n",
+            ),
+        ];
+        files.extend(others);
+        let project = Project::new(&files);
+        let report = project.lint_paths(&["--fix", "."], &[]);
+        let fixed = std::fs::read_to_string(project.root().join("one/src/lib.rs")).unwrap();
+        assert_eq!(fixed, code.replace("return 1;", "1"), "{}", report.stderr);
+        assert_eq!(report.code, Some(i32::from(!others.is_empty())));
+    }
+}
+
+#[test]
+fn a_rust_fix_is_taken_back_when_an_unchecked_crate_compiles_the_file_too() {
+    let code = "use std::collections::HashMap;\n\n#[cfg(feature = \"x\")]\n#[must_use]\npub fn f() -> HashMap<u8, u8> {\n    HashMap::new()\n}\n";
+    let user = "[lib]\npath = \"../a/src/lib.rs\"\n\n[features]\ndefault = [\"x\"]\nx = []\n\n[dependencies]\nbad = { path = \"../bad\" }\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"b\", \"bad\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "[features]\nx = []\n")),
+        ("a/src/lib.rs", code),
+        ("b/Cargo.toml", &package("b", user)),
+        ("bad/Cargo.toml", &package("bad", "")),
+        ("bad/build.rs", "fn main() {\n    panic!(\"no\")\n}\n"),
+        ("bad/src/lib.rs", ""),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let kept = std::fs::read_to_string(project.root().join("a/src/lib.rs")).unwrap();
+    assert_eq!(kept, code, "{}", report.stderr);
+}

@@ -20,7 +20,7 @@ module Shape
 
     def space_counts?(node)
       texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
-      text = texts.join.gsub(/\\./m, '').gsub(/\[\^?\]/, '[')
+      text = texts.join.gsub(/\\./m, '').gsub(/\(\?#[^)]*\)/, '').gsub(/\[\^?\]/, '[')
       text.match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(text)
     end
 
