@@ -112,6 +112,8 @@ pub(crate) struct ReExport {
 pub(crate) struct Input {
     pub(crate) text: String,
     pub(crate) in_files: bool,
+    pub(crate) entry: bool,
+    pub(crate) no_source: bool,
 }
 
 #[derive(Debug, Default)]
@@ -125,6 +127,7 @@ pub(crate) struct Module {
     pub(crate) inputs: Vec<Input>,
     pub(crate) folders: Vec<String>,
     pub(crate) patterns: Vec<String>,
+    pub(crate) sources: Vec<Vec<String>>,
     pub(crate) local: HashMap<String, Usage>,
     pub(crate) lines: Vec<u32>,
 }
@@ -653,6 +656,9 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         folders: Vec::new(),
         joined: false,
         patterns: Vec::new(),
+        sources: Vec::new(),
+        reads: Reads::default(),
+        place: Place::default(),
         keys: Vec::new(),
         collect_strings: strings,
     };
@@ -683,6 +689,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         module.exports.clear();
     }
     module.patterns = collector.patterns;
+    module.sources = collector.sources;
     module.local = collector
         .uses
         .into_iter()
@@ -1511,8 +1518,94 @@ struct Collector<'a> {
     folders: Vec<String>,
     joined: bool,
     patterns: Vec<String>,
+    sources: Vec<Vec<String>>,
+    reads: Reads,
+    place: Place,
     keys: Vec<String>,
     collect_strings: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Place {
+    #[default]
+    Source,
+    NoSource,
+    Key,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Reads {
+    #[default]
+    Unknown,
+    ToWrite,
+    ToCheck,
+}
+
+const NO_SOURCE_CALLS: &[&str] = &[
+    "clean",
+    "del",
+    "deleteAsync",
+    "deleteSync",
+    "dest",
+    "pipe",
+    "rimraf",
+    "watch",
+];
+
+const CHECK_TASKS: &[&str] = &[
+    "clean",
+    "csslint",
+    "eslint",
+    "jscs",
+    "jshint",
+    "stylelint",
+    "tslint",
+    "watch",
+];
+
+fn called_name<'e>(callee: &'e Expression<'_>) -> Option<&'e str> {
+    match callee {
+        Expression::Identifier(id) => Some(id.name.as_str()),
+        Expression::StaticMemberExpression(member) => Some(member.property.name.as_str()),
+        _ => None,
+    }
+}
+
+fn names_check(name: &str) -> bool {
+    name.contains("lint") || CHECK_TASKS.contains(&name)
+}
+
+fn is_check(callee: &Expression<'_>) -> bool {
+    called_name(callee).is_some_and(names_check)
+        || matches!(callee, Expression::StaticMemberExpression(member)
+            if called_name(&member.object).is_some_and(names_check))
+}
+
+fn starts_at_mix(callee: &Expression<'_>) -> bool {
+    let mut at = callee;
+    while let Expression::StaticMemberExpression(member) = at {
+        at = match &member.object {
+            Expression::CallExpression(call) => &call.callee,
+            object if object.is_specific_id("mix") => return true,
+            object => object,
+        };
+    }
+    false
+}
+
+fn literals(expression: &Expression<'_>) -> Vec<String> {
+    match expression.get_inner_expression() {
+        Expression::ArrayExpression(list) => list
+            .elements
+            .iter()
+            .filter_map(|item| item.as_expression().and_then(literal_specifier))
+            .map(|(value, _)| value)
+            .collect(),
+        other => literal_specifier(other)
+            .map(|(value, _)| value)
+            .into_iter()
+            .collect(),
+    }
 }
 
 const ENTRY_KEYS: &[&str] = &[
@@ -1642,6 +1735,37 @@ fn literal_specifier(expression: &Expression<'_>) -> Option<(String, u32)> {
     }
 }
 
+fn bundled_names(module: &oxc_ast::ast::ArrayExpression<'_>) -> Option<BTreeSet<String>> {
+    let [code, names] = module.elements.as_slice() else {
+        return None;
+    };
+    let (Expression::FunctionExpression(function), Expression::ObjectExpression(names)) =
+        (code.as_expression()?, names.as_expression()?)
+    else {
+        return None;
+    };
+    let expected = ["require", "module", "exports"];
+    let params = &function.params.items;
+    let is_module = params.len() == expected.len()
+        && params.iter().zip(expected).all(|(param, name)| {
+            param
+                .pattern
+                .get_identifier_name()
+                .is_some_and(|param| param == name)
+        });
+    is_module.then(|| {
+        properties(names)
+            .into_iter()
+            .filter(|(name, value)| match value {
+                Expression::NumericLiteral(_) => true,
+                Expression::StringLiteral(id) => id.value != name.as_str(),
+                _ => false,
+            })
+            .map(|(name, _)| name)
+            .collect()
+    })
+}
+
 fn module_call(expression: &Expression<'_>) -> Option<(String, u32)> {
     let expression = match expression.get_inner_expression() {
         Expression::AwaitExpression(a) => a.argument.get_inner_expression(),
@@ -1678,14 +1802,88 @@ impl<'a> Collector<'a> {
         if self.joined {
             return;
         }
-        if value.contains('*') && names_entries(&self.keys) {
+        let entry = names_entries(&self.keys);
+        if value.contains('*') && entry {
             self.patterns.push(value.to_owned());
         }
         if !self.keys.iter().any(|key| leaves_out(key)) {
             self.inputs.push(Input {
                 text: value.to_owned(),
                 in_files: self.keys.iter().any(|key| key == "files"),
+                entry,
+                no_source: self.place == Place::Key
+                    || self.place == Place::NoSource && !entry
+                    || self.only_checks()
+                    || self.keys.iter().any(|key| key == "dest"),
             });
+        }
+    }
+
+    fn only_checks(&self) -> bool {
+        self.keys.first().is_some_and(|key| names_check(key))
+    }
+
+    fn visit_call(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+        let before = self.place;
+        self.visit_expression(&call.callee);
+        let name = called_name(&call.callee);
+        let builds = starts_at_mix(&call.callee);
+        for (index, argument) in call.arguments.iter().enumerate() {
+            self.place = match name {
+                Some("src") if self.reads != Reads::ToCheck => Place::Source,
+                Some("src") => Place::NoSource,
+                Some(name) if NO_SOURCE_CALLS.contains(&name) => Place::NoSource,
+                _ if builds && index > 0 => Place::NoSource,
+                _ => before,
+            };
+            self.visit_argument(argument);
+        }
+        self.place = before;
+    }
+
+    fn read_stream(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+        let argument = call.arguments.first().and_then(Argument::as_expression);
+        match called_name(&call.callee) {
+            Some("src") if self.reads != Reads::ToCheck => {
+                self.sources.extend(argument.map(literals));
+            }
+            Some("pipe") if self.reads == Reads::Unknown => {
+                let step = argument.and_then(|step| match step.get_inner_expression() {
+                    Expression::CallExpression(step) => Some(&step.callee),
+                    _ => None,
+                });
+                self.reads = match step {
+                    Some(step) if called_name(step) == Some("dest") => Reads::ToWrite,
+                    Some(step) if is_check(step) => Reads::ToCheck,
+                    _ => Reads::Unknown,
+                };
+            }
+            _ if starts_at_mix(&call.callee) => {
+                self.sources.extend(argument.map(literals));
+            }
+            _ => {}
+        }
+    }
+
+    fn task_sources(&mut self, object: &oxc_ast::ast::ObjectExpression<'a>) {
+        let fields = properties(object);
+        let folder = fields
+            .iter()
+            .find(|(key, _)| key == "cwd")
+            .and_then(|(_, value)| named_path(value, &Texts::new()))
+            .map(|folder| folder.trim_end_matches('/').to_owned());
+        let has_source = fields.iter().any(|(key, _)| key == "src");
+        let is_map = !has_source && self.keys.last().is_some_and(|key| key == "files");
+        for (key, value) in fields {
+            if is_map || key == "src" {
+                let inside = |name: String| match (&folder, name.strip_prefix('!')) {
+                    (Some(folder), Some(name)) => format!("!{folder}/{name}"),
+                    (Some(folder), None) => format!("{folder}/{name}"),
+                    (None, _) => name,
+                };
+                self.sources
+                    .push(literals(value).into_iter().map(inside).collect());
+            }
         }
     }
 
@@ -1813,8 +2011,34 @@ impl<'a> Visit<'a> for Collector<'a> {
         walk::walk_import_expression(self, it);
     }
 
+    fn visit_array_expression(&mut self, it: &oxc_ast::ast::ArrayExpression<'a>) {
+        let before = self.imports.len();
+        walk::walk_array_expression(self, it);
+        if let Some(own) = bundled_names(it) {
+            let imports = self.imports.split_off(before);
+            let outside = |import: &Import| !own.contains(&import.specifier);
+            self.imports.extend(imports.into_iter().filter(outside));
+        }
+    }
+
+    fn visit_function(&mut self, it: &oxc_ast::ast::Function<'a>, flags: oxc_semantic::ScopeFlags) {
+        let before = std::mem::take(&mut self.place);
+        walk::walk_function(self, it, flags);
+        self.place = before;
+    }
+
+    fn visit_arrow_function_expression(&mut self, it: &oxc_ast::ast::ArrowFunctionExpression<'a>) {
+        let before = std::mem::take(&mut self.place);
+        walk::walk_arrow_function_expression(self, it);
+        self.place = before;
+    }
+
     fn visit_call_expression(&mut self, it: &oxc_ast::ast::CallExpression<'a>) {
         self.globs.extend(import_glob(it));
+        let reads = self.reads;
+        if self.collect_strings {
+            self.read_stream(it);
+        }
         let first = it
             .arguments
             .first()
@@ -1855,8 +2079,9 @@ impl<'a> Visit<'a> for Collector<'a> {
                 self.joined = false;
             }
         } else {
-            walk::walk_call_expression(self, it);
+            self.visit_call(it);
         }
+        self.reads = reads;
     }
 
     fn visit_object_expression(&mut self, it: &oxc_ast::ast::ObjectExpression<'a>) {
@@ -1874,6 +2099,9 @@ impl<'a> Visit<'a> for Collector<'a> {
                 self.patterns
                     .push(format!("{}/{files}", folder.trim_end_matches('/')));
             }
+        }
+        if self.collect_strings && !self.only_checks() {
+            self.task_sources(it);
         }
         walk::walk_object_expression(self, it);
     }
@@ -1947,7 +2175,10 @@ impl<'a> Visit<'a> for Collector<'a> {
         {
             self.folders.extend(named_path(&it.value, &Texts::new()));
         }
-        walk::walk_object_property(self, it);
+        let place = std::mem::replace(&mut self.place, Place::Key);
+        self.visit_property_key(&it.key);
+        self.place = place;
+        self.visit_expression(&it.value);
         drop(self.keys.pop());
     }
 
