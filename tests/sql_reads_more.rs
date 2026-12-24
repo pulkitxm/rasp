@@ -773,6 +773,26 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "DELETE FROM t WHERE a = 1\n\nSELECT b FROM u;\n",
         "ALTER TABLE t ADD COLUMN a int\nALTER TABLE t ADD COLUMN b int;\n",
         "app.set_config('search_path', '', false);\n",
+        "SELECT 10 // 3 AS x, 'see\nFROM   t   // x' AS z;\n",
+        "CREATE TABLE a (x int)\nCREATE INDEX i ON a (x);\n",
+        "CREATE TABLE a (x int)\nUPDATE a SET x = 1;\n",
+        "CREATE TABLE a (x int) this is garbage (y);\n",
+        "BEGIN\nUPDATE t SET a = 1;\nCOMMIT;\n",
+        "SET a = 1\nSELECT b FROM t;\n",
+        "GRANT SELEC ON a TO b;\n",
+        "INSERT INTO t (a, b) VALUES\n('ann' 31),\n('bob', 12);\n",
+        "SELECT a FROM t WHERE b IN ('x' 'y', 'z');\n",
+        "SELECT 'a' 1 FROM t;\n",
+        "CREATE TABLE t (\n  id integer,\n  name text\n  primary key (id)\n);\n",
+        "CREATE TABLE t (\n  id int,\n  enabled\n);\n",
+        "CREATE TABLE t (a int REFERENCES u (id) DELETE CASCADE);\n",
+        "SELECT 1;\n/* open\nCREATE TABLE a (;\n",
+        "INSERT INTO t;\n",
+        "INSERT INTO t FORMAT;\n",
+        "SELECT a, count(*) FROM t GROUP BY a,;\n",
+        "SELECT a FROM t WHERE a =! 1;\n",
+        "ALTER TABLE t DROP CONSTRAINT c;\nGRANT SELEC ON a TO b;\n",
+        "ALTER TABLE t DROP CONSTRAINT c\nSELECT b FROM u;\n",
     ];
     let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
     let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
@@ -794,7 +814,8 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "SELECT 'a' 'b', -1, 2 FROM t;\nALTER TABLE t DROP CONSTRAINT c;\nSELECT 1",
         "ALTER TABLE t DROP CONSTRAINT c;;\n\n-- \\ is no command\nSELECT a FROM t;\n",
         "SELECT TRANSFORM (a, b) USING 'cat' AS (x, y) FROM t;\n",
-        "FROM t SELECT a;\n",
+        "\u{feff}ALTER TABLE t DROP CONSTRAINT c;\n",
+        "SELECT a FROM t WHERE b REGEXP 'x';\n",
         "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
     ];
     for text in texts {
@@ -802,6 +823,24 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
         assert!(note(dir.path()).contains("the first that can read them"));
     }
+}
+
+#[test]
+fn a_division_of_duckdb_is_no_comment_of_snowflake() {
+    let text = "SELECT a // 2, 'x\n  // y' FROM t QUALIFY count(*) OVER (PARTITION BY b) = 1;\n";
+    let dir = project(&[("db/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose duckdb for 1 file"));
+}
+
+#[test]
+fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
+    let text = "SELECT a FROM t WHERE b REGEXP 'x';\n";
+    let dir = project(&[("postgres/a.sql", text), ("db/a.sql", text)]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("as postgres SQL"), "{found:?}");
+    assert!(note(dir.path()).contains("chose mysql for 1 file"));
 }
 
 #[test]

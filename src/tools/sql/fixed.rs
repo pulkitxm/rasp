@@ -201,7 +201,7 @@ const MOST_KNOWN: usize = 64;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 
-static PLAIN: Mutex<BTreeMap<DialectKind, Plain>> = Mutex::new(BTreeMap::new());
+static PLAIN: Mutex<BTreeMap<(DialectKind, bool), Plain>> = Mutex::new(BTreeMap::new());
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
@@ -433,14 +433,15 @@ impl Setup {
         }
     }
 
-    pub(super) fn plain(dialect: DialectKind) -> Option<Arc<Self>> {
+    pub(super) fn plain(dialect: DialectKind, only_the_parser_chose: bool) -> Option<Arc<Self>> {
         let plain = {
             let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(known.entry(dialect).or_default())
+            Arc::clone(known.entry((dialect, only_the_parser_chose)).or_default())
         };
         plain
             .get_or_init(|| {
-                let settings = config::guess_dialect(Settings::new(), dialect, true);
+                let settings =
+                    config::guess_dialect(Settings::new(), dialect, only_the_parser_chose);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -448,6 +449,7 @@ impl Setup {
     }
 
     pub(super) fn reads(&self, path: &Path, statement: &str) -> bool {
+        let statement = statement.strip_prefix(BYTE_ORDER_MARK).unwrap_or(statement);
         self.parse(&Tables::default(), path, statement)
             .is_ok_and(|(parsed, _)| parsed.tree.is_some() && parsed.violations.is_empty())
     }

@@ -225,7 +225,7 @@ impl Reader<'_> {
             let setup = if config::sets_templater(&self.settings) {
                 Setup::of(self.settings_for(Some(choice)), self.text, Use::Lint).ok()
             } else {
-                Setup::plain(choice.dialect)
+                Setup::plain(choice.dialect, choice.sign == Sign::Parser)
             };
             setup.is_some_and(|setup| {
                 let statement = pieces::statement_at(self.text, setup.syntax(), line);

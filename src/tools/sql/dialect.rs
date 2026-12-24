@@ -12,7 +12,7 @@ use self::project::{Evidence, Rank};
 mod misread;
 mod names;
 mod project;
-mod slip;
+mod proof;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -432,7 +432,8 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| !signs.settled).copied();
+    let is_known = signs.settled || signs.choices.iter().any(|sign| sign.sign == Sign::Proof);
+    let common = COMMON.iter().filter(move |_| !is_known).copied();
     kin.copied()
         .map(because(Sign::Syntax))
         .chain(common.map(because(Sign::Parser)))

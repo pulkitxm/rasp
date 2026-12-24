@@ -2,7 +2,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-use super::slip::has_a_slip;
+use super::proof::is_of_a_database;
 
 pub(crate) fn misread(
     dialect: DialectKind,
@@ -13,8 +13,8 @@ pub(crate) fn misread(
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
     }
-    if only_the_parser_chose && has_a_slip(tree) {
-        return Some("only a dialect that nothing points to reads it, and it looks like a slip");
+    if only_the_parser_chose && !is_of_a_database(tree) {
+        return Some("only a dialect that nothing points to reads it, and that can be a slip");
     }
     if dialect == DialectKind::Tsql {
         if calls_without_exec(tree, reads_more) {

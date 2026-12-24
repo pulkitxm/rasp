@@ -243,6 +243,42 @@ const SIGNS: &[Sign] = &[
     ("LATERAL VIEW", &[(Sparksql, 5), (Hive, 5)]),
 ];
 
+const EXTENSIONS: &[&str] = &[
+    "AS IDENTITY",
+    "DROP CONSTRAINT",
+    "RENAME CONSTRAINT",
+    "ALTER SYSTEM",
+    "TEMP VIEW",
+    "TEMPORARY VIEW",
+    "MATERIALIZED VIEW",
+    "CREATE STREAM",
+    "CREATE TASK",
+    "CREATE STAGE",
+    "CREATE PIPE",
+    "CREATE MACRO",
+    "CREATE SYNONYM",
+    "ADD PARTITION",
+    "DROP PARTITION",
+    "LATERAL VIEW",
+    "TRANSFORM (",
+    "GROUP BY ALL",
+    "ASOF JOIN",
+    "ANTI JOIN",
+    "SEMI JOIN",
+    "TABLESAMPLE",
+    "FOR UPDATE",
+    "QUALIFY",
+    "PIVOT",
+    "UNPIVOT",
+    "REGEXP",
+    "RLIKE",
+    "ILIKE",
+    "RETURNING",
+    "REINDEX",
+    "VACUUM",
+    "CALL",
+];
+
 const BEFORE_A_VALUE: &[&str] = &[
     "SELECT",
     "DISTINCT",
@@ -320,6 +356,11 @@ pub(super) fn dialects(text: &str) -> (Option<DialectKind>, Vec<DialectKind>) {
     let clear = clear.map(|(dialect, _)| *dialect);
     let all = scores.into_iter().map(|(dialect, _)| dialect).collect();
     (clear, all)
+}
+
+pub(super) fn is_extended(statement: &str) -> bool {
+    let words = Tokens::of(statement).words;
+    EXTENSIONS.iter().any(|extension| words.contain(extension))
 }
 
 struct Tokens {

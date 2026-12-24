@@ -564,8 +564,9 @@ project. It takes the first reading that succeeds, in this order:
 2. The second reading that the next section describes, in the same dialects, and
    as `ansi` unless a setting or a name shows the dialect.
 3. The statement that failed in the close relatives of these dialects, such as
-   `mariadb` for `mysql`, and in the common dialects, except `tsql`. rasp takes the
-   first of them that can read the whole file. When there is no sign at all, this
+   `mariadb` for `mysql`, and in the common dialects, except `tsql`, unless a setting
+   or a name shows the dialect. rasp takes the first of them that can read the whole
+   file. When there is no sign at all, this
    step comes before the second.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or a
@@ -589,13 +590,15 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
-- Where nothing but the parser points to a dialect, rasp does not take one for a
-  file with a comma before `)`, a value such as `2` or `'x'` with another value and
-  no comma behind it, a `SELECT` of nothing, a `FROM` without a `SELECT`, a
-  statement that starts with a name, a command of `psql`, or statements without a
-  `;` between them. `clickhouse`, `duckdb`, `postgres`, `bigquery` and `oracle` read
-  some of these, so a mistake would pass. Two strings side by side are one string
-  in SQL, so they do not count.
+- Where nothing but the parser points to a dialect, rasp takes one only when each
+  statement that `ansi` cannot read has something that databases add to standard
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`, and when
+  `ansi` reads the rest of the file. It takes none for a file with a comma before
+  `)`, `,` or `;`, or with a number beside another value and no comma between them.
+  `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
+  SQL, for example `CREATE TABLE a (x int)` without its `;`, so a mistake would pass.
+  They also differ in what `//` means, which starts a comment in `snowflake` and
+  divides in `duckdb`.
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not
   fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
