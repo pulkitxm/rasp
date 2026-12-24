@@ -11,6 +11,7 @@ use super::{Found, Job, commands, slug, yaml};
 const FILE: &str = ".gitlab-ci.yml";
 const DEEPEST: usize = 11;
 const MOST_LEGS: usize = 8;
+const MOST_TEXT: usize = 100_000;
 
 const KEYWORDS: &[&str] = &[
     "stages",
@@ -394,7 +395,11 @@ impl Reader<'_> {
             .or_else(|| self.config.get(key))
     }
 
-    fn variables(&self, job: &Yaml, leg: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    fn variables(
+        &self,
+        job: &Yaml,
+        leg: &BTreeMap<String, String>,
+    ) -> Option<BTreeMap<String, String>> {
         let mut variables = BTreeMap::new();
         let global = inherits(job, "variables").then_some(self.config);
         for owner in global.into_iter().chain([job]) {
@@ -413,9 +418,12 @@ impl Reader<'_> {
                         *value = filled(value, name, replacement);
                     }
                 }
+                if value.len() > MOST_TEXT {
+                    return None;
+                }
             }
         }
-        variables
+        Some(variables)
     }
 
     fn legs(&self, name: &str, job: &Yaml, found: &mut Found) -> Vec<Job> {
@@ -469,7 +477,10 @@ impl Reader<'_> {
         leg: &BTreeMap<String, String>,
         found: &mut Found,
     ) -> Option<Job> {
-        let variables = self.variables(job, leg);
+        let Some(variables) = self.variables(job, leg) else {
+            found.leave_out(name, "", "its variables grow too large".to_owned());
+            return None;
+        };
         let mut lines = self.lines(self.inherited(job, "before_script"), 0);
         lines.extend(self.lines(job.get("script"), 0));
         let mut env = BTreeMap::new();

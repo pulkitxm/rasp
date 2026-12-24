@@ -478,6 +478,69 @@ fn a_process_left_in_the_background_does_not_hold_the_run() {
 }
 
 #[test]
+fn a_file_edited_during_the_run_does_not_vouch_for_the_tasks_after_it() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.build]\nrun = \"if [ -f next ]; then mv next src.txt; fi; cp src.txt built.txt\"\ncache = true\ninputs = [\"src.txt\"]\n\n[tasks.unit]\nrun = \"grep -q new built.txt\"\ndeps = [\"build\"]\ncache = true\ninputs = [\"data.txt\"]\n\n[pipelines.ci]\ntasks = [\"build\", \"unit\"]\n",
+    );
+    write(root, "src.txt", "old\n");
+    write(root, "next", "new\n");
+    drop(exits(root, &["ci"], 0));
+    write(root, "src.txt", "old\n");
+    let out = exits(root, &["ci"], 1);
+    assert!(!out.contains("unit cached"), "{out}");
+}
+
+#[test]
+fn files_that_come_and_go_do_not_stop_the_run() {
+    let dir = shop();
+    let root = dir.path();
+    let quick: Vec<String> = (0..12)
+        .map(|n| format!("[tasks.quick{n}]\nrun = \"echo {n}\"\ncache = true\n\n"))
+        .collect();
+    let quick = quick.concat();
+    let names: Vec<String> = (0..12).map(|n| format!("\"quick{n}\", ")).collect();
+    let names = names.concat();
+    write(
+        root,
+        "rasp.toml",
+        &format!(
+            "[tasks.busy]\nrun = \"for i in $(seq 1 400); do echo x > tmp$i; rm tmp$i; done\"\n\n{quick}[pipelines.ci]\ntasks = [{names}\"busy\"]\nparallel = 2\n"
+        ),
+    );
+    let out = exits(root, &["ci", "--force"], 0);
+    assert!(out.contains("13 passed"), "{out}");
+}
+
+#[test]
+fn setup_tasks_that_share_what_they_need_are_looked_at_once() {
+    let dir = shop();
+    let root = dir.path();
+    let mut config = String::new();
+    for level in 0..30 {
+        for side in ["a", "b"] {
+            let below = level + 1;
+            let needs = if below < 30 {
+                format!("deps = [\"a{below}\", \"b{below}\"]\n")
+            } else {
+                String::new()
+            };
+            config.push_str(&format!(
+                "[tasks.{side}{level}]\nrun = \"echo x\"\nsetup = true\ncache = true\ninputs = [\"data.txt\"]\n{needs}\n"
+            ));
+        }
+    }
+    config += "[tasks.unit]\nrun = \"echo x\"\ncache = true\ndeps = [\"a0\", \"b0\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+    write(root, "rasp.toml", &config);
+    let started = std::time::Instant::now();
+    drop(exits(root, &["ci"], 0));
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
+#[test]
 fn a_commit_of_all_changes_is_what_the_tasks_see() {
     let dir = shop();
     let root = dir.path();

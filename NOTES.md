@@ -21,7 +21,7 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 ## Running (`rasp ci`)
 
 - There is one cache, the one of `rasp run`. An earlier version also remembered a pass of the whole pipeline by git tree. It was removed: ignored files, line-ending settings and file modes could make two different trees look the same, and cached tasks are already near instant.
-- A pass is kept only when the inputs still hash the same after the run. An edit during a run would otherwise be recorded as checked.
+- A pass is kept only when the inputs still hash the same after the run. An edit during a run would otherwise be recorded as checked. Tasks that depend on such a task are not cached in that run either.
 - Files that git tracks are inputs even when an ignore file names them, and so is the right to execute a file.
 - With `--affected`, a task that passed for the whole project is not run again for a part of it.
 - A failure drops the cached pass of that task for the same files, also with `--no-cache`.

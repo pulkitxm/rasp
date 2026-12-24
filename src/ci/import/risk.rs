@@ -13,6 +13,7 @@ struct Risk {
     why: &'static str,
 }
 
+const KNOWN_LATE: &str = "runs a script that is only known while it runs";
 const PUBLISHES: &str = "publishes or deploys";
 const SYSTEM: &str = "changes the system, install what it needs yourself";
 const TOOLCHAIN: &str = "changes which toolchain is installed";
@@ -1029,14 +1030,18 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<String> {
     let name = program(first);
     let is_shell = SHELLS.contains(&name);
     if is_shell && words.get(1..)?.iter().all(|word| is_flag(word)) {
-        return Some("runs a script that is only known while it runs".to_owned());
+        return Some(KNOWN_LATE.to_owned());
     }
     if is_shell
         && let Some(at) = words.iter().position(|word| {
             word.starts_with('-') && !word.starts_with("--") && word.ends_with('c')
         })
     {
-        return risk_in(words.get(at + 1)?, &project.deeper());
+        let script = words.get(at + 1)?;
+        if script.trim_start().starts_with(['$', '`']) {
+            return Some(KNOWN_LATE.to_owned());
+        }
+        return risk_in(script, &project.deeper());
     }
     let file = if is_shell || INTERPRETERS.contains(&name) {
         plain(words.get(1..)?).next()?
@@ -1136,6 +1141,17 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
     Some(format!("runs {why}"))
 }
 
+const CARGO_BUILDS: &[&str] = &[
+    "bench", "build", "check", "clippy", "doc", "fmt", "hack", "nextest", "test",
+];
+
+fn first_word(words: &[String]) -> Option<&str> {
+    words
+        .iter()
+        .map(String::as_str)
+        .find(|word| !word.starts_with(['+', '-']))
+}
+
 fn known_risk(name: &str, rest: &[String]) -> Option<&'static str> {
     let is_script = matches!(rest.first().map(String::as_str), Some("run" | "run-script"));
     if !is_script
@@ -1143,6 +1159,9 @@ fn known_risk(name: &str, rest: &[String]) -> Option<&'static str> {
             .iter()
             .any(|word| matches!(word.as_str(), "--dry-run" | "--snapshot"))
     {
+        return None;
+    }
+    if name == "cargo" && first_word(rest).is_some_and(|word| CARGO_BUILDS.contains(&word)) {
         return None;
     }
     let is_risky = |risk: &&Risk| {
@@ -1230,6 +1249,8 @@ fn rewrites(words: &[String]) -> bool {
     })
 }
 
+const LOSE_WORK: &[&str] = &["git", "rm", "unlink", "shred", "mv", "cp"];
+
 fn risk_of(command: &Command, project: &Project) -> Option<String> {
     if let Some(why) = command
         .writes
@@ -1257,11 +1278,22 @@ fn risk_of(command: &Command, project: &Project) -> Option<String> {
         if !command.is_wrapped {
             return None;
         }
-        (1..3).find_map(|start| {
+        if let Some(script) = words.first().filter(|word| word.contains(' ')) {
+            return risk_in(script, &project.deeper());
+        }
+        (1..words.len().min(8)).find_map(|start| {
             let rest = words.get(start..)?;
             let first = rest.first()?;
-            (!is_flag(first) && !first.contains('/'))
-                .then(|| known_risk(program(first), rest.get(1..).unwrap_or_default()))
+            if first.contains('/') || is_flag(first) {
+                return None;
+            }
+            let name = program(first);
+            let is_after_the_options = words.get(start - 1).is_some_and(|word| word == "--");
+            if is_after_the_options || LOSE_WORK.contains(&name) || SHELLS.contains(&name) {
+                return risk_of_words(rest, project);
+            }
+            (start < 3)
+                .then(|| known_risk(name, rest.get(1..).unwrap_or_default()))
                 .flatten()
                 .map(str::to_owned)
         })
@@ -1591,12 +1623,36 @@ mod tests {
             "echo git push | sh",
             "trap 'git push' EXIT",
             "grep -rl a src | xargs sed -i s/a/b/",
+            "timeout -s KILL 60 git push origin HEAD",
+            "env -u FOO rm -rf ~/x",
+            "env -S 'git push'",
+            "git ls-files -z src | xargs -0 -n 1 env -u X rm -f",
+            "flock /tmp/lock git push",
+            "flock -n /tmp/lock -c 'git push'",
+            "watch -n 1 git push",
+            "busybox rm -rf ~/x",
+            "npx -y -p foo rm -rf ~/x",
+            "npx -c 'npm publish'",
+            "uv run --with twine twine upload dist/x",
+            "mise exec node@20 -- git push",
+            "uv run --unknown value git push",
+            "sh -c \"$(cat <<'E'\ngit push\nE\n)\"",
+            "cargo +nightly publish",
+            "cargo --locked publish",
         ] {
             assert!(risk(script).is_some(), "{script}");
         }
         for script in [
             "npm ci",
             "npm run build",
+            "cargo test --test push",
+            "cargo test -p release",
+            "timeout -k 5 60 npm test",
+            "uv run --with pytest-cov pytest tests",
+            "npx -p typescript tsc --noEmit",
+            "env -u CI npm test",
+            "xvfb-run -a npm test",
+            "bash -c 'npm test'",
             "cargo publish --dry-run",
             "cargo test --release",
             "cargo build --release",

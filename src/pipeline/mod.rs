@@ -321,6 +321,16 @@ fn usable_key(
     node_key(ring, index, keys, hashes)
 }
 
+fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Option<String>)> {
+    match key {
+        Ok(key) => Ok((key, None)),
+        Err(error) if error.downcast_ref::<std::io::Error>().is_some() => {
+            Ok((None, Some(format!("{error:#}"))))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
     let base = affected_base(graph, loaded);
     let ring = Keyring {
@@ -332,7 +342,8 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
     for level in &graph.levels {
         for index in level {
-            let key = usable_key(ring, *index, &keys, &mut hashes, cache)?;
+            let key = usable_key(ring, *index, &keys, &mut hashes, cache);
+            let (key, _) = without_unreadable(key)?;
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
@@ -586,6 +597,7 @@ struct Scheduler<'a> {
     printer: Printer,
     keys: Vec<Option<String>>,
     hashes: Hashes,
+    unread: BTreeMap<usize, String>,
     outcomes: Vec<Option<Outcome>>,
     started: Vec<bool>,
     demanded: Vec<bool>,
@@ -657,19 +669,31 @@ impl Scheduler<'_> {
         false
     }
 
-    fn refresh(&mut self, setups: &[usize]) -> Result<()> {
-        for index in setups {
-            let deps: Vec<usize> = self
+    fn with_deps(&self, first: &[usize], follow: impl Fn(usize) -> bool) -> Vec<usize> {
+        let mut wanted: BTreeSet<usize> = first.iter().copied().collect();
+        let mut queue = first.to_vec();
+        while let Some(next) = queue.pop() {
+            for dep in self
                 .graph
                 .nodes
-                .get(*index)
+                .get(next)
                 .into_iter()
-                .flat_map(|node| node.deps.iter().copied())
-                .filter(|dep| self.is_setup(*dep) && !self.is_demanded(*dep))
-                .collect();
-            self.refresh(&deps)?;
-            let key = self.key(*index)?;
-            self.remember(*index, key);
+                .flat_map(|node| &node.deps)
+            {
+                if follow(*dep) && wanted.insert(*dep) {
+                    queue.push(*dep);
+                }
+            }
+        }
+        let in_order = self.graph.levels.iter().flatten().copied();
+        in_order.filter(|index| wanted.contains(index)).collect()
+    }
+
+    fn refresh(&mut self, setups: &[usize]) -> Result<()> {
+        let wanted = self.with_deps(setups, |dep| self.is_setup(dep) && !self.is_demanded(dep));
+        for index in wanted {
+            let key = self.key(index)?;
+            self.remember(index, key);
         }
         Ok(())
     }
@@ -680,38 +704,28 @@ impl Scheduler<'_> {
             loaded: self.loaded,
             base: self.base.as_ref(),
         };
-        usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache)
+        let key = usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache);
+        without_unreadable(key).map(|(key, why)| {
+            if let Some(why) = why {
+                drop(self.unread.insert(index, why));
+            }
+            key
+        })
     }
 
     fn key_after_deps(&mut self, index: usize) -> Option<String> {
-        let mut wanted = BTreeSet::from([index]);
-        let mut queue = vec![index];
-        while let Some(next) = queue.pop() {
-            for dep in self
-                .graph
-                .nodes
-                .get(next)
-                .into_iter()
-                .flat_map(|node| &node.deps)
-            {
-                if wanted.insert(*dep) {
-                    queue.push(*dep);
-                }
-            }
-        }
-        for next in self
-            .graph
-            .levels
-            .iter()
-            .flatten()
-            .filter(|next| wanted.contains(next))
-        {
-            if self.keys.get(*next).is_none_or(Option::is_none) {
-                let key = self.key(*next).ok().flatten();
-                self.remember(*next, key);
+        for next in self.with_deps(&[index], |_| true) {
+            if self.keys.get(next).is_none_or(Option::is_none) {
+                let key = self.key(next).ok().flatten();
+                self.remember(next, key);
             }
         }
         self.keys.get(index).cloned().flatten()
+    }
+
+    fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
+        let style = self.printer.style;
+        Ok(writeln!(out, "{} {}", style.yellow("!"), style.dim(text))?)
     }
 
     fn remember(&mut self, index: usize, key: Option<String>) {
@@ -903,6 +917,9 @@ impl Scheduler<'_> {
         if let Some(slot) = self.started.get_mut(index) {
             *slot = true;
         }
+        if let Some(why) = self.unread.remove(&index) {
+            self.warn(out, &format!("{} is not cached: {why}", node.id))?;
+        }
         self.running += 1;
         Ok(Next::Start)
     }
@@ -922,9 +939,17 @@ impl Scheduler<'_> {
             duration: Duration::ZERO,
         });
         let before = self.keys.get(message.index).cloned().flatten();
+        let after = if finished.success && before.is_some() {
+            self.key(message.index).ok().flatten()
+        } else {
+            None
+        };
+        if finished.success && after != before {
+            self.remember(message.index, None);
+        }
         if finished.success
-            && let Some(key) = before
-            && self.key(message.index).ok().flatten().as_ref() == Some(&key)
+            && after == before
+            && let Some(key) = after
         {
             let mut record = Record {
                 key,
@@ -940,14 +965,7 @@ impl Scheduler<'_> {
                 self.cache.store(node, &mut record)
             };
             if let Err(error) = stored {
-                writeln!(
-                    out,
-                    "{} {}",
-                    self.printer.style.yellow("!"),
-                    self.printer
-                        .style
-                        .dim(&format!("cannot cache {}: {error:#}", node.id))
-                )?;
+                self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
             }
         }
         if !finished.success {
@@ -1174,6 +1192,7 @@ pub(crate) fn execute(
         },
         keys: vec![None; graph.nodes.len()],
         hashes: Hashes::new(),
+        unread: BTreeMap::new(),
         outcomes: vec![None; graph.nodes.len()],
         started: vec![false; graph.nodes.len()],
         demanded: vec![false; graph.nodes.len()],

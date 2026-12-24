@@ -378,6 +378,11 @@ const WRAPPERS: &[&[&str]] = &[
     &["command"],
     &["env"],
     &["nohup"],
+    &["flock"],
+    &["watch"],
+    &["busybox"],
+    &["chronic"],
+    &["unbuffer"],
     &["setsid"],
     &["ionice"],
     &["caffeinate"],
@@ -428,16 +433,78 @@ fn is_duration(word: &str) -> bool {
     !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
+fn values_of(wrapper: &str) -> &'static [&'static str] {
+    match wrapper {
+        "xargs" => &["-I", "-n", "-P", "-L", "-d", "-s", "-a", "-E"],
+        "env" => &["-u", "--unset", "-C", "--chdir"],
+        "timeout" | "gtimeout" => &["-s", "--signal", "-k", "--kill-after"],
+        "nice" => &["-n", "--adjustment"],
+        "ionice" => &["-c", "--class", "-n", "--classdata"],
+        "stdbuf" => &["-i", "-o", "-e", "--input", "--output", "--error"],
+        "time" => &["-f", "--format", "-o", "--output"],
+        "exec" => &["-a"],
+        "watch" => &["-n", "--interval"],
+        "caffeinate" => &["-t", "-w"],
+        "dotenv" => &["-e", "-f", "-v"],
+        "xvfb-run" => &[
+            "-e",
+            "--error-file",
+            "-f",
+            "--auth-file",
+            "-n",
+            "--server-num",
+            "-p",
+            "--xauth-protocol",
+            "-s",
+            "--server-args",
+            "-w",
+            "--wait",
+        ],
+        "npx" | "bunx" | "pnpx" | "npm" | "bun" | "pnpm" | "yarn" => &[
+            "-p",
+            "--package",
+            "-w",
+            "--workspace",
+            "--filter",
+            "-F",
+            "-C",
+            "--dir",
+        ],
+        "uv" | "uvx" => &[
+            "--with",
+            "--with-requirements",
+            "--with-editable",
+            "--from",
+            "-p",
+            "--python",
+            "--extra",
+            "--group",
+            "--only-group",
+            "--project",
+            "--package",
+            "--directory",
+            "--env-file",
+            "--index",
+            "--index-url",
+        ],
+        "pipx" => &["--spec", "--python"],
+        "poetry" => &["-C", "--directory", "-P", "--project"],
+        "pdm" => &["-p", "--project"],
+        "hatch" => &["-e", "--env"],
+        _ => &[],
+    }
+}
+
 fn unwrapped(words: &[String]) -> Command {
-    const TAKE_A_VALUE: &[&str] = &["-I", "-n", "-P", "-L", "-d", "-s", "-a", "-E"];
     let mut command = Command::default();
+    let mut values: &[&str] = &[];
     let mut rest = words;
     while let Some((first, after)) = rest.split_first() {
         if first == "function" {
             rest = after.get(1..).unwrap_or_default();
             continue;
         }
-        if command.through_xargs && TAKE_A_VALUE.contains(&first.as_str()) {
+        if values.contains(&first.as_str()) {
             rest = after.get(1..).unwrap_or_default();
             continue;
         }
@@ -458,7 +525,12 @@ fn unwrapped(words: &[String]) -> Command {
         };
         command.is_wrapped = true;
         command.through_xargs |= *wrapper == ["xargs"];
+        values = wrapper.first().map_or(&[], |name| values_of(name));
         rest = rest.get(wrapper.len()..).unwrap_or_default();
+        if *wrapper == ["flock"] {
+            let options = rest.iter().take_while(|word| word.starts_with('-')).count();
+            rest = rest.get(options + 1..).unwrap_or_default();
+        }
     }
     command.words = rest.to_vec();
     command

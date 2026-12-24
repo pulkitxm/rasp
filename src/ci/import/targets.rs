@@ -429,17 +429,29 @@ fn balanced(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, close: char) -
 
 const MOST_TEXT: usize = 100_000;
 
-fn expand(text: &str, variables: &Variables, depth: usize) -> String {
+const MOST_EXPANSIONS: usize = 20_000;
+
+fn expand(text: &str, variables: &Variables) -> String {
+    let mut left = MOST_EXPANSIONS;
+    let filled = expand_within(text, variables, 0, &mut left);
+    if left == 0 { "$_".to_owned() } else { filled }
+}
+
+fn expand_within(text: &str, variables: &Variables, depth: usize, left: &mut usize) -> String {
     let mut filled = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if filled.len() > MOST_TEXT {
+            *left = 0;
+        }
+        if *left == 0 {
             break;
         }
         if c != '$' {
             filled.push(c);
             continue;
         }
+        *left -= 1;
         let name = match chars.next() {
             Some('$') | None => {
                 filled.push('$');
@@ -452,12 +464,12 @@ fn expand(text: &str, variables: &Variables, depth: usize) -> String {
         if depth > 10 {
             filled.push('$');
         } else if let Some(value) = variables.get(&name) {
-            filled.push_str(&expand(value, variables, depth + 1));
+            filled.push_str(&expand_within(value, variables, depth + 1, left));
         } else if let Some((function, arguments)) = name
             .split_once(char::is_whitespace)
             .filter(|(function, _)| is_variable(function))
         {
-            let arguments = expand(arguments, variables, depth + 1);
+            let arguments = expand_within(arguments, variables, depth + 1, left);
             match function {
                 "shell" => {
                     filled.push_str("$(");
@@ -489,7 +501,7 @@ fn recipe(line: &str, target: &Target, variables: &Variables) -> String {
     ] {
         drop(variables.insert(name.to_owned(), value));
     }
-    expand(line, &variables, 0)
+    expand(line, &variables)
         .lines()
         .map(|line| line.trim_start_matches(['@', '-', '+', ' ', '\t']))
         .collect::<Vec<_>>()
@@ -532,7 +544,7 @@ fn make_targets(text: &str) -> Vec<Target> {
         if is_condition && !line.contains(':') || assignment(line).is_some() {
             continue;
         }
-        let line = &expand(line, &variables, 0);
+        let line = &expand(line, &variables);
         open.clear();
         let Some((names, rest)) = line.split_once(':') else {
             continue;
