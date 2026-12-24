@@ -102,7 +102,7 @@ pub fn union_operand<'b, 'a>(ty: &'b TSType<'a>) -> Option<&'b TSUnionType<'a>> 
     }
 }
 
-pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
+fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
     loop {
         ty = match ty {
             TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
@@ -112,6 +112,22 @@ pub fn sole_member<'b, 'a>(mut ty: &'b TSType<'a>) -> &'b TSType<'a> {
             _ => return ty,
         };
     }
+}
+
+/// Where the text printed for an operand ends: at its [`sole_member`],
+/// or at a suppressed type around it, whose own text holds the comments behind the member.
+/// Asked before the operand prints.
+pub fn operand_end(mut ty: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
+    while !f.comments().is_span_suppressed(ty.span()) {
+        ty = match ty {
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types[0]
+            }
+            _ => break,
+        };
+    }
+    ty.span().end
 }
 
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {

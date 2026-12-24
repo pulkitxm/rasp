@@ -109,6 +109,27 @@ type A7 = X | (
   /* d */ B | C);
 ";
 
+const BEFORE_THE_FIRST_MEMBER_OF_A_FIRST_MEMBER: &str = "type A1 = (
+/* c */ A | B) | C;
+type A2 = (| (
+/* c */ A | B)) | C;
+type A3 = (
+// c
+A | B) | C;
+type A4 = (
+/* c
+ d */ A | B) | C;
+";
+
+const IN_THE_PARENTHESES_OF_THE_LAST_MEMBER: &str = "type A1 = (A | (B | C // 1
+/* 2 */)
+// 4
+)[];
+type A2 = (A | (B | C // 1
+/* 2 */))[\"a\"];
+type A3 = (A | (B | C /* 1 */) /* 2 */)[];
+";
+
 const BEHIND_AN_OPERAND_PARENTHESIS: &str = "type A1 = A extends B ? 1 :
 // a
 (/* b */ LONG);
@@ -655,4 +676,14 @@ fn a_comment_behind_the_parenthesis_of_an_operand_stays_behind_the_pipe() {
         "input.ts",
         &BEHIND_AN_OPERAND_PARENTHESIS.replace("LONG", LONG),
     );
+}
+
+#[test]
+fn a_comment_before_the_first_member_of_a_first_member_stays_in_the_parentheses() {
+    assert_matches_prettier("input.ts", BEFORE_THE_FIRST_MEMBER_OF_A_FIRST_MEMBER);
+}
+
+#[test]
+fn a_comment_left_by_the_last_member_is_printed_before_the_ones_behind_it() {
+    assert_matches_prettier("input.ts", IN_THE_PARENTHESES_OF_THE_LAST_MEMBER);
 }

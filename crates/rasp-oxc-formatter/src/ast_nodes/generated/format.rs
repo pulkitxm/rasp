@@ -12,7 +12,7 @@ use crate::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         trivia::{format_leading_comments, format_trailing_comments},
     },
-    parentheses::NeedsParentheses,
+    parentheses::{NeedsParentheses, operand_needs_parentheses},
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
@@ -6120,7 +6120,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                operand_needs_parentheses(self.span(), self.parent()),
                 f,
             );
             self.format_trailing_comments(f);
@@ -6166,7 +6166,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
             write_suppressed_expression(
                 self.span(),
                 self.leading_comments_start(),
-                self.needs_parentheses(f),
+                operand_needs_parentheses(self.span(), self.parent()),
                 f,
             );
             self.format_trailing_comments(f);

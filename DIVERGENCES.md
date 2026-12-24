@@ -2097,6 +2097,15 @@ type Status =
 
 In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
 
+## TypeScript: an ignored type keeps its leading `|`
+
+```ts
+type Rows = // prettier-ignore
+  (| Row & Named)[];
+```
+
+For `| Row & Named` below a `prettier-ignore` comment in the parentheses, Prettier 3.10.3 drops the `|`. rasp prints the ignored type as written, and keeps the parentheses around it wherever the `|` or `&` needs them.
+
 ## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
 
 ```ts

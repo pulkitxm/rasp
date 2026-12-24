@@ -45,7 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
-pub use intersection_type::{sole_member, union_operand};
+pub use intersection_type::{operand_end, union_operand};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
@@ -1547,7 +1547,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSLiteralType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSConditionalType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        let check_end = sole_member(&self.check_type).span().end;
+        let check_end = operand_end(&self.check_type, f);
         if is_suppressed_across_lines(check_end, self.extends_type.span().start, f) {
             FormatSuppressedNode(self.span).fmt(f);
             return;
@@ -1573,7 +1573,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
         let element_type = self.element_type();
         let element_type = FormatBeforeSameLineToken {
             node: &element_type,
-            node_end: sole_member(&self.element_type).span().end,
+            node_end: operand_end(&self.element_type, f),
             next_start: self.span.end - 1,
             keeps_comments_in_parentheses: union_operand(&self.element_type).is_some(),
         };
@@ -1598,7 +1598,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let object_type = FormatBeforeSameLineToken {
             node: &self.object_type(),
-            node_end: sole_member(&self.object_type).span().end,
+            node_end: operand_end(&self.object_type, f),
             next_start: self.index_type.span().start,
             keeps_comments_in_parentheses: union_operand(&self.object_type).is_some(),
         };

@@ -1,0 +1,74 @@
+#![cfg(feature = "js")]
+
+use std::process::Command;
+
+const CASES: &[(&str, &str)] = &[
+    (
+        "type T = (\n// prettier-ignore\n| A & B)[];\n",
+        "type T = // prettier-ignore\n  (| A & B)[];\n",
+    ),
+    (
+        "type T = (\n// prettier-ignore\n| A & B)[\"a\"];\n",
+        "type T = // prettier-ignore\n  (| A & B)[\"a\"];\n",
+    ),
+    (
+        "type T = [(\n// prettier-ignore\n| A  &  B)?];\n",
+        "type T = [\n  // prettier-ignore\n  (| A  &  B)?,\n];\n",
+    ),
+    (
+        "type T = (\n// prettier-ignore\n| A & B)[] | C;\n",
+        "type T =\n  | // prettier-ignore\n    (| A & B)[]\n  | C;\n",
+    ),
+    (
+        "type T = keyof (\n// prettier-ignore\n| A & B);\n",
+        "type T = keyof // prettier-ignore\n(| A & B);\n",
+    ),
+    (
+        "type T = keyof (\n// prettier-ignore\n& A);\n",
+        "type T = keyof // prettier-ignore\n(& A);\n",
+    ),
+    (
+        "type T = (\r\n// prettier-ignore\r\n| A & \"\u{e9}\")[];\r\n",
+        "type T = // prettier-ignore\n  (| A & \"\u{e9}\")[];\n",
+    ),
+    (
+        "// prettier-ignore\ntype T = | A  &  B;\ntype U =\n  // prettier-ignore\n  | A  &  B;\n",
+        "// prettier-ignore\ntype T = | A  &  B;\ntype U =\n  // prettier-ignore\n  | A  &  B;\n",
+    ),
+    (
+        "type T = (\n// prettier-ignore\n| (A /* c\n */))[];\n",
+        "type T = // prettier-ignore\n  (| (A /* c\n */))[];\n",
+    ),
+    (
+        "type T = (\n// prettier-ignore\n| (A /* c\n */))[\"a\"];\n",
+        "type T = // prettier-ignore\n  (| (A /* c\n */))[\"a\"];\n",
+    ),
+    (
+        "type T = (\n// prettier-ignore\n| (A /* c\n */)) extends B ? C : D;\n",
+        "type T = // prettier-ignore\n  | (A /* c\n */) extends B\n  ? C\n  : D;\n",
+    ),
+];
+
+#[test]
+fn an_ignored_type_keeps_its_parentheses_and_its_comments_once() {
+    let project = tempfile::tempdir().unwrap();
+    let path = |index: usize| project.path().join(format!("case{index}.ts"));
+    for (index, (source, _)) in CASES.iter().enumerate() {
+        std::fs::write(path(index), source).unwrap();
+    }
+    for run in ["first", "second"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache"])
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        for (index, (source, expected)) in CASES.iter().enumerate() {
+            assert_eq!(
+                std::fs::read_to_string(path(index)).unwrap(),
+                *expected,
+                "{run} run of {source:?}"
+            );
+        }
+    }
+}

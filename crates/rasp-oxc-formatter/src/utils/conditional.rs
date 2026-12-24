@@ -11,7 +11,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
-    print::{host_pipe, sole_member},
+    print::{host_pipe, operand_end},
     utils::format_node_without_trailing_comments::{
         FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments, write_type_behind_keyword,
     },
@@ -349,7 +349,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
                 ConditionalLike::TSConditionalType(conditional) => {
                     let check_type = FormatBeforeSameLineToken {
                         node: &conditional.check_type(),
-                        node_end: sole_member(&conditional.check_type).span().end,
+                        node_end: operand_end(&conditional.check_type, f),
                         next_start: conditional.extends_type.span().start,
                         keeps_comments_in_parentheses: false,
                     };

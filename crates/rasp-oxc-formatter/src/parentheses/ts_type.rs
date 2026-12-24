@@ -113,14 +113,18 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
     fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
         // Single-member unions are transparent (formatted as just the member).
         // In Prettier/Babel, these don't exist in the AST.
-        if self.types.len() <= 1 {
-            return false;
-        }
-        match effective_parent(self.parent()) {
-            AstNodes::TSUnionType(union) => union.types.len() > 1,
-            AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
-            parent => operator_type_or_higher_needs_parens(self.span(), parent),
-        }
+        self.types.len() > 1 && operand_needs_parentheses(self.span, self.parent())
+    }
+}
+
+/// Whether a union or an intersection with an operator in its text needs parentheses below `parent`.
+/// A suppressed one prints the `|` or `&` before its first member as written, so there one member is enough:
+/// `(| A & B)[]` without the parentheses is `| A & B[]`.
+pub fn operand_needs_parentheses(span: Span, parent: &AstNodes<'_, '_>) -> bool {
+    match effective_parent(parent) {
+        AstNodes::TSUnionType(union) => union.types.len() > 1,
+        AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
+        parent => operator_type_or_higher_needs_parens(span, parent),
     }
 }
 
@@ -187,14 +191,7 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSIntersectionType<'_>> {
     fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
         // Single-member intersections are transparent (formatted as just the member).
-        if self.types.len() <= 1 {
-            return false;
-        }
-        match effective_parent(self.parent()) {
-            AstNodes::TSUnionType(union) => union.types.len() > 1,
-            AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
-            parent => operator_type_or_higher_needs_parens(self.span(), parent),
-        }
+        self.types.len() > 1 && operand_needs_parentheses(self.span, self.parent())
     }
 }
 
