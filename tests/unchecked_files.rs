@@ -390,6 +390,10 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
             "<docs lang=\"md\">\n```html\n<script>\n  const a = ...;\n</script>\n```\n</docs>\n",
         ),
         (
+            "l.vue",
+            "<script>\nconst h = html`<script>const = ;<\\/script>`;\n</script>\n",
+        ),
+        (
             "j.vue",
             "<script setup>\nconst s = html`<style>\n    ${css}\n  </style>`;\n</script>\n",
         ),
@@ -400,7 +404,7 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
     ]);
     let output = without_tools(dir.path(), &["fmt", "--check"]);
     let text = shown(&output);
-    for name in ["a.vue", "b.vue", "d.vue", "f.astro", "g.astro"] {
+    for name in ["a.vue", "b.vue", "d.vue", "f.astro", "g.astro", "l.vue"] {
         let note = format!("warning: {name} holds code that does not parse");
         assert!(text.contains(&note), "{text}");
     }

@@ -396,7 +396,10 @@ fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
 fn is_sample(request: &DispatchRequest<'_, '_>) -> bool {
     match Language::embedded(request.language) {
         Some(Language::Markdown) => true,
-        Some(Language::Html(_)) => request.parent_context_as::<HtmlInJsTemplate>().is_some(),
+        Some(Language::Html(_)) => {
+            request.parent_context_as::<HtmlInJsTemplate>().is_some()
+                && request.text.contains(HtmlInJsTemplate::PLACEHOLDER.0)
+        }
         _ => false,
     }
 }

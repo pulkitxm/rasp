@@ -83,3 +83,12 @@ fn a_cms_page_that_another_parser_reads_stays_as_written() {
         assert_eq!(text, page, "{parser}");
     }
 }
+
+#[test]
+fn a_banner_in_an_angular_template_is_no_cms_section() {
+    let page = "@if (user) {\n<p   id=a>x</p>\n}\n<!--\n=======\n-->\n";
+    assert_eq!(
+        format("a.component.html", page),
+        "@if (user) {\n  <p id=\"a\">x</p>\n}\n<!--\n=======\n-->\n"
+    );
+}
