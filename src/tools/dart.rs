@@ -576,6 +576,9 @@ fn analyzed(output: &Output) -> Result<String> {
 }
 
 fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
+    if !is_dart(rel) {
+        return None;
+    }
     let bytes = std::fs::read(root.join(rel)).ok()?;
     std::str::from_utf8(&bytes)
         .is_err()
@@ -730,12 +733,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path: super::shown(root, &path),
             reason,
         })
-        .chain(
-            wanted
-                .iter()
-                .filter(|rel| is_dart(rel))
-                .filter_map(|rel| not_text(root, rel)),
-        )
+        .chain(wanted.iter().filter_map(|rel| not_text(root, rel)))
         .collect();
     Ok(linted)
 }
