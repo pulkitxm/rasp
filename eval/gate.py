@@ -24,6 +24,7 @@ COMPARED = {
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+MEMORY = ("high memory", "memory limit")
 
 
 def load(path=GATE):
@@ -120,6 +121,7 @@ def matches(known, name, failure):
             known.get(key) == failure.get(key) for key in ("class", "command", "rule")
         )
         and failure.get("count", 0) <= known.get("count", math.inf)
+        and failure.get("mb", 0) <= known.get("mb", math.inf)
         and covers_tools(known, failure)
     )
 
@@ -197,21 +199,29 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
-    if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
+    if failure["class"] in MEMORY and "heaviest" in command:
         return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 
 def tools_at_fault(result, failure):
     command = result["stability"]["commands"].get(failure["command"], {})
-    if failure["class"] in ("high memory", "memory limit"):
-        heaviest = command.get("heaviest", {}).get("command", "").split()[:1]
-        return [Path(program).name for program in heaviest]
+    if failure["class"] in MEMORY and "heaviest" in command:
+        heaviest = sweep.program(command["heaviest"]["command"])
+        return sorted({heaviest, *command.get("heavy", {})})
     if failure["class"] in ("tool failure", "error exit"):
         return sorted(
             {str(entry["tool"]) for entry in command.get("tool_failures", [])}
         )
     return []
+
+
+def peak(result, failure):
+    command = result["stability"]["commands"].get(failure["command"], {})
+    if failure["class"] not in MEMORY:
+        return {}
+    heaviest = command.get("heaviest", {}).get("mb", 0)
+    return {"mb": max(heaviest, command.get("peak_rss_mb") or 0)}
 
 
 def check(repo, baseline):
@@ -221,6 +231,7 @@ def check(repo, baseline):
         failures = [
             {
                 **failure,
+                **peak(result, failure),
                 "tools": tools_at_fault(result, failure),
                 "detail": detail(result, failure),
             }

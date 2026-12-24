@@ -14,7 +14,7 @@ case "$*" in
 esac
 printf '{"comments":['
 separator=
-for code in 2034 2086 2223; do
+for code in 2034 2064 2086 2223; do
   printf '%s{"file":"heavy.sh","line":2,"endLine":2,"column":1,"endColumn":4,"level":"warning","code":%s,"message":"m","fix":null}' "$separator" "$code"
   separator=,
 done
@@ -22,8 +22,9 @@ printf ']}'
 exit 1
 "#;
 
-const RULES: [&str; 8] = [
-    "SC2086", "SC2223", "SC2248", "SC2317", "SC2318", "SC2319", "SC2320", "SC2329",
+const RULES: [&str; 12] = [
+    "SC2064", "SC2071", "SC2086", "SC2218", "SC2223", "SC2248", "SC2317", "SC2318", "SC2319",
+    "SC2320", "SC2324", "SC2329",
 ];
 
 fn write(path: PathBuf, text: &str) -> PathBuf {
@@ -191,5 +192,86 @@ fn scripts_beside_a_heavy_one_are_checked_as_if_it_were_light() {
         );
         assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2317"));
         assert_eq!(heavy["diagnostics"], light["diagnostics"]);
+    }
+}
+
+#[test]
+fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
+    let Some(shellcheck) = std::env::var_os("RASP_PARITY_SHELLCHECK").map(PathBuf::from) else {
+        return;
+    };
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let stops_heavy = write(
+        tools.path().join("shellcheck"),
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in\n*--extended-analysis=false*) ;;\n*heavy.sh*) exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)' ;;\nesac\nexec '{}' \"$@\"\n",
+            shellcheck.display()
+        ),
+    );
+    std::fs::set_permissions(&stops_heavy, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let lint = |shellcheck: &Path, memory: u32| {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+        for (rel, text) in [
+            ("rasp.toml", format!("[limits]\nmemory = {memory}\n")),
+            (
+                "heavy.sh",
+                "#!/bin/bash\nname=1\necho \"$given\"\ncalled\ncount=1\ncount+=1\necho \"$count\"\n"
+                    .to_owned(),
+            ),
+            (
+                "user.sh",
+                "#!/bin/bash\ngiven=2\ncalled() { echo called; }\n. ./heavy.sh\necho \"$name\"\nunused=1\n"
+                    .to_owned(),
+            ),
+            (
+                "apart.sh",
+                "#!/bin/bash\nlow=1\nhigh=2\nif [ $low > $high ]; then echo $1; fi\nlow+=1\n".to_owned(),
+            ),
+        ] {
+            drop(write(root.join(rel), &text));
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_SHELLCHECK", shellcheck)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let report: serde_json::Value =
+            serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
+        report
+    };
+    let light = lint(&shellcheck, 4096);
+    let heavy = lint(&stops_heavy, 300);
+    assert_eq!(texts(&light, "failed", "message"), [""; 0], "{light}");
+    let failed = texts(&heavy, "failed", "message");
+    assert_eq!(failed.len(), 2, "{heavy}");
+    for (script, reason) in [
+        ("heavy.sh", "in its dataflow analysis"),
+        ("user.sh", "a script that it sources was stopped"),
+    ] {
+        assert!(
+            failed.iter().any(|message| {
+                message.contains(&format!("could not lint {script}"))
+                    && message.contains(reason)
+                    && RULES.iter().all(|rule| message.contains(rule))
+            }),
+            "{heavy}"
+        );
+    }
+    let of = |report: &serde_json::Value, script: &str| -> Vec<serde_json::Value> {
+        report["diagnostics"].as_array().map_or_default(|found| {
+            let own = |found: &&serde_json::Value| found["path"] == script;
+            found.iter().filter(own).cloned().collect()
+        })
+    };
+    assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2071"));
+    assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2034"));
+    for script in ["apart.sh", "user.sh"] {
+        assert_eq!(of(&heavy, script), of(&light, script), "{heavy}");
     }
 }

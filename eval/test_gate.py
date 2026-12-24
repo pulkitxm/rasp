@@ -76,6 +76,13 @@ class ToolsAtFaultTest(unittest.TestCase):
         self.assertEqual(self.blamed("high memory", heavy), ["shellcheck"])
         self.assertEqual(self.blamed("high memory", {}), [])
 
+    def test_high_memory_blames_every_program_over_the_limit(self):
+        both = {
+            "heaviest": {"mb": 4000, "command": "/cache/bin/shellcheck -- a.sh"},
+            "heavy": {"shellcheck": 4000, "rasp": 3000},
+        }
+        self.assertEqual(self.blamed("high memory", both), ["rasp", "shellcheck"])
+
     def test_a_failed_run_blames_every_tool_that_failed(self):
         failed = [{"tool": "sqruff"}, {"tool": "oxlint"}, {"tool": "oxlint"}]
         for kind in ("tool failure", "error exit"):
@@ -168,6 +175,20 @@ class JudgeTest(unittest.TestCase):
                 [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
             )
             self.assertEqual(len(verdict["new"]), new, count)
+
+    def test_a_known_failure_covers_no_more_memory_than_it_names(self):
+        heavy = {"class": "high memory", "command": "lint"}
+        entry = {**heavy, "repo": "a/a", "mb": 3000, "issue": 7}
+        for mb, new in ((2999.5, 0), (3000.5, 1)):
+            verdict = gate.judge([result("a/a", {**heavy, "mb": mb})], [entry], ["a/a"])
+            self.assertEqual(len(verdict["new"]), new, mb)
+
+    def test_the_peak_is_the_larger_of_the_two_measurements(self):
+        commands = {"lint": {"heaviest": {"mb": 2100.5}, "peak_rss_mb": 2500.0}}
+        measured = {"stability": {"commands": commands}}
+        heavy = {"class": "high memory", "command": "lint"}
+        self.assertEqual(gate.peak(measured, heavy), {"mb": 2500.0})
+        self.assertEqual(gate.peak(measured, {**heavy, "class": "timeout"}), {})
 
     def test_a_known_failure_of_a_tool_does_not_hide_another_tool(self):
         heavy = {"class": "high memory", "command": "lint"}

@@ -98,6 +98,13 @@ class FindingsTest(unittest.TestCase):
             {"js:exports": 2, "js:files": 1, "python:function": 2, "python:import": 1},
         )
 
+    def test_deadcode_kinds_survive_the_reading_of_a_report(self):
+        report = b"""{"python": [{"code": "F1", "kind": "import", "message": "unused",
+            "path": "a.py", "line": 1}]}"""
+        self.assertEqual(
+            sweep.deadcode_kinds(sweep.parse_json(report)), {"python:import": 1}
+        )
+
     def test_volatile_timings_do_not_break_determinism(self):
         first = b'{"durationMs": 12.5, "diagnostics": []}\nScanned 10 files in 31ms\n'
         second = b'{"durationMs": 9.1, "diagnostics": []}\nScanned 10 files in 1.2s\n'

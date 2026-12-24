@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -5,7 +6,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -331,37 +332,105 @@ fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
     {
         linted.found = found;
     }
-    let mut together = check(root, &rels, false).ok();
+    let mut runs = Vec::new();
+    if let Ok(found) = check(root, &rels, false) {
+        runs.push(found);
+    }
+    let together = !runs.is_empty();
     for failure in &mut linted.failed {
-        let own = |found: &mut Found| found.path == failure.path;
-        let found: Option<Vec<Found>> = if let Some(all) = &mut together {
-            Some(all.extract_if(.., own).collect())
-        } else {
+        if !together {
             let with_others = [others.as_slice(), std::slice::from_ref(&failure.path)].concat();
-            check(root, &with_others, false)
-                .ok()
-                .map(|mut all| all.extract_if(.., own).collect())
-        };
-        let Some(found) = found else {
-            continue;
-        };
-        linted.found.extend(found);
+            let Ok(found) = check(root, &with_others, false) else {
+                continue;
+            };
+            runs.push(found);
+        }
+        let run = runs.last().into_iter().flatten();
+        let own = run.filter(|found| found.path == failure.path);
+        linted.found.extend(own.cloned());
         failure.reason = format!(
-            "{} in its dataflow analysis, so {} were not checked",
+            "{} in its dataflow analysis, so {} were not fully checked",
             failure.reason,
             dataflow_rules()
         );
     }
+    check_sources(&others, runs, linted);
 }
 
-const UNSURE_WITHOUT_DATAFLOW: [u32; 2] = [2086, 2223];
+fn check_sources(others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) {
+    let mut runs = runs.into_iter();
+    let Some(mut followed) = runs.next() else {
+        return;
+    };
+    let others: BTreeSet<&str> = others.iter().map(String::as_str).collect();
+    followed.retain(|found| others.contains(found.path.as_str()));
+    for run in runs {
+        let places: BTreeSet<_> = run.iter().map(place).collect();
+        followed.retain(|found| places.contains(&place(found)));
+    }
+    let places: BTreeSet<_> = followed.iter().map(place).collect();
+    let apart: BTreeSet<String> = linted
+        .found
+        .iter()
+        .filter(|found| {
+            found.rule == NOT_FOLLOWED
+                && others.contains(found.path.as_str())
+                && !places.contains(&place(found))
+        })
+        .map(|found| found.path.clone())
+        .collect();
+    linted.found.retain(|found| {
+        !others.contains(found.path.as_str())
+            || (needs_dataflow(found) && !apart.contains(&found.path))
+    });
+    followed.retain(|found| !needs_dataflow(found) || apart.contains(&found.path));
+    linted.found.append(&mut followed);
+    linted
+        .failed
+        .extend(apart.into_iter().map(|path| FileFailure {
+            tool: SHELLCHECK.name,
+            path,
+            reason: format!(
+                "a script that it sources was stopped, so {} were not fully checked",
+                dataflow_rules()
+            ),
+        }));
+}
 
-const SILENT_WITHOUT_DATAFLOW: [u32; 6] = [2248, 2317, 2318, 2319, 2320, 2329];
+const NOT_FOLLOWED: &str = "shellcheck/SC1091";
+
+const UNSURE_WITHOUT_DATAFLOW: [u32; 3] = [2064, 2086, 2223];
+
+const SILENT_WITHOUT_DATAFLOW: [u32; 9] = [2071, 2218, 2248, 2317, 2318, 2319, 2320, 2324, 2329];
+
+const OTHERWISE_SC2071: [u32; 3] = [2072, 2073, 2122];
+
+fn dataflow_codes() -> BTreeSet<u32> {
+    UNSURE_WITHOUT_DATAFLOW
+        .into_iter()
+        .chain(SILENT_WITHOUT_DATAFLOW)
+        .collect()
+}
+
+fn needs_dataflow(found: &Found) -> bool {
+    let code = found.rule.strip_prefix("shellcheck/SC");
+    code.and_then(|code| code.parse().ok())
+        .is_some_and(|code| OTHERWISE_SC2071.contains(&code) || dataflow_codes().contains(&code))
+}
+
+fn place(found: &Found) -> (&str, &str, usize, usize, &str) {
+    (
+        &found.path,
+        &found.rule,
+        found.line,
+        found.column,
+        &found.message,
+    )
+}
 
 fn dataflow_rules() -> String {
-    UNSURE_WITHOUT_DATAFLOW
-        .iter()
-        .chain(&SILENT_WITHOUT_DATAFLOW)
+    dataflow_codes()
+        .into_iter()
         .map(|code| format!("SC{code}"))
         .collect::<Vec<_>>()
         .join(", ")

@@ -425,6 +425,10 @@ def running(pids):
     ]
 
 
+def program(command):
+    return Path(command.split(None, 1)[0]).name if command.strip() else "?"
+
+
 class Watch(threading.Thread):
     def __init__(self, root, limit, cwd):
         super().__init__(daemon=True)
@@ -435,6 +439,7 @@ class Watch(threading.Thread):
         self.expired = False
         self.memory_killed = None
         self.heaviest = None
+        self.heavy = {}
         self.survivors = []
 
     def run(self):
@@ -456,6 +461,11 @@ class Watch(threading.Thread):
                 return
 
     def note(self, tree):
+        for _, rss, command in tree:
+            mb = round(rss / 1024, 1)
+            if mb > HIGH_MEMORY_MB:
+                name = program(command)
+                self.heavy[name] = max(mb, self.heavy.get(name, 0))
         _, rss, command = max(tree, key=lambda entry: entry[1])
         mb = round(rss / 1024, 1)
         if self.heaviest is None or mb > self.heaviest["mb"]:
@@ -554,6 +564,7 @@ def execute(args, cwd, env, track_orphans, limit=None):
         "stopped_by_budget": watch.expired and limit < TIMEOUT_S,
         "memory_killed": watch.memory_killed,
         "heaviest": watch.heaviest,
+        "heavy": watch.heavy,
         "orphans": orphans,
         "stdout": stdout,
         "stderr": stderr,
@@ -633,6 +644,7 @@ def outcome(name, result, root=None):
         record["tool_failures"] = failures
     if classes and result.get("heaviest"):
         record["heaviest"] = result["heaviest"]
+        record["heavy"] = result.get("heavy", {})
     if result.get("memory_killed"):
         record["memory_killed_mb"] = result["memory_killed"]
     if result["timed_out"]:
@@ -659,10 +671,10 @@ def tool_failures(result):
         }
         for entry in report.get("failed") or []
         if isinstance(entry, dict)
-    ][:20]
+    ]
 
 
-KEPT = ("rule", "code", "path", "line", "filename")
+KEPT = ("rule", "code", "kind", "type", "path", "line", "filename")
 
 
 def utf8(value):

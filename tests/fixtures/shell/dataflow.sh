@@ -13,5 +13,12 @@ echo hi
 echo $?
 values=(1 2)
 echo $values
+late
+late() { echo late; }
+total=1
+total+=1
+readonly folder=/tmp
+trap "echo $folder" EXIT
+if [ $# = "$total" ] || [[ $number > $number ]]; then echo more; fi
 exit 0
 echo never
