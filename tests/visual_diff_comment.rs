@@ -19,7 +19,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 echo "$method $url" >> "$STATE/calls"
-if [ -e "$STATE/refuse $method" ]; then exit 1; fi
+refusal="$STATE/refuse $method ${url##*/}"
+if [ -e "$refusal" ]; then cat "$refusal" >&2; exit 1; fi
 if [ "$method" = GET ]; then jq -r "$filter" "$STATE/comments"; fi
 "#;
 
@@ -51,6 +52,11 @@ impl Github {
             .env("ONLY_UPDATE", only_update.to_string())
             .output()
             .unwrap()
+    }
+
+    fn refuse_edit(&self, id: u32, status: u16) {
+        let refusal = self.dir.path().join(format!("refuse PATCH {id}"));
+        std::fs::write(refusal, format!("gh: refused (HTTP {status})\n")).unwrap();
     }
 
     fn read(&self, name: &str) -> String {
@@ -99,12 +105,41 @@ fn a_later_push_edits_the_comment() {
 #[test]
 fn a_comment_that_cannot_be_edited_is_posted_again() {
     let github = Github::new(OWN);
-    std::fs::write(github.dir.path().join("refuse PATCH"), "").unwrap();
+    github.refuse_edit(3, 403);
+    github.refuse_edit(4, 404);
     let output = github.comment("new\n", true);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         github.read("calls"),
-        format!("{LIST}PATCH repos/owner/project/issues/comments/3\n{CREATE}")
+        format!(
+            "{LIST}PATCH repos/owner/project/issues/comments/3\nPATCH repos/owner/project/issues/comments/4\n{CREATE}"
+        )
+    );
+}
+
+#[test]
+fn a_comment_of_another_bot_does_not_add_one_on_every_push() {
+    let github = Github::new(OWN);
+    github.refuse_edit(3, 403);
+    let output = github.comment("new\n", false);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        github.read("calls"),
+        format!(
+            "{LIST}PATCH repos/owner/project/issues/comments/3\nPATCH repos/owner/project/issues/comments/4\n"
+        )
+    );
+}
+
+#[test]
+fn an_edit_that_fails_for_now_does_not_add_a_second_comment() {
+    let github = Github::new(OWN);
+    github.refuse_edit(3, 502);
+    let output = github.comment("new\n", false);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        github.read("calls"),
+        format!("{LIST}PATCH repos/owner/project/issues/comments/3\n")
     );
 }
 

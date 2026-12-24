@@ -11,7 +11,8 @@ text="$3"
 limit=60000
 
 body="$(mktemp)"
-trap 'rm -f "$body"' EXIT
+error="$(mktemp)"
+trap 'rm -f "$body" "$error"' EXIT
 {
   echo "$MARKER"
   if [ "$(wc -c <"$text")" -le "$limit" ]; then
@@ -25,10 +26,13 @@ trap 'rm -f "$body"' EXIT
 
 own='.[] | select(.user.type == "Bot" and (.body | startswith(env.MARKER))) | .id'
 ids="$(gh api --paginate "$comments?per_page=100" --jq "$own")"
-id="${ids%%$'\n'*}"
-if [ -n "$id" ] && gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$body" --jq .html_url; then
-  exit 0
-fi
-if [ -n "$id" ] || [ "${ONLY_UPDATE:-false}" != true ]; then
+for id in $ids; do
+  if gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$body" --jq .html_url 2>"$error"; then
+    exit 0
+  fi
+  cat "$error" >&2
+  if ! grep -qE 'HTTP (403|404)' "$error"; then exit 1; fi
+done
+if [ -n "$ids" ] || [ "${ONLY_UPDATE:-false}" != true ]; then
   gh api -X POST "$comments" -F "body=@$body" --jq .html_url
 fi
