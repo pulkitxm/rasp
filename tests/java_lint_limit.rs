@@ -12,13 +12,21 @@ case "$*" in *Slow.java*) sleep 30 ;; esac
 for file in "$@"; do
   case "$file" in
   *Deep.java)
-    echo "java.lang.Error: Error was thrown while processing Deep.java" >&2
+    echo "Exception in thread \"main\" java.lang.Error: Error was thrown while processing Deep.java" >&2
     echo "Caused by: java.lang.StackOverflowError" >&2
+    echo "</checkstyle>"
     exit 1 ;;
-  *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+  *Gone.java | *Hidden.java)
+    echo "Exception in thread \"main\" java.lang.Error: Error was thrown while processing ${file%Hidden.java}" >&2
+    echo "	at com.puppycrawl.tools.checkstyle.Checker.processFiles(Checker.java:336)" >&2
+    echo "Caused by: java.lang.NoClassDefFoundError: java/sql/Date" >&2
+    echo "</checkstyle>"
+    exit 1 ;;
+  *Killed.java) kill -9 $$ ;;
+  *.java) printf '<file name="%s">\n<error line="1" column="1" severity="warning" message="Found." source="RuleCheck"/>\n</file>\n' "$file" ;;
   esac
 done
-echo "Audit done."
+echo "</checkstyle>"
 "#;
 
 fn fake_java(dir: &Path) -> PathBuf {
@@ -107,6 +115,48 @@ fn a_file_that_overflows_the_stack_of_checkstyle_is_not_reported_as_clean() {
     assert_eq!(
         value["failed"][0]["message"],
         "checkstyle could not lint Deep.java: java ran into java.lang.StackOverflowError",
+        "{value}"
+    );
+}
+
+#[test]
+fn any_error_that_ends_checkstyle_leaves_out_only_its_own_file() {
+    for (stopped, runs) in [("Deep", 2), ("Gone", 2), ("Hidden", 5)] {
+        let name = format!("{stopped}.java");
+        let (value, log) = lint(&[
+            ("A.java", "class A {}\n"),
+            (&name, "class Stopped {}\n"),
+            ("Y.java", "class Y {}\n"),
+            ("Z.java", "class Z {}\n"),
+        ]);
+        assert_eq!(linted(&value), ["A.java", "Y.java", "Z.java"], "{value}");
+        assert_eq!(value["summary"]["complete"], false, "{value}");
+        assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+        let error = if stopped == "Deep" {
+            "java.lang.StackOverflowError"
+        } else {
+            "java.lang.NoClassDefFoundError: java/sql/Date"
+        };
+        assert_eq!(
+            value["failed"][0]["message"],
+            format!("checkstyle could not lint {name}: java ran into {error}")
+        );
+        assert_eq!(log.lines().count(), runs, "{log}");
+    }
+}
+
+#[test]
+fn a_file_that_kills_checkstyle_after_it_printed_findings_is_not_reported_as_clean() {
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Killed.java", "class Killed {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Z.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    assert_eq!(
+        value["failed"][0]["message"],
+        "checkstyle could not lint Killed.java: java ran into a signal that ended it early",
         "{value}"
     );
 }

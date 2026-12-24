@@ -1,4 +1,5 @@
 import collections
+import json
 import unittest
 
 import gate
@@ -263,7 +264,12 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure":
+            if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["files"] and entry["message"])
+        keys = [
+            json.dumps({**entry, "files": None, "reason": None, "issue": None})
+            for entry in known
+        ]
+        self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
