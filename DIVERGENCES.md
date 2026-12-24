@@ -2351,25 +2351,36 @@ type T =
   | (/* d */ A | B);
 ```
 
-## TypeScript: a comment of several lines before a union in parentheses stays behind the bar
+## TypeScript: a comment that starts its line before a later union member stays behind the bar
 
 With the source:
 
 ```text
-type T = X | (
+type T = X |
  /*
   * d
-  */ A | B);
+  */ A;
 ```
 
-Prettier 3.10.3 prints the comment on lines of its own above the `|`, but only when the member is a union in parentheses. rasp prints it behind the `|`, where both print it for any other member:
+Prettier 3.10.3 prints the comment on lines of its own above the `|`:
+
+```text
+type T =
+  | X
+  /*
+   * d
+   */
+  | A;
+```
+
+rasp prints it behind the `|`, next to the member it stands in front of:
 
 ```text
 type T =
   | X
   | /*
      * d
-     */ (A | B);
+     */ A;
 ```
 
 ## TypeScript: a comment inside a negative number type stays there
