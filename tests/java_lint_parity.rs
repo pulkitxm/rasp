@@ -611,7 +611,6 @@ fn checkstyle_reads_the_newest_java_syntax() {
         ("lf", new.to_owned()),
         ("cr lf", new.replace('\n', "\r\n")),
         ("open", new.trim_end().to_owned()),
-        ("bom", format!("\u{feff}{new}")),
     ] {
         write(&root, &[(&format!("{folder}/Shape.java"), &text)]);
     }
@@ -620,12 +619,12 @@ fn checkstyle_reads_the_newest_java_syntax() {
         .arg(&jar)
         .args(["-c", "/google_checks.xml"])
         .args(FILES.iter().map(|(rel, _)| *rel))
-        .args(["lf", "cr lf", "open", "bom"].map(|folder| format!("{folder}/Shape.java")))
+        .args(["lf", "cr lf", "open"].map(|folder| format!("{folder}/Shape.java")))
         .current_dir(&root)
         .output()
         .unwrap();
     let want = official(&root, &output);
-    for folder in ["lf", "cr lf", "open", "bom"] {
+    for folder in ["lf", "cr lf", "open"] {
         let path = format!("{folder}/Shape.java");
         let named = |line| {
             want.iter().any(|(at, row, _, rule)| {
@@ -638,4 +637,37 @@ fn checkstyle_reads_the_newest_java_syntax() {
     assert_eq!(findings(&run, "checkstyle/"), want);
     let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
     assert_eq!(report["summary"]["complete"], true, "{report}");
+}
+
+#[test]
+fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
+    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
+    else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let plain = "class Mark {}\n";
+    let marked = format!("\u{feff}{plain}");
+    write(&root, &[("Mark.java", &marked), ("Plain.java", plain)]);
+    let output = Command::new(&java)
+        .arg("-jar")
+        .arg(&jar)
+        .args(["-c", "/google_checks.xml", "Mark.java"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_ne!(output.status.code(), Some(0));
+    assert!(official(&root, &output).is_empty());
+    let run = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{report}");
+    let message = failed[0]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("checkstyle could not lint Mark.java: "),
+        "{message}"
+    );
+    let found = findings(&run, "checkstyle/");
+    assert!(found.iter().any(|key| key.0 == "Plain.java"), "{found:?}");
 }
