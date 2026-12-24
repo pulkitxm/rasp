@@ -120,11 +120,6 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "class A { static public a=1; constructor(readonly private b:C) {} async static m() {} }\n",
     ),
     (
-        "1047",
-        "optional-rest.ts",
-        "function a(...b?:string[]) {}\n",
-    ),
-    (
         "1049",
         "setter-parameters.ts",
         "class A { set a() {} set b(c,d) {} }\n",
@@ -154,7 +149,6 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "setter-return-type.ts",
         "class A { set a(b):void {} }\n",
     ),
-    ("1248", "const-member.ts", "class A { static const a=1 }\n"),
     (
         "1257",
         "required-after-optional-element.ts",
@@ -198,6 +192,21 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "context-and-syntax-error.ts",
         "declare class A { m() {} }\nlet = ;\n",
+    ),
+];
+
+const LOSES_A_TOKEN: &[(&str, &str, &str)] = &[
+    ("1248", "const-member.ts", "class A { static const a=1 }\n"),
+    ("1248", "const-method.ts", "class A { const m(){} }\n"),
+    (
+        "1047",
+        "optional-rest.ts",
+        "function a(...b?:string[]) {}\n",
+    ),
+    (
+        "1047",
+        "optional-rest-type.ts",
+        "type A = (...a?:string[])=>void\n",
     ),
 ];
 
@@ -337,5 +346,31 @@ fn typescript_that_prettier_refuses_is_still_refused() {
             "rasp printed output for {name}: {}",
             String::from_utf8_lossy(&actual.stdout)
         );
+    }
+}
+
+#[test]
+fn typescript_that_would_lose_a_token_stays_as_it_is() {
+    for (code, name, text) in LOSES_A_TOKEN {
+        let codes = diagnostic_codes(name, text);
+        assert!(
+            codes.iter().any(|found| found == code),
+            "{name} should hit TS{code}, oxc reported {codes:?}"
+        );
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", name])
+            .current_dir(dir.path())
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let printed = String::from_utf8_lossy(&output.stderr).into_owned()
+            + &String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(2), "{name}: {printed}");
+        assert!(printed.contains(name), "{name} is not named: {printed}");
+        let kept = std::fs::read(&path).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(kept, text.as_bytes(), "{name}");
     }
 }

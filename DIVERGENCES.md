@@ -2147,6 +2147,17 @@ type Id =
   Brand<string>;
 ```
 
+## TypeScript: a class member with `const` and an optional rest parameter are refused
+
+```text
+class A {
+  static const limit = 1;
+}
+function join(...parts?: string[]) {}
+```
+
+Prettier 3.10.3 drops the word `const` and the `?`, so a part of the file is gone. TypeScript accepts neither of the two (TS1248 and TS1047), so no working file holds them. rasp names the file and leaves it as it is.
+
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
 ```jsx
