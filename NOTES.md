@@ -14,3 +14,9 @@ These notes are kept here and not on train-05, so that they do not reach main.
 - #883 on #882: a remembered `rasp fmt` also keeps files whose formatter is missing and files left out by their name, so a repeated run reports them again.
 - #883 on #880: the RuboCop batch reports a syntax error before it tries the second pass.
 - #883 on #881: actionlint first runs again without ShellCheck's data flow, and only when ShellCheck is turned off for a file does it run without it from the start.
+
+## Checks so far
+
+- `cargo fmt --all --check` and the CI clippy command for the main crates pass on 4b13897.
+- `python3 -m unittest discover -s eval` passes (133 tests).
+- The whole Rust test suite is running, the test files these pull requests touch first; one expectation in `tests/lint_mixed.rs` was corrected.
