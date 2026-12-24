@@ -311,43 +311,66 @@ files = [
 repo = "apache/kafka"
 class = "tool failure"
 command = "lint"
-reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
-issue = 794
+message = "checkstyle could not lint"
+reason = "The files under archetype-resources are Velocity templates that start with `package ${package}`, not Java."
+files = [
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+  "streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+]
 
 [[known]]
 repo = "bilibili/ijkplayer"
 class = "tool failure"
 command = "lint"
-reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Input of a generator with constructors without a body, which javac refuses too."
+files = [
+  "ijkmedia/ijkj4a/java/android/media/AudioTrack.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaCodec.java",
+  "ijkmedia/ijkj4a/java/android/media/MediaFormat.java",
+  "ijkmedia/ijkj4a/java/android/os/Bundle.java",
+  "ijkmedia/ijkj4a/java/java/util/ArrayList.java",
+]
 
 [[known]]
 repo = "sbt/sbt"
 class = "tool failure"
 command = "lint"
-reason = "the test Fail.java is broken on purpose, and javac refuses it too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "A test that is broken on purpose, and javac refuses it too."
+files = ["sbt-app/src/sbt-test/java/error/changes/Fail.java"]
 
 [[known]]
 repo = "scala/scala"
 class = "tool failure"
 command = "lint"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "test/files/neg/i20026/JTest.java",
+  "test/files/neg/text-blocks/Invalid2.java",
+  "test/files/presentation/parse-invariants/src/a/A.java",
+]
 
 [[known]]
 repo = "scala/scala3"
 class = "tool failure"
 command = "lint"
-reason = "the compiler tests keep Java files that javac refuses too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Tests of the Scala compiler with Java that javac refuses too."
+files = [
+  "tests/neg/i18533/Non_SCALA_ONLY.java",
+  "tests/neg/t12290/SCALA_ONLY_Invalid2.java",
+]
 
 [[known]]
 repo = "sharkdp/bat"
 class = "tool failure"
 command = "lint"
-reason = "the files under tests/syntax-tests/highlighted are coloured terminal output, so javac refuses test.java and go refuses go.mod too"
-issue = 794
+message = "checkstyle could not lint"
+reason = "Coloured terminal output, which javac refuses too."
+files = ["tests/syntax-tests/highlighted/Java/test.java"]
 
 [[known]]
 repo = "233boy/v2ray"
