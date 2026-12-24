@@ -64,6 +64,7 @@ pub(super) enum Sign {
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
     pub(super) sign: Sign,
+    pub(super) shown: Option<DialectKind>,
     why: String,
 }
 
@@ -79,7 +80,10 @@ pub(super) struct Signs {
 impl Signs {
     pub(super) const fn none() -> Self {
         Self {
-            settled: true,
+            names_a_database: false,
+            is_of_a_project: true,
+            drivers: Vec::new(),
+            shown: None,
             choices: Vec::new(),
         }
     }
@@ -178,6 +182,7 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     let because = |why: &str| Choice {
         dialect,
         sign: Sign::Syntax,
+        shown: None,
         why: why.to_owned(),
     };
     let choice = match first {
@@ -375,6 +380,7 @@ impl Project {
         Choice {
             dialect: evidence.dialect,
             sign: Sign::Proof,
+            shown: Some(evidence.dialect),
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -514,6 +520,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         move |dialect| Choice {
             dialect,
             sign,
+            shown: signs.shown,
             why: "the first that can read them".to_owned(),
         }
     };
@@ -523,8 +530,14 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let is_known = signs.settled || signs.choices.iter().any(|sign| sign.sign == Sign::Proof);
-    let common = COMMON.iter().filter(move |_| !is_known).copied();
+    let may_be = |dialect: &DialectKind| {
+        let mut drivers = signs.drivers.iter();
+        signs.drivers.is_empty() || drivers.any(|driver| are_kin(*driver, *dialect))
+    };
+    let common = COMMON
+        .iter()
+        .filter(move |dialect| !signs.is_of_a_project && may_be(dialect))
+        .copied();
     kin.copied()
         .map(because(Sign::Syntax))
         .chain(common.map(because(Sign::Parser)))
@@ -566,6 +579,7 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
         .map(|dialect| Choice {
             dialect,
             sign: Sign::Syntax,
+            shown: signs.shown,
             why: "the syntax of other files of the project".to_owned(),
         })
         .collect()
@@ -576,6 +590,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let of = |dialect, sign, why: &str| Choice {
         dialect,
         sign,
+        shown: None,
         why: why.to_owned(),
     };
     let covering = RANKS
@@ -603,20 +618,33 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
             &format!("the name `{}`", on_one_line(&name)),
         )
     }));
-    let (clear, others) = syntax::dialects(text);
+    let names_a_database = !choices.is_empty();
+    let nearest = RANKS.iter().filter_map(|rank| {
+        let nearest = project.nearest(|known| known.rank == *rank)?;
+        Some(Choice {
+            sign: Sign::Driver,
+            ..project.because(nearest)
+        })
+    });
+    let nearest: Vec<_> = nearest.collect();
+    let named = choices.first().map(|choice| choice.dialect);
+    let Scores { clear, all } = syntax::dialects(text);
     let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| neighbours(&folder.votes));
+    let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
-    choices.extend(RANKS.iter().filter_map(|rank| {
-        let hint = project.nearest(|known| known.rank == *rank)?;
-        Some(Choice {
-            sign: Sign::Driver,
-            ..project.because(hint)
-        })
-    }));
-    choices.extend(others.into_iter().map(syntax));
+    let of_the_project = nearest.first().map(|choice| choice.dialect);
+    let known = named.or(of_the_project);
+    let shown = named.or(around).or(of_the_project);
+    choices.extend(nearest);
+    let of_known = all
+        .iter()
+        .filter(|(dialect, _)| known.is_some_and(|known| are_kin(known, *dialect)));
+    let least = of_known.map(|(_, score)| *score).max().unwrap_or(0);
+    let others = all.iter().filter(|(_, score)| *score > least);
+    choices.extend(others.map(|(dialect, _)| syntax(*dialect)));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);

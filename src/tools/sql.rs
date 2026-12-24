@@ -5,7 +5,6 @@ use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
-use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, signs_of, take_note};

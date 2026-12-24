@@ -11,12 +11,12 @@ use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
-use sqruff_lib_core::parser::segments::Tables;
+use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 
 use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::cover::{self, Covers, Unread};
-use super::dialect;
+use super::dialect::{self, Guess};
 use super::engine::{self, Fixer};
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
@@ -587,7 +587,45 @@ impl Setup {
         })
     }
 
+    pub(super) fn parses(&self, path: &Path, statement: &str) -> bool {
+        self.parsed(&Tables::default(), path, statement)
+            .is_ok_and(|(read, _)| read.file.tree.is_some() && read.file.violations.is_empty())
+    }
+
+    fn misread(&self, tree: &ErasedSegment) -> Option<&'static str> {
+        let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
+        if config::has_no_dialect(&self.config) {
+            return dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH);
+        }
+        if !config::is_guess(&self.config) {
+            return None;
+        }
+        let guess = Guess {
+            dialect: self.config.dialect_kind(),
+            reads_more: self.reads_more,
+            only_the_parser_chose: config::only_the_parser_chose(&self.config),
+            shown: config::shown(&self.config),
+            has_no_comments_with_a_hash: has_no_comments,
+        };
+        dialect::misread(guess, tree)
+    }
+
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
+        let (mut read, problem) = self.parsed(tables, path, text)?;
+        if let Some(misread) = read.file.tree.as_ref().and_then(|tree| self.misread(tree)) {
+            let error = SQLParseError {
+                description: misread.to_owned(),
+                segment: None,
+            };
+            read.file.violations.push(error.into());
+        }
+        match problem {
+            Some(problem) if engine::unread_line(&read.file).is_none() => Err(Left(problem).into()),
+            _ => Ok(read),
+        }
+    }
+
+    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<(Read, Option<String>)> {
         let name = path.to_string_lossy().into_owned();
         let mut rendered = self
             .linter
@@ -614,31 +652,12 @@ impl Setup {
             rendered.templated_file = file;
         }
         rules::start_file(script.routines);
-        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if config::is_guess(&self.config)
-            && self.config.dialect_kind() != DialectKind::Ansi
-            && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(
-                kind,
-                tree,
-                self.reads_more,
-                config::only_the_parser_chose(&self.config),
-            )
-        {
-            let error = SQLParseError {
-                description: misread.to_owned(),
-                segment: None,
-            };
-            parsed.violations.push(error.into());
-        }
-        match script.problem {
-            Some(problem) if engine::unread_line(&parsed).is_none() => Err(Left(problem).into()),
-            _ => Ok(Read {
-                file: parsed,
-                covers,
-                has_commands,
-            }),
-        }
+        let read = Read {
+            file: engine::parse(&self.linter, &self.dialect, tables, name, rendered),
+            covers,
+            has_commands,
+        };
+        Ok((read, script.problem))
     }
 
     pub(super) fn splits_a_tag(&self, text: &str) -> bool {
@@ -730,7 +749,13 @@ impl Setup {
             {
                 return Ok(Rewritten::Refused(difference));
             }
-            Ok(match trail.finish(&fixed) {
+            let checked = trail.finish(&fixed).and_then(|()| {
+                if config::may_be_postgres(&self.config) && text.contains('#') {
+                    return guard::keeps_order(text, &fixed);
+                }
+                Ok(())
+            });
+            Ok(match checked {
                 Ok(()) => Rewritten::Text([mark, &fixed].concat()),
                 Err(difference) => Rewritten::Refused(difference),
             })

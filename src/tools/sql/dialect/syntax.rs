@@ -483,7 +483,12 @@ impl Tokens {
             {
                 words.push(if owner == Sqlite { ".X" } else { "\\X" });
                 line()
-            } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
+            } else if letter == '#' && is_an_operator(rest) {
+                words.push("#>");
+                2
+            } else if rest.starts_with("--")
+                || (letter == '#' && (stands_alone(before, "") || may_be_an_operator(rest)))
+            {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();
                 headers.extend(

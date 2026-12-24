@@ -53,9 +53,8 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     if !sets_dialect(&settings) {
-        let configured = super::dialect::configured();
-        let found =
-            configured.map_or_else(|| super::dialect::of_sqlfluff(path), |set| Ok(Some(set)));
+        let configured = dialect::configured();
+        let found = configured.map_or_else(|| dialect::of_sqlfluff(path), |set| Ok(Some(set)));
         if let Some(dialect) = found? {
             set_dialect(&mut settings, dialect);
         }
@@ -87,9 +86,8 @@ pub(super) fn reads_postgres(settings: &Settings) -> bool {
     dialect == Some(DialectKind::Postgres.as_ref())
 }
 
-pub(super) fn with_at_parameters(mut settings: Settings) -> Settings {
-    mark(&mut settings, AT_PARAMETERS);
-    settings
+pub(super) fn with_at_parameters(settings: Settings) -> Settings {
+    marked(settings, AT_PARAMETERS, true)
 }
 
 pub(super) fn has_at_parameters(config: &FluffConfig) -> bool {
@@ -138,7 +136,10 @@ pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Setti
 
 pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
     let found = [
-        (NO_HASH_COMMENTS, dialect::has_no_comments_with_a_hash(signs)),
+        (
+            NO_HASH_COMMENTS,
+            dialect::has_no_comments_with_a_hash(signs),
+        ),
         (POSTGRES_IS_POSSIBLE, dialect::may_be_postgres(signs)),
         (
             CLICKHOUSE,
