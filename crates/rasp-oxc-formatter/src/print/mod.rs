@@ -1527,7 +1527,7 @@ fn line_comment_behind_colon<'a>(
 }
 
 /// The `?` of a member, behind the block comments up to `end`: `f? /* c */: T` -> `f /* c */?: T`.
-pub fn write_optional_marker<'a>(end: u32, f: &mut JsFormatter<'_, 'a>) {
+pub fn write_optional_marker(end: u32, f: &mut JsFormatter<'_, '_>) {
     let comments = f.context().comments().comments_before(end);
     if comments.iter().all(|comment| {
         comment.is_block() && !comment.preceded_by_newline() && !comment.followed_by_newline()
