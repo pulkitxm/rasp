@@ -64,3 +64,4 @@ tasks = [
   "test-types",
   "build",
 ]
+parallel = 1

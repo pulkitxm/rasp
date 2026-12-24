@@ -2154,10 +2154,10 @@ const BLOCKS: &[&str] = &[
     "}", "function",
 ];
 
-pub(super) fn without_installs(script: &str) -> (String, Vec<String>) {
+pub(super) fn without_installs(whole: &str) -> (String, Vec<String>) {
+    let script = joined(whole);
+    let script = script.as_str();
     let is_flat = !script.contains("<<")
-        && !script.contains("\\\n")
-        && !script.contains("\\\r\n")
         && script.lines().all(|line| {
             let starts_a_block = line
                 .split_whitespace()
@@ -2173,7 +2173,7 @@ pub(super) fn without_installs(script: &str) -> (String, Vec<String>) {
         });
     let mut dropped = Vec::new();
     if !is_flat {
-        return (script.to_owned(), dropped);
+        return (whole.to_owned(), dropped);
     }
     let kept: Vec<&str> = script
         .lines()
@@ -2190,8 +2190,11 @@ pub(super) fn without_installs(script: &str) -> (String, Vec<String>) {
             !only_installs
         })
         .collect();
+    if dropped.is_empty() {
+        return (whole.to_owned(), dropped);
+    }
     let kept = kept.join("\n");
-    let has_commands = dropped.is_empty() || !commands(&kept).is_empty();
+    let has_commands = !commands(&kept).is_empty();
     (if has_commands { kept } else { String::new() }, dropped)
 }
 

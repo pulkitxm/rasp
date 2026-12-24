@@ -27,5 +27,6 @@ left out, these stay on your hosted CI:
 note: uses node from your machine; hosted CI sets up 22
 note: uses rust from your machine; hosted CI sets up stable
 note: nightly runs in the container rustlang/rust:nightly on hosted CI and directly on your machine here
+note: on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port
 note: scripts looks for changes with git, so it fails while you have changes that are not staged
 next: read the tasks, then run `rasp ci`

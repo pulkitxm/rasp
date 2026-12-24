@@ -139,6 +139,20 @@ static ENDS_IN_A_FAILURE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+fn set_by_a_step(condition: &str, steps: &[Step]) -> Option<String> {
+    let mut names = condition.split("env.").skip(1).map(|rest| {
+        rest.chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect::<String>()
+    });
+    names.find(|name| {
+        let sets = format!("{name}=");
+        steps
+            .iter()
+            .any(|step| step.run.contains("GITHUB_ENV") && step.run.contains(&sets))
+    })
+}
+
 fn always_fails(script: &str) -> bool {
     const OPEN: &[&str] = &["if", "for", "while", "until", "case"];
     const CLOSE: &[&str] = &["fi", "done", "esac"];
@@ -636,9 +650,16 @@ impl Reader<'_> {
             let label = label(step, scope);
             let mut only_on = None;
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
+                let run = yaml::text(step, "run").unwrap_or_default();
+                if let Some(name) =
+                    set_by_a_step(&text, &built.steps).filter(|_| always_fails(&run))
+                {
+                    built.unchecked = Some(format!(
+                        "a step that is left out fails the job when an earlier step sets {name}"
+                    ));
+                }
                 only_on = one_system(&text);
                 let is_quiet = uses.as_deref().is_some_and(actions::is_ready);
-                let run = yaml::text(step, "run").unwrap_or_default();
                 let is_a_verdict =
                     text.contains("needs.") && text.contains(".outputs.") && always_fails(&run);
                 match expr::condition(&text, scope).filter(|_| !is_a_verdict) {
@@ -705,6 +726,15 @@ impl Reader<'_> {
         }
         step.run = kept;
         if let Some(why) = blocked(&step, place.env, self.root) {
+            let others = commands::others_in(&step.run, &why);
+            let why = if others.is_empty() {
+                why
+            } else {
+                format!(
+                    "{why}; the whole step is left out, also {}",
+                    others.join(", ")
+                )
+            };
             self.found.leave_out(place.job, label, why);
             return;
         }
@@ -1035,6 +1065,11 @@ fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
         risk::risk_in(&step.run, &project)
     };
     why.or_else(|| {
+        commands::relocks(&step.run, |name| {
+            step.env.contains_key(name) || env.known.contains_key(name)
+        })
+    })
+    .or_else(|| {
         script::host_variable(step)
             .map(|name| format!("reads ${name}, which only the hosted runner sets"))
     })

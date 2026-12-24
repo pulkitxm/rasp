@@ -18,4 +18,5 @@ left out, these stay on your hosted CI:
   release: publishes or deploys, going by its name
 note: hosted CI runs its jobs in python:3.13, python:3.13-slim; here they run directly on your machine
 note: pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`
+note: on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port
 next: read the tasks, then run `rasp ci`

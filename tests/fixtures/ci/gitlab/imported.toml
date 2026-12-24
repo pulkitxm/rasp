@@ -125,3 +125,4 @@ pytest tests/flaky
 description = "What the hosted CI runs, on this machine"
 fail_fast = false
 tasks = ["ci-lint", "pages-build", "test-memory", "test-disk"]
+parallel = 1

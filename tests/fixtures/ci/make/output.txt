@@ -2,5 +2,5 @@ imported 3 tasks from Makefile into rasp.toml
   ci-lint
   fmt-check
   test
-note: ci-lint and fmt-check can write to the same folder, so the pipeline runs one task at a time; raise `parallel` when they do not
+note: on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port
 next: read the tasks, then run `rasp ci`
