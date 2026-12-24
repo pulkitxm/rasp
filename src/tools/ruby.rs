@@ -710,7 +710,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 }
 
 #[derive(Debug)]
-pub(super) struct WroteItself {
+struct WroteItself {
     path: String,
 }
 
@@ -725,6 +725,18 @@ impl std::fmt::Display for WroteItself {
 }
 
 impl std::error::Error for WroteItself {}
+
+const CRASHED: &str = "RuboCop itself failed in ";
+const AUTOCORRECT: &str = "rubocop --autocorrect ";
+const COP_ERROR: &str = "An error occurred while ";
+
+pub(super) fn tells(lint_failure: &str, fix_failure: &anyhow::Error) -> bool {
+    let fix_failure = format!("{fix_failure:#}");
+    let reason = fix_failure
+        .strip_prefix(AUTOCORRECT)
+        .unwrap_or(&fix_failure);
+    lint_failure.contains(reason) || (reason.contains(COP_ERROR) && lint_failure.contains(CRASHED))
+}
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
@@ -782,7 +794,7 @@ fn autocorrect(
         }
     }
     if failed && !lacks_a_gem {
-        bail!("rubocop --autocorrect {}", failure(folder, &output));
+        bail!("{AUTOCORRECT}{}", failure(folder, &output));
     }
     Ok(lacks_a_gem)
 }
@@ -949,7 +961,7 @@ fn crashes(stderr: &str, root: &Path, dir: &Path, checked: impl Fn(&str) -> bool
     let mut crashes = Crashes::new();
     for line in stderr.lines() {
         let told = line
-            .split_once("An error occurred while ")
+            .split_once(COP_ERROR)
             .and_then(|(_, crash)| crash.split_once(" cop was inspecting "));
         if let Some((cop, place)) = told.filter(|(cop, _)| checked(cop)) {
             let file = crate::engine::relative(root, &dir.join(crashed_file(place)));
@@ -1117,8 +1129,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             } else {
                 String::new()
             };
-            let reason =
-                format!("RuboCop itself failed in {cop}, so that cop did not finish{hint}");
+            let reason = format!("{CRASHED}{cop}, so that cop did not finish{hint}");
             failure(first_of(&files), reason)
         }));
     Ok(linted)

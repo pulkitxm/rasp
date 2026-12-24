@@ -476,3 +476,112 @@ fn a_file_that_the_config_excludes_does_not_fail_for_a_missing_gem() {
     assert_eq!(shown.code, Some(0), "{}", shown.text);
     assert_eq!(project.read("vendored/b.rb"), UGLY);
 }
+
+#[test]
+fn new_syntax_is_no_error_when_the_missing_style_may_set_the_ruby_version() {
+    const NEW: &str = "def twice(value:) = [value, value]\n";
+    let style = format!("inherit_gem:\n  company-style: rubocop.yml\n{QUIET}");
+    let own = style.replace("AllCops:\n", "AllCops:\n  TargetRubyVersion: 2.7\n");
+    for (config, version, wanted) in [
+        (&style, None, false),
+        (&own, None, true),
+        (&style, Some("2.7.8\n"), true),
+        (&style, Some("3.3.0\n"), false),
+    ] {
+        let Some(project) = Project::new(&[&[
+            (".rubocop.yml", config),
+            ("new.rb", NEW),
+            ("old.rb", "x = [1, 2].map { |x| x + 1 }\n"),
+            ("broken.rb", "def f(\n"),
+        ]]) else {
+            return;
+        };
+        if let Some(version) = version {
+            write(&project.root.join(".ruby-version"), version);
+        }
+        let shown = project.rasp(&["lint", "--output-format", "json", "."]);
+        let of = |name: &str| shown.text.contains(&format!("\"{name}\""));
+        assert_eq!(of("new.rb"), wanted, "{version:?} {}", shown.text);
+        assert!(of("broken.rb") && !of("old.rb"), "{}", shown.text);
+        assert!(shown.text.contains("Lint/Syntax"), "{}", shown.text);
+        assert!(
+            shown
+                .text
+                .contains("only the syntax of 3 files was checked"),
+            "{}",
+            shown.text
+        );
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+    }
+}
+
+#[test]
+fn a_fix_that_fails_is_told_beside_the_missing_plugin() {
+    let config = format!("plugins: rubocop-graphql\nrequire: ./stop.rb\n{QUIET}");
+    let stop = "abort 'no fixes today' if ARGV.include?('--autocorrect')\n";
+    let Some(project) =
+        Project::new(&[&[(".rubocop.yml", &config), ("stop.rb", stop), ("a.rb", UGLY)]])
+    else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "--fix", "."]);
+    for told in [
+        "rubocop-graphql did not load",
+        "rubocop could not fix its files",
+        "no fixes today",
+    ] {
+        assert!(shown.text.contains(told), "{told}\n{}", shown.text);
+    }
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert_eq!(project.read("a.rb"), UGLY);
+}
+
+#[test]
+fn a_config_that_stops_both_lint_and_fix_is_told_once() {
+    let config = format!("{QUIET}Metrics/LineLength:\n  Max: 100\n");
+    let Some(project) = Project::new(&[&[(".rubocop.yml", &config), ("a.rb", UGLY)]]) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "--fix", "."]);
+    let told = shown.text.matches("has been moved to").count();
+    assert_eq!(told, 1, "{}", shown.text);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+}
+
+#[test]
+fn a_plugin_that_lacks_its_own_gem_gives_no_broken_install_command() {
+    let config = format!("require: ./rubocop-acme.rb\nplugins: rubocop-acme\n{QUIET}");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("rubocop-acme.rb", "require 'acme_core'\n"),
+        ("a.rb", UGLY),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert!(shown.text.contains("acme_core"), "{}", shown.text);
+    assert!(
+        shown.text.contains("run `gem install rubocop-acme`"),
+        "{}",
+        shown.text
+    );
+}
+
+#[test]
+fn an_old_department_of_a_missing_plugin_names_its_gem() {
+    for department in ["GetText", "RailsI18n", "I18n"] {
+        let config = format!(
+            "require: rubocop-i18n\n{department}/DecorateString:\n  Enabled: false\n{QUIET}"
+        );
+        let Some(project) = Project::new(&[&[(".rubocop.yml", &config), ("a.rb", UGLY)]]) else {
+            return;
+        };
+        let shown = project.rasp(&["lint", "."]);
+        assert!(
+            shown.text.contains("rubocop-i18n did not load"),
+            "{}",
+            shown.text
+        );
+        assert!(shown.text.contains("Layout/ExtraSpacing"), "{}", shown.text);
+    }
+}

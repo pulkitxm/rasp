@@ -46,6 +46,7 @@ module Partial
   DEPARTMENTS = {
     'Capybara' => 'rubocop-capybara',
     'FactoryBot' => 'rubocop-factory_bot',
+    'GetText' => 'rubocop-i18n',
     'GraphQL' => 'rubocop-graphql',
     'I18n' => 'rubocop-i18n',
     'Markdown' => 'rubocop-md',
@@ -55,6 +56,7 @@ module Partial
     'RSpec' => 'rubocop-rspec',
     'RSpecRails' => 'rubocop-rspec_rails',
     'Rails' => 'rubocop-rails',
+    'RailsI18n' => 'rubocop-i18n',
     'Rake' => 'rubocop-rake',
     'Require' => 'rubocop-require_tools',
     'Sequel' => 'rubocop-sequel',
@@ -102,7 +104,7 @@ module Partial
       return if missing.include?(name)
 
       missing << name
-      gems << name if name.start_with?('rubocop-') || own_cops(name)
+      gems << name if name.match?(/\Arubocop-\S+\z/) || own_cops(name)
       like_rails if name.tr('/', '-') == 'rubocop-rails' && !unlisted.include?(name)
       save
     end
@@ -136,6 +138,16 @@ module Partial
 
     def syntax_only?
       missing.any? { |name| own_cops(name).nil? }
+    end
+
+    def broken_syntax?(source, config)
+      return true unless syntax_only? && RuboCop::TargetRuby.new(config).source.name == 'default'
+
+      RuboCop::TargetRuby.supported_versions.none? do |version|
+        RuboCop::ProcessedSource.new(source.raw_source, version, source.path).valid_syntax?
+      rescue ArgumentError, ::LoadError
+        false
+      end
     end
 
     def skipped
@@ -283,7 +295,16 @@ module Partial
   end
 end
 
+module Partial
+  module AnyRuby
+    def on_other_file
+      super if Partial.broken_syntax?(processed_source, config)
+    end
+  end
+end
+
 RuboCop::Cop::Base.prepend(Partial::Correction)
+RuboCop::Cop::Lint::Syntax.prepend(Partial::AnyRuby)
 RuboCop::ConfigLoaderResolver.prepend(Partial::Resolver)
 RuboCop::ConfigValidator.prepend(Partial::Validator)
 if defined?(RuboCop::ConfigObsoletion::ExtractedCop)

@@ -1073,13 +1073,19 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    let broken: Vec<(Linter, String)> = failures
+        .iter()
+        .map(|(linter, error)| (*linter, error.to_string()))
+        .collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) && !error.is::<ruby::WroteItself>() {
+        let told = broken.iter().any(|(broken, reason)| {
+            *broken == linter && (linter != Linter::Rubocop || ruby::tells(reason, &error))
+        });
+        if told {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
