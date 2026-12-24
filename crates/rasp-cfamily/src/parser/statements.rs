@@ -188,8 +188,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             if std::mem::replace(&mut starts_a_directive, tok.is(Kind::Hash)) {
                 match tok.text.get() {
                     "if" | "ifdef" | "ifndef" => depth += 1,
-                    "else" | "elif" | "elifdef" | "elifndef" if depth == 0 => return true,
-                    "endif" if depth == 0 => return true,
+                    "else" | "elif" | "elifdef" | "elifndef" | "endif" if depth == 0 => {
+                        return true;
+                    }
                     "endif" => depth -= 1,
                     _ => {}
                 }
