@@ -13,6 +13,11 @@ if [ "$1" = -version ]; then
   echo "[$$][warning][gc] slow" >&2
   exit 0
 fi
+if [ -n "$JAVA_IS_SHORT" ]; then
+  echo "Error occurred during initialization of VM"
+  echo "Could not reserve enough space for 2097152KB object heap"
+  exit 1
+fi
 if [ -n "$JAVA_EDITS" ] && [ -e "$JAVA_EDITS" ]; then
   text=$(cat "$JAVA_EDITS")
   echo changed > "$JAVA_EDITS"
@@ -477,6 +482,21 @@ fn a_java_that_ends_too_early_leaves_no_file_clean() {
         let failed = report["failed"].to_string();
         assert!(failed.contains("checkstyle failed"), "{report}");
     }
+}
+
+#[test]
+fn a_java_that_never_starts_leaves_no_file_clean() {
+    let project = Project::new(&[]);
+    for _ in 0..2 {
+        let (report, _) =
+            project.lint(&["JAVA_IS_SHORT".as_ref()].map(|name| (name, "1".as_ref())));
+        assert!(
+            report["failed"].to_string().contains("could not run"),
+            "{report}"
+        );
+        assert_eq!(report["complete"], false, "{report}");
+    }
+    assert_eq!(project.checked(&[]), BOTH);
 }
 
 #[test]

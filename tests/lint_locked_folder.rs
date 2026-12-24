@@ -39,6 +39,10 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
     std::fs::write(root.join("open.sh"), "echo $x\n").unwrap();
     std::fs::write(shut.join("inner.sh"), "echo $x\n").unwrap();
     std::fs::write(shut.join("other.sh"), "echo $x\n").unwrap();
+    let links = root.join("links");
+    std::fs::create_dir(&links).unwrap();
+    std::os::unix::fs::symlink("../open.sh", links.join("open.sh")).unwrap();
+    set_mode(&links, 0o444);
     set_mode(&shut, 0o444);
     let is_locked = shut.join("inner.sh").metadata().is_err();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -49,6 +53,7 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
         .output()
         .unwrap();
     set_mode(&shut, 0o755);
+    set_mode(&links, 0o755);
     let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -57,7 +62,10 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
     assert!(said.contains("open.sh:1:1"), "{said}");
     assert_eq!(output.status.code(), Some(1), "{said}");
     if is_locked {
-        assert_eq!(said.matches("skipped shut: ").count(), 1, "{said}");
+        for folder in ["shut", "links"] {
+            let skipped = format!("skipped {folder}: ");
+            assert_eq!(said.matches(&skipped).count(), 1, "{said}");
+        }
         assert!(!said.contains("inner.sh"), "{said}");
     } else {
         assert!(said.contains("inner.sh:1:1"), "{said}");
