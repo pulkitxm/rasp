@@ -578,7 +578,7 @@ fn named_markdown(name: Option<&OsStr>) -> bool {
 }
 
 fn exceeds_depth(path: &Path, text: &str) -> bool {
-    is_script(path) && depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
+    is_script(path) && depth::is_too_deep(text, depth::Syntax::Python)
 }
 
 impl Session {
