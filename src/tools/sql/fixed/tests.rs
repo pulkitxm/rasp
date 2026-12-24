@@ -170,7 +170,7 @@ fn only_a_word_that_the_tree_marks_as_a_keyword_changes_its_case() {
         let text = "SELECT day FROM t";
         let read = |tables: &Tables, text: &str| {
             let parsed = setup.parse(tables, Path::new("a.sql"), text).unwrap();
-            parsed.tree.unwrap()
+            parsed.file.tree.unwrap()
         };
         let tables = Tables::default();
         let (root, after) = (read(&tables, text), read(&tables, after));
