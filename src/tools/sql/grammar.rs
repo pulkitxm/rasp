@@ -38,10 +38,26 @@ const POSTGRES: &[Forms] = &[
             "CREATE OPERATOR CLASS ObjectReferenceSegment [ DEFAULT ] FOR TYPE DatatypeSegment USING IndexAccessMethodSegment [ FAMILY ObjectReferenceSegment ] AS , { OPERATOR NumericLiteralSegment @ [ ( DatatypeSegment CommaSegment DatatypeSegment ) ] [ FOR { SEARCH | ORDER BY ObjectReferenceSegment } ] | FUNCTION NumericLiteralSegment [ ( , DatatypeSegment ) ] FunctionNameSegment FunctionParameterListGrammar | STORAGE DatatypeSegment }",
             "DROP OPERATOR { CLASS | FAMILY } [ IfExistsGrammar ] ObjectReferenceSegment USING IndexAccessMethodSegment [ CascadeRestrictGrammar ]",
             "DROP OPERATOR [ IfExistsGrammar ] @ ( { NONE | DatatypeSegment } CommaSegment { NONE | DatatypeSegment } ) [ CascadeRestrictGrammar ]",
+            "ALTER OPERATOR @ ( { NONE | DatatypeSegment } CommaSegment DatatypeSegment ) { OWNER TO ObjectReferenceSegment | SET SCHEMA ObjectReferenceSegment | SET ( , { { RESTRICT | JOIN } EqualsSegment { NONE | ObjectReferenceSegment } | { COMMUTATOR | NEGATOR } EqualsSegment @ | HASHES | MERGES } ) }",
+            "COMMENT ON OPERATOR @ ( { NONE | DatatypeSegment } CommaSegment { NONE | DatatypeSegment } ) IS { NULL | QuotedLiteralSegment }",
             "COMMENT ON OPERATOR { CLASS | FAMILY } ObjectReferenceSegment USING IndexAccessMethodSegment IS { NULL | QuotedLiteralSegment }",
             "CREATE [ OR REPLACE ] RULE ObjectReferenceSegment AS ON { SELECT | INSERT | UPDATE | DELETE } TO TableReferenceSegment [ WhereClauseSegment ] DO [ { ALSO | INSTEAD } ] { NOTHING | { SelectableGrammar | InsertStatementSegment | UpdateStatementSegment | DeleteStatementSegment } | ( { SelectableGrammar | InsertStatementSegment | UpdateStatementSegment | DeleteStatementSegment } * { DelimiterGrammar { SelectableGrammar | InsertStatementSegment | UpdateStatementSegment | DeleteStatementSegment } } [ DelimiterGrammar ] ) }",
             "DROP RULE [ IfExistsGrammar ] ObjectReferenceSegment ON TableReferenceSegment [ CascadeRestrictGrammar ]",
         ],
+    ),
+    (
+        "SetStatementSegment",
+        &[
+            "SET [ { SESSION | LOCAL } ] QualifiedParameterNameGrammar { TO | EqualsSegment } { DEFAULT | , { LiteralGrammar | NakedIdentifierSegment | QuotedIdentifierSegment | OnKeywordAsIdentifierSegment } }",
+        ],
+    ),
+    (
+        "ResetStatementSegment",
+        &["RESET QualifiedParameterNameGrammar"],
+    ),
+    (
+        "ShowStatementSegment",
+        &["SHOW QualifiedParameterNameGrammar"],
     ),
     (
         "TableConstraintSegment",
@@ -127,7 +143,10 @@ const SQLITE: &[Forms] = &[
 
 pub(super) fn add_missing_forms(dialect: &mut Dialect) {
     let added = match dialect.name() {
-        DialectKind::Postgres => POSTGRES,
+        DialectKind::Postgres => {
+            add_distances(dialect);
+            POSTGRES
+        }
         DialectKind::Mysql | DialectKind::Mariadb => {
             add_delimiters(dialect);
             MYSQL
@@ -157,6 +176,13 @@ pub(super) fn add_at_parameters(dialect: &mut Dialect) {
         SyntaxKind::JsonOperator,
     );
     dialect.insert_lexer_matchers(vec![ends_an_operator, parameter], "json_operator");
+    dialect.expand();
+}
+
+fn add_distances(dialect: &mut Dialect) {
+    let kind = SyntaxKind::PgvectorOperator;
+    let matcher = Matcher::regex("distance_of_bits", "<~>|<%>", kind);
+    dialect.insert_lexer_matchers(vec![matcher], "json_operator");
     dialect.expand();
 }
 

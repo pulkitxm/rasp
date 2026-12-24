@@ -599,7 +599,9 @@ them. rasp adds the common forms of these to its grammar:
 - Postgres: `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `ALTER TYPE ... SET (...)`,
   `SET STATISTICS -1`, `ADD GENERATED ... AS IDENTITY` without options, a `NOT NULL`
   table constraint, `FROM ONLY`, `OFFSET` before `LIMIT` and with `ROWS`, event triggers,
-  access methods, operator classes and families, `DROP OPERATOR` and rules.
+  access methods, operator classes and families, `ALTER OPERATOR`, `DROP OPERATOR`,
+  `COMMENT ON OPERATOR`, rules, settings of an extension such as
+  `SET hnsw.ef_search = 1`, and the operators `<~>` and `<%>` of pgvector.
 - MySQL and MariaDB: `LOCK TABLES`, `UNLOCK TABLES`, `ALTER USER`, `SHOW`, `DESCRIBE`,
   `GRANT ... ON *.*` and `a.*`, `?` as a parameter, `MATCH ... AGAINST`, `CASE` and
   `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
