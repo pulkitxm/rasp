@@ -2203,6 +2203,72 @@ Prettier refuses the page because of the second line. rasp prints:
 </f:section>
 ```
 
+## Terraform: labels, comments and indexes that `terraform fmt` deletes stay
+
+`terraform fmt` 1.17.3 deletes a block label that holds a `%` or a `$`, a comment between two labels, and an index that is only `true`, `false` or `null`. The resource then has another address or the file no longer parses. rasp keeps all of them.
+
+With the source:
+
+```text
+resource "x" /* why */ "y" {
+  a = b[true]
+}
+```
+
+`terraform fmt` prints:
+
+```text
+resource "x" "y" {
+  a = b[]
+}
+```
+
+rasp prints the source as it is. `crates/rasp-infra/PARITY.md` lists every case.
+
+## Protocol Buffers: comments that `buf format` deletes stay
+
+`buf format` 1.76.0 deletes a comment that stands before a comma it removes. It also needs more than one run for some files, and rasp prints the text it settles on.
+
+With the source:
+
+```text
+option (x) = {
+  foo: "goo" /* kept */,
+  bar: 1
+};
+```
+
+`buf format` prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  bar: 1
+};
+```
+
+rasp prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  /* kept */
+  bar: 1
+};
+```
+
+## Terraform: a folder without a tflint configuration uses the one of the project
+
+`tflint --recursive` uses the `.tflint.hcl` of the project folder only for that folder, and `--config` replaces the files in all other folders. With rasp a folder uses its own `.tflint.hcl` or `.tflint.json`, and without one the file of the project folder. `config` under `[lint.terraform]` replaces all of them.
+
+## Terraform: a circle of modules is always an error
+
+tflint follows local modules that call each other until `count` or `for_each` ends the circle. `terraform init` fails on them, so rasp reports the call that closes the circle.
+
+## Protocol Buffers: a broken module does not hide the others
+
+`buf lint` stops at the first module that does not compile and prints only its errors. rasp prints them and lints the other modules of the workspace.
+
 ## Markdown: a hard line break beside a template tag stays
 
 Two spaces at the end of a line are a line break on the page. Prettier 3.10.3 reads a line that starts with a `{{ }}` or `{% %}` tag as a block of its own and drops the spaces after it and before it. Jekyll and Hugo fill in the tag before or while they read the Markdown, so the break is lost on their pages. rasp keeps it.

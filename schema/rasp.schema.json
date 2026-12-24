@@ -1542,6 +1542,9 @@
         "terraform": {
           "$ref": "#/$defs/TerraformLint"
         },
+        "protobuf": {
+          "$ref": "#/$defs/ProtobufLint"
+        },
         "links": {
           "$ref": "#/$defs/LinksLint"
         }
@@ -1596,6 +1599,20 @@
             "string",
             "null"
           ]
+        },
+        "skip_plugins": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "ProtobufLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skip_plugins": {
+          "type": "boolean",
+          "default": false
         }
       }
     },

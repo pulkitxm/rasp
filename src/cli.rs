@@ -1740,6 +1740,7 @@ impl External {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
                     || tools::hit_a_limit(error)
+                    || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()

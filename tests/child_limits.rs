@@ -282,7 +282,10 @@ fn a_folder_that_its_own_tflint_config_leaves_unchecked_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     let module = dir.path().join("modules/net");
     std::fs::create_dir_all(&module).unwrap_or_else(|error| panic!("{error}"));
-    for (name, text) in [("main.tf", "locals {}\n"), (".tflint.hcl", "config {}\n")] {
+    for (name, text) in [
+        ("main.tf", "locals {}\n"),
+        (".tflint.hcl", "plugin \"aws\" {\n  enabled = true\n}\n"),
+    ] {
         std::fs::write(module.join(name), text).unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));

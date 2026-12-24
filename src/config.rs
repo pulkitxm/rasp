@@ -230,6 +230,8 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) terraform: crate::tools::TerraformLint,
     #[serde(default)]
+    pub(crate) protobuf: crate::tools::ProtobufLint,
+    #[serde(default)]
     pub(crate) links: crate::tools::LinksLint,
 }
 

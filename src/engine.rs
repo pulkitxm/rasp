@@ -165,7 +165,9 @@ impl ToolFailure {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+            } else if error.is::<crate::tools::FileFailure>()
+                || error.is::<crate::tools::LostCheck>()
+            {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
             {
@@ -1019,8 +1021,7 @@ pub(crate) fn to_diagnostics(
             continue;
         }
         if shown.0 != line {
-            let source = rules::mask_secrets(index.line_text(text, line));
-            shown = (line, source.chars().take(240).collect());
+            shown = (line, rules::shown_line(index.line_text(text, line)));
         }
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some_and(|fix| !changes_a_name(&names, &fix)),

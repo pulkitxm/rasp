@@ -57,8 +57,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "tflint 0.66.0",
-                "managed",
+                "the rules of tflint 0.66.0, built in",
+                "compiled in",
                 "`tflint/terraform_required_version`",
               ],
               [
@@ -81,8 +81,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Protocol Buffers",
-                "buf lint 1.76.0",
-                "managed",
+                "the rules of buf lint 1.76.0, built in",
+                "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
               ["PHP", "mago 1.66.3", "managed", "`mago/strict-types`"],
@@ -270,7 +270,11 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.terraform]`",
-              "`config` names a tflint config. The default is `.tflint.hcl` in the project root.",
+              "`config` names a tflint config. Without it each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root. `skip_plugins = true` accepts that the rules of plugins such as `aws` do not run, and rasp then never starts tflint.",
+            ],
+            [
+              "`[lint.protobuf]`",
+              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf.",
             ],
             [
               "`[lint.links]`",

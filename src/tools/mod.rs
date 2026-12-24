@@ -6,6 +6,7 @@ pub(crate) mod dart;
 mod dart_fix;
 mod docker;
 pub(crate) mod golang;
+mod infra;
 mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
@@ -33,6 +34,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -115,7 +117,7 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
@@ -134,6 +136,17 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct LostCheck(pub(crate) FileFailure);
+
+impl std::fmt::Display for LostCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for LostCheck {}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -204,12 +217,7 @@ fn run_tool_with(
 ) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command
-        .args(args)
-        .env("CHECKPOINT_DISABLE", "1")
-        .env_remove("TF_CLI_ARGS")
-        .env_remove("TF_CLI_ARGS_fmt")
-        .envs(settings.iter().copied());
+    _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
@@ -354,11 +362,11 @@ pub(crate) fn format(
         Formatter::SwiftFormat => swift::format(path, text),
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
-        Formatter::Terraform => terraform::format(path, text),
+        Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
-        Formatter::Buf => proto::format(path, text),
+        Formatter::Buf => proto::format(text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
@@ -433,12 +441,10 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 4] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
-    Formatter::Terraform,
-    Formatter::Buf,
     Formatter::Dart,
 ];
 
@@ -451,8 +457,6 @@ pub(crate) fn format_all(
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
-        Formatter::Terraform => Ok(terraform::format_all(files)),
-        Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
         _ => Ok(files
             .iter()
@@ -517,7 +521,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if java::is_java(name) {
         return Some(Linter::Java);
     }
-    if terraform::is_terraform(name) {
+    if terraform::is_linted(name) {
         return Some(Linter::Tflint);
     }
     #[cfg(feature = "sql")]
@@ -644,6 +648,12 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(
+                    linted
+                        .lost
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(LostCheck(failure)))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -664,6 +674,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(infra::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -834,7 +845,7 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files),
+        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
@@ -864,14 +875,12 @@ fn linter_tools(
         Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
         Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
         Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
-        Linter::Buf => vec![&proto::BUF],
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
         Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
             .into_iter()
             .collect(),
-        Linter::Tflint => vec![&terraform::TFLINT],
         _ => Vec::new(),
     }
 }
@@ -1125,7 +1134,7 @@ pub(crate) fn lint(
     let unchecked = unchecked::take(&mut found, |tool, path| {
         plan.engine_level(tool, path) != Severity::Off
     });
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
+    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
@@ -1136,13 +1145,16 @@ pub(crate) fn lint(
         if severity == Severity::Off {
             continue;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            (text, index, BTreeMap::new())
         });
+        let source = lines
+            .entry(item.line)
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
         outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
+            source: Some(source.clone()),
             rule: item.rule,
             severity,
             path: item.path,
@@ -1169,6 +1181,7 @@ pub(crate) fn lint(
     warnings.extend(unchecked);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(infra::take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -1196,20 +1209,12 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
-        name: "terraform",
-        tools: &[&terraform::TERRAFORM, &terraform::TFLINT],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
         name: "java",
         tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
-    },
-    Ecosystem {
-        name: "protobuf",
-        tools: &[&proto::BUF],
     },
     Ecosystem {
         name: "php",
@@ -1259,6 +1264,14 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
+    (
+        "terraform",
+        "a Terraform formatter and linter, compiled into rasp",
+    ),
+    (
+        "protobuf",
+        "a Protocol Buffers formatter and linter, compiled into rasp",
+    ),
 ];
 
 pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {

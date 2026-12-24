@@ -192,8 +192,11 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
         ("run.sh", SCRIPT),
         ("Dockerfile", "FROM alpine:3.20\n"),
-        ("api/a.proto", "syntax = \"proto3\";\n"),
-        ("main.tf", "locals {}\n"),
+        ("app.php", "<?php\n\necho 1;\n"),
+        (
+            ".github/workflows/ci.yml",
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n",
+        ),
     ]);
     let together = Arc::new((Mutex::new(0), Condvar::new()));
     let mirror = Mirror::start(move |stream, _, _, _| {
@@ -214,7 +217,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let mut command = project.command(&mirror, &["lint", "."]);
     let output = command.env("RASP_LINT_JOBS", "1").output().unwrap();
     let text = all(&output);
-    for tool in ["shellcheck", "hadolint", "buf", "tflint"] {
+    for tool in ["shellcheck", "hadolint", "actionlint", "mago"] {
         assert!(text.contains(tool), "{tool}: {text}");
     }
     assert!(
@@ -312,37 +315,47 @@ fn a_killed_download_goes_on_where_it_stopped() {
 
 #[cfg(unix)]
 #[test]
-fn buf_runs_without_a_usable_home() {
-    let Some(buf) = official("RASP_PARITY_BUF") else {
-        return;
-    };
+fn the_plugins_of_buf_run_without_a_usable_home() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const BUF: &str = r#"#!/bin/sh
+case "$BUF_CACHE_DIR" in
+  "$TMPDIR"/*) mkdir -p "$BUF_CACHE_DIR/v3" || exit 1 ;;
+  *) echo "the cache is in '$BUF_CACHE_DIR'" >&2; exit 1 ;;
+esac
+echo '{"path":"api/a.proto","start_line":4,"start_column":1,"end_line":4,"end_column":2,"type":"OWN_RULE","message":"from the plugin"}'
+exit 100
+"#;
     let project = Project::new(&[
         (
             "api/a.proto",
-            "syntax = \"proto3\";\npackage api;\n\nmessage a {}\n",
+            "syntax = \"proto3\";\npackage api;\n\nmessage A {}\n",
+        ),
+        (
+            "buf.yaml",
+            "version: v2\nlint:\n  except:\n    - PACKAGE_VERSION_SUFFIX\nplugins:\n  - plugin: buf-plugin-own\n",
         ),
         ("home/.cache", "a file, not a folder"),
     ]);
     let mirror = Mirror::start(|stream, _, _, _| refuse(stream));
     let temporary = project.dir.path().join("tmp");
     std::fs::create_dir_all(&temporary).unwrap();
-    for (args, expected) in [
-        (["lint", "."], "buf/MESSAGE_PASCAL_CASE"),
-        (["fmt", "--check"], "0 files need formatting"),
-    ] {
-        let output = project
-            .command(&mirror, &args)
-            .env("RASP_BUF", &buf)
-            .env("HOME", project.dir.path().join("a project/home"))
-            .env("TMPDIR", &temporary)
-            .env_remove("XDG_CACHE_HOME")
-            .env_remove("BUF_CACHE_DIR")
-            .output()
-            .unwrap();
-        let text = all(&output);
-        assert!(text.contains(expected), "{text}");
-        assert!(!text.contains("could not"), "{text}");
-    }
+    let buf = project.dir.path().join("buf");
+    std::fs::write(&buf, BUF).unwrap();
+    std::fs::set_permissions(&buf, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = project
+        .command(&mirror, &["lint", "."])
+        .env("RASP_BUF", &buf)
+        .env("HOME", project.dir.path().join("a project/home"))
+        .env("TMPDIR", &temporary)
+        .env_remove("RASP_CACHE_DIR")
+        .env_remove("XDG_CACHE_HOME")
+        .env_remove("BUF_CACHE_DIR")
+        .output()
+        .unwrap();
+    let text = all(&output);
+    assert!(text.contains("buf/OWN_RULE"), "{text}");
+    assert!(!text.contains("did not run"), "{text}");
 }
 
 #[cfg(unix)]

@@ -220,6 +220,10 @@ impl Limits {
         }
     }
 
+    pub(crate) const fn duration(self) -> Option<Duration> {
+        self.time
+    }
+
     pub(crate) fn seconds(self) -> Option<u64> {
         self.time.map(|time| time.as_secs())
     }
