@@ -234,3 +234,18 @@ fn a_comma_that_makes_a_list_of_one_value_stays_behind_an_each() {
         assert_formats("a.scss", source, &format!("{head}{BLOCK}"));
     }
 }
+
+#[test]
+fn a_comment_before_a_dropped_comma_stays_before_the_block_in_css_and_less() {
+    for (source, head) in [
+        ("@while a /* c */, {a: b}\n", "@while a /* c */ "),
+        ("@if a, b /* c */ , {a: b}\n", "@if a, b /* c */ "),
+        ("@each $a in b /* c */, {a: b}\n", "@each $a in b /* c */ "),
+    ] {
+        for name in ["a.css", "a.less"] {
+            assert_formats(name, source, &format!("{head}{BLOCK}"));
+        }
+    }
+    let source = "@while a // c\n , {a: b}\n";
+    assert_formats("a.less", source, &format!("@while a // c\n{BLOCK}"));
+}

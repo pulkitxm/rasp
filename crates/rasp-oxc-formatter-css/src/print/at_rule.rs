@@ -759,9 +759,12 @@ fn write_token_value<'a>(
         }
     }
     groups.push(&tokens[start..]);
-    if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
+    let dropped_comma = if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
         groups.pop();
-    }
+        commas.last().copied()
+    } else {
+        None
+    };
 
     if groups.len() == 1 {
         let only = groups[0];
@@ -777,11 +780,9 @@ fn write_token_value<'a>(
         } else {
             write_token_comma_group_grouped(only, false, f);
         }
-        return;
-    }
-    let groups_ref = &groups;
-    let commas_ref = &commas;
-    if top_level {
+    } else if top_level {
+        let groups_ref = &groups;
+        let commas_ref = &commas;
         // Top level: fill (as many groups per line as fit)
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             let mut filler = f.fill();
@@ -802,12 +803,12 @@ fn write_token_value<'a>(
         // Inside parens: `join(line, ...)` when the paren group breaks,
         // every group goes on its own line;
         // blank lines are preserved after key-value-ish groups.
-        for (i, group_tokens) in groups_ref.iter().enumerate() {
+        for (i, group_tokens) in groups.iter().enumerate() {
             if i > 0 {
                 value::write_group_comma(commas.get(i - 1).copied(), f);
-                let sep_blank =
-                    groups_ref[i - 1].iter().any(|t| matches!(&t.token, Token::Colon(_))) && {
-                        let prev_end = groups_ref[i - 1].last().map_or(0, |t| t.span.end);
+                let sep_blank = groups[i - 1].iter().any(|t| matches!(&t.token, Token::Colon(_)))
+                    && {
+                        let prev_end = groups[i - 1].last().map_or(0, |t| t.span.end);
                         let next_start = group_tokens.first().map_or(prev_end, |t| t.span.start);
                         comments::classify_gap(source.bytes_range(prev_end, next_start))
                             == comments::Gap::Blank
@@ -820,6 +821,9 @@ fn write_token_value<'a>(
             }
             write_token_comma_group_grouped(group_tokens, false, f);
         }
+    }
+    if let Some(comma) = dropped_comma.filter(|_| top_level) {
+        value::flush_trailing_value_comments(comma, f);
     }
 }
 
