@@ -43,7 +43,12 @@ class ExcludedTest(unittest.TestCase):
             ({"topics": ["awesome-list"]}, "prose: topic awesome-list"),
         ):
             self.assertEqual(select_repos.excluded(found("a/a", **more)), reason)
-        self.assertEqual(select_repos.excluded(found("a/awesome-go")), "prose: awesome")
+        for name, word in (
+            ("a/awesome-go", "awesome"),
+            ("a/AwesomeGo", "awesome"),
+            ("a/LeetCode-Go", "leetcode"),
+        ):
+            self.assertEqual(select_repos.excluded(found(name)), f"prose: {word}")
         self.assertIn(
             "under 365 days old",
             select_repos.excluded(found("a/a", created_at="2999-01-01T00:00:00Z")),

@@ -398,7 +398,8 @@ def filled(names, language):
 
 
 def prose_reason(repo):
-    found = PROSE_NAME.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "-", repo["name"]))
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", "-", repo["name"])
+    found = PROSE_NAME.search(words) or PROSE_NAME.search(repo["name"])
     if found:
         return f"prose: {found.group(0).lower()}"
     topics = sorted(PROSE_TOPICS.intersection(repo.get("topics", [])))
