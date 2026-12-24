@@ -172,7 +172,7 @@ fn with_toolchain(repo: &Sandbox, args: &[&str]) -> Run {
         ("RASP_JAVA", "RASP_PARITY_JAVA"),
         ("RASP_DART", "RASP_PARITY_DART"),
     ] {
-        if let Some(path) = std::env::var_os(reference) {
+        if let Some(path) = std::env::var_os(reference).filter(|path| !path.is_empty()) {
             _ = command.env(variable, path);
         }
     }
