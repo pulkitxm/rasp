@@ -218,3 +218,30 @@ fn a_step_that_names_a_pipe_or_a_device_does_not_stop_the_run() {
     assert!(made.unwrap().success());
     drop(lint(&root, Some(&cache), ""));
 }
+
+#[test]
+fn a_file_that_a_local_action_runs_is_seen_when_it_comes_and_goes() {
+    let (dir, root) = project();
+    let cache = dir.path().join("cache");
+    write(
+        &root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./act\n",
+    );
+    write(
+        &root,
+        "act/action.yml",
+        "name: act\ndescription: d\nruns:\n  using: node20\n  main: index.js\n",
+    );
+    let missing = || {
+        let found = lint(&root, Some(&cache), "");
+        found
+            .iter()
+            .any(|(_, message)| message.contains("index.js"))
+    };
+    assert!(missing());
+    write(&root, "act/index.js", "");
+    assert!(!missing());
+    std::fs::remove_file(root.join("act/index.js")).unwrap();
+    assert!(missing());
+}

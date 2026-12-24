@@ -352,6 +352,16 @@ fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
     }
 }
 
+fn run_by(action: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(action).unwrap_or_default();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let action: Yaml = serde_yaml_ng::from_str(text).unwrap_or_default();
+    let runs = action.get("runs").and_then(Yaml::as_mapping);
+    let runs = runs.into_iter().flat_map(serde_yaml_ng::Mapping::values);
+    runs.filter_map(|file| file.as_str().map(str::to_owned))
+        .collect()
+}
+
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
     let mut found = Vec::new();
@@ -371,11 +381,11 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         }
         for target in targets {
             let target = root.join(target);
-            found.extend(
-                ["action.yml", "action.yaml"]
-                    .iter()
-                    .map(|name| target.join(name)),
-            );
+            for action in ["action.yml", "action.yaml"].map(|name| target.join(name)) {
+                let run = run_by(&action).into_iter();
+                found.extend(run.map(|file| target.join(file)));
+                found.push(action);
+            }
             found.push(target);
         }
     }
@@ -407,6 +417,24 @@ mod tests {
             let found = local_references(dir.path(), std::slice::from_ref(&file));
             let action = dir.path().join(name).join("action.yml");
             assert!(found.contains(&action), "{text}: {found:?}");
+        }
+        std::fs::create_dir_all(dir.path().join("act")).unwrap();
+        for (action, name) in [
+            (
+                "runs: {using: node20, main: dist/index.js}",
+                "dist/index.js",
+            ),
+            (
+                "\u{feff}runs:\r\n  using: node20\r\n  post: end.js\r\n",
+                "end.js",
+            ),
+            ("runs:\n  using: docker\n  image: Dockerfile", "Dockerfile"),
+        ] {
+            std::fs::write(dir.path().join("act/action.yml"), action).unwrap();
+            std::fs::write(&file, "- uses: ./act\n").unwrap();
+            let found = local_references(dir.path(), std::slice::from_ref(&file));
+            let named = dir.path().join("act").join(name);
+            assert!(found.contains(&named), "{action}: {found:?}");
         }
         std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
         assert_eq!(
