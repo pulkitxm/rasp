@@ -693,7 +693,8 @@ fn get_fixes_named_specifiers<'a>(
             if subset_named_specifiers.iter().any(|s| s.local.name == name) {
                 group.push(*specifier);
             } else if !group.is_empty() {
-                named_specifier_groups.push(std::mem::take(&mut group));
+                named_specifier_groups.push(group);
+                group = vec![];
             }
         }
 
