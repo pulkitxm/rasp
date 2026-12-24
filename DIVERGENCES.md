@@ -554,10 +554,11 @@ migration tool, the files of a Postgres extension, the name of the file and its
 folders, the SQL itself, the SQL files around it and the database drivers of the
 project. It tries up to four dialects and takes the first that can read the file.
 When none of them can, it tries the statement that failed in the common dialects,
-except `tsql`, and takes the first of those that can read the whole file. For a
-file in the migrations folder of Prisma, the `out` folder of Drizzle or directly in
-a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb` beside
-`mysql`, so a file in the wrong dialect still fails. It prints what it chose and
+except `tsql`, and takes the first of those that can read the whole file. It leaves
+this step out when a setting or a name shows the database. For a file in the
+migrations folder of Prisma, the `out` folder of Drizzle or directly in a folder
+that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb`
+beside `mysql`, so a file in the wrong dialect still fails. It prints what it chose and
 why. A file that none of them can read keeps its findings as `ansi` and is named
 as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
 and of an inline `-- sqlfluff:dialect:` line is used as it is. Without one, rasp
@@ -576,10 +577,18 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
+- Where nothing but the parser points to a dialect, rasp takes one only when each
+  statement that `ansi` cannot read holds keywords that databases add to standard
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`.
+  `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
+  SQL, so a mistake such as `VALUES (2 'bob')` would pass. For the same reason rasp
+  takes no such dialect for a file with two statements without a `;` or `/` between
+  them, a comma before `)`, `,` or `;`, a number beside another value without a
+  comma, or a comment with `//`, which divides in `duckdb`.
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
-  known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
-  `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
-  SQLite cannot read.
+  known types and well-known functions. Every other rule reports, and does not
+  fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
+  SQLite would become `UNION DISTINCT`, which SQLite cannot read.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
