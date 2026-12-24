@@ -163,11 +163,12 @@ The table comes from the state before the rules under "Macros" were complete. Of
 
 | Result                                                                                                                            | Files |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Identical to clang-format run until its output no longer changes                                                                  | 8,423 |
+| Identical to clang-format run until its output no longer changes                                                                  | 8,421 |
 | Both tools stop with the same message about the style file                                                                        | 150   |
 | Refused, because a `__LINE__` would move                                                                                          | 53    |
 | Emacs files with a form feed before a comment: 21 equal the first run of clang-format without the copied form feeds, 3 the second | 24    |
 | Text or braces of a macro, or a comment after a namespace, kept as written                                                        | 21    |
+| Includes keep their order after an unfinished statement, in a template with `@NAME@` placeholders and in an excerpt               | 2     |
 | Only the layout of comments differs, in files where clang-format does not settle within a few runs                                | 10    |
 
 ## Correct code that is refused
