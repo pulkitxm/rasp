@@ -1,0 +1,219 @@
+{
+ "category": "go",
+ "language": "Go",
+ "stars": 44968,
+ "group": 3,
+ "url": "https://github.com/spf13/cobra",
+ "commit": "27be41434d8149d6d08273b751ec070ad9bf6479",
+ "name": "spf13/cobra",
+ "languages": {
+  "Go": 36,
+  "Makefile": 1,
+  "Markdown": 17,
+  "Plain Text": 1
+ },
+ "code_lines": 13413,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.058828874956816435,
+    "rss_mb": 16.140625,
+    "stderr": "",
+    "median_s": 0.0071036465000000005,
+    "mean_s": 0.007055637600000002,
+    "stddev_s": 0.0002750434235547382,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.017291042022407055,
+     "rss_mb": 15.578125,
+     "stderr": "",
+     "median_s": 0.0076762505000000005,
+     "mean_s": 0.007806191700000001,
+     "stddev_s": 0.0011806257488275772,
+     "runs": 10,
+     "prime_s": 0.01811083289794624
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.09850679198279977,
+    "rss_mb": 28.5,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/dependabot.yml  +10 -10\nwould reformat .github/labeler.yml  +12 -11\nwould reformat .github/workflows/labeler.yml  +6 -7\nwould reformat .github/workflows/test.yml  +46 -55\nwould reformat .golangci.yml  +2 -2\nwould reformat CONDUCT.md  +9 -0\nwould reformat CONTRIBUTING.md  +1 -0\nwould reformat README.md  +27 -26\nwould reformat SECURITY.md  +1 -1\nwould reformat site/content/active_help.md  +18 -16\nwould reformat site/content/completions/_index.md  +106 -63\nwould reformat site/content/completions/bash.md  +4 -4\nwould reformat site/content/completions/fish.md  +0 -1\nwould reformat site/content/completions/zsh.md  +28 -27\nwould reformat site/content/docgen/_index.md  +1 -0\nwould reformat site/content/user_guide.md  +20 -14\n\u2717 16 files need formatting\nScanned 58 files in 32ms",
+    "stderr_tail": "",
+    "median_s": 0.0256371045,
+    "mean_s": 0.0348861624,
+    "stddev_s": 0.031142213688458435,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.06730312504805624,
+     "rss_mb": 29.140625,
+     "stderr": "",
+     "stdout_tail": "would reformat .github/dependabot.yml  +10 -10\nwould reformat .github/labeler.yml  +12 -11\nwould reformat .github/workflows/labeler.yml  +6 -7\nwould reformat .github/workflows/test.yml  +46 -55\nwould reformat .golangci.yml  +2 -2\nwould reformat CONDUCT.md  +9 -0\nwould reformat CONTRIBUTING.md  +1 -0\nwould reformat README.md  +27 -26\nwould reformat SECURITY.md  +1 -1\nwould reformat site/content/active_help.md  +18 -16\nwould reformat site/content/completions/_index.md  +106 -63\nwould reformat site/content/completions/bash.md  +4 -4\nwould reformat site/content/completions/fish.md  +0 -1\nwould reformat site/content/completions/zsh.md  +28 -27\nwould reformat site/content/docgen/_index.md  +1 -0\nwould reformat site/content/user_guide.md  +20 -14\n\u2717 16 files need formatting\nScanned 58 files in 36ms",
+     "stderr_tail": "",
+     "median_s": 0.029744917000000003,
+     "mean_s": 0.0348459751,
+     "stddev_s": 0.018045452020172346,
+     "runs": 10,
+     "prime_s": 0.04222079203464091
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.2706790000665933,
+    "rss_mb": 23.28125,
+    "stderr": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+    "stdout_tail": ".github/workflows/test.yml\n      23:9  error  shellcheck reported issue in this script: SC2046:warning:1:15: Quote this to prevent word splitting  actionlint/shellcheck\n         \u2502  - run: >-\n         \u2502    ^^^\n    122:35  error  property \"go\" is not defined in object type {}  actionlint/expression\n         \u2502  key: ${{ runner.os }}-${{ matrix.go }}-${{ hashFiles('**/go.sum') }}\n         \u2502                            ^^^^^^^^\n    123:44  error  property \"go\" is not defined in object type {}  actionlint/expression\n         \u2502  restore-keys: ${{ runner.os }}-${{ matrix.go }}-\n         \u2502                                     ^^^^^^^^\n\n\u2717 3 errors and 0 warnings in 1 file\n\u2717 incomplete: go vet could not run\nChecked 56 files in 250ms",
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online",
+    "median_s": 0.131128625,
+    "mean_s": 0.1372131001,
+    "stddev_s": 0.017386839325335524,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02844408294185996,
+     "rss_mb": 19.40625,
+     "stderr": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+     "stdout_tail": ".github/workflows/test.yml\n      23:9  error  shellcheck reported issue in this script: SC2046:warning:1:15: Quote this to prevent word splitting  actionlint/shellcheck\n         \u2502  - run: >-\n         \u2502    ^^^\n    122:35  error  property \"go\" is not defined in object type {}  actionlint/expression\n         \u2502  key: ${{ runner.os }}-${{ matrix.go }}-${{ hashFiles('**/go.sum') }}\n         \u2502                            ^^^^^^^^\n    123:44  error  property \"go\" is not defined in object type {}  actionlint/expression\n         \u2502  restore-keys: ${{ runner.os }}-${{ matrix.go }}-\n         \u2502                                     ^^^^^^^^\n\n\u2717 3 errors and 0 warnings in 1 file\n\u2717 incomplete: go vet could not run\nChecked 56 files in 12ms",
+     "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in $RASP_EVAL_CACHE/repos/spf13__cobra: go: github.com/cpuguy83/go-md2man/v2@v2.0.6: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online",
+     "median_s": 0.022008771,
+     "mean_s": 0.0220565875,
+     "stddev_s": 0.0008840960200671084,
+     "runs": 10,
+     "prime_s": 0.13766354089602828
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.0328468328807503,
+    "rss_mb": 24.21875,
+    "stderr": "",
+    "stdout_tail": "         \u2502                      ^^^^^^^^^\n     217:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"grandchild\", Run: ctxRun, PreRun: ctxRun}\n         \u2502  ^^^^^^^^^\n    219:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n     244:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"grandchild\", Run: run, PreRun: run}\n         \u2502  ^^^^^^^^^\n    246:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n   1179:29  error  `Diplay` should be `Display` (fixable)  typos\n         \u2502  func TestVersionFlagExecutedDiplayName(t *testing.T) {\n         \u2502                              ^^^^^^\n    1445:4  error  `tiems` should be `times`, `items`  typos\n         \u2502  \"tiems\":    \"times\",\n         \u2502   ^^^^^\n    1481:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"GRANDCHILD\", Run: emptyRun, Aliases: []string{\"ALIAS\"}}\n         \u2502  ^^^^^^^^^\n   1483:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n   2482:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"find/part-no-prefix\":     {[]string{\"thi\"}, \"\", \"\", false},\n         \u2502                                        ^^^\n   2483:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"find/part-alias\":         {[]string{\"thi\"}, \"child1\", \"this\", true},\n         \u2502                                        ^^^\n   2488:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"traverse/part-no-prefix\": {[]string{\"thi\"}, \"\", \"\", false},\n         \u2502                                        ^^^\n   2489:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"traverse/part-alias\":     {[]string{\"thi\"}, \"child1\", \"this\", true},\n         \u2502                                        ^^^\n\n\u2717 17 errors and 0 warnings in 4 files \u00b7 12 fixable with --fix\nChecked 59 files in 22ms",
+    "stderr_tail": "",
+    "median_s": 0.021280979000000002,
+    "mean_s": 0.021177691500000005,
+    "stddev_s": 0.0007069174804594715,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.019753542030230165,
+     "rss_mb": 22.15625,
+     "stderr": "",
+     "stdout_tail": "         \u2502                      ^^^^^^^^^\n     217:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"grandchild\", Run: ctxRun, PreRun: ctxRun}\n         \u2502  ^^^^^^^^^\n    219:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n     244:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"grandchild\", Run: run, PreRun: run}\n         \u2502  ^^^^^^^^^\n    246:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n   1179:29  error  `Diplay` should be `Display` (fixable)  typos\n         \u2502  func TestVersionFlagExecutedDiplayName(t *testing.T) {\n         \u2502                              ^^^^^^\n    1445:4  error  `tiems` should be `times`, `items`  typos\n         \u2502  \"tiems\":    \"times\",\n         \u2502   ^^^^^\n    1481:2  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  granchildCmd := &Command{Use: \"GRANDCHILD\", Run: emptyRun, Aliases: []string{\"ALIAS\"}}\n         \u2502  ^^^^^^^^^\n   1483:22  error  `granchild` should be `grandchild` (fixable)  typos\n         \u2502  childCmd.AddCommand(granchildCmd)\n         \u2502                      ^^^^^^^^^\n   2482:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"find/part-no-prefix\":     {[]string{\"thi\"}, \"\", \"\", false},\n         \u2502                                        ^^^\n   2483:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"find/part-alias\":         {[]string{\"thi\"}, \"child1\", \"this\", true},\n         \u2502                                        ^^^\n   2488:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"traverse/part-no-prefix\": {[]string{\"thi\"}, \"\", \"\", false},\n         \u2502                                        ^^^\n   2489:41  error  `thi` should be `the`, `this`  typos\n         \u2502  \"traverse/part-alias\":     {[]string{\"thi\"}, \"child1\", \"this\", true},\n         \u2502                                        ^^^\n\n\u2717 17 errors and 0 warnings in 4 files \u00b7 12 fixable with --fix\nChecked 59 files in 9ms",
+     "stderr_tail": "",
+     "median_s": 0.014390562500000002,
+     "mean_s": 0.014426675,
+     "stddev_s": 0.00045364395298907664,
+     "runs": 10,
+     "prime_s": 0.027615959057584405
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.043080291943624616,
+    "rss_mb": 20.234375,
+    "stderr": "",
+    "stdout_tail": "error: `Diplay` should be `Display`\n     \u256d\u25b8 ./command_test.go:1179:29\n     \u2502\n1179 \u2502 func TestVersionFlagExecutedDiplayName(t *testing.T) {\n     \u2570\u2574                            \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `tiems` should be `times`, `items`\n     \u256d\u25b8 ./command_test.go:1445:4\n     \u2502\n1445 \u2502         \"tiems\":    \"times\",\n     \u2570\u2574         \u2501\u2501\u2501\u2501\u2501\nerror: `granchild` should be `grandchild`\n     \u256d\u25b8 ./command_test.go:1481:2\n     \u2502\n1481 \u2502     granchildCmd := &Command{Use: \"GRANDCHILD\", Run: emptyRun, Aliases: []string{\"ALIAS\"}}\n     \u2570\u2574    \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `granchild` should be `grandchild`\n     \u256d\u25b8 ./command_test.go:1483:22\n     \u2502\n1483 \u2502     childCmd.AddCommand(granchildCmd)\n     \u2570\u2574                        \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `thi` should be `the`, `this`\n     \u256d\u25b8 ./command_test.go:2482:41\n     \u2502\n2482 \u2502         \"find/part-no-prefix\":     {[]string{\"thi\"}, \"\", \"\", false},\n     \u2570\u2574                                              \u2501\u2501\u2501\nerror: `thi` should be `the`, `this`\n     \u256d\u25b8 ./command_test.go:2483:41\n     \u2502\n2483 \u2502         \"find/part-alias\":         {[]string{\"thi\"}, \"child1\", \"this\", true},\n     \u2570\u2574                                              \u2501\u2501\u2501\nerror: `thi` should be `the`, `this`\n     \u256d\u25b8 ./command_test.go:2488:41\n     \u2502\n2488 \u2502         \"traverse/part-no-prefix\": {[]string{\"thi\"}, \"\", \"\", false},\n     \u2570\u2574                                              \u2501\u2501\u2501\nerror: `thi` should be `the`, `this`\n     \u256d\u25b8 ./command_test.go:2489:41\n     \u2502\n2489 \u2502         \"traverse/part-alias\":     {[]string{\"thi\"}, \"child1\", \"this\", true},\n     \u2570\u2574                                              \u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.0254525835,
+    "mean_s": 0.0262104542,
+    "stddev_s": 0.0036170466237051536,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.027430625166743994,
+    "rss_mb": 12.203125,
+    "stderr": "",
+    "median_s": 0.013660875000000001,
+    "mean_s": 0.0143776582,
+    "stddev_s": 0.0020476078860911934,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02499283291399479,
+    "rss_mb": 6.625,
+    "stderr": "",
+    "median_s": 0.013038583500000001,
+    "mean_s": 0.0130726542,
+    "stddev_s": 0.0023479413778045746,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02004154189489782,
+    "rss_mb": 12.859375,
+    "stderr": "",
+    "median_s": 0.021380625,
+    "mean_s": 0.020713183400000005,
+    "stddev_s": 0.0027042801586885765,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03279395797289908,
+    "rss_mb": 9.0,
+    "stderr": "",
+    "median_s": 0.0198722295,
+    "mean_s": 0.0182076125,
+    "stddev_s": 0.004809313597452003,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.020784083986654878,
+    "rss_mb": 15.921875,
+    "stderr": "",
+    "median_s": 0.018181521,
+    "mean_s": 0.019793571000000003,
+    "stddev_s": 0.0064640263560898845,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.009467917028814554,
+    "rss_mb": 6.578125,
+    "stderr": "",
+    "median_s": 0.013323125500000001,
+    "mean_s": 0.0116733249,
+    "stddev_s": 0.0028877474857328376,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}
