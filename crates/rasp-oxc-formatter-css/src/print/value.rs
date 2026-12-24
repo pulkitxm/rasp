@@ -1214,10 +1214,10 @@ pub(super) fn write_group_comma(comma_start: Option<u32>, f: &mut CssFormatter<'
         comments::write_comment_text(comment, f);
     }
     write!(f, ",");
-    flush_line_comment_after_comma(comma, f);
     if line_comment_deferred {
         write!(f, hard_line_break());
     }
+    flush_line_comment_after_comma(comma, f);
 }
 
 /// A `//` on the line of the comma just written (`a, // c`, `a, /* b */ // c`) stays on that line,
@@ -1320,7 +1320,7 @@ pub(super) fn write_comments_before_block(
     let pending = f.context().comments().take_before(block_start);
     // One inside the prelude is a missed claim there, printed after the tokens it preceded
     debug_assert!(
-        pending.iter().all(|c| c.span.start >= prelude_end),
+        stand_behind_the_last_word(pending, prelude_end, source),
         "unclaimed prelude comment moved before the block: {:?}",
         pending.iter().map(|c| source.text_for(&c.span)).collect::<Vec<_>>()
     );
@@ -1332,6 +1332,20 @@ pub(super) fn write_comments_before_block(
         }
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
     }
+}
+
+fn stand_behind_the_last_word(
+    pending: &[comments::CssComment],
+    prelude_end: u32,
+    source: SourceText<'_>,
+) -> bool {
+    pending.iter().enumerate().all(|(i, comment)| {
+        let next_start = pending.get(i + 1).map_or(prelude_end, |next| next.span.start);
+        comment.span.end >= prelude_end
+            || source.all_bytes_match(comment.span.end, next_start.min(prelude_end), |byte| {
+                byte == b',' || byte.is_ascii_whitespace()
+            })
+    })
 }
 
 /// End of the comment run glued right after `prev_end` (only spaces/tabs between) that ends in a `//`;
