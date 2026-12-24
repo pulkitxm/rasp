@@ -174,6 +174,8 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) lint: LintConfig,
     #[serde(default)]
+    pub(crate) sql: crate::tools::SqlConfig,
+    #[serde(default)]
     #[schemars(extend("propertyNames" = { "enum": crate::hooks::config::GIT_HOOKS }))]
     pub(crate) hooks: crate::hooks::config::Hooks,
     #[serde(default)]
@@ -393,6 +395,7 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        crate::tools::configure_sql(&crate::tools::SqlConfig::default());
         return Ok(Loaded {
             config: Config::default(),
             root,
@@ -404,6 +407,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
+    crate::tools::configure_sql(&config.sql);
     Ok(Loaded { config, root })
 }
 

@@ -457,7 +457,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. The command sees your whole environment either way.
+          key. The command sees your whole environment either way, except{" "}
+          <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is listed
+          here. In CI that token changes with every job, so such a task runs
+          every time.
         </td>
       </tr>
       <tr>
