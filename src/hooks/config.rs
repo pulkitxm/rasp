@@ -112,11 +112,20 @@ pub(crate) struct HookCommand {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[schemars(with = "crate::config::OneOrMany")]
+    pub(crate) shebang: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) exclude: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) regex: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) exclude_regex: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) always_run: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) root: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
