@@ -90,15 +90,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             write!(f, "(");
         }
 
-        if let AstNodes::Function(function) = self.parent()
-            && let Some(id) = &function.id
+        if let Some(previous_end) = end_of_node_before_parameters(self.parent())
             && let Some(first_start) = this_param
                 .map(|param| param.span.start)
                 .or_else(|| self.items.first().map(|param| param.span.start))
                 .or_else(|| self.rest.as_ref().map(|rest| rest.span.start))
         {
             let comments = f.context().comments();
-            if comments.printed_line_comment_after(id.span.end).is_none()
+            if comments.printed_line_comment_after(previous_end).is_none()
                 && let Some(first) = comments.comments_before(first_start).first()
                 && first.is_line()
                 && first.span.start >= self.span.start
@@ -510,6 +509,27 @@ pub fn should_hug_function_parameters<'a>(
     };
 
     shape_allows_hug && !has_comment_around(only_parameter.span)
+}
+
+/// The end of the name or the type parameters in front of the `(`, where a line comment behind the `(` stays.
+/// Prettier attaches that comment to them. `None` where there is neither, or where Prettier moves the comment into the body.
+fn end_of_node_before_parameters(parent: &AstNodes<'_, '_>) -> Option<u32> {
+    let type_parameters = match parent {
+        AstNodes::Function(function) => return function.id.as_ref().map(|id| id.span.end),
+        AstNodes::TSMethodSignature(signature) => {
+            let type_parameters = signature.type_parameters.as_ref();
+            return Some(
+                type_parameters.map_or(signature.key.span().end, |parameters| parameters.span.end),
+            );
+        }
+        AstNodes::TSCallSignatureDeclaration(signature) => &signature.type_parameters,
+        AstNodes::TSConstructSignatureDeclaration(signature) => &signature.type_parameters,
+        AstNodes::TSFunctionType(function) => &function.type_parameters,
+        AstNodes::TSConstructorType(constructor) => &constructor.type_parameters,
+        AstNodes::ArrowFunctionExpression(arrow) => &arrow.type_parameters,
+        _ => return None,
+    };
+    type_parameters.as_ref().map(|parameters| parameters.span.end)
 }
 
 /// Tests if all of the parameters of `expression` and also `this_param` are

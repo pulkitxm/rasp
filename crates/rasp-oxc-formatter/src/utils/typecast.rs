@@ -427,7 +427,8 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// none of a union that prints its own comments, else up to the last one with a `(` after it, then the own-line ones following them.
+/// none of a union that prints its own comments, all in an operand if one of them is a line comment
+/// (`(// c` would put the members at the start of the next line), else up to the last one with a `(` after it, then the own-line ones following them.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     node: &AstNode<'_, '_, TSUnionType<'_>>,
@@ -435,6 +436,9 @@ pub fn outer_leading_comments_len(
 ) -> usize {
     if prints_comments_in_parentheses(node, f) {
         return 0;
+    }
+    if leading.iter().any(Comment::is_line) {
+        return leading.len();
     }
     let start = node.span.start;
     let mut outside_len = 0;
