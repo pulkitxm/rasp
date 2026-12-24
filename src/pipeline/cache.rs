@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -68,6 +69,7 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
     let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
+        .ignore(false)
         .hidden(false)
         .filter_entry(|entry| {
             let name = entry.file_name();
@@ -88,6 +90,59 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
     files
 }
 
+fn tracked_but_ignored(dir: &Path) -> Arc<[String]> {
+    static KNOWN: Mutex<BTreeMap<PathBuf, Arc<[String]>>> = Mutex::new(BTreeMap::new());
+    let known = |found: Option<Arc<[String]>>| {
+        let mut all = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = found {
+            drop(all.insert(dir.to_path_buf(), found));
+        }
+        all.get(dir).cloned()
+    };
+    if let Some(found) = known(None) {
+        return found;
+    }
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--ignored",
+        "--exclude-standard",
+    ];
+    let found: Arc<[String]> = crate::hooks::git::paths(dir, &args)
+        .unwrap_or_default()
+        .into();
+    known(Some(Arc::clone(&found))).unwrap_or(found)
+}
+
+fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut files = walk(dir, true);
+    let hidden = tracked_but_ignored(dir);
+    let found = files.len();
+    files.extend(
+        hidden
+            .iter()
+            .map(|relative| (relative.clone(), dir.join(relative)))
+            .filter(|(_, path)| path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())),
+    );
+    if files.len() > found {
+        files.sort();
+        files.dedup();
+    }
+    files
+}
+
+#[cfg(unix)]
+fn can_run(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+const fn can_run(_path: &Path) -> bool {
+    false
+}
+
 pub(crate) fn hash_inputs(
     dir: &Path,
     inputs: &[String],
@@ -95,7 +150,7 @@ pub(crate) fn hash_inputs(
 ) -> Result<(String, usize)> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let files: Vec<(String, PathBuf)> = walk(dir, true)
+    let files: Vec<(String, PathBuf)> = all_inputs(dir)
         .into_iter()
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
@@ -115,7 +170,8 @@ pub(crate) fn hash_inputs(
                 }
                 Err(_) => read()?,
             };
-            Ok((relative.clone(), hex(&Sha256::digest(&bytes))))
+            let run = if can_run(path) { "+x" } else { "" };
+            Ok((relative.clone(), hex(&Sha256::digest(&bytes)) + run))
         })
         .collect();
     let mut hasher = Sha256::new();

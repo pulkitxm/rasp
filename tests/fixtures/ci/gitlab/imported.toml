@@ -32,6 +32,8 @@ ruff format --check .
 
 [tasks.pages-build]
 source = ".gitlab-ci.yml#pages-build"
+outputs = ["site/public"]
+cache = true
 env = { CI = "true", LEDGER_ENV = "test" }
 shell = "bash"
 run = '''

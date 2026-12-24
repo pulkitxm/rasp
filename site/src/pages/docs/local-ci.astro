@@ -156,8 +156,9 @@ run = "npm ci"`;
     <li>
       It changes your system or your repository: <code>sudo</code>, system
       packages, toolchain changes, a script piped from the network into a shell,{" "}
-      <code>git</code> commands that write, or <code>rm</code> outside a named
-      folder of the project.
+      <code>git</code> commands that write, <code>rm</code> outside a named
+      folder of the project, or a command that edits files git tracks, such as{" "}
+      <code>prettier --write</code> or <code>cargo update</code>.
     </li>
     <li>
       It uses an action rasp does not know, or a workflow from another
@@ -211,6 +212,12 @@ run = "npm ci"`;
       you know better.
     </li>
     <li>rasp does not start service containers.</li>
+    <li>
+      The import judges commands by their text. It follows shell scripts,{" "}
+      <code>make</code>, <code>just</code>, <code>task</code> and{" "}
+      <code>package.json</code> scripts to the commands they run, but it cannot
+      see what a program does. Read the tasks it wrote before the first run.
+    </li>
     <li>
       GitLab stages set the order only between jobs that hand over files with{" "}
       <code>artifacts</code>; other jobs start at once.

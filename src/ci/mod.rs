@@ -71,12 +71,15 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
         let tasks = &loaded.config.tasks;
         let from_source =
             |source: &String| source.split_once('#').is_some_and(|(_, name)| name == job);
-        let found: Vec<String> = if tasks.contains_key(job) {
+        let is_own = tasks.get(job).is_some_and(|task| task.source.is_none());
+        let found: Vec<String> = if is_own {
             vec![job.clone()]
         } else {
             tasks
                 .iter()
-                .filter(|(_, task)| task.source.as_ref().is_some_and(from_source))
+                .filter(|(name, task)| {
+                    *name == job || task.source.as_ref().is_some_and(from_source)
+                })
                 .map(|(name, _)| name.clone())
                 .collect()
         };

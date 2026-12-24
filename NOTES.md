@@ -13,11 +13,16 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.
 - Scripts that call git are not cached: their result depends on more than the files.
 - Uploaded files become `outputs` only when git ignores them and their folder has a well-known build name. A cache hit writes outputs back, and a folder such as `data/` may hold work of a person.
+- Risk is judged on parsed commands, not on text: heredocs, quotes, subshells, `case` and functions are read as a shell reads them, `cd` ends with its subshell, and `make`, `just`, `task`, npm scripts and shell scripts are followed with their variables filled in. What cannot be resolved at the start of a make recipe is refused.
+- A script of `package.json` that only calls others is split into tasks. A later part waits for the earlier ones, except for those that only read, such as lint. With a `pre` or `post` hook it is not split.
+- `$GITHUB_OUTPUT` and `$GITHUB_ENV` are set only when the text of a step names them, not when a script it calls does.
 - Not read: `variables` and `allow_failure` inside GitLab `rules`, the order of GitLab stages without artifacts, a matrix on a job that calls another workflow (listed as left out).
 
 ## Running (`rasp ci`)
 
 - There is one cache, the one of `rasp run`. An earlier version also remembered a pass of the whole pipeline by git tree. It was removed: ignored files, line-ending settings and file modes could make two different trees look the same, and cached tasks are already near instant.
+- A pass is kept only when the inputs still hash the same after the run. An edit during a run would otherwise be recorded as checked.
+- Files that git tracks are inputs even when an ignore file names them, and so is the right to execute a file.
 - With `--affected`, a task that passed for the whole project is not run again for a part of it.
 - A failure drops the cached pass of that task for the same files, also with `--no-cache`.
 - A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.

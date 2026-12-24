@@ -221,6 +221,33 @@ fn holds(condition: &str) -> Holds {
     if foreign { Holds::Unknown } else { Holds::Yes }
 }
 
+fn unset(variables: &mut BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut found: BTreeMap<String, String> = BTreeMap::new();
+    loop {
+        let missing: Vec<(String, String)> = variables
+            .iter()
+            .filter_map(|(name, value)| {
+                let step = Step {
+                    env: BTreeMap::from([(name.clone(), value.clone())]),
+                    ..Step::default()
+                };
+                let host = script::host_variable(&step).or_else(|| {
+                    let other = found.iter().find(|(other, _)| step.uses(other))?;
+                    Some(other.1.clone())
+                })?;
+                Some((name.clone(), host))
+            })
+            .collect();
+        if missing.is_empty() {
+            return found;
+        }
+        for (name, host) in missing {
+            drop(variables.remove(&name));
+            drop(found.insert(name, host));
+        }
+    }
+}
+
 fn combined(condition: &str) -> Holds {
     if condition.contains('(') {
         return Holds::Unknown;
@@ -468,6 +495,7 @@ impl Reader<'_> {
                 drop(env.insert(name, value));
             }
         }
+        let unset = unset(&mut looked_up);
         let mut kept: Vec<String> = Vec::new();
         let project = Project::at(self.root, None);
         for line in lines {
@@ -483,9 +511,16 @@ impl Reader<'_> {
                 env: looked_up.clone(),
                 ..Step::plain(line.trim_end())
             };
+            let of_the_runner = |step: &Step| {
+                unset
+                    .iter()
+                    .find(|(name, _)| step.uses(name))
+                    .map(|(_, host)| host.clone())
+            };
             let why = risk::risk_in(&step.run, &project)
                 .or_else(|| {
-                    script::host_variable(&step)
+                    of_the_runner(&step)
+                        .or_else(|| script::host_variable(&step))
                         .map(|name| format!("reads ${name}, which only the hosted runner sets"))
                 })
                 .or_else(|| {
@@ -551,7 +586,10 @@ fn outside(job: &Yaml, services: &[String], tags: &[String]) -> Option<String> {
             return Some(format!("needs {}", system.name()));
         }
     }
-    (yaml::text(job, "allow_failure").as_deref() == Some("true"))
+    let codes = job
+        .get("allow_failure")
+        .is_some_and(|allowed| allowed.get("exit_codes").is_some());
+    (codes || yaml::text(job, "allow_failure").as_deref() == Some("true"))
         .then(|| "it is allowed to fail".to_owned())
 }
 

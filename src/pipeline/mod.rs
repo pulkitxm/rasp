@@ -921,8 +921,10 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::ZERO,
         });
+        let before = self.keys.get(message.index).cloned().flatten();
         if finished.success
-            && let Some(key) = self.keys.get(message.index).cloned().flatten()
+            && let Some(key) = before
+            && self.key(message.index).ok().flatten().as_ref() == Some(&key)
         {
             let mut record = Record {
                 key,

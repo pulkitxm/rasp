@@ -4,6 +4,10 @@ use anyhow::{Context as _, Result};
 use serde_yaml_ng::Value as Yaml;
 
 pub(super) fn parse(text: &str, shown: &str) -> Result<Yaml> {
+    let text = text
+        .strip_prefix("spec:")
+        .and_then(|rest| rest.split_once("\n---"))
+        .map_or(text, |(_, rest)| rest);
     let mut value: Yaml = serde_yaml_ng::from_str(text)
         .with_context(|| format!("{shown} is not valid YAML; nothing was written"))?;
     value.apply_merge().with_context(|| {

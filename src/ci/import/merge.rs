@@ -351,6 +351,7 @@ fn comments_of(item: &Item) -> String {
         return String::new();
     };
     let mut found = comment_lines(table.decor().prefix());
+    found.push_str(&comment_lines(table.decor().suffix()));
     for (key, item) in table {
         let above = table.key(key).and_then(|key| key.leaf_decor().prefix());
         found.push_str(&comment_lines(above));
@@ -401,7 +402,15 @@ fn table<'a>(document: &'a mut DocumentMut, key: &str, file: &str) -> Result<&'a
         Item::Table(table)
     });
     if let Some(inline) = item.as_inline_table() {
-        *item = Item::Table(inline.clone().into_table());
+        let comment = comment_lines(inline.decor().suffix());
+        let mut table = inline.clone().into_table();
+        if !comment.is_empty() {
+            table
+                .decor_mut()
+                .set_suffix(format!(" {}", comment.trim_end()));
+            table.set_implicit(false);
+        }
+        *item = Item::Table(table);
     }
     item.as_table_mut()
         .with_context(|| format!("{key} in {file} is not a table"))
