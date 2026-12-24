@@ -123,6 +123,8 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    RulesLeftOut,
+    SetupUnused,
     FixFailed,
     Unsaved,
 }
@@ -164,7 +166,14 @@ impl ToolFailure {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+            } else if error
+                .downcast_ref::<crate::tools::Unusable>()
+                .is_some_and(|unusable| !unusable.fatal)
+            {
+                Problem::SetupUnused
+            } else if error.is::<crate::tools::FileFailure>()
+                || error.is::<crate::tools::Unusable>()
+            {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
             {
@@ -185,6 +194,8 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::RulesLeftOut, "left out some rules"),
+        (Problem::SetupUnused, "could not use its setup"),
         (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {

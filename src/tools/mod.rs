@@ -6,6 +6,7 @@ mod checkstyle_config;
 mod checkstyle_report;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_runs;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
@@ -20,17 +21,24 @@ pub(crate) mod php;
 mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_cycles;
+mod proto_names;
+mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
 pub(crate) mod shell;
+mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
 mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
+mod tidy_commands;
+mod tidy_sources;
 pub(crate) mod tool_key;
+mod workflow_uses;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -144,6 +152,39 @@ impl std::fmt::Display for FileFailure {
 
 impl std::error::Error for FileFailure {}
 
+pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
+    matches!(
+        linter,
+        Linter::Actionlint
+            | Linter::Buf
+            | Linter::ClangTidy
+            | Linter::Dart
+            | Linter::Java
+            | Linter::Shellcheck
+    ) && !error.is::<FixFailure>()
+        && !error.is::<Unusable>()
+}
+
+#[derive(Debug)]
+pub(crate) struct Unusable {
+    pub(crate) tool: &'static str,
+    pub(crate) path: String,
+    pub(crate) reason: String,
+    pub(crate) fatal: bool,
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not use {}: {}",
+            self.tool, self.path, self.reason
+        )
+    }
+}
+
+impl std::error::Error for Unusable {}
+
 #[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,
@@ -169,7 +210,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
     pub(crate) severity: Severity,
@@ -210,6 +251,9 @@ fn run_tool_with(
         .envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
+        if cfg!(unix) && dir.is_absolute() {
+            _ = command.env("PWD", dir);
+        }
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
@@ -619,6 +663,8 @@ fn collect(
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
         };
         found.append(&mut ready.hits);
+        let failed = ready.failed.drain(..);
+        failures.extend(failed.map(|failure| (linter, anyhow::Error::new(failure))));
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
             work.push((linter, misses, ready.caching()));
@@ -642,6 +688,12 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(
+                    linted
+                        .unusable
+                        .into_iter()
+                        .map(|unusable| (linter, anyhow::Error::new(unusable))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -662,6 +714,12 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+}
+
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
 }
 
 fn reason(output: &Output) -> String {
@@ -806,6 +864,7 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         _ => String::new(),
     }
 }
@@ -829,7 +888,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
@@ -1119,7 +1178,12 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
-    warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(cfamily::missing_headers(
+        root,
+        config,
+        files,
+        &outcome.diagnostics,
+    ));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }

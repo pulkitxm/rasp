@@ -4496,6 +4496,7 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "percent-encoding",
+ "petgraph",
  "portable-pty",
  "process-wrap",
  "proptest",

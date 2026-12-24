@@ -1519,13 +1519,28 @@ fn engine_reports(
 }
 
 fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
+    let mut is_partial = false;
     let error = match oxlint::run_into(script, out) {
-        Ok(code) => return Ok(code),
+        Ok(oxlint::Ran {
+            code,
+            incomplete: None,
+        }) => return Ok(code),
+        Ok(oxlint::Ran {
+            incomplete: Some(incomplete),
+            ..
+        }) => {
+            is_partial = true;
+            anyhow::anyhow!(incomplete)
+        }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    let mut failure = engine::ToolFailure::new("oxlint", &error);
+    if is_partial {
+        failure.problem = engine::Problem::RulesLeftOut;
+    }
     let outcome = engine::Outcome {
-        failed: vec![engine::ToolFailure::new("oxlint", &error)],
+        failed: vec![failure],
         ..engine::Outcome::default()
     };
     output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
@@ -1738,6 +1753,9 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || error
+                        .downcast_ref::<tools::Unusable>()
+                        .is_some_and(|unusable| unusable.fatal)
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
@@ -1757,6 +1775,10 @@ impl External {
             }
             if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
                 writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
+                continue;
+            }
+            if let Some(unusable) = failure.downcast_ref::<tools::Unusable>() {
+                writeln!(err, "warning: {}", first_line(&unusable.to_string()))?;
                 continue;
             }
             writeln!(
@@ -1781,6 +1803,9 @@ impl External {
         });
         let failing = self.outcome.count(Severity::Error) > 0
             || leaves_sql_unread
+            || skipped
+                .iter()
+                .any(|(linter, error)| tools::left_unchecked(*linter, error))
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }

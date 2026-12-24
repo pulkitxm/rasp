@@ -631,7 +631,7 @@ fn an_outer_exclude_applies_to_nested_packages() {
 
 #[cfg(unix)]
 #[test]
-fn packages_that_share_analyzer_plugins_are_analyzed_together() {
+fn packages_that_share_analyzer_plugins_have_a_run_of_their_own() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
@@ -648,6 +648,11 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         ("shared/two/lib/two.dart", "void two() {}\n"),
         ("alone/pubspec.yaml", "name: alone\n"),
         ("alone/lib/alone.dart", "void alone() {}\n"),
+        ("other/analysis_options.yaml", "plugins:\n  other: any\n"),
+        ("other/pubspec.yaml", "name: other\n"),
+        ("other/lib/other.dart", "void other() {}\n"),
+        ("zone/pubspec.yaml", "name: zone\n"),
+        ("zone/lib/zone.dart", "void zone() {}\n"),
     ] {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -668,11 +673,16 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         runs.lines()
             .filter(|line| line.starts_with("analyze"))
             .collect::<Vec<_>>(),
-        [format!(
-            "analyze --format=machine {} {}",
-            root.join("alone").display(),
-            shared.display()
-        )]
+        [
+            format!(
+                "{} {}",
+                root.join("alone").display(),
+                root.join("zone").display()
+            ),
+            root.join("other").display().to_string(),
+            shared.display().to_string(),
+        ]
+        .map(|folders| format!("analyze --format=machine {folders}"))
     );
 }
 

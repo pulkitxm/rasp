@@ -375,8 +375,6 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
     };
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join("include")).unwrap();
-    std::fs::write(root.join("include/size.h"), "int size(void);\n").unwrap();
     for name in ["a.c", "b.c"] {
         std::fs::write(root.join(name), "#include \"size.h\"\n").unwrap();
     }
@@ -391,6 +389,8 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             .unwrap();
         String::from_utf8(output.stderr).unwrap()
     };
+    let away = tempfile::tempdir().unwrap();
+    std::fs::write(away.path().join("size.h"), "int size(void);\n").unwrap();
     let hint = "warning: clang-tidy could not find headers included in 2 files, because there is no compile_commands.json";
     assert_eq!(stderr().matches(hint).count(), 1, "{}", stderr());
     let commands: Vec<serde_json::Value> = ["a.c", "b.c"]
@@ -399,7 +399,7 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             serde_json::json!({
                 "directory": root,
                 "file": name,
-                "arguments": ["clang", "-I", "include", "-c", name],
+                "arguments": ["clang", "-I", away.path(), "-c", name],
             })
         })
         .collect();
@@ -590,6 +590,9 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
+    for name in ["src/values.inl", "src/values.h++"] {
+        std::fs::write(root.join(name), "{1, 2},\n{3, 4},\n").unwrap();
+    }
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         let rules: Vec<(&str, &str)> = value["diagnostics"]
@@ -606,9 +609,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(value["summary"]["complete"], false, "{value}");
         let failed = value["failed"].as_array().unwrap();
         assert_eq!(failed.len(), 1, "{value}");
-        assert_eq!(
-            failed[0]["message"],
-            "clang-tidy could not lint src/table.cuh: unable to handle compilation, expected exactly one compiler job in ''",
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(
+                "clang-tidy could not lint src/values.h++: it does not compile on its own (src/values.h++:1: "
+            ),
             "{value}"
         );
     }
