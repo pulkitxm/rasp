@@ -177,9 +177,16 @@ fn read(database: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+fn first<T: serde::de::DeserializeOwned>(text: &str) -> Option<Vec<T>> {
+    serde_json::Deserializer::from_str(text)
+        .into_iter()
+        .next()?
+        .ok()
+}
+
 fn is_a_list(database: &Path) -> bool {
     read(database).is_some_and(|text| {
-        serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&text).is_ok()
+        first::<serde::de::IgnoredAny>(&text).is_some()
             || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
     })
 }
@@ -194,9 +201,7 @@ type Listed = HashMap<OsString, Vec<PathBuf>>;
 
 fn listed(database: &Path) -> Option<Listed> {
     let text = read(database)?;
-    let entries: Vec<Entry> = serde_json::from_str(&text)
-        .ok()
-        .or_else(|| serde_yaml_ng::from_str(&text).ok())?;
+    let entries: Vec<Entry> = first(&text).or_else(|| serde_yaml_ng::from_str(&text).ok())?;
     let mut listed = Listed::new();
     for entry in entries {
         let path = cleaned(&entry.directory.join(&entry.file));
@@ -205,6 +210,13 @@ fn listed(database: &Path) -> Option<Listed> {
         }
     }
     Some(listed)
+}
+
+pub(super) fn is_passed_on(flag: &str, stderr: &str) -> bool {
+    let quoted = format!("\"{}\"", flag.replace('\\', r"\\").replace('"', "\\\""));
+    stderr
+        .lines()
+        .any(|line| line.contains("\"-cc1\"") && line.contains(&quoted))
 }
 
 pub(super) struct Given(String);
@@ -251,7 +263,13 @@ impl Given {
     }
 
     pub(super) fn renames_folders(&self) -> bool {
-        self.has(&["-compilation-dir"])
+        self.has(&["-compilation-dir"]) && !self.passes_folders()
+    }
+
+    pub(super) fn passes_folders(&self) -> bool {
+        static PASSED: LazyLock<Regex> =
+            LazyLock::new(|| compile(r#"-Xclang["',\s]+-f(?:file|debug)-compilation-dir="#));
+        PASSED.is_match(&self.0)
     }
 }
 

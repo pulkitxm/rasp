@@ -11,8 +11,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
-    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
-    unknown_flags,
+    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, is_passed_on,
+    system_folders, unknown_flags,
 };
 use super::tidy_sources::{
     Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
@@ -1140,13 +1140,11 @@ impl Tidy<'_> {
                     .map(|arg| format!("--extra-arg={arg}")),
             );
         }
+        args.push(DRIVER.to_owned());
         let listed = self
             .database
             .dir()
             .filter(|_| request.flags == Flags::Listed);
-        if listed.is_some() || self.watching || self.searching {
-            args.push(DRIVER.to_owned());
-        }
         if let Some(dir) = listed {
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
             args.push(rel.to_owned());
@@ -1224,11 +1222,14 @@ impl Tidy<'_> {
             for flag in [&stdout, &stderr]
                 .into_iter()
                 .flat_map(|text| unknown_flags(text))
+                .filter(|flag| !is_passed_on(flag, &stderr))
             {
                 again |= learned.unknown.insert(flag);
             }
-            for flag in folders.renamed(self.given.renames_folders()) {
-                again |= learned.unknown.insert(flag);
+            if !self.given.passes_folders() {
+                for flag in folders.renamed(self.given.renames_folders()) {
+                    again |= learned.unknown.insert(flag);
+                }
             }
             if again {
                 continue;
@@ -1267,6 +1268,7 @@ impl Tidy<'_> {
             stdout
                 .lines()
                 .chain(stderr.lines())
+                .filter(|line| !unknown_flags(line).any(|flag| is_passed_on(&flag, &stderr)))
                 .filter_map(|line| line.strip_prefix("error: "))
                 .find_map(|error| match error.rsplit_once(" [clang-diagnostic-") {
                     Some((text, tag)) => tag.starts_with("error").then(|| text.to_owned()),

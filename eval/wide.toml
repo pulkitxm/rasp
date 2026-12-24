@@ -268,14 +268,14 @@ issue = 794
 repo = "meta/zstd"
 class = "tool failure"
 command = "lint"
-reason = "the .inl files hold only array values, and the files that include them need the include path of lib/ and the Emscripten SDK"
+reason = "testcard-zstd.inl holds only array values, and the file that includes it needs the Emscripten SDK"
 issue = 794
 
 [[known]]
 repo = "meta/zstd"
 class = "tool failure"
 command = "lint (second run)"
-reason = "the .inl files hold only array values, and the files that include them need the include path of lib/ and the Emscripten SDK"
+reason = "testcard-zstd.inl holds only array values, and the file that includes it needs the Emscripten SDK"
 issue = 794
 
 [[known]]
@@ -338,14 +338,14 @@ issue = 794
 repo = "ollama/ollama"
 class = "tool failure"
 command = "lint"
-reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp; every other check runs"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
 issue = 794
 
 [[known]]
 repo = "ollama/ollama"
 class = "tool failure"
 command = "lint (second run)"
-reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp; every other check runs"
+reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
 issue = 794
 
 [[known]]

@@ -413,3 +413,34 @@ fn a_header_named_like_one_of_the_system_makes_no_new_errors() {
     assert_eq!(linted.found.len(), 1, "{:?}", linted.found);
     assert_eq!(linted.found[0].2, 1);
 }
+
+#[test]
+fn an_unknown_flag_after_xclang_does_not_take_the_next_one_with_it() {
+    let user = [b"#include \"dep.h\"\n", BUG].concat();
+    let (_dir, root) = project(&[("a.c", &user), ("inc/dep.h", b"#define P\n")]);
+    for flags in [
+        &["-Iinc", "-DQ", "-Xclang", "-no-opaque-pointers"][..],
+        &["-DQ", "-Xclang", "-no-opaque-pointers", "-I", "inc"],
+        &["-Iinc", "-Xclang", "-fnosuch", "-D", "Q"],
+        &["-Iinc", "-DQ", "-Xclang", "-fdebug-compilation-dir=."],
+    ] {
+        listed(&root, "a.c", flags);
+        let linted = lint(&root, &["a.c"], None);
+        clean(&linted);
+        assert_eq!(linted.lines(RULE, "a.c"), [3], "{flags:?}");
+    }
+}
+
+#[test]
+fn a_database_with_text_after_its_list_is_used() {
+    let (_dir, root) = project(&[("a.c", BUG)]);
+    listed(&root, "a.c", &["-DQ"]);
+    let path = root.join("compile_commands.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    for after in ["]", "\n[]\n", ",{\"directory\""] {
+        std::fs::write(&path, format!("{text}{after}")).unwrap();
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(linted.lines(RULE, "a.c"), [2], "{after}");
+    }
+}
