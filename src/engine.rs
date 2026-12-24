@@ -4,6 +4,8 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,6 +23,8 @@ use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+#[cfg(unix)]
+pub(crate) use tracked::{forget as forget_index, index_file};
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -446,13 +450,21 @@ fn collect_within(
     within: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
+    kept_files(root, project_entries(root, paths, within, config), config)
+}
+
+pub(crate) fn project_entries(
+    root: &Path,
+    paths: &[PathBuf],
+    within: &[PathBuf],
+    config: &Config,
+) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, within, true, true, config.files.vendored);
-    kept_files(root, entries, config)
+    walk_with(&starts, within, true, true, config.files.vendored)
 }
 
 pub(crate) fn kept_files(
@@ -514,6 +526,42 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
+}
+
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pruning {
+    by_name: bool,
+    by_name_or_vendored: bool,
+    virtualenv: bool,
+}
+
+#[cfg(unix)]
+impl Pruning {
+    pub(crate) fn of(top: &Path, dir: &Path) -> Self {
+        let by_name = is_pruned_name(top, dir, true);
+        Self {
+            by_name,
+            by_name_or_vendored: by_name || is_vendored(dir),
+            virtualenv: walk::is_virtualenv(dir),
+        }
+    }
+
+    pub(crate) fn depends_on_content(dir: &Path, names: &[OsString]) -> bool {
+        dir.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            OUTPUT_DIRS.contains(&name.as_ref()) || VENDORED.contains(&name.as_ref())
+        }) || names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(walk::VIRTUALENV))
+    }
+
+    pub(crate) fn may_depend_on(file: &Path) -> bool {
+        file.file_name().is_some_and(|name| name == "package.json")
+            || file
+                .extension()
+                .is_some_and(|ext| ext == "java" || ext == "kt")
+    }
 }
 
 pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
@@ -693,7 +741,7 @@ impl<'a> Scope<'a> {
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
 )]
-fn is_regular_file(file_type: std::fs::FileType) -> bool {
+pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
@@ -816,7 +864,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         },
         || select_files(request),
     );
-    let files = files?;
+    let mut outcome = check_files(request, &plan, &files?, &results, progress);
+    outcome.duration = started.elapsed();
+    Ok(outcome)
+}
+
+pub(crate) fn check_files(
+    request: &Request<'_>,
+    plan: &Plan,
+    files: &[PathBuf],
+    results: &ResultCache,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Outcome {
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
@@ -827,7 +886,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         .flat_map(|files| files.par_iter().zip(cache::states(files)))
         .flat_map_iter(|(path, state)| {
             let rel = relative(request.root, path);
-            let result = cached_check(&results, (path, state), &rel, &plan, request.fix);
+            let result = cached_check(results, (path, state), &rel, plan, request.fix);
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
@@ -850,18 +909,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             }
         })
         .collect();
-    diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
+    diagnostics.extend(lockfile_conflicts(request.root, files, plan));
     diagnostics.sort();
     progress(files.len());
-    Ok(Outcome {
+    Outcome {
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
-        duration: started.elapsed(),
-    })
+        duration: Duration::ZERO,
+    }
 }
 
 #[derive(Debug)]
@@ -1199,6 +1258,8 @@ fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool 
         .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
 }
 
+pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
+
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
     const LOCKS: &[(&str, &str)] = &[
         ("package-lock.json", "npm"),
@@ -1247,9 +1308,9 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                     .find(|(lock, _)| locks.contains_key(lock))
                     .map_or(manifest, |(lock, _)| format!("{prefix}{lock}"))
             };
-            let level = plan.level("lockfile-conflict", &path);
+            let level = plan.level(LOCKFILE_CONFLICT, &path);
             (level != Severity::Off).then(|| Diagnostic {
-                rule: "lockfile-conflict".to_owned(),
+                rule: LOCKFILE_CONFLICT.to_owned(),
                 severity: level,
                 path,
                 line: 1,

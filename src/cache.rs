@@ -400,6 +400,7 @@ pub(crate) struct ResultCache {
     dir: Option<PathBuf>,
     root: PathBuf,
     namespace: u128,
+    by_content: bool,
     stored: OnceLock<Stored>,
     fresh: Box<[FreshShard]>,
     any_fresh: AtomicBool,
@@ -456,11 +457,18 @@ impl ResultCache {
             dir,
             root,
             namespace,
+            by_content: false,
             stored: OnceLock::new(),
             fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
             any_fresh: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
         }
+    }
+
+    #[cfg(unix)]
+    pub(crate) const fn by_content(mut self) -> Self {
+        self.by_content = true;
+        self
     }
 
     pub(crate) fn off() -> Self {
@@ -637,7 +645,8 @@ impl ResultCache {
         }
         let hash = table::hash(rel);
         let stamp = state.stamp;
-        if stamp.known()
+        if !self.by_content
+            && stamp.known()
             && let Some(found) = self.hit(hash, rel, stamp, |entry| {
                 (entry.stamp == stamp)
                     .then(|| decoded(entry).filter(&valid))

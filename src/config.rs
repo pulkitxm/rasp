@@ -184,6 +184,29 @@ pub(crate) struct Config {
     pub(crate) doctor: crate::doctor::config::DoctorConfig,
     #[serde(default)]
     pub(crate) limits: Limits,
+    #[serde(default)]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
+    pub(crate) daemon: Daemon,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Daemon {
+    #[serde(default = "default_true")]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
+    pub(crate) enabled: bool,
+}
+
+impl Default for Daemon {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]

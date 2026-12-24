@@ -21,7 +21,7 @@ pub(super) fn is_tracked(dir: &Path) -> bool {
         .is_some_and(|(folders, rel)| folders.contains(rel.as_bytes()))
 }
 
-fn index_file(top: &Path) -> Option<PathBuf> {
+pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
     let git = top.join(".git");
     if git.is_dir() {
         return Some(git.join("index"));
@@ -31,8 +31,14 @@ fn index_file(top: &Path) -> Option<PathBuf> {
     Some(top.join(target).join("index"))
 }
 
+static LAST: Mutex<Option<Known>> = Mutex::new(None);
+
+#[cfg(unix)]
+pub(crate) fn forget() {
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
 fn tracked_folders(path: &Path) -> Option<Folders> {
-    static LAST: Mutex<Option<Known>> = Mutex::new(None);
     let file = std::fs::metadata(path).ok()?;
     let changed = (file.modified().ok()?, file.len());
     let last = LAST.lock().unwrap_or_else(PoisonError::into_inner).clone();
