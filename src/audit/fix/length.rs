@@ -99,7 +99,17 @@ impl<'a> Reader<'a> {
 
     fn function(&mut self, name: &str, depth: usize) -> Option<Kind> {
         let (least, most) = match name {
-            "env" | "var" => return self.skip(),
+            "env" | "var" => {
+                let inside = self.letters.as_str().trim_start();
+                let named = if name == "var" {
+                    inside
+                        .strip_prefix("--")
+                        .is_some_and(|rest| !rest.starts_with([')', ',', ' ']))
+                } else {
+                    inside.starts_with(|c: char| c.is_ascii_alphabetic())
+                };
+                return named.then(|| self.skip())?;
+            }
             "calc" => (1, 1),
             "clamp" => (3, 3),
             "max" | "min" => (1, usize::MAX),
@@ -275,6 +285,10 @@ mod tests {
             "theme(spacing.4)",
             "fit-content(20rem)",
             "spin(1px)",
+            "env()",
+            "var()",
+            "var(x)",
+            "var(--)",
         ] {
             assert!(!is_length(value), "{value}");
         }
