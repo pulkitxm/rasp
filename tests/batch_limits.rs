@@ -11,6 +11,7 @@ struct Tool {
     extension: &'static str,
     script: &'static str,
     settings: &'static str,
+    rules: Option<(&'static str, &'static str)>,
 }
 
 const RUBOCOP: Tool = Tool {
@@ -20,13 +21,15 @@ const RUBOCOP: Tool = Tool {
 case "$*" in *Slow.rb*) sleep 30 ;; esac
 for arg; do
   case "$arg" in
-    */corrections.rb) reports="${arg%corrections.rb}corrected" ;;
+    */run.rb) reports="${arg%run.rb}corrected" ;;
     --out=*) echo '{"files":[{"path":"Good.rb","offenses":[{"severity":"error","message":"bad","cop_name":"Lint/X","location":{"start_line":1,"start_column":1,"last_line":1,"last_column":2}}]}]}' > "${arg#--out=}" ;;
   esac
 done
 case "$*" in *--autocorrect*Good.rb*) printf '"%s/Good.rb"\nfixed\n' "$PWD" > "$reports/1" ;; esac
+exit 40
 "#,
     settings: "",
+    rules: None,
 };
 
 const MAGO: Tool = Tool {
@@ -42,6 +45,7 @@ case "$*" in
 esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const SWIFTLINT: Tool = Tool {
@@ -55,6 +59,7 @@ case "$*" in
 esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const CHECKSTYLE: Tool = Tool {
@@ -68,6 +73,10 @@ esac
 echo 'Audit done.'
 "#,
     settings: "",
+    rules: Some((
+        "checkstyle.xml",
+        r#"<module name="Checker"><module name="com.example.OwnCheck"/></module>"#,
+    )),
 };
 
 const PMD: Tool = Tool {
@@ -80,6 +89,10 @@ case "$*" in
 esac
 "#,
     settings: "[lint.java]\nengine = \"pmd\"\n",
+    rules: Some((
+        "pmd.xml",
+        r#"<ruleset name="own"><rule name="Own" language="java" class="com.example.OwnRule" message="own"/></ruleset>"#,
+    )),
 };
 
 const DART: Tool = Tool {
@@ -92,6 +105,7 @@ case "$*" in
 esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const BUF: Tool = Tool {
@@ -99,6 +113,7 @@ const BUF: Tool = Tool {
     extension: "proto",
     script: "sleep 30\n",
     settings: "",
+    rules: None,
 };
 
 const SWIFT_FORMAT: Tool = Tool {
@@ -108,6 +123,7 @@ const SWIFT_FORMAT: Tool = Tool {
 case "$*" in *Slow.swift*) sleep 30 ;; *) echo fixed ;; esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const SHELLCHECK: Tool = Tool {
@@ -115,6 +131,7 @@ const SHELLCHECK: Tool = Tool {
     extension: "sh",
     script: "echo '{\"comments\":[]}'\n",
     settings: "",
+    rules: None,
 };
 
 const ACTIONLINT: Tool = Tool {
@@ -127,6 +144,7 @@ case "$*" in
 esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const HADOLINT: Tool = Tool {
@@ -134,6 +152,7 @@ const HADOLINT: Tool = Tool {
     extension: "dockerfile",
     script: "echo '[]'\n",
     settings: "",
+    rules: None,
 };
 
 const TFLINT: Tool = Tool {
@@ -146,6 +165,7 @@ case "$*" in
 esac
 "#,
     settings: "",
+    rules: None,
 };
 
 const BREAKS: &str =
@@ -176,6 +196,9 @@ impl Project {
             &dir.path().join("rasp.toml"),
             &format!("[limits]\ntimeout = 1\n{}", tool.settings),
         );
+        if let Some((name, text)) = tool.rules {
+            write(&dir.path().join(name), text);
+        }
         let script = tools.path().join("tool");
         write(&script, &format!("#!/bin/sh\n{}", tool.script));
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
