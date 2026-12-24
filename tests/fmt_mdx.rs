@@ -162,7 +162,10 @@ fn every_construct_is_formatted_like_prettier() {
         assert_eq!(output.status.code(), Some(0), "{}", both(&output));
         for (name, source) in &fixtures {
             let read = |dir: &Path| std::fs::read_to_string(dir.join(name)).unwrap();
-            let prettier = read(expected.path());
+            let prettier = read(expected.path()).replace(
+                "\n:::note A directive. :::\n",
+                "\n:::note\nA directive.\n:::\n",
+            );
             assert_ne!(&prettier, source, "{name} should change");
             assert_eq!(read(found.path()), prettier, "{name} with {options}");
         }
@@ -609,12 +612,17 @@ fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
             ":::note\nHello.\n:::\n",
             ":::note A title that is longer than a line\nHello _you_.\n:::\n",
             "Above.\n:::tip\nHello.\n:::\n",
-            ":::note\n- a\n- b\n  :::\n",
+            ":::note\n\n- a\n- b\n  :::\n",
             "> [!NOTE]\n> text one\n> two\n",
             "- > [!TIP]\n  > text\n\n  :::note\n  Hello.\n  :::\n",
         ] {
             assert_eq!(formatted_with(&config, text), text, "{wrap}");
         }
+        assert_eq!(
+            formatted_with(&config, "*  x\n\n:::note\n- a\n- b\n:::\n"),
+            "- x\n\n:::note\n\n- a\n- b\n  :::\n",
+            "{wrap}"
+        );
     }
     let wrapped = formatted_with(
         r#"{"proseWrap":"always","printWidth":20}"#,
@@ -623,6 +631,16 @@ fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
     assert!(!wrapped.contains("\n:::"), "{wrapped}");
     let joined = formatted_with(r#"{"proseWrap":"never"}"#, "[![a](b)](c)\ntext\n");
     assert_eq!(joined, "[![a](b)](c) text\n");
+}
+
+#[test]
+fn the_end_of_an_admonition_stays_outside_of_a_quote_and_a_deep_list() {
+    for text in [
+        "*  x\n\n:::note\n> a\n:::\n",
+        "*  x\n\n:::note\n\n1. a\n   - b\n:::\n",
+    ] {
+        assert_kept(text, "change what MDX reads");
+    }
 }
 
 #[test]

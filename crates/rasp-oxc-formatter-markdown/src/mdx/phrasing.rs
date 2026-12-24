@@ -387,17 +387,15 @@ impl Phrasing<'_> {
         }
         let Some(next) = path.next() else { return false };
         let word = word_value(Some(next));
-        if !opens_block(word) {
+        let keeps_newline = self.options.prose_wrap == ProseWrap::Preserve && value == "\n";
+        if !opens_block(word) || (keeps_newline && word.starts_with(":::")) {
             return false;
         }
         let after = path.sibling(2).map(|node| &node.kind);
         if matches!(after, Some(Kind::Whitespace(""))) {
             return false;
         }
-        !(self.options.prose_wrap == ProseWrap::Preserve
-            && value == "\n"
-            && word == "-"
-            && matches!(after, None | Some(Kind::Whitespace("\n"))))
+        !(keeps_newline && word == "-" && matches!(after, None | Some(Kind::Whitespace("\n"))))
     }
 
     fn word(&mut self, path: &Path<'_>, value: &str) {

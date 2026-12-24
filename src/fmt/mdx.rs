@@ -183,14 +183,21 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
             Item::Marker {
                 word,
                 words,
+                quotes,
                 is_deep,
             },
             Item::Marker {
                 word: found_word,
                 words: found_words,
+                quotes: found_quotes,
                 is_deep: found_deep,
             },
-        ) => word == found_word && words == found_words && (*is_deep || !found_deep),
+        ) => {
+            word == found_word
+                && words == found_words
+                && quotes == found_quotes
+                && (*is_deep || !found_deep)
+        }
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
             kind == found_kind && same_code(*kind, expected, found, format_code)
         }
@@ -521,6 +528,7 @@ enum Item {
     Marker {
         word: String,
         words: usize,
+        quotes: usize,
         is_deep: bool,
     },
     Text(String),
@@ -918,13 +926,20 @@ impl Outline {
         };
         let (start, end) = (position.start.offset, position.end.offset);
         let text = self.source.get(start..end).unwrap_or_default();
-        for (index, line) in text.lines().enumerate() {
+        let before = self.source.get(..start).unwrap_or_default();
+        let before = before.rsplit('\n').next().unwrap_or_default();
+        for (index, whole) in text.lines().enumerate() {
             let column = if index == 0 {
                 position.start.column - 1
             } else {
-                indent_in_quotes(line)
+                indent_in_quotes(whole)
             };
-            let line = line.trim_start_matches([' ', '\t', '>']);
+            let line = whole.trim_start_matches([' ', '\t', '>']);
+            let prefix = if index == 0 {
+                before
+            } else {
+                whole.strip_suffix(line).unwrap_or_default()
+            };
             if keeps_its_line(line, index == 0) {
                 self.items.push(Item::Marker {
                     word: line
@@ -933,6 +948,7 @@ impl Outline {
                         .unwrap_or_default()
                         .to_owned(),
                     words: line.split_whitespace().count(),
+                    quotes: prefix.matches('>').count(),
                     is_deep: column >= 4,
                 });
             }
