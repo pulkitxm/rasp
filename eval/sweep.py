@@ -2,6 +2,8 @@ import argparse
 import ctypes
 import difflib
 import importlib
+import io
+import itertools
 import json
 import os
 import re
@@ -60,6 +62,7 @@ HIGH_MEMORY_MB = 2048
 TAIL = 1500
 DIFFS = 5
 DIFF_LINES = 60
+DIFF_WINDOW = 1000
 PR_SET_CHILD_SUBREAPER = 36
 
 STABILITY = {
@@ -497,8 +500,8 @@ class Watch(threading.Thread):
         self.join()
 
 
-def execute(args, cwd, env, track_orphans):
-    limit = time_left()
+def execute(args, cwd, env, track_orphans, limit=None):
+    limit = time_left() if limit is None else limit
     if limit <= 0:
         return None
     report = None
@@ -537,7 +540,7 @@ def execute(args, cwd, env, track_orphans):
             pass
         out.seek(0)
         err.seek(0)
-        stdout = out.read().decode(errors="replace")
+        stdout = out.read()
         stderr = err.read().decode(errors="replace")
     peak, source = peak_rss_mb(report, usage)
     if report:
@@ -575,9 +578,9 @@ def tool_panic(result):
 def unformattable(name, result, root=None):
     if not name.startswith("fmt") or result["exit"] != 2:
         return None
-    stdout = run.ANSI.sub("", result["stdout"])
+    stdout = run.ANSI.sub("", result["stdout"].decode(errors="replace"))
     stderr = run.ANSI.sub("", result["stderr"])
-    data = parse_json(stdout)
+    data = parse_json(result["stdout"])
     if isinstance(data, list) and data:
         codes = {item.get("code") for item in data if isinstance(item, dict)}
         if not codes & PER_FILE_CODES:
@@ -645,7 +648,7 @@ def outcome(name, result, root=None):
 
 
 def tool_failures(result):
-    report = parse_json(result["stdout"]) if '"failed"' in result["stdout"] else None
+    report = parse_json(result["stdout"]) if b'"failed"' in result["stdout"] else None
     if not isinstance(report, dict):
         return []
     return [
@@ -659,14 +662,37 @@ def tool_failures(result):
     ][:20]
 
 
-def parse_json(text):
+KEPT = ("rule", "code", "path", "line", "filename")
+
+
+def utf8(value):
+    if not isinstance(value, str) or value.isascii():
+        return value
     try:
-        return json.loads(text)
+        return value.encode("latin-1").decode()
+    except UnicodeError:
+        return value
+
+
+def slim(entry):
+    if "message" in entry and ("rule" in entry or "code" in entry):
+        entry = {key: entry[key] for key in KEPT if key in entry}
+        return {
+            key: sys.intern(utf8(value)) if isinstance(value, str) else value
+            for key, value in entry.items()
+        }
+    return {key: utf8(value) for key, value in entry.items()}
+
+
+def parse_json(output):
+    text = output.decode("latin-1")
+    try:
+        return json.loads(text, object_hook=slim)
     except json.JSONDecodeError:
         start = text.find("{") if text.find("{") != -1 else text.find("[")
         if start > 0:
             try:
-                return json.loads(text[start:])
+                return json.loads(text[start:], object_hook=slim)
             except json.JSONDecodeError:
                 return None
         return None
@@ -713,8 +739,28 @@ def deadcode_kinds(data):
     return dict(sorted(counts.items()))
 
 
-def normalized(text):
-    return VOLATILE.sub("", run.ANSI.sub("", text)).strip()
+def normalized(line):
+    text = line.decode(errors="replace").removesuffix("\n")
+    return VOLATILE.sub("", run.ANSI.sub("", text))
+
+
+def difference(first, second):
+    pairs = itertools.zip_longest(io.BytesIO(first.strip()), io.BytesIO(second.strip()))
+    changed = (
+        pair
+        for pair in pairs
+        if pair[0] != pair[1]
+        and (None in pair or normalized(pair[0]) != normalized(pair[1]))
+    )
+    start = next(changed, None)
+    if start is None:
+        return []
+    window = [start, *itertools.islice(pairs, DIFF_WINDOW)]
+    before, after = (
+        [normalized(line) for line in side if line is not None]
+        for side in zip(*window, strict=True)
+    )
+    return list(difflib.unified_diff(before, after, n=0, lineterm=""))[2:12]
 
 
 def git(path, *args):
@@ -792,19 +838,12 @@ def stability(path, rasp, env, track):
             shutil.rmtree(fresh, ignore_errors=True)
             commands[f"{name} (second run)"] = outcome(name, again, path)
             if usable(again):
-                first, second = (
-                    normalized(result["stdout"]),
-                    normalized(again["stdout"]),
-                )
+                found = difference(result["stdout"], again["stdout"])
                 commands[name]["deterministic"] = (
-                    first == second and result["exit"] == again["exit"]
+                    not found and result["exit"] == again["exit"]
                 )
-                if first != second:
-                    commands[name]["difference"] = list(
-                        difflib.unified_diff(
-                            first.splitlines(), second.splitlines(), n=0, lineterm=""
-                        )
-                    )[2:12]
+                if found:
+                    commands[name]["difference"] = found
         restore(path)
     return commands, findings
 
@@ -840,7 +879,8 @@ def idempotence(path, rasp, env, track, commands):
         )
     first, check = runs["fmt"], runs["fmt --check (after fmt)"]
     scanned = re.search(
-        r"Scanned ([\d,]+) files?", run.ANSI.sub("", first["stderr"] + first["stdout"])
+        r"Scanned ([\d,]+) files?",
+        run.ANSI.sub("", first["stderr"] + first["stdout"].decode(errors="replace")),
     )
     rewritten = changed(path, head, runs["fmt tree"])
     unstable = changed(path, runs["fmt tree"], runs["fmt (second run) tree"])

@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -15,6 +16,8 @@ import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+WIDE = Path(__file__).with_name("repos.toml")
+WIDE_KNOWN = Path(__file__).with_name("wide.toml")
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
@@ -25,7 +28,12 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    return data["repo"], data.get("known", [])
+    listed = (
+        tomllib.loads(WIDE_KNOWN.read_text())
+        if path.resolve() == WIDE.resolve()
+        else data
+    )
+    return data["repo"], listed.get("known", [])
 
 
 def shard(repos, index, count):
@@ -58,16 +66,15 @@ def collect(path, rasp):
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            result = subprocess.run(
-                [rasp, *args],
-                cwd=path,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=sweep.TIMEOUT_S,
-                check=False,
-            )
-            found[command] = findings(sweep.parse_json(result.stdout))
+            limit = sweep.TIMEOUT_S
+            result = sweep.execute([rasp, *args], path, env, False, limit)
+            if result["timed_out"]:
+                raise subprocess.TimeoutExpired([rasp, *args], limit)
+            if result["memory_killed"]:
+                raise ValueError(
+                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
+                )
+            found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
 
@@ -92,6 +99,7 @@ def compare(path, baseline, candidate):
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
+                    "count": lost["count"],
                     "detail": f"{lost['count']} lost: {', '.join(lost['examples'])}",
                 }
             )
@@ -99,8 +107,12 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
-    return known.get("repo", name) == name and all(
-        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+    return (
+        known.get("repo", name) == name
+        and all(
+            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+        )
+        and failure.get("count", 0) <= known.get("count", math.inf)
     )
 
 
@@ -177,6 +189,8 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
+        return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 

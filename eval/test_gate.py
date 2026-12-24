@@ -1,7 +1,13 @@
 import collections
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from pathlib import Path
 
 import gate
+import sweep
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
@@ -9,6 +15,53 @@ PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 def result(name, *failures):
     return {"name": name, "failures": list(failures)}
+
+
+HANGS = f"""#!{sys.executable}
+import subprocess
+subprocess.run(["sh", "-c", "sleep 3; touch alive"], start_new_session=True)
+"""
+
+
+class CollectTest(unittest.TestCase):
+    def test_a_rasp_past_the_time_limit_leaves_no_tool_running(self):
+        saved = sweep.TIMEOUT_S, sweep.GRACE_S
+        sweep.TIMEOUT_S, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    gate.collect(root, str(rasp))
+                time.sleep(3)
+                self.assertFalse(Path(root, "alive").exists())
+        finally:
+            sweep.TIMEOUT_S, sweep.GRACE_S = saved
+
+    def test_a_rasp_past_the_memory_limit_is_not_compared(self):
+        saved = sweep.MEMORY_LIMIT_MB, sweep.GRACE_S
+        sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, "was stopped at"):
+                    gate.collect(root, str(rasp))
+        finally:
+            sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
+
+
+class DetailTest(unittest.TestCase):
+    def test_high_memory_names_the_heaviest_process(self):
+        heaviest = {"mb": 3000.5, "command": "clang-format a.h"}
+        lint = {"heaviest": heaviest, "stderr_tail": "warning: other"}
+        failure = {"class": "high memory", "command": "lint"}
+        self.assertEqual(
+            gate.detail({"stability": {"commands": {"lint": lint}}}, failure),
+            "3000.5 MB in clang-format a.h",
+        )
 
 
 class LostFindingsTest(unittest.TestCase):
@@ -81,6 +134,21 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
         self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
 
+    def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
+        entry = {
+            "repo": "a/a",
+            "class": "lost finding",
+            "command": "lint",
+            "rule": "F401",
+            "count": 2,
+            "issue": 7,
+        }
+        for count, new in ((1, 0), (2, 0), (3, 1)):
+            verdict = gate.judge(
+                [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, count)
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(
@@ -121,6 +189,19 @@ class ManifestTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompareTest(unittest.TestCase):
+    def test_a_lost_finding_says_how_many_were_lost(self):
+        from unittest import mock
+
+        found = collections.Counter({("F401", "a.py", 1): 1, ("F401", "b.py", 2): 2})
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate, "collect", side_effect=[{**empty, "lint": found}, empty]
+        ):
+            failures = gate.compare("any", "old", "new")
+        self.assertEqual([failure["count"] for failure in failures], [3])
 
 
 class RunTest(unittest.TestCase):
@@ -169,6 +250,15 @@ class RunTest(unittest.TestCase):
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
-        self.assertEqual(known, [])
+        names = {repo["name"] for repo in repos}
+        self.assertTrue(known)
+        for entry in known:
+            self.assertIn(entry["repo"], names)
+            self.assertIsInstance(entry["issue"], int)
+        keys = [
+            tuple(entry.get(key) for key in ("repo", "class", "command", "rule"))
+            for entry in known
+        ]
+        self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

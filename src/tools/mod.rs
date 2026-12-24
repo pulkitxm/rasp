@@ -410,7 +410,8 @@ fn format_groups<K: Ord + Copy + Sync>(
                 .get(*at)
                 .is_some_and(|(_, text)| text.len() > LARGE_FILE)
         };
-        let (large, small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        let (large, mut small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        small.sort_by_key(|at| std::cmp::Reverse(files.get(*at).map(|(_, text)| text.len())));
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
