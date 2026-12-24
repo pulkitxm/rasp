@@ -1104,7 +1104,7 @@ fn every_file_keeps_its_line_in_a_report_of_json_lines() {
     let repo = Repo::new(&[
         ("rasp.toml", ""),
         ("a.py", "x=1\n"),
-        ("web/rasp.toml", "[fmt.python]\nline-length = 60\n"),
+        ("web/rasp.toml", "[fmt.python]\nprint_width = 60\n"),
         ("web/b.py", "x=1\n"),
     ]);
     let run = repo.rasp(
