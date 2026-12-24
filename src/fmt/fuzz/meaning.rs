@@ -1225,10 +1225,45 @@ fn squeezed(text: &str) -> String {
 }
 
 pub(super) fn markdown(before: &str, after: &str) -> Result<bool, String> {
-    if before.contains("$$") {
+    if before.contains("$$") || before.lines().any(opens_note_in_note) {
         return Ok(false);
     }
-    compare(before, after, |text| Some(rendered(&page(text))))
+    let shown = compare(before, after, |text| Some(rendered(&page(text))));
+    if shown.is_err() && before.contains('\t') {
+        let spaced = |text: &str| Some(rendered(&page(&without_opening_tabs(text))));
+        return compare(before, after, spaced).or(shown);
+    }
+    shown
+}
+
+fn opens_note_in_note(line: &str) -> bool {
+    let line = line.trim_start_matches(|c: char| c.is_whitespace() || "-*+>".contains(c));
+    line.strip_prefix("[^")
+        .and_then(|note| note.split_once("]:"))
+        .is_some_and(|(_, text)| text.trim_start().starts_with("[^"))
+}
+
+fn without_opening_tabs(text: &str) -> String {
+    let mut plain = String::new();
+    for line in text.split_inclusive('\n') {
+        let mut column = 0;
+        let mut opens = true;
+        for c in line.chars() {
+            opens &= c.is_whitespace() || c.is_ascii_digit() || "-*+>.)".contains(c);
+            let width = if c == '\t' && opens {
+                4 - column % 4
+            } else {
+                1
+            };
+            if c == '\t' && opens {
+                plain.extend(std::iter::repeat_n(' ', width));
+            } else {
+                plain.push(c);
+            }
+            column += width;
+        }
+    }
+    plain
 }
 
 fn cells(line: &str) -> usize {
@@ -1434,7 +1469,13 @@ impl Page {
             self.fence = None;
         }
         let content = line.trim_start().trim_start_matches(['>', ' ']);
-        let is_deep = column_of(line) >= 4;
+        let column = column_of(line);
+        let is_deep = column
+            >= if column >= self.item {
+                self.item + 4
+            } else {
+                4
+            };
         let is_code = is_deep && (self.ends_blank() || self.in_code);
         self.in_code = is_code && self.item == 0 || self.in_code && line.trim().is_empty();
         if ["```", "~~~"].iter().any(|run| content.starts_with(run)) && !is_code {
@@ -1448,6 +1489,9 @@ impl Page {
                     self.fence_column = column_of(line);
                     self.fence_depth = depth;
                     self.fence_length = length;
+                    if self.fence_column < self.item {
+                        self.item = 0;
+                    }
                     opener
                 }
                 open if open == opener
@@ -1481,7 +1525,8 @@ impl Page {
             } else {
                 indent.saturating_sub(self.item)
             };
-            if inner < 4 && !is_blank(&line) && !opens {
+            let leaves_item = self.item > 0 && quotes(&line) < self.item;
+            if inner < 4 && !is_blank(&line) && !opens && !leaves_item {
                 return line;
             }
             self.in_table = false;
@@ -1500,7 +1545,7 @@ impl Page {
         if inner >= 4 {
             let below_block = self.lines.last().is_some_and(|last| {
                 let last = &last[quotes(last)..];
-                last.starts_with('#') || last.starts_with("<!--")
+                last.starts_with('#') || last.starts_with("<!--") || is_rule(last)
             });
             return if self.ends_blank() || below_block {
                 line
@@ -1519,7 +1564,7 @@ impl Page {
         let is_other = matches!(name, "-" | "*" | "+")
             || name.starts_with('#')
             || name.starts_with("<!--")
-            || header.starts_with("    ")
+            || (header.starts_with("    ") && quotes(&header) >= self.item + 4)
             || is_rule(&header)
             || (item_width(name) > 0 || quotes(&header) >= self.item) && quotes(&line) < self.item;
         let depth = |line: &str| line[..quotes(line)].matches('>').count();
@@ -1527,12 +1572,23 @@ impl Page {
             .lines
             .iter()
             .rev()
-            .take_while(|above| !is_blank(above))
-            .any(|above| depth(above) > depth(&header));
+            .take_while(|above| {
+                !is_blank(above)
+                    && !above.trim_end().ends_with("]:")
+                    && item_width(&above[quotes(above)..]) == 0
+                    && !opens_html(&above[quotes(above)..])
+            })
+            .any(|above| {
+                depth(above) > depth(&header) && !above[quotes(above)..].starts_with("<!--")
+            });
         if is_blank(&header)
             || is_other
             || is_lazy
-            || (item_width(name) == 0 && quotes(&header) < self.item && !self.ends_blank())
+            || (item_width(name) == 0
+                && quotes(&header) < self.item
+                && !self.ends_blank()
+                && !self.ends_in_open_fence()
+                && !self.ends_in_empty_item())
             || depth(&header) != depth(&line)
             || cells(&header[quotes(&header) + item_width(name).min(name.len())..]) != cells(&line)
         {
@@ -1582,6 +1638,13 @@ impl Page {
                 .is_some_and(|tag| tag.trim_end().ends_with("%}"));
     }
 
+    fn ends_in_open_fence(&self) -> bool {
+        self.lines.last().is_some_and(|last| {
+            let text = last.trim_start_matches(|c: char| c == ' ' || "-*+>".contains(c));
+            text.starts_with("```") || text.starts_with("~~~")
+        })
+    }
+
     fn ends_in_empty_item(&self) -> bool {
         let is_bare = |line: &str| matches!(line[quotes(line)..].trim(), "-" | "*" | "+");
         let Some(last) = self.lines.last().filter(|last| is_bare(last)) else {
@@ -1589,39 +1652,19 @@ impl Page {
         };
         self.lines.iter().rev().nth(1).is_none_or(|above| {
             let width = item_width(&above[quotes(above)..]);
-            is_blank(above) || is_bare(above) || width > 0 && quotes(last) < quotes(above) + width
+            is_blank(above)
+                || is_bare(above)
+                || quotes(last) == 0 && above.starts_with('>')
+                || width > 0 && quotes(last) < quotes(above) + width
         })
-    }
-
-    fn joins_task(&self, content: &str, indent: usize) -> bool {
-        let Some(last) = self.lines.last() else {
-            return false;
-        };
-        let Some(task) = last
-            .trim_start_matches(['>', ' '])
-            .strip_prefix(['-', '*', '+'])
-        else {
-            return false;
-        };
-        if !task.is_empty() && !task.starts_with(' ') {
-            return false;
-        }
-        let opens_block = content.starts_with(['-', '*', '+', '>', '#', '`', '~', '|', '<']);
-        match task.trim() {
-            "" => {
-                indent > 1
-                    && self.ends_in_empty_item()
-                    && ["[ ] ", "[x] "]
-                        .iter()
-                        .any(|task| content.starts_with(task))
-            }
-            "[x]" | "[X]" | "[ ]" => !content.is_empty() && !opens_block,
-            _ => false,
-        }
     }
 
     fn note(&mut self, mut line: String, content: &str, indent: usize) -> Option<String> {
         let inside = &content[quotes(content)..];
+        let indent = [self.item, self.outer_item, 0]
+            .iter()
+            .find_map(|&item| indent.checked_sub(item))
+            .unwrap_or(indent);
         let label = inside
             .strip_prefix("[^")
             .and_then(|rest| rest.split_once("]:"));
@@ -1638,7 +1681,9 @@ impl Page {
             .any(|opens| opens);
         let continues = !below_definition
             && self.lines.last().is_some_and(|last| {
+                let text = last[quotes(last)..].trim_end();
                 !is_blank(last)
+                    && item_width(text) <= text.len()
                     && !last.contains("]:")
                     && !last.contains("-->")
                     && !last.trim_start().starts_with("```")
@@ -1710,7 +1755,10 @@ impl Page {
     }
 
     fn add(&mut self, line: &str) {
-        let spaced = if self.fence.is_none() {
+        let spaced = if self.fence.is_none() && line.trim_start_matches(['>', ' ']).starts_with('#')
+        {
+            line.replace('\t', " ")
+        } else if self.fence.is_none() {
             without_quoted_tabs(line)
         } else {
             line.to_owned()
@@ -1721,6 +1769,10 @@ impl Page {
         let content = line.trim_start_matches([' ', '\t']);
         let fenced = self.fenced(line);
         let is_plain = self.item == 0 && self.fence_depth == 0;
+        if fenced && is_plain && self.fence_column > 0 && line.starts_with('\t') {
+            self.lines.push(line.replacen('\t', "    ", 1));
+            return;
+        }
         if fenced && (is_plain || !line.starts_with("  ")) {
             self.lines.push(line.to_owned());
             return;
@@ -1740,7 +1792,11 @@ impl Page {
         }
         let written = line.clone();
         let is_row = |c: char| matches!(c, '|' | '-' | ':') || c.is_whitespace();
+        let below_rule = indent >= 4
+            && (self.lines.last().is_some_and(|last| is_rule(last))
+                || self.item == 0 && self.ends_blank());
         if !inside.starts_with("- ")
+            && !below_rule
             && inside.contains('-')
             && inside.chars().all(is_row)
             && !is_delimiter_row(&line)
@@ -1753,22 +1809,66 @@ impl Page {
             .map_or(indent, |at| quotes(content).saturating_sub(at + 2));
         self.track_item(&line, inside, indent);
         let line = self.row(line, indent_inside);
-        self.part_blocks(&line, content, indent_inside);
-        if self.joins_task(content, indent)
-            && let Some(last) = self.lines.last_mut()
-        {
-            last.truncate(last.trim_end().len());
-            last.push(' ');
-            last.push_str(content);
-        } else {
-            if line != written {
-                self.written = Some((self.lines.len(), written));
-            }
-            self.lines.push(line);
+        let underlines = ['-', '=']
+            .iter()
+            .any(|mark| inside.trim_end().chars().all(|c| c == *mark));
+        let below_note = !inside.is_empty()
+            && self.lines.last().is_some_and(|last| {
+                let target = last
+                    .strip_prefix("    \\[^")
+                    .and_then(|note| note.split_once("]: "));
+                target.is_some_and(|(_, target)| !target.contains(char::is_whitespace))
+            });
+        if below_note {
+            self.lines.push(String::new());
         }
+        let line = if below_note && underlines {
+            line.replacen(inside, &format!("\\{inside}"), 1)
+        } else {
+            line
+        };
+        self.part_blocks(&line, content, indent_inside);
+        if line != written {
+            self.written = Some((self.lines.len(), written));
+        }
+        self.lines.push(line);
     }
 
     fn finish(mut self) -> String {
+        for at in (1..self.lines.len()).rev() {
+            let text = self.lines[at].trim_start_matches(['>', ' ']).to_owned();
+            let above = &self.lines[at - 1];
+            let opens = above.trim_start_matches(['>', ' ']);
+            let is_open = ["[ ]", "[x]", "[X]"].iter().any(|task| {
+                opens.ends_with(' ')
+                    && opens.trim_end().strip_suffix(task).is_some_and(|marker| {
+                        item_width(marker) == marker.len() && !marker.is_empty()
+                    })
+            });
+            let continues = !text.is_empty()
+                && item_width(&text) == 0
+                && !text.starts_with(['#', '`', '~'])
+                && !opens_html(&text);
+            if is_open && continues {
+                let joined = format!("{} {text}", above.trim_end());
+                self.lines[at - 1] = joined;
+                drop(self.lines.remove(at));
+            }
+        }
+        let bare = |line: &str| matches!(line[quotes(line)..].trim(), "-" | "*" | "+");
+        for at in 1..self.lines.len() {
+            let line = self.lines[at].trim();
+            let ends = self.lines.get(at + 1).is_none_or(|next| {
+                let next = &next[quotes(next)..];
+                next.is_empty() || item_width(next) > 0
+            });
+            if ends && matches!(line, "[x]" | "[X]" | "[ ]") && bare(&self.lines[at - 1]) {
+                self.lines[at] = self.lines[at]
+                    .replace('[', "(")
+                    .replace(']', ")")
+                    .replace('X', "x");
+            }
+        }
         for line in &mut self.lines {
             for (task, word) in [("[x]", "(x)"), ("[X]", "(x)"), ("[ ]", "( )")] {
                 if let Some(marker) = line.trim_end().strip_suffix(task)
@@ -1791,7 +1891,8 @@ fn page(text: &str) -> String {
     let text = text
         .replace("\r\n", "\n")
         .replace('\r', "\n")
-        .replace(['\u{b}', '\u{85}'], "x");
+        .replace('\u{85}', "x")
+        .replace("[^]", "[\\^]");
     let mut text = without_front_blanks(text);
     if let Some(rest) = text
         .strip_prefix("+++")
@@ -1818,10 +1919,40 @@ fn page(text: &str) -> String {
         }
     });
     let mut page = Page::default();
-    for line in text.lines() {
-        page.add(line);
+    let front = front_lines(text);
+    for (at, line) in text.lines().enumerate() {
+        let is_shown = page.fence.is_none();
+        let line = if is_shown {
+            line.replace('\u{b}', "x")
+        } else {
+            line.to_owned()
+        };
+        if at > front && is_shown && page.ends_blank() && line.trim_end() == "---" {
+            page.add("***");
+        } else if is_shown
+            && !line.is_empty()
+            && line.contains('\u{c}')
+            && line.chars().all(|c| matches!(c, '\u{c}' | ' '))
+        {
+            page.lines.push("&#32;".to_owned());
+        } else {
+            page.add(&line);
+        }
     }
     page.finish()
+}
+
+fn front_lines(text: &str) -> usize {
+    let mut lines = text.lines().enumerate();
+    let opens = lines
+        .next()
+        .is_some_and(|(_, line)| line.trim_end() == "---")
+        && text
+            .lines()
+            .nth(1)
+            .is_some_and(|line| !line.trim().is_empty());
+    let mut ends = lines.filter(|(_, line)| matches!(line.trim_end(), "---" | "..."));
+    ends.next().map_or(0, |(at, _)| if opens { at } else { 0 })
 }
 
 fn is_delimiter_row(line: &str) -> bool {
@@ -1856,6 +1987,7 @@ fn rendered(text: &str) -> Vec<String> {
     let mut code = false;
     let mut embedded = false;
     let mut is_page = false;
+    let mut is_style = false;
     for event in Parser::new_ext(text, options) {
         match event {
             Event::Text(text) if code => run.push_str(&text),
@@ -1870,6 +2002,7 @@ fn rendered(text: &str) -> Vec<String> {
                 if let Tag::CodeBlock(kind) = &tag {
                     code = true;
                     embedded = matches!(kind, CodeBlockKind::Fenced(info) if !info.is_empty());
+                    is_style = matches!(kind, CodeBlockKind::Fenced(info) if matches!(info.trim(), "css" | "scss" | "less"));
                     is_page = matches!(kind, CodeBlockKind::Fenced(info) if matches!(info.trim(), "md" | "markdown"));
                 }
                 if matches!(tag, Tag::MetadataBlock(_)) {
@@ -1899,6 +2032,9 @@ fn rendered(text: &str) -> Vec<String> {
                     if std::mem::take(&mut is_page) {
                         units.extend(rendered(&page(&run)));
                     } else if embedded {
+                        if is_style {
+                            run = run.replace("<!--", " ").replace("-->", " ");
+                        }
                         let mut words = code_words_of(&run);
                         if run.contains("<!--") {
                             words.sort_unstable();
@@ -1933,11 +2069,17 @@ fn rendered(text: &str) -> Vec<String> {
         }
     }
     units.extend(flushed(&mut run));
+    while let Some(at) = units
+        .windows(2)
+        .position(|pair| pair[0] == "Paragraph" && pair[1] == "/Paragraph")
+    {
+        drop(units.drain(at..at + 2));
+    }
     units
 }
 
 fn flushed(run: &mut String) -> Option<String> {
-    let text = squeezed(&std::mem::take(run));
+    let text = squeezed(&std::mem::take(run)).replace("]: ", "]:");
     (!text.is_empty()).then_some(text)
 }
 
@@ -2246,6 +2388,22 @@ fn the_markdown_check_finds_what_changes_a_page() {
         ("- [x] a\n", "- [ ] a\n"),
         ("a  \nb\n", "a\nb\n"),
         ("# a\n", "## a\n"),
+        ("```\n\ta\n```\n", "```\na\n```\n"),
+        ("-\n\t\t\tf\n", "-       f\n"),
+        ("```\na\tb\n```\n", "```\na   b\n```\n"),
+        ("[r]: x\n    [^1]: y\n-\n", "[r]: x\n    [^1]: y\n\n---\n"),
+        ("---\n\n}\n\n---\n.\n---\n", "---\n\n}\n\n---\n\n.\n"),
+        (
+            "```json\n{\u{b}\"a\": 1}\n```\n",
+            "```json\n{ \"b\": 1 }\n```\n",
+        ),
+        (
+            "- | g | h |\n  |-|-|\n|\nx\n",
+            "- | g | h |\n  |-|-|\n  |\n  x\n",
+        ),
+        ("a\n\n\u{c}b\n", "a\n"),
+        ("- [ ]\n  a\n", "- [ ] a\n"),
+        ("-\n  [x] a\n", "- [x] a\n"),
     ] {
         assert!(markdown(before, after).is_err(), "{before:?} -> {after:?}");
     }
@@ -2256,6 +2414,16 @@ fn the_markdown_check_finds_what_changes_a_page() {
         ("* a\n* b\n", "- a\n- b\n"),
         ("```md\n*a*\n```\n", "```md\n_a_\n```\n"),
         ("{% x %}\n***\n", "{% x %}\n***\n"),
+        ("-\n\t\t\tf\n", "-       \tf\n"),
+        ("[r]:x\n    [^1]:y\n-\n", "[r]: x\n    [^1]: y\n\n\\-\n"),
+        ("[r]:x\n    [^][r]:\n", "[r]: x\n\n[^][r]:\n"),
+        ("---\n\n}\n\n---\n.\n---\n", "---\n\n}\n\n---\n\n.\n---\n"),
+        (
+            "```json\n{\u{b}\"a\": 1}\n```\n",
+            "```json\n{ \"a\": 1 }\n```\n",
+        ),
+        ("---\n    |-\n", "***\n\n    |-\n"),
+        (" \u{c}\n>\n", ">\n"),
     ] {
         assert_eq!(markdown(before, after), Ok(true), "{before:?} -> {after:?}");
     }

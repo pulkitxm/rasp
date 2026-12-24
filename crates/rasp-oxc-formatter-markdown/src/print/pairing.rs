@@ -6,7 +6,7 @@
 //! `oxc_markdown_parser::attention::pairs`; the result must be the tree being printed.
 //! When it is not, the paragraph is printed again with its markers as written.
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, ops::Range};
 
 use oxc_markdown_parser::{
     Constructs, Span,
@@ -197,30 +197,58 @@ fn forbidden_by_three(opener: Run, closer: Run) -> bool {
 }
 
 pub fn prints_a_broken_pair(flat: &str, marks: &[Mark]) -> bool {
+    let mut pairs = PairReader::new(flat);
     marks.iter().any(|mark| match *mark {
         Mark::Delimiter { open, close, strong } if !flat[open as usize..].starts_with('~') => {
             let marker = flat.as_bytes()[open as usize];
-            breaks_rule_of_three(flat, Span::new(open, close + 1 + u32::from(strong)), marker)
+            pairs.breaks_rule_of_three(Span::new(open, close + 1 + u32::from(strong)), marker)
         }
         _ => false,
     })
 }
 
-pub fn breaks_rule_of_three(source: &str, span: Span, marker: u8) -> bool {
-    let bytes = source.as_bytes();
-    let constructs = Constructs::markdown();
-    let run_around = |at: usize| {
+pub struct PairReader<'a> {
+    source: &'a str,
+    constructs: Constructs,
+    opener: Option<(Range<usize>, Run)>,
+    closer: Option<(Range<usize>, Run)>,
+}
+
+impl<'a> PairReader<'a> {
+    pub fn new(source: &'a str) -> Self {
+        Self { source, constructs: Constructs::markdown(), opener: None, closer: None }
+    }
+
+    pub fn breaks_rule_of_three(&mut self, span: Span, marker: u8) -> bool {
+        let opener = self.run_around(span.start as usize, marker, self.opener.as_ref());
+        let closer = self.run_around(span.end as usize - 1, marker, self.closer.as_ref());
+        let forbidden = forbidden_by_three(opener.1, closer.1);
+        self.opener = Some(opener);
+        self.closer = Some(closer);
+        forbidden
+    }
+
+    fn run_around(
+        &self,
+        at: usize,
+        marker: u8,
+        last: Option<&(Range<usize>, Run)>,
+    ) -> (Range<usize>, Run) {
+        if let Some((range, run)) = last
+            && range.contains(&at)
+        {
+            return (range.clone(), *run);
+        }
+        let bytes = self.source.as_bytes();
         let before = bytes[..at].iter().rev().take_while(|&&byte| byte == marker).count();
         let after = bytes[at..].iter().take_while(|&&byte| byte == marker).count();
         let (start, end) = (at - before, at + after);
         let beside = |c: Option<char>| c.map(|c| if matches!(c, '*' | '_') { '!' } else { c });
-        let previous = source[..start].chars().next_back();
-        let next = source[end..].chars().next();
-        Run::new(marker, end - start, beside(previous), beside(next), &constructs)
-    };
-    let opener = run_around(span.start as usize);
-    let closer = run_around(span.end as usize - 1);
-    forbidden_by_three(opener, closer)
+        let previous = self.source[..start].chars().next_back();
+        let next = self.source[end..].chars().next();
+        let run = Run::new(marker, end - start, beside(previous), beside(next), &self.constructs);
+        (start..end, run)
+    }
 }
 
 /// How many characters of a run its markers take, and how far they reach from its start and its end.

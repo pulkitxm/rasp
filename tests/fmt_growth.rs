@@ -179,11 +179,17 @@ fn long_svelte_tags_and_code_format_in_linear_time() {
 fn long_markdown_lists_beside_template_tags_format_in_linear_time() {
     assert_formats_in_time("tags.md", &"- a\n{% x %}\n".repeat(100_000));
     assert_formats_in_time("apart.md", &"- a\n\n{% x %}\n\n".repeat(50_000));
+    assert_formats_in_time("empty.md", &"{% x %}\n- \n".repeat(50_000));
     assert_formats_in_time("columns.md", &"- a\n\n - b\n\n{% x %}\n\n".repeat(30_000));
 }
 
 #[test]
 fn many_markdown_links_and_emphases_on_one_line_format_in_linear_time() {
     assert_formats_in_time("links.md", &"[a](b\\)c) *d* ".repeat(60_000));
+    assert_formats_in_time("titles.md", &"[a](b 'c') ".repeat(60_000));
+    assert_formats_in_time("codes.md", &"``a`` ".repeat(100_000));
+    let marks = |mark: &str| mark.repeat(50_000) + "a" + &mark.repeat(50_000) + "\n";
+    assert_formats_in_time("stars.md", &marks("*"));
+    assert_formats_in_time("underlines.md", &marks("_"));
     assert_formats_in_time("nested.md", &"![a [b](c) *d*](e) ".repeat(40_000));
 }

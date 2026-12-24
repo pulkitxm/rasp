@@ -100,14 +100,20 @@ fn push_target<'a>(
             parts.push_str("](");
             let written = f.context().slice(destination.span);
             let inside_open_link = || {
-                let line = source[..span.start as usize].rsplit('\n').next().unwrap_or_default();
-                line.rsplit_once("](").is_some_and(|(_, open)| !open.contains([')', ' ', '\t']))
+                open_target(source, span)
+                    .is_some_and(|open| !open.trim_start().contains([')', ' ', '\t']))
             };
             if memchr::memchr2(b'(', b')', url.as_bytes()).is_some()
                 && !written.contains(['<', ' ', '\n'])
                 && inside_open_link()
             {
                 parts.push_str(written);
+            } else if title.is_none()
+                && has_blank_edge(source, destination.span)
+                && inside_open_link()
+            {
+                parts.push_str(" ");
+                parts.push_str(if url.is_empty() { "" } else { print_url(&url, false, f) });
             } else {
                 parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
             }
@@ -115,7 +121,10 @@ fn push_target<'a>(
                 let cooked = decode::title(source, title);
                 if !cooked.is_empty() {
                     parts.push_str(" ");
-                    parts.push_lines(print_title(&cooked, f));
+                    let printed = print_title(&cooked, f);
+                    parts.push_lines(
+                        title_in_open_title(printed, title, span, f).unwrap_or(printed),
+                    );
                 }
             }
             parts.push_str(")");
@@ -125,6 +134,35 @@ fn push_target<'a>(
             parts.push_str(print_label(label, f));
         }
     }
+}
+
+fn open_target(source: &str, link: Span) -> Option<&str> {
+    let before = &source[..link.start as usize];
+    let open = &before[before.rfind("](")? + 2..];
+    (!open.trim_start().contains('\n')).then_some(open)
+}
+
+fn title_in_open_title<'a>(
+    printed: &str,
+    title: &[Segment],
+    span: Span,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text().as_str();
+    let inside = title.first().zip(title.last())?;
+    let written = source.get(inside.0.span.start as usize..inside.1.span.end as usize)?;
+    if written == printed || written.contains('\n') {
+        return None;
+    }
+    let open = open_target(source, span)?;
+    (open.contains(['"', '\'', '(']) && !open.contains(')')).then_some(written)
+}
+
+fn has_blank_edge(source: &str, destination: Span) -> bool {
+    let bytes = source.as_bytes();
+    let is_blank =
+        |at: usize| bytes.get(at).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n'));
+    is_blank(destination.end as usize) || is_blank((destination.start as usize).wrapping_sub(1))
 }
 
 /// Each child as its source text, split into words for wrapping only.
@@ -310,6 +348,13 @@ fn print_title<'a>(title: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
             _ if Some(c) == quote => {
                 out.push('\\');
                 out.push(c);
+            }
+            '\n' => {
+                out.push('\n');
+                let line = title[i + 1..].lines().next().unwrap_or_default();
+                if super::opens_or_underlines(line.trim_end()) {
+                    out.push_str("    ");
+                }
             }
             _ => out.push(c),
         }

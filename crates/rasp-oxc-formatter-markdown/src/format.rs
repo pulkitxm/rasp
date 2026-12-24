@@ -324,11 +324,12 @@ fn holds_prose(front_matter: &FrontMatter<'_>) -> bool {
     };
     let opens_blank = front_matter.value.lines().next().is_some_and(|line| line.trim().is_empty());
     front_matter.language() == "yaml"
-        && match lines.next() {
-            Some(line) if opens_blank => !starts_with_key(line),
-            Some(line) => !is_data(line),
-            None => opens_blank && front_matter.value.contains('#'),
-        }
+        && (front_matter.value.lines().any(|line| line.starts_with("--- "))
+            || match lines.next() {
+                Some(line) if opens_blank => !starts_with_key(line),
+                Some(line) => !is_data(line),
+                None => opens_blank && front_matter.value.contains('#'),
+            })
 }
 
 fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {

@@ -2551,3 +2551,23 @@ A key without `?` has to fit on one line. rasp keeps the `?` where a text inside
 ## CSS, SCSS and Less: a file that would lose a sign or a letter is refused
 
 After formatting, rasp compares how often each sign and letter stands in both texts. Blanks, commas, semicolons, quotes, backslashes, digits and dots are free to change, and so is the exponent of a number. For any other difference, such as `b: (;>>>{})`, which would lose two `>`, rasp reports an error and leaves the file as it is. Prettier 3.10.3 has no such check. The check is off for files with front matter and with sorted Tailwind classes, and it does not cover styles inside pages.
+
+## Markdown: a task box on a line of its own does not move
+
+GitHub reads `[ ]` as a task box only when it follows the list marker on the same line and a blank and text follow it on that line. Prettier joins `-` with a `[ ] a` on the next line, and `- [x]` with the text below it, and both turn plain text into a task. rasp keeps those line breaks.
+
+## Markdown: a list below a line that only looks like a tag stays as written
+
+`<0>` is no tag on GitHub, but Prettier reads such a line as an HTML block. rasp prints a list below such a line with its own blank lines and indents, because a moved marker would join the text or leave the list.
+
+## Markdown: a title line that would open a block keeps an indent
+
+When a line in the title of a link or a definition starts with `>`, `#` or another block marker, rasp puts four spaces before it. Prettier drops the indent, and the line then opens a quote or a heading.
+
+## Markdown: a blank link address in the brackets of an open link keeps its blank
+
+`[]([]( ))` stays as written. Prettier prints `[]([]())`, which readers pair differently.
+
+## Markdown: an ignore comment in a list item keeps the empty line below it
+
+`<!-- prettier-ignore -->` and the block below it stay apart when the source has an empty line between them. Without it the item becomes a tight one.

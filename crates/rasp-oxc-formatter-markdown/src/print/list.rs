@@ -96,7 +96,11 @@ pub fn write_list<'a>(
         }
 
         let prefix: &'a str = f.allocator().alloc_str(&prefix);
-        write!(f, text(prefix));
+        let below_marker = item.checkbox.as_ref().is_some_and(|checkbox| {
+            let source = f.context().source_text();
+            source.bytes_contain(item.marker.end, checkbox.span.start, b'\n')
+        });
+        write!(f, text(if below_marker { prefix.trim_end() } else { prefix }));
 
         f.context().enter_container(Container::Indent(prefix.len()));
         let directive = f.context().in_directive().take();
@@ -105,6 +109,9 @@ pub fn write_list<'a>(
             && matches!(item.children.first(), Some(Block::Paragraph(_) | Block::Heading(_)))
             && item_makes_rule(item, marker, f);
         let body = format_with(|f| {
+            if below_marker {
+                write!(f, hard_line_break());
+            }
             if escaped {
                 write!(f, token("\\"));
             }
@@ -127,7 +134,15 @@ fn write_list_item<'a>(
     (loose, keeps_blank): (bool, bool),
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
-    write!(f, token(checkbox));
+    let below_checkbox = item.checkbox.as_ref().is_some_and(|checkbox| {
+        let source = f.context().source_text().as_str();
+        source[checkbox.span.end as usize..].starts_with('\n')
+    });
+    write!(f, token(if below_checkbox { checkbox.trim_end() } else { checkbox }));
+    let checkbox = if below_checkbox { "" } else { checkbox };
+    if below_checkbox {
+        write!(f, hard_line_break());
+    }
 
     // Non-first children (and a first child that is a list) sit `tabWidth - prefix` further in,
     // capped at 3 (4+ would read as indented code).
@@ -236,8 +251,25 @@ fn is_loose_item(
     next: Option<&ListItem<'_>>,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    item.spread
+    (item.spread && !is_parted_by_quote_marks(item, f))
         || next.is_some_and(|next| f.context().has_blank_between(item.span.end, next.span.start))
+}
+
+fn is_parted_by_quote_marks(item: &ListItem<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let source = f.context().source_text();
+    let mut parted = item
+        .children
+        .windows(2)
+        .filter(|pair| f.context().has_blank_between(pair[0].span().end, pair[1].span().start));
+    parted.all(|pair| {
+        let gap = source.slice_range(pair[0].span().end, pair[1].span().start);
+        let lines = gap.split('\n').skip(1);
+        matches!(pair[0], Block::Blockquote(_))
+            && lines
+                .clone()
+                .take(lines.count().saturating_sub(1))
+                .all(|line| line.matches('>').count() > f.context().quotes())
+    })
 }
 
 /// Whether this list prints the alternate marker (`*` / `)`).

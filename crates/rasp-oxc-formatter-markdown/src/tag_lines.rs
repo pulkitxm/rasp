@@ -2,11 +2,46 @@ use std::ops::Range;
 
 use oxc_markdown_parser::ast::{Block, CodeBlockKind, ListItem, Root};
 
+use crate::print::opens_or_underlines;
+
 #[derive(Clone, Copy)]
 pub enum Container {
     Quote,
     Item(usize),
     Other,
+}
+
+struct Edit {
+    at: usize,
+    until: usize,
+    before: String,
+    reached: Option<usize>,
+}
+
+fn prefix_of(before: &str) -> String {
+    before.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }).collect()
+}
+
+fn list_below(source: &str, tag: Range<usize>) -> Option<Edit> {
+    let line_start = source[..tag.start].rfind('\n').map_or(0, |at| at + 1);
+    let before = source[line_start..tag.start].trim_end_matches([' ', '\t']);
+    if !before.chars().all(|c| matches!(c, '>' | ' ')) {
+        return None;
+    }
+    let mut at = tag.start;
+    for line in source[tag].split_inclusive('\n') {
+        let text = line.trim_start_matches([' ', '\t', '>']);
+        if at > line_start + before.len() + 3
+            && line.len() - text.len() < before.len() + 4
+            && opens_or_underlines(text.trim_end())
+            && !text.starts_with('<')
+            && !text.trim_end().bytes().all(|byte| matches!(byte, b'-' | b'='))
+        {
+            return Some(Edit { at, until: at, before: format!("{before}\n"), reached: None });
+        }
+        at += line.len();
+    }
+    None
 }
 
 pub fn join_tag_lines(
@@ -50,7 +85,8 @@ pub fn join_tag_lines(
             let underlines = !below.is_empty()
                 && ['-', '='].iter().any(|&mark| below.chars().all(|c| c == mark));
             if opens_nothing && !underlines {
-                lines.push((next, tag, before_text, containers_reached(before_tag, containers)));
+                let reached = containers_reached(before_tag, containers);
+                lines.push(Edit { at: next, until: tag, before: prefix_of(before_text), reached });
             }
         }
     });
@@ -65,6 +101,13 @@ pub fn join_tag_lines(
             }
             _ => {}
         });
+        texts.extend(false_tags.iter().map(|tag| {
+            let start = tag.start as usize;
+            source.len() - source[start..].trim_start_matches([' ', '\t']).len()
+        }));
+        for tag in &false_tags {
+            lines.extend(list_below(source, tag.start as usize..tag.end as usize));
+        }
         for tag in false_tags {
             let end = tag.end as usize;
             let next = if source[..end].ends_with('\n') {
@@ -80,10 +123,15 @@ pub fn join_tag_lines(
             let before = &source[line_start..start];
             let depth = |prefix: &str| prefix.matches('>').count();
             if texts.contains(&text) && depth(&source[next..text]) <= depth(before) {
-                lines.push((next, text, before, None));
+                let line = source[text..].lines().next().unwrap_or_default().trim_end();
+                let mut before = prefix_of(before);
+                if opens_or_underlines(line) {
+                    before.push_str(if before.ends_with('>') { "     " } else { "    " });
+                }
+                lines.push(Edit { at: next, until: text, before, reached: None });
             }
         }
-        lines.sort_by_key(|line| line.0);
+        lines.sort_by_key(|line| line.at);
     }
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::new();
@@ -93,13 +141,13 @@ pub fn join_tag_lines(
         joined.push_str(&source[part]);
     };
     let mut copied = 0;
-    for (next, tag, before_text, reached) in lines {
-        copy(&mut joined, &mut moved, copied..next);
-        joined.extend(before_text.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }));
+    for Edit { at, until, before, reached } in lines {
+        copy(&mut joined, &mut moved, copied..at);
+        joined.push_str(&before);
         if let Some(depth) = reached {
             moved.push((joined.len(), depth));
         }
-        copied = tag;
+        copied = until;
     }
     copy(&mut joined, &mut moved, copied..source.len());
     (joined != source).then_some((joined, moved))

@@ -601,3 +601,65 @@ fn markdown_beside_tags_quotes_and_marks_reads_the_same_on_github() {
         ],
     );
 }
+
+#[test]
+fn markdown_that_only_looks_like_a_block_keeps_its_meaning() {
+    becomes(
+        "a.md",
+        &[
+            ("[r]: x\n*\n**\n\n- x\n", "[r]: x\n\n\\*\n**\n\n- x\n"),
+            ("[]([]( ))\n", "[]([]( ))\n"),
+            ("[](c \"[](c (\\)))\n", "[](c \"[](c (\\)))\n"),
+            ("[](a \"\n    >\")\n", "[](a \"\n    >\")\n"),
+            ("[a]: b \"x\n    # y\"\n", "[a]: b \"x\n    # y\"\n"),
+            ("><0>\n    -\n", "> <0>\n>     -\n"),
+            ("><0>\n<0>\n", "> <0>\n> <0>\n"),
+            ("<0>\n- a\n\n  -\n", "<0>\n\n- a\n\n  -\n"),
+            ("---\n:\n--- 3\n---\n", "---\n:\n--- 3\n---\n"),
+            ("- t\n  >>\n      >\n", "- t\n  > >\n      >\n"),
+            ("- >>\n  >\n  u\n", "- > >\n  u\n"),
+            (
+                "g||\n-|-\n|\n    >\n",
+                "| g   |     |\n| --- | --- |\n|\n    >\n",
+            ),
+            (
+                "[Image ``b``]:g\n[Image ``b``][\n",
+                "[Image ``b``]: g\n\n[Image ``b``][\n",
+            ),
+            ("{% a %}\n-\n  b\n", "{% a %}\n-\n  b\n"),
+            (">i<!--\n\t<!-->\n", "> i<!--\n>     <!-->\n"),
+            (
+                "-\n  <!--prettier-ignore-->\n\n  i\n",
+                "- <!--prettier-ignore-->\n\n  i\n",
+            ),
+            ("><!--\n>\n\n>\n", "> <!--\n\n>\n"),
+            ("a\u{b}_1_ b\n", "a\u{b}_1_ b\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_task_box_on_a_line_of_its_own_does_not_move() {
+    becomes(
+        "a.md",
+        &[
+            ("-\n  [ ] a\n", "-\n  [ ] a\n"),
+            ("-\n  [x]\n  a\n", "-\n  [x]\n  a\n"),
+            ("-\n  [ ]\n", "-\n  [ ]\n"),
+            ("- [x]\n  a\n", "- [x]\n  a\n"),
+            ("- [x] a\n", "- [x] a\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_comment_below_a_yaml_text_that_ends_in_an_empty_line_keeps_the_end_marker() {
+    becomes(
+        "a.yaml",
+        &[
+            ("a: |+\n  ab\n\n# c\n...\n", "a: |+\n  ab\n\n# c\n...\n"),
+            ("a: |+\n  ab\n\n# c\n", "a: |+\n  ab\n\n# c\n"),
+            ("a: |+\n  ab\n\n", "a: |+\n  ab\n\n"),
+        ],
+    );
+}

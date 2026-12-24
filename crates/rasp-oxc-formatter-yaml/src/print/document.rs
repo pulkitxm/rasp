@@ -24,7 +24,7 @@ use crate::{
 /// Returns whether the stream ends with a keep-chomped block scalar (computed here anyway),
 /// so `format()` doesn't re-walk the tree for its final newline.
 pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool {
-    let keep_chomped_tail = ends_with_keep_chomped_block(root);
+    let mut keep_chomped_tail = ends_with_keep_chomped_block(root);
     let documents = root.children.as_slice();
 
     for (i, document) in documents.iter().enumerate() {
@@ -39,6 +39,9 @@ pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool
                 // The body's end comments, printed between it and the `...`
                 let anchor = document_end_comment_anchor(document, f);
                 let comments = f.context().comments().take_before(marker.start);
+                if i + 1 == documents.len() {
+                    keep_chomped_tail &= comments.is_empty();
+                }
                 write_end_comments(Some(anchor), comments, f);
             }
             // After a keep-chomped block scalar the verbatim content already ends with a newline;
@@ -57,6 +60,7 @@ pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool
     // (or comments trailing its explicit `...` marker).
     let anchor = documents.last().map(|document| document_end_comment_anchor(document, f));
     let remaining = f.context().comments().take_remaining();
+    keep_chomped_tail &= remaining.is_empty();
     write_end_comments(anchor, remaining, f);
 
     keep_chomped_tail

@@ -14,7 +14,7 @@ use oxc_markdown_parser::{
     Span,
     ast::{
         Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Inline, Liquid,
-        ListMarker, MathBlock,
+        List, ListMarker, MathBlock,
     },
     lexical,
 };
@@ -190,6 +190,20 @@ fn definition_below_tag(
             || definition_below_tag(siblings, index - 1, f))
 }
 
+fn opens_below_its_marker(list: &List<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    matches!(list.marker, ListMarker::Bullet { .. })
+        && list.children.first().is_some_and(|item| {
+            item.children.first().is_some_and(|child| {
+                child.span().start > item.marker.end
+                    && f.context().source_text().bytes_contain(
+                        item.marker.end,
+                        child.span().start,
+                        b'\n',
+                    )
+            })
+        })
+}
+
 fn lazily_continues(block: &Block<'_>) -> bool {
     match block {
         Block::Heading(heading) => matches!(heading.kind, HeadingKind::Setext { .. }),
@@ -241,12 +255,12 @@ pub fn ends_quote_with_a_blank(
     let mut lines = before.rsplit('\n').skip(1);
     lines.next().is_some_and(|line| {
         line.contains('>') && line.trim_matches([' ', '\t', '>', '\r']).is_empty()
-    }) && quote.children.last().is_none_or(ends_in_paragraph)
+    }) && quote.children.last().is_some_and(ends_in_paragraph)
 }
 
 fn ends_in_paragraph(block: &Block<'_>) -> bool {
     match block {
-        Block::Blockquote(quote) if quote.children.is_empty() => return true,
+        Block::Blockquote(quote) if quote.children.is_empty() => return false,
         Block::Blockquote(quote) => quote.children.last(),
         Block::List(list) => list.children.last().and_then(|item| item.children.last()),
         _ => return matches!(block, Block::Paragraph(_)),
@@ -561,7 +575,9 @@ pub fn double_gap(
         Parent::ListItem { loose, .. } => matches!(node, Block::List(_)) || !loose,
         _ => false,
     };
-    let prev_is_ignore = ignore_kind(previous, f) == Some(IgnoreKind::Next);
+    let is_only_gap = siblings.len() == 2 && matches!(parent, Parent::ListItem { loose: true, .. });
+    let prev_is_ignore = ignore_kind(previous, f) == Some(IgnoreKind::Next)
+        && (adjacent || !is_only_gap || is_ignored(siblings, index - 1, f));
     let html_after_html = matches!((previous, node), (Block::HtmlBlock(_), Block::HtmlBlock(_)));
     // A type 7 HTML block can only follow a paragraph without a blank line as a lazy line of a container
     // (a micromark quirk, oxc-markdown-parser DIVERGENCES.md);
@@ -606,7 +622,8 @@ pub fn double_gap(
                 || code_below_tag
                 || (matches!(node, Block::Paragraph(_))
                     && definition_below_tag(siblings, index - 1, f))
-                || (lazily_continues(node) && ends_in_open_row(previous, f))
+                || ((lazily_continues(node) || is_indented_code(node))
+                    && ends_in_open_row(previous, f))
                 || remainder_after_definition())))
 }
 
@@ -720,6 +737,17 @@ pub fn write_block<'a>(
             write!(f, token(if lines { "___" } else { "***" }));
         }
         Block::ThematicBreak(_) => write_thematic_break(index, parent, f),
+        Block::CodeBlock(code)
+            if index > 0
+                && is_indented_code(block)
+                && ends_in_open_row(&siblings[index - 1], f)
+                && !f
+                    .context()
+                    .has_blank_between(siblings[index - 1].span().end, code.span.start) =>
+        {
+            write!(f, text("    "));
+            write_verbatim(code.span, f);
+        }
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
@@ -728,6 +756,17 @@ pub fn write_block<'a>(
             write_html_block(h, is_last_in_root, (after_list, opens_item), f);
         }
         Block::Blockquote(q) => blockquote::write_blockquote(q, f),
+        Block::List(list)
+            if index > 0
+                && matches!(siblings[index - 1], Block::Liquid(_))
+                && opens_below_its_marker(list, f)
+                && !f
+                    .context()
+                    .has_blank_between(siblings[index - 1].span().end, list.span.start) =>
+        {
+            let column = column_of(f.context().source_text().as_str(), list.span.start);
+            write_kept_blocks(&siblings[index..=index], column, f);
+        }
         Block::List(l) => list::write_list(l, siblings, index, f),
         Block::Definition(d)
             if index > 0
@@ -1000,6 +1039,9 @@ fn write_html_block<'a>(
 ) {
     let mut value = join_pieces(&html.lines, f);
     if is_last_in_root {
+        value = value.trim_end_matches(['\n', ' ', '\t']);
+    }
+    if f.context().quotes() > 0 && value.ends_with('\n') {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
     if after_list {
