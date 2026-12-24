@@ -42,6 +42,7 @@ mod recall;
 pub mod resolve;
 mod session;
 mod stdin;
+pub mod undone;
 mod version;
 
 #[derive(Copy, Clone, Debug)]

@@ -276,7 +276,7 @@ impl Inside<'_> {
             Ok(names) => names,
             Err(_) if is_environment() => return None,
             Err(error) => {
-                crate::skipped::report(dir, &error);
+                crate::skipped::read_error(dir, &error);
                 Vec::new()
             }
         };
@@ -319,7 +319,7 @@ impl Inside<'_> {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::report(dir, &error);
+                    crate::skipped::read_error(dir, &error);
                     continue;
                 }
             };
@@ -329,7 +329,7 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name: entry.file_name(),
                 }),
-                Err(error) => crate::skipped::report(&entry.path(), &error),
+                Err(error) => crate::skipped::read_error(&entry.path(), &error),
             }
         }
         names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));

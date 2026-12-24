@@ -108,6 +108,7 @@ fn within_limits(
         }
         check_ignore_files(root, &file, &mut readable)?;
         if ignored(root, &ignore, &file) {
+            crate::skipped::leave_out(&file, "is listed in .sqruffignore");
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);

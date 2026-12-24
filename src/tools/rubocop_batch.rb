@@ -82,6 +82,7 @@ end
 
 format = lambda do |path, text, folder, name|
   turn.synchronize { started = now.call }
+  SyntaxErrors.first = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
@@ -104,18 +105,27 @@ format = lambda do |path, text, folder, name|
   source.close
   turn.synchronize { started = nil }
   after = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
-  [refusal, after]
+  [refusal, SyntaxErrors.first, after]
 ensure
   $stdin = input
   $stdout = output
 end
 
 request['files'].each do |path, text, folder, name|
-  refusal, once = format.call(path, text, folder, name)
+  refusal, broken, once = format.call(path, text, folder, name)
   piped = Gem.win_platform? ? once&.gsub("\r\n", "\n") : once
-  settled = once && piped != text && format.call(path, piped, folder, name) == [nil, once]
+  tried = once && !broken && piped != text
+  settled = tried && format.call(path, piped, folder, name) == [nil, nil, once]
   turn.synchronize do
-    answer.call(refusal ? { 'refused' => refusal } : { (settled ? 'settled' : 'text') => once })
+    answer.call(
+      if refusal
+        { 'refused' => refusal }
+      elsif broken
+        { 'broken' => broken }
+      else
+        { (settled ? 'settled' : 'text') => once }
+      end
+    )
   end
 end
 

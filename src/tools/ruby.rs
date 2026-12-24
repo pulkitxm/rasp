@@ -118,7 +118,7 @@ fn run(
     let mut command = Command::new(rubocop);
     _ = command.args(args).envs(settings).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
+        .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
 fn asks_for_a_server(dir: &Path) -> bool {
@@ -140,7 +140,7 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
         return None;
     }
     for dir in path.ancestors().skip(1) {
-        if dir.as_os_str().is_empty() || HOMES.iter().any(|home| home == dir) {
+        if dir.as_os_str().is_empty() || is_home(dir) {
             break;
         }
         if wanted(dir) {
@@ -151,6 +151,36 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
         }
     }
     None
+}
+
+pub(super) fn config_folders(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().skip(1).filter(|dir| holds(dir, &CONFIGS))
+}
+
+pub(super) fn has_other_settings(path: &Path) -> bool {
+    std::env::var_os("RUBOCOP_OPTS").is_some_and(|options| !options.is_empty())
+        || path
+            .ancestors()
+            .skip(1)
+            .any(|dir| dir.join(".rubocop").exists())
+}
+
+pub(super) fn is_home(dir: &Path) -> bool {
+    HOMES.iter().any(|home| home == dir)
+}
+
+pub(super) fn has_user_config() -> bool {
+    let from_env = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let of_home = HOMES.iter().map(|home| home.join(".config"));
+    HOMES.iter().any(|home| holds(home, &[CONFIG]))
+        || from_env
+            .into_iter()
+            .chain(of_home)
+            .any(|dir| dir.join("rubocop/config.yml").is_file())
+}
+
+pub(super) fn has_gemfile(dir: &Path) -> bool {
+    holds(dir, &["Gemfile", "gems.rb"])
 }
 
 fn holds(dir: &Path, names: &[&str]) -> bool {
@@ -171,9 +201,7 @@ fn run_folder(path: &Path) -> (&Path, String) {
 fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Vec<PathBuf>> {
     let mut projects: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
-        let project = nearest_folder(file, |dir| {
-            holds(dir, &CONFIGS) && holds(dir, &["Gemfile", "gems.rb"])
-        });
+        let project = nearest_folder(file, |dir| holds(dir, &CONFIGS) && has_gemfile(dir));
         projects
             .entry(project.unwrap_or(root))
             .or_default()
@@ -199,7 +227,31 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
+    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
+    {
+        return Err(syntax_error(error));
+    }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
+
+fn syntax_error(error: &str) -> anyhow::Error {
+    if let Some(version) = error.strip_prefix("needs Ruby ") {
+        return crate::fmt::LeftAlone::new(format!(
+            "is written for Ruby {version}, which is not the version RuboCop reads it as; set `TargetRubyVersion: {version}` under AllCops in .rubocop.yml"
+        ))
+        .into();
+    }
+    if let Some(reason) = error.strip_prefix("unreadable: ") {
+        return crate::fmt::LeftAlone::new(format!(
+            "holds characters that RuboCop cannot read ({reason})"
+        ))
+        .into();
+    }
+    anyhow!("rubocop cannot parse it: {error}")
 }
 
 fn undo_text_mode(piped: String) -> String {
@@ -214,7 +266,7 @@ const BATCH: usize = 128;
 
 const DRIVER: &str = include_str!("rubocop_batch.rb");
 
-const CONFIG: &str = ".rubocop.yml";
+pub(super) const CONFIG: &str = ".rubocop.yml";
 
 const PROJECT: [&str; 10] = [
     ".config/.rubocop.yml",
@@ -387,6 +439,7 @@ enum Answer {
     Text(Option<String>),
     Settled(String),
     TimedOut(bool),
+    Broken(String),
     Refused { config: PathBuf, reason: String },
 }
 
@@ -414,6 +467,7 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
                     }),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Broken(error) => Err(syntax_error(&error)),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
         );
@@ -690,9 +744,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
     let projects = by_project(root, files);
     let chunks: Vec<(&Path, Vec<String>)> = projects
         .iter()

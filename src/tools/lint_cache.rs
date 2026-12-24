@@ -119,14 +119,16 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) skipped: Vec<crate::skipped::Skipped>,
+    pub(crate) unlinted: Vec<String>,
+    pub(crate) absent: Vec<super::missing::Absent>,
 }
 
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
             found,
-            deps: BTreeMap::new(),
-            failed: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -184,7 +186,9 @@ impl Prepared {
             }
         }
         for (rel, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            if fresh.failed.iter().any(|failure| failure.path == rel)
+                || fresh.skipped.iter().any(|file| file.path == rel)
+            {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();

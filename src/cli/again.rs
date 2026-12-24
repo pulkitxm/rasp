@@ -81,9 +81,7 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
         return;
     };
     let code = reports.python_code;
-    if let Some(answer) =
-        memory::Linted::new(code, found, &scan.external, scan.checked, scripts, said)
-    {
+    if let Some(answer) = memory::Linted::new(code, found, scan, scripts, said) {
         _ = memory.keep(trail, &reach, &answer);
     }
 }
@@ -112,8 +110,14 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     };
     let found = answer.take_findings();
     let python = Python::Known(answer.code, found, answer.said);
-    let reports = engine_reports(setup, &answer.external, python, script)?;
-    show_lint(setup, started, answer.checked, Vec::new(), reports)
+    let scan = Scan {
+        external: answer.external,
+        checked: answer.checked,
+        python: answer.python_files,
+        scripts: answer.script_files,
+    };
+    let reports = engine_reports(setup, &scan.external, python, script)?;
+    show_lint(setup, started, &scan, Vec::new(), reports)
 }
 
 pub(super) fn remember_format(
@@ -184,6 +188,7 @@ fn repeat_format(
             .others
             .map(|others| output::Others { duration, ..others }),
         captured: answer.captured,
+        unexplained: false,
     };
     let code = ruff.captured.as_ref().map_or(0, |captured| captured.code);
     let (web, _) = format_web(&prepared, flags, None, Some(&ruff), files)?;

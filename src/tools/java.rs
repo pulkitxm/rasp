@@ -251,18 +251,28 @@ pub(crate) enum Engine {
     Pmd,
 }
 
+impl JavaLint {
+    pub(super) const fn families(&self) -> &'static [&'static str] {
+        match self.engine {
+            Engine::Checkstyle => &["checkstyle"],
+            Engine::Pmd => &["pmd"],
+        }
+    }
+}
+
 fn run_java(
+    tool: &str,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
-        .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+        .context("Java is not installed; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = super::kotlin::jvm(java, super::kotlin::Compiler::Quick);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, tool, java))
 }
 
 fn format_on_jvm(
@@ -271,6 +281,9 @@ fn format_on_jvm(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    if !super::kotlin::available() {
+        return Err(super::missing::java_for_google_java_format().into());
+    }
     let mut command: Vec<String> = JAVAC_EXPORTS
         .iter()
         .map(|package| {
@@ -285,7 +298,7 @@ fn format_on_jvm(
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
+    run_java("google-java-format", &command, stdin, dir, limits)
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -313,7 +326,7 @@ fn format_flags(options: &JavaFormat) -> Vec<String> {
         .collect()
 }
 
-fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
+pub(super) fn formats_on_jvm(options: &JavaFormat) -> bool {
     options.runtime.map_or_else(
         || !GOOGLE_JAVA_FORMAT.native(),
         |runtime| matches!(runtime, Runtime::Jvm),
@@ -329,7 +342,7 @@ pub(crate) fn format_identity(
         let style = super::project_formatter::java_style(path, options.style);
         format!("{style:?}")
     })))?;
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
         key.binary(super::kotlin::java()?)?;
         key.env(&super::kotlin::JVM_OPTIONS);
@@ -346,26 +359,23 @@ fn run_format(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         format_on_jvm(args, stdin, dir, limits)
     } else {
         run_tool(&GOOGLE_JAVA_FORMAT, args, stdin, Some(dir), limits)
     }
 }
 
-fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
+fn styled(path: &Path, options: &JavaFormat) -> Result<JavaFormat> {
     let style = super::project_formatter::java_style(path, options.style)?;
-    Some(JavaFormat {
+    Ok(JavaFormat {
         style: Some(style),
         ..options.clone()
     })
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    styled(path, options).map_or_else(
-        || Ok(text.to_owned()),
-        |options| format_styled(path, text, &options),
-    )
+    format_styled(path, text, &styled(path, options)?)
 }
 
 fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
@@ -395,7 +405,7 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
 const NATIVE_FILES_PER_RUN: usize = 64;
 
 fn files_per_run(options: &JavaFormat) -> usize {
-    if format_on_jvm_runtime(options) {
+    if formats_on_jvm(options) {
         usize::MAX
     } else {
         NATIVE_FILES_PER_RUN
@@ -409,7 +419,7 @@ pub(crate) fn format_all(
     super::format_groups(
         files,
         files_per_run(options),
-        |path| styled(path, options).and_then(|options| options.style),
+        |path| Ok(super::project_formatter::java_style(path, options.style)?),
         |files, style| {
             let options = JavaFormat {
                 style: Some(style),
@@ -592,9 +602,6 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    if super::kotlin::java().is_none() {
-        return Ok(Linted::default());
-    }
     let rules = rules(root, options)?;
     let chunks = batches(root, files);
     match options.engine {
@@ -813,6 +820,7 @@ fn run_checkstyle(
     ]);
     args.extend(sources.iter().cloned());
     run_java(
+        "checkstyle",
         &args,
         None,
         root,
@@ -894,17 +902,16 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     ];
     args.extend(sources.iter().cloned());
     let output = run_java(
+        "pmd",
         &args,
         None,
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
     let crash = crashed(&String::from_utf8_lossy(&output.stderr));
-    let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crash) = crash {
-            return Err(crash.into());
-        }
-        bail!("pmd failed: {}", super::reason(&output));
+    let report: PmdReport = match super::report("pmd", &output) {
+        Ok(report) => report,
+        Err(error) => return Err(crash.map_or(error, Into::into)),
     };
     if report.processing_errors.is_empty()
         && let Some(crash) = crash

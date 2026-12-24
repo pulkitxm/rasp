@@ -139,7 +139,7 @@ impl Matcher {
     }
 
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -212,7 +212,7 @@ struct PrettierFiles {
 
 impl PrettierFiles {
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -373,6 +373,7 @@ pub(crate) struct Resolver {
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
+    untouched: Mutex<Option<String>>,
     external: FmtConfig,
 }
 
@@ -398,7 +399,7 @@ impl Resolver {
         };
         for path in paths {
             let path = if path.is_absolute() {
-                path.clone()
+                crate::canonical::named(path)?
             } else {
                 root.join(path)
             };
@@ -424,6 +425,7 @@ impl Resolver {
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             left: Mutex::new(None),
+            untouched: Mutex::new(None),
             external: fmt.clone(),
         })
     }
@@ -460,7 +462,26 @@ impl Resolver {
     pub(crate) fn leave(&self, rel: &str, reason: &str) {
         *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(super::stable::unchecked(reason));
-        self.warn(super::stable::left(rel, reason));
+        self.skip(rel, reason);
+    }
+
+    pub(crate) fn skip(&self, rel: &str, reason: &str) {
+        self.keep(reason);
+        self.warn(super::left_unformatted(rel, reason));
+    }
+
+    pub(crate) fn keep(&self, reason: &str) {
+        *self
+            .untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(reason.to_owned());
+    }
+
+    pub(crate) fn untouched(&self) -> Option<String> {
+        self.untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn unchecked(&self) -> Option<String> {
@@ -710,7 +731,7 @@ impl Resolver {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let Some(rel) = crate::engine::below(ignore.path(), path) else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();

@@ -40,7 +40,14 @@ fn summary(text: &str) -> String {
         message.push(' ');
         message.push_str(next.trim());
     }
-    if let Some(place) = told.next().and_then(location) {
+    if let Some(cause) = lines
+        .iter()
+        .rposition(|line| line.trim() == "Caused by:")
+        .and_then(|at| lines.get(at + 1))
+    {
+        message.push_str(": ");
+        message.push_str(cause.trim());
+    } else if let Some(place) = told.next().and_then(location) {
         message.push(' ');
         message.push_str(&place);
     }
@@ -76,6 +83,16 @@ fn location(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::summary;
+
+    #[test]
+    fn the_last_cause_is_part_of_the_message() {
+        assert_eq!(
+            summary(
+                "error: failed to get `a` as a dependency\n\nCaused by:\n  failed to load it\n\nCaused by:\n  the manifest is empty\n  look there\n"
+            ),
+            "error: failed to get `a` as a dependency: the manifest is empty"
+        );
+    }
 
     #[test]
     fn a_rustfmt_error_keeps_its_place_and_drops_the_shuffled_warning() {

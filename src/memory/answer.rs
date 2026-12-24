@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::cli::Scan;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::output::Others;
 use crate::python;
@@ -23,6 +24,8 @@ pub(crate) struct Linted {
     found: Vec<Finding>,
     pub(crate) external: Vec<PathBuf>,
     pub(crate) checked: usize,
+    pub(crate) python_files: usize,
+    pub(crate) script_files: usize,
     pub(crate) scripts: bool,
     pub(crate) said: Vec<String>,
 }
@@ -31,8 +34,7 @@ impl Linted {
     pub(crate) fn new(
         code: u8,
         found: &[Diagnostic],
-        external: &[PathBuf],
-        checked: usize,
+        scan: &Scan,
         scripts: bool,
         said: Vec<String>,
     ) -> Option<Self> {
@@ -49,8 +51,10 @@ impl Linted {
         Some(Self {
             code,
             found: found.iter().map(plain).collect::<Option<_>>()?,
-            external: external.to_vec(),
-            checked,
+            external: scan.external.clone(),
+            checked: scan.checked,
+            python_files: scan.python,
+            script_files: scan.scripts,
             scripts,
             said,
         })

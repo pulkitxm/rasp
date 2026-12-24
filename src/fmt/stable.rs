@@ -10,6 +10,7 @@ pub(crate) enum Settled {
     Clean,
     Becomes { text: String, seen: Vec<u128> },
     Never,
+    LeftAlone(String),
     Left(String),
 }
 
@@ -135,10 +136,6 @@ pub(crate) fn first(
     }
 }
 
-pub(crate) fn left(rel: &str, reason: &str) -> String {
-    format!("{rel} {reason}, so it was left unformatted")
-}
-
 pub(crate) fn unchecked(reason: &str) -> String {
     format!("the file {reason}, so it was not checked")
 }
@@ -159,10 +156,8 @@ pub(crate) fn resume(
     }
 }
 
-pub(crate) fn unsettled(rel: &str) -> String {
-    format!(
-        "{rel} was left as it was: its formatter still changes its own output after {MAX_PASSES} runs"
-    )
+pub(crate) fn never() -> String {
+    format!("still changes after {MAX_PASSES} runs of its formatter")
 }
 
 #[cfg(test)]
@@ -185,7 +180,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never | Settled::Left(_)) => None,
+            Ok(Settled::Never | Settled::LeftAlone(_) | Settled::Left(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)

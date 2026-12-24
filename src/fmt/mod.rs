@@ -50,6 +50,10 @@ use self::oxc::verbatim_lines;
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
+use crate::skipped::Skipped;
+use crate::tools::missing::Unavailable;
+
+pub(crate) use editorconfig::turns_ktlint_off;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -359,16 +363,15 @@ enum Kept {
     Part,
 }
 
-impl Kept {
-    fn note(self, path: &str) -> Option<String> {
-        match self {
-            Self::Nothing => None,
-            Self::Page => Some(template_note(path)),
-            Self::Part => Some(format!(
-                "{path} holds code that does not parse, so that code stays as written"
-            )),
-        }
-    }
+const TEMPLATE: &str = "holds template code that a new layout could break";
+const UNPARSED: &str = "holds code that does not parse";
+
+pub(crate) fn is_partly_formatted(file: &Skipped) -> bool {
+    file.reason == UNPARSED
+}
+
+fn partly_formatted(path: &str) -> String {
+    format!("{path} {UNPARSED}, so that code stays as written")
 }
 
 #[cfg(test)]
@@ -564,29 +567,140 @@ pub(crate) struct Changed {
 pub(crate) struct Failed {
     pub(crate) path: String,
     pub(crate) message: String,
-    pub(crate) missing: Option<&'static str>,
+    pub(crate) missing: Option<(engine::Problem, &'static str)>,
+    pub(crate) unread: bool,
 }
 
 impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: problem(error),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
-                .map(|missing| missing.tool),
+                .map(|missing| (engine::Problem::NotInstalled, missing.tool))
+                .or_else(|| {
+                    let missing =
+                        error.downcast_ref::<crate::tools::missing::MissingFormatter>()?;
+                    Some((engine::Problem::Missing, missing.program))
+                }),
+            unread: false,
         }
     }
 }
+
+pub(crate) fn problem(error: &anyhow::Error) -> String {
+    error.downcast_ref::<crate::child::Stopped>().map_or_else(
+        || format!("{error:#}"),
+        |stopped| format!("{stopped}; raise `[limits]` in rasp.toml if it needs more"),
+    )
+}
+
+#[derive(Debug)]
+pub(crate) struct LeftAlone(String);
+
+impl LeftAlone {
+    pub(crate) fn new(reason: impl Into<String>) -> Self {
+        Self(reason.into())
+    }
+
+    fn settled(error: anyhow::Error) -> Result<Settled> {
+        error
+            .downcast::<Self>()
+            .map(|Self(reason)| Settled::LeftAlone(reason))
+    }
+}
+
+impl std::fmt::Display for LeftAlone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LeftAlone {}
 
 #[derive(Debug, Default)]
 pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
+    pub(crate) skipped: Vec<Skipped>,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
     pub(crate) notes: Vec<String>,
     pub(crate) sources: Vec<(String, String)>,
+}
+
+impl Report {
+    pub(crate) const fn has_summary(&self) -> bool {
+        self.files > 0 || !self.skipped.is_empty() || !self.failed.is_empty()
+    }
+
+    fn add(&mut self, root: &Path, outcome: FileOutcome, broken: &mut BTreeSet<PathBuf>) {
+        match outcome {
+            FileOutcome::Ignored => return,
+            FileOutcome::Skipped(skipped) => {
+                self.skipped.push(skipped);
+                return;
+            }
+            FileOutcome::Partly(outcome, skipped) => {
+                self.notes.push(partly_formatted(&skipped.path));
+                self.skipped.push(skipped);
+                return self.add(root, *outcome, broken);
+            }
+            FileOutcome::Clean => {}
+            FileOutcome::Changed(changed) => self.changed.push(changed),
+            FileOutcome::Failed(failed) => self.failed.push(failed),
+            FileOutcome::Config(config) => {
+                if broken.insert(config.path.clone()) {
+                    self.failed.push(Failed {
+                        path: engine::relative(root, &config.path),
+                        message: config.reason,
+                        missing: None,
+                        unread: false,
+                    });
+                }
+            }
+        }
+        self.files += 1;
+    }
+
+    fn gather(
+        &mut self,
+        root: &Path,
+        outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
+    ) {
+        let mut broken = BTreeSet::new();
+        for (outcome, trace) in outcomes {
+            self.sources.extend(trace);
+            self.add(root, outcome, &mut broken);
+        }
+        self.skipped.extend(crate::skipped::reported(root));
+        self.failed.extend(
+            crate::skipped::take_unread()
+                .into_iter()
+                .filter(|(path, _)| !broken.contains(path))
+                .map(|(path, reason)| Failed {
+                    path: engine::relative(root, &path),
+                    message: format!(
+                        "cannot read it: {reason}; {}",
+                        crate::skipped::advice(&path)
+                    ),
+                    missing: None,
+                    unread: true,
+                }),
+        );
+        self.changed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.failed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.skipped.sort();
+        self.sources.sort();
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Unknown {
+    #[default]
+    Fails,
+    Ignored,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -595,29 +709,70 @@ pub(crate) struct Mode {
     pub(crate) diff: bool,
     pub(crate) range: Option<Span>,
     pub(crate) trace: bool,
+    pub(crate) unknown: Unknown,
     pub(crate) python_blocks: crate::python::Blocks,
 }
 
 enum FileOutcome {
     Clean,
-    Skipped,
+    Ignored,
     Changed(Changed),
     Failed(Failed),
     Config(ConfigError),
-    NotText(String),
-    Left(String),
+    Skipped(Skipped),
+    Partly(Box<Self>, Skipped),
 }
 
 impl FileOutcome {
-    fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+    fn partly(self, rel: &str) -> Self {
+        match self {
+            Self::Clean | Self::Changed(_) => {
+                Self::Partly(Box::new(self), Skipped::new(rel, UNPARSED))
+            }
+            outcome => outcome,
+        }
+    }
+
+    fn external_error(rel: &str, tool: crate::tools::Formatter, error: &anyhow::Error) -> Self {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Left(format!("skipped: {rel} ({stopped})")),
-        )
+        if let Some(LeftAlone(reason)) = error.downcast_ref::<LeftAlone>() {
+            return Self::Skipped(Skipped::new(rel, reason));
+        }
+        let explained = crate::tools::missing::with_formatter_way_out(error, tool);
+        Self::Failed(Failed::external(rel, explained.as_ref().unwrap_or(error)))
     }
+
+    fn unread(path: &Path, rel: &str) -> Self {
+        match std::fs::read(path) {
+            Ok(bytes) => Self::Skipped(Skipped::new(
+                rel,
+                not_text(rel, &bytes)
+                    .or_else(|| engine::is_binary(&bytes).then_some("contains a NUL byte"))
+                    .unwrap_or("changed while rasp was running"),
+            )),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
+                Skipped::by_design(rel, "was removed while rasp was running"),
+            ),
+            Err(error) => {
+                crate::skipped::unread(path, &error);
+                Self::Ignored
+            }
+        }
+    }
+}
+
+pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Some("could not be read as UTF-8 text");
+    };
+    let kind = Kind::detect(rel)?;
+    if engine::is_binary(bytes) {
+        return Some("contains a NUL byte");
+    }
+    matches!(kind, Kind::External(tool) if crate::tools::is_encoded(tool, text))
+        .then_some("names another encoding than UTF-8")
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -668,8 +823,20 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
-        bail!("no formatter handles {rel}");
+        match crate::tools::missing::formatter(path, Some(text)) {
+            Some(Unavailable::Missing(missing)) if !is_off(resolver, missing.formatter) => {
+                bail!("{missing}")
+            }
+            Some(Unavailable::Owned(formatter, owner)) if !is_off(resolver, formatter) => {
+                return Err(owner.into());
+            }
+            Some(_) => return Ok(None),
+            None => bail!("no formatter handles {rel}"),
+        }
     };
+    if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
+        return Ok(None);
+    }
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         return Ok(Some(settled_text(
@@ -680,8 +847,12 @@ pub(crate) fn format_file(
     if settings.skip {
         return Ok(None);
     }
-    let Ok(kind) = kind.with_parser(settings.options.parser) else {
-        return Ok(None);
+    let kind = match kind.with_parser(settings.options.parser) {
+        Ok(kind) => kind,
+        Err(parser) => {
+            resolver.skip(rel, &unsupported(parser));
+            return Ok(None);
+        }
     };
     let (settled, kept) = on_large_stack(|| {
         let kept = Cell::default();
@@ -692,10 +863,15 @@ pub(crate) fn format_file(
         (settled, kept.get())
     })?;
     let settled = settled?;
-    if (kept == Kept::Part || matches!(settled, Settled::Clean))
-        && let Some(note) = kept.note(rel)
-    {
-        resolver.warn(note);
+    match kept {
+        Kept::Part => {
+            resolver.keep(UNPARSED);
+            resolver.warn(partly_formatted(rel));
+        }
+        Kept::Page if matches!(settled, Settled::Clean) => {
+            resolver.skip(rel, TEMPLATE);
+        }
+        Kept::Page | Kept::Nothing => {}
     }
     Ok(Some(settled_text(
         resolver, path, rel, text, settled, range,
@@ -736,7 +912,11 @@ fn settled_text(
             None => formatted,
         },
         Settled::Never => {
-            resolver.warn(stable::unsettled(rel));
+            resolver.leave(rel, &stable::never());
+            text.to_owned()
+        }
+        Settled::LeftAlone(reason) => {
+            resolver.skip(rel, &reason);
             text.to_owned()
         }
         Settled::Left(reason) => {
@@ -770,31 +950,11 @@ fn settle_external(
     }
 }
 
-fn unparsed_note(path: &str, parser: Parser) -> String {
-    format!(
-        "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-        parser.name()
-    )
-}
-
-fn template_note(path: &str) -> String {
-    format!("{path} holds template code that a new layout could break, so it was left unformatted")
-}
-
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
-        "could not be read as UTF-8 text"
-    } else if bytes.contains(&0) {
-        "contains a NUL byte"
-    } else {
-        "names another encoding than UTF-8"
-    };
-    Some(format!("{path} {reason}, so it was left unformatted"))
-}
-
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
-    Kind::detect(&engine::relative(root, path)).is_some()
+    let rel = engine::relative(root, path);
+    Kind::detect(&rel).is_some()
+        || engine::name_skip(&rel).is_some()
+        || crate::tools::missing::formatter(path, None).is_some()
 }
 
 pub(crate) fn run(
@@ -805,22 +965,50 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = selected
+    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+    let mut skipped = Vec::new();
+    let selected: Vec<PathBuf> = selected
         .into_iter()
-        .filter(|path| !resolver.ignored(path))
         .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            let ignored = resolver.ignored(path);
+            if ignored && named.contains(path) {
+                skipped.push(Skipped::by_design(
+                    &engine::relative(request.root, path),
+                    "is listed in an ignore file",
+                ));
+            }
+            !ignored
+        })
+        .filter(|path| {
+            crate::python::is_python(path)
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
-        })
-        .collect();
+    let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
+    let mut files = Vec::with_capacity(scoped.len());
+    let mut unhandled = Vec::new();
+    for path in scoped {
+        let rel = engine::relative(request.root, &path);
+        match Kind::detect(&rel) {
+            Some(kind) if !engine::skip_by_name(&rel) => {
+                if matches!(kind, Kind::External(tool) if is_off(resolver, tool)) {
+                    skipped.push(by_config(&rel, OFF));
+                } else if kind.native() {
+                    files.push((path, rel, kind));
+                }
+            }
+            _ => {
+                let Some(found) = unformattable(named.contains(&path), &path, &rel) else {
+                    continue;
+                };
+                match found.settle(&path, rel, resolver, mode.unknown) {
+                    Ok(file) => skipped.extend(file),
+                    Err(failed) => unhandled.push(failed),
+                }
+            }
+        }
+    }
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -875,39 +1063,141 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
-    let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
-        report.sources.extend(trace);
-        match outcome {
-            FileOutcome::Skipped => continue,
-            FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
-                continue;
-            }
-            FileOutcome::Left(note) => {
-                report.notes.push(note);
-                continue;
-            }
-            FileOutcome::Clean => {}
-            FileOutcome::Changed(changed) => report.changed.push(changed),
-            FileOutcome::Failed(failed) => report.failed.push(failed),
-            FileOutcome::Config(config) => {
-                if broken.insert(config.path.clone()) {
-                    report.failed.push(Failed {
-                        path: engine::relative(request.root, &config.path),
-                        message: config.reason,
-                        missing: None,
-                    });
-                }
-            }
-        }
-        report.files += 1;
-    }
-    report.changed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.failed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.sources.sort();
+    report.skipped = skipped;
+    report.failed = unhandled;
+    report.gather(request.root, outcomes.into_iter().chain(batched_outcomes));
     report.duration = started.elapsed();
     Ok(report)
+}
+
+pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
+    format!("{path} {reason}, so it was left unformatted")
+}
+
+const OFF: &str = "is turned off under [fmt]";
+
+fn is_text(path: &Path) -> bool {
+    std::fs::read(path).ok().and_then(engine::decode).is_some()
+}
+
+fn is_off(resolver: &Resolver, formatter: crate::tools::Formatter) -> bool {
+    resolver.external().off.contains(&formatter)
+}
+
+fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
+    Skipped {
+        said: true,
+        ..Skipped::by_design(rel, reason)
+    }
+}
+
+enum Unformattable {
+    Skipped(Skipped),
+    Missing(crate::tools::missing::MissingFormatter),
+    Owned(crate::tools::Formatter, LeftAlone),
+    LeftAlone,
+    Unknown,
+}
+
+impl Unformattable {
+    fn settle(
+        self,
+        path: &Path,
+        rel: String,
+        resolver: &Resolver,
+        unknown: Unknown,
+    ) -> Result<Option<Skipped>, Failed> {
+        let (message, missing) = match self {
+            Self::Skipped(file) => return Ok(Some(file)),
+            Self::Owned(formatter, _) if is_off(resolver, formatter) => {
+                return Ok(Some(by_config(&rel, OFF)));
+            }
+            Self::Owned(_, LeftAlone(reason)) => return Ok(Some(Skipped::new(&rel, reason))),
+            Self::LeftAlone => {
+                return Ok(Some(by_config(
+                    &rel,
+                    "is kept from this formatter by the project",
+                )));
+            }
+            Self::Missing(missing) if is_off(resolver, missing.formatter) => {
+                return Ok(Some(by_config(&rel, OFF)));
+            }
+            Self::Missing(_) if !is_text(path) => {
+                return Ok(match FileOutcome::unread(path, &rel) {
+                    FileOutcome::Skipped(file) => Some(file),
+                    _ => None,
+                });
+            }
+            Self::Missing(missing) => (
+                missing.to_string(),
+                Some((engine::Problem::Missing, missing.program)),
+            ),
+            Self::Unknown if unknown == Unknown::Ignored => {
+                return Ok(Some(Skipped::by_design(&rel, "has no formatter in rasp")));
+            }
+            Self::Unknown => (
+                "rasp has no formatter for it; leave it out or pass --ignore-unknown".to_owned(),
+                None,
+            ),
+        };
+        Err(Failed {
+            path: rel,
+            message,
+            missing,
+            unread: false,
+        })
+    }
+}
+
+fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
+    let missing = crate::tools::missing::formatter(path, None);
+    if let Some(reason) = engine::name_skip(rel)
+        && (!asked || reason == "lock file" || Kind::detect(rel).is_some() || missing.is_some())
+    {
+        let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
+        return known.then(|| {
+            Unformattable::Skipped(Skipped {
+                said: !asked,
+                ..Skipped::by_design(rel, format!("is left out by its name ({reason})"))
+            })
+        });
+    }
+    if missing.is_none() && !asked {
+        return None;
+    }
+    if crate::python::is_python(path) || crate::python::is_named(path, crate::python::Mode::Format)
+    {
+        return None;
+    }
+    match crate::cli::python_script(path) {
+        Ok(true) => None,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            crate::skipped::unread(path, &error);
+            None
+        }
+        _ => Some(match missing {
+            Some(Unavailable::Missing(missing)) => Unformattable::Missing(missing),
+            Some(Unavailable::Owned(formatter, owner)) => Unformattable::Owned(formatter, owner),
+            Some(Unavailable::LeftAlone) => Unformattable::LeftAlone,
+            None => Unformattable::Unknown,
+        }),
+    }
+}
+
+fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
+    let by = settings
+        .source
+        .as_deref()
+        .and_then(Path::file_name)
+        .map_or_else(|| "its config".into(), std::ffi::OsStr::to_string_lossy);
+    FileOutcome::Skipped(by_config(rel, format!("is left out by {by}")))
+}
+
+fn unsupported(parser: Parser) -> String {
+    format!(
+        "is set to prettier's `{}` parser, which rasp does not support",
+        parser.name()
+    )
 }
 
 fn uncached(
@@ -918,7 +1208,7 @@ fn uncached(
     kind: Kind,
 ) -> Option<(FileOutcome, Option<(String, String)>)> {
     let Some(text) = engine::read_source(path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| (FileOutcome::NotText(rel.to_owned()), None));
+        return (!engine::skip_by_name(rel)).then(|| (FileOutcome::unread(path, rel), None));
     };
     let settings = match resolver.resolve(path, kind.group()) {
         Ok(settings) => settings,
@@ -929,6 +1219,7 @@ fn uncached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    unread: false,
                 }),
             };
             return Some((outcome, None));
@@ -943,18 +1234,16 @@ fn uncached(
         (rel.to_owned(), source)
     });
     if settings.skip {
-        return Some((FileOutcome::Skipped, trace));
+        return Some((turned_off(rel, &settings), trace));
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
         Err(parser) => {
-            return Some((FileOutcome::Left(unparsed_note(rel, parser)), trace));
+            let left = FileOutcome::Skipped(Skipped::new(rel, unsupported(parser)));
+            return Some((left, trace));
         }
     };
-    let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
-    if let Some(note) = note {
-        resolver.warn(note);
-    }
+    let outcome = native(path, rel, kind, &text, &settings.options, mode);
     Some((outcome, trace))
 }
 
@@ -969,7 +1258,7 @@ fn cached(
     if engine::skip_by_name(rel) {
         return None;
     }
-    let not_text = || Some((FileOutcome::NotText(rel.to_owned()), None));
+    let not_text = || Some((FileOutcome::unread(path, rel), None));
     let settings = match resolver.resolve(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
@@ -982,6 +1271,7 @@ fn cached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    unread: false,
                 }),
             };
             return Some((outcome, None));
@@ -998,11 +1288,14 @@ fn cached(
         (rel.to_owned(), format!("{source} ({:?})", settings.origin))
     });
     if settings.skip {
-        return Some((FileOutcome::Skipped, trace));
+        return Some((turned_off(rel, &settings), trace));
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
-        Err(parser) => return Some((FileOutcome::Left(unparsed_note(rel, parser)), trace)),
+        Err(parser) => {
+            let left = FileOutcome::Skipped(Skipped::new(rel, unsupported(parser)));
+            return Some((left, trace));
+        }
     };
     let key = format!(
         "{rel}\n{:032x}",
@@ -1018,14 +1311,11 @@ fn cached(
     let mut fresh = None;
     let clean = results.get_or_compute(path, &key, |bytes| {
         let Some(text) = bytes.and_then(engine::decode) else {
-            fresh = Some(FileOutcome::NotText(rel.to_owned()));
+            fresh = Some(FileOutcome::unread(path, rel));
             return Some(crate::cache::Computed::skip(false));
         };
-        let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = note.is_none() && matches!(outcome, FileOutcome::Clean);
-        if let Some(note) = note {
-            resolver.warn(note);
-        }
+        let outcome = native(path, rel, kind, &text, &settings.options, mode);
+        let is_clean = matches!(outcome, FileOutcome::Clean);
         fresh = Some(outcome);
         Some(if is_clean {
             crate::cache::Computed::keep(true)
@@ -1034,7 +1324,6 @@ fn cached(
         })
     })?;
     match fresh {
-        Some(outcome @ FileOutcome::NotText(_)) => Some((outcome, None)),
         Some(outcome) => Some((outcome, trace)),
         None if clean => Some((FileOutcome::Clean, trace)),
         None => None,
@@ -1048,29 +1337,30 @@ fn native(
     text: &str,
     options: &Options,
     mode: &Mode,
-) -> (FileOutcome, Option<String>) {
+) -> FileOutcome {
     let kept = Cell::default();
     let settled = stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode, &kept)
     })
     .map(|settled| left_for_template(kind, text, options, settled));
-    let note = kept.get().note(rel);
     match settled {
         Ok(Settled::Clean) if kept.get() == Kept::Page => {
-            (note.map_or(FileOutcome::Clean, FileOutcome::Left), None)
+            FileOutcome::Skipped(Skipped::new(rel, TEMPLATE))
         }
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode);
-            (outcome, note.filter(|_| kept.get() == Kept::Part))
+            if kept.get() == Kept::Part {
+                outcome.partly(rel)
+            } else {
+                outcome
+            }
         }
-        Err(error) => {
-            let failed = Failed {
-                path: rel.to_owned(),
-                message: format!("{error:#}"),
-                missing: None,
-            };
-            (FileOutcome::Failed(failed), None)
-        }
+        Err(error) => FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+            unread: false,
+        }),
     }
 }
 
@@ -1161,15 +1451,16 @@ fn external(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
+        return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config))
+        .or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
             finish(path, rel, &text, &settled, mode)
         }
-        Err(error) => FileOutcome::external_error(rel, &error),
+        Err(error) => FileOutcome::external_error(rel, tool, &error),
     })
 }
 
@@ -1246,7 +1537,7 @@ fn format_batch(
                 outcomes.extend(
                     active
                         .iter()
-                        .map(|file| (FileOutcome::external_error(file.rel, &error), None)),
+                        .map(|file| (FileOutcome::external_error(file.rel, tool, &error), None)),
                 );
                 break;
             }
@@ -1254,14 +1545,22 @@ fn format_batch(
         let stepped: Vec<Looked<'_>> = active
             .into_par_iter()
             .zip(results)
-            .map(|(mut file, output)| match file.passes.step_with(output) {
-                Ok(Some(settled)) => {
-                    caches.store(tool, file.pending, &settled);
-                    let text = file.passes.original();
-                    Looked::Known(finish(file.path, file.rel, text, &settled, mode))
+            .map(|(mut file, output)| {
+                let settled = file
+                    .passes
+                    .step_with(output)
+                    .or_else(|error| LeftAlone::settled(error).map(Some));
+                match settled {
+                    Ok(Some(settled)) => {
+                        caches.store(tool, file.pending, &settled);
+                        let text = file.passes.original();
+                        Looked::Known(finish(file.path, file.rel, text, &settled, mode))
+                    }
+                    Ok(None) => Looked::Open(file),
+                    Err(error) => {
+                        Looked::Known(FileOutcome::external_error(file.rel, tool, &error))
+                    }
                 }
-                Ok(None) => Looked::Open(file),
-                Err(error) => Looked::Known(FileOutcome::external_error(file.rel, &error)),
             })
             .collect();
         let mut open = Vec::new();
@@ -1308,8 +1607,7 @@ fn look_up<'a>(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel))
-            .then(|| Looked::Known(FileOutcome::NotText(rel.to_owned())));
+        return (!engine::skip_by_name(rel)).then(|| Looked::Known(FileOutcome::unread(path, rel)));
     };
     Some(Looked::Open(Unsettled {
         path,
@@ -1321,19 +1619,30 @@ fn look_up<'a>(
 
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     if mode.write {
-        return FileOutcome::Left(stable::left(rel, reason));
+        return FileOutcome::Skipped(Skipped::new(rel, reason));
     }
+    unchecked(rel, reason)
+}
+
+fn unchecked(rel: &str, reason: &str) -> FileOutcome {
     FileOutcome::Failed(Failed {
         path: rel.to_owned(),
         message: stable::unchecked(reason),
         missing: None,
+        unread: false,
     })
 }
 
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never => return FileOutcome::Left(stable::unsettled(rel)),
+        Settled::Never if !mode.write => return unchecked(rel, &stable::never()),
+        Settled::Never => {
+            return FileOutcome::Skipped(Skipped::new(rel, stable::never()));
+        }
+        Settled::LeftAlone(reason) => {
+            return FileOutcome::Skipped(Skipped::new(rel, reason));
+        }
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
     };
@@ -1365,6 +1674,7 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
             path: rel.to_owned(),
             message: error.to_string(),
             missing: None,
+            unread: false,
         });
     }
     FileOutcome::Changed(Changed {

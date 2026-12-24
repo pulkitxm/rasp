@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_yaml_ng::Value;
 
@@ -70,23 +72,69 @@ struct Finding {
     end_column: usize,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let shellcheck = shell::SHELLCHECK.binary()?;
+pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
+
+fn shellcheck(root: &Path) -> Result<PathBuf> {
+    let binary = shell::SHELLCHECK.binary()?;
+    let on_path = || {
+        let program = if cfg!(windows) && binary.extension().is_none() {
+            binary.with_extension("exe")
+        } else {
+            binary.clone()
+        };
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| root.join(dir).join(&program))
+            .find(|path| path.is_file())
+    };
+    let binary = if binary.components().nth(1).is_some() {
+        std::path::absolute(root.join(binary))?
+    } else {
+        on_path().map_or(Ok(binary), std::path::absolute)?
+    };
+    let limits = crate::child::Limits::per_file(1);
+    drop(
+        crate::child::output(Command::new(&binary).arg("--version"), None, limits)
+            .map_err(|error| crate::child::blame(error, shell::SHELLCHECK.name, &binary))?,
+    );
+    Ok(binary)
+}
+
+pub(crate) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    without_shellcheck: &BTreeSet<PathBuf>,
+) -> Result<Linted> {
+    let shellcheck = files
+        .iter()
+        .any(|file| !without_shellcheck.contains(file))
+        .then(|| shellcheck(root))
+        .transpose()?;
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let rels: Vec<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let long: Vec<bool> = files.iter().map(|file| has_long_script(file)).collect();
-    let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
-        let stopped = match lint_one(root, rel, (!long).then_some(shellcheck.as_path()), None) {
+    let is_without: Vec<bool> = files
+        .iter()
+        .map(|file| without_shellcheck.contains(file))
+        .collect();
+    let long: Vec<bool> = files
+        .iter()
+        .zip(&is_without)
+        .map(|(file, without)| !without && has_long_script(file))
+        .collect();
+    let scripts = long.iter().zip(&is_without).map(|(long, off)| long | off);
+    let work = rels.iter().zip(scripts).collect();
+    let runs = run_bounded(work, cores, |(rel, without)| {
+        let checker = shellcheck.as_deref().filter(|_| !without);
+        let stopped = match lint_one(root, rel, checker, None) {
             Ok(found) => return Ok((found, None)),
             Err(error) => error.downcast::<crate::child::Stopped>()?,
         };
-        if *long {
-            return Ok((Vec::new(), Some(stopped.to_string())));
-        }
-        Ok(lint_again(root, rel, &shellcheck, &stopped))
+        Ok(checker.map_or_else(
+            || (Vec::new(), Some(stopped.to_string())),
+            |checker| lint_again(root, rel, checker, &stopped),
+        ))
     });
     let mut linted = Linted::from(Vec::new());
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
@@ -200,8 +248,7 @@ fn lint_one(
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("actionlint failed: {}", super::reason(&output));
     }
-    let findings: Vec<Finding> =
-        serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
+    let findings: Vec<Finding> = super::report("actionlint", &output)?;
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
     Ok(findings
         .into_iter()

@@ -388,7 +388,9 @@ fn evaluate(
     effective: &Effective,
     project_config: &crate::config::Config,
 ) -> Result<Evaluated> {
-    let files = engines::Files::collect(root, paths, engines::ignored(effective, project_config))?;
+    let mut files =
+        engines::Files::collect(root, paths, engines::ignored(effective, project_config))?;
+    files.turn_off(root, project_config)?;
     let collected = engines::run(root, paths, &files, effective);
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
@@ -517,10 +519,7 @@ fn build(
         .filter(|f| shown.is_empty() || shown.contains(&f.category))
         .cloned()
         .collect();
-    let partial = head
-        .engines
-        .iter()
-        .any(|engine| engine.status == engines::Status::Unavailable);
+    let partial = head.engines.iter().any(engines::EngineRun::did_not_run);
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);
@@ -572,7 +571,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         None => {}
     }
     let started = Instant::now();
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, args.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let project_config = loaded.config;
@@ -632,13 +631,12 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
-    let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
-    if report.engines.iter().any(|engine| failed(&engine)) {
+    if report.partial {
         let mut err = std::io::stderr().lock();
-        for engine in report.engines.iter().filter(failed) {
+        for engine in report.engines.iter().filter(|engine| engine.did_not_run()) {
             writeln!(
                 err,
-                "rasp doctor: {} failed: {}",
+                "rasp doctor: {} did not run: {}",
                 engine.name,
                 engine.reason.as_deref().unwrap_or("unknown error")
             )?;

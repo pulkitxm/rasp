@@ -249,7 +249,7 @@ pub(crate) fn format(
     Ok(Formatted {
         status,
         attempted,
-        failed: errors.len(),
+        failed: errors.len() - ignored,
         too_deep,
         summary,
         repeatable: sees_every_config

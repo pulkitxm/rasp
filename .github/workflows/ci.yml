@@ -98,6 +98,8 @@ jobs:
       - name: The second run is served from the cache
         shell: bash
         working-directory: tests/fixtures/action
+        env:
+          RASP_STRICT: "true"
         run: |
           rasp run smoke | tee run.log
           grep -q "3 passed (3 cached)" run.log
@@ -199,6 +201,7 @@ jobs:
           private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
           repositories: rasp
           permission-checks: write
+      - run: sudo gem install rubocop -v 1.93.0 --no-document
       - run: cargo run --locked -- --deny-warnings
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}

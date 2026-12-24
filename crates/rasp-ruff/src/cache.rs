@@ -112,7 +112,10 @@ impl FileCacheKey {
         cache: &Cache,
     ) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
+        #[cfg(not(windows))]
         let metadata = path.metadata()?;
+        #[cfg(windows)]
+        let metadata = fs::File::open(path)?.metadata()?;
 
         #[cfg(unix)]
         let permissions = {

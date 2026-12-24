@@ -470,3 +470,51 @@ repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "tool failure"
 command = "lint (second run)"
 issue = 788
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "error exit"
+command = "lint (second run)"
+issue = 888
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "error exit"
+command = "lint (second run)"
+issue = 888
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "error exit"
+command = "lint (second run)"
+issue = 888
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "error exit"
+command = "lint"
+issue = 888
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "error exit"
+command = "lint (second run)"
+issue = 888

@@ -59,12 +59,12 @@ fn a_failing_engine_does_not_hide_the_others() {
         stderr.contains("hadolint failed: config is invalid"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
 
 #[cfg(unix)]
 #[test]
-fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
+fn a_missing_java_runtime_fails_jvm_engines_by_name_without_running_the_java_stub() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -107,18 +107,23 @@ fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(!stderr.contains("Unable to locate"), "{stderr}");
     assert!(!stdout.contains("Checked 2 files"), "{stdout}");
-    assert_eq!(
-        stderr.matches("is not installed").count(),
-        1,
-        "one warning: {stderr}"
-    );
+    for engine in ["checkstyle", "ktlint"] {
+        assert_eq!(
+            stderr
+                .matches(&format!(
+                    "rasp: Java is not installed, so {engine} did not lint 1 file; install a JDK or set JAVA_HOME or RASP_JAVA"
+                ))
+                .count(),
+            1,
+            "{stderr}"
+        );
+    }
+    assert_eq!(stderr.matches("is not installed").count(), 2, "{stderr}");
     assert!(
-        stderr.contains(
-            "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA"
-        ),
-        "{stderr}"
+        stdout.contains("✗ incomplete: Java is not installed"),
+        "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
 
 #[test]
@@ -208,18 +213,17 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     };
     let serial = lint("1");
     let (code, stdout, stderr) = &serial;
-    assert_eq!(*code, Some(1), "{stdout}{stderr}");
+    assert_eq!(*code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "ruff ran: {stdout}{stderr}");
     assert!(
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for warning in [
-        "hadolint could not run",
-        "shellcheck could not lint run.sh: shellcheck is broken",
-        "actionlint could not run",
-    ] {
-        assert!(stderr.contains(&format!("warning: {warning}")), "{stderr}");
+    for name in ["hadolint", "shellcheck", "actionlint"] {
+        assert!(
+            stderr.contains(&format!("rasp: {name} failed: ")),
+            "{name}: {stderr}"
+        );
     }
     let parallel = lint("3");
     let lines = |text: &str| {
@@ -291,12 +295,12 @@ fn a_tool_killed_by_a_signal_says_so() {
         stderr.contains("shellcheck could not lint run.sh: killed by signal 9"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
 }
 
 #[cfg(unix)]
 #[test]
-fn missing_go_and_cargo_skip_their_files_with_one_warning_each() {
+fn missing_go_and_cargo_fail_the_run_by_name_once_each() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     _ = Command::new("git")
@@ -327,18 +331,18 @@ fn missing_go_and_cargo_skip_their_files_with_one_warning_each() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains(
-            "warning: Go is not installed, so Go files were only checked for what vet finds without types; install Go or set RASP_GO"
+            "rasp: Go is not installed, so go vet only ran the checks that need no types on 2 files; install Go or set RASP_GO"
         ),
         "{stderr}"
     );
     assert!(
         stderr.contains(
-            "warning: cargo is not installed, so Rust files were not linted; install Rust with rustup or set RASP_CARGO"
+            "rasp: cargo is not installed, so clippy did not lint 1 file; install Rust with rustup or set RASP_CARGO"
         ),
         "{stderr}"
     );
     assert_eq!(stderr.matches("is not installed").count(), 2, "{stderr}");
-    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
 
 #[test]

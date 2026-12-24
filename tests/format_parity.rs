@@ -383,6 +383,10 @@ fn proto_findings(root: &Path) -> Vec<ProtoFinding> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    proto_findings_of(&output)
+}
+
+fn proto_findings_of(output: &std::process::Output) -> Vec<ProtoFinding> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -429,9 +433,10 @@ fn a_failing_buf_module_leaves_the_findings_of_the_others() {
         .map(|(path, line, column, rule)| (format!("good/{path}"), line, column, rule))
         .collect();
     assert_eq!(expected.len(), 1);
-    assert_eq!(proto_findings(dir.path()), expected);
-    let output = rasp(dir.path(), &["lint", "."]);
+    let output = rasp(dir.path(), &["lint", "--output-format", "json", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(proto_findings_of(&output), expected);
     assert!(stderr.contains("buf could not lint broken: "), "{stderr}");
 }
 
@@ -553,10 +558,18 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "buf could not lint src/main/proto/demo/person.proto: line 5 imports a file that is not in src/main/proto"
+            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 names a file that is not in src/main/proto)"
         ),
         "{stderr}"
     );
+    std::fs::write(
+        root.join("src/main/proto/demo/person.proto"),
+        format!("{broken}message Open {{\n  string s = 1;\n"),
+    )
+    .unwrap();
+    let found = proto_findings(&root);
+    assert!(found.len() == 1 && found[0].3 == "buf/COMPILE", "{found:?}");
+    std::fs::write(root.join("src/main/proto/demo/person.proto"), broken).unwrap();
     std::fs::write(
         root.join("buf.yaml"),
         "version: v2\nmodules:\n  - path: src/main/proto\n",

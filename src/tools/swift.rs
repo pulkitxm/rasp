@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -91,16 +90,6 @@ pub(crate) fn can_format() -> bool {
     swift_format().is_some()
 }
 
-static NOTES: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
-
-pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(
-        &mut *NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
-}
-
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
     let find = |name: &str| {
@@ -112,17 +101,19 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
+pub(super) fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
+    swiftformat_config(path).map_or(Ok(()), |config| {
+        Err(super::project_formatter::formatted_by(
+            "SwiftFormat",
+            &config,
+            path,
+            "add a .swift-format file to use swift-format",
+        ))
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        _ = NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!(
-                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-                config.parent().unwrap_or(&config).display()
-            ));
-        return Ok(text.to_owned());
-    }
+    by_swift_format(path)?;
     if !text.starts_with("#!") {
         return format_code(path, text);
     }
@@ -162,12 +153,12 @@ fn format_code(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-fn failure(stderr: &[u8]) -> String {
-    let stderr = String::from_utf8_lossy(stderr);
-    let message = super::message::message(&stderr);
+fn failure(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = super::reason(output);
     if stderr.contains("sourcekitdInProc") {
         format!(
-            "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
+            "{message}; SwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
         )
     } else {
         message
@@ -190,7 +181,7 @@ struct Violation {
 
 fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
     let violations: Vec<Violation> =
-        serde_json::from_slice(stdout).context("swiftlint printed invalid JSON")?;
+        serde_json::from_slice(stdout).context("swiftlint failed: its report cannot be read")?;
     let mut relative = Relative::new(root);
     Ok(violations
         .into_iter()
@@ -323,7 +314,7 @@ fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
         return Ok(());
     }
     if output.status.code().is_none_or(|code| code > 2) {
-        bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+        bail!("swiftlint --fix failed: {}", failure(&output));
     }
     Ok(())
 }
@@ -391,7 +382,7 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
         return Ok(Vec::new());
     }
     if output.stdout.is_empty() && !output.status.success() {
-        bail!("swiftlint failed: {}", failure(&output.stderr));
+        bail!("swiftlint failed: {}", failure(&output));
     }
     findings(root, &output.stdout)
 }

@@ -188,7 +188,7 @@ fn ktlint(
     let mut command = jvm(java, compiler);
     _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, "ktlint", java))
 }
 
 fn failure(output: &Output) -> String {
@@ -205,9 +205,7 @@ fn failure(output: &Output) -> String {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if !super::project_formatter::formats_kotlin(path) {
-        return Ok(text.to_owned());
-    }
+    super::project_formatter::kotlin_by_ktlint(path)?;
     if COMMENT_BEFORE_HANDLER.is_match(text) {
         return format_alone(path, text);
     }
@@ -292,7 +290,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     super::format_groups(
         files,
         files_per_run(files.len(), runs_at_once()),
-        |path| super::project_formatter::formats_kotlin(path).then_some(()),
+        |path| Ok(super::project_formatter::kotlin_by_ktlint(path)?),
         |files, ()| format_all_with_ktlint(files),
     )
 }
@@ -453,11 +451,11 @@ fn lint_reports(
     let text = std::fs::read_to_string(&report).unwrap_or_default();
     if text.trim().is_empty() {
         if output.status.success() {
-            return Ok(Vec::new());
+            bail!("ktlint failed: it printed no report");
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
+    serde_json::from_str(&text).context("ktlint failed: its report cannot be read")
 }
 
 #[derive(Debug, Deserialize)]
@@ -516,9 +514,6 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    if !available() {
-        return Ok(Linted::default());
-    }
     let names: Vec<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
