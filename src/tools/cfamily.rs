@@ -14,8 +14,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    INCLUDERS, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header,
-    other_languages, unescaped, unknown_to_clang, utf16_sources,
+    Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
+    unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
@@ -881,52 +881,6 @@ impl Tidy<'_> {
     }
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
-        let run = self.read_alone_or_in_a_source(rel, flags)?;
-        if is_header(rel) && run.found.iter().any(|item| undefined(item).is_some()) {
-            return self.without_defined_elsewhere(run, rel, flags);
-        }
-        Ok(run)
-    }
-
-    fn without_defined_elsewhere(&self, mut run: Run, rel: &str, flags: Flags) -> Result<Run> {
-        let sources = self.includers.of(self.root, rel);
-        run.includers = Some(sources.clone());
-        if sources.len() == INCLUDERS {
-            return Ok(run);
-        }
-        let mut lacking = BTreeSet::new();
-        let mut texts = BTreeSet::new();
-        for source in sources {
-            let whole = self.whole(&source, rel, flags)?;
-            let Some(whole) = whole.whole.get() else {
-                return Ok(run);
-            };
-            run = run.after(Consulted {
-                watched: whole.watched.clone(),
-                reach: whole.reach.clone(),
-            });
-            if whole.reads().is_err() {
-                return Ok(run);
-            }
-            if whole.files.contains(rel) {
-                lacking.extend(whole.found.iter().filter_map(undefined).map(str::to_owned));
-                texts.extend(whole.files.iter().cloned());
-                _ = texts.insert(source);
-            }
-        }
-        let texts: Vec<String> = texts
-            .iter()
-            .filter_map(|rel| std::fs::read(self.root.join(rel)).ok())
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .collect();
-        run.found.retain(|item| {
-            undefined(item)
-                .is_none_or(|name| lacking.contains(name) || !is_defined_in(name, &texts))
-        });
-        Ok(run)
-    }
-
-    fn read_alone_or_in_a_source(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
         let request = Request {
@@ -1438,23 +1392,6 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
-
-fn undefined(found: &Found) -> Option<&str> {
-    let rule = found.rule.strip_prefix("clang-tidy/clang-diagnostic-")?;
-    if !matches!(rule, "undefined-internal" | "undefined-inline") {
-        return None;
-    }
-    let (name, _) = found.message.split_once('\'')?.1.split_once('\'')?;
-    Some(name.rsplit_once("::").map_or(name, |(_, name)| name))
-}
-
-fn is_defined_in(name: &str, texts: &[String]) -> bool {
-    let name = regex::escape(name);
-    regex::Regex::new(&format!(
-        r"[\w>]\s*[\s*&]\s*(?:\w+::)*{name}\s*\([^;{{}}]*\)[^;{{}}]*\{{"
-    ))
-    .is_ok_and(|definition| texts.iter().any(|text| definition.is_match(text)))
-}
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(

@@ -87,28 +87,6 @@ fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
 }
 
 #[test]
-fn a_function_that_only_the_includer_defines_is_no_warning_in_the_part() {
-    let part = "static int helper(int a);\ninline int twice(int a);\ninline int used(int a) { return helper(a) + twice(a); }\n";
-    let end = "int all(void) { return used(1); }\n";
-    let defined = format!(
-        "#include \"part.inl\"\nstatic int helper(int a) {{ return a; }}\ninline int twice(int a) {{ return 2 * a; }}\n{end}"
-    );
-    let missing = format!("#include \"part.inl\"\n{end}");
-    let broken = format!("#include \"nowhere.h\"\n{defined}");
-    for (whole, warnings) in [(defined, 0), (missing, 2), (broken, 2)] {
-        let (_dir, root) = project(&[
-            ("part.inl", part.as_bytes()),
-            ("whole.cpp", whole.as_bytes()),
-        ]);
-        let linted = lint(&root, &["part.inl"], None);
-        let own = linted.found.iter().filter(|found| found.1 == "part.inl");
-        assert_eq!(own.count(), warnings, "{whole} {:?}", linted.found);
-        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
-        assert_eq!(linted.code, Some(0), "{:?}", linted.found);
-    }
-}
-
-#[test]
 fn a_part_beside_c_sources_of_a_compile_database_is_read_as_its_own_language() {
     let part = format!("#pragma once\ntemplate <typename T> struct Box {{ T held; }};\n{SLIP}");
     let (_dir, root) = project(&[
@@ -277,72 +255,6 @@ fn a_changed_header_is_seen_when_the_flags_hide_the_folder_of_the_build() {
 }
 
 #[test]
-fn a_definition_that_goes_from_the_includer_of_a_header_is_missed_again() {
-    let header =
-        "#pragma once\ninline int twice(int a);\ninline int used(int a) { return twice(a); }\n";
-    let end = "int all() { return used(1); }\n";
-    let defined =
-        format!("#include \"part.hpp\"\ninline int twice(int a) {{ return 2 * a; }}\n{end}");
-    let missing = format!("#include \"part.hpp\"\n{end}");
-    let (dir, root) = project(&[("part.hpp", header.as_bytes())]);
-    let cache = dir.path().join("cache");
-    let rule = "clang-tidy/clang-diagnostic-undefined-inline";
-    for (whole, lines) in [
-        (&defined, &[][..]),
-        (&defined, &[]),
-        (&missing, &[2]),
-        (&missing, &[2]),
-        (&defined, &[]),
-    ] {
-        std::fs::write(root.join("whole.cpp"), whole).unwrap();
-        let linted = lint(&root, &["part.hpp"], Some(&cache));
-        assert_eq!(linted.lines(rule, "part.hpp"), lines, "{:?}", linted.found);
-        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
-    }
-}
-
-#[test]
-fn a_missing_definition_is_a_warning_while_any_includer_lacks_it() {
-    let header = "#pragma once\ninline int twice(int a);\n#ifndef SMALL\ninline int used(int a) { return twice(a); }\n#endif\n";
-    let include = "#include \"part.hpp\"\n";
-    let body = "inline int twice(int a) { return 2 * a; }\n";
-    let defines = format!("{include}{body}int one() {{ return used(1); }}\n");
-    let lacks = format!("{include}int two() {{ return used(2); }}\n");
-    let declares = format!("inline int twice(int a);\n{lacks}");
-    let broken = format!("{defines}UNKNOWN int three();\n");
-    let small = format!("#define SMALL\n{include}");
-    let inside =
-        format!("namespace deep {{\n{include}}}\nint four() {{ return deep::used(4); }}\n");
-    let silent = format!("#pragma clang diagnostic ignored \"-Wundefined-inline\"\n{lacks}");
-    let rule = "clang-tidy/clang-diagnostic-undefined-inline";
-    for (sources, lines) in [
-        (vec![&defines], &[][..]),
-        (vec![&defines, &small], &[]),
-        (vec![&defines, &lacks], &[2]),
-        (vec![&lacks, &defines], &[2]),
-        (vec![&declares], &[2]),
-        (vec![&inside], &[2]),
-        (vec![&silent], &[2]),
-        (vec![&small], &[2]),
-        (vec![&defines, &declares], &[2]),
-        (vec![&defines, &broken], &[2]),
-        (vec![&defines; 8], &[2]),
-    ] {
-        let (_dir, root) = project(&[("part.hpp", header.as_bytes())]);
-        for (at, source) in sources.iter().enumerate() {
-            std::fs::write(root.join(format!("{at}.cpp")), source).unwrap();
-        }
-        let linted = lint(&root, &["part.hpp"], None);
-        assert_eq!(
-            linted.lines(rule, "part.hpp"),
-            lines,
-            "{sources:?} {:?}",
-            linted.found
-        );
-    }
-}
-
-#[test]
 fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
     let (_dir, root) = project(&[
         (
@@ -384,6 +296,7 @@ fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
     for target in ["listed.cu", "."] {
         let linted = lint(&root, &[target], None);
         assert_eq!(linted.lines(RULE, "listed.cu"), [2], "{:?}", linted.found);
+        assert!(matches!(linted.code, Some(0 | 2)), "{:?}", linted.code);
         assert!(
             !linted
                 .failed
