@@ -448,11 +448,12 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 4] = [
+pub(crate) const BATCHED: [Formatter; 5] = [
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    Formatter::Dart,
 ];
 
 pub(crate) fn format_all(
@@ -466,6 +467,7 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        Formatter::Dart => Ok(dart::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
