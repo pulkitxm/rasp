@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -10,6 +10,7 @@ use super::checkstyle_config::{self, Prepared};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
+use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_tool};
 
@@ -589,7 +590,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
+            pmd(root, sources, &rules.config)
         }),
     }
 }
@@ -861,7 +862,69 @@ fn checkstyle_until_stopped(
     Ok((found, stopped))
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
+fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
+    let mut linted = Linted::default();
+    let mut runs = BTreeMap::from([(Level::Newest, sources.to_vec())]);
+    while let Some((level, sources)) = runs.pop_last() {
+        let report = run_pmd(root, &sources, ruleset, level)?;
+        linted.found.extend(violations(root, report.files));
+        for error in report.processing_errors {
+            let path = crate::engine::relative(root, &root.join(&error.filename));
+            if let Some(level) = level.asked_for(&error.message) {
+                runs.entry(level).or_default().push(path);
+                continue;
+            }
+            let problem = Problem::read(&error.message);
+            linted.failed.push(FileFailure {
+                tool: PMD.name,
+                path: path.clone(),
+                reason: format!("{}:{}: {}", problem.line, problem.column, problem.reason),
+            });
+            linted.found.push(unfinished(path, problem));
+        }
+    }
+    Ok(linted)
+}
+
+fn unfinished(path: String, problem: Problem) -> Found {
+    Found {
+        rule: "pmd/processing-error".to_owned(),
+        severity: Severity::Error,
+        path,
+        line: problem.line,
+        column: problem.column,
+        end_line: problem.line,
+        end_column: problem.column,
+        message: format!("PMD could not finish this file: {}", problem.reason),
+        fixes: Vec::new(),
+    }
+}
+
+fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
+    files
+        .into_iter()
+        .flat_map(|file| {
+            let path = crate::engine::relative(root, &root.join(&file.filename));
+            file.violations.into_iter().map(move |violation| Found {
+                rule: format!("pmd/{}", violation.rule),
+                severity: if violation.priority <= 2 {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path: path.clone(),
+                line: violation.beginline,
+                column: violation.begincolumn,
+                end_line: violation.endline,
+                end_column: violation.endcolumn,
+                message: violation.description,
+                fixes: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Result<PmdReport> {
     let lib = PMD
         .binary()?
         .parent()
@@ -880,8 +943,9 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         "json".to_owned(),
         "-R".to_owned(),
         ruleset.to_owned(),
-        "--".to_owned(),
     ];
+    args.extend(level.flag());
+    args.push("--".to_owned());
     args.extend(sources.iter().cloned());
     let output = run_java(
         &args,
@@ -901,45 +965,10 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     {
         return Err(crash.into());
     }
-    let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
-    for file in report.files {
-        let path = crate::engine::relative(root, &root.join(&file.filename));
-        for violation in file.violations {
-            found.push(Found {
-                rule: format!("pmd/{}", violation.rule),
-                severity: if violation.priority <= 2 {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path: path.clone(),
-                line: violation.beginline,
-                column: violation.begincolumn,
-                end_line: violation.endline,
-                end_column: violation.endcolumn,
-                message: violation.description,
-                fixes: Vec::new(),
-            });
-        }
-    }
-    for error in report.processing_errors {
-        let path = crate::engine::relative(root, &root.join(&error.filename));
-        found.push(Found {
-            rule: "pmd/processing-error".to_owned(),
-            severity: Severity::Error,
-            path,
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            message: error.message.lines().next().unwrap_or_default().to_owned(),
-            fixes: Vec::new(),
-        });
-    }
-    Ok(found)
+    Ok(report)
 }
 
 #[cfg(test)]

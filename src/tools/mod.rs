@@ -15,6 +15,7 @@ pub(crate) mod managed;
 mod message;
 mod mirror;
 pub(crate) mod php;
+mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
