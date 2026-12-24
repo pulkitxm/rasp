@@ -313,6 +313,17 @@ struct ModuleSettings {
 }
 
 impl Settings {
+    fn read(dir: &Path) -> Option<Self> {
+        let is_inside_another = dir
+            .ancestors()
+            .skip(1)
+            .any(|dir| dir.join("buf.yaml").exists());
+        if is_inside_another || dir.join("buf.work.yaml").exists() {
+            return None;
+        }
+        serde_yaml_ng::from_str(&crate::engine::read_text(dir.join("buf.yaml")).ok()?).ok()
+    }
+
     fn leaves_out(&self, path: &str) -> bool {
         let holds = |folders: &[String]| folders.iter().any(|folder| is_below(path, folder));
         match self.version.as_str() {
@@ -331,25 +342,25 @@ impl Settings {
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut known: HashMap<&Path, Option<Settings>> = HashMap::new();
-    files
-        .iter()
-        .filter(|file| {
-            let Some(dir) = configured(root, file) else {
-                return true;
-            };
-            let settings = known.entry(dir).or_insert_with(|| {
-                let text = crate::engine::read_text(dir.join("buf.yaml")).ok()?;
-                let is_alone = !dir.join("buf.work.yaml").exists();
-                is_alone.then(|| serde_yaml_ng::from_str(&text).ok())?
-            });
-            let path = crate::engine::relative(dir, file);
-            !settings
-                .as_ref()
-                .is_some_and(|settings| settings.leaves_out(&path))
-        })
-        .cloned()
-        .collect()
+    let mut modules: BTreeMap<Option<&Path>, Vec<&PathBuf>> = BTreeMap::new();
+    for file in files {
+        modules
+            .entry(configured(root, file))
+            .or_default()
+            .push(file);
+    }
+    let mut needed = Vec::with_capacity(files.len());
+    for (dir, files) in modules {
+        let settings = dir.and_then(|dir| Some((dir, Settings::read(dir)?)));
+        let is_needed = |file: &&PathBuf| {
+            settings.as_ref().is_none_or(|(dir, settings)| {
+                !settings.leaves_out(&crate::engine::relative(dir, file))
+            })
+        };
+        let is_any = files.iter().any(is_needed);
+        needed.extend(files.into_iter().filter(|file| !is_any || is_needed(file)));
+    }
+    needed.into_iter().cloned().collect()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

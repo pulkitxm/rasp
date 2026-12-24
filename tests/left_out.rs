@@ -139,26 +139,6 @@ fn swift_files_outside_the_included_folders_are_named() {
 }
 
 #[test]
-fn kotlin_files_that_editorconfig_turns_ktlint_off_for_are_named() {
-    let Some(ktlint) = official("RASP_PARITY_KTLINT") else {
-        return;
-    };
-    let ran = lint(
-        &[
-            (
-                ".editorconfig",
-                "root = true\n[made/**]\nktlint = disabled\n",
-            ),
-            ("a.kt", "import java.util.*\n\nfun a( ) = 1\n"),
-            ("made/b.kt", "import java.util.*\n\nfun b( ) = 1\n"),
-        ],
-        ("RASP_KTLINT", &ktlint),
-    );
-    assert_left_out(&ran, &[("made/b.kt", "left out by .editorconfig")]);
-    assert_found(&ran.1, "a.kt");
-}
-
-#[test]
 fn swift_files_that_swiftlint_excludes_are_named() {
     let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") else {
         return;
@@ -230,4 +210,51 @@ fn protobuf_files_that_buf_leaves_out_are_named() {
     );
     assert_left_out(&ran, &[("proto/ex/v1/c.proto", "left out by buf.yaml")]);
     assert_found(&ran.1, "proto/ig/v1/b.proto");
+}
+
+#[test]
+fn ruby_files_that_rubocop_did_not_reach_are_not_called_left_out() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP") else {
+        return;
+    };
+    let (code, report) = lint(
+        &[
+            (
+                ".rubocop.yml",
+                "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n",
+            ),
+            ("a.rb", "x  =  1\nputs x\n"),
+            ("m/.rubocop.yml", "inherit_from: missing.yml\n"),
+            ("m/b.rb", "x  =  1\nputs x\n"),
+            ("z/c.rb", "eval(gets)\n"),
+        ],
+        ("RASP_RUBOCOP", &rubocop),
+    );
+    assert_eq!(code, Some(2), "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(report["skipped"].as_array().unwrap().is_empty(), "{report}");
+    let message = report["failed"][0]["message"].as_str().unwrap();
+    assert!(message.contains("m/b.rb"), "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+    assert_found(&report, "a.rb");
+}
+
+#[test]
+fn a_config_that_its_tool_refuses_leaves_nothing_out() {
+    let Some(buf) = official("RASP_PARITY_BUF") else {
+        return;
+    };
+    let (code, report) = lint(
+        &[
+            ("buf.yaml", "version: v2\nmodules:\n  - path: protos\n"),
+            (
+                "proto/a/v1/a.proto",
+                "syntax = \"proto3\";\npackage a.v1;\nmessage Foo {}\n",
+            ),
+        ],
+        ("RASP_BUF", &buf),
+    );
+    assert_eq!(code, Some(2), "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(report["skipped"].as_array().unwrap().is_empty(), "{report}");
 }

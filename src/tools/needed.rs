@@ -36,6 +36,12 @@ pub(super) fn to_lint(
             skipped.extend(left_out(root, &excluded, ruby::LEFT_OUT));
             needed
         }
+        Linter::Ktlint => {
+            let (disabled, needed): (Vec<_>, Vec<_>) =
+                files.into_iter().partition(|file| turns_ktlint_off(file));
+            skipped.extend(left_out(root, &disabled, "left out by .editorconfig"));
+            needed
+        }
         _ => files,
     }
 }
@@ -59,12 +65,6 @@ pub(super) fn in_scope(
             "left out by analysis_options.yaml",
         ),
         Linter::Swiftlint => (swift::in_scope(root, &files), "left out by .swiftlint.yml"),
-        Linter::Ktlint => {
-            let (disabled, needed): (Vec<_>, Vec<_>) =
-                files.into_iter().partition(|file| turns_ktlint_off(file));
-            skipped.extend(left_out(root, &disabled, "left out by .editorconfig"));
-            return needed;
-        }
         Linter::Buf => (proto::in_scope(root, &files), "left out by buf.yaml"),
         _ => return files,
     };

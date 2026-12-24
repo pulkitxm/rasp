@@ -283,15 +283,18 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let mut scope = Scope::read(root).unwrap_or_default();
     let left_out = scope.left_out();
     let included = scope.included.and_then(Paths::matcher);
+    let mut files = files.to_vec();
+    if let Some(included) = included {
+        files.retain(|file| included.is_match(crate::engine::relative(root, file)));
+    }
+    let is_left_out = |file: &PathBuf| {
+        let path = crate::engine::relative(root, file);
+        left_out.iter().any(|folder| is_below(&path, folder))
+    };
+    if !files.iter().all(is_left_out) {
+        files.retain(|file| !is_left_out(file));
+    }
     files
-        .iter()
-        .filter(|file| {
-            let path = crate::engine::relative(root, file);
-            let is_left_out = left_out.iter().any(|folder| is_below(&path, folder));
-            !is_left_out && included.as_ref().is_none_or(|set| set.is_match(&path))
-        })
-        .cloned()
-        .collect()
 }
 
 fn nothing_to_lint(output: &Output) -> bool {

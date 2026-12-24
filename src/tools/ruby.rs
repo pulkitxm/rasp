@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, FileFailure, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::skipped::Skipped;
@@ -582,6 +582,13 @@ fn run_correction(
 #[derive(Deserialize)]
 struct Report {
     files: Vec<FileReport>,
+    summary: Summary,
+}
+
+#[derive(Deserialize)]
+struct Summary {
+    target_file_count: usize,
+    inspected_file_count: usize,
 }
 
 #[derive(Deserialize)]
@@ -755,6 +762,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for run in runs {
         linted.found.extend(run.found);
         linted.skipped.extend(run.skipped);
+        linted.failed.extend(run.failed);
+        linted.unlinted.extend(run.unlinted);
     }
     Ok(linted)
 }
@@ -778,13 +787,14 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Linted> {
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };
-    let mut left_out: BTreeSet<String> = chunk
+    let is_whole = report.summary.inspected_file_count >= report.summary.target_file_count;
+    let mut unread: BTreeSet<String> = chunk
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
     for file in report.files {
         let path = crate::engine::relative(root, &dir.join(&file.path));
-        _ = left_out.remove(&path);
+        _ = unread.remove(&path);
         for offense in file.offenses {
             linted.found.push(Found {
                 rule: format!("rubocop/{}", offense.cop_name),
@@ -803,10 +813,19 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Linted> {
             });
         }
     }
-    linted.skipped = left_out
-        .iter()
-        .map(|path| Skipped::by_design(path, LEFT_OUT))
-        .collect();
+    if is_whole {
+        linted.skipped = unread
+            .iter()
+            .map(|path| Skipped::by_design(path, LEFT_OUT))
+            .collect();
+    } else {
+        linted.failed.extend(unread.first().map(|path| FileFailure {
+            tool: "rubocop",
+            path: path.clone(),
+            reason: format!("RuboCop stopped early: {}", super::reason(&output)),
+        }));
+        linted.unlinted = unread.into_iter().collect();
+    }
     Ok(linted)
 }
 

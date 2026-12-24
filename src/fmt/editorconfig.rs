@@ -142,8 +142,10 @@ struct Trusted {
 
 impl Trusted {
     fn parse(text: &str, dir: &Path) -> Option<Self> {
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        if !text.lines().all(reads_alike) {
+        let marked = text.strip_prefix('\u{feff}');
+        let text = marked.unwrap_or(text);
+        let hides_a_section = marked.is_some_and(|text| text.trim_start().starts_with('['));
+        if hides_a_section || !text.lines().all(reads_alike) {
             return None;
         }
         let config = EditorConfig::parse(text, dir)?;
@@ -437,6 +439,8 @@ mod tests {
             ("ktlint = disabled\u{a0}", "a.kt", false),
             ("\u{a0}[*]", "a.kt", false),
             ("# a\r[*]\rktlint = disabled", "a.kt", false),
+            ("\u{feff}[*]", "a.kt", false),
+            ("\u{feff}root = true", "a.kt", true),
         ] {
             let config = Trusted::parse(line, Path::new("/p"));
             let is_trusted = config.is_some_and(|config| config.matches_alike(path));
