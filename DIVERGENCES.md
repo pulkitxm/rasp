@@ -702,7 +702,9 @@ Those parts keep every byte. A fix that would change one, or move one away from
 its neighbours, is left out, and so is a rule that would do so. The warning
 `sqruff/unread` names the first tag. sqruff cannot know every name in such a
 file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11
-run there, and the warning lists them. It also names a client command that holds
+run there, and the warning lists them. AL02, AL09, CV03 and ST08 read one column at a
+time, so rasp still reports them, without a fix, for each column that holds no such
+part. The warning also names a client command that holds
 SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
 indent of their own: LT02 asks for the SQL inside them to start where it would
 without them.

@@ -20,6 +20,8 @@ const READ_TOKENS_ONLY: &[&str] = &["CV01", "CV02", "CV04", "CV05", "CV09", "CV1
 
 const RULES_WITHOUT_NAMES: &str =
     "the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11";
+const READ_ONE_COLUMN: &[&str] = &["AL02", "AL09", "CV03", "ST08"];
+const EDGES_OF_COLUMNS: &[&str] = &["select", "from"];
 
 fn with_name(message: &str, shown: &str, source: &str) -> String {
     let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_';
@@ -149,6 +151,7 @@ pub(super) struct Covers {
     unjudged: Vec<Range<usize>>,
     holes: Vec<Range<usize>>,
     ends: Vec<usize>,
+    edges: Vec<usize>,
 }
 
 impl Covers {
@@ -188,6 +191,14 @@ impl Covers {
         self.unread.get(first).is_none_or(|span| span.start >= end)
     }
 
+    fn reads_the_column_at(&self, at: usize) -> bool {
+        let next = self.edges.partition_point(|edge| *edge <= at);
+        let start = next.checked_sub(1).and_then(|last| self.edges.get(last));
+        let end = self.edges.get(next).copied().unwrap_or(usize::MAX);
+        self.last_before(end)
+            .is_none_or(|cover| cover.source.end <= start.copied().unwrap_or_default())
+    }
+
     pub(super) fn trusts_fixes_of(&self, code: &str, text: &str) -> bool {
         let hidden = || self.spans.values().filter(|cover| cover.hides());
         self.trusts(code)
@@ -203,7 +214,9 @@ impl Covers {
         if code == "LT12" {
             return true;
         }
-        if !(self.trusts(code) && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
+        let is_trusted = self.trusts(code)
+            || READ_ONE_COLUMN.contains(&code) && self.reads_the_column_at(place.start);
+        if !(is_trusted && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
             return false;
         }
         let around = self
@@ -279,8 +292,10 @@ impl Covers {
         };
         let hole = |span: &Range<usize>| {
             let message = format!(
-                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file",
-                words(span)
+                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file, and {} \
+                 on the columns without such a part",
+                words(span),
+                READ_ONE_COLUMN.join(", ")
             );
             (span.start, message)
         };
@@ -392,6 +407,13 @@ fn ends_a_statement(token: &Token<'_>) -> bool {
     token.text == ";" || token.kind == Kind::Raw
 }
 
+fn is_an_edge(token: &Token<'_>) -> bool {
+    let is_word = |word: &&str| token.kind == Kind::Word && token.text.eq_ignore_ascii_case(word);
+    token.text == ","
+        || ends_a_statement(token)
+        || EDGES_OF_COLUMNS.iter().any(|word| is_word(&word))
+}
+
 fn first_word(text: &str) -> &str {
     text.split_whitespace().next().unwrap_or_default()
 }
@@ -462,6 +484,8 @@ pub(super) fn covers(text: &str, dialect: DialectKind) -> Option<Covers> {
     let ends = tokens.iter().filter(|token| ends_a_statement(token));
     covers.ends.extend(ends.map(|token| token.start));
     covers.ends.sort_unstable();
+    let edges = tokens.iter().filter(|token| is_an_edge(token));
+    covers.edges.extend(edges.map(|token| token.start));
     (!covers.spans.is_empty()).then_some(covers)
 }
 
