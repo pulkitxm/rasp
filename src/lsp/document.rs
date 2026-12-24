@@ -32,6 +32,7 @@ pub(super) struct Document {
     pub(super) path: PathBuf,
     pub(super) folder: PathBuf,
     pub(super) is_file: bool,
+    pub(super) is_lost: bool,
     pub(super) version: i32,
     pub(super) generation: u64,
     pub(super) text: Text,
@@ -84,10 +85,20 @@ impl Document {
     }
 
     pub(super) fn refresh(&mut self) {
-        if self.is_file {
+        if self.is_file && !self.is_lost {
             let soon = Instant::now() + GATHERING;
             self.outdated = self.outdated.or(Some(soon));
         }
+    }
+
+    pub(super) fn lose(&mut self, generation: u64) {
+        self.generation = generation;
+        self.is_lost = true;
+        self.due = None;
+        self.outdated = None;
+        self.runs.clear();
+        let reason = "rasp could not read the last change the editor sent: open the file again";
+        self.results = BTreeMap::from([(Slot::Buffer(Kind::Check), Analysis::broken(reason))]);
     }
 
     pub(super) fn next(&self) -> Option<Instant> {

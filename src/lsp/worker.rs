@@ -180,14 +180,17 @@ fn perform(kind: Kind, job: Job) -> Trailer {
             ..Trailer::default()
         };
     }
+    let before = rasp_write::held(&job.file);
     let refused = job
         .fix
         .iter()
         .filter(|kind| **kind != Kind::Lint || !is_external(&job.file))
-        .find_map(|kind| command(*kind, &job.file, true));
+        .filter_map(|kind| command(*kind, &job.file, true))
+        .fold(None, |first: Option<String>, next| first.or(Some(next)));
+    let after = rasp_write::held(&job.file);
     Trailer {
-        refused,
-        text: rasp_write::held(&job.file).and_then(|text| String::from_utf8(text).ok()),
+        refused: refused.filter(|_| after == before),
+        text: after.and_then(|text| String::from_utf8(text).ok()),
         ..Trailer::default()
     }
 }

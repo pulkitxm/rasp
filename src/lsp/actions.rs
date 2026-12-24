@@ -141,7 +141,9 @@ pub(super) fn offered(document: &Document, params: &Wish, shape: Shape) -> Vec<C
         });
     }
     let fixable = document.found().any(|(slot, found)| {
-        slot != Slot::Buffer(Kind::Spell) && found.repairs.iter().any(|repair| repair.safe)
+        let is_known = found.repairs.iter().any(|repair| repair.safe);
+        let is_whole = slot != Slot::Disk && found.fixable && found.repairs.is_empty();
+        slot != Slot::Buffer(Kind::Spell) && (is_known || is_whole)
     });
     if fixable && wants(params, &FIX_ALL) {
         actions.push(CodeAction {

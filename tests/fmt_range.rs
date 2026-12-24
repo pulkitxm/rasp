@@ -110,3 +110,34 @@ fn malformed_ranges_fail_with_exit_two_and_leave_the_file() {
         );
     }
 }
+
+const NESTED: &str =
+    "[\n    {\n        \"a\": 1,\n        \"b\": {\n            \"c\": 2\n        }\n    }\n]\n";
+const CALLS: &str = "function f() {\n    return run(source, () => {\n        if (a) {\n            b()\n        }\n        last();\n    });\n}\n";
+
+fn code(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != ';')
+        .collect()
+}
+
+#[test]
+fn no_choice_of_lines_loses_code() {
+    let dir = messy_repo();
+    for (name, text) in [("b.json", NESTED), ("b.js", CALLS)] {
+        let lines = text.lines().count();
+        for first in 1..=lines {
+            for last in first..=lines {
+                let range = format!("{first}-{last}");
+                let args = ["fmt", "--stdin-filepath", name, "--range", &range];
+                let output = rasp(dir.path(), &args, Some(text));
+                let updated = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(code(&updated), code(text), "{name} {range}:\n{updated}");
+                for (at, (old, new)) in text.lines().zip(updated.lines()).enumerate() {
+                    let is_chosen = (first..=last).contains(&(at + 1));
+                    assert!(is_chosen || old == new, "{name} {range}:\n{updated}");
+                }
+            }
+        }
+    }
+}

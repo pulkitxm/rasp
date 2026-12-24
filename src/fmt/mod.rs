@@ -18,6 +18,7 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+mod range;
 #[cfg(feature = "js")]
 mod server_tags;
 mod sort_order;
@@ -516,41 +517,6 @@ impl Span {
     }
 }
 
-pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> String {
-    let (start, end) = span.lines(original);
-    let old: Vec<&str> = original.split_inclusive('\n').collect();
-    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
-    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &old, &new);
-    let mut out = String::with_capacity(original.len());
-    for op in diff {
-        let old_range = op.old_range();
-        let new_range = op.new_range();
-        if matches!(op.tag(), similar::DiffTag::Replace) && old_range.len() == new_range.len() {
-            for (line, replacement) in old_range.zip(new_range) {
-                let pick = if (start..=end).contains(&line) {
-                    new.get(replacement)
-                } else {
-                    old.get(line)
-                };
-                out.extend(pick.copied());
-            }
-            continue;
-        }
-        let touches = if old_range.is_empty() {
-            old_range.start >= start && old_range.start <= end + 1
-        } else {
-            old_range.start <= end && old_range.end > start
-        };
-        let lines = if matches!(op.tag(), similar::DiffTag::Equal) || !touches {
-            old.get(old_range)
-        } else {
-            new.get(new_range)
-        };
-        out.extend(lines.unwrap_or_default().iter().copied());
-    }
-    out
-}
-
 #[derive(Debug)]
 pub(crate) struct Changed {
     pub(crate) path: String,
@@ -650,8 +616,13 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
+        let format = |text: &str| crate::tools::format(formatter, path, text, resolver.external());
         return Ok(Some(settled_text(
-            resolver, path, rel, text, settled, range,
+            resolver,
+            rel,
+            text,
+            settled,
+            |formatted| range::within(path, text, formatted, range, format),
         )));
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -675,44 +646,33 @@ pub(crate) fn format_file(
     {
         resolver.warn(note);
     }
+    let format = |text: &str| {
+        on_large_stack(|| format_or_leave(path, kind, text, &settings.options, &Cell::default()))?
+    };
     Ok(Some(settled_text(
-        resolver, path, rel, text, settled, range,
+        resolver,
+        rel,
+        text,
+        settled,
+        |formatted| range::within(path, text, formatted, range, format),
     )))
-}
-
-fn formatted_range(
-    path: &Path,
-    text: &str,
-    formatted: &str,
-    span: Span,
-) -> std::result::Result<String, &'static str> {
-    let spliced = splice_range(text, formatted, span);
-    if crate::tools::keeps_code(path, text, &spliced) {
-        Ok(spliced)
-    } else {
-        Err("needs more than the chosen lines to be formatted")
-    }
 }
 
 fn settled_text(
     resolver: &Resolver,
-    path: &Path,
     rel: &str,
     text: &str,
     settled: Settled,
-    range: Option<Span>,
+    choose: impl FnOnce(String) -> std::result::Result<String, &'static str>,
 ) -> String {
     match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
-        } => match range {
-            Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
-                resolver.leave(rel, reason);
-                text.to_owned()
-            }),
-            None => formatted,
-        },
+        } => choose(formatted).unwrap_or_else(|reason| {
+            resolver.leave(rel, reason);
+            text.to_owned()
+        }),
         Settled::Never => {
             resolver.warn(stable::unsettled(rel));
             text.to_owned()
@@ -1033,7 +993,9 @@ fn native(
             (note.map_or(FileOutcome::Clean, FileOutcome::Left), None)
         }
         Ok(settled) => {
-            let outcome = finish(path, rel, text, &settled, mode);
+            let outcome = finish(path, rel, text, &settled, mode, |text| {
+                format_with_blocks(path, kind, text, options, mode, &Cell::default())
+            });
             (outcome, note.filter(|_| kept.get() == Kept::Part))
         }
         Err(error) => {
@@ -1123,11 +1085,12 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
+    let format = |text: &str| crate::tools::format(tool, path, text, config);
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
         external_cache::Cached::Known(settled) => {
             if let Some(text) = source(tool, path, rel) {
-                return Some(finish(path, rel, &text, &settled, mode));
+                return Some(finish(path, rel, &text, &settled, mode, format));
             }
             None
         }
@@ -1136,11 +1099,11 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = stable::settle(&text, format);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
-            finish(path, rel, &text, &settled, mode)
+            finish(path, rel, &text, &settled, mode, format)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
     })
@@ -1194,6 +1157,11 @@ fn format_batch(
 ) -> Outcomes {
     let mut outcomes = Vec::new();
     let mut active = Vec::with_capacity(files.len());
+    let finished = |path: &Path, rel: &str, text: &str, settled: &Settled| {
+        finish(path, rel, text, settled, mode, |text| {
+            crate::tools::format(tool, path, text, config)
+        })
+    };
     for (path, rel, _) in files {
         let pending = match caches.lookup(tool, path, rel) {
             external_cache::Cached::Known(Settled::Clean) => {
@@ -1202,7 +1170,7 @@ fn format_batch(
             }
             external_cache::Cached::Known(settled) => {
                 if let Some(text) = source(tool, path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
+                    outcomes.push((finished(path, rel, &text, &settled), None));
                     continue;
                 }
                 None
@@ -1242,7 +1210,7 @@ fn format_batch(
             match passes.step(output) {
                 Ok(Some(settled)) => {
                     caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
+                    outcomes.push((finished(path, rel, passes.original(), &settled), None));
                 }
                 Ok(None) => unsettled.push((path, rel, passes, pending)),
                 Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
@@ -1264,19 +1232,23 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     })
 }
 
-fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
+fn finish(
+    path: &Path,
+    rel: &str,
+    text: &str,
+    settled: &Settled,
+    mode: &Mode,
+    format: impl Fn(&str) -> Result<String>,
+) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
         Settled::Never => return FileOutcome::Left(stable::unsettled(rel)),
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
     };
-    let formatted = match mode.range {
-        None => formatted.to_owned(),
-        Some(span) => match formatted_range(path, text, formatted, span) {
-            Ok(formatted) => formatted,
-            Err(reason) => return kept(rel, reason, mode),
-        },
+    let formatted = match range::within(path, text, formatted.to_owned(), mode.range, format) {
+        Ok(formatted) => formatted,
+        Err(reason) => return kept(rel, reason, mode),
     };
     if formatted == text {
         FileOutcome::Clean

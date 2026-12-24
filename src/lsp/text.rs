@@ -51,6 +51,24 @@ impl Encoding {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Breaks {
+    Newlines,
+    Returns,
+}
+
+impl Breaks {
+    fn starts(self, text: &str) -> Vec<usize> {
+        let starts = match self {
+            Self::Newlines => memchr::memchr_iter(b'\n', text.as_bytes())
+                .map(|at| at + 1)
+                .collect(),
+            Self::Returns => line_starts(text).split_off(1),
+        };
+        std::iter::once(0).chain(starts).collect()
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Places<'t> {
     body: &'t str,
@@ -59,13 +77,11 @@ pub(super) struct Places<'t> {
 }
 
 impl<'t> Places<'t> {
-    pub(super) fn new(text: &'t Text) -> Self {
-        let body = text.body();
-        let breaks = memchr::memchr_iter(b'\n', body.as_bytes()).map(|at| at + 1);
+    pub(super) fn new(text: &'t Text, breaks: Breaks) -> Self {
         Self {
-            body,
+            body: text.body(),
             base: text.base(),
-            lines: std::iter::once(0).chain(breaks).collect(),
+            lines: breaks.starts(text.body()),
         }
     }
 
@@ -184,17 +200,15 @@ impl Text {
         start.min(end)..end.max(start)
     }
 
-    pub(super) fn whole_lines(&self, first: usize, last: usize) -> String {
-        let line = |offset: usize| {
-            let before = self.content.as_bytes().get(..offset);
-            before.map_or(0, |before| memchr::memchr_iter(b'\n', before).count()) + 1
-        };
+    pub(super) fn whole_lines(&self, first: usize, last: usize, breaks: Breaks) -> String {
+        let starts = breaks.starts(&self.content);
+        let line = |offset: usize| starts.partition_point(|start| *start <= offset).max(1);
         let (first, last) = (line(first), line(last));
-        let end = self
-            .body()
-            .lines()
-            .nth(last - 1)
-            .map_or(0, |text| text.chars().count());
+        let start = starts.get(last - 1).copied().unwrap_or_default();
+        let next = starts.get(last).copied().unwrap_or(self.content.len());
+        let text = self.content.get(start..next).unwrap_or_default();
+        let bare = text.trim_start_matches('\u{feff}');
+        let end = bare.trim_end_matches(['\r', '\n']).chars().count();
         format!("--range={first}:1-{last}:{}", end + 1)
     }
 
@@ -285,7 +299,7 @@ fn difference(old: &str, new: &str) -> Fix {
     }
 }
 
-fn line_starts(text: &str) -> Vec<usize> {
+pub(super) fn line_starts(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
     std::iter::once(0)
         .chain(

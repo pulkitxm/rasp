@@ -156,11 +156,7 @@ struct Lines {
 
 impl Lines {
     fn new(text: String) -> Self {
-        let bytes = text.as_bytes();
-        let breaks = memchr::memchr2_iter(b'\n', b'\r', bytes)
-            .filter(|at| bytes.get(*at) == Some(&b'\n') || bytes.get(at + 1) != Some(&b'\n'))
-            .map(|at| at + 1);
-        let starts = std::iter::once(0).chain(breaks).collect();
+        let starts = super::text::line_starts(&text);
         Self { text, starts }
     }
 

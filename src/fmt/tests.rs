@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::options::Options;
-use super::{Discovery, Kind, Resolver, Span, format_file, format_text, splice_range};
+use super::{Discovery, Kind, Resolver, Span, format_file, format_text, range};
 use crate::config::{Config, FmtConfig};
 
 macro_rules! fixture {
@@ -754,13 +754,23 @@ fn require_pragma_does_not_apply_to_plain_json() {
 fn range_only_changes_touched_lines() {
     let original = "a  =  1\nb  =  2\nc  =  3\n";
     let formatted = "a = 1\nb = 2\nc = 3\n";
+    let chosen = |span| {
+        let path = Path::new("a.js");
+        range::chosen(
+            path,
+            original,
+            formatted,
+            span,
+            |_| Ok(formatted.to_owned()),
+        )
+    };
     assert_eq!(
-        splice_range(original, formatted, Span::Lines(2, 2)),
+        chosen(Span::Lines(2, 2)).unwrap(),
         "a  =  1\nb = 2\nc  =  3\n",
         "line range"
     );
     assert_eq!(
-        splice_range(original, formatted, Span::Bytes(0, 3)),
+        chosen(Span::Bytes(0, 3)).unwrap(),
         "a = 1\nb  =  2\nc  =  3\n",
         "byte range"
     );

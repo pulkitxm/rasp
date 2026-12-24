@@ -5,6 +5,7 @@ mod document;
 mod pool;
 mod server;
 mod text;
+mod wire;
 mod worker;
 
 use std::process::ExitCode;

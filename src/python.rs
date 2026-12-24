@@ -830,7 +830,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         integers,
     } in before
     {
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Ok(bytes) = rasp_write::read(&path) else {
             continue;
         };
         if hash(&bytes) != digest
@@ -904,7 +904,7 @@ fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
     Ok(paths
         .into_iter()
         .filter_map(|path| {
-            let bytes = std::fs::read(&path).ok()?;
+            let bytes = rasp_write::read(&path).ok()?;
             Some(Notebook {
                 path,
                 digest: hash(&bytes),

@@ -3,7 +3,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
-use std::thread;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
@@ -11,14 +10,14 @@ use crossbeam_channel::{Sender, after, never, select, unbounded};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     CancelParams, ClientCapabilities, CodeAction, CodeActionOptions, CodeActionOrCommand,
-    CodeActionProviderCapability, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    CodeActionProviderCapability, DidChangeWatchedFilesParams,
     DidChangeWatchedFilesRegistrationOptions, DidChangeWorkspaceFoldersParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
     DocumentFormattingParams, DocumentRangeFormattingParams, FileSystemWatcher, GlobPattern,
     InitializeParams, InitializeResult, MessageType, NumberOrString, OneOf,
     PublishDiagnosticsParams, Registration, RegistrationParams, SaveOptions, ServerCapabilities,
-    ServerInfo, ShowMessageParams, TextDocumentSyncCapability, TextDocumentSyncKind,
-    TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TextEdit, Url,
+    ServerInfo, ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, TextEdit, Url,
     WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
 use serde::Serialize;
@@ -29,7 +28,8 @@ use super::actions::{self, FIX_ALL, FIX_SPELLING, Shape, Target, Wish};
 use super::analysis::{self, Analysis};
 use super::document::{Document, Run, Slot};
 use super::pool::{Cancel, Ended, Pool};
-use super::text::{Encoding, Text};
+use super::text::{Breaks, Encoding, Text};
+use super::wire;
 use super::worker::{Kind, Source, State};
 use crate::diagnostic::Fix;
 
@@ -96,6 +96,19 @@ impl Refusal {
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Changes {
+    text_document: Changed,
+    content_changes: Vec<TextDocumentContentChangeEvent>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Changed {
+    uri: Url,
+    version: Option<i32>,
+}
+
 type Digest = Box<dyn FnOnce(Ended) -> Event + Send>;
 type Answer = Result<Option<Value>, Refusal>;
 
@@ -114,7 +127,7 @@ struct Server {
 }
 
 pub(super) fn serve() -> Result<ExitCode> {
-    let (connection, threads) = Connection::stdio();
+    let (connection, wires) = wire::connect();
     let Some((id, params)) = introduced(&connection) else {
         return Ok(ExitCode::FAILURE);
     };
@@ -139,15 +152,8 @@ pub(super) fn serve() -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     let (done, finished) = unbounded();
-    let (out, outbox) = unbounded();
-    let writer = connection.sender.clone();
-    let forwarder = thread::spawn(move || {
-        outbox
-            .into_iter()
-            .all(|message| writer.send(message).is_ok())
-    });
     let mut server = Server {
-        out,
+        out: connection.sender.clone(),
         pool: Pool::new(done),
         shape: Shape {
             encoding,
@@ -189,11 +195,8 @@ pub(super) fn serve() -> Result<ExitCode> {
         server.start_due();
     }
     server.stop();
-    drop(forwarder.join());
     drop(connection);
-    threads
-        .join()
-        .context("cannot read the editor's messages")?;
+    wires.join().context("cannot read the editor's messages")?;
     Ok(code)
 }
 
@@ -473,7 +476,16 @@ impl Server {
         let Notification { method, params } = note;
         match method.as_str() {
             "textDocument/didOpen" => self.open(read(params)?),
-            "textDocument/didChange" => self.change(read(params)?),
+            "textDocument/didChange" => {
+                let uri = params.pointer("/textDocument/uri").cloned();
+                match read(params) {
+                    Ok(params) => self.change(params),
+                    Err(refusal) => {
+                        self.lose(uri);
+                        return Err(refusal);
+                    }
+                }
+            }
             "textDocument/didSave" => self.saved(&read(params)?),
             "textDocument/didClose" => self.close(&read(params)?),
             "workspace/didChangeConfiguration" => self.refresh(),
@@ -501,6 +513,7 @@ impl Server {
             folder: self.folder_of(&path),
             path,
             is_file,
+            is_lost: false,
             version: item.version,
             generation,
             text: Text::new(item.text),
@@ -528,18 +541,31 @@ impl Server {
             .unwrap_or_default()
     }
 
-    fn change(&mut self, params: DidChangeTextDocumentParams) {
+    fn change(&mut self, mut params: Changes) {
         let generation = self.next();
         let encoding = self.shape.encoding;
         let Some(document) = self.documents.get_mut(&params.text_document.uri) else {
             return;
         };
+        if document.is_lost {
+            let whole = params
+                .content_changes
+                .iter()
+                .rposition(|change| change.range.is_none());
+            let Some(whole) = whole else {
+                return;
+            };
+            drop(params.content_changes.drain(..whole));
+            document.is_lost = false;
+            document.results.clear();
+        }
         let edits: Vec<Fix> = params
             .content_changes
             .into_iter()
             .map(|change| document.text.apply(change, encoding))
             .collect();
-        document.changed(params.text_document.version, &edits, generation);
+        let version = params.text_document.version.unwrap_or(document.version);
+        document.changed(version, &edits, generation);
         let uri = &params.text_document.uri;
         let late: Vec<RequestId> = self
             .asks
@@ -548,6 +574,19 @@ impl Server {
             .collect();
         for id in late {
             self.respond(id, Err(Refusal::changed()));
+        }
+    }
+
+    fn lose(&mut self, uri: Option<Value>) {
+        let generation = self.next();
+        let uri: Option<Url> = uri.and_then(|uri| serde_json::from_value(uri).ok());
+        let Some(uri) = uri else {
+            return;
+        };
+        if let Some(document) = self.documents.get_mut(&uri) {
+            document.lose(generation);
+            self.publish(&uri);
+            self.settle(&uri);
         }
     }
 
@@ -889,18 +928,30 @@ impl Server {
             .documents
             .get(uri)
             .ok_or_else(|| Refusal::new(ErrorCode::InvalidParams, format!("{uri} is not open")))?;
+        if document.is_lost {
+            return Err(Refusal::changed());
+        }
+        if crate::engine::skip_by_name(&document.path.to_string_lossy().replace('\\', "/")) {
+            return Ok(Some(Value::Array(Vec::new())));
+        }
         let mut args = vec![
             OsString::from("--stdin-filepath"),
             document.path.clone().into_os_string(),
         ];
         if let Some(range) = range {
             let span = document.text.span(range, self.shape.encoding);
+            let is_python = crate::python::is_python(&document.path);
+            let breaks = if is_python {
+                Breaks::Returns
+            } else {
+                Breaks::Newlines
+            };
             let last = if span.end > span.start {
                 span.end - 1
             } else {
                 span.end
             };
-            args.push(document.text.whole_lines(span.start, last).into());
+            args.push(document.text.whole_lines(span.start, last, breaks).into());
         }
         let folder = document.folder.clone();
         let text = document.text.body().to_owned();

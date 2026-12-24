@@ -848,5 +848,105 @@ fn findings_of_other_servers_do_not_matter() {
             }),
         )
         .unwrap();
-    assert!(!actions.as_array().unwrap().is_empty());
+    assert_ne!(actions, json!([]));
+}
+
+#[test]
+fn a_change_that_cannot_be_read_never_answers_for_the_old_text() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "x  =  1\n");
+    client.tell(
+        "textDocument/didChange",
+        &json!({ "textDocument": { "uri": uri(&path), "version": null }, "contentChanges": [{ "text": "y  =  2\n" }] }),
+    );
+    let edits = client.format(&path).unwrap();
+    assert_eq!(apply("y  =  2\n", &edits), "y = 2\n");
+    let start = json!({ "line": -1, "character": 0 });
+    client.change(
+        &path,
+        3,
+        &json!([{ "range": { "start": start, "end": start }, "text": "z" }]),
+    );
+    assert_eq!(client.format(&path).unwrap_err()["code"], -32801);
+    let lost = client.wait(|message| {
+        message["method"] == "textDocument/publishDiagnostics"
+            && message["params"]["diagnostics"][0]["code"] == "rasp/unchecked"
+    });
+    assert_eq!(lost["params"]["uri"], uri(&path));
+    client.replace(&path, 4, "import os\n");
+    assert_eq!(rules(&client.published(&path, 4)), ["ruff/F401"]);
+}
+
+#[test]
+fn half_an_emoji_does_not_end_the_server() {
+    let dir = project(&[("a.py", "x = 1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    let body = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"python","version":1,"text":"import os\nx = '\ud83d'\nprint(x)\n"}}}}}}"#,
+        uri(&path)
+    );
+    client.raw(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    assert!(rules(&client.published(&path, 1)).contains(&"ruff/F401"));
+}
+
+fn fix_all(name: &str, text: &str) -> (String, String) {
+    let dir = project(&[(name, text)]);
+    let path = dir.path().join(name);
+    let mut client = Client::start(dir.path(), &modern());
+    client.open(&path, text);
+    let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
+    assert_eq!(actions.len(), 1, "{name}: {actions:?}");
+    let action = client.ask("codeAction/resolve", &actions[0]).unwrap();
+    let updated = apply(text, &edits_of(&action, &path));
+    drop(cli(dir.path(), &["lint", "--fix", name]));
+    drop(cli(dir.path(), &["check", "--fix", name]));
+    (updated, std::fs::read_to_string(&path).unwrap())
+}
+
+#[test]
+fn fix_all_covers_notebooks_and_sql() {
+    let notebook = "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"import os\"]}],\"metadata\":{\"z\":123456789012345678901234567890,\"a\":1},\"nbformat\":4,\"nbformat_minor\":5}";
+    for (name, text) in [
+        ("a.ipynb", notebook),
+        ("a.sql", "select  a,b from t where x=1\n"),
+    ] {
+        let (server, line) = fix_all(name, text);
+        assert_eq!(server, line, "{name}");
+        assert_ne!(server, text, "{name}");
+    }
+}
+
+#[test]
+fn a_range_counts_every_kind_of_line_end() {
+    let text = "a  =  1\rb  =  2\rc  =  3\rd  =  4\ne  =  5\nf  =  6\n";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    let edits = client
+        .ask(
+            "textDocument/rangeFormatting",
+            &json!({
+                "textDocument": { "uri": uri(&path) },
+                "range": { "start": { "line": 4, "character": 0 }, "end": { "line": 4, "character": 7 } },
+                "options": { "tabSize": 2, "insertSpaces": true },
+            }),
+        )
+        .unwrap();
+    assert_ne!(edits, json!([]));
+    for edit in edits.as_array().unwrap() {
+        assert_eq!(edit["range"]["start"]["line"], 4, "{edit}");
+    }
+}
+
+#[test]
+fn a_minified_file_is_left_alone() {
+    let dir = project(&[("a.min.js", "let a=1;let b=2\n")]);
+    let path = dir.path().join("a.min.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "let a=1;let b=2\n");
+    assert_eq!(client.format(&path), Ok(json!([])));
 }

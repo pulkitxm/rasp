@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::details::{Detail, Key, Repair};
 use super::pool::{Ended, Output};
-use super::text::{Encoding, Places, Text};
+use super::text::{Breaks, Encoding, Places, Text};
 use super::worker::{Kind, State, Trailer};
 use crate::diagnostic::{Diagnostic, Fix, Severity};
 use crate::engine::ToolFailure;
@@ -21,6 +21,7 @@ pub(super) struct Found {
     pub(super) rule: String,
     pub(super) message: String,
     pub(super) repairs: Vec<Repair>,
+    pub(super) fixable: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,6 +53,7 @@ fn unchecked(message: impl Into<String>) -> Found {
         rule: UNCHECKED.to_owned(),
         message: message.into(),
         repairs: Vec::new(),
+        fixable: false,
     }
 }
 
@@ -111,10 +113,11 @@ impl Analysis {
         };
         let Some((document, trailer)) = trailer(output) else {
             let reason = output
-                .stderr
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
+                .code
+                .and_then(|_| {
+                    let mut lines = output.stderr.lines().map(str::trim);
+                    lines.find(|line| !line.is_empty() && !line.starts_with("warning: "))
+                })
                 .map_or_else(|| ended_early(output.code), str::to_owned);
             return Self::broken(format!("rasp could not {} this file: {reason}", verb(kind)));
         };
@@ -193,7 +196,8 @@ impl Analysis {
         }
         let page = Page {
             text,
-            places: Places::new(text),
+            places: Places::new(text, Breaks::Newlines),
+            returns: Places::new(text, Breaks::Returns),
         };
         let mut last: Option<(String, bool)> = None;
         for diagnostic in document.diagnostics {
@@ -269,12 +273,14 @@ fn elsewhere(diagnostic: Diagnostic) -> Found {
         ),
         rule: diagnostic.rule,
         repairs: Vec::new(),
+        fixable: false,
     }
 }
 
 struct Page<'t> {
     text: &'t Text,
     places: Places<'t>,
+    returns: Places<'t>,
 }
 
 impl Page<'_> {
@@ -295,6 +301,7 @@ impl Page<'_> {
                 rule: diagnostic.rule,
                 message: diagnostic.message,
                 repairs: Vec::new(),
+                fixable: diagnostic.fixable,
             };
         }
         let base = self.text.base();
@@ -303,7 +310,11 @@ impl Page<'_> {
             .filter(|range| self.fits(range.start, range.end))
             .map_or_else(
                 || {
-                    let places = &self.places;
+                    let places = if diagnostic.rule.starts_with("sqruff/") {
+                        &self.returns
+                    } else {
+                        &self.places
+                    };
                     let start = places.offset(diagnostic.line, diagnostic.column);
                     let end = places.offset(diagnostic.end_line, diagnostic.end_column);
                     start..end.max(start)
@@ -331,6 +342,7 @@ impl Page<'_> {
             rule: diagnostic.rule,
             message: diagnostic.message,
             repairs,
+            fixable: diagnostic.fixable,
         }
     }
 }
