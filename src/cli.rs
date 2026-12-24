@@ -2299,13 +2299,12 @@ fn python_tally(
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
-    if let Some(path) = flags
-        .stdin_filepath
-        .as_ref()
-        .filter(|path| python::is_python(path))
-    {
-        rest.insert(0, path.as_os_str().to_owned());
-        rest.insert(0, "--stdin-filename".into());
+    if let Some(path) = &flags.stdin_filepath {
+        rest.retain(|arg| arg != "-");
+        if python::is_python_input(path, &rest) {
+            rest.insert(0, path.as_os_str().to_owned());
+            rest.insert(0, "--stdin-filename".into());
+        }
     }
     if flags.no_config {
         rest.insert(0, "--isolated".into());

@@ -88,6 +88,10 @@ pub(crate) fn is_python(_: &Path) -> bool {
     false
 }
 
+pub(crate) const fn is_python_input(_: &Path, _: &[OsString]) -> bool {
+    false
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Unreadable {
     pub(crate) holds_python: bool,
