@@ -165,7 +165,7 @@ fn a_tool_that_is_off_for_one_folder_keeps_its_levels_for_the_others() {
     let project = Project::new(&[("a.sh", script), ("lib/x.sh", script)]);
     let (_, report) = project.lint(&[]);
     let level = report["diagnostics"][0]["severity"].clone();
-    assert_eq!(level, "warning", "{report}");
+    assert_eq!(level, "warn", "{report}");
     std::fs::write(
         project.root.join("rasp.toml"),
         "[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
