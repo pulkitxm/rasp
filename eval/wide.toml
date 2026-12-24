@@ -72,12 +72,12 @@ issue = 794
 repo = "sharkdp/bat"
 class = "tool failure"
 command = "lint"
-reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+reason = "the files under tests/syntax-tests/highlighted are coloured terminal output, so javac refuses test.java and go refuses go.mod too"
 issue = 794
 
 [[known]]
 repo = "sharkdp/bat"
 class = "tool failure"
 command = "lint (second run)"
-reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+reason = "the files under tests/syntax-tests/highlighted are coloured terminal output, so javac refuses test.java and go refuses go.mod too"
 issue = 794
