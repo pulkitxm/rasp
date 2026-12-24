@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
-use super::{LineStrategy, UnwrappedLineFormatter};
+use super::{BYTES_PER_PENALTY, LineStrategy, UnwrappedLineFormatter};
 use crate::budget;
 use crate::numbers::saturate;
 use crate::state::{LineState, ParenStack, ParenState};
@@ -183,6 +183,8 @@ impl<'a> Search<'a> {
     }
 }
 
+const BYTES_PER_SEARCH: usize = 4 * size_of::<StateNode<'_>>() + 1024;
+
 const fn bytes_of(stack: &Vec<ParenState<'_>>) -> usize {
     stack.capacity() * size_of::<ParenState<'_>>()
 }
@@ -198,8 +200,9 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             nodes: Vec::new(),
             free: Vec::new(),
             queue: BinaryHeap::new(),
-            reserved: 0,
+            reserved: BYTES_PER_SEARCH,
         };
+        budget::reserve(BYTES_PER_SEARCH);
         search.push(self.copy_state(&initial_state), 0, 0, false);
         let mut examined = Examined::default();
 
@@ -267,7 +270,8 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         result
     }
 
-    pub(super) fn release_stacks(&mut self) {
+    pub(super) fn release_memory(&mut self) {
+        budget::release(self.penalty_cache.len() * BYTES_PER_PENALTY);
         for stack in self.spare_stacks.drain(..) {
             budget::release(bytes_of(&stack));
         }

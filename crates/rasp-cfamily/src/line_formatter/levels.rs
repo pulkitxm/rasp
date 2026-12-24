@@ -4,6 +4,7 @@ Translated to Rust and changed for rasp. */
 
 use crate::kinds::{Kind, Kw, TT};
 use crate::line::{Line, LineType};
+use crate::numbers::saturate;
 use crate::style::{FormatStyle, IndentGotoLabelStyle, PPDirectiveIndentStyle};
 use crate::token::OptTok;
 
@@ -12,6 +13,7 @@ pub(super) const MAX_LEVEL: u32 = 1 << 20;
 pub(super) struct LevelIndentTracker<'s> {
     style: &'s FormatStyle,
     additional_indent: u32,
+    regular_levels: usize,
     indent_for_level: Vec<i32>,
     offset: i32,
     indent: u32,
@@ -19,19 +21,11 @@ pub(super) struct LevelIndentTracker<'s> {
 
 impl<'s> LevelIndentTracker<'s> {
     pub(super) fn new(style: &'s FormatStyle, start_level: u32, additional_indent: u32) -> Self {
-        let indent_for_level = (0..start_level.min(MAX_LEVEL))
-            .map(|level| {
-                style
-                    .indent_width
-                    .wrapping_mul(level)
-                    .wrapping_add(additional_indent)
-                    .cast_signed()
-            })
-            .collect();
         Self {
             style,
             additional_indent,
-            indent_for_level,
+            regular_levels: start_level.min(MAX_LEVEL) as usize,
+            indent_for_level: Vec::new(),
             offset: 0,
             indent: 0,
         }
@@ -51,8 +45,9 @@ impl<'s> LevelIndentTracker<'s> {
         }
         let pp_level = line.pp_level.get();
         let level_count = level as usize + 1;
-        if level_count > self.indent_for_level.len() {
-            self.indent_for_level.resize(level_count, -1);
+        let irregular_levels = level_count.saturating_sub(self.regular_levels);
+        if irregular_levels > self.indent_for_level.len() {
+            self.indent_for_level.resize(irregular_levels, -1);
         }
         let in_pp_directive = line.in_pp_directive.get();
         let is_comment_above = line.is(LineType::CommentAbovePPDirective);
@@ -84,7 +79,8 @@ impl<'s> LevelIndentTracker<'s> {
             .wrapping_add(self.additional_indent);
         } else {
             if !in_pp_directive {
-                self.indent_for_level.truncate(level_count);
+                self.regular_levels = self.regular_levels.min(level_count);
+                self.indent_for_level.truncate(irregular_levels);
             }
             self.indent = self.indent_of(level);
         }
@@ -103,7 +99,15 @@ impl<'s> LevelIndentTracker<'s> {
         if line.in_pp_directive.get() || line.is_continuation.get() {
             return;
         }
-        let Some(level_indent) = self.indent_for_level.get_mut(line.level.get() as usize) else {
+        let level = line.level.get() as usize;
+        if level < self.regular_levels {
+            let regular = (level..self.regular_levels).map(|level| self.regular_indent(level));
+            self.indent_for_level = regular
+                .chain(self.indent_for_level.iter().copied())
+                .collect();
+            self.regular_levels = level;
+        }
+        let Some(level_indent) = self.indent_for_level.get_mut(level - self.regular_levels) else {
             return;
         };
         if line.first.is(Kind::Comment) && *level_indent != -1 {
@@ -114,6 +118,14 @@ impl<'s> LevelIndentTracker<'s> {
             indent = indent.wrapping_sub(self.offset);
         }
         *level_indent = indent;
+    }
+
+    fn regular_indent(&self, level: usize) -> i32 {
+        self.style
+            .indent_width
+            .wrapping_mul(saturate(level))
+            .wrapping_add(self.additional_indent)
+            .cast_signed()
     }
 
     fn indent_offset(&self, line: Line<'_>) -> i32 {
@@ -139,12 +151,16 @@ impl<'s> LevelIndentTracker<'s> {
 
     fn indent_of(&self, level: u32) -> u32 {
         let mut added = 0_u32;
-        let known = self.indent_for_level.iter().take(level as usize + 1);
-        for indent in known.rev() {
-            if *indent != -1 {
-                return indent.cast_unsigned().wrapping_add(added);
+        for level in (0..=level as usize).rev() {
+            let indent = level.checked_sub(self.regular_levels).map_or_else(
+                || Some(self.regular_indent(level)),
+                |index| self.indent_for_level.get(index).copied(),
+            );
+            match indent {
+                None => {}
+                Some(-1) => added = added.wrapping_add(self.style.indent_width),
+                Some(indent) => return indent.cast_unsigned().wrapping_add(added),
             }
-            added = added.wrapping_add(self.style.indent_width);
         }
         added.wrapping_sub(self.style.indent_width)
     }

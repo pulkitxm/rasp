@@ -5,6 +5,7 @@ use rasp_cfamily::budget::{Limits, Spent};
 use rasp_cfamily::safe::{Failure, format};
 use std::fmt::Write as _;
 use std::path::Path;
+use std::time::Duration;
 
 fn most_memory_used() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
@@ -68,6 +69,13 @@ fn deep_code_stays_below_the_memory_limit() {
     let code = format!("void f() {{\n{branches}#endif\n}}\n");
     let result = format(Path::new("branches.cpp"), &code, limits);
     assert!(result.is_ok(), "{result:?}");
+    let depth = 20_000;
+    let lambdas = ["a([] {\n".repeat(depth), "});\n".repeat(depth)].concat();
+    let short = Limits {
+        time: Some(Duration::from_secs(4)),
+        ..limits
+    };
+    let _ = format(Path::new("lambdas.cpp"), &lambdas, short);
     let used = most_memory_used();
     assert!(used < 2 * limit, "{used} MiB");
 }

@@ -8,7 +8,7 @@ mod solver;
 
 use rustc_hash::FxHashMap;
 
-use crate::budget::{is_spent, is_too_deep_to_lay_out};
+use crate::budget::{self, is_spent, is_too_deep_to_lay_out};
 use crate::indenter::ContinuationIndenter;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{AnnotatedLine, Line, LineType};
@@ -36,6 +36,8 @@ enum LineStrategy {
     Optimize,
 }
 
+const BYTES_PER_PENALTY: usize = 4 * size_of::<((usize, usize, u32), u32)>();
+
 pub struct UnwrappedLineFormatter<'a, 's> {
     pub indenter: &'s ContinuationIndenter<'a, 's>,
     pub whitespaces: &'s WhitespaceManager<'a, 's>,
@@ -49,7 +51,7 @@ pub struct UnwrappedLineFormatter<'a, 's> {
 
 impl Drop for UnwrappedLineFormatter<'_, '_> {
     fn drop(&mut self) {
-        self.release_stacks();
+        self.release_memory();
     }
 }
 
@@ -227,7 +229,9 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
             current = next_line;
             is_first_line = false;
         }
-        self.penalty_cache.insert(cache_key, penalty);
+        if self.penalty_cache.insert(cache_key, penalty).is_none() {
+            budget::reserve(BYTES_PER_PENALTY);
+        }
         penalty
     }
 
