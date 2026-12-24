@@ -90,7 +90,7 @@ const guide: CommandGuide = {
     {
       title: "How fast it is",
       blocks: [
-        "From a change in the editor to the new findings took 33 to 64 ms in the median over four rounds, and at most 123 ms for 95 of 100 changes. That was measured on Linux with 4 cores, on the longest file under 2,000 lines of 12 public projects: Django, RxJS, Express, Gin, Tokio, Active Record, Gson, Okio, Bootstrap, Vuetify, the Dart http package and zstd-sys. The first findings of a server that was just started took 38 to 83 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
+        "From a change in the editor to the new findings took 42 to 74 ms in the median, and at most 107 ms for 95 of 100 changes. That was measured twice on Linux with 4 cores, on the longest file under 2,000 lines of 24 public projects, among them Django, RxJS, Express, Gin, Tokio, Active Record, Gson, Bootstrap, Vuetify, the Dart http package and zstd-sys. The first findings of a server that was just started took 49 to 92 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
       ],
     },
     {
