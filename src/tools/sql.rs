@@ -291,6 +291,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for result in results {
         linted.found.extend(result.found);
         linted.failed.extend(result.failed);
+        linted.settings.extend(result.settings);
     }
     Ok(linted)
 }

@@ -176,7 +176,7 @@ fn markers_touch_their_text(bytes: &[u8], runs: &[PrintedRun], marks: &[Mark]) -
     };
     for mark in marks {
         let Mark::Delimiter { open, close, strong } = *mark else { continue };
-        if bytes[open as usize] == b'~' {
+        if bytes.get(open as usize) == Some(&b'~') {
             continue;
         }
         let len = if strong { 2 } else { 1 };
@@ -292,7 +292,7 @@ mod before {
             };
             let markers = || {
                 marks.iter().filter_map(|mark| match *mark {
-                    Mark::Delimiter { open, close, strong } if bytes[open as usize] != b'~' => {
+                    Mark::Delimiter { open, close, strong } if bytes.get(open as usize) != Some(&b'~') => {
                         Some((of_run(open), of_run(close), 1 + usize::from(strong)))
                     }
                     _ => None,
