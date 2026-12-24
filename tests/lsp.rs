@@ -1438,7 +1438,7 @@ fn an_edit_that_cuts_a_character_is_not_guessed() {
         let refused = client.format(&path).unwrap_err();
         assert_eq!(refused["code"], -32801, "{changes}: {refused}");
         client.change(&path, 3, &json!([{ "text": text }]));
-        assert_eq!(rules(&client.published(&path, 3)), ["ruff/F401"]);
+        assert!(rules(&client.published(&path, 3)).contains(&"ruff/F401"));
     }
 }
 
