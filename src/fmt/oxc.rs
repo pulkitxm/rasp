@@ -297,7 +297,8 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             let has_front_matter =
                 |text: &str| parse_page_front_matter(text.trim_start_matches('\u{feff}')).is_some();
             let is_page = variant != HtmlishVariant::Astro;
-            if is_page && has_front_matter(&page) && !has_front_matter(text) {
+            let printed = page.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            if is_page && has_front_matter(printed) && !has_front_matter(text) {
                 return Err(OxcDiagnostic::error(
                     "the text at the start would read as front matter",
                 ));

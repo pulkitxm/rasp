@@ -8,13 +8,13 @@ use oxc_formatter_core::{
 };
 use oxc_htmlish_parser::{
     Dialect, Parser, ParserOptions, Span,
-    ast::{NodeId, NodeKind, Root},
+    ast::{Content, NodeId, NodeKind, Root},
 };
 
 use crate::{
     context::HtmlishFormatContext,
     options::HtmlishFormatOptions,
-    print::{self, HtmlishFormatter, format_with},
+    print::{self, HtmlishFormatter, format_with, is_space_expression},
     tree::Tree,
 };
 
@@ -216,13 +216,132 @@ fn parse_root<'a>(
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
         err
     })?;
-    if let Some((message, tag)) = broken_tag(&root, source) {
+    let broken = broken_tag(&root, source).or_else(|| {
+        if dialect != Dialect::Astro {
+            return None;
+        }
+        if let Some(text) = text_with_a_commented_end_tag(&root, source) {
+            return Some(("a comment before the name of an end tag", text));
+        }
+        let hidden_space = root.nodes.iter().find(|node| {
+            matches!(node.kind, NodeKind::AstroExpression(_))
+                && has_loose_bracket(node.span.slice(source))
+        });
+        if let Some(node) = hidden_space {
+            return Some(("a `<` that opens no tag", node.span));
+        }
+        let fence = open_fence(source)?;
+        let code = root.nodes.iter().find_map(|node| match &node.kind {
+            NodeKind::AstroFrontmatter(front_matter) => Some(front_matter.code.slice(source)),
+            _ => None,
+        });
+        code.is_none_or(|code| code.contains(">---"))
+            .then_some(("front matter that does not end", fence))
+    });
+    if let Some((message, tag)) = broken {
         let mut err = OxcDiagnostic::error(format!("Syntax error: {message}"))
             .with_label(oxc_span::Span::new(tag.start, tag.end));
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
         return Err(err);
     }
     Ok(ParsedHtmlish { root: allocator.alloc(root), source, front_matter, has_bom })
+}
+
+fn text_with_a_commented_end_tag(root: &Root<'_>, source: &str) -> Option<Span> {
+    root.nodes.iter().find_map(|node| {
+        if matches!(node.kind, NodeKind::AstroExpression(_)) {
+            let code = node.span.slice(source).trim_start_matches('{').trim_start_matches(is_wide_space);
+            let mut ends = code.match_indices("</").filter(|(at, _)| code[at + 2..].starts_with(['*', '/']));
+            let has_comment = ends.any(|(at, _)| {
+                let before = code[..at].trim_end_matches(is_wide_space);
+                before.is_empty()
+                    || before.ends_with([
+                        '>', '(', '[', '{', '?', ':', '&', '|', '=', ',', ';', '!', '+', '-', '*', '~', '%',
+                        '^',
+                    ])
+                    || before.ends_with("*/")
+            });
+            return has_comment.then_some(node.span);
+        }
+        let is_raw = node.parent.is_some_and(
+            |parent| matches!(&root[parent].kind, NodeKind::Element(el) if el.content == Content::Raw),
+        );
+        let has_comment = matches!(node.kind, NodeKind::Text(_))
+            && !is_raw
+            && node
+                .span
+                .slice(source)
+                .split("</")
+                .skip(1)
+                .any(|after| after.starts_with(['*', '/']) || after.trim_start().starts_with("//"));
+        has_comment.then_some(node.span)
+    })
+}
+
+fn has_loose_bracket(code: &str) -> bool {
+    code.contains("<\u{feff}")
+        || code.strip_suffix('}').is_some_and(|code| code.trim_end().ends_with('<'))
+        || code.match_indices('<').any(|(at, bracket)| {
+            let before = code[..at].trim_end();
+            let rest = &code[at + bracket.len()..];
+            let written = rest.trim_start().strip_prefix('{').and_then(|rest| rest.split_once('}'));
+            if written.is_some_and(|(written, _)| is_space_expression(written)) {
+                return true;
+            }
+            if !before.ends_with('>') {
+                return false;
+            }
+            let is_comment = before.ends_with("-->");
+            let is_loose = is_comment
+                && rest.starts_with(|c: char| matches!(c, '<' | '{' | '}') || c.is_whitespace());
+            is_loose || is_no_tag_behind_space(rest)
+        })
+}
+
+fn is_no_tag_behind_space(rest: &str) -> bool {
+    let spaced = rest.trim_start_matches(is_wide_space);
+    if spaced.len() < rest.len() && spaced.starts_with(['/', '}']) {
+        return true;
+    }
+    let name = behind_space(rest);
+    let after = name.trim_start_matches(|c: char| c.is_alphanumeric() || c == '-');
+    name.len() < rest.len() && after.len() < name.len() && behind_space(after).starts_with('<')
+}
+
+fn is_wide_space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+fn behind_space(text: &str) -> &str {
+    let mut rest = text.trim_start_matches(is_wide_space);
+    loop {
+        let after = rest.strip_prefix("/*").and_then(|comment| comment.split_once("*/"));
+        let after = after.or_else(|| rest.strip_prefix("//").and_then(|c| c.split_once('\n')));
+        let Some((_, after)) = after else { break };
+        rest = after.trim_start_matches(is_wide_space);
+    }
+    rest
+}
+
+fn open_fence(source: &str) -> Option<Span> {
+    let mut at = 0;
+    let open = loop {
+        let rest = &source[at..];
+        let end = rest.find(['<', '{', '}']).unwrap_or(rest.len());
+        if let Some(open) = rest[..end].find("---") {
+            break at + open;
+        }
+        let code = rest[end..].strip_prefix('{')?;
+        let length = code.find('}').filter(|&length| is_space_expression(&code[..length]))?;
+        at += end + length + 2;
+        if source[..at].trim_ascii_start().starts_with('{') {
+            return None;
+        }
+    };
+    source[open + 3..].contains("---").then(|| {
+        let start = u32::try_from(open).unwrap_or(u32::MAX);
+        Span::new(start, start + 3)
+    })
 }
 
 fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
@@ -241,6 +360,10 @@ fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
             {
                 return Some(("unexpected end tag", tag.span));
             }
+            if el.key == "iframe" {
+                return iframe_end_in_a_tag(root, source, el.start_tag.end)
+                    .map(|tag| ("an end tag in the text of an iframe", tag));
+            }
             if !matches!(el.key, "script" | "style") {
                 return None;
             }
@@ -254,7 +377,22 @@ fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
         NodeKind::EndTag(_) if node.span.slice(source).starts_with("<//") => {
             Some(("unexpected end tag", node.span))
         }
+        NodeKind::EndTag(_) if node.span.slice(source).starts_with("</*") => {
+            Some(("a comment before the name of an end tag", node.span))
+        }
         _ => None,
+    })
+}
+
+fn iframe_end_in_a_tag(root: &Root<'_>, source: &str, from: u32) -> Option<Span> {
+    let end = (from as usize..source.len().saturating_sub(7)).find(|&at| {
+        let name = source.as_bytes().get(at..at + 8);
+        name.is_some_and(|name| name.eq_ignore_ascii_case(b"</iframe"))
+    })?;
+    root.nodes.iter().find_map(|node| {
+        let NodeKind::Element(el) = &node.kind else { return None };
+        let is_around = (el.start_tag.start as usize) < end && end < el.start_tag.end as usize;
+        is_around.then_some(el.start_tag)
     })
 }
 
@@ -265,6 +403,10 @@ fn ends_with_open_end_tag(text: &str, name: &str) -> bool {
         .and_then(|at| text.get(at..))
         .and_then(|end| end.strip_prefix("</"))
         .is_some_and(|end| end.eq_ignore_ascii_case(name))
+        || name == "script" && text.contains("<!--") && {
+            let start = text.len().saturating_sub("<script".len());
+            text.get(start..).is_some_and(|end| end.eq_ignore_ascii_case("<script"))
+        }
 }
 
 /// The context over the preprocess table [`Tree::build`] computes from the AST.

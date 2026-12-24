@@ -69,6 +69,8 @@ mod embed {
 
     use oxc_allocator::Allocator;
     use oxc_ast::ast::{Expression, UnaryOperator};
+    use oxc_ast::ast::{JSXElement, JSXFragment};
+    use oxc_ast_visit::Visit;
     use oxc_formatter::{
         ExpressionLayout, JsEmbeddedIn, JsRoot, ProgramLayout, ProgramSemicolons, QuoteStyle,
         SourceType,
@@ -88,13 +90,39 @@ mod embed {
             .is_ok_and(|expression| is_always_plain(&expression))
     }
 
-    fn holds_jsx(code: &str) -> bool {
+    #[derive(Default)]
+    struct Markup {
+        found: bool,
+    }
+
+    impl<'a> Visit<'a> for Markup {
+        fn visit_jsx_element(&mut self, _: &JSXElement<'a>) {
+            self.found = true;
+        }
+
+        fn visit_jsx_fragment(&mut self, _: &JSXFragment<'a>) {
+            self.found = true;
+        }
+    }
+
+    fn holds_jsx(code: &str, typescript: bool) -> bool {
+        if !code.contains('/') || !code.contains('<') || !code.contains('>') {
+            return false;
+        }
         let allocator = Allocator::default();
-        code.contains('/')
-            && (code.contains("</") || code.contains("/>"))
-            && oxc_parser::Parser::new(&allocator, code, SourceType::ts())
-                .parse_expression()
-                .is_err()
+        let parse = |kind| oxc_parser::Parser::new(&allocator, code, kind).parse_expression();
+        if parse(SourceType::ts()).is_err() {
+            return true;
+        }
+        if typescript {
+            return false;
+        }
+        let Ok(expression) = parse(SourceType::jsx()) else {
+            return true;
+        };
+        let mut markup = Markup::default();
+        markup.visit_expression(&expression);
+        markup.found
     }
 
     fn is_always_plain(expression: &Expression<'_>) -> bool {
@@ -186,7 +214,7 @@ mod embed {
             single_quote: bool,
             root: JsRoot,
         ) -> Option<Vec<FormatElement<'a>>> {
-            if matches!(root, JsRoot::Expression(_)) && holds_jsx(text) {
+            if matches!(root, JsRoot::Expression(_)) && holds_jsx(text, typescript) {
                 return None;
             }
             let kinds = if typescript {

@@ -222,6 +222,11 @@ pub fn embedded_content<'a>(
     let embedded_in =
         f.context().embedded_in().filter(|e| language == "html" && e.placeholder.is_some());
     let context = embedded_in.as_ref().map(|e| e as &dyn Any);
+    let ends_script =
+        |at: usize| value.get(at..at + 8).is_some_and(|end| end.eq_ignore_ascii_case("</script"));
+    if t.tag(id) == "script" && value.match_indices("</").any(|(at, _)| ends_script(at)) {
+        return None;
+    }
     let ir = dispatch_fragment_ir(f, language, value, context)?;
     let ir = format_ir(if t.tag(id) == "script" { escape_script_end(ir, value, f) } else { ir });
     // The body is dedented above, so the newlines in its texts resume where it prints (a `prettier-ignore`d table)

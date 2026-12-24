@@ -491,6 +491,11 @@ impl<'a> Tree<'a> {
         self.element(id).is_some_and(|el| el.end_tag.is_none()) && !self[id].self_closing
     }
 
+    pub fn absorbed_end(&self, id: NodeId) -> u32 {
+        let absorbed = self[id].condition.and(self.root[id].first_child);
+        absorbed.map_or(0, |comment| self.root[comment].span.end)
+    }
+
     /// Where the node's own source ends:
     /// an element without an end tag ends at its start tag, children aside.
     pub fn source_end(&self, id: NodeId) -> u32 {

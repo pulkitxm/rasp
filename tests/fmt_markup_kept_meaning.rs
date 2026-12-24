@@ -444,3 +444,69 @@ fn markup_in_parentheses_keeps_them_before_other_code_in_astro() {
         );
     }
 }
+
+#[test]
+fn a_written_space_in_the_last_text_of_an_astro_page_stays_as_it_is() {
+    for page in [
+        "<b>x</b>\ny{\" \"}z\n",
+        "<b>x</b>\ny{\" \"}\nz\n",
+        "{a}\n>{\" \"}-\n",
+    ] {
+        assert_formats("a.astro", page, page);
+    }
+    assert_formats("a.astro", "a{\" \"}\nb\n", "a b\n");
+    assert_formats("a.astro", "<b>x</b>{\" \"}\nb\n", "<b>x</b> b\n");
+}
+
+#[test]
+fn a_space_beside_a_comment_at_the_edge_of_an_astro_component_is_kept() {
+    for page in [
+        "<my-el> <!-- c -->a</my-el>\n",
+        "<my-el>a<!-- c --> </my-el>\n",
+    ] {
+        assert_formats("a.astro", page, page);
+    }
+}
+
+#[test]
+fn an_ignored_element_keeps_the_end_of_a_conditional_comment() {
+    let page = "<!--prettier-ignore-->\n<div><!--[if X]><!--><p><!--<![endif]-->\n";
+    assert_formats("a.html", page, page);
+}
+
+#[test]
+fn a_pattern_at_the_start_of_a_svelte_expression_keeps_its_parentheses() {
+    let page = "{(/a/.test(name))}\n<p>{(/a/)}</p>\n";
+    assert_formats("a.svelte", page, page);
+    assert_formats("a.svelte", "{(a   )}\n", "{a}\n");
+}
+
+#[test]
+fn a_comment_in_a_svelte_tag_that_starts_with_a_slash_is_one_comment() {
+    let page = "<p /*/ a */ b></p>\n";
+    assert_formats("a.svelte", page, page);
+}
+
+#[test]
+fn front_matter_with_markup_stays_as_written_in_astro() {
+    assert_formats(
+        "a.astro",
+        "---\nconst   a = <p   >hi</p>;\n---\n\n<div  >{a}</div>\n",
+        "---\nconst   a = <p   >hi</p>;\n---\n\n<div>{a}</div>\n",
+    );
+}
+
+#[test]
+fn front_matter_with_a_line_that_starts_with_dashes_stays_as_written() {
+    assert_formats(
+        "a.html",
+        "---\na:   1\n--- note\nb: 2\n---\n<p  >a</p>\n",
+        "---\na:   1\n--- note\nb: 2\n---\n\n<p>a</p>\n",
+    );
+}
+
+#[test]
+fn an_open_pre_at_the_end_of_an_html_template_stays_as_written() {
+    let code = "/* HTML */ `<pre> `;\n";
+    assert_formats("a.js", code, code);
+}

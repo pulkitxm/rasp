@@ -52,6 +52,7 @@ pub fn write_front_matter<'a, C: FormatContext>(
         // front matter inside front matter must never acquire envelope semantics
         // (generic FM recursion).
         let stays_as_written = body.starts_with(fm.start_delimiter)
+            || body.lines().any(|line| line.starts_with(fm.start_delimiter))
             || body.starts_with(fm.end_delimiter)
             || (language == "yaml" && is_indented(fm.value));
         if !stays_as_written && let Some(ir) = dispatch_fragment_ir(f, language, body, None) {

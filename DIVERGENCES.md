@@ -893,6 +893,25 @@ When markup comes first in the braces, Astro 7 reads everything behind it as tex
 
 prettier-plugin-astro 1.1.2 makes a start tag of this end tag, `< /* note */ meta />`. With a line comment, as in `<// note` with `meta>` on the next line, the name would move into the comment. rasp names the file and leaves it as it is.
 
+## Astro: a written space in the last text of a page stays written
+
+```text
+<b>x</b>
+y{" "}z
+```
+
+Astro 7 keeps the line break before the last text at the top level of a page. prettier-plugin-astro 1.1.2 prints `<b>x</b>y z`, which joins the two words. rasp keeps the line break and the `{" "}`.
+
+## Astro: markup in the front matter leaves it as written
+
+```text
+---
+const note = <p   >hi</p>;
+---
+```
+
+prettier-plugin-astro 1.1.2 formats this front matter as JSX. In Astro it is TypeScript, where `<p>` before a value is a type, and Astro 7 reports an error. rasp leaves the front matter as it is and formats the page below it.
+
 ## Astro: the project decides which line breaks are spaces
 
 Astro 7 drops a line break between two tags. Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. prettier-plugin-astro 1.1.2 assumes Astro 7 unless `astroCompressHTML` is set, so in an Astro 6 project it puts a space between two tags that touch. When the option is not set, rasp reads `compressHTML` from the nearest `astro.config`, else takes the default of the `astro` version in `package.json` or in the pnpm or Bun catalog it names.
@@ -920,6 +939,26 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
   ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
 </p>
 ```
+
+## HTML: front matter with a line that starts with dashes stays as written
+
+```text
+---
+a:   1
+--- note
+b: 2
+---
+```
+
+Only a line that holds nothing but `---` ends the front matter of a page. Prettier 3.10.3 ends it at `--- note` and prints the rest as text of the page. rasp keeps the whole block as it is, because formatting the YAML could make a closing line of one inside it.
+
+## JavaScript: a template whose HTML ends inside `<pre>` stays as written
+
+```text
+/* HTML */ `<pre> `;
+```
+
+Prettier 3.10.3 adds `</pre>` and a space behind it. In a `pre` or a `textarea` that the template leaves open, every space counts. rasp leaves the template as it is.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -1800,6 +1839,14 @@ Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text
 ## CSS, SCSS and Less: a rule that would become front matter is refused
 
 A file that starts with a blank line or a space and then `---` has no front matter, so `---` is a selector there. Prettier 3.10.3 removes the space, and when a second line with `---` follows, the next run reads both lines as front matter. rasp reports an error and leaves the file as it is.
+
+## Svelte: a pattern at the start of an expression keeps its parentheses
+
+```text
+{(/a/.test(name))}
+```
+
+prettier-plugin-svelte 4.2.0 prints `{/a/.test(name)}`. Svelte reads `{/` as the end of a block, so the page no longer compiles. rasp keeps the parentheses.
 
 ## Svelte: a wide space at an end of the file becomes an entity
 
