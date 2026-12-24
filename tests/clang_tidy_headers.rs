@@ -530,13 +530,40 @@ fn a_header_filter_sees_a_found_folder_as_written() {
 }
 
 #[test]
-fn an_objective_c_header_without_its_framework_is_not_read_as_objective_cpp() {
-    let header = b"#import <Own/Missing.h>\n#ifndef __cplusplus\n#define _OWN_CAST(type, expr) expr\n#endif\n@interface A\n- (int)a;\n@end\n";
-    let (_dir, root) = project(&[("a.h", header), ("b.mm", b"int b;\n")]);
-    let linted = lint(&root, &["a.h"], None);
-    assert_eq!(linted.errors().len(), 1, "{:?}", linted.found);
-    assert_eq!(
-        linted.lines("clang-tidy/bugprone-reserved-identifier", "a.h"),
-        [3]
+fn a_header_of_objective_c_and_cpp_is_read_in_the_language_that_shows_the_most() {
+    let class = "#import <Own/Missing.h>\n@interface A\n- (int)a;\n@end\n";
+    let size = "inline unsigned long size() { return sizeof(sizeof(int)); }\n";
+    let space = format!("{class}namespace own {{\n{size}}}\n");
+    let guarded = format!("{class}#ifdef __cplusplus\n{size}#endif\n");
+    let defined = format!("{class}#if defined(__cplusplus)\n{size}#endif\n");
+    let plain = format!("@class A;\n#ifdef __cplusplus\n#else\n{size}#endif\n").replace(
+        "inline unsigned long size()",
+        "static inline unsigned long size(void)",
     );
+    let list = "#import <vector>\n#import <Own/Missing.h>\n@class B;\n";
+    let (_dir, root) = project(&[
+        ("a.h", space.as_bytes()),
+        ("b.h", guarded.as_bytes()),
+        ("c.h", defined.as_bytes()),
+        ("d.h", list.as_bytes()),
+        ("e.h", plain.as_bytes()),
+    ]);
+    let linted = lint(&root, &["."], None);
+    for name in ["a.h", "b.h", "c.h"] {
+        assert_eq!(
+            linted.lines("clang-tidy/bugprone-sizeof-expression", name),
+            [6],
+            "{name}"
+        );
+    }
+    assert_eq!(
+        linted.lines("clang-tidy/bugprone-sizeof-expression", "e.h"),
+        [4]
+    );
+    let missing: Vec<_> = linted
+        .errors()
+        .into_iter()
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect();
+    assert_eq!(missing, [("a.h", 1), ("b.h", 1), ("c.h", 1), ("d.h", 2)]);
 }
