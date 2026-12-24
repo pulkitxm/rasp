@@ -419,9 +419,9 @@ pub fn format_outer_leading_comments_and_open_paren(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommentHoist {
     Nothing,
-    /// Up to the last one that ends its line or spans several: a member of an intersection and `X | null`
+    /// Up to the last one that ends its line or spans several: the first member of a union, a member of an intersection and `X | null`
     LineEnding,
-    /// Up to the last one that starts or ends its line, too: a member of a union
+    /// Up to the end of the line of the last one that starts or ends a line: a later member of a union
     OwnLine,
 }
 
@@ -453,12 +453,20 @@ pub fn outer_leading_comments_len(
         CommentHoist::OwnLine => comment.followed_by_newline() || starts_lines(comment),
     };
     if leading.get(outside_len).is_some_and(starts_lines) {
-        outside_len = leading
-            .iter()
-            .rposition(stays_outside)
-            .map_or(outside_len, |index| outside_len.max(index + 1));
+        outside_len =
+            leading.iter().rposition(stays_outside).map_or(outside_len, |index| match hoist {
+                CommentHoist::OwnLine => outside_len.max(line_end_len(leading, index)),
+                CommentHoist::Nothing | CommentHoist::LineEnding => outside_len.max(index + 1),
+            });
     }
     outside_len
+}
+
+/// How many comments there are up to the end of the line that the comment at `index` stands on.
+pub fn line_end_len(comments: &[Comment], index: usize) -> usize {
+    let same_line =
+        comments.iter().skip(index).take_while(|comment| !comment.followed_by_newline());
+    comments.len().min(index + same_line.count() + 1)
 }
 
 fn follows_inline_comment(leading: &[Comment], f: &JsFormatter<'_, '_>) -> bool {

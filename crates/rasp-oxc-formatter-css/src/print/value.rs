@@ -1316,7 +1316,7 @@ pub(super) fn write_comments_before_block(
     let pending = f.context().comments().take_before(block_start);
     // One inside the prelude is a missed claim there, printed after the tokens it preceded
     debug_assert!(
-        stand_behind_the_last_word(pending, prelude_end, source),
+        pending.iter().all(|c| c.span.start >= prelude_end),
         "unclaimed prelude comment moved before the block: {:?}",
         pending.iter().map(|c| source.text_for(&c.span)).collect::<Vec<_>>()
     );
@@ -1328,20 +1328,6 @@ pub(super) fn write_comments_before_block(
         }
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
     }
-}
-
-fn stand_behind_the_last_word(
-    pending: &[comments::CssComment],
-    prelude_end: u32,
-    source: SourceText<'_>,
-) -> bool {
-    pending.iter().enumerate().all(|(i, comment)| {
-        let next_start = pending.get(i + 1).map_or(prelude_end, |next| next.span.start);
-        comment.span.end >= prelude_end
-            || source.all_bytes_match(comment.span.end, next_start.min(prelude_end), |byte| {
-                byte == b',' || byte.is_ascii_whitespace()
-            })
-    })
 }
 
 /// End of the comment run glued right after `prev_end` (only spaces/tabs between) that ends in a `//`;

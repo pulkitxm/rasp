@@ -18,7 +18,7 @@ use crate::{
     print::FormatWrite,
     utils::{
         suppressed::write_suppressed_expression,
-        typecast::{CommentHoist, outer_leading_comments_len},
+        typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
     },
     write,
 };
@@ -41,7 +41,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         debug_assert!(
             types.len() <= 1 || {
                 let first_member = first_member_comments(self, f);
-                pending.ends_with(first_member) || first_member.ends_with(pending)
+                pending.ends_with(first_member)
+                    || (!pending.is_empty() && first_member.ends_with(pending))
             },
             "the union's first member comments from the tree disagree with the comments left to print"
         );
@@ -494,7 +495,7 @@ fn comments_before_member_pipe_len(
         comments
             .iter()
             .rposition(|comment| goes_before_member_pipe(comment, f))
-            .map_or(outside_len, |index| outside_len.max(index + 1))
+            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index)))
     } else {
         comments.len()
     };
