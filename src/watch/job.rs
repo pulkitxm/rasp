@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::findings::{Engine, Failure};
+use super::findings::{Covered, Engine, Failure};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
 use super::tree::{self, Delta, Tree};
-use super::{WatchArgs, depends, is_inside};
+use super::{MOST_FIX_ROUNDS, Message, WatchArgs, depends, is_inside};
 use crate::config::Config;
 use crate::engine;
 use crate::style::plural;
@@ -19,11 +19,17 @@ const MOST_RESTARTS: usize = 3;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Job {
-    pub(super) everything: bool,
+    pub(super) whole: Option<Whole>,
     pub(super) restarts: usize,
     delta: Delta,
     foreign: BTreeSet<PathBuf>,
     late: BTreeSet<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Whole {
+    First,
+    Again,
 }
 
 pub(super) type Written = BTreeMap<PathBuf, u128>;
@@ -107,7 +113,7 @@ impl Drop for Lint {
 
 impl Job {
     pub(super) fn is_empty(&self) -> bool {
-        !self.everything && self.delta.is_empty()
+        self.whole.is_none() && self.delta.is_empty()
     }
 
     pub(super) fn add(
@@ -122,7 +128,7 @@ impl Job {
     }
 
     pub(super) fn follow(&mut self, later: Self) {
-        self.everything |= later.everything;
+        self.whole = self.whole.or(later.whole);
         self.add(later.delta, later.foreign, later.late);
     }
 }
@@ -136,17 +142,12 @@ pub(super) struct Outcome {
     pub(super) took: Duration,
 }
 
-impl Outcome {
-    pub(super) const fn is_empty(&self) -> bool {
-        self.answers.is_empty() && self.failed.is_empty()
-    }
-}
-
 #[derive(Debug)]
 pub(super) struct Running {
     job: Job,
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
+    fixing: BTreeSet<PathBuf>,
     thread: Option<JoinHandle<()>>,
     pub(super) touched: BTreeSet<String>,
 }
@@ -160,11 +161,11 @@ struct Work {
     engines: Vec<Engine>,
     analyzed: BTreeSet<String>,
     python: Arc<PythonFiles>,
-    fix: bool,
     fmt: bool,
     written: Arc<Mutex<Written>>,
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
+    fixing: BTreeSet<PathBuf>,
 }
 
 impl Running {
@@ -174,10 +175,19 @@ impl Running {
         named: &[PathBuf],
         args: &WatchArgs,
         known: Known,
-        done: impl FnOnce(Option<Outcome>) + Send + 'static,
+        send: Sender<Message>,
     ) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let gives_way = Arc::new(AtomicBool::new(false));
+        let fixing: BTreeSet<PathBuf> = if args.fix && args.runs(Engine::Lint) {
+            depends::fixed_later(&job.delta.present())
+                .intersection(&job.foreign)
+                .filter(|path| watched.is_watched(path))
+                .cloned()
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let work = Work {
             job: job.clone(),
             root: watched.root.clone(),
@@ -190,24 +200,42 @@ impl Running {
                 .collect(),
             analyzed: known.units,
             python: Arc::clone(&watched.python),
-            fix: args.fix,
             fmt: args.fmt,
             written: known.written,
             cancelled: Arc::clone(&cancelled),
             gives_way: Arc::clone(&gives_way),
+            fixing: fixing.clone(),
         };
-        let thread = std::thread::spawn(move || done(work.run()));
+        let thread = std::thread::spawn(move || {
+            let outcome = work.run(&send);
+            drop(send.send(Message::Done(outcome)));
+        });
         Self {
             job,
             cancelled,
             gives_way,
+            fixing,
             thread: Some(thread),
             touched: BTreeSet::new(),
         }
     }
 
+    pub(super) fn may_write(&self, path: &Path) -> bool {
+        self.fixing.contains(path)
+    }
+
+    pub(super) fn is_writing(&self) -> bool {
+        !self.fixing.is_empty()
+    }
+
+    pub(super) fn end_of_fixes(&mut self) {
+        for path in std::mem::take(&mut self.fixing) {
+            _ = self.job.foreign.remove(&path);
+        }
+    }
+
     pub(super) fn give_way(&self) {
-        if !self.job.everything && self.job.restarts < MOST_RESTARTS {
+        if self.job.whole.is_none() && self.job.restarts < MOST_RESTARTS {
             self.gives_way.store(true, Ordering::Release);
         }
     }
@@ -304,14 +332,31 @@ impl Work {
         }
     }
 
-    fn run(self) -> Option<Outcome> {
+    fn run(self, send: &Sender<Message>) -> Option<Outcome> {
         let started = Instant::now();
-        let files = engine::collect_files(&self.root, &self.starts, &self.config).ok()?;
-        let mut outcome = if self.job.everything {
+        let fixed = self.fix_later()?;
+        if !self.fixing.is_empty() {
+            drop(send.send(Message::Fixed));
+        }
+        let files = match engine::collect_files(&self.root, &self.starts, &self.config) {
+            Ok(files) => files,
+            Err(error) => {
+                return Some(Outcome {
+                    failed: vec![Failure {
+                        message: format!("{error:#}"),
+                        certain: true,
+                        files: Covered::Everything,
+                    }],
+                    ..Outcome::default()
+                });
+            }
+        };
+        let mut outcome = if self.job.whole.is_some() {
             self.everything(&files)?
         } else {
             self.dependents(&files)?
         };
+        outcome.failed.extend(fixed);
         outcome.took = started.elapsed();
         Some(outcome)
     }
@@ -325,7 +370,15 @@ impl Work {
 
     fn everything(&self, files: &[PathBuf]) -> Option<Outcome> {
         let lints = self.runs(Engine::Lint) && files.iter().any(|file| depends::is_linted(file));
+        let checks = self.job.whole == Some(Whole::Again) && self.runs(Engine::Check);
+        let names = self.names(files);
         std::thread::scope(|scope| {
+            let check = checks.then(|| {
+                scope.spawn(|| {
+                    self.runner()
+                        .report(Engine::Check, Target::Everything(&self.named), false)
+                })
+            });
             let lint = lints.then(|| {
                 scope.spawn(|| {
                     self.runner()
@@ -335,11 +388,13 @@ impl Work {
             let (mut answers, units) = self.deadcode(files, None)?;
             if let Some(lint) = lint {
                 let mut lint = lint.join().ok().flatten()?;
-                let known = self.names(files);
                 lint.found.retain(|found| {
-                    known.contains(&found.path) || !depends::is_script(Path::new(&found.path))
+                    names.contains(&found.path) || !depends::is_script(Path::new(&found.path))
                 });
                 answers.push(lint);
+            }
+            if let Some(check) = check {
+                answers.push(check.join().ok().flatten()?);
             }
             Some(Outcome {
                 what: "checked the whole project".to_owned(),
@@ -380,32 +435,32 @@ impl Work {
         Some((answers, Some(names)))
     }
 
-    fn fix_later(&self, files: &BTreeSet<PathBuf>, outcome: &mut Outcome) -> Option<()> {
-        let foreign: BTreeSet<PathBuf> = files.intersection(&self.job.foreign).cloned().collect();
-        if !self.fix || foreign.is_empty() {
-            return Some(());
-        }
-        let before = contents(&foreign);
-        let fixed = self
-            .runner()
-            .report(Engine::Lint, Target::Files(&foreign), true)?;
-        outcome.failed.extend(fixed.failed);
-        let changed = |before: &BTreeMap<PathBuf, u128>| -> BTreeMap<PathBuf, u128> {
-            contents(&foreign)
+    fn fix_later(&self) -> Option<Vec<Failure>> {
+        let mut failed = Vec::new();
+        let mut left = self.fixing.clone();
+        for _ in 0..MOST_FIX_ROUNDS {
+            if left.is_empty() {
+                break;
+            }
+            let before = contents(&left);
+            let runner = self.writer();
+            failed = runner
+                .report(Engine::Lint, Target::Files(&left), true)?
+                .failed;
+            if self.fmt {
+                failed.extend(format(runner, &left)?);
+            }
+            let written: Written = contents(&left)
                 .into_iter()
                 .filter(|(path, now)| before.get(path) != Some(now))
-                .collect()
-        };
-        let written = changed(&before);
-        if self.fmt && !written.is_empty() {
-            let files = written.into_keys().collect();
-            outcome.failed.extend(format(self.writer(), &files)?);
+                .collect();
+            left = written.keys().cloned().collect();
+            self.written
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(written);
         }
-        self.written
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(changed(&before));
-        Some(())
+        Some(failed)
     }
 
     fn dependents(&self, files: &[PathBuf]) -> Option<Outcome> {
@@ -427,7 +482,6 @@ impl Work {
                 check = found.check;
             }
             if self.runs(Engine::Lint) {
-                self.fix_later(&depends::fixed_later(&present), &mut outcome)?;
                 lint = found.lint;
                 lint.extend(depends::linted_later(&present));
                 lint.extend(self.job.late.intersection(&present).cloned());
@@ -437,7 +491,12 @@ impl Work {
         let count = check.union(&lint).count();
         let mut answers = std::thread::scope(|scope| {
             let unused = scope.spawn(|| self.deadcode(files, Some(&self.job.delta)));
-            let mut answers = side_by_side(&check, &lint, self.runner())?;
+            let runner = if depends::makes_a_lockfile(&lint) {
+                self.writer()
+            } else {
+                self.runner()
+            };
+            let mut answers = side_by_side(&check, &lint, runner)?;
             let (unused, units) = unused.join().ok().flatten()?;
             answers.extend(unused);
             outcome.units = units;

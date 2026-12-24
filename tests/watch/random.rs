@@ -115,7 +115,11 @@ fn step(project: &Project, random: &mut Random) -> String {
         }
     }
     let text = random.pick(texts);
-    project.write(&name, text);
+    if random.below(2) == 0 {
+        project.write(&name, text);
+    } else {
+        project.write_in_place(&name, text);
+    }
     format!("write {name} {text:?}")
 }
 
@@ -146,6 +150,7 @@ fn is_excluded(project: &Project, path: &str) -> bool {
 struct Fresh {
     found: BTreeSet<String>,
     knows_unused: bool,
+    skipped: Vec<String>,
 }
 
 fn fresh(project: &Project) -> Option<Fresh> {
@@ -174,8 +179,14 @@ fn fresh(project: &Project) -> Option<Fresh> {
         return Some(Fresh {
             found,
             knows_unused: false,
+            skipped: Vec::new(),
         });
     }
+    let skipped = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| line.strip_prefix("warning: skipped "))
+        .filter_map(|line| Some(line.split_once(": ")?.0.to_owned()))
+        .collect();
     let unused: Value = serde_json::from_slice(&output.stdout).ok()?;
     for unused in unused.as_array()? {
         if is_excluded(project, unused["location"]["path"].as_str()?) {
@@ -197,13 +208,18 @@ fn fresh(project: &Project) -> Option<Fresh> {
     Some(Fresh {
         found,
         knows_unused: true,
+        skipped,
     })
 }
 
 fn known(state: &BTreeSet<String>, fresh: &Fresh) -> BTreeSet<String> {
     state
         .iter()
-        .filter(|line| fresh.knows_unused || !line.contains(" deadcode/"))
+        .filter(|line| {
+            let is_skipped = |file: &String| line.starts_with(&format!("{file}:"));
+            !line.contains(" deadcode/")
+                || (fresh.knows_unused && !fresh.skipped.iter().any(is_skipped))
+        })
         .cloned()
         .collect()
 }

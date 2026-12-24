@@ -22,7 +22,7 @@ use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 pub(crate) use self::handover::{expand, read};
 
 use self::findings::{Difference, Engine, Failure, Findings};
-use self::job::{InTime, Job, Known, Lint, Outcome, Running, Written};
+use self::job::{InTime, Job, Known, Lint, Outcome, Running, Whole, Written};
 use self::report::{Screen, Summary};
 use self::runs::{Answer, Runner, Target};
 use self::tree::{Delta, Tree};
@@ -32,6 +32,7 @@ use crate::style::plural;
 const QUIET: Duration = Duration::from_millis(40);
 const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
+const SOON_AFTER: Duration = Duration::from_millis(150);
 const A_FEW: usize = 3;
 const MOST_FIX_ROUNDS: usize = 3;
 
@@ -45,7 +46,7 @@ pub(crate) struct WatchArgs {
     fmt: bool,
     #[arg(
         long,
-        help = "Exit with 1 on Ctrl-C when findings remain, or with 2 when a check could not finish"
+        help = "Exit with 1 on Ctrl-C when findings remain, or with 2 when a check has not finished"
     )]
     exit_code: bool,
     #[arg(
@@ -70,6 +71,7 @@ impl WatchArgs {
 
 enum Message {
     Disk(DebounceEventResult),
+    Fixed,
     Done(Option<Outcome>),
     Stop,
 }
@@ -112,6 +114,8 @@ struct Session<'a> {
     running: Option<Running>,
     send: Sender<Message>,
     waiting: VecDeque<Message>,
+    held: Batch,
+    last_run: Option<Instant>,
     screen: Screen,
 }
 
@@ -122,10 +126,11 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
     loop {
         let mut session = Session::open(args, send.clone())?;
         let end = session.follow(&receive);
+        let finished = session.is_finished();
         session.end_job(&receive);
         match end? {
             End::Moved => {}
-            End::Stopped => return Ok(session.exit_code()),
+            End::Stopped => return Ok(session.exit_code(finished)),
         }
     }
 }
@@ -172,6 +177,8 @@ impl<'a> Session<'a> {
             running: None,
             send,
             waiting: VecDeque::new(),
+            held: Batch::default(),
+            last_run: None,
             screen: Screen::new(),
         })
     }
@@ -192,25 +199,72 @@ impl<'a> Session<'a> {
             };
             match message {
                 Message::Stop => return Ok(End::Stopped),
-                Message::Done(outcome) => self.finish_job(outcome)?,
+                Message::Fixed => {
+                    if let Some(running) = &mut self.running {
+                        running.end_of_fixes();
+                    }
+                    if self.release_held()? {
+                        return Ok(End::Moved);
+                    }
+                }
+                Message::Done(outcome) => {
+                    self.finish_job(outcome)?;
+                    if self.release_held()? {
+                        return Ok(End::Moved);
+                    }
+                }
                 Message::Disk(event) => {
                     let mut batch = Batch::default();
                     batch.take(event);
                     self.settle(&mut batch, receive);
-                    if self.has_moved(&batch)? {
+                    if self.follow_batch(batch)? {
                         return Ok(End::Moved);
                     }
-                    self.changed(&batch)?;
                 }
             }
             self.start_job();
         }
     }
 
+    fn release_held(&mut self) -> Result<bool> {
+        let held = std::mem::take(&mut self.held);
+        if !held.lost && held.paths.is_empty() {
+            return Ok(false);
+        }
+        self.follow_batch(held)
+    }
+
+    fn follow_batch(&mut self, mut batch: Batch) -> Result<bool> {
+        if let Some(running) = &self.running {
+            if batch.lost && running.is_writing() {
+                self.held.lost = true;
+                self.held.paths.extend(batch.paths);
+                return Ok(false);
+            }
+            self.held.paths.extend(batch.paths.extract_if(.., |path| {
+                running.may_write(path)
+                    || (path.file_name().is_some_and(|name| name == "Cargo.lock")
+                        && !self.tree.is_watched(path))
+            }));
+        }
+        if !batch.lost && batch.paths.is_empty() {
+            return Ok(false);
+        }
+        if self.has_moved(&batch)? {
+            return Ok(true);
+        }
+        self.changed(&batch)?;
+        self.last_run = Some(Instant::now());
+        Ok(false)
+    }
+
     fn settle(&mut self, batch: &mut Batch, receive: &Receiver<Message>) {
         let started = Instant::now();
+        let follows = self
+            .last_run
+            .is_some_and(|last| last.elapsed() < SOON_AFTER);
         loop {
-            let many = batch.lost || batch.paths.len() > A_FEW;
+            let many = follows || batch.lost || batch.paths.len() > A_FEW;
             let wait = if many && started.elapsed() < LONGEST_BURST {
                 QUIET
             } else {
@@ -253,7 +307,9 @@ impl<'a> Session<'a> {
             ))?;
             return Ok(true);
         }
-        self.tree.config = loaded.config;
+        if config::globset(&loaded.config.files.exclude).is_ok() {
+            self.tree.config = loaded.config;
+        }
         Ok(false)
     }
 
@@ -268,7 +324,10 @@ impl<'a> Session<'a> {
 
     fn apply(&mut self, answers: Vec<Answer>, skip: &BTreeSet<String>, to: &mut Difference) {
         let nothing = BTreeSet::new();
-        for answer in answers {
+        for mut answer in answers {
+            if !answer.failed.is_empty() {
+                answer.narrow_failures(&self.tree.root, &self.tree.names());
+            }
             let skip = if answer.source.engine == Engine::Deadcode {
                 &nothing
             } else {
@@ -295,8 +354,8 @@ impl<'a> Session<'a> {
                 started.elapsed(),
             )?;
         }
-        self.pending.everything = true;
         if self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode) {
+            self.pending.whole = Some(Whole::First);
             self.screen
                 .say("running the checks that need the whole project")?;
         }
@@ -342,6 +401,13 @@ impl<'a> Session<'a> {
         if let Some(running) = &self.running {
             running.give_way();
         }
+        if self.findings.has_unchecked_projects()
+            && delta
+                .every()
+                .any(|path| depends::is_config(path) || tree::shapes_the_walk(path))
+        {
+            self.pending.whole = Some(Whole::Again);
+        }
         let mut difference = Difference::default();
         for path in &delta.removed {
             _ = self.written().remove(path);
@@ -382,7 +448,8 @@ impl<'a> Session<'a> {
         );
         let mut answers = Vec::new();
         if self.args.runs(Engine::Check) {
-            let check = depends::with_lockfiles(&present, &delta);
+            let check =
+                depends::with_lockfiles(&present, &delta, |path| self.tree.is_watched(path));
             if !check.is_empty() {
                 let target = Target::Files(&check);
                 let Some(answer) = self.runner().report(Engine::Check, target, false) else {
@@ -398,6 +465,9 @@ impl<'a> Session<'a> {
             }
             InTime::Late(files) => files,
         };
+        if stop::requested() {
+            return Ok(());
+        }
         self.apply(answers, &BTreeSet::new(), &mut difference);
         let mut what = describe(present.len(), delta.removed.len());
         let took = started.elapsed();
@@ -478,7 +548,7 @@ impl<'a> Session<'a> {
                 units: self.findings.units(),
                 written: Arc::clone(&self.written),
             },
-            move |outcome| drop(send.send(Message::Done(outcome))),
+            send,
         ));
     }
 
@@ -495,16 +565,18 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let job = running.join();
-        if outcome.is_empty() {
-            return Ok(());
-        }
+        let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
         difference.failures.extend(outcome.failed);
         self.apply(outcome.answers, &touched, &mut difference);
         if let Some(units) = &outcome.units {
             self.findings.keep_units(units, &mut difference);
         }
-        if job.everything {
+        let first = job.whole == Some(Whole::First);
+        if nothing && !first && difference.is_empty() {
+            return Ok(());
+        }
+        if first {
             self.show_first(difference, outcome.what, outcome.took)
         } else {
             self.show(difference, true, outcome.what, outcome.took)
@@ -516,28 +588,28 @@ impl<'a> Session<'a> {
             return;
         };
         running.cancel();
-        while let Ok(message) = receive.recv() {
-            match message {
-                Message::Done(_) => break,
-                Message::Stop => self.waiting.push_back(Message::Stop),
-                Message::Disk(_) => {}
-            }
-        }
         drop(running.join());
-        if self
-            .waiting
-            .iter()
-            .any(|message| matches!(message, Message::Stop))
-        {
+        let left: Vec<Message> = self.waiting.drain(..).chain(receive.try_iter()).collect();
+        if left.iter().any(|message| matches!(message, Message::Stop)) {
             drop(self.send.send(Message::Stop));
         }
     }
 
-    fn exit_code(&self) -> ExitCode {
+    fn is_finished(&self) -> bool {
+        self.running.is_none()
+            && self.pending.is_empty()
+            && self.held.paths.is_empty()
+            && !self
+                .waiting
+                .iter()
+                .any(|message| matches!(message, Message::Disk(_)))
+    }
+
+    fn exit_code(&self, finished: bool) -> ExitCode {
         if !self.args.exit_code {
             return ExitCode::SUCCESS;
         }
-        if !self.findings.unchecked().is_empty() {
+        if !finished || !self.findings.unchecked().is_empty() {
             return ExitCode::from(2);
         }
         ExitCode::from(u8::from(!self.findings.remaining().is_empty()))

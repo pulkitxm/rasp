@@ -186,6 +186,14 @@ fn explain(error: notify_debouncer_mini::notify::Error, folder: &Path) -> anyhow
     }
 }
 
+fn is_denied(error: &notify_debouncer_mini::notify::Error) -> bool {
+    matches!(
+        &error.kind,
+        notify_debouncer_mini::notify::ErrorKind::Io(error)
+            if error.kind() == std::io::ErrorKind::PermissionDenied
+    )
+}
+
 impl Tree {
     pub(super) fn open(
         root: PathBuf,
@@ -220,13 +228,17 @@ impl Tree {
 
     fn watch(&mut self, folder: &Path, mode: RecursiveMode) -> Result<()> {
         match self.debouncer.watcher().watch(folder, mode) {
-            Err(_) if !folder.exists() => Ok(()),
+            Err(error) if !folder.exists() || is_denied(&error) => Ok(()),
             result => result.map_err(|error| explain(error, folder)),
         }
     }
 
     pub(super) fn len(&self) -> usize {
         self.files.len()
+    }
+
+    pub(super) fn names(&self) -> BTreeSet<String> {
+        self.files.keys().map(|path| self.relative(path)).collect()
     }
 
     pub(super) fn relative(&self, path: &Path) -> String {
@@ -289,14 +301,6 @@ impl Tree {
             .any(|part| part.as_os_str() == ".git")
             && !is_exclude(path))
             || (is_folder && self.above.iter().any(|above| above == path))
-            || (cfg!(windows) && is_folder && self.holds_files(path))
-    }
-
-    fn holds_files(&self, folder: &Path) -> bool {
-        self.files
-            .range(folder.to_path_buf()..)
-            .next()
-            .is_some_and(|(file, _)| file.starts_with(folder))
     }
 
     pub(super) fn update(&mut self, paths: &BTreeSet<PathBuf>, everything: bool) -> Result<Delta> {
@@ -307,6 +311,11 @@ impl Tree {
             .collect();
         if paths.is_empty() && !everything {
             return Ok(Delta::default());
+        }
+        if everything {
+            for folder in std::mem::take(&mut self.folders) {
+                drop(self.debouncer.watcher().unwatch(&folder));
+            }
         }
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
         for path in &paths {
@@ -363,7 +372,11 @@ impl Tree {
             }
         }
         self.look_outside(&mut delta);
-        self.python.follow(&self.root, &delta, self.files.keys());
+        self.python.follow(
+            &self.root,
+            &delta,
+            self.files.keys().chain(self.outside.keys()),
+        );
         Ok(delta)
     }
 

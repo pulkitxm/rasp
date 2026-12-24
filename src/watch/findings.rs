@@ -79,6 +79,12 @@ pub(super) struct Difference {
     pub(super) failures: Vec<Failure>,
 }
 
+impl Difference {
+    pub(super) const fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_empty() && self.failures.is_empty()
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Changes {
     pub(super) new: Vec<Diagnostic>,
@@ -88,8 +94,9 @@ pub(super) struct Changes {
 fn keep_unproven(
     files: &mut BTreeMap<String, Vec<Diagnostic>>,
     before: &mut BTreeMap<String, Vec<Diagnostic>>,
+    is_unproven: impl Fn(&str) -> bool,
 ) {
-    for (path, known) in before {
+    for (path, known) in before.iter_mut().filter(|(path, _)| is_unproven(path)) {
         let mut found = files.get(path).cloned().unwrap_or_default();
         let unproven: Vec<Diagnostic> = known
             .extract_if(.., |known| {
@@ -147,9 +154,11 @@ impl Findings {
                 difference.after.push(diagnostic);
             }
         }
-        if failed.iter().any(|failure| failure.certain) {
-            keep_unproven(files, &mut before);
-        }
+        keep_unproven(files, &mut before, |path| {
+            failed
+                .iter()
+                .any(|failure| failure.certain && failure.files.holds(path))
+        });
         difference.before.extend(before.into_values().flatten());
         self.replace_failures(source, &covered, failed, difference);
     }
@@ -183,6 +192,15 @@ impl Findings {
         for failures in self.failures.values_mut() {
             retain_uncovered(failures, &gone);
         }
+    }
+
+    pub(super) fn has_unchecked_projects(&self) -> bool {
+        self.failures.iter().any(|(source, failures)| {
+            source.engine != Engine::Deadcode
+                && failures
+                    .iter()
+                    .any(|failure| failure.certain && matches!(failure.files, Covered::Everything))
+        })
     }
 
     pub(super) fn units(&self) -> BTreeSet<String> {

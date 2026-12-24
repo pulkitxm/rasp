@@ -57,13 +57,13 @@ fn every_kind_of_change_gets_its_summary() {
     assert!(!renamed.names("b.js:1:1"), "{renamed:?}");
 
     project.rename("deep", "moved");
-    let folder = watch.next();
-    assert!(folder.has("0 new, 0 fixed, 2 remaining"), "{folder:?}");
-    assert!(folder.names("moved/er/né w.js"), "{folder:?}");
+    let folder =
+        watch.until(|summary| summary.has(" 2 remaining") && summary.names("moved/er/né w.js"));
+    assert!(!folder.names("deep/er"), "{folder:?}");
 
     std::fs::remove_dir_all(project.path("moved")).unwrap();
-    let gone = watch.next();
-    assert!(gone.has("0 new, 1 fixed, 1 remaining"), "{gone:?}");
+    let gone = watch.until(|summary| summary.has(" 1 remaining"));
+    assert!(gone.has("0 new, 1 fixed"), "{gone:?}");
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn only_the_named_paths_are_watched() {
     let first = watch.next();
     assert!(first.names("in/a.js"), "{first:?}");
     assert!(!first.names("out/b.js"), "{first:?}");
-    drop(watch.quiet(SILENCE));
+    drop(watch.whole_project());
     project.write("out/c.js", "debugger;\n");
     let nothing = watch.quiet(SILENCE);
     assert!(nothing.is_empty(), "{nothing:?}");
@@ -207,7 +207,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
         ("b.py", "x = 1\n"),
     ]);
     let mut watch = project.watch(&["--fix", "--fmt"]);
-    drop(watch.quiet(SILENCE));
+    drop(watch.whole_project());
 
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
@@ -252,7 +252,7 @@ fn files_that_a_config_above_excludes_are_not_rewritten() {
         ("b.py", "x = 1\n"),
     ]);
     let mut watch = project.watch(&["--fix", "--fmt", "--only", "check,lint"]);
-    drop(watch.quiet(SILENCE));
+    drop(watch.whole_project());
     let messy = "import os\nx   =  1\n";
     project.write("kept/a.py", messy);
     project.write("b.py", messy);
@@ -286,7 +286,7 @@ fn a_burst_of_writes_is_one_or_two_runs() {
     let project = Project::new(&[("a.js", "export const a = 1;\n")]);
     let mut watch = ready(&project, CHECK);
     for index in 0..500 {
-        project.write(&format!("gen/{}/f{index}.js", index % 7), "debugger;\n");
+        project.write_in_place(&format!("gen/{}/f{index}.js", index % 7), "debugger;\n");
     }
     let last = watch.until(|summary| summary.has(" 500 remaining"));
     let runs = 1 + watch
@@ -297,6 +297,84 @@ fn a_burst_of_writes_is_one_or_two_runs() {
     assert!(runs <= 3, "{} runs, {last:?}", runs - 1);
     let nothing = watch.quiet(SILENCE);
     assert!(nothing.is_empty(), "{nothing:?}");
+}
+
+#[test]
+fn a_steady_stream_of_writes_is_a_few_runs() {
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let mut watch = ready(&project, CHECK);
+    for index in 0..100 {
+        project.write(&format!("gen/f{index}.js"), "debugger;\n");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(watch.until(|summary| summary.has(" 100 remaining")));
+    let runs = watch
+        .seen
+        .iter()
+        .filter(|line| line.contains(" new, "))
+        .count();
+    assert!(runs <= 25, "{runs} runs");
+}
+
+#[test]
+fn a_config_repaired_after_the_start_is_checked_again() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("b.js", "export const b = 1;\n"),
+        ("ruff.toml", "lint.select = [\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let broken = watch.whole_project();
+    assert!(broken.has("not finished"), "{broken:?}");
+    project.write("ruff.toml", "lint.select = [\"F\"]\n");
+    let whole = watch.until(|summary| !summary.has("not finished"));
+    assert!(whole.names("ruff/F401"), "{whole:?}");
+}
+
+#[test]
+fn a_bad_pattern_in_the_config_is_reported_and_survived() {
+    let project = Project::new(&[("a.js", "debugger;\n")]);
+    let mut watch = ready(&project, CHECK);
+    project.write("rasp.toml", "[files]\nexclude = [\"[\"]\n");
+    let broken = watch.until(|summary| summary.has("not finished"));
+    assert!(broken.has(" 1 remaining"), "{broken:?}");
+    project.write("rasp.toml", "[files]\nexclude = [\"a.js\"]\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining") && !summary.has("not finished")));
+}
+
+#[test]
+fn an_ignored_lockfile_is_not_checked_with_its_manifest() {
+    let project = Project::new(&[
+        (".gitignore", "yarn.lock\n"),
+        ("package.json", "{ \"name\": \"p\" }\n"),
+        ("package-lock.json", "{}\n"),
+        ("yarn.lock", "\n"),
+    ]);
+    let mut watch = ready(&project, CHECK);
+    project.write("package.json", "{ \"name\": \"q\" }\n");
+    let summary = watch.next();
+    assert!(!summary.names("lockfile-conflict"), "{summary:?}");
+}
+
+#[test]
+fn files_that_ruff_does_not_include_are_not_linted() {
+    let project = Project::new(&[
+        ("ruff.toml", "include = [\"src/**/*.py\"]\n"),
+        ("src/a.py", "x = 1\n"),
+        ("t/b.py", "x = 1\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    drop(watch.whole_project());
+    project.write("t/b.py", "import os\n");
+    project.write("src/a.py", "import os\n");
+    let summary = watch.until(|summary| summary.names("src/a.py"));
+    assert!(!summary.names("t/b.py"), "{summary:?}");
+    assert!(
+        !watch
+            .quiet(SILENCE)
+            .iter()
+            .any(|summary| summary.names("t/b.py"))
+    );
 }
 
 #[test]

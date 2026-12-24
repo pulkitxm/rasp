@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::Result;
 use serde::Deserialize;
 
+use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
 use super::handover;
 use super::python_files::{PythonFiles, Selection};
@@ -29,6 +30,30 @@ pub(super) struct Answer {
     pub(super) covered: Covered,
     pub(super) found: Vec<Diagnostic>,
     pub(super) failed: Vec<Failure>,
+}
+
+impl Answer {
+    pub(super) fn narrow_failures(&mut self, root: &Path, names: &BTreeSet<String>) {
+        for failure in &mut self.failed {
+            let blamed: BTreeSet<String> = failure
+                .message
+                .split(|c: char| c.is_whitespace() || "`'\"(),;".contains(c))
+                .map(|word| word.trim_end_matches([':', '.']))
+                .filter_map(|word| {
+                    let path = Path::new(word);
+                    let name = crate::engine::relative(root, path);
+                    names.contains(&name).then_some(name)
+                })
+                .collect();
+            if !blamed.is_empty()
+                && !blamed
+                    .iter()
+                    .any(|name| depends::is_config(Path::new(name)))
+            {
+                failure.files = Covered::Files(blamed);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

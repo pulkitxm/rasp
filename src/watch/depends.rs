@@ -126,8 +126,15 @@ fn governs(path: &Path) -> Option<Governs> {
         "pubspec.yaml" | "pubspec.lock" | "analysis_options.yaml" => return other(Linter::Dart),
         ".shellcheckrc" | "shellcheckrc" => return Some(Governs::Shell),
         "action.yml" | "action.yaml" => return other(Linter::Actionlint),
-        "Gemfile" | "Gemfile.lock" | ".ruby-version" => return other(Linter::Rubocop),
-        "mago.toml" | "composer.json" => return other(Linter::Mago),
+        "Gemfile" | "Gemfile.lock" | "gems.rb" | "gems.locked" | ".ruby-version"
+        | ".tool-versions" | "mise.toml" | ".mise.toml" => return other(Linter::Rubocop),
+        "config.yml" if path.ends_with(".config/rubocop/config.yml") => {
+            return other(Linter::Rubocop);
+        }
+        "config.toml" | "config" if path.parent().is_some_and(|dir| dir.ends_with(".cargo")) => {
+            return other(Linter::Clippy);
+        }
+        "composer.json" => return other(Linter::Mago),
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
         }
@@ -152,6 +159,9 @@ fn governs(path: &Path) -> Option<Governs> {
     }
     if name.starts_with(".rubocop") || name.ends_with(".gemspec") {
         return other(Linter::Rubocop);
+    }
+    if name.starts_with("mago.") {
+        return other(Linter::Mago);
     }
     if yaml(".hadolint") {
         return other(Linter::Hadolint);
@@ -270,7 +280,23 @@ fn unit(root: &Path, language: Language, path: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-pub(super) fn with_lockfiles(files: &BTreeSet<PathBuf>, changed: &Delta) -> BTreeSet<PathBuf> {
+pub(super) fn makes_a_lockfile(files: &BTreeSet<PathBuf>) -> bool {
+    files
+        .iter()
+        .filter(|file| language(file) == Some(Language::Other(Linter::Clippy)))
+        .any(|file| {
+            !file
+                .ancestors()
+                .skip(1)
+                .any(|folder| folder.join("Cargo.lock").is_file())
+        })
+}
+
+pub(super) fn with_lockfiles(
+    files: &BTreeSet<PathBuf>,
+    changed: &Delta,
+    is_watched: impl Fn(&Path) -> bool,
+) -> BTreeSet<PathBuf> {
     let is_lock = |path: &&PathBuf| {
         path.file_name()
             .is_some_and(|name| LOCKFILES.iter().any(|lock| name == *lock))
@@ -284,7 +310,7 @@ pub(super) fn with_lockfiles(files: &BTreeSet<PathBuf>, changed: &Delta) -> BTre
     let siblings = folders
         .into_iter()
         .flat_map(|folder| LOCKFILES.iter().map(move |lock| folder.join(lock)))
-        .filter(|path| path.is_file());
+        .filter(|path| is_watched(path) && path.is_file());
     files.iter().cloned().chain(siblings).collect()
 }
 
@@ -426,7 +452,9 @@ impl Search<'_> {
         let folder = match governs {
             Governs::Only(language) => {
                 let whole = unit(self.root, language, config);
-                if manifest_of(language).is_empty() || !reach.starts_with(&whole) {
+                if language == Language::Other(Linter::Actionlint) {
+                    self.root.to_path_buf()
+                } else if manifest_of(language).is_empty() || !reach.starts_with(&whole) {
                     reach
                 } else {
                     whole
@@ -472,6 +500,7 @@ impl Search<'_> {
                 }
             }
         }
+        self.follow_manifests(&mut units, &whole);
         for (folder, at) in units {
             if let Some(wanted) = whole.get(at) {
                 self.add(|file, language| language == *wanted && file.starts_with(&folder));
@@ -485,6 +514,46 @@ impl Search<'_> {
         }
         if !scripts.is_empty() && self.looks_across_files() {
             self.follow_scripts(&scripts);
+        }
+    }
+
+    fn follow_manifests(&self, units: &mut BTreeSet<(PathBuf, usize)>, whole: &[Language]) {
+        for (at, language) in whole.iter().enumerate() {
+            let is_module = matches!(
+                language,
+                Language::Other(Linter::Clippy | Linter::Govet | Linter::Dart)
+            );
+            let mut left: Vec<PathBuf> = units
+                .iter()
+                .filter(|(_, known)| is_module && *known == at)
+                .map(|(folder, _)| folder.clone())
+                .collect();
+            if left.is_empty() {
+                continue;
+            }
+            let manifests: Vec<(PathBuf, String)> = self
+                .files
+                .iter()
+                .filter(|file| {
+                    file.file_name().is_some_and(|name| {
+                        manifest_of(*language).iter().any(|known| name == *known)
+                    })
+                })
+                .filter_map(|file| {
+                    let text = std::fs::read_to_string(file).ok()?;
+                    Some((unit(self.root, *language, file), text))
+                })
+                .collect();
+            while let Some(folder) = left.pop() {
+                let Some(name) = folder.file_name().map(|name| name.to_string_lossy()) else {
+                    continue;
+                };
+                for (user, text) in &manifests {
+                    if text.contains(&format!("/{name}")) && units.insert((user.clone(), at)) {
+                        left.push(user.clone());
+                    }
+                }
+            }
         }
     }
 
@@ -635,6 +704,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "python")]
     fn a_nested_config_reaches_only_its_own_folder_and_language() {
         let project = project(&[
             ("api/ruff.toml", ""),
@@ -647,6 +717,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "python")]
     fn a_file_that_a_config_extends_is_a_config() {
         let project = project(&[
             (
@@ -662,6 +733,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "python")]
     fn rasp_toml_checks_every_file_again() {
         let project = project(&[("rasp.toml", ""), ("a.txt", ""), ("b/c.py", "")]);
         let found = project.after(&["rasp.toml"], &[]);
@@ -673,6 +745,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "js")]
     fn a_changed_module_checks_the_packages_that_use_it() {
         let project = project(&[
             ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
@@ -689,6 +762,25 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
         assert_eq!(project.lint(&["p/c/c.ts"], &[]), ["p/c/c.ts"]);
+    }
+
+    #[test]
+    fn a_crate_that_another_workspace_uses_is_checked_there_too() {
+        let project = project(&[
+            ("base/Cargo.toml", "[package]\nname = \"base\"\n"),
+            ("base/src/lib.rs", ""),
+            (
+                "app/Cargo.toml",
+                "[dependencies]\nbase = { path = \"../base\" }\n",
+            ),
+            ("app/src/main.rs", ""),
+            ("other/Cargo.toml", ""),
+            ("other/src/main.rs", ""),
+        ]);
+        assert_eq!(
+            project.lint(&["base/src/lib.rs"], &[]),
+            ["app/src/main.rs", "base/src/lib.rs"]
+        );
     }
 
     #[test]
@@ -731,7 +823,7 @@ mod tests {
         ]);
         let changed = BTreeSet::from([project.root.join("yarn.lock")]);
         assert_eq!(
-            project.shown(&with_lockfiles(&changed, &Delta::default())),
+            project.shown(&with_lockfiles(&changed, &Delta::default(), |_| true)),
             ["package.json", "yarn.lock"]
         );
         let removed = Delta {
@@ -739,8 +831,9 @@ mod tests {
             ..Delta::default()
         };
         assert_eq!(
-            project.shown(&with_lockfiles(&BTreeSet::new(), &removed)),
-            ["package.json", "yarn.lock"]
+            project.shown(&with_lockfiles(&BTreeSet::new(), &removed, |path| !path
+                .ends_with("yarn.lock"))),
+            ["package.json"]
         );
     }
 }

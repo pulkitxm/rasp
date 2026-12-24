@@ -67,6 +67,14 @@ impl Project {
     pub(crate) fn write(&self, name: &str, text: &str) {
         let path = self.path(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let saved = self.dir.path().join("being saved");
+        std::fs::write(&saved, text).unwrap();
+        std::fs::rename(saved, path).unwrap();
+    }
+
+    pub(crate) fn write_in_place(&self, name: &str, text: &str) {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
@@ -187,6 +195,10 @@ impl Watch {
             }
         }
         panic!("the expected summary never came\n{}", self.seen.join("\n"))
+    }
+
+    pub(crate) fn whole_project(&mut self) -> Summary {
+        self.until(|summary| summary.has("checked the whole project"))
     }
 
     pub(crate) fn quiet(&mut self, quiet: Duration) -> Vec<Summary> {

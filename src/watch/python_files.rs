@@ -32,6 +32,15 @@ fn is_config(path: &Path) -> bool {
         .is_some_and(|name| CONFIGS.iter().any(|config| name == *config))
 }
 
+fn may_select(config: &Path) -> bool {
+    std::fs::read_to_string(config).is_ok_and(|text| {
+        text.lines().any(|line| {
+            let line = line.trim_start();
+            line.contains("include") || line.contains("extend =") || line.contains("extend=")
+        })
+    })
+}
+
 impl PythonFiles {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -57,8 +66,9 @@ impl PythonFiles {
         if !configured && !moved {
             return;
         }
-        let needed =
-            configured.then(|| files.any(|path| is_config(path) && path.parent() != Some(root)));
+        let needed = configured.then(|| {
+            files.any(|path| is_config(path) && (path.parent() != Some(root) || may_select(path)))
+        });
         let mut state = self.state();
         state.generation += 1;
         state.selected = None;

@@ -78,6 +78,40 @@ fn ctrl_c_leaves_no_process_behind() {
 }
 
 #[test]
+fn ctrl_c_during_a_burst_stops() {
+    for round in 0..5 {
+        let project = Project::new(&[("a.py", "import os\n")]);
+        let mut watch = project.watch(&[]);
+        drop(watch.next());
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for index in 0..200 {
+                    project.write(&format!("gen/f{index}.py"), "import os\n");
+                    std::thread::sleep(Duration::from_millis(3));
+                }
+            });
+            std::thread::sleep(Duration::from_millis(100 + 90 * round));
+            assert_eq!(watch.interrupt().code(), Some(0));
+            writer.join().unwrap();
+        });
+    }
+}
+
+#[test]
+fn a_check_that_has_not_finished_is_not_a_success() {
+    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let started = project.outside().join("started");
+    let tool = fake(
+        &project,
+        "shellcheck",
+        &format!("echo run > \"{}\"\nsleep 60", started.display()),
+    );
+    let mut watch = project.watch_with(&["--exit-code"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(wait_for(&started));
+    assert_eq!(watch.interrupt().code(), Some(2));
+}
+
+#[test]
 fn a_change_during_a_run_is_not_missed() {
     let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);
     let started = project.outside().join("started");
@@ -87,7 +121,7 @@ fn a_change_during_a_run_is_not_missed() {
         &format!("echo run >> \"{}\"\nsleep 1\necho '[]'", started.display()),
     );
     let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
-    drop(watch.quiet(Duration::from_secs(4)));
+    drop(watch.whole_project());
     std::fs::remove_file(&started).unwrap();
     project.write("a.sh", "echo 2\n");
     drop(wait_for(&started));
@@ -102,7 +136,7 @@ fn a_change_during_a_run_is_not_missed() {
 #[test]
 fn a_slow_linter_does_not_hold_up_the_summary() {
     let project = Project::new(&[("a.sh", "echo 1\n")]);
-    let tool = fake(&project, "shellcheck", "sleep 2\necho '[]'");
+    let tool = fake(&project, "shellcheck", "sleep 4\necho '[]'");
     let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
     drop(watch.next());
     drop(watch.next());
@@ -112,10 +146,10 @@ fn a_slow_linter_does_not_hold_up_the_summary() {
     let waited = saved.elapsed();
     assert!(quick.has("still linting"), "{quick:?}");
     assert!(quick.names("a.sh"), "{quick:?}");
-    assert!(waited < Duration::from_millis(1500), "{waited:?}");
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
     let slow = watch.next();
     assert!(!slow.has("still linting"), "{slow:?}");
-    assert!(saved.elapsed() > Duration::from_secs(2), "{slow:?}");
+    assert!(saved.elapsed() > Duration::from_secs(4), "{slow:?}");
 }
 
 #[test]

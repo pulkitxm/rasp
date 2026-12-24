@@ -36,6 +36,14 @@ impl Unit {
         }
     }
 
+    fn is_analyzable(&self) -> bool {
+        match self.lang {
+            "js" => cfg!(feature = "js"),
+            "python" => cfg!(feature = "python"),
+            _ => true,
+        }
+    }
+
     pub(crate) fn reads(&self, path: &Path) -> bool {
         let extension = path
             .extension()
@@ -57,7 +65,7 @@ pub(crate) fn units(base: &Path) -> Vec<Unit> {
         .map(|lang| Unit::new(lang, base, None))
         .collect();
     if !here.is_empty() {
-        return here;
+        return here.into_iter().filter(Unit::is_analyzable).collect();
     }
     let nested = discover::nested(base, &EVERY);
     let found: Vec<Unit> = nested
@@ -68,8 +76,9 @@ pub(crate) fn units(base: &Path) -> Vec<Unit> {
                 .into_iter()
                 .map(move |folder| Unit::new(lang, base, Some(folder)))
         })
+        .filter(Unit::is_analyzable)
         .collect();
-    if found.is_empty() && !nested.python_files.is_empty() {
+    if found.is_empty() && cfg!(feature = "python") && !nested.python_files.is_empty() {
         return vec![Unit {
             lang_is_found: true,
             ..Unit::new(Lang::Python, base, None)
@@ -82,6 +91,7 @@ pub(crate) fn units(base: &Path) -> Vec<Unit> {
 mod tests {
     use super::*;
 
+    #[cfg(all(feature = "js", feature = "python"))]
     fn names(files: &[&str]) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
         for file in files {
@@ -96,6 +106,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(feature = "js", feature = "python"))]
     fn units_are_the_projects_that_deadcode_would_analyze() {
         assert_eq!(names(&["package.json", "api/setup.py"]), ["js:"]);
         assert_eq!(
