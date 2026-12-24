@@ -917,9 +917,13 @@ fn after_wide_brackets(text: &str) -> Option<&str> {
 
 fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_, '_>) -> bool {
     let Some(last) = children.last() else { return false };
+    let text = f.context().slice(Span::new(start, last.span().end));
+    if !text.trim_start_matches([' ', '\t', '>']).starts_with('*') {
+        return false;
+    }
     let mut stars = 0;
     let mut lines = 0;
-    for line in f.context().slice(Span::new(start, last.span().end)).lines() {
+    for line in text.lines() {
         let line = line.trim_matches([' ', '\t', '>']);
         if line.is_empty() || !line.bytes().all(|byte| matches!(byte, b'*' | b' ' | b'\t')) {
             break;

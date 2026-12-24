@@ -302,6 +302,11 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
+fn differs_only_in_blanks(before: &str, after: &str) -> bool {
+    let solid = |text| str::bytes(text).filter(|byte| !byte.is_ascii_whitespace());
+    before == after || solid(before).eq(solid(after))
+}
+
 fn missing_words<'text>(before: &'text str, after: &str) -> Vec<&'text str> {
     let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
     let mut kept: HashMap<&str, usize> = HashMap::new();
@@ -368,6 +373,7 @@ fn complete(
     config: &FmtConfig,
 ) -> Result<String> {
     if let Some(lang) = language_with_kept_comments(formatter, config)
+        && !differs_only_in_blanks(text, &output)
         && let Some(word) = lost_comment(lang, text, &output)
     {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");

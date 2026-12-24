@@ -347,6 +347,9 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
 }
 
 fn changes_a_string(before: &str, after: &str) -> bool {
+    if !before.contains('"') {
+        return false;
+    }
     let strings = |text: &str| -> Vec<String> {
         let mut strings: Vec<String> = crate::comments::lex(text, crate::lang::Lang::Rust)
             .strings
@@ -376,7 +379,7 @@ fn changes_a_string(before: &str, after: &str) -> bool {
         strings
     };
     let (before, after) = (before.replace("\r\n", "\n"), after.replace("\r\n", "\n"));
-    before.contains('"') && strings(&before) != strings(&after)
+    strings(&before) != strings(&after)
 }
 
 fn drops_a_comment(before: &str, after: &str) -> bool {

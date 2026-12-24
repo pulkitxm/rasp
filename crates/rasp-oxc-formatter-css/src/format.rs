@@ -648,6 +648,13 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
         let rest = &bytes[at..];
+        let blanks = rest.iter().take_while(|&&byte| byte == b' ').count();
+        let word = rest[blanks..].iter().take_while(|byte| byte.is_ascii_alphanumeric()).count();
+        if blanks + word > 0 {
+            starts_statement &= word == 0;
+            at += blanks + word;
+            continue;
+        }
         let inner = open.last().map(|&(_, opener)| opener);
         let quote = inner.filter(|&opener| is_quote(opener));
         let is_scss = variant == CssVariant::Scss;
