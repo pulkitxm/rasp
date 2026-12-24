@@ -1,0 +1,155 @@
+{
+ "category": "ruby",
+ "language": "Ruby",
+ "stars": 13576,
+ "url": "https://github.com/sidekiq/sidekiq",
+ "commit": "b97c45a18bdfe7d7032a50d860c42fe62ad0f929",
+ "group": 2,
+ "name": "sidekiq/sidekiq",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 2,
+   "jobs": 2,
+   "steps": 6,
+   "quality_steps": 0,
+   "setup_steps": 1,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "trailing-whitespace": 23,
+   "final-newline": 15,
+   "no-em-dash": 1
+  },
+  "lint": {
+   "oxlint/eslint/no-unused-vars": 52,
+   "oxlint/eslint/no-unused-expressions": 8,
+   "oxlint/eslint/no-useless-escape": 3,
+   "links/missing-file": 2,
+   "links/missing-fragment": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 92,
+   "rewritten": 49
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.02,
+    "peak_rss_mb": 18.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.034,
+    "peak_rss_mb": 37.1,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.039,
+    "peak_rss_mb": 37.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.12,
+    "peak_rss_mb": 34.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.128,
+    "peak_rss_mb": 33.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.079,
+    "peak_rss_mb": 28.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.013,
+    "peak_rss_mb": 11.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.027,
+    "peak_rss_mb": 13.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.021,
+    "peak_rss_mb": 13.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.028,
+    "peak_rss_mb": 18.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.12,
+    "peak_rss_mb": 36.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.037,
+    "peak_rss_mb": 33.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.037,
+    "peak_rss_mb": 24.8,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 92,
+   "rewritten": 49,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
