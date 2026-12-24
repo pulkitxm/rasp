@@ -277,6 +277,10 @@ const guide: CommandGuide = {
               '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
             ],
             [
+              "`[sql]`",
+              "`dialect` names the SQL dialect, such as `postgres` or `mysql`, for `rasp lint` and `rasp fmt`. A dialect in `.sqruff` or `.sqlfluff` wins over it. Without one, rasp [chooses a dialect](/docs/languages/) for each file that `ansi` cannot read, and prints which.",
+            ],
+            [
               "`[rules]`",
               'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
@@ -307,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, or oxlint found more warnings than `--max-warnings` allows, or buf, `dart analyze`, ShellCheck or actionlint could not check a file or left out a part of its rules, for example for a file whose import is not in the project or one that needs more memory than the limit. rasp names the file and the reason. Exclude the file, or raise `memory` in `[limits]`, when that is expected.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, a SQL file could not be checked, or buf, `dart analyze`, ShellCheck or actionlint could not check a file or left out a part of its rules, for example for a file whose import is not in the project or one that needs more memory than the limit. rasp names the file and the reason. Exclude the file, or raise `memory` in `[limits]`, when that is expected.",
               ],
               [
                 "`2`",
