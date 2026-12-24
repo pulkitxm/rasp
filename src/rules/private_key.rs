@@ -88,6 +88,7 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
+const DER_PARTS: [&str; 3] = ["MI", "CAQ", "KoZI"];
 const OPENSSH_START: &str = "b3Blbn";
 const CUTS: [&str; 2] = ["...", "\u{2026}"];
 const WORD: usize = 8;
@@ -242,8 +243,13 @@ fn key_chars_by_its_start(start: &str) -> Option<usize> {
 }
 
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
+    let may_hold_a_start =
+        DER_PARTS.iter().any(|part| text.contains(part)) || text.contains(OPENSSH_START);
     let mut from = 0;
     std::iter::from_fn(move || {
+        if !may_hold_a_start {
+            return None;
+        }
         loop {
             let start = KEY_START.as_ref()?.find_at(text, from)?;
             from = start.end();
