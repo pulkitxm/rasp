@@ -189,3 +189,16 @@ fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
         assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{name}");
     }
 }
+
+#[test]
+fn python_in_new_markdown_is_formatted_whatever_way_its_path_is_given() {
+    let dir = messy_repo();
+    let text = "# T\n\n```python\nf( 'a' )\n```\n";
+    let whole = dir.path().join("whole.md");
+    for path in ["new.md", "./new.md", "not/yet.md", whole.to_str().unwrap()] {
+        let output = rasp(dir.path(), &["fmt", "--stdin-filepath", path], Some(text));
+        assert!(output.status.success(), "{path}: {output:?}");
+        let formatted = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(formatted, "# T\n\n```python\nf(\"a\")\n```\n", "{path}");
+    }
+}

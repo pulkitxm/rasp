@@ -528,7 +528,7 @@ pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool 
         .any(|dir| is_pruned_dir(top, dir, vendored))
 }
 
-pub(crate) fn is_ignored_below(top: &Path, file: &Path) -> bool {
+fn is_ignored_below(top: &Path, file: &Path) -> bool {
     file.ancestors()
         .skip(1)
         .flat_map(|dir| {
@@ -548,6 +548,37 @@ pub(crate) fn is_ignored_below(top: &Path, file: &Path) -> bool {
                 .matched_path_or_any_parents(file, false)
                 .is_ignore()
         })
+}
+
+const IGNORE_FILES: [&str; 3] = [".raspignore", ".ignore", ".gitignore"];
+
+pub(crate) fn is_left_out(
+    start: &Path,
+    file: &Path,
+    reads: impl Fn(&str, &Path) -> bool + Copy,
+) -> bool {
+    file.ancestors()
+        .take_while(|path| *path != start)
+        .any(|path| {
+            IGNORE_FILES
+                .into_iter()
+                .flat_map(|name| path.ancestors().skip(1).map(move |dir| (name, dir)))
+                .filter(|(name, dir)| reads(name, dir))
+                .find_map(|(name, dir)| {
+                    let (rules, _) = ignore::gitignore::Gitignore::new(dir.join(name));
+                    let matched = rules.matched(path, path != file);
+                    (!matched.is_none()).then_some(matched.is_ignore())
+                })
+                .unwrap_or_default()
+        })
+}
+
+pub(crate) fn is_excluded(root: &Path, file: &Path, config: &Config) -> bool {
+    let entry = WalkEntry {
+        path: file.to_path_buf(),
+        is_dir: false,
+    };
+    kept_files(root, vec![entry], config).is_ok_and(|kept| kept.is_empty())
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {

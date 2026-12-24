@@ -28,6 +28,16 @@ pub(crate) enum Kind {
     Spell,
 }
 
+impl Kind {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Lint => "lint",
+            Self::Spell => "spell",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum State {
     #[default]
@@ -78,7 +88,7 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
     drop(input);
     std::env::set_current_dir(&job.folder)
         .with_context(|| format!("cannot open {}", job.folder.display()))?;
-    let trailer = perform(kind, job);
+    let trailer = perform(kind, &job);
     let mut out = std::io::stdout().lock();
     writeln!(out)?;
     serde_json::to_writer(&mut out, &trailer)?;
@@ -90,7 +100,12 @@ fn state(kind: Kind, job: &Job) -> State {
     if !job.file.is_file() {
         return State::Missing;
     }
-    if is_outside(job) {
+    let kinds = if job.fix.is_empty() {
+        &[kind]
+    } else {
+        job.fix.as_slice()
+    };
+    if kinds.iter().all(|kind| is_outside(*kind, job)) {
         return State::Outside;
     }
     let external = kind == Kind::Lint && is_external(&job.file);
@@ -147,23 +162,23 @@ fn compare(saved: &[u8], text: &str) -> Saved {
     }
 }
 
-fn perform(kind: Kind, job: Job) -> Trailer {
-    let state = state(kind, &job);
+fn perform(kind: Kind, job: &Job) -> Trailer {
+    let marked = job.marked || is_marked(&job.file);
+    if job.source == Source::Buffer {
+        let mark = if marked { MARK_BYTES } else { &[] };
+        let text = [mark, job.text.as_bytes()].concat();
+        rasp_write::hold(rasp_write::names_of(&job.file), text);
+    }
+    let state = state(kind, job);
     if state != State::Done {
         return Trailer {
             state,
             ..Trailer::default()
         };
     }
-    let marked = job.marked || is_marked(&job.file);
     let mut is_foreign = false;
     let saved = match job.source {
         Source::Buffer => {
-            let mut text = job.text.into_bytes();
-            if marked {
-                drop(text.splice(..0, MARK.to_string().into_bytes()));
-            }
-            rasp_write::hold(rasp_write::names_of(&job.file), text);
             is_foreign = kind == Kind::Check && !is_utf8(&job.file);
             Saved::Same
         }
@@ -215,6 +230,7 @@ fn perform(kind: Kind, job: Job) -> Trailer {
         .fix
         .iter()
         .filter(|kind| **kind != Kind::Lint || !is_external(&job.file))
+        .filter(|kind| !is_outside(**kind, job))
         .filter_map(|kind| command(*kind, &job.file, true))
         .fold(None, |first: Option<String>, next| first.or(Some(next)));
     let after = rasp_write::held(&job.file);
@@ -228,12 +244,7 @@ fn perform(kind: Kind, job: Job) -> Trailer {
 }
 
 fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
-    let name = match kind {
-        Kind::Check => "check",
-        Kind::Lint => "lint",
-        Kind::Spell => "spell",
-    };
-    let args = ["rasp", name, "--format", "json"]
+    let args = ["rasp", kind.name(), "--format", "json"]
         .into_iter()
         .chain(fix.then_some("--fix"))
         .map(std::ffi::OsString::from)
@@ -245,19 +256,48 @@ fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
     }
 }
 
-fn is_outside(job: &Job) -> bool {
+fn is_outside(kind: Kind, job: &Job) -> bool {
     let folder = job.folder.as_path();
-    let vendored =
-        crate::config::load(folder, None).is_ok_and(|loaded| loaded.config.files.vendored);
-    let top = job
-        .file
+    let file = job.file.as_path();
+    let loaded = crate::config::load(folder, None).ok();
+    let vendored = loaded
+        .as_ref()
+        .is_some_and(|loaded| loaded.config.files.vendored);
+    let top = file
         .ancestors()
         .skip(1)
         .find(|dir| dir.join(".git").exists())
         .unwrap_or(folder);
     let base = if job.inside { folder } else { top };
-    crate::engine::is_in_pruned_dir(base, &job.file, vendored)
-        || crate::engine::is_ignored_below(top, &job.file)
+    let is_lint = kind == Kind::Lint;
+    let is_python = crate::python::is_python(file);
+    let reads = |name: &str| match name {
+        ".raspignore" => !is_lint || is_python,
+        ".ignore" => !is_lint || is_python || crate::tools::linter(file).is_some(),
+        _ => true,
+    };
+    if crate::engine::is_left_out(base, file, |name, dir| {
+        reads(name) && (name != ".gitignore" || (dir != top && top.starts_with(dir)))
+    }) {
+        return true;
+    }
+    if is_lint {
+        return is_vendored(base, file, vendored)
+            || crate::engine::is_in_pruned_dir(base, file, vendored)
+                && crate::engine::is_left_out(base, file, |name, _| reads(name));
+    }
+    crate::engine::is_in_pruned_dir(base, file, vendored)
+        || loaded
+            .is_some_and(|loaded| crate::engine::is_excluded(&loaded.root, file, &loaded.config))
+}
+
+fn is_vendored(base: &Path, file: &Path, vendored: bool) -> bool {
+    !vendored
+        && file
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| *dir != base)
+            .any(crate::engine::is_vendored)
 }
 
 #[cfg(test)]

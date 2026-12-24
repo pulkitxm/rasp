@@ -57,13 +57,14 @@ fn unchecked(message: impl Into<String>) -> Found {
     }
 }
 
-fn skipped(state: State, names: &[PathBuf]) -> Vec<String> {
+fn skipped(kind: Kind, state: State, names: &[PathBuf]) -> Vec<String> {
     let shown = names
         .first()
         .map_or_default(|name| name.display().to_string());
     match state {
         State::Outside => vec![format!(
-            "{shown} is in a folder that project runs skip, so its findings are not shown"
+            "{shown} shows no findings of rasp {}, because runs on the whole project skip it",
+            kind.name()
         )],
         State::Missing => vec![format!("{shown} is checked once it is saved to disk")],
         State::Unsaved => vec![format!(
@@ -129,7 +130,7 @@ impl Analysis {
         };
         if trailer.state != State::Done {
             return Self {
-                notes: skipped(trailer.state, names),
+                notes: skipped(kind, trailer.state, names),
                 state: trailer.state,
                 ..Self::default()
             };
