@@ -1933,3 +1933,34 @@ fn lint_shows_a_finding_in_a_macro_from_elsewhere_where_the_macro_is_used() {
         .collect();
     assert_eq!(found, places, "{shown}");
 }
+
+#[test]
+fn lint_reports_an_error_in_a_macro_from_elsewhere_whose_text_holds_an_arrow() {
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "arrow",
+        &[
+            (
+                "user/Cargo.toml",
+                "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nother = { path = \"../other\" }\n\n[workspace]\n",
+            ),
+            ("user/src/lib.rs", "other::page!();\n"),
+            (
+                "other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+            ),
+            (
+                "other/src/lib.rs",
+                "#[macro_export]\nmacro_rules! page {\n    () => {\n        compile_error!(\"bad template\\n --> page.html:3:1\");\n    };\n}\n",
+            ),
+        ],
+    );
+    let output = rasp(&root.join("user"), &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["path"], "user/src/lib.rs", "{report}");
+    assert_eq!(output.status.code(), Some(1), "{report}");
+}
