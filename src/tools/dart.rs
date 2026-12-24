@@ -617,21 +617,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         }
         !is_out
     });
-    let mut targets: BTreeMap<PathBuf, Target> =
+    let (with_plugins, plain): (Vec<Target>, Vec<Target>) =
         dart_runs::merged(targets, FILES_PER_RUN, |holder, target| {
             let mut files = target.files.iter();
             files.any(|file| included.leaves_out(holder, file))
         })
         .into_iter()
-        .map(|target| (target.path.clone(), target))
-        .collect();
-    let sizes = targets
+        .partition(|target| target.whole);
+    let sizes = plain
         .iter()
-        .map(|(path, target)| (path.clone(), target.files.len()))
+        .map(|target| (target.path.clone(), target.files.len()))
+        .collect();
+    let mut plain: BTreeMap<PathBuf, Target> = plain
+        .into_iter()
+        .map(|target| (target.path.clone(), target))
         .collect();
     let runs = runs(sizes)
         .into_iter()
-        .map(|run| run.iter().filter_map(|path| targets.remove(path)).collect())
+        .map(|run| run.iter().filter_map(|path| plain.remove(path)).collect())
+        .chain(with_plugins.into_iter().map(|target| vec![target]))
         .collect();
     let folders: BTreeSet<&Path> = files
         .iter()

@@ -205,24 +205,11 @@ fn halves(mut run: Vec<Target>) -> Result<[Vec<Target>; 2], Vec<Target>> {
     Ok([run, rest])
 }
 
-fn plugin_folders_alone(runs: Vec<Vec<Target>>) -> VecDeque<Vec<Target>> {
-    let mut apart = VecDeque::new();
-    for run in runs {
-        let (whole, free): (Vec<Target>, Vec<Target>) =
-            run.into_iter().partition(|target| target.whole);
-        if !free.is_empty() {
-            apart.push_back(free);
-        }
-        apart.extend(whole.into_iter().map(|target| vec![target]));
-    }
-    apart
-}
-
 pub(super) fn analyze(
     runs: Vec<Vec<Target>>,
     analyze: impl Fn(&[Target]) -> Result<String>,
 ) -> Result<Analyzed> {
-    let mut queue = plugin_folders_alone(runs);
+    let mut queue = VecDeque::from(runs);
     let mut analyzed = Analyzed {
         texts: Vec::new(),
         stopped: Vec::new(),
@@ -462,20 +449,6 @@ mod tests {
             let found = super::dot_folder(".all/app".as_ref(), file.as_ref());
             assert_eq!(found, folder.map(PathBuf::from), "{file}");
         }
-    }
-
-    #[test]
-    fn a_folder_with_plugins_has_a_run_of_its_own() {
-        let (done, stopped) = limited(
-            vec![vec![
-                target("one", &["1"], true),
-                target("three", &["1"], false),
-                target("two", &["1"], true),
-            ]],
-            9,
-        );
-        assert_eq!(done, [["three"], ["one"], ["two"]]);
-        assert!(stopped.is_empty(), "{stopped:?}");
     }
 
     #[test]
