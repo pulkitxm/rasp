@@ -148,6 +148,10 @@ impl Runner<'_> {
         ] {
             _ = command.env_remove(name);
         }
+        let scratch = tempfile::Builder::new().prefix("rasp-watch-").tempdir()?;
+        for name in ["TMPDIR", "TMP", "TEMP"] {
+            _ = command.env(name, scratch.path());
+        }
         Ok(child::run_unless(&mut command, self.cancelled)?)
     }
 

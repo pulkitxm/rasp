@@ -142,6 +142,7 @@ struct Session<'a> {
     send: Sender<Message>,
     waiting: VecDeque<Message>,
     held: Batch,
+    dead_links: BTreeSet<PathBuf>,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -215,6 +216,7 @@ impl<'a> Session<'a> {
             send,
             waiting: VecDeque::new(),
             held: Batch::default(),
+            dead_links: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -525,6 +527,12 @@ impl<'a> Session<'a> {
             answer
                 .found
                 .retain(|found| !self.is_gone(engine, &found.path));
+            let dead_links = answer
+                .found
+                .iter()
+                .map(|found| self.tree.root.join(&found.path))
+                .filter(|path| !self.tree.is_watched(path) && !path.exists());
+            self.dead_links.extend(dead_links);
             self.findings.replace(answer, skip, to);
         }
     }
@@ -623,13 +631,18 @@ impl<'a> Session<'a> {
         {
             self.pending.whole = Some(Whole::Again);
         }
-        if delta.is_empty() && gone.is_empty() {
+        let is_revived = self.dead_links.iter().any(|link| link.exists());
+        if is_revived {
+            self.dead_links.clear();
+        }
+        if delta.is_empty() && gone.is_empty() && !is_revived {
             return Ok(());
         }
         if let Some(running) = &self.running {
             running.give_way();
         }
         if batch.lost
+            || is_revived
             || (self.findings.has_unchecked_projects()
                 && delta
                     .every()

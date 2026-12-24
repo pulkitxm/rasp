@@ -474,10 +474,11 @@ impl Tree {
             (depends::is_config(path) || shapes_the_walk(path)) && path.is_symlink()
         };
         let mut touched: BTreeSet<PathBuf> = paths.iter().filter(is_new).cloned().collect();
+        let passes = |at: &PathBuf| at.ancestors().any(|folder| paths.contains(folder));
         let led_there = self
             .linked
             .iter()
-            .filter(|(_, route)| !route.is_disjoint(paths))
+            .filter(|(_, route)| route.iter().any(passes))
             .map(|(link, _)| link.clone());
         touched.extend(led_there);
         for link in &touched {

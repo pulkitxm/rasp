@@ -455,3 +455,21 @@ fn a_crate_without_a_lockfile_is_quiet_when_nothing_changes() {
     let summaries = watch.quiet(Duration::from_secs(3));
     assert!(summaries.is_empty(), "{:#?}", watch.seen);
 }
+
+#[test]
+fn what_a_link_leads_to_can_move_and_come_back() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("v1/base.toml", "lint.ignore = [\"F401\"]\n"),
+        ("v2/base.toml", ""),
+    ]);
+    symlink("v1/base.toml", project.path("ruff.toml")).unwrap();
+    symlink("late.py", project.path("early.py")).unwrap();
+    let mut watch = project.watch(&["--only", "lint"]);
+    assert!(watch.whole_project().names("early.py"));
+    project.write("late.py", "x = 1\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+    std::fs::rename(project.path("v1"), project.path("v0")).unwrap();
+    std::fs::rename(project.path("v2"), project.path("v1")).unwrap();
+    drop(watch.until(|summary| summary.names("ruff/F401")));
+}

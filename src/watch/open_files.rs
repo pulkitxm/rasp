@@ -23,6 +23,13 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn has_lost_its_name(target: &Path) -> bool {
+    target
+        .as_os_str()
+        .as_encoded_bytes()
+        .ends_with(b" (deleted)")
+}
+
 fn handles_of(processes: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
     processes
         .iter()
@@ -106,12 +113,14 @@ impl OpenFiles {
         {
             return true;
         }
-        let same = identity(file).filter(|(_, _, links)| *links > 1);
-        same.is_some()
-            && self
-                .0
-                .values()
-                .flatten()
-                .any(|handle| identity(handle) == same && writes(handle))
+        let Some(same) = identity(file) else {
+            return false;
+        };
+        let has_other_names = same.2 > 1;
+        self.0
+            .iter()
+            .filter(|(name, _)| has_other_names || has_lost_its_name(name))
+            .flat_map(|(_, handles)| handles)
+            .any(|handle| identity(handle) == Some(same) && writes(handle))
     }
 }

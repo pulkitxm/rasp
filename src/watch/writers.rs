@@ -170,6 +170,9 @@ mod tests {
         assert!(is_open(&moved));
         std::fs::hard_link(&moved, &link).unwrap();
         assert!(is_open(&link));
+        std::fs::remove_file(&moved).unwrap();
+        assert!(is_open(&link));
+        std::fs::hard_link(&link, &moved).unwrap();
         assert!(is_being_written(&link));
         drop(writer.stdin.take());
         assert!(writer.wait().unwrap().success());
