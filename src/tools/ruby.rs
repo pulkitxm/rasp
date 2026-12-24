@@ -104,8 +104,17 @@ fn anywhere(program: PathBuf) -> PathBuf {
 pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
-    key.probe(rubocop, &["--version"], root)
+    let dir = tempfile::tempdir().ok()?;
+    let script = dir.path().join("gems.rb");
+    std::fs::write(&script, LIST_GEMS).ok()?;
+    let mut args = vec!["--require", script.to_str()?, "--version"];
+    if asks_for_a_server(root) {
+        args.push("--no-server");
+    }
+    key.probe(rubocop, &args, root)
 }
+
+const LIST_GEMS: &str = "puts Gem::Specification.stubs.map(&:full_name).sort\n";
 
 pub(crate) fn available() -> bool {
     rubocop().is_some()
