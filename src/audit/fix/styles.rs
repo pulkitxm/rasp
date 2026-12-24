@@ -10,7 +10,7 @@ use scraper::{ElementRef, Selector};
 use super::assets::without_comments;
 use super::length::{closing, is_length};
 
-const TRACKED: [&str; 55] = [
+const TRACKED: [&str; 74] = [
     "align-items",
     "align-self",
     "all",
@@ -21,6 +21,8 @@ const TRACKED: [&str; 55] = [
     "border",
     "border-style",
     "box-sizing",
+    "column-count",
+    "columns",
     "contain",
     "container",
     "container-type",
@@ -34,6 +36,8 @@ const TRACKED: [&str; 55] = [
     "flex-grow",
     "flex-shrink",
     "flex-wrap",
+    "font",
+    "font-size",
     "grid-template",
     "grid-template-columns",
     "height",
@@ -41,6 +45,14 @@ const TRACKED: [&str; 55] = [
     "inline-size",
     "justify-items",
     "justify-self",
+    "left",
+    "letter-spacing",
+    "margin",
+    "margin-inline",
+    "margin-inline-end",
+    "margin-inline-start",
+    "margin-left",
+    "margin-right",
     "max-block-size",
     "max-height",
     "max-inline-size",
@@ -59,6 +71,13 @@ const TRACKED: [&str; 55] = [
     "place-items",
     "place-self",
     "position",
+    "right",
+    "scale",
+    "text-indent",
+    "text-transform",
+    "text-wrap",
+    "transform",
+    "translate",
     "visibility",
     "white-space",
     "width",
@@ -139,6 +158,13 @@ struct Declaration {
 }
 
 #[derive(Debug)]
+pub(crate) struct Given {
+    pub(crate) property: &'static str,
+    pub(crate) value: String,
+    pub(crate) always: bool,
+}
+
+#[derive(Debug)]
 struct Rule {
     text: Option<Box<str>>,
     selector: Selector,
@@ -156,6 +182,7 @@ pub(crate) struct Sheet {
     by_tag: HashMap<String, Vec<usize>>,
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
+    drawn: Vec<Declaration>,
     sizing: Vec<String>,
     placed: BTreeSet<(String, bool)>,
     places: OnceLock<Vec<(Selector, bool)>>,
@@ -752,6 +779,7 @@ impl Sheet {
 
     fn add(&mut self, text: &str, found: &Arc<[Declaration]>, screens: Screens) {
         if text.contains("::") || [":before", ":after"].iter().any(|p| text.ends_with(p)) {
+            self.drawn.extend(found.iter().cloned());
             return;
         }
         let plain = without_states(&without_open(text));
@@ -1183,18 +1211,21 @@ impl Styles {
         })
     }
 
-    pub(crate) fn on_a_phone(&self, element: &ElementRef<'_>, property: &str) -> Vec<String> {
+    pub(crate) fn given_on_a_phone(&self, element: &ElementRef<'_>) -> Vec<Given> {
+        let given = |declaration: &Declaration, always| Given {
+            property: declaration.property,
+            value: declaration.value.clone(),
+            always,
+        };
+        let style = declarations(element.attr("style").unwrap_or_default());
         self.rules(element)
             .filter(|rule| rule.screens.mobile)
-            .flat_map(|rule| rule.declarations.iter())
-            .filter(|declaration| declaration.property == property)
-            .map(|declaration| declaration.value.clone())
-            .chain(
-                declarations(element.attr("style").unwrap_or_default())
-                    .into_iter()
-                    .filter(|declaration| declaration.property == property)
-                    .map(|declaration| declaration.value),
-            )
+            .flat_map(|rule| {
+                rule.declarations
+                    .iter()
+                    .map(|declaration| given(declaration, rule.screens.every))
+            })
+            .chain(style.iter().map(|declaration| given(declaration, true)))
             .collect()
     }
 
@@ -1378,6 +1409,13 @@ impl Styles {
                         .iter()
                         .any(|declaration| properties.contains(&declaration.property))
             })
+    }
+
+    pub(crate) fn draws(&self, properties: &[&str]) -> bool {
+        self.sheets
+            .iter()
+            .flat_map(|sheet| &sheet.drawn)
+            .any(|declaration| properties.contains(&declaration.property))
     }
 
     pub(crate) fn react_to(&self, attribute: &str) -> bool {

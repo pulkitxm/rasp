@@ -11,11 +11,11 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
-use super::phone::needs_more_room;
+use super::phone::fits_a_phone;
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
-use super::styles::{ALIGNS, Styles, length};
+use super::styles::{ALIGNS, Styles};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
 use crate::audit::static_audit::{blocks_zoom, exempt_from_alt};
@@ -416,59 +416,12 @@ impl<'a> Doctor<'a> {
     }
 
     fn fits_a_phone(&self) -> bool {
-        const PHONE: f64 = 360.0;
-        let styles = &self.entry.page.styles;
-        let fluid = styles.are_fluid();
-        if !fluid && !styles.are_none() {
-            return false;
-        }
-        let pixels = |value: &str| {
-            let value = value.split('!').next().unwrap_or_default().trim();
-            value
-                .parse::<f64>()
-                .ok()
-                .or_else(|| length(value))
-                .is_some_and(|width| width > PHONE)
-        };
-        !self.entry.page.elements().any(|element| {
-            let image = element.value().name() == "img";
-            let says = |names: &[&str], wide: &dyn Fn(&str) -> bool| {
-                names.iter().any(|property| {
-                    styles
-                        .on_a_phone(&element, property)
-                        .iter()
-                        .any(|value| wide(value))
-                })
-            };
-            let limits = ["max-width", "max-inline-size"];
-            let limited = says(&limits, &|value| !may_be_wide(value, PHONE))
-                && !says(&limits, &|value| {
-                    value == "none" || may_be_wide(value, PHONE)
-                });
-            let wide = |value: &str| may_be_wide(value, PHONE);
-            let tracks = |value: &str| tracks(value).is_none_or(|width| width > PHONE);
-            let inline = says(&["min-width", "min-inline-size"], &wide)
-                || says(&["grid-template-columns", "grid-template"], &tracks)
-                || (!limited && says(&["width", "inline-size", "flex", "flex-basis"], &wide));
-            let video = element.value().name() == "video";
-            let widths = styles.on_a_phone(&element, "width");
-            let sized = !widths.is_empty()
-                && widths
-                    .iter()
-                    .all(|value| length(value).is_some() || value.ends_with('%'));
-            let natural = || {
-                blank(attr(&element, "width")) && video
-                    || image
-                        && blank(attr(&element, "width"))
-                        && attr(&element, "src")
-                            .and_then(|src| self.site.picture(self.entry, src))
-                            .is_some_and(|size| f64::from(size.width) > PHONE)
-            };
-            inline
-                || (!limited && !sized && attr(&element, "width").is_some_and(pixels))
-                || (!limited && !sized && natural())
-                || (!limited && needs_more_room(styles, &element))
-        })
+        let page = &self.entry.page;
+        let styles = &page.styles;
+        let picture = |image: &ElementRef<'_>| self.site.picture(self.entry, attr(image, "src")?);
+        self.entry.code == Code::Nothing
+            && (styles.are_fluid() || styles.are_none())
+            && fits_a_phone(styles, page.root(), &picture)
     }
 
     fn images(&mut self) {
@@ -1218,60 +1171,6 @@ fn names_no_picture(text: &str) -> bool {
         .is_none_or(|credit| credit.is_match(text))
 }
 
-fn may_be_wide(value: &str, limit: f64) -> bool {
-    let value = value.split('!').next().unwrap_or_default().trim();
-    if value.starts_with("fit-content") {
-        return false;
-    }
-    if let Some(given) = value
-        .strip_prefix("min(")
-        .or_else(|| value.strip_prefix("clamp("))
-        .and_then(|given| given.strip_suffix(')'))
-        && !given.contains('(')
-    {
-        let mut given = given.split(',');
-        return if value.starts_with("clamp(") {
-            given.next().is_some_and(|least| may_be_wide(least, limit))
-        } else {
-            given.all(|width| may_be_wide(width, limit))
-        };
-    }
-    value.contains("var(")
-        || value
-            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '%')))
-            .filter_map(length)
-            .any(|width| width > limit)
-}
-
-fn tracks(value: &str) -> Option<f64> {
-    static SMALLEST: OnceLock<Option<Regex>> = OnceLock::new();
-    static REPEAT: OnceLock<Option<Regex>> = OnceLock::new();
-    if value.contains("var(") {
-        return None;
-    }
-    let columns = value.rsplit('/').next().unwrap_or(value);
-    let sum = |text: &str| {
-        text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '%')))
-            .filter_map(length)
-            .sum::<f64>()
-    };
-    let small = SMALLEST
-        .get_or_init(|| Regex::new(r"minmax\(([^,()]*),[^()]*(?:\([^()]*\))?[^()]*\)").ok())
-        .as_ref()?
-        .replace_all(columns, "$1");
-    let repeat = REPEAT
-        .get_or_init(|| Regex::new(r"repeat\(\s*([\w-]+)\s*,([^()]*(?:\([^()]*\))?[^()]*)\)").ok())
-        .as_ref()?;
-    let repeated: f64 = repeat
-        .captures_iter(&small)
-        .map(|found| {
-            let times = found.get(1).and_then(|times| times.as_str().parse().ok());
-            times.unwrap_or(1.0) * found.get(2).map_or(0.0, |tracks| sum(tracks.as_str()))
-        })
-        .sum();
-    Some(repeated + sum(&repeat.replace_all(&small, "")))
-}
-
 fn covers_the_page(element: &ElementRef<'_>) -> bool {
     const LAYERS: [&str; 9] = [
         "consent",
@@ -1861,6 +1760,7 @@ fn reaches_inside(script: &Script) -> bool {
             r"\.(?:childNodes|(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling)\b",
             r"|\b(?:extract|surround)Contents\b|\.children(?:\[|\.item\b)",
             r"|(?:\.\.\.|\b(?:from|call|apply)\()[\w$.]+\.children\b",
+            r"|\]\s*=\s*[^;\n]*\.children\b|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
             r"|\.(?:append|prepend|before|after|appendChild)\([^()]*\.(?:parentElement|parentNode|offsetParent)\)",
             r"|\.(?:append|prepend|before|after|appendChild|insertBefore)\((?:this|[\w.]*\b(?:currentT|t)arget)\s*[,)]",
         ),
@@ -1916,7 +1816,9 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     acts_on(entry, image, "swaps", swaps)
         || entry.recall("swaps beside", || {
-            entry.scripts.iter().any(|script| swaps_beside(script))
+            entry.scripts.iter().any(|script| {
+                swaps(script) && (reaches_inside(script) || selects_tag(script, "img"))
+            })
         })
 }
 
@@ -1927,17 +1829,6 @@ fn swaps(script: &Script) -> bool {
         concat!(
             r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
-        ),
-    )
-}
-
-fn swaps_beside(script: &Script) -> bool {
-    static BESIDE: Shape = OnceLock::new();
-    script.matches(
-        &BESIDE,
-        concat!(
-            r"\.(?:(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling|child(?:ren|Nodes)\[[^\]]*\])",
-            r"\??\.src(?:set)?\s*=[^=]",
         ),
     )
 }
@@ -2099,38 +1990,8 @@ pub(crate) fn already(value: Option<&Value>, change: &Change) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        FIXES, ImageSize, Kind, candidates, filled, has_doctype, may_be_wide, names_no_picture,
-        resizes, says, tracks,
+        FIXES, ImageSize, Kind, candidates, filled, has_doctype, names_no_picture, resizes, says,
     };
-
-    #[test]
-    fn widths_that_do_not_fit_a_phone() {
-        for (value, wide) in [
-            ("900px", true),
-            ("calc(900px + 20px)", true),
-            ("max(100%,900px)", true),
-            ("var(--w)", true),
-            ("0 0 900px", true),
-            ("min(100%, 900px)", false),
-            ("min(900px,1200px)", true),
-            ("clamp(800px,50vw,1200px)", true),
-            ("clamp(200px,50vw,1200px)", false),
-            ("100%", false),
-            ("20rem", false),
-        ] {
-            assert_eq!(may_be_wide(value, 412.0), wide, "{value}");
-        }
-        for (value, width) in [
-            ("repeat(4,240px)", 960.0),
-            ("minmax(700px,1fr) 300px", 1000.0),
-            ("auto / 500px 500px", 1000.0),
-            ("repeat(auto-fill,minmax(200px,1fr))", 200.0),
-            ("minmax(0,900px) 1fr", 0.0),
-            ("1fr 2fr", 0.0),
-        ] {
-            assert_eq!(tracks(value), Some(width), "{value}");
-        }
-    }
 
     #[test]
     fn a_script_that_sizes_things_is_seen() {

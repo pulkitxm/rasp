@@ -105,6 +105,10 @@ impl Page {
         local_target(folder, path, &joined)
     }
 
+    pub(crate) fn root(&self) -> ElementRef<'_> {
+        self.document.root_element()
+    }
+
     pub(crate) fn elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
         self.document
             .root_element()

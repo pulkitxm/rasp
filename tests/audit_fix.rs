@@ -4817,68 +4817,71 @@ fn a_menu_button_keeps_a_size_safe_and_a_new_place_or_sheet_does_not() {
 
 #[test]
 fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
-    let cells = "<td>Quarter</td>".repeat(12);
     let line = "x".repeat(20) + " " + &"y ".repeat(40);
     let links = "<a href=\"/\">Products</a>".repeat(8);
-    let phone = "<style>@media (max-width:600px){p{color:red}}nav{ display:flex }</style>";
-    for (body, safe) in [
+    let spaced = "<a href=\"/\">Products</a> ".repeat(8);
+    let picture = "<img src=\"200.png\" alt=\"x\" width=\"200\" height=\"200\">";
+    let phone = |rules: &str, body: &str| {
+        format!("<style>@media (max-width:600px){{p{{color:red}}}}{rules}</style>{body}")
+    };
+    let mut cases = vec![
         ("<p>Some text</p>".to_owned(), true),
-        (
-            "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
-            true,
-        ),
-        (format!("<table><tr>{cells}</tr></table>"), false),
-        (
-            format!("<div style=\"overflow-x:auto\"><table><tr>{cells}</tr></table></div>"),
-            true,
-        ),
-        (format!("<pre>{line}</pre>"), false),
+        (format!("{picture} {picture} {picture}"), true),
+        (format!("<ul><li>One<li>{picture}</ul>"), true),
+        (format!("<nav>{spaced}</nav>"), true),
         (format!("<pre>short\nlines</pre><p>{line}</p>"), true),
-        (
-            format!("<pre style=\"white-space:pre-wrap\">{line}</pre>"),
-            true,
-        ),
-        ("<input size=\"60\" aria-label=\"x\">".to_owned(), false),
         ("<input size=\"20\" aria-label=\"x\">".to_owned(), true),
+        ("<p>\u{6f22}\u{5b57}</p>".repeat(30), true),
+        (phone("p{ width:50%;padding:20px }", "<p>A word</p>"), true),
         (
-            "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
-            false,
-        ),
-        (format!("{phone}<nav>{links}</nav>"), false),
-        (
-            format!("<nav style=\"white-space:nowrap\">{links}</nav>"),
-            false,
-        ),
-        ("<div style=\"width:380px\">x</div>".to_owned(), false),
-        (
-            format!("{phone}<nav style=\"flex-wrap:wrap\">{links}</nav>"),
+            phone("img{ max-width:100% }", "<img src=\"big.png\" alt=\"x\">"),
             true,
         ),
-        (
-            "<input size=\"60\" style=\"width:100%\" aria-label=\"x\">".to_owned(),
-            true,
-        ),
-        (
+    ];
+    cases.extend(
+        [
+            "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
+            format!("<table><tr><td>{picture}</td><td>{picture}</td></tr></table>"),
+            format!("<pre>{line}</pre>"),
             format!("<pre><code style=\"overflow-x:auto\">{line}</code></pre>"),
-            true,
-        ),
-        (
-            format!("<table><tr style=\"display:block\">{cells}</tr></table>"),
-            true,
-        ),
-        (
-            format!(
-                "<div style=\"overflow-wrap:break-word\"><table><tr>{cells}</tr></table></div>"
+            format!("<div style=\"overflow:hidden\"><pre>{line}</pre></div>"),
+            format!("<nav>{links}</nav>"),
+            format!("<nav style=\"white-space:nowrap\">{spaced}</nav>"),
+            format!("<nobr>{picture}{picture}</nobr>"),
+            format!("<h2>{}</h2>", "Long".repeat(8)),
+            "<h2>10&nbsp;000&nbsp;kilometres&nbsp;of&nbsp;open&nbsp;road</h2>".to_owned(),
+            "<input size=\"60\" aria-label=\"x\">".to_owned(),
+            "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
+            "<div style=\"width:380px\">x</div>".to_owned(),
+            "<iframe src=\"about:blank\" title=\"x\"></iframe>".to_owned(),
+            "<my-shop>x</my-shop>".to_owned(),
+            "<img src=\"big.png\" alt=\"x\">".to_owned(),
+            "<img src=\"gone.png\" alt=\"x\">".to_owned(),
+            "<canvas id=\"c\"></canvas><script>c.width=640</script>".to_owned(),
+            "<p id=\"b\">x</p><script>b.style.width='700px'</script>".to_owned(),
+            phone("nav{ display:flex }", &format!("<nav>{spaced}</nav>")),
+            phone("p{ display:grid }", "<p>x</p>"),
+            phone("p{ width:100%;padding:20px }", "<p>x</p>"),
+            phone("p{ margin-right:-20px }", "<p>x</p>"),
+            phone("p{ position:absolute }", "<p>x</p>"),
+            phone("p{ width:var(--w) }", "<p>x</p>"),
+            phone("p{ font-size:60px }", "<p>Documentation</p>"),
+            phone("p{ width:20% }", "<p>Documentation</p>"),
+            phone("p::before{ width:700px }", "<p>x</p>"),
+            phone(
+                "p:hover img{ max-width:98% }",
+                "<p><img src=\"big.png\" alt=\"x\"></p>",
             ),
-            false,
-        ),
-        (format!("<pre>{}</pre>", "\u{6f22}".repeat(30)), false),
-        (format!("<h2>{}</h2>", "Long".repeat(8)), false),
-    ] {
+        ]
+        .map(|body| (body, false)),
+    );
+    for (body, safe) in cases {
         let page = format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
         );
         let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/200.png", png(200, 200));
+        write(dir.path(), "site/big.png", png(900, 200));
         track(dir.path());
         let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
         assert_eq!(
@@ -4914,6 +4917,26 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         (
             "",
             "document.querySelector(\"h1\").nextElementSibling.src=u",
+            false,
+        ),
+        (
+            "",
+            "function next(b){const i=b.previousElementSibling;i.src=u}",
+            false,
+        ),
+        (
+            "",
+            "const [i]=document.querySelector(\"p\").children;i.src=u",
+            false,
+        ),
+        (
+            "",
+            "on(\"click\",({ target: t })=>{if(t.src)t.src=u})",
+            false,
+        ),
+        (
+            "",
+            "for(const i of document.querySelectorAll(\"body *\"))i.src=u",
             false,
         ),
         (
