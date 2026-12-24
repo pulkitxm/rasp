@@ -274,6 +274,7 @@ class ManifestTest(unittest.TestCase):
             self.assertGreater(repo["stars"], 0)
         names = {repo["name"].lower() for repo in self.repos}
         self.assertEqual(len(names), len(self.repos))
+        self.assertEqual(names & select_repos.UNSAFE, set())
 
     def test_every_language_and_stress_has_repos(self):
         languages = {repo["language"] for repo in self.repos}

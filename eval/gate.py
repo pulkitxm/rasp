@@ -215,7 +215,9 @@ def cmd_run(args):
         (out / f"{run.slug(repo['name'])}.json").write_text(
             json.dumps({"name": repo["name"], "failures": failures}, indent=1) + "\n"
         )
-        print(f"{repo['name']}: {len(failures)} failures", flush=True)
+        broken = any(failure["class"] == "gate error" for failure in failures)
+        outcome = "gate error" if broken else f"{len(failures)} failures"
+        print(f"{repo['name']}: {outcome}", flush=True)
 
 
 def cmd_report(args):

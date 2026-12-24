@@ -58,6 +58,14 @@ class LogTest(unittest.TestCase):
             shards.read_seconds(log), {"a/one": 40, "b/fast": 1, "c/slow": 600}
         )
 
+    def test_a_repo_that_could_not_be_checked_has_no_time(self):
+        log = (
+            "2026-12-23T13:53:00.0000000Z ##[group]Run python3 eval/gate.py run\n"
+            "2026-12-23T13:53:09.0000000Z a/broken: gate error\n"
+            "2026-12-23T13:53:40.0000000Z a/one: 0 failures\n"
+        )
+        self.assertEqual(shards.read_seconds(log), {"a/one": 31})
+
     def test_a_log_without_the_gate_has_no_times(self):
         self.assertEqual(shards.read_seconds("<Error>BlobNotFound</Error>"), {})
         self.assertEqual(

@@ -126,12 +126,10 @@ class ManifestTest(unittest.TestCase):
             self.assertIsInstance(entry["issue"], int)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
+        import contextlib
+        import io
         import json
         import subprocess
         import tempfile
@@ -157,7 +155,12 @@ class RunTest(unittest.TestCase):
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
                 mock.patch.object(gate, "check", side_effect=check),
             ):
-                gate.cmd_run(args)
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    gate.cmd_run(args)
+            self.assertEqual(
+                printed.getvalue(), "a/broken: gate error\nb/fine: 0 failures\n"
+            )
             load.assert_called_once_with(Path("any.toml"))
             broken = json.loads(
                 (Path(out) / f"{gate.run.slug('a/broken')}.json").read_text()
@@ -179,3 +182,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(known, [])
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
+
+
+if __name__ == "__main__":
+    unittest.main()

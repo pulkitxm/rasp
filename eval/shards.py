@@ -11,7 +11,7 @@ from select_repos import MANIFEST, render
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "wide.yml"
 NEAREST = 25
 STARTED = re.compile(r"##\[group\]Run python3 eval/gate\.py ")
-FINISHED = re.compile(r"^\S+ (\S+/\S+): \d+ failures$")
+FINISHED = re.compile(r"^\S+ (\S+/\S+): (\d+ failures|gate error)$")
 
 
 def nearest_mean(repo, measured):
@@ -60,7 +60,8 @@ def read_seconds(log):
         finished = FINISHED.match(line)
         if finished and previous:
             now = stamp(line)
-            seconds[finished[1]] = max(1, round((now - previous).total_seconds()))
+            if finished[2] != "gate error":
+                seconds[finished[1]] = max(1, round((now - previous).total_seconds()))
             previous = now
     return seconds
 
