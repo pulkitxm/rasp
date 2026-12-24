@@ -5,32 +5,52 @@ use ruff_python_ast::visitor::{Visitor, walk_stmt, walk_type_param};
 use ruff_python_ast::{Stmt, TypeParam};
 
 pub fn accepted(source: &str) -> Result<(), &'static str> {
-    let code = |line: &str| {
-        line.split_once('#')
-            .map(|(code, _)| code.trim_end().to_owned())
-    };
-    let stars = source
-        .lines()
-        .any(|line| code(line).is_some_and(|code| code.ends_with('*')));
-    if stars && comments_a_starred_parameter(source) {
+    if comments_behind(source, b"*", follows_an_opener) && comments_a_starred_parameter(source) {
         return Err("a comment behind the star of a type parameter, move it above the definition");
     }
-    let converts = source
-        .lines()
-        .zip(source.lines().skip(1))
-        .any(|(line, next)| {
-            code(line).is_some_and(|code| {
-                ["!r", "!s", "!a"]
-                    .iter()
-                    .any(|mark| code.ends_with(mark) || next.trim_start().starts_with(mark))
-            })
-        });
-    if converts && comments_a_conversion(source) {
+    if may_comment_a_conversion(source.as_bytes()) && comments_a_conversion(source) {
         return Err(
             "a comment beside the conversion of an f-string field, move it out of the text",
         );
     }
     Ok(())
+}
+
+fn comments_behind(code: &str, word: &[u8], is_opened_by: impl Fn(&[u8]) -> bool) -> bool {
+    let code = code.as_bytes();
+    memchr::memchr_iter(b'#', code).any(|at| {
+        code.get(..at)
+            .and_then(|before| before.trim_ascii_end().strip_suffix(word))
+            .is_some_and(&is_opened_by)
+    })
+}
+
+fn follows_an_opener(before: &[u8]) -> bool {
+    matches!(before.trim_ascii_end().last(), Some(b'[' | b',' | b'*'))
+}
+
+fn starts_a_loop(before: &[u8]) -> bool {
+    let line = memchr::memrchr(b'\n', before).and_then(|start| before.get(start..));
+    matches!(line.unwrap_or(before).trim_ascii(), b"" | b"async")
+}
+
+fn switches_off(code: &str) -> bool {
+    memchr::memmem::find_iter(code.as_bytes(), b"fmt:").any(|at| {
+        let rest = code.get(at + 4..).unwrap_or_default();
+        rest.trim_start().starts_with("off")
+    })
+}
+
+fn may_comment_a_conversion(source: &[u8]) -> bool {
+    memchr::memchr_iter(b'!', source).any(|at| {
+        let (before, mark) = source.split_at(at);
+        let Some((b'r' | b's' | b'a', after)) = mark.get(1..).and_then(<[u8]>::split_first) else {
+            return false;
+        };
+        let above = before.trim_ascii_end();
+        let line = memchr::memrchr(b'\n', above).and_then(|start| above.get(start..));
+        after.trim_ascii_start().starts_with(b"#") || line.unwrap_or(above).contains(&b'#')
+    })
 }
 
 struct StarredParameters<'a> {
@@ -91,7 +111,7 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
             "a backslash above an empty line would join two statements, remove the backslash",
         );
     }
-    if opens_a_target_with_a_comment(&output) && statements(&output).is_none() {
+    if comments_behind(&output, b"for", starts_a_loop) && statements(&output).is_none() {
         return Err(
             "a comment behind the opening bracket of a loop target, move it above the loop",
         );
@@ -99,19 +119,17 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     Ok(with_source_gaps(source, output))
 }
 
-fn opens_a_target_with_a_comment(code: &str) -> bool {
-    code.lines().any(|line| {
-        let line = line.trim_start();
-        let line = line.strip_prefix("async ").unwrap_or(line);
-        line.strip_prefix("for ")
-            .is_some_and(|target| target.trim_start().starts_with('#'))
-    })
-}
-
 fn continues_into_a_blank_line(text: &str) -> bool {
-    text.lines()
-        .zip(text.lines().skip(1))
-        .any(|(line, next)| line.ends_with('\\') && next.trim().is_empty())
+    let text = text.as_bytes();
+    memchr::memchr_iter(b'\\', text).any(|at| {
+        let rest = text.get(at + 1..).unwrap_or_default();
+        let next = rest.strip_prefix(b"\r").unwrap_or(rest);
+        let Some(next) = next.strip_prefix(b"\n") else {
+            return false;
+        };
+        let line = next.split(|byte| *byte == b'\n').next();
+        !next.is_empty() && line.is_some_and(|line| line.trim_ascii().is_empty())
+    })
 }
 
 struct Statements(usize);
@@ -131,10 +149,10 @@ fn statements(text: &str) -> Option<usize> {
 }
 
 fn is_switch(line: &str, state: &str) -> bool {
-    line.trim_start()
+    line.trim_ascii_start()
         .strip_prefix('#')
-        .and_then(|comment| comment.trim_start().strip_prefix("fmt:"))
-        .is_some_and(|rest| rest.trim() == state)
+        .and_then(|comment| comment.trim_ascii_start().strip_prefix("fmt:"))
+        .is_some_and(|rest| rest.trim_ascii() == state)
 }
 
 fn comment_only_gaps(lines: &[&str]) -> Vec<Range<usize>> {
@@ -145,9 +163,9 @@ fn comment_only_gaps(lines: &[&str]) -> Vec<Range<usize>> {
             gap = Some(at + 1);
         } else if is_switch(line, "on") {
             gaps.extend(gap.take().map(|start| start..at));
-        } else if line.trim_start().starts_with('#') {
+        } else if line.trim_ascii_start().starts_with('#') {
             gap = gap.map(|_| at + 1);
-        } else if !line.trim().is_empty() {
+        } else if !line.trim_ascii().is_empty() {
             gap = None;
         }
     }
@@ -155,7 +173,7 @@ fn comment_only_gaps(lines: &[&str]) -> Vec<Range<usize>> {
 }
 
 fn with_source_gaps(source: &str, output: String) -> String {
-    if !output.contains("fmt:") {
+    if !switches_off(&output) {
         return output;
     }
     let written: Vec<&str> = source.lines().collect();

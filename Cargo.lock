@@ -4879,6 +4879,7 @@ dependencies = [
  "itertools 0.15.0",
  "jiff",
  "log",
+ "memchr",
  "notify",
  "path-absolutize 4.0.1",
  "rasp-write",

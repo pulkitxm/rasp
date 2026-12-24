@@ -314,8 +314,8 @@ pub fn collect_inlines<'a>(
         let outside = children
             .get(i + 1)
             .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
-            .filter(|_| !printed_line_opens_block(children, i + 1, &break_kept, f))
-            .and_then(|next| f.context().outside_prefix(next.span().start));
+            .and_then(|next| f.context().outside_prefix(next.span().start))
+            .filter(|_| !printed_line_opens_block(children, i + 1, &break_kept, f));
         let breaks_outside = outside.is_some();
         if let Some(prefix) = outside {
             parts.break_with(f.allocator().alloc_concat_strs_array(["\n", &prefix]));
