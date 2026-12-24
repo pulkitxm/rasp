@@ -8,6 +8,7 @@ use std::slice::SliceIndex;
 
 thread_local! {
     static FOUND: Cell<Option<Bug>> = const { Cell::new(None) };
+    static HIDDEN: Cell<Option<Bug>> = const { Cell::new(None) };
     static STOPPED: Cell<Option<&'static str>> = const { Cell::new(None) };
     static BASE: Cell<usize> = const { Cell::new(0) };
     static WORK: Cell<usize> = const { Cell::new(0) };
@@ -148,6 +149,20 @@ pub(crate) fn guard<T>(run: impl FnOnce() -> T) -> Result<T, Bug> {
     let outer = FOUND.take();
     let result = run();
     FOUND.replace(outer).map_or(Ok(result), Err)
+}
+
+pub(crate) fn guard_part<T>(run: impl FnOnce() -> T) -> Option<T> {
+    guard(run)
+        .inspect_err(|bug| {
+            if bug.reason.is_none() && HIDDEN.get().is_none() {
+                HIDDEN.set(Some(*bug));
+            }
+        })
+        .ok()
+}
+
+pub(crate) fn hidden() -> Option<Bug> {
+    HIDDEN.get()
 }
 
 pub(crate) trait Cut {

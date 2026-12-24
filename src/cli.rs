@@ -2675,7 +2675,7 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let absolute = std::env::current_dir()?.join(path);
+    let absolute = engine::without_parents(std::env::current_dir()?.join(path));
     let is_ignored = |text: Option<&str>| {
         anyhow::Ok(
             resolver.ignored(&absolute)
@@ -2685,7 +2685,7 @@ fn format_stdin(
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
-            let is_failure = tools::rustfmt::is_rust(path)
+            let is_failure = tools::rust::is_rust(&path.to_string_lossy())
                 && !is_ignored(None)?
                 && !tools::rustfmt::leaves_out(&absolute)
                 && !tools::rustfmt::is_opted_out(&absolute);

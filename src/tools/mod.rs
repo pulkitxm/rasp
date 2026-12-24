@@ -314,13 +314,15 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
     false
 }
 
-#[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
-}
-
-#[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+    let name = path.to_string_lossy();
+    if rust::is_rust(&name) {
+        return rustfmt::keeps_code(path, before, after).unwrap_or(false);
+    }
+    #[cfg(feature = "sql")]
+    if sql::is_sql(&name) {
+        return sql::keeps_code(path, before, after).unwrap_or(false);
+    }
     true
 }
 

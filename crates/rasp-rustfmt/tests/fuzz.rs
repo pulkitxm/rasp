@@ -15,7 +15,7 @@ use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 use std::{env, fs, iter, thread};
 
-use rasp_rustfmt::{Channel, Config, format};
+use rasp_rustfmt::{Channel, Config, format_without_hidden_failures};
 
 const SEED: u64 = 0x5eed;
 const CASES: u64 = 6_000;
@@ -758,7 +758,10 @@ impl Case {
         };
         let config = Config::from_toml(&self.toml, Some(self.edition), channel).unwrap();
         let run = |text: &str| {
-            catch_unwind(AssertUnwindSafe(|| format(text, &config))).map_err(|error| {
+            catch_unwind(AssertUnwindSafe(|| {
+                format_without_hidden_failures(text, &config)
+            }))
+            .map_err(|error| {
                 let place = PANIC.lock().unwrap().take().unwrap_or_default();
                 format!("panic at {place}: {}", message(&*error))
             })

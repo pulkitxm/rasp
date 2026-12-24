@@ -47,7 +47,7 @@ fn sources(package: &Path) -> Vec<PathBuf> {
 }
 
 fn has_rust_extension(path: &Path) -> bool {
-    path.to_str().is_some_and(is_rust)
+    is_rust(&path.to_string_lossy())
 }
 
 fn roots(package: &Path, manifest: &toml::Table) -> Vec<PathBuf> {

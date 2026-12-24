@@ -2,7 +2,13 @@
 
 use std::time::{Duration, Instant};
 
-use rasp_rustfmt::{Channel, Config, format};
+use rasp_rustfmt::{Channel, Config, format_without_hidden_failures as format};
+
+const LIMITS: &[&str] = &[
+    "too complex to format",
+    "nested too deeply to format",
+    "delimiters are nested too deeply",
+];
 
 fn check(name: &str, text: &str) {
     match format(text, &Config::default()) {
@@ -15,6 +21,21 @@ fn check(name: &str, text: &str) {
             !error.message.contains("the formatter failed"),
             "{name}: {error}"
         ),
+    }
+}
+
+fn refusal(name: &str, text: &str) -> Option<String> {
+    let config = Config::from_toml("", Some("2024"), Channel::Stable).unwrap();
+    match format(text, &config) {
+        Ok(formatted) => {
+            assert_eq!(
+                format(&formatted, &config).as_deref(),
+                Ok(formatted.as_str()),
+                "{name} changes again on a second run"
+            );
+            None
+        }
+        Err(error) => Some(error.message),
     }
 }
 
@@ -34,7 +55,7 @@ fn endless_nesting_never_crashes() {
         ("call", "let _ = x", "()", "", "", ";"),
         ("question", "let _ = x", "?", "", "", ";"),
         ("cast", "let _ = x", " as u8", "", "", ";"),
-        ("range", "let _ = ", "..", "x", "", ";"),
+        ("range", "let _ = ", "..(", "x", ")", ";"),
         ("else if", "", "if x { a } else ", "{ b }", "", ""),
         ("let chain", "if x", " && let A = b", "", "", " {}"),
         ("parens", "let _ = ", "(", "x", ")", ";"),
@@ -46,11 +67,10 @@ fn endless_nesting_never_crashes() {
         ("pointer type", "let _: ", "*const ", "x", "", ";"),
         ("function type", "let _: ", "fn() -> ", "x", "", ";"),
         ("generic type", "let _: ", "A<", "x", ">", ";"),
-        ("path type", "let _: ", "<A as ", "x", ">::B", ";"),
+        ("path type", "let _: ", "<", "x", " as A>::B", ";"),
         ("bounds", "let _: impl A", " + B", "", "", ";"),
         ("reference pattern", "let ", "&", "x", "", " = y;"),
         ("at pattern", "let ", "a @ ", "x", "", " = y;"),
-        ("box pattern", "let ", "box ", "x", "", " = y;"),
         ("or pattern", "let (a", " | b", "", "", ") = y;"),
         ("labels", "", "'a: loop {", "", "}", ""),
         ("attributes", "", "#[a] ", "x", "", ";"),
@@ -74,7 +94,15 @@ fn endless_nesting_never_crashes() {
                     unit.repeat(depth),
                     close.repeat(depth)
                 );
-                _ = scope.spawn(move || check(name, &text));
+                _ = scope.spawn(move || {
+                    let refused = refusal(name, &text);
+                    let may_be_refused =
+                        depth > 100 || ["closure", "closure block", "async"].contains(&name);
+                    let is_fine = refused
+                        .as_ref()
+                        .is_none_or(|why| may_be_refused && LIMITS.contains(&why.as_str()));
+                    assert!(is_fine, "{depth} of {name}: {refused:?}");
+                });
             }
         }
     });
@@ -140,4 +168,15 @@ fn extreme_options_never_crash() {
             );
         }
     }
+}
+
+#[test]
+fn a_wide_and_deep_import_is_refused_before_it_fills_the_memory() {
+    let path = "a::{".repeat(200);
+    let names = "b, ".repeat(100_000);
+    let text = format!("use {path}{names}{};\nfn  f() {{}}\n", "}".repeat(200));
+    assert_eq!(
+        refusal("a wide import", &text).as_deref(),
+        Some("too complex to format")
+    );
 }

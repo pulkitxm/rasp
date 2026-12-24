@@ -11,6 +11,7 @@ use anyhow::{Context as _, Result};
 use ignore::gitignore::GitignoreBuilder;
 use rasp_rustfmt::{Channel, Config};
 
+use super::rust::is_rust;
 use super::rust_scope::{Scope, normal};
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
@@ -478,10 +479,6 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
     })
 }
 
-pub(crate) fn is_rust(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| extension == "rs")
-}
-
 pub(crate) fn leaves_out(path: &Path) -> bool {
     std::path::absolute(path).is_ok_and(|path| Project::default().scope(&[&path]).leaves_out(&path))
 }
@@ -489,7 +486,7 @@ pub(crate) fn leaves_out(path: &Path) -> bool {
 pub(crate) fn in_scope(files: Vec<PathBuf>) -> Vec<PathBuf> {
     let rust: BTreeMap<PathBuf, PathBuf> = files
         .iter()
-        .filter(|file| is_rust(file))
+        .filter(|file| is_rust(&file.to_string_lossy()))
         .filter_map(|file| Some((file.clone(), std::path::absolute(file).ok()?)))
         .collect();
     let scope = Project::default().scope(&rust.values().collect::<Vec<_>>());
@@ -527,6 +524,11 @@ pub(crate) fn is_opted_out(path: &Path) -> bool {
     is_opted_out().unwrap_or(false)
 }
 
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+    let config = Project::default().settings(&folder_of(path)?)?.config()?;
+    Ok(rasp_rustfmt::keeps_code(before, after, &config))
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = Project::default().settings(&folder_of(path)?)?;
     let config = settings.config()?;
@@ -538,9 +540,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     let formatted = rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)?;
     let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let is_tidy = unmarked == formatted
-        || config.keeps_line_endings()
-            && unmarked.contains('\r')
-            && unmarked.replace("\r\n", "\n") == formatted;
+    let is_tidy = config.keeps_line_endings()
+        && (unmarked == formatted
+            || unmarked.contains('\r')
+                && unmarked.replace("\r\n", "\n") == formatted.replace("\r\n", "\n"));
     Ok(if is_tidy { text.to_owned() } else { formatted })
 }

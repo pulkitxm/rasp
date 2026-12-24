@@ -59,7 +59,7 @@ mod vertical;
 mod visitor;
 
 pub use crate::config::Config;
-pub use crate::formatting::{Error, format};
+pub use crate::formatting::{Error, format, format_without_hidden_failures, keeps_code};
 pub use crate::modules::{Module, Modules, declared_modules, may_skip_modules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

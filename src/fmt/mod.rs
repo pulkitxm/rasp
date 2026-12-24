@@ -803,7 +803,9 @@ pub(crate) fn run(
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            crate::tools::rust::is_rust(&path.to_string_lossy())
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
     let selected = crate::tools::rustfmt::in_scope(selected);
@@ -874,7 +876,7 @@ pub(crate) fn run(
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
         let outcome = match outcome {
-            FileOutcome::NotText(path) if crate::tools::rustfmt::is_rust(Path::new(&path)) => {
+            FileOutcome::NotText(path) if crate::tools::rust::is_rust(&path) => {
                 unread_rust(request.root, &path)
             }
             other => other,
@@ -1145,10 +1147,7 @@ fn external_caches(
 
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
     if tool == crate::tools::Formatter::Rustfmt {
-        return (!engine::skip_by_name(rel))
-            .then(|| engine::read_bytes(path))
-            .flatten()
-            .and_then(|bytes| String::from_utf8(bytes).ok());
+        return engine::read_bytes(path).and_then(|bytes| String::from_utf8(bytes).ok());
     }
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
@@ -1161,6 +1160,17 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
+    if tool == crate::tools::Formatter::Rustfmt
+        && let Some(reason) = std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| crate::skipped::size_over_limit(meta.len()))
+    {
+        return Some(if crate::tools::rustfmt::is_opted_out(path) {
+            FileOutcome::Clean
+        } else {
+            kept(rel, &reason, mode)
+        });
+    }
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
         external_cache::Cached::Known(settled) => {
@@ -1172,7 +1182,8 @@ fn external(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
+        return (tool == crate::tools::Formatter::Rustfmt || !engine::skip_by_name(rel))
+            .then(|| FileOutcome::NotText(rel.to_owned()));
     };
     let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
     Some(match settled {

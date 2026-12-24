@@ -175,24 +175,25 @@ pub(crate) fn rewrite_macro(
         Err(RewriteError::SkipFormatting)
     } else {
         let guard = context.enter_macro();
-        let result =
-            bug::guard(|| rewrite_macro_inner(mac, context, shape, position, guard.is_nested()));
+        let result = bug::guard_part(|| {
+            rewrite_macro_inner(mac, context, shape, position, guard.is_nested())
+        });
         match result {
-            Err(..) => {
+            None => {
                 context.macro_rewrite_failure.replace(true);
                 Err(RewriteError::MacroFailure {
                     kind: MacroErrorKind::Unknown,
                     span: mac.span(),
                 })
             }
-            Ok(Err(e)) => {
+            Some(Err(e)) => {
                 context.macro_rewrite_failure.replace(true);
                 Err(e)
             }
-            Ok(Ok(rewritten)) if !keeps_exact_tokens(mac, context, &rewritten) => {
+            Some(Ok(rewritten)) if !keeps_exact_tokens(mac, context, &rewritten) => {
                 keep_macro(context, shape.indent, position, mac.span(), true)
             }
-            Ok(Ok(rewritten))
+            Some(Ok(rewritten))
                 if context.snippet(mac.path.span) != "vec"
                     && !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
                     && !same_macro_tokens(
@@ -203,7 +204,7 @@ pub(crate) fn rewrite_macro(
             {
                 keep_macro(context, shape.indent, position, mac.span(), true)
             }
-            Ok(rw) => rw,
+            Some(rw) => rw,
         }
     }
 }

@@ -761,3 +761,126 @@ fn unusual_files_come_out_as_rustfmt_writes_them() {
     assert_eq!(read(&root, "lines.rs"), "\n");
     assert_eq!(fmt(&root, &["--check", "."]).0, Some(0));
 }
+
+fn piped(root: &Path, args: &[&str], text: &str) -> (Option<i32>, String, String) {
+    use std::io::Write as _;
+    let mut child = command(root, args, &[])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_range_never_deletes_or_repeats_a_line() {
+    let reason = "needs more than the chosen lines to be formatted";
+    for (text, range) in [
+        ("mod z;\nmod a;\nmod b;\n", "1-1"),
+        ("use z::b;\nuse a::c;\n", "2-2"),
+        ("mod a;\nmod b;\nuse z::c;\nuse a::b;\n", "3-3"),
+    ] {
+        let (_dir, root) = project(&[("a.rs", text)]);
+        let (code, printed) = fmt(&root, &["--range", range, "a.rs"]);
+        assert_eq!(read(&root, "a.rs"), text, "{range}");
+        assert_eq!(code, Some(0), "{printed}");
+        assert!(printed.contains(reason), "{printed}");
+        let (code, printed) = fmt(&root, &["--check", "--range", range, "a.rs"]);
+        assert_eq!(code, Some(2), "{printed}");
+        assert!(printed.contains(reason), "{printed}");
+        let (code, out, err) = piped(&root, &["--stdin-filepath", "a.rs", "--range", range], text);
+        assert_eq!((code, out.as_str()), (Some(0), text), "{err}");
+        assert!(err.contains(reason), "{err}");
+    }
+}
+
+#[test]
+fn a_range_formats_the_chosen_lines_of_a_rust_file() {
+    let text = "fn  a() {}\nfn  b() {}\nfn  c() {}\n";
+    let (_dir, root) = project(&[("a.rs", text)]);
+    let (code, printed) = fmt(&root, &["--range", "2-2", "a.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "a.rs"), "fn  a() {}\nfn b() {}\nfn  c() {}\n");
+}
+
+#[test]
+fn a_path_through_a_parent_folder_means_the_same_file() {
+    let table = "const T: [u8; 2] = [1,  2];\n";
+    let (_dir, root) = project(&[
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nedition = \"2021\"\n",
+        ),
+        ("app/src/lib.rs", "#[rustfmt::skip]\nmod table;\n"),
+        ("app/src/table.rs", table),
+        ("app/sub/Cargo.toml", "[package]\nname = \"sub\"\n"),
+        ("app/sub/keep.txt", ""),
+        ("tools/x.rs", ""),
+    ]);
+    let inside = root.join("app/sub");
+    let (code, out, err) = piped(&inside, &["--stdin-filepath", "../src/table.rs"], table);
+    assert_eq!((code, out.as_str()), (Some(0), table), "{err}");
+    let (code, out, err) = piped(
+        &inside,
+        &["--stdin-filepath", "../src/other.rs"],
+        "async  fn a() {}\n",
+    );
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "async fn a() {}\n"),
+        "{err}"
+    );
+    let (code, _, err) = piped(
+        &inside,
+        &["--stdin-filepath", "../../tools/x.rs"],
+        "async  fn a() {}\n",
+    );
+    assert_eq!(code, Some(2), "{err}");
+    let (code, printed) = fmt(&inside, &["../src/table.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "app/src/table.rs"), table);
+}
+
+#[test]
+fn a_rust_file_over_the_size_limit_is_named_and_fails_the_check() {
+    let big = format!("fn a() {{}}\n// {}\n", "x".repeat(10 << 20));
+    let (_dir, root) = project(&[("big.rs", &big), ("left/big.rs", &big)]);
+    std::fs::write(
+        root.join("left/rustfmt.toml"),
+        "disable_all_formatting = true\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("rust-toolchain"), "nightly\n").unwrap();
+    let reason = "is 11 MiB, over the 10 MiB limit";
+    let (code, printed) = fmt(&root, &["--check"]);
+    assert_eq!(code, Some(2), "{printed}");
+    assert_eq!(printed.matches(reason).count(), 1, "{printed}");
+    assert!(printed.contains("big.rs"), "{printed}");
+    let (code, printed) = fmt(&root, &[]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(printed.contains(reason), "{printed}");
+    assert_eq!(
+        std::fs::metadata(root.join("big.rs")).unwrap().len(),
+        big.len() as u64
+    );
+}
+
+#[test]
+fn a_rust_file_with_an_unusual_name_is_formatted() {
+    let (_dir, root) = project(&[("table.min.rs", "fn  a() {}\n")]);
+    assert_eq!(fmt(&root, &["--check"]).0, Some(1));
+    assert_eq!(fmt(&root, &[]).0, Some(0));
+    assert_eq!(read(&root, "table.min.rs"), "fn a() {}\n");
+}

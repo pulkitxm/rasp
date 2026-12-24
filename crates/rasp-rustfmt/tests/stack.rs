@@ -2,13 +2,19 @@
 
 use rasp_rustfmt::{Config, declared_modules, format};
 
+const LIMITS: &[&str] = &[
+    "too complex to format",
+    "nested too deeply to format",
+    "delimiters are nested too deeply",
+];
+
 const LINKS: [&str; 12] = [
     " + y", " && y", " = y", " as u8", ".y()", ".y", ".0", "[0]", "()", "?", ".await", "{}.y",
 ];
 
 fn message(text: &str) -> Option<String> {
     let error = format(text, &Config::default()).err()?;
-    assert!(!error.message.contains("the formatter failed"), "{error}");
+    assert!(LIMITS.contains(&error.message.as_str()), "{error}");
     Some(error.message)
 }
 

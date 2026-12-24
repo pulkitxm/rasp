@@ -115,26 +115,67 @@ impl FormattedSnippet {
 
 #[expect(clippy::missing_errors_doc, reason = "this code has no comments")]
 pub fn format(text: &str, config: &Config) -> Result<String, Error> {
+    format_then(text, config, || None)
+}
+
+#[doc(hidden)]
+pub fn format_without_hidden_failures(text: &str, config: &Config) -> Result<String, Error> {
+    format_then(text, config, || {
+        bug::hidden().map(|bug| format!("{bug} in a macro or a part of the file"))
+    })
+}
+
+fn format_then(
+    text: &str,
+    config: &Config,
+    failure: impl Fn() -> Option<String> + Sync,
+) -> Result<String, Error> {
     if u32::try_from(text.len()).is_err() {
         return Err("the file is too large to format".to_owned().into());
     }
     bug::run_limited(text.len(), || {
-        let mut current = format_checked(text, config)?;
-        if current == text {
-            return Ok(current);
-        }
-        for _ in 0..MAX_PASSES {
-            let next = format_checked(&current, config).map_err(|error| {
-                Error::from(format!("formatting breaks the code: {}", error.message))
-            })?;
-            if next == current {
-                return Ok(current);
-            }
-            current = next;
-        }
-        Err("formatting never settles, every run changes the file again".into())
+        let formatted = format_until_stable(text, config);
+        failure().map_or(formatted, |message| Err(message.into()))
     })
     .unwrap_or_else(|message| Err(message.into()))
+}
+
+fn format_until_stable(text: &str, config: &Config) -> Result<String, Error> {
+    let mut current = format_checked(text, config)?;
+    if current == text {
+        return Ok(current);
+    }
+    for _ in 0..MAX_PASSES {
+        let next = format_checked(&current, config).map_err(|error| {
+            Error::from(format!("formatting breaks the code: {}", error.message))
+        })?;
+        if next == current {
+            return Ok(current);
+        }
+        current = next;
+    }
+    Err("formatting never settles, every run changes the file again".into())
+}
+
+#[must_use]
+pub fn keeps_code(before: &str, after: &str, config: &Config) -> bool {
+    let length = before.len().max(after.len());
+    if u32::try_from(length).is_err() {
+        return false;
+    }
+    bug::run_limited(length, || {
+        bug::start(length);
+        clear_interner();
+        set_edition(config.edition());
+        let before = SnippetProvider::new(before);
+        let after = SnippetProvider::new(after);
+        let is_kept = bug::guard(|| {
+            parse_crate(after.entire_snippet()).is_ok()
+                && changed_token(before.entire_snippet(), after.entire_snippet(), config).is_none()
+        });
+        is_kept.unwrap_or(false) && bug::stopped().is_none()
+    })
+    .unwrap_or(false)
 }
 
 fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
@@ -281,7 +322,7 @@ pub(crate) fn format_snippet(
     if is_macro_def {
         config.enter_macro_body();
     }
-    bug::guard(|| {
+    bug::guard_part(|| {
         let snippet_provider = SnippetProvider::new(snippet);
         let krate = parse_crate(snippet_provider.entire_snippet()).ok()?;
         if contains_skip(&krate.attrs) {
@@ -294,7 +335,6 @@ pub(crate) fn format_snippet(
             || is_macro_def && report.has_unformatted_code();
         (!failed).then_some(formatted)
     })
-    .ok()
     .flatten()
 }
 
