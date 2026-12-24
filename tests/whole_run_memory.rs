@@ -82,6 +82,9 @@ impl Place {
             .env("HOME", self.at("home"))
             .env("RASP_CACHE_DIR", self.cache.path())
             .env("NO_COLOR", "1");
+        if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+            _ = command.env("LLVM_PROFILE_FILE", profile);
+        }
         command
     }
 
