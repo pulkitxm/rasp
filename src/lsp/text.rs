@@ -413,7 +413,7 @@ mod tests {
         let mut text = Text::new("one two\n".repeat(1000));
         for line in (0..1000).rev() {
             let place = |character| Position { line, character };
-            _ = text.apply(
+            drop(text.apply(
                 TextDocumentContentChangeEvent {
                     range: Some(Range {
                         start: place(4),
@@ -423,7 +423,7 @@ mod tests {
                     text: "2\n3".to_owned(),
                 },
                 Encoding::Utf16,
-            );
+            ));
         }
         assert_eq!(text.body(), "one 2\n3\n".repeat(1000));
         assert_eq!(text.lines, line_starts(&text.content));

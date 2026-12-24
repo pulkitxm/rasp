@@ -447,11 +447,12 @@ impl TsGoLintState {
             cmd.args(["-debug", "timings"]);
         }
 
-        if self.fix {
+        let is_seen = crate::service::messages_are_seen();
+        if self.fix || is_seen {
             cmd.arg("-fix");
         }
 
-        if self.fix_suggestions {
+        if self.fix_suggestions || is_seen {
             cmd.arg("-fix-suggestions");
         }
 

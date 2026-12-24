@@ -1348,7 +1348,7 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
     let folder = tools.path().display();
     std::fs::write(
         &tool,
-        format!("#!/bin/sh\ncat > '{folder}/asked'\ncat '{folder}/reply'\n"),
+        format!("#!/bin/sh\ncat > '{folder}/asked'\ncase \"$*\" in *-fix*) cat '{folder}/reply' ;; esac\n"),
     )
     .unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
