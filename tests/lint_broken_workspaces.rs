@@ -740,54 +740,125 @@ fn an_error_line_of_a_compiler_wrapper_does_not_make_the_run_incomplete() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_target_whose_compiler_was_killed_is_named_beside_one_with_an_error() {
+fn wrapper_that_kills(root: &Path, crates: &[&str], line: &str) -> String {
     use std::os::unix::fs::PermissionsExt as _;
 
+    let cases: Vec<String> = crates
+        .iter()
+        .map(|name| format!("*\"--crate-name {name} \"*) {line}exit 1 ;; "))
+        .collect();
+    let cases = cases.concat();
+    let path = root.join("wrapper.txt");
+    let text = format!("#!/bin/sh\ncase \"$*\" in {cases}esac\nexec \"$@\"\n");
+    std::fs::write(&path, text).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.display().to_string()
+}
+
+#[cfg(unix)]
+#[test]
+fn targets_whose_compiler_was_killed_are_named_beside_one_with_an_error() {
     if !has_clippy() {
         return;
     }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"both\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub fn one() -> usize {\n    1\n}\n"),
+        (
+            "tests/alpha.rs",
+            "#[test]\nfn a() {\n    let _x: usize = \"t\";\n}\n",
+        ),
+        (
+            "tests/beta.rs",
+            "#[test]\nfn b() {\n    assert!(both::one() == 1);\n}\n",
+        ),
+        (
+            "tests/delta.rs",
+            "#[test]\nfn d() {\n    assert!(both::one() == 1);\n}\n",
+        ),
+    ]);
+    let named = "clippy could not lint Cargo.toml: error: could not compile `both` (test \"beta\"), `both` (test \"delta\")\n";
     for line in [
         "",
         "echo \"error: process didn't exit successfully: \\`$1\\`\" >&2; ",
     ] {
-        let wrapper = format!(
-            "#!/bin/sh\ncase \"$*\" in *\"--crate-name beta \"*) {line}exit 1 ;; esac\nexec \"$@\"\n"
-        );
-        let (_dir, root) = project(&[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"both\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
-            ),
-            ("src/lib.rs", "pub fn one() -> usize {\n    1\n}\n"),
-            (
-                "tests/alpha.rs",
-                "#[test]\nfn a() {\n    let _x: usize = \"t\";\n}\n",
-            ),
-            (
-                "tests/beta.rs",
-                "#[test]\nfn b() {\n    assert!(both::one() == 1);\n}\n",
-            ),
-            ("wrapper.txt", &wrapper),
-        ]);
-        let path = root.join("wrapper.txt");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let (code, stdout, stderr) = lint_with(
-            &root,
-            &["--output-format", "concise", "."],
-            &[("RUSTC_WRAPPER", &path.display().to_string())],
-        );
+        let wrapper = wrapper_that_kills(&root, &["beta", "delta"], line);
+        let run = |path: &str| {
+            drop(std::fs::remove_dir_all(root.join("target")));
+            std::fs::create_dir_all(root.join("target")).unwrap();
+            lint_with(
+                &root,
+                &["--no-cache", "--output-format", "concise", path],
+                &[("RUSTC_WRAPPER", &wrapper)],
+            )
+        };
+        let (code, stdout, stderr) = run(".");
         assert_eq!(code, Some(1), "{stdout}{stderr}");
         assert!(
             stdout.contains("tests/alpha.rs:3:21: error [rustc/E0308]"),
             "{stdout}"
         );
         assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
-        assert!(
-            stderr.contains(
-                "clippy could not lint Cargo.toml: error: could not compile `both` (test \"beta\")"
-            ),
-            "{stdout}{stderr}"
-        );
+        assert!(stderr.contains(named), "{stdout}{stderr}");
+        for path in ["tests/beta.rs", "tests/delta.rs"] {
+            let (code, stdout, stderr) = run(path);
+            assert_eq!(code, Some(2), "{path}: {stdout}{stderr}");
+            assert!(stderr.contains(named), "{path}: {stdout}{stderr}");
+        }
+        for (path, expected) in [("src/lib.rs", 0), ("tests/alpha.rs", 1)] {
+            let (code, stdout, stderr) = run(path);
+            assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+            assert!(!stderr.contains("could not"), "{path}: {stderr}");
+        }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_killed_compiler_does_not_hide_what_a_compile_error_stopped() {
+    if !has_clippy() {
+        return;
+    }
+    let package = |name: &str, rest: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}")
+    };
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"base\", \"beta\", \"user\"]\nresolver = \"3\"\n",
+        ),
+        ("base/Cargo.toml", &package("base", "")),
+        (
+            "base/src/lib.rs",
+            "pub fn size() -> usize {\n    \"text\"\n}\n",
+        ),
+        ("beta/Cargo.toml", &package("beta", "")),
+        ("beta/src/lib.rs", LIBRARY),
+        (
+            "user/Cargo.toml",
+            &package("user", "\n[dependencies]\nbase = { path = \"../base\" }\n"),
+        ),
+        (
+            "user/src/lib.rs",
+            "pub fn size() -> usize {\n    base::size()\n}\n",
+        ),
+        ("target/.keep", ""),
+    ]);
+    let wrapper = wrapper_that_kills(&root, &["beta"], "");
+    let (code, stdout, stderr) = lint_with(
+        &root,
+        &["--no-cache", "--output-format", "concise", "."],
+        &[("RUSTC_WRAPPER", &wrapper)],
+    );
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    for line in [
+        "clippy could not lint user/Cargo.toml: base/src/lib.rs, line 2: mismatched types",
+        "clippy could not lint Cargo.toml: error: could not compile `beta` (lib test), `beta` (lib)",
+    ] {
+        assert!(stderr.contains(line), "{stdout}{stderr}");
+    }
+    assert!(!stderr.contains("beta/Cargo.toml"), "{stderr}");
 }
