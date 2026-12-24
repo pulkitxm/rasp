@@ -130,15 +130,18 @@ const TEXTS: &str = "def f(a)
       e = %w[
         a\\ \n        b
       ]
-      f = /a[
-      b]/x
+      f = /a [[:alpha:]
+      b]\\[ # [see
+      c/x
+      h = /a [b] # [see
+      c/x
       g = <<-T
           a
         \n          #{a}  \n          b\\  \n      T
       # note \\  \n      [1].each do |i; j| p i, j
         j = i
       end
-      [x, b, c, d, e, f, g]
+      [x, b, c, d, e, f, g, h]
 end
 ";
 
@@ -153,8 +156,11 @@ const LAID_OUT: &str = "def f(a)
   e = %w[
     a\\ \n    b
   ]
-  f = /a[
-      b]/x
+  f = /a [[:alpha:]
+      b]\\[ # [see
+      c/x
+  h = /a [b] # [see
+  c/x
   g = <<-T
           a
         \n          #{a}#{'  '}
@@ -164,7 +170,7 @@ const LAID_OUT: &str = "def f(a)
     p i, j
     j = i
   end
-  [x, b, c, d, e, f, g]
+  [x, b, c, d, e, f, g, h]
 end
 ";
 

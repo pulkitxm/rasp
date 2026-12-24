@@ -348,6 +348,7 @@ pub(super) enum Reach {
 pub(super) struct Left {
     pub(super) asked: Vec<String>,
     pub(super) others: bool,
+    pub(super) whole: BTreeSet<String>,
     read: BTreeSet<PathBuf>,
     unread: BTreeSet<PathBuf>,
 }
@@ -432,6 +433,8 @@ pub(super) fn crates(
         .filter(|(_, package)| !built.covers(package, &metadata.packages))
         .map(|(dir, _)| &**dir)
         .collect();
+    let whole = packages.iter().filter(|(dir, _)| !left.contains(&***dir));
+    let whole = whole.map(|(_, package)| package.id.clone()).collect();
     let mut asked: BTreeSet<&Path> = BTreeSet::new();
     let mut unread = BTreeSet::new();
     for path in files {
@@ -473,6 +476,7 @@ pub(super) fn crates(
     Some(Left {
         asked: names,
         others,
+        whole,
         read,
         unread,
     })

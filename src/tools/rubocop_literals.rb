@@ -1,6 +1,5 @@
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
-  FIXED = /(?<!\\)\[[^\]]*\n|\(\?[a-z]*-[a-z]*x/
 
   class << self
     def of(node)
@@ -14,10 +13,32 @@ module Shape
     end
 
     def free_space?(node)
-      node.type == :regexp && node.extended? && !node.source.match?(FIXED)
+      node.type == :regexp && node.extended? && !space_counts?(node)
     end
 
     private
+
+    def space_counts?(node)
+      texts = node.children[0...-1].map { |part| part.type == :str ? part.children.first.b : 'x' }
+      text = texts.join.gsub(/\\./m, '').gsub(/\[\^?\]/, '[')
+      text.match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(text)
+    end
+
+    def class_over_lines?(text)
+      depth = 0
+      comment = false
+      text.scan(/[\[\]#\n]/) do |sign|
+        return true if sign == "\n" && depth.positive?
+
+        comment &&= sign != "\n"
+        next if comment
+
+        depth += { '[' => 1, ']' => -1 }.fetch(sign, 0)
+        depth = 0 if depth.negative?
+        comment = sign == '#' && depth.zero?
+      end
+      false
+    end
 
     def joined(node)
       parts = pieces(node).reject { |part| part == '' }

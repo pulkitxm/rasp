@@ -493,7 +493,12 @@ struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     read: BTreeMap<String, String>,
-    unfinished: Option<String>,
+    failure: Option<Failure>,
+}
+
+struct Failure {
+    whole: BTreeSet<String>,
+    reason: String,
 }
 
 impl Fixes {
@@ -506,6 +511,12 @@ impl Fixes {
             read: wanted.iter().filter_map(read).collect(),
             ..Self::default()
         }
+    }
+
+    fn is_checked(&self, package: &str) -> bool {
+        self.failure
+            .as_ref()
+            .is_none_or(|failure| failure.whole.contains(package))
     }
 }
 
@@ -752,6 +763,10 @@ fn clippy(
         drop(std::fs::remove_file(&lock));
     }
     if locked && !output.status.success() && lockfile_refused(&stderr) {
+        fixes.failure = Some(Failure {
+            whole: BTreeSet::new(),
+            reason: clippy_failed(workspace, &output),
+        });
         return Ok(Checked {
             found: vec![stale_lockfile(root, &lock)],
             ..Checked::default()
@@ -832,10 +847,13 @@ fn clippy(
     }
     built.failed(&stderr);
     let sources = wanted.iter().map(|path| root.join(path));
-    if !found.iter().any(|item| item.severity == Severity::Error) {
-        fixes.unfinished = Some(clippy_failed(workspace, &output));
-    }
     let mut left = unchecked::crates(program, workspace, online, &built, &run, sources);
+    fixes.failure = Some(Failure {
+        whole: left
+            .as_mut()
+            .map_or_default(|left| std::mem::take(&mut left.whole)),
+        reason: clippy_failed(workspace, &output),
+    });
     Ok(Checked {
         found,
         reach: left.as_mut().map_or_default(unchecked::Left::reach),
@@ -894,7 +912,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             continue;
         }
         let known = offered.broken.clone();
-        let was_finished = offered.unfinished.is_none();
         for _ in 0..FIX_PASSES {
             let applied = apply(root, &workspace, &wanted, offered);
             left.extend(applied.left);
@@ -903,18 +920,26 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::of(root, &wanted);
-                let ran = clippy(&cargo, root, &workspace, online, &wanted, &mut offered);
-                let unfinished = offered.unfinished.take().filter(|_| was_finished);
-                if let Some(error) = ran.err().or_else(|| unfinished.map(anyhow::Error::msg)) {
+                if let Err(error) = clippy(&cargo, root, &workspace, online, &wanted, &mut offered)
+                {
                     all.fail(error);
                     undo(root, edits, &mut left);
                     continue 'workspaces;
                 }
                 let new = &offered.broken - &known;
-                if new.is_empty() {
+                let guilty = if new.is_empty() {
+                    unconfirmed(&edits, &offered)
+                } else {
+                    culprits(&edits, &new)
+                };
+                if guilty.is_empty() {
                     break;
                 }
-                let guilty = culprits(&edits, &new);
+                if new.is_empty()
+                    && let Some(failure) = &offered.failure
+                {
+                    all.fail(anyhow::Error::msg(failure.reason.clone()));
+                }
                 wanted.retain(|path| !guilty.contains(path));
                 let bad = guilty
                     .into_iter()
@@ -947,6 +972,14 @@ fn undo(
     }
 }
 
+fn unconfirmed(edits: &Edits, fixes: &Fixes) -> Vec<String> {
+    edits
+        .iter()
+        .filter(|(_, edit)| !fixes.is_checked(&edit.package))
+        .map(|(path, _)| path.clone())
+        .collect()
+}
+
 fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
@@ -968,8 +1001,8 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
 
 fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
-    for (package, suggestion) in fixes.suggestions {
-        if fixes.broken.iter().any(|(at, _)| *at == package) {
+    for (package, suggestion) in &fixes.suggestions {
+        if !fixes.is_checked(package) || fixes.broken.iter().any(|(at, _)| at == package) {
             continue;
         }
         let paths: BTreeSet<String> = suggestion

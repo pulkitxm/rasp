@@ -2467,3 +2467,42 @@ fn a_rust_fix_that_cannot_be_written_is_told_beside_a_crate_that_does_not_build(
         clamped
     );
 }
+
+#[test]
+fn a_rust_fix_stays_only_where_clippy_can_confirm_it() {
+    let tested = "use std::collections::HashMap;\n\n#[must_use]\npub fn f() -> u8 {\n    return 1;\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn t() {\n        assert!(HashMap::<u8, u8>::new().is_empty());\n    }\n}\n";
+    let alone = "#[must_use]\npub fn f() -> u8 {\n    return 1;\n}\n";
+    for (build, code) in [
+        ("fn main() {\n    panic!(\"no\")\n}\n", ""),
+        ("fn main() {}\n", "pub fn f() -> u8 {\n    \"no\"\n}\n"),
+    ] {
+        let project = Project::new(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"alone\", \"bad\", \"tested\"]\n",
+            ),
+            ("alone/Cargo.toml", &package("alone", "")),
+            ("alone/src/lib.rs", alone),
+            ("bad/Cargo.toml", &package("bad", "")),
+            ("bad/build.rs", build),
+            ("bad/src/lib.rs", code),
+            (
+                "tested/Cargo.toml",
+                &package(
+                    "tested",
+                    "[dev-dependencies]\nbad = { path = \"../bad\" }\n",
+                ),
+            ),
+            ("tested/src/lib.rs", tested),
+        ]);
+        let report = project.lint_paths(&["--fix", "."], &[]);
+        let read = |rel| std::fs::read_to_string(project.root().join(rel)).unwrap();
+        assert_eq!(read("tested/src/lib.rs"), tested, "{}", report.stderr);
+        assert_eq!(
+            read("alone/src/lib.rs"),
+            alone.replace("return 1;", "1"),
+            "{}",
+            report.stderr
+        );
+    }
+}
