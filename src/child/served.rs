@@ -269,12 +269,12 @@ struct Profile(Option<(std::path::PathBuf, String)>);
 #[cfg(coverage)]
 impl Profile {
     fn of(command: &mut Command) -> Self {
-        static HELPERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        static HELPERS: AtomicU64 = AtomicU64::new(0);
         Self((|| {
             let pattern = std::path::absolute(std::env::var_os("LLVM_PROFILE_FILE")?).ok()?;
             let name = pattern.file_name()?.to_str()?;
             let kept = name.split('%').next()?.trim_end_matches(".profraw");
-            let number = HELPERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let number = HELPERS.fetch_add(1, Ordering::Relaxed);
             let own = format!("{kept}{}-helper{number}-", std::process::id());
             let folder = pattern.parent()?.to_path_buf();
             let file = folder.join(format!("{own}%p-%m.profraw"));
