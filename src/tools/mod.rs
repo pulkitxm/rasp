@@ -1587,7 +1587,8 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
             writeln!(out, "{name}: turned off in your config")?;
             continue;
         }
-        match missing::for_ecosystem(name) {
+        let is_program_off = *name == "go" && is_off(config, &plan, None, linter);
+        match missing::for_ecosystem(name).filter(|_| !is_program_off) {
             Some(needed) => writeln!(
                 out,
                 "{name}: needs {uses}; {} is not installed: {}",

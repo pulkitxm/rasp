@@ -50,7 +50,12 @@ fn found(report: &Value) -> Vec<(&str, &str)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|item| (item["path"].as_str().unwrap(), item["rule"].as_str().unwrap()))
+        .map(|item| {
+            (
+                item["path"].as_str().unwrap(),
+                item["rule"].as_str().unwrap(),
+            )
+        })
         .collect()
 }
 
@@ -80,7 +85,8 @@ fn a_script_can_source_one_that_shellcheck_is_off_for() {
 
 #[test]
 fn a_workflow_gets_shellcheck_back_from_an_override() {
-    let workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
+    let workflow =
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
     let (ci, deploy) = (".github/workflows/ci.yml", ".github/workflows/deploy.yml");
     for back_on in [
         "actionlint = \"warn\"",

@@ -1487,7 +1487,17 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
             .output()
             .unwrap();
         let ran = Ran::new(&output);
-        assert_eq!(ran.code, Some(if is_needed { 2 } else { 0 }), "{rules}{}", ran.both());
-        assert_eq!(ran.both().contains("shellcheck"), is_needed, "{}", ran.both());
+        assert_eq!(
+            ran.code,
+            Some(if is_needed { 2 } else { 0 }),
+            "{rules}{}",
+            ran.both()
+        );
+        assert_eq!(
+            ran.both().contains("shellcheck"),
+            is_needed,
+            "{}",
+            ran.both()
+        );
     }
 }
