@@ -44,6 +44,7 @@ impl Module<'_> {
             .current_dir(self.dir)
             .env("PWD", dunce::simplified(self.dir))
             .env("LC_ALL", "C");
+        super::super::cache_home::give(&mut command);
         if self.outside_workspace.load(Ordering::Relaxed) {
             _ = command.env("GOWORK", "off");
         }

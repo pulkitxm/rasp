@@ -165,6 +165,17 @@ impl Trouble {
         }
     }
 
+    pub(super) fn said(&self, workspace: &Path) -> String {
+        match self {
+            Self::NoBuild(NoBuild { said: reason, .. }) | Self::Failed(reason) => {
+                format!("cargo clippy failed in {}: {reason}", workspace.display())
+            }
+            _ => self
+                .note(&workspace.join("Cargo.toml").display().to_string())
+                .unwrap_or_default(),
+        }
+    }
+
     pub(super) fn note(&self, manifest: &str) -> Option<String> {
         match self {
             Self::NotDownloaded => Some(format!(

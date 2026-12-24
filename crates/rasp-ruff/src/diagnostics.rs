@@ -250,7 +250,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                crate::undone::save(path, transformed.as_bytes())?;
+                                crate::undone::save(path, &contents, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -287,6 +287,7 @@ pub(crate) fn lint_path(
         SourceType::Python(source_type) => source_type,
     };
 
+    let notebook = crate::unchanged::notebook(path, SourceType::Python(source_type));
     // Extract the sources from the file.
     let source_kind = match SourceKind::from_path(path, SourceType::Python(source_type)) {
         Ok(Some(source_kind)) => match source_kind {
@@ -344,7 +345,11 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut fixed = Vec::new();
                             transformed.write(&mut fixed)?;
-                            crate::undone::save(path, fixed)?;
+                            let read = crate::unchanged::text(&source_kind, notebook.as_deref());
+                            if source_kind.as_ipy_notebook().is_some() {
+                                fixed = crate::notebook::in_order(read, fixed);
+                            }
+                            crate::undone::save(path, read, fixed)?;
                         }
                         flags::FixMode::Diff => {
                             write!(

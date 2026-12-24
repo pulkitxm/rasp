@@ -1,0 +1,106 @@
+name: First run
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to check, such as v0.1.4; empty checks the latest release
+        default: ""
+      run:
+        description: Check the binaries of this "Build release binaries" run instead
+        default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/first-run.yml"
+      - "scripts/first-run.py"
+      - "scripts/hostile-run.py"
+      - "src/tools/**"
+      - "crates/rasp-write/**"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: first-run-${{ github.ref }}-${{ inputs.version }}-${{ inputs.run }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pull-request:
+    name: This branch on clean Linux systems
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: first-run
+          save-if: "false"
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --locked --target x86_64-unknown-linux-musl
+      - run: python3 scripts/first-run.py target/x86_64-unknown-linux-musl/debug/rasp
+      - if: "!cancelled()"
+        run: python3 scripts/hostile-run.py target/x86_64-unknown-linux-musl/debug/rasp
+
+  release:
+    name: ${{ matrix.target }} on ${{ matrix.runner }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+            args: --native
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --native
+          - runner: windows-11-arm
+            target: x86_64-pc-windows-msvc
+            args: --native
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir dist
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --name "rasp-$TARGET" --dir dist
+          else
+            gh release download ${VERSION:+"$VERSION"} --pattern "rasp-$TARGET.tar.xz" --pattern "rasp-$TARGET.zip" --dir dist
+          fi
+          case "$TARGET" in
+            *windows*) (cd dist && 7z x -y "rasp-$TARGET.zip" > /dev/null) ;;
+            *) tar -xJf "dist/rasp-$TARGET.tar.xz" -C dist ;;
+          esac
+      - run: python3 scripts/first-run.py dist/rasp${{ runner.os == 'Windows' && '.exe' || '' }} ${{ matrix.args }}
+        env:
+          PYTHONUTF8: "1"
+      - if: "!cancelled() && runner.os != 'macOS'"
+        run: python3 scripts/hostile-run.py dist/rasp${{ runner.os == 'Windows' && '.exe' || '' }}
+        env:
+          PYTHONUTF8: "1"

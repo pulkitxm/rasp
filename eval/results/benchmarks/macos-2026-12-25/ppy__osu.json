@@ -1,0 +1,231 @@
+{
+ "category": "csharp",
+ "language": "C#",
+ "stars": 19723,
+ "group": 3,
+ "url": "https://github.com/ppy/osu",
+ "commit": "1e794340c68b93e00ee14f9eaeaab4976f71fdb6",
+ "name": "ppy/osu",
+ "languages": {
+  "C#": 4993,
+  "F#": 1,
+  "INI": 21,
+  "JSON": 93,
+  "Markdown": 3,
+  "MSBuild": 44,
+  "PowerShell": 3,
+  "ReScript": 1,
+  "Shell": 3,
+  "Plain Text": 1,
+  "Visual Studio Solution": 5,
+  "XML": 12
+ },
+ "code_lines": 478051,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.24985666712746024,
+    "rss_mb": 27.96875,
+    "stderr": "",
+    "stdout_tail": "osu.Game/Localisation/ReplayFailIndicatorStrings.cs\n      24:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/RoomStatusPillStrings.cs\n      34:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/TouchSettingsStrings.cs\n      24:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/WindowsAssociationManagerStrings.cs\n      39:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.iOS.slnf\n      19:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.iOS/Assets.car\n       1:1  warn   5063016 bytes, budget is 1048576  max-file-size\n\nosu.iOS/LaunchScreen.storyboard\n     27:12  warn   missing final newline (fixable)  final-newline\n         \u2502  </document>\n         \u2502             ^\n\nosu.licenseheader\n       9:4  warn   missing final newline (fixable)  final-newline\n         \u2502  -->\n         \u2502     ^\n\n\u2717 1 error and 226 warnings in 222 files \u00b7 224 fixable with --fix\nChecked 5,723 files in 174ms",
+    "stderr_tail": "",
+    "median_s": 0.233766313,
+    "mean_s": 0.24138327089999997,
+    "stddev_s": 0.049287077619011146,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.07193916686810553,
+     "rss_mb": 24.296875,
+     "stderr": "",
+     "stdout_tail": "osu.Game/Localisation/ReplayFailIndicatorStrings.cs\n      24:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/RoomStatusPillStrings.cs\n      34:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/TouchSettingsStrings.cs\n      24:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.Game/Localisation/WindowsAssociationManagerStrings.cs\n      39:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.iOS.slnf\n      19:2  warn   missing final newline (fixable)  final-newline\n         \u2502  }\n         \u2502   ^\n\nosu.iOS/Assets.car\n       1:1  warn   5063016 bytes, budget is 1048576  max-file-size\n\nosu.iOS/LaunchScreen.storyboard\n     27:12  warn   missing final newline (fixable)  final-newline\n         \u2502  </document>\n         \u2502             ^\n\nosu.licenseheader\n       9:4  warn   missing final newline (fixable)  final-newline\n         \u2502  -->\n         \u2502     ^\n\n\u2717 1 error and 226 warnings in 222 files \u00b7 224 fixable with --fix\nChecked 5,723 files in 50ms",
+     "stderr_tail": "",
+     "median_s": 0.06735587500000001,
+     "mean_s": 0.0740607209,
+     "stddev_s": 0.017388161731882793,
+     "runs": 10,
+     "prime_s": 0.2000714170280844
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.22739366604946554,
+    "rss_mb": 67.859375,
+    "stderr": "",
+    "stdout_tail": "would reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/9K-expected-conversion.json  +76 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/basic-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/convert-samples-expected-conversion.json  +40 -32\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-samples-expected-conversion.json  +27 -26\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-slider-expected-conversion.json  +20 -16\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-specific-spinner-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/slider-convert-samples-expected-conversion.json  +24 -18\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/spinner-convert-samples-expected-conversion.json  +18 -14\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/zero-length-slider-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Rulesets.Osu.Tests/.vscode/tasks.json  +35 -35\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/1124896-expected-conversion.json  +11223 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/1341554-expected-conversion.json  +7384 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/2593923-expected-conversion.json  +11359 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/801165-expected-conversion.json  +18969 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/basic-expected-conversion.json  +322 -255\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/colinear-perfect-curve-expected-conversion.json  +37 -28\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/multi-segment-slider-expected-conversion.json  +38 -35\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/nan-slider-expected-conversion.json  +62 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/old-stacking-expected-conversion.json  +272 -241\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/repeat-slider-expected-conversion.json  +224 -221\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-paths-edge-case-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-ticks-edge-case-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-ticks-expected-conversion.json  +398 -330\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/uneven-repeat-slider-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Rulesets.Taiko.Tests/.vscode/tasks.json  +35 -35\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/basic-expected-conversion.json  +210 -189\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/file-hitsamples-expected-conversion.json  +116 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/sample-to-type-conversions-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-conversion-v14-expected-conversion.json  +87 -87\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-conversion-v6-expected-conversion.json  +136 -133\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-generating-drumroll-2-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-generating-drumroll-expected-conversion.json  +94 -79\nwould reformat osu.Game.Tests/Resources/Requests/api-beatmaps-rankedplay-mania4k.json  +516 -6\nwould reformat osu.Game.Tests/Resources/Requests/api-beatmaps-rankedplay.json  +63 -1078\nwould reformat osu.Game.Tournament.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Tournament.Tests/.vscode/tasks.json  +35 -35\n\u2717 130 files need formatting\nScanned 135 files in 104ms",
+    "stderr_tail": "",
+    "median_s": 0.285152604,
+    "mean_s": 0.3093093291,
+    "stddev_s": 0.09494605648579867,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.3345148330554366,
+     "rss_mb": 69.078125,
+     "stderr": "",
+     "stdout_tail": "would reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/9K-expected-conversion.json  +76 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/basic-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/convert-samples-expected-conversion.json  +40 -32\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-samples-expected-conversion.json  +27 -26\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-slider-expected-conversion.json  +20 -16\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/mania-specific-spinner-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/slider-convert-samples-expected-conversion.json  +24 -18\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/spinner-convert-samples-expected-conversion.json  +18 -14\nwould reformat osu.Game.Rulesets.Mania.Tests/Resources/Testing/Beatmaps/zero-length-slider-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Rulesets.Osu.Tests/.vscode/tasks.json  +35 -35\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/1124896-expected-conversion.json  +11223 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/1341554-expected-conversion.json  +7384 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/2593923-expected-conversion.json  +11359 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/801165-expected-conversion.json  +18969 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/basic-expected-conversion.json  +322 -255\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/colinear-perfect-curve-expected-conversion.json  +37 -28\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/multi-segment-slider-expected-conversion.json  +38 -35\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/nan-slider-expected-conversion.json  +62 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/old-stacking-expected-conversion.json  +272 -241\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/repeat-slider-expected-conversion.json  +224 -221\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-paths-edge-case-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-ticks-edge-case-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/slider-ticks-expected-conversion.json  +398 -330\nwould reformat osu.Game.Rulesets.Osu.Tests/Resources/Testing/Beatmaps/uneven-repeat-slider-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Rulesets.Taiko.Tests/.vscode/tasks.json  +35 -35\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/basic-expected-conversion.json  +210 -189\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/file-hitsamples-expected-conversion.json  +116 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/sample-to-type-conversions-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-conversion-v14-expected-conversion.json  +87 -87\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-conversion-v6-expected-conversion.json  +136 -133\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-generating-drumroll-2-expected-conversion.json  +1 -1\nwould reformat osu.Game.Rulesets.Taiko/Resources/Testing/Beatmaps/slider-generating-drumroll-expected-conversion.json  +94 -79\nwould reformat osu.Game.Tests/Resources/Requests/api-beatmaps-rankedplay-mania4k.json  +516 -6\nwould reformat osu.Game.Tests/Resources/Requests/api-beatmaps-rankedplay.json  +63 -1078\nwould reformat osu.Game.Tournament.Tests/.vscode/launch.json  +30 -30\nwould reformat osu.Game.Tournament.Tests/.vscode/tasks.json  +35 -35\n\u2717 130 files need formatting\nScanned 135 files in 132ms",
+     "stderr_tail": "",
+     "median_s": 0.2434520835,
+     "mean_s": 0.25685059179999997,
+     "stddev_s": 0.06058007811542983,
+     "runs": 10,
+     "prime_s": 0.3192581250332296
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.6276984168216586,
+    "rss_mb": 35.4375,
+    "stderr": "",
+    "stdout_tail": "         \u2502       ^^^\n\nUseLocalFramework.sh\n     27:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak 's:\"..\\\\osu-framework:\"$(MSBuildThisFileDirectory)..\\\\osu-framework:g' ./osu.Android.prop\n         \u2502             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     28:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak 's:\"..\\\\osu-framework:\"$(MSBuildThisFileDirectory)..\\\\osu-framework:g' ./osu.iOS.props &&\n         \u2502             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     32:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak '/<\\/Project>/i\\\n         \u2502             ^\n    38:180  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      39:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.Desktop.slnf\n         \u2502        ^^^^\n    41:251  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      42:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.Android.slnf\n         \u2502        ^^^^\n    44:239  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      45:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.iOS.slnf\n         \u2502        ^^^^\n\nUseLocalResources.sh\n       1:1  error  Tips depend on target shell and yours is unknown. Add a shebang or a 'shell' directive.  shellcheck/SC2148\n         \u2502  CSPROJ=\"osu.Game/osu.Game.csproj\"\n         \u2502  ^\n    10:102  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-resources/osu.Game.Resources/osu.Game.Resources.csproj\"]' $SLNF >\n      11:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $TMP $SLNF\n         \u2502        ^^^^\n\n\u2717 8 errors and 11 warnings in 5 files\nChecked 12 files in 294ms",
+    "stderr_tail": "",
+    "median_s": 0.564808084,
+    "mean_s": 0.6318375918,
+    "stddev_s": 0.10843778104345604,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.2894523749127984,
+     "rss_mb": 31.984375,
+     "stderr": "",
+     "stdout_tail": "         \u2502       ^^^\n\nUseLocalFramework.sh\n     27:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak 's:\"..\\\\osu-framework:\"$(MSBuildThisFileDirectory)..\\\\osu-framework:g' ./osu.Android.prop\n         \u2502             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     28:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak 's:\"..\\\\osu-framework:\"$(MSBuildThisFileDirectory)..\\\\osu-framework:g' ./osu.iOS.props &&\n         \u2502             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n     32:12  warn   Expressions don't expand in single quotes, use double quotes for that.  shellcheck/SC2016\n         \u2502  sed -i.bak '/<\\/Project>/i\\\n         \u2502             ^\n    38:180  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      39:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.Desktop.slnf\n         \u2502        ^^^^\n    41:251  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      42:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.Android.slnf\n         \u2502        ^^^^\n    44:239  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-framework/osu.Framework/osu.Framework.csproj\", \"../osu-framework/\n      45:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $tmp osu.iOS.slnf\n         \u2502        ^^^^\n\nUseLocalResources.sh\n       1:1  error  Tips depend on target shell and yours is unknown. Add a shebang or a 'shell' directive.  shellcheck/SC2148\n         \u2502  CSPROJ=\"osu.Game/osu.Game.csproj\"\n         \u2502  ^\n    10:102  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  jq '.solution.projects += [\"../osu-resources/osu.Game.Resources/osu.Game.Resources.csproj\"]' $SLNF >\n      11:7  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  mv -f $TMP $SLNF\n         \u2502        ^^^^\n\n\u2717 8 errors and 11 warnings in 5 files\nChecked 12 files in 1ms",
+     "stderr_tail": "",
+     "median_s": 0.31961808350000004,
+     "mean_s": 0.32453983760000005,
+     "stddev_s": 0.03657107671280608,
+     "runs": 10,
+     "prime_s": 0.7464353328105062
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8377832910045981,
+    "rss_mb": 48.890625,
+    "stderr": "",
+    "stdout_tail": "         \u2502  /// When testing against ruleset-specific components, this method must be overriden to their corresp\n         \u2502                                                                            ^^^^^^^^^\n\nosu.Game/Updater/MobileUpdateNotifier.cs\n    38:129  error  `Lazer` should be `Laser` (fixable)  typos\n         \u2502  stream = Enum.TryParse(game.Version.Split('-').Last(), true, out ReleaseStream s) ? s : Configuratio\n\nosu.Game/Updater/UpdateManager.cs\n     95:41  error  `occured` should be `occurred` (fixable)  typos\n         \u2502  /// May return true if an error occured (there is potentially an update available).\n         \u2502                                  ^^^^^^^\n    122:81  error  `occured` should be `occurred` (fixable)  typos\n         \u2502  /// <returns>Whether any update is waiting. May return true if an error occured (there is potentiall\n         \u2502                                                                          ^^^^^^^\n\nosu.Game/Users/CountryCode.cs\n      84:9  error  `BA` should be `BY`, `BE`  typos\n         \u2502  BA,\n         \u2502  ^^\n     258:9  error  `FO` should be `OF`, `FOR`, `DO`, `GO`, `TO`  typos\n         \u2502  FO,\n         \u2502  ^^\n     585:9  error  `PN` should be `ON` (fixable)  typos\n         \u2502  PN,\n         \u2502  ^^\n\nosu.Game/Users/UserPanel.cs\n   119:120  error  `implictly` should be `implicitly` (fixable)  typos\n         \u2502  // TODO: this whole api is messy. half these Create methods are expected to by the implementation an\n\nosu.sln.DotSettings\n     1:165  error  `shemas` should be `schemas` (fixable)  typos\n         \u2502  \ufeff<wpf:ResourceDictionary xml:space=\"preserve\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"\n   279:290  error  `Behavour` should be `Behaviour` (fixable)  typos\n         \u2502  <s:String x:Key=\"/Default/CodeStyle/CodeCleanup/Profiles/=Code_0020Cleanup_0020_0028peppy_0029/@Entr\n   279:334  error  `Behavour` should be `Behaviour` (fixable)  typos\n         \u2502  <s:String x:Key=\"/Default/CodeStyle/CodeCleanup/Profiles/=Code_0020Cleanup_0020_0028peppy_0029/@Entr\n\n\u2717 330 errors and 0 warnings in 160 files \u00b7 312 fixable with --fix\nChecked 5,642 files in 813ms",
+    "stderr_tail": "",
+    "median_s": 1.304049166,
+    "mean_s": 1.3720437998000001,
+    "stddev_s": 0.3075949268792231,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.1211088749114424,
+     "rss_mb": 35.5,
+     "stderr": "",
+     "stdout_tail": "         \u2502  /// When testing against ruleset-specific components, this method must be overriden to their corresp\n         \u2502                                                                            ^^^^^^^^^\n\nosu.Game/Updater/MobileUpdateNotifier.cs\n    38:129  error  `Lazer` should be `Laser` (fixable)  typos\n         \u2502  stream = Enum.TryParse(game.Version.Split('-').Last(), true, out ReleaseStream s) ? s : Configuratio\n\nosu.Game/Updater/UpdateManager.cs\n     95:41  error  `occured` should be `occurred` (fixable)  typos\n         \u2502  /// May return true if an error occured (there is potentially an update available).\n         \u2502                                  ^^^^^^^\n    122:81  error  `occured` should be `occurred` (fixable)  typos\n         \u2502  /// <returns>Whether any update is waiting. May return true if an error occured (there is potentiall\n         \u2502                                                                          ^^^^^^^\n\nosu.Game/Users/CountryCode.cs\n      84:9  error  `BA` should be `BY`, `BE`  typos\n         \u2502  BA,\n         \u2502  ^^\n     258:9  error  `FO` should be `OF`, `FOR`, `DO`, `GO`, `TO`  typos\n         \u2502  FO,\n         \u2502  ^^\n     585:9  error  `PN` should be `ON` (fixable)  typos\n         \u2502  PN,\n         \u2502  ^^\n\nosu.Game/Users/UserPanel.cs\n   119:120  error  `implictly` should be `implicitly` (fixable)  typos\n         \u2502  // TODO: this whole api is messy. half these Create methods are expected to by the implementation an\n\nosu.sln.DotSettings\n     1:165  error  `shemas` should be `schemas` (fixable)  typos\n         \u2502  \ufeff<wpf:ResourceDictionary xml:space=\"preserve\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"\n   279:290  error  `Behavour` should be `Behaviour` (fixable)  typos\n         \u2502  <s:String x:Key=\"/Default/CodeStyle/CodeCleanup/Profiles/=Code_0020Cleanup_0020_0028peppy_0029/@Entr\n   279:334  error  `Behavour` should be `Behaviour` (fixable)  typos\n         \u2502  <s:String x:Key=\"/Default/CodeStyle/CodeCleanup/Profiles/=Code_0020Cleanup_0020_0028peppy_0029/@Entr\n\n\u2717 330 errors and 0 warnings in 160 files \u00b7 312 fixable with --fix\nChecked 5,642 files in 59ms",
+     "stderr_tail": "",
+     "median_s": 0.139117146,
+     "mean_s": 0.14430072910000002,
+     "stddev_s": 0.061906033151727206,
+     "runs": 10,
+     "prime_s": 0.9499910001177341
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.7308932500891387,
+    "rss_mb": 37.03125,
+    "stderr": "",
+    "stdout_tail": "error: `LAZER` should be `LASER`\n     \u256d\u25b8 ./osu.Game/Database/RealmAccess.cs:1029:68\n     \u2502\n1029 \u2502 \u2026                     if (version < LegacyScoreEncoder.FIRST_LAZER_VERSION)\n     \u2570\u2574                                                             \u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Skinning/LegacySkin.cs:767:71\n    \u2502\n767 \u2502             // May be something like \"Gameplay/normal-hitnormal\" from lazer.\n    \u2570\u2574                                                                      \u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Skinning/LegacySkin.cs:770:77\n    \u2502\n770 \u2502 \u2026     // Fall back to using the last piece for components coming from lazer (e.g. \"Gameplay/normal-hitnormal\" -> \"normal-hitnormal\").\n    \u2570\u2574                                                                      \u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Skinning/SkinImporter.cs:147:24\n    \u2502\n147 \u2502                     // lazer exports use this format\n    \u2570\u2574                       \u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Skinning/SkinImporter.cs:148:125\n    \u2502\n148 \u2502                     // GetValidFilename accounts for skins with non-ASCII characters in the name that have been exported by lazer.\n    \u2570\u2574                                                                                                                            \u2501\u2501\u2501\u2501\u2501\nerror: `overriden` should be `overridden`\n    \u256d\u25b8 ./osu.Game/Storyboards/Commands/StoryboardCommandGroup.cs:115:20\n    \u2502\n115 \u2502         /// Can be overriden to apply custom effects to the given command before adding it to the list (e.g. looping or time offsets).\n    \u2570\u2574                   \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Storyboards/Drawables/StoryboardTriggerController.cs:177:20\n    \u2502\n177 \u2502                 // lazer treats \"addition bank\" and \"addition samples\" slightly differently than stable does.\n    \u2570\u2574                   \u2501\u2501\u2501\u2501\u2501\nerror: `lazer` should be `laser`\n    \u256d\u25b8 ./osu.Game/Storyboards/Drawables/StoryboardTriggerController.cs:180:38\n    \u2502\n180 \u2502                 // contrary to this, lazer will just not emit an addition `HitSampleInfo` at all,\n    \u2570\u2574                                     \u2501\u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.643663125,
+    "mean_s": 0.6687730416,
+    "stddev_s": 0.0784293656510711,
+    "runs": 5
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.13894237508065999,
+    "rss_mb": 25.421875,
+    "stderr": "",
+    "median_s": 0.12590222950000002,
+    "mean_s": 0.1252825001,
+    "stddev_s": 0.013996029908143644,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.17798704095184803,
+    "rss_mb": 15.859375,
+    "stderr": "",
+    "median_s": 0.11663175,
+    "mean_s": 0.1305900625,
+    "stddev_s": 0.035460352304848786,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.15426966710947454,
+    "rss_mb": 27.171875,
+    "stderr": "",
+    "median_s": 0.0591262705,
+    "mean_s": 0.057303879300000006,
+    "stddev_s": 0.01334657896369265,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.18689179117791355,
+    "rss_mb": 15.96875,
+    "stderr": "",
+    "median_s": 0.043448333500000005,
+    "mean_s": 0.042923095900000006,
+    "stddev_s": 0.0105599760999903,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.14072283310815692,
+    "rss_mb": 33.734375,
+    "stderr": "",
+    "median_s": 0.14399554200000003,
+    "mean_s": 0.15673112090000002,
+    "stddev_s": 0.053016652548943215,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.21417737496085465,
+    "rss_mb": 14.78125,
+    "stderr": "",
+    "median_s": 0.28533985400000006,
+    "mean_s": 0.3208060999000001,
+    "stddev_s": 0.10824406221333441,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}
