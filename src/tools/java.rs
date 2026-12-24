@@ -592,7 +592,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     let mut linted = match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => {
-            let ruleset = crate::engine::relative(root, Path::new(&rules.config));
+            let ruleset = one_ruleset(root, rules.config);
             run_chunks(tool, &chunks, |sources| pmd(root, sources, &ruleset))
         }
     }?;
@@ -602,6 +602,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         .retain(|found| found.rule != "pmd/config" || config.insert(found.message.clone()));
     linted.failed.extend(closed);
     Ok(linted)
+}
+
+fn one_ruleset(root: &Path, config: String) -> String {
+    if !config.contains(',') {
+        return config;
+    }
+    let near = crate::engine::relative(root, Path::new(&config));
+    if near.contains(',') {
+        config
+    } else {
+        format!("./{near}")
+    }
 }
 
 fn argument(path: &str) -> String {
@@ -1099,7 +1111,7 @@ fn take(
         .extend(report.configuration_errors.into_iter().map(|error| Found {
             rule: "pmd/config".to_owned(),
             severity: Severity::Warn,
-            path: ruleset.to_owned(),
+            path: crate::engine::relative(root, &root.join(ruleset)),
             line: 1,
             column: 1,
             end_line: 1,
@@ -1244,7 +1256,23 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags};
+    use super::{JavaFormat, Path, attribute, format_flags, one_ruleset};
+
+    #[test]
+    fn a_comma_above_the_project_does_not_split_the_ruleset() {
+        for (root, config, want) in [
+            ("/p", "/p/rules", "/p/rules"),
+            (
+                "/p",
+                "rulesets/java/quickstart.xml",
+                "rulesets/java/quickstart.xml",
+            ),
+            ("/a, b", "/a, b/rules", "./rules"),
+            ("/a, b", "/a, b/c,d.xml", "/a, b/c,d.xml"),
+        ] {
+            assert_eq!(one_ruleset(Path::new(root), config.to_owned()), want);
+        }
+    }
 
     #[test]
     fn defaults_keep_every_google_java_format_pass_on() {
