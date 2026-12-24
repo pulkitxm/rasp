@@ -5,7 +5,6 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
-use super::hash::is_an_operator;
 
 pub(super) const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
@@ -189,8 +188,7 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
 
 fn hides_code(word: &ErasedSegment) -> bool {
     let hides = ["\\", "//"];
-    word.is_comment()
-        && (is_an_operator(word.raw()) || hides.iter().any(|start| word.raw().starts_with(start)))
+    word.is_comment() && hides.iter().any(|start| word.raw().starts_with(start))
 }
 
 fn lacks_a_semicolon(tree: &ErasedSegment) -> bool {

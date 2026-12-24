@@ -11,7 +11,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, signs_of, take_note};
 use self::fixed::{
-    BYTE_ORDER_MARK, HIDDEN, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code,
+    BYTE_ORDER_MARK, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, same_code,
 };
 use self::limits::Limits;
 use super::lint_cache::Linted;
@@ -94,16 +94,8 @@ fn read_in_a_dialect<T>(
     } else {
         let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
         signs = (used_for == Use::Fix || has_a_hash).then(|| dialect::choices(path, text));
-        let may_be_another = used_for == Use::Fix
-            && signs
-                .as_ref()
-                .is_some_and(|signs| !signs.choices.is_empty());
-        let is_postgres = signs.as_ref().is_some_and(dialect::shows_postgres);
-        attempt(&config::without_a_dialect(
-            settings.clone(),
-            may_be_another,
-            is_postgres,
-        ))?
+        let settings = config::without_a_dialect(settings.clone(), signs.as_ref(), used_for);
+        attempt(&settings)?
     };
     let mut reading = Reading {
         result,
@@ -488,7 +480,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
             .filter(|violation| !misfires(violation.rule_code()))
             .filter(|violation| {
                 violation.rule.is_some()
-                    || ![UNPARSABLE, HIDDEN].contains(&violation.description.as_str())
+                    || ![UNPARSABLE, UNCLEAR_HASH].contains(&violation.description.as_str())
             })
             .map(|violation| {
                 let severity = if violation.warning {

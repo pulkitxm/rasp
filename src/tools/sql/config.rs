@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr as _;
 
-use super::fixed::BYTE_ORDER_MARK;
+use super::fixed::{BYTE_ORDER_MARK, Use};
 use anyhow::{Result, anyhow, bail};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
@@ -15,7 +15,9 @@ pub(super) type Settings = HashMap<String, Value>;
 const GUESS: &str = "rasp_chose_the_dialect";
 const ONLY_PARSED: &str = "rasp_only_parsed_the_dialect";
 const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
-const POSTGRES_IS_SHOWN: &str = "rasp_found_postgres";
+const NO_HASH_COMMENTS: &str = "rasp_found_no_comments_with_a_hash";
+const POSTGRES_IS_POSSIBLE: &str = "rasp_found_signs_of_postgres";
+const SHOWN: &str = "rasp_found_a_sign_of";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
@@ -84,31 +86,50 @@ pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Se
 }
 
 fn mark(settings: &mut Settings, name: &str) {
+    note(settings, name, Value::Bool(true));
+}
+
+fn note(settings: &mut Settings, name: &str, value: Value) {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(name.to_owned(), Value::Bool(true)));
+        drop(core.insert(name.to_owned(), value));
     }
 }
 
 pub(super) fn without_a_dialect(
     mut settings: Settings,
-    may_be_another: bool,
-    is_postgres: bool,
+    signs: Option<&super::dialect::Signs>,
+    used_for: Use,
 ) -> Settings {
     mark(&mut settings, NO_DIALECT_IS_SET);
-    if is_postgres {
-        mark(&mut settings, POSTGRES_IS_SHOWN);
-    }
-    if may_be_another {
+    let Some(signs) = signs else {
+        return settings;
+    };
+    if used_for == Use::Fix && !signs.choices.is_empty() {
         mark(&mut settings, GUESS);
+    }
+    if super::dialect::has_no_comments_with_a_hash(signs) {
+        mark(&mut settings, NO_HASH_COMMENTS);
+    }
+    if super::dialect::may_be_postgres(signs) {
+        mark(&mut settings, POSTGRES_IS_POSSIBLE);
     }
     settings
 }
 
-pub(super) fn is_shown_to_be_postgres(config: &FluffConfig) -> bool {
-    core(&config.raw, POSTGRES_IS_SHOWN).is_some()
+pub(super) fn has_no_comments_with_a_hash(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_HASH_COMMENTS).is_some()
+}
+
+pub(super) fn may_be_postgres(config: &FluffConfig) -> bool {
+    core(&config.raw, POSTGRES_IS_POSSIBLE).is_some()
+}
+
+pub(super) fn shown(config: &FluffConfig) -> Option<DialectKind> {
+    let shown = core(&config.raw, SHOWN)?.as_string()?;
+    DialectKind::from_str(shown).ok()
 }
 
 pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {
@@ -119,6 +140,9 @@ pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Sett
     let mut settings = choose_dialect(settings, choice.dialect);
     if choice.only_the_parser_chose {
         mark(&mut settings, ONLY_PARSED);
+    }
+    if let Some(shown) = choice.shown {
+        note(&mut settings, SHOWN, Value::String(shown.as_ref().into()));
     }
     settings
 }

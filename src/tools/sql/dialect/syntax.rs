@@ -6,7 +6,7 @@ use sqruff_lib_core::dialects::init::DialectKind::{
     Sparksql, Sqlite, Tsql,
 };
 
-use super::hash::is_an_operator;
+use super::hash::{is_an_operator, may_be_an_operator};
 
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
@@ -20,9 +20,7 @@ const SIGNS: &[Sign] = &[
     ),
     ("$$", &[(Postgres, 2), (Snowflake, 1)]),
     ("@>", &[(Postgres, 2)]),
-    ("# >", &[(Postgres, 3)]),
-    ("# - '", &[(Postgres, 3)]),
-    ("# - $1", &[(Postgres, 3)]),
+    ("#>", &[(Postgres, 3)]),
     ("$1", &[(Postgres, 2), (Snowflake, 1), (Duckdb, 1)]),
     ("[ ]", &[(Postgres, 3), (Duckdb, 2)]),
     ("~SERIAL", &[(Postgres, 3)]),
@@ -461,8 +459,11 @@ impl Tokens {
             let line = || memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
             at += if letter.is_whitespace() {
                 letter.len_utf8()
+            } else if letter == '#' && is_an_operator(rest) {
+                words.push("#>");
+                2
             } else if rest.starts_with("--")
-                || (letter == '#' && stands_alone(before, "") && !is_an_operator(rest))
+                || (letter == '#' && (stands_alone(before, "") || may_be_an_operator(rest)))
             {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();

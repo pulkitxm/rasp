@@ -412,8 +412,9 @@ pub(crate) fn schema_settings(
 
 #[cfg(feature = "sql")]
 pub(crate) fn sql_settings(start: &Path) -> crate::tools::SqlConfig {
-    layers(start, None).map_or_else(
-        |_| Default::default(),
+    let layers = layers(start, None);
+    layers.map_or_else(
+        |_| crate::tools::SqlConfig::default(),
         |layers| section(layers.files, "sql"),
     )
 }

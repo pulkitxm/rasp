@@ -2347,6 +2347,9 @@ fn a_slip_beside_a_driver_or_other_files_is_no_other_dialect() {
 const JSON_PATHS: &str =
     "SELECT\n    a #>> '{x}',\n    b,\n    c #> '{y}' AS y,\n    d #- '{z}' AS z\nFROM t;\n";
 
+const PG: &str = "{\"dependencies\": {\"pg\": \"1\"}}\n";
+const MYSQL2: &str = "{\"dependencies\": {\"mysql2\": \"1\"}}\n";
+
 #[test]
 fn an_operator_with_a_hash_is_no_comment() {
     for (at, setting) in [
@@ -2372,7 +2375,7 @@ fn an_operator_with_a_hash_is_no_comment() {
         "SELECT\n    'x\ny' #>> '{a}' AS y,\n    b\nFROM t;\n",
     ];
     for text in missed {
-        let dir = project(&[("db/a.sql", text)]);
+        let dir = project(&[("db/a.sql", text), ("package.json", PG)]);
         drop(rasp(dir.path(), &["lint", "--fix"]));
         let fixed = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
         let words = |text: &str| text.split_whitespace().collect::<String>();
@@ -2401,6 +2404,96 @@ fn a_comment_with_a_hash_stays_a_comment() {
         let dir = project(&[("a.sql", text)]);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
     }
+}
+
+#[test]
+fn a_comment_with_a_hash_in_a_mysql_project_is_never_changed() {
+    for text in [
+        "SELECT id FROM t WHERE (\na = 1 #> 'x' ) or (b = 2\n);\n",
+        "SELECT id, first_name, last_name #> '$.old', middle_name, maiden_name, nick_name, other_name, last\nFROM t;\n",
+        "SELECT a #>   old and   not null\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE\n    a = 1\n    #-   'x'   and b = 2\n    AND c = 3;\n",
+        "SELECT a, b\n#- 10% off\nFROM t;\n",
+    ] {
+        for args in [["lint", "--fix"], ["fmt", "."]] {
+            let dir = project(&[("db/a.sql", text), ("package.json", MYSQL2)]);
+            assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+            drop(rasp(dir.path(), &args));
+            let fixed = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+            let comment = |text: &str| {
+                let line = text.lines().find(|line| line.contains('#')).unwrap();
+                line.split_once('#').unwrap().1.to_owned()
+            };
+            assert_eq!(comment(&fixed), comment(text), "{args:?}: {fixed}");
+        }
+    }
+}
+
+#[test]
+fn a_hash_that_two_databases_read_in_two_ways_is_named() {
+    let named = "may start a comment or mean something else";
+    for text in [
+        "SELECT a, b\n#- 10% off\nFROM t;\n",
+        "SELECT\n    a #- p.path AS y,\n    b\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text)]);
+        let found = unread(dir.path());
+        assert!(found.len() == 1 && found[0].contains(named), "{found:?}");
+        drop(rasp(dir.path(), &["fmt", "."]));
+        let kept = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+        assert_eq!(kept, text);
+    }
+    for text in [
+        "SELECT a, #> '1' is default\n  b FROM t WHERE c = 1;\n",
+        "INSERT INTO t (a) VALUES\n(1), #> 'one'\n(2);\n",
+        "SELECT a, b #> $var\nFROM t;\n",
+        "SELECT a, b\n#- $$ old\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_broken_operator_with_a_hash_is_named_by_lint_and_fmt() {
+    for text in [
+        "SELECT data   #> path FRM t;\nSELECT   b FROM u;\n",
+        "SELECT data\n#> path oops this\nFROM t;\n",
+        "SELECT data #>> '{a}' oops this\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text), ("package.json", PG)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+        let formatted = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(formatted.status.code(), Some(2), "{text}: {formatted:?}");
+        assert!(
+            stdout(&formatted).contains("failed db/a.sql"),
+            "{formatted:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_moves_over_a_hash_that_may_be_an_operator() {
+    let text = "SELECT a::int # b\n, c FROM t;\n";
+    for args in [["lint", "--fix"], ["fmt", "."]] {
+        let dir = project(&[
+            ("a.sql", text),
+            ("package.json", PG),
+            (".sqruff", "[sqruff]\nrules = LT04\n"),
+        ]);
+        let said = rasp(dir.path(), &args);
+        let kept = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+        assert_eq!(kept, text);
+        assert!(format!("{said:?}").contains("would damage"), "{said:?}");
+    }
+}
+
+#[test]
+fn a_temporary_table_of_tsql_is_no_comment() {
+    let text = "SELECT a\nINTO #tmp\nFROM t;\n";
+    let dir = project(&[("mssql/a.sql", text)]);
+    assert!(note(dir.path()).contains("chose tsql for 1 file"));
+    assert!(rasp(dir.path(), &["lint", "."]).status.success());
 }
 
 #[test]

@@ -22,7 +22,7 @@ mod tests;
 mod text;
 
 pub(super) use self::hash::hides_an_operator;
-pub(super) use self::misread::misread;
+pub(super) use self::misread::{Guess, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
@@ -55,12 +55,14 @@ const MANIFESTS: &[&str] = &[
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
     pub(super) only_the_parser_chose: bool,
+    pub(super) shown: Option<DialectKind>,
     why: String,
 }
 
 #[derive(Debug)]
 pub(super) struct Signs {
     names_a_database: bool,
+    shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
 }
 
@@ -153,6 +155,7 @@ pub(super) fn remember_failure(file: &Path, first: Option<Choice>) {
     let first = first.unwrap_or_else(|| Choice {
         dialect: DialectKind::Ansi,
         only_the_parser_chose: false,
+        shown: None,
         why: "nothing points to another".to_owned(),
     });
     drop(run().tried.insert(file.to_path_buf(), first));
@@ -332,6 +335,7 @@ impl Project {
         Choice {
             dialect: evidence.dialect,
             only_the_parser_chose: false,
+            shown: Some(evidence.dialect),
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -440,9 +444,14 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     Some(format!("{above:?}\n{settings:?}\n{signs}"))
 }
 
-pub(super) fn shows_postgres(signs: &Signs) -> bool {
+pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
+    let known = [DialectKind::Postgres, DialectKind::Tsql];
+    signs.names_a_database && signs.shown.is_some_and(|shown| known.contains(&shown))
+}
+
+pub(super) fn may_be_postgres(signs: &Signs) -> bool {
     let first = signs.choices.first();
-    signs.names_a_database && first.is_some_and(|first| first.dialect == DialectKind::Postgres)
+    first.is_some_and(|first| first.dialect == DialectKind::Postgres)
 }
 
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
@@ -452,6 +461,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         move |dialect: &DialectKind| Choice {
             dialect: *dialect,
             only_the_parser_chose,
+            shown: signs.shown,
             why: "the first that can read them".to_owned(),
         }
     };
@@ -472,6 +482,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let of = |dialect, why: &str| Choice {
         dialect,
         only_the_parser_chose: false,
+        shown: None,
         why: why.to_owned(),
     };
     let covering = RANKS
@@ -483,6 +494,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         if evidence.rank.settles() {
             return Signs {
                 names_a_database: true,
+                shown: choice.shown,
                 choices: vec![choice],
             };
         }
@@ -495,22 +507,31 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
             .map(|(dialect, name)| of(dialect, &format!("the name `{}`", on_one_line(&name)))),
     );
     let names_a_database = !choices.is_empty();
+    let mut shown = choices.first().map(|choice| choice.dialect);
     let (clear, others) = syntax::dialects(text);
     let syntax = |dialect| of(dialect, "their syntax");
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
+    shown = shown.or(around);
     choices.extend(around.map(|dialect| of(dialect, "the syntax of the files around them")));
-    choices.extend(RANKS.iter().filter_map(|rank| {
+    let nearest = RANKS.iter().filter_map(|rank| {
         let nearest = project.nearest(|known| known.rank == *rank)?;
         Some(project.because(nearest))
-    }));
+    });
+    let nearest: Vec<_> = nearest.collect();
+    shown = shown.or_else(|| nearest.first().map(|choice| choice.dialect));
+    choices.extend(nearest);
     choices.extend(others.into_iter().map(syntax));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
+    for choice in &mut choices {
+        choice.shown = shown;
+    }
     Signs {
         names_a_database,
+        shown,
         choices,
     }
 }
