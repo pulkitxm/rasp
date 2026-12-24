@@ -46,9 +46,19 @@ module SourceOnly
         problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
         place = "line #{problem.location.line}: #{problem.message}" if problem
         problem = place || source.parser_error&.message || 'the file does not parse'
-        SourceOnly.unparsed ||= "#{problem} (read as Ruby #{source.ruby_version})"
+        version = "Ruby #{source.ruby_version}#{other_encoding(source.raw_source)}"
+        SourceOnly.unparsed ||= "#{problem} (read as #{version})"
       end
       super
+    end
+
+    private
+
+    def other_encoding(text)
+      named = Parser::Source::Buffer.recognize_encoding(text.b)
+      " in UTF-8, not in #{named}" unless [nil, Encoding::UTF_8].include?(named)
+    rescue ArgumentError
+      nil
     end
   end
 

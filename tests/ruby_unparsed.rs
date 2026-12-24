@@ -1,5 +1,6 @@
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
@@ -199,4 +200,67 @@ fn a_file_read_as_the_newest_ruby_leaves_the_version_of_the_next_file_alone() {
     }
     assert!(!text.contains("too new"), "{text}");
     assert!(text.lines().count() < 20, "{text}");
+}
+
+#[test]
+fn a_syntax_error_that_comes_from_the_encoding_says_so() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let latin = "# encoding: iso-8859-1\nRANGE  = /[\\xe0-\\xff]/\n";
+    let dir = project(&[
+        ("latin.rb", latin),
+        ("open.rb", "# encoding: utf-8\nclass A\n"),
+        ("unknown.rb", "# encoding: nothing\nclass A\n"),
+    ]);
+    let (code, text) = rasp(dir.path(), &rubocop, &["fmt", "--check"]);
+    assert_eq!(code, Some(2), "{text}");
+    let told = |name: &str| {
+        text.lines()
+            .find(|line| line.contains(&format!("failed {name}  Error: line ")))
+            .unwrap_or_else(|| panic!("{name}: {text}"))
+    };
+    assert!(
+        told("latin.rb").ends_with(" in UTF-8, not in ISO-8859-1)"),
+        "{text}"
+    );
+    assert!(!told("open.rb").contains("UTF-8"), "{text}");
+    assert!(
+        text.contains("failed unknown.rb  Error: unknown encoding name"),
+        "{text}"
+    );
+}
+
+#[test]
+fn piped_text_in_another_encoding_is_not_reported_as_formatted() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let dir = project(&[]);
+    for flags in [&["--check"][..], &["-l"], &["--diff"], &[]] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--stdin-filepath", "a.rb"])
+            .args(flags)
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", &rubocop)
+            .env("RASP_CACHE_DIR", dir.path().join(".git/cache"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all("# encoding: iso-8859-1\nputs  '\u{e9}'\n".as_bytes())
+            .unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{flags:?}: {said}");
+        assert!(
+            said.contains("names the encoding iso-8859-1"),
+            "{flags:?}: {said}"
+        );
+        assert!(output.stdout.is_empty(), "{flags:?}");
+    }
 }

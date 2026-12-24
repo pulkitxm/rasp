@@ -746,6 +746,10 @@ syntax error. For formatting, rasp then reads the file once more as the newest
 Ruby that RuboCop knows. `rasp lint` still reports syntax that is too new for the
 project.
 
+RuboCop reads every file as UTF-8, so `/[\xe0-\xff]/` below `# encoding: iso-8859-1`
+is a syntax error for it and not for Ruby. rasp fails for such a file too, because it
+was not formatted, and names both encodings.
+
 A generator template that holds ERB but is named `.rb` does not parse either. List
 such files under `AllCops: Exclude` in `.rubocop.yml`, or in `.prettierignore`, to
 skip them.

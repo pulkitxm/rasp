@@ -182,8 +182,8 @@ fn by_project<'a>(root: &'a Path, files: &'a [PathBuf]) -> BTreeMap<&'a Path, Ve
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if other_encoding(text.as_bytes()).is_some() {
-        return Ok(text.to_owned());
+    if let Some(encoding) = other_encoding(text.as_bytes()) {
+        bail!("it names the encoding {encoding}, and rasp formats only UTF-8");
     }
     let (dir, name) = run_folder(path);
     let args = [
