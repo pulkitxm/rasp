@@ -3,7 +3,7 @@ use std::mem::discriminant;
 
 use mago_database::file::File;
 use mago_formatter::settings::{FormatSettings, SortOrder};
-use mago_span::HasSpan as _;
+use mago_span::HasSpan;
 use mago_syntax::cst::{
     ArrayElement, BinaryOperator, ClassLikeMember, DocumentKind, Expression, Hint, Node, Program,
     Statement, StringPart, TraitUseSpecification, UseItem, UseItems, UseType,
@@ -338,15 +338,15 @@ impl Reader<'_, '_> {
 }
 
 fn start_of(node: Node<'_, '_>) -> u32 {
-    let constant = match node {
-        Node::ClassLikeMember(ClassLikeMember::Constant(constant))
-        | Node::ClassLikeConstant(constant) => constant,
-        _ => return node.start_offset(),
+    let (Node::ClassLikeMember(ClassLikeMember::Constant(constant))
+    | Node::ClassLikeConstant(constant)) = node
+    else {
+        return node.start_offset();
     };
     constant
         .attribute_lists
         .first()
-        .map_or_else(|| constant.start_offset(), |list| list.start_offset())
+        .map_or_else(|| constant.start_offset(), HasSpan::start_offset)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

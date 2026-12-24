@@ -418,11 +418,11 @@ fn parser_overflows(file: &File, settings: LexerSettings) -> Option<String> {
 
 fn too_deep(program: &Program<'_>, text: &[u8], width: usize) -> Option<String> {
     let mut nodes = 0_u64;
-    let mut copied = 0_u64;
+    let mut extra = 0_u64;
     let mut pending = vec![(Node::Program(program), 0_usize, 1_u64)];
     while let Some((node, depth, copies)) = pending.pop() {
         nodes += 1;
-        copied = copied.saturating_add(copies - 1);
+        extra = extra.saturating_add(copies - 1);
         if depth > MAX_TREE_DEPTH {
             return Some(format!(
                 "nested more than {MAX_TREE_DEPTH} levels deep, too deep to format"
@@ -452,7 +452,7 @@ fn too_deep(program: &Program<'_>, text: &[u8], width: usize) -> Option<String> 
         });
         node.visit_children(|child| pending.push((child, depth + 1, copies)));
     }
-    (copied > MAX_COPIED_NODES.saturating_add(nodes.saturating_mul(MAX_COPIES)))
+    (extra > MAX_COPIED_NODES.saturating_add(nodes.saturating_mul(MAX_COPIES)))
         .then(|| "too many calls inside closures and arrays of other calls to format".to_owned())
 }
 
@@ -698,13 +698,15 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
     }
+    let reordered = Reordered::by(&style);
+    let before = Meaning::of(&file, program, lexer, reordered);
+    drop(arena);
     let output = File::ephemeral(file.name.clone(), Cow::Owned(formatted));
+    let arena = LocalArena::new();
     let written = parse(&arena, &output, short_tags);
     if let Some(error) = written.errors.first() {
         bail!("mago would break this file, so it is left as it is: {error}");
     }
-    let reordered = Reordered::by(&style);
-    let before = Meaning::of(&file, program, lexer, reordered);
     let after = Meaning::of(&output, written, lexer, reordered);
     if before.code != after.code {
         let unix = File::ephemeral(
@@ -768,7 +770,9 @@ fn exit_commas(text: &[u8], settings: LexerSettings) -> Vec<u32> {
         before = previous.map(|(kind, _)| kind);
         match token.kind {
             TokenKind::LeftParenthesis => {
-                open.push(!named && matches!(previous, Some((TokenKind::Exit | TokenKind::Die, _))))
+                open.push(
+                    !named && matches!(previous, Some((TokenKind::Exit | TokenKind::Die, _))),
+                );
             }
             TokenKind::RightParenthesis => {
                 if open.pop() == Some(true)
