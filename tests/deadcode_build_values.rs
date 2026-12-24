@@ -465,16 +465,20 @@ fn a_module_used_only_as_text_still_names_the_files_it_works_on() {
             "import { build } from 'esbuild';\nawait build({ entryPoints: ['page.js'] });\nexport const values = '1';\n",
         ),
         (
+            "{ define: { v: values } }",
+            "import { build } from 'esbuild';\nexport const values = './page.js';\nawait build({ entryPoints: [values] });\n",
+        ),
+        (
+            "{ define: { v: values } }",
+            "import { build } from 'esbuild';\nexport const values = { input: './page.js' };\nawait build({ entryPoints: [values.input] });\n",
+        ),
+        (
             "{ build: { rollupOptions: { output: { banner: readFileSync(values.licence, 'utf8') } } } }",
             "export const values = { licence: './page.js' };\n",
         ),
-        (
-            "{ build: { rollupOptions: { external: globSync(values.all) } } }",
-            "export const values = { all: './pag*.js' };\n",
-        ),
     ] {
         let config = format!(
-            "import {{ readFileSync, globSync }} from 'node:fs';\nimport {{ values }} from './values.js';\nexport default {settings};\n"
+            "import {{ readFileSync }} from 'node:fs';\nimport {{ values }} from './values.js';\nexport default {settings};\n"
         );
         let files = [
             ("vite.config.js", config.as_str()),

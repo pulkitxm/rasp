@@ -25,6 +25,7 @@ pub(super) struct Group {
     pub(super) folder: Option<String>,
     pub(super) is_entry: bool,
     pub(super) is_exported: bool,
+    pub(super) is_only_exported: bool,
     pub(super) is_globbed: bool,
     pub(super) is_guess: bool,
 }
@@ -54,6 +55,7 @@ struct Place {
     is_left_out: bool,
     is_entry: bool,
     is_exported: bool,
+    is_only_exported: bool,
     is_piped: bool,
     keeps_patterns: bool,
     keeps_guesses: bool,
@@ -76,6 +78,7 @@ pub(super) struct Named {
     pub(super) runs_tasks: bool,
     pub(super) imports: Vec<String>,
     pub(super) texts: HashSet<String>,
+    exports: HashSet<String>,
     pub(super) source: String,
     groups: Groups,
     values: Values,
@@ -931,6 +934,7 @@ impl Named {
             folder: group.folder.clone().or_else(|| self.place.folder.clone()),
             is_entry: group.is_entry || self.place.is_entry,
             is_exported: group.is_exported || self.place.is_exported,
+            is_only_exported: group.is_only_exported || self.place.is_only_exported,
             is_globbed: group.is_globbed,
             is_guess: group.is_guess,
         };
@@ -946,7 +950,11 @@ impl Named {
             let is_known =
                 name == TASKS || name.contains('.') || self.looked_up.borrow().contains(&name);
             if !is_known {
-                self.use_value(name);
+                let is_exported = self.exports.contains(&name);
+                self.placed(
+                    |place| place.is_only_exported = is_exported,
+                    |named| named.use_value(name),
+                );
             }
         }
     }
@@ -1249,6 +1257,11 @@ impl<'a> Visit<'a> for Named {
             |place| place.is_exported = true,
             |named| match &it.declaration {
                 Declaration::VariableDeclaration(names) => {
+                    let exported = names.declarations.iter().filter_map(|name| {
+                        let name = name.id.get_identifier_name()?;
+                        Some(name.to_string())
+                    });
+                    named.exports.extend(exported);
                     for value in names
                         .declarations
                         .iter()
