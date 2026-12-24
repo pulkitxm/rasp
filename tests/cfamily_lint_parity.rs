@@ -577,6 +577,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
+        root.join("src/table.cuh"),
+        "static const int table[] = {1, 2, 3};\n",
+    )
+    .unwrap();
+    std::fs::write(
         root.join("src/table.inl"),
         "static const int table[] = {1, 2, 3};\n",
     )
@@ -599,7 +604,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(failed.len(), 1, "{value}");
         assert_eq!(
             failed[0]["message"],
-            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
+            "clang-tidy could not lint src/table.cuh: unable to handle compilation, expected exactly one compiler job in ''",
             "{value}"
         );
     }

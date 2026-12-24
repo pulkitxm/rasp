@@ -3,11 +3,8 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
-
-const LONG_AGO: Duration = Duration::from_mins(1);
 
 const FAKE: &str = r#"#!/bin/sh
 here=$(dirname "$0")
@@ -94,8 +91,15 @@ impl Site {
         let full = self.root().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(&full, content).unwrap();
-        let file = std::fs::File::options().write(true).open(full).unwrap();
-        file.set_modified(SystemTime::now() - LONG_AGO).unwrap();
+        if path.starts_with("dist/") {
+            let before = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
+            std::fs::File::options()
+                .write(true)
+                .open(&full)
+                .unwrap()
+                .set_modified(before)
+                .unwrap();
+        }
     }
 
     fn read(&self, path: &str) -> String {
@@ -434,7 +438,7 @@ fn continued(args: &[&str]) -> Step {
         if site.runs() == 2 {
             break;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     child.kill().unwrap();
     drop(child.wait());
