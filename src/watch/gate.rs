@@ -75,8 +75,10 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
     if names.len() > MOST_NAMED {
         names.clear();
     }
-    let mut tracked: BTreeSet<PathBuf> = ask(top, &["ls-files", "-z", "--cached", "--"], &names)?
+    let mut tracked: BTreeSet<PathBuf> = ask(top, &["ls-files", "-z", "-v", "--"], &names)?
         .iter()
+        .filter(|line| !line.starts_with(b"S") && !line.first().is_some_and(u8::is_ascii_lowercase))
+        .filter_map(|line| line.get(2..))
         .map(|name| top.join(git::name(name)))
         .filter(|path| files.contains(path))
         .collect();
@@ -238,6 +240,8 @@ mod tests {
             );
             assert_eq!(untouched.later, BTreeSet::new());
         }
+        git(&top, &["update-index", "--skip-worktree", "b [1]"]);
+        assert!(gate.open_for(&files).0.contains(&same));
         std::fs::write(top.join(".git/index.lock"), "").unwrap();
         assert!(!Gate::opens_for(&edited));
         assert_eq!(gate.open_for(&files).1.later, files);

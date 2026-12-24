@@ -33,7 +33,7 @@ const guide: CommandGuide = {
               ],
               [
                 "A linter config, such as `ruff.toml`, `.oxlintrc.json`, `tsconfig.json`, `.shellcheckrc`, `.rubocop.yml` or `.editorconfig`, or a file it extends",
-                "The files of the linters that read it, in the folder of the config. A config in a folder above the project, and one that git ignores, counts too.",
+                "The files of the linters that read it, in the folder of the config. A config in a folder above the project, and one that git ignores, counts too. On macOS a new config above the git repository is only seen after a restart.",
               ],
               [
                 "A Rust, Go or Dart file",
@@ -55,8 +55,8 @@ const guide: CommandGuide = {
           },
         },
         { h3: "What it does not check" },
-        "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save, a new time or new permissions that leave the text as it was start no run, so a linter rule about permissions is only up to date after a restart. When a file and a link to it have the same finding, it is shown at the file. A link to a file outside the project is checked when rasp starts, when the link is new and when a config changes, not when that file changes.",
-        "You can send the output to a file in the project, as in `rasp watch > watch.log`. rasp sees that the file holds its own summaries, says so once and stops watching that file.",
+        "Files that `.gitignore`, `.ignore`, `.git/info/exclude`, `.raspignore` or `files.exclude` leave out are never checked, fixed or formatted, also when you save them, and neither are `node_modules` and the other [default excludes](/docs/raspignore/). A save, a new time or new permissions that leave the text as it was start no run, so a linter rule about permissions is only up to date after a restart. When a file and a link to it have the same finding, it is shown at the file. A link to a file or config outside the project is read when rasp starts, when the link is new and when a config changes, not when that file changes.",
+        "You can send the output to a file in the project, as in `rasp watch > watch.log`. rasp sees that the file holds its own summaries, says so once and does not watch that file. Send filtered output, as in `rasp watch | grep new`, to a file outside the project: rasp cannot recognize it, and each run would start another one, at most about one a second.",
         "Changes that arrive together, such as a branch switch or a code generator that writes hundreds of files, are checked in one run. A change made during a run is checked right after it.",
       ],
     },
@@ -103,9 +103,9 @@ const guide: CommandGuide = {
           ],
         },
         "`--fix` and `--fmt` rewrite only files whose text you change while rasp watches, never the rest of the project, not the files that a changed ignore file brings back, and not a file that you only move or rename. A file that rasp wrote itself does not start another fix.",
-        "Files that git writes, as in a branch switch, a merge or a rebase, are checked but not rewritten: rasp leaves a file alone when its text is what the git index holds, and waits while git holds `index.lock`.",
+        "Files that git writes, as in a branch switch, a merge or a rebase, are checked but not rewritten: rasp leaves a file alone when its text is what the git index holds or when it has a merge conflict, and writes nothing while git holds `index.lock`. So a file that you save and `git add` at once stays as you saved it.",
         "You can keep saving while rasp fixes a file. When the file on disk is no longer the text that rasp read, rasp leaves your version in place and starts again with it.",
-        "A program may still be writing a file when rasp fixes it. rasp keeps the file it replaced open for 30 seconds, and when more text arrives in it, puts the whole text back and fixes that. (On Windows a file that a program is still writing can usually not be replaced, and rasp says so.) A program that goes on writing to the same open file after a longer pause loses that text, so leave such files, for example logs, out of the project or out of `--fmt`.",
+        "rasp checks a file at once, but writes it only when the program that saves it is done: on Linux when that program closes the file or has written nothing for 30 seconds, on macOS and Windows when the file has not changed for 300 milliseconds. A program that pauses longer and then goes on writing to the same open file can lose that text, so leave such files, for example logs, out of the project or out of `--fmt`.",
       ],
     },
     {

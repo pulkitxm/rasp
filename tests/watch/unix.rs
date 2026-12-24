@@ -227,8 +227,7 @@ fn a_read_only_file_is_kept_and_reported() {
         drop(watch.next());
         assert_eq!(project.read("a.js"), "export const a = 1;\n");
     } else {
-        let summary = watch.until(|summary| summary.has("error a.js: "));
-        assert!(summary.has("Permission denied"), "{summary:?}");
+        drop(watch.until(|summary| summary.names("error a.js: Permission denied")));
         assert_eq!(project.read("a.js"), text);
     }
     let nothing = watch.quiet(Duration::from_secs(1));
@@ -399,4 +398,36 @@ fn a_new_link_to_a_file_outside_the_project_is_linted() {
     drop(watch.until(|summary| summary.names("link.py:1:8")));
     project.remove("link.py");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+#[cfg(feature = "python")]
+fn a_config_that_is_a_link_follows_its_target() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("shared/base.toml", "lint.ignore = [\"F401\"]\n"),
+    ]);
+    symlink("shared/base.toml", project.path("ruff.toml")).unwrap();
+    let mut watch = project.watch(&["--only", "lint"]);
+    assert!(watch.whole_project().has(" 0 remaining"));
+    project.write("shared/base.toml", "lint.ignore = []\n");
+    drop(watch.until(|summary| summary.names("ruff/F401")));
+    project.write("shared/base.toml", "lint.ignore = [\"F401\"]\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+fn a_crate_without_a_lockfile_is_quiet_when_nothing_changes() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/main.rs", "fn main() {}\n"),
+        (".gitignore", "target\n"),
+    ]);
+    let mut watch = project.watch(&[]);
+    drop(watch.whole_project());
+    let summaries = watch.quiet(Duration::from_secs(3));
+    assert!(summaries.is_empty(), "{:#?}", watch.seen);
 }

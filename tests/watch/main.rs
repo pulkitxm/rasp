@@ -567,12 +567,11 @@ fn files_that_only_move_are_checked_and_not_rewritten() {
     let untidy = "debugger;\nlet  x;\n";
     let project = Project::new(&[("src/a.js", untidy), ("b.js", untidy)]);
     let old = std::time::SystemTime::now() - Duration::from_secs(3600);
-    for name in ["src/a.js", "b.js"] {
-        let file = std::fs::File::options()
-            .write(true)
-            .open(project.path(name));
-        file.unwrap().set_modified(old).unwrap();
-    }
+    std::thread::sleep(Duration::from_millis(2100));
+    let file = std::fs::File::options()
+        .write(true)
+        .open(project.path("b.js"));
+    file.unwrap().set_modified(old).unwrap();
     let mut watch = project.watch(&["--fix", "--fmt", "--only", "check"]);
     drop(watch.next());
     project.rename("src", "lib");
@@ -600,4 +599,25 @@ fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
     project.write("a.py", "import sys\n");
     let last = watch.until(|summary| summary.has(" 1 remaining"));
     assert!(last.names("a.py:1:8"));
+}
+
+#[test]
+fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
+    let project = Project::new(&[("a.js", "let a;\n")]);
+    let mut watch = ready(&project, CHECK);
+    let end = std::time::Instant::now() + Duration::from_secs(6);
+    let before = watch.seen.len();
+    project.write("out.txt", "0\n");
+    while std::time::Instant::now() < end {
+        if watch.within(Duration::from_millis(50)).is_some() {
+            project.write_in_place("out.txt", &format!("{}\n", watch.seen.len()));
+        }
+    }
+    let runs = watch.seen.len() - before;
+    assert!((20..=40).contains(&runs), "{runs} runs");
+    project.write("a.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("a.js:1:1")));
+    drop(watch.quiet(Duration::from_millis(1200)));
+    project.write("out.txt", "<<<<<<< a\n=======\n>>>>>>> b\n");
+    drop(watch.until(|summary| summary.names("out.txt:1:1")));
 }

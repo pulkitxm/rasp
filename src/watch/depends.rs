@@ -189,8 +189,12 @@ fn extension_in(path: &Path, list: &[&str]) -> bool {
         .is_some_and(|extension| list.contains(&extension))
 }
 
+pub(super) fn has_a_config_format(path: &Path) -> bool {
+    extension_in(path, &CONFIG_FORMATS)
+}
+
 fn may_be_included(path: &Path) -> bool {
-    extension_in(path, &CONFIG_FORMATS) || extension_in(path, &SCRIPT_CONFIG_FORMATS)
+    has_a_config_format(path) || extension_in(path, &SCRIPT_CONFIG_FORMATS)
 }
 
 fn names(path: &Path) -> Vec<String> {
@@ -379,6 +383,10 @@ pub(super) fn is_script(path: &Path) -> bool {
 
 pub(super) fn is_linted(path: &Path) -> bool {
     language(path).is_some()
+}
+
+pub(super) fn is_made_by_a_linter(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "Cargo.lock")
 }
 
 pub(super) fn is_fixed_at_once(file: &Path) -> bool {

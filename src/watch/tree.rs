@@ -175,6 +175,8 @@ pub(super) struct Tree {
     files: BTreeMap<PathBuf, Known>,
     outside: BTreeMap<PathBuf, Known>,
     ignored: BTreeMap<PathBuf, Known>,
+    linked: Option<BTreeSet<PathBuf>>,
+    departed: BTreeSet<(u64, u64)>,
     printed: VecDeque<String>,
     outputs: BTreeSet<PathBuf>,
     output: Vec<Stamp>,
@@ -192,12 +194,15 @@ impl std::fmt::Debug for Tree {
     }
 }
 
+fn configs_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .filter(|path| shapes_the_walk(path) || depends::is_config(path))
+}
+
 fn holds_a_config(folder: &Path) -> bool {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| shapes_the_walk(&entry.path()) || depends::is_config(&entry.path()))
+    configs_in(folder).next().is_some()
 }
 
 fn folders_above(root: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
@@ -298,6 +303,8 @@ impl Tree {
             files: BTreeMap::new(),
             outside: BTreeMap::new(),
             ignored: BTreeMap::new(),
+            linked: None,
+            departed: BTreeSet::new(),
             printed: VecDeque::new(),
             outputs: BTreeSet::new(),
             output: outputs(),
@@ -350,10 +357,14 @@ impl Tree {
     }
 
     pub(super) fn is_recent(&self, path: &Path) -> bool {
-        self.files
-            .get(path)
-            .and_then(|known| known.stamp?.modified)
-            .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+        let stamp = self.files.get(path).and_then(|known| known.stamp);
+        let is_moved = stamp.is_some_and(|stamp| {
+            stamp.settled() && stamp.file.is_some_and(|file| self.departed.contains(&file))
+        });
+        !is_moved
+            && stamp
+                .and_then(|stamp| stamp.modified)
+                .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
     }
 
     pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) {
@@ -415,11 +426,42 @@ impl Tree {
             || (is_folder && self.above.iter().any(|above| above == path))
     }
 
+    fn links_to(&mut self, paths: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+        if !paths.iter().any(|path| depends::has_a_config_format(path)) {
+            return Vec::new();
+        }
+        let folders = &self.folders;
+        let links = self.linked.get_or_insert_with(|| {
+            folders
+                .par_iter()
+                .flat_map_iter(|folder| configs_in(folder))
+                .filter(|path| path.is_symlink())
+                .collect()
+        });
+        let is_new = |path: &&PathBuf| depends::is_config(path) && path.is_symlink();
+        links.extend(paths.iter().filter(is_new).cloned());
+        links
+            .iter()
+            .filter(|link| !paths.contains(*link))
+            .filter(|link| {
+                link.canonicalize()
+                    .is_ok_and(|target| paths.contains(&target))
+                    || std::fs::read_link(link).is_ok_and(|target| {
+                        link.parent()
+                            .is_some_and(|folder| paths.contains(&folder.join(target)))
+                    })
+            })
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn update(&mut self, paths: &BTreeSet<PathBuf>, everything: bool) -> Result<Delta> {
+        let links = self.links_to(paths);
         let paths: Vec<PathBuf> = paths
             .iter()
             .filter(|path| !self.is_noise(path))
             .cloned()
+            .chain(links)
             .collect();
         if paths.is_empty() && !everything {
             return Ok(Delta::default());
@@ -464,7 +506,11 @@ impl Tree {
             ..Delta::default()
         };
         for file in &delta.removed {
-            _ = self.files.remove(file);
+            if let Some(stamp) = self.files.remove(file).and_then(|known| known.stamp)
+                && stamp.settled()
+            {
+                self.departed.extend(stamp.file);
+            }
         }
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let looked: Vec<(PathBuf, Known)> = present
@@ -574,8 +620,9 @@ impl Tree {
             match look(path, known, true) {
                 Look::Same => {}
                 Look::Gone => {
-                    _ = self.ignored.remove(path);
-                    _ = delta.removed.insert(path.clone());
+                    if self.ignored.remove(path).is_some() || !depends::is_made_by_a_linter(path) {
+                        _ = delta.removed.insert(path.clone());
+                    }
                 }
                 Look::Now(now) => {
                     _ = self.ignored.insert(path.clone(), now);
@@ -592,13 +639,7 @@ impl Tree {
     fn look_outside(&mut self, delta: &mut Delta) {
         let mut found: BTreeSet<PathBuf> = BTreeSet::new();
         for folder in &self.above {
-            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-            found.extend(
-                entries
-                    .map(|entry| entry.path())
-                    .filter(|path| shapes_the_walk(path) || depends::is_config(path))
-                    .filter(|path| path.is_file()),
-            );
+            found.extend(configs_in(folder).filter(|path| path.is_file()));
         }
         for path in self.outside.keys().filter(|path| !found.contains(*path)) {
             _ = delta.removed.insert(path.clone());

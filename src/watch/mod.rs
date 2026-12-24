@@ -40,6 +40,8 @@ const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
+const MOST_ECHOES: usize = 20;
+const LONGEST_ECHO: Duration = Duration::from_secs(1);
 const A_FEW: usize = 3;
 
 #[derive(Debug, Args)]
@@ -118,6 +120,13 @@ impl Batch {
     }
 }
 
+#[derive(Debug, Default)]
+struct Echo {
+    path: Option<PathBuf>,
+    times: usize,
+    waited: bool,
+}
+
 struct Session<'a> {
     args: &'a WatchArgs,
     cwd: PathBuf,
@@ -134,6 +143,7 @@ struct Session<'a> {
     unwritten: BTreeSet<PathBuf>,
     again: Batch,
     again_at: Instant,
+    echo: Echo,
     gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
@@ -203,6 +213,7 @@ impl<'a> Session<'a> {
             unwritten: BTreeSet::new(),
             again: Batch::default(),
             again_at: Instant::now(),
+            echo: Echo::default(),
             gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
@@ -327,8 +338,7 @@ impl<'a> Session<'a> {
             }
             self.held.paths.extend(batch.paths.extract_if(.., |path| {
                 running.may_write(path)
-                    || (path.file_name().is_some_and(|name| name == "Cargo.lock")
-                        && !self.tree.is_watched(path))
+                    || (depends::is_made_by_a_linter(path) && !self.tree.is_watched(path))
             }));
         }
         batch.paths.retain(|path| !self.again.paths.contains(path));
@@ -338,9 +348,41 @@ impl<'a> Session<'a> {
         if self.is_another_folder()? || self.has_moved(&batch)? {
             return Ok(true);
         }
+        if self.is_an_echo(&batch) {
+            return Ok(false);
+        }
         self.changed(&batch)?;
         self.last_run = Some(Instant::now());
         Ok(false)
+    }
+
+    fn is_an_echo(&mut self, batch: &Batch) -> bool {
+        let mut paths = batch.paths.iter();
+        let only = paths
+            .next()
+            .filter(|_| paths.next().is_none() && !batch.lost);
+        let is_soon = self
+            .last_run
+            .is_some_and(|last| last.elapsed() < LONGEST_ECHO + SOON_AFTER);
+        if !is_soon || only.is_none() || only != self.echo.path.as_ref() {
+            self.echo = Echo {
+                path: only.cloned(),
+                ..Echo::default()
+            };
+            return false;
+        }
+        self.echo.times += 1;
+        if self.echo.waited || self.echo.times < MOST_ECHOES {
+            self.echo.waited = false;
+            return false;
+        }
+        self.echo.waited = true;
+        self.again.add(Batch {
+            lost: false,
+            paths: batch.paths.clone(),
+        });
+        self.again_at = Instant::now() + LONGEST_ECHO;
+        true
     }
 
     fn is_another_folder(&self) -> Result<bool> {
