@@ -78,7 +78,7 @@ pub fn check_root(
         })
         .any(|comment| {
             let before = &program.source_text[..comment.span.start as usize];
-            let line = before.trim_end_matches(|c| is_white_space(c));
+            let line = before.trim_end_matches(is_white_space);
             comment.is_line() || line.ends_with(is_line_terminator)
         });
     // The host's text after the code would be in it, or before it
