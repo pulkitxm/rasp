@@ -5854,16 +5854,6 @@ commit = "3bd60e3e60d574f7fa1f9eac419931921230d0b0"
 group = 4
 
 [[repo]]
-name = "HubSpot/youmightnotneedjquery"
-category = "astro"
-language = "Astro"
-stars = 14125
-size = 545
-url = "https://github.com/HubSpot/youmightnotneedjquery"
-commit = "3db8947317176e943d7974c9bb0db8ec3c9cf9db"
-group = 5
-
-[[repo]]
 name = "twbs/icons"
 category = "astro"
 language = "Astro"
@@ -6714,16 +6704,6 @@ commit = "3f8ab233dbbd9d2fe577528d2296382954be3d1a"
 group = 4
 
 [[repo]]
-name = "necolas/normalize.css"
-category = "css"
-language = "CSS"
-stars = 53466
-size = 379
-url = "https://github.com/necolas/normalize.css"
-commit = "7369f566898b8cefc2649b6a66e112857de4c46f"
-group = 5
-
-[[repo]]
 name = "jgthms/bulma"
 category = "css"
 language = "CSS"
@@ -6732,16 +6712,6 @@ size = 117757
 url = "https://github.com/jgthms/bulma"
 commit = "7e6e20c230b07d75ee794ad2b7ecc84bbe4292f6"
 group = 4
-
-[[repo]]
-name = "isocpp/CppCoreGuidelines"
-category = "css"
-language = "CSS"
-stars = 45551
-size = 26881
-url = "https://github.com/isocpp/CppCoreGuidelines"
-commit = "d1dda82eb60d9cecf16b227cf94ffceb659003c2"
-group = 5
 
 [[repo]]
 name = "FreeCodeCampChina/freecodecamp.cn"
@@ -6764,16 +6734,6 @@ commit = "eb8629df13850d78bbcccd4fed68d231aec0c535"
 group = 5
 
 [[repo]]
-name = "houshanren/hangzhou_house_knowledge"
-category = "css"
-language = "CSS"
-stars = 26836
-size = 868034
-url = "https://github.com/houshanren/hangzhou_house_knowledge"
-commit = "c514c3b67a0f23698f7d9caeaec6ff82f877b49d"
-group = 4
-
-[[repo]]
 name = "mdbootstrap/mdb-ui-kit"
 category = "css"
 language = "SCSS"
@@ -6794,46 +6754,6 @@ commit = "b1cc9944aae3274461c747d7ad1cab31df45e78c"
 group = 4
 
 [[repo]]
-name = "adobe-fonts/source-code-pro"
-category = "css"
-language = "CSS"
-stars = 20472
-size = 167844
-url = "https://github.com/adobe-fonts/source-code-pro"
-commit = "803b7e23ec97ae58b6232ea76519a76d428ba268"
-group = 5
-
-[[repo]]
-name = "uvdesk/community-skeleton"
-category = "css"
-language = "CSS"
-stars = 19779
-size = 35738
-url = "https://github.com/uvdesk/community-skeleton"
-commit = "df893adaf7bd478af66f1d335af2dca8e26e7a31"
-group = 4
-
-[[repo]]
-name = "dhg/Skeleton"
-category = "css"
-language = "CSS"
-stars = 19320
-size = 6398
-url = "https://github.com/dhg/Skeleton"
-commit = "88f03612b05f093e3f235ced77cf89d3a8fcf846"
-group = 5
-
-[[repo]]
-name = "tobiasahlin/SpinKit"
-category = "css"
-language = "CSS"
-stars = 19312
-size = 265
-url = "https://github.com/tobiasahlin/SpinKit"
-commit = "742a71277c49b69053b5beb9fad80d720840a2ab"
-group = 4
-
-[[repo]]
 name = "academicpages/academicpages.github.io"
 category = "css"
 language = "SCSS"
@@ -6842,16 +6762,6 @@ size = 58987
 url = "https://github.com/academicpages/academicpages.github.io"
 commit = "c433dbd4f9f8295b9c010e33d764699220abf83b"
 group = 5
-
-[[repo]]
-name = "Ileriayo/markdown-badges"
-category = "css"
-language = "SCSS"
-stars = 17282
-size = 1680
-url = "https://github.com/Ileriayo/markdown-badges"
-commit = "0e787edefcf37a2e21524dcbd3cb6b38fc79fee6"
-group = 4
 
 [[repo]]
 name = "Tencent/weui-wxss"
@@ -6934,16 +6844,6 @@ commit = "b6e3c54af8cdb649fa86a402d31852449940f387"
 group = 4
 
 [[repo]]
-name = "devicons/devicon"
-category = "css"
-language = "CSS"
-stars = 11897
-size = 132011
-url = "https://github.com/devicons/devicon"
-commit = "32fe1d3b3f36ad11f90ab94f7db59738139c2bf6"
-group = 5
-
-[[repo]]
 name = "tachyons-css/tachyons"
 category = "css"
 language = "CSS"
@@ -6964,16 +6864,6 @@ commit = "1a7647a6d5ef577796b64d60b04e0d9bc2d203b1"
 group = 5
 
 [[repo]]
-name = "jdan/98.css"
-category = "css"
-language = "CSS"
-stars = 11684
-size = 645
-url = "https://github.com/jdan/98.css"
-commit = "7240fe4bcc484602dffac658f0dc25b2d03cf95c"
-group = 4
-
-[[repo]]
 name = "material-components/material-web"
 category = "css"
 language = "SCSS"
@@ -6982,76 +6872,6 @@ size = 52643
 url = "https://github.com/material-components/material-web"
 commit = "8ac7f7af18af3352b5baf8b717af5c30c9582452"
 group = 5
-
-[[repo]]
-name = "picturepan2/spectre"
-category = "css"
-language = "CSS"
-stars = 11302
-size = 6514
-url = "https://github.com/picturepan2/spectre"
-commit = "31ee02d0187b564799c4650f8a5c2550224059e9"
-group = 4
-
-[[repo]]
-name = "chokcoco/CSS-Inspiration"
-category = "css"
-language = "CSS"
-stars = 10824
-size = 1074
-url = "https://github.com/chokcoco/CSS-Inspiration"
-commit = "a4beb7adb92befc314c055d0b0dc934c86b0afae"
-group = 5
-
-[[repo]]
-name = "OWASP/wstg"
-category = "css"
-language = "CSS"
-stars = 10733
-size = 31455
-url = "https://github.com/OWASP/wstg"
-commit = "9416755578669d3ba84bfcd95b88f32581debaa3"
-group = 4
-
-[[repo]]
-name = "thewhiteh4t/seeker"
-category = "css"
-language = "CSS"
-stars = 10496
-size = 4025
-url = "https://github.com/thewhiteh4t/seeker"
-commit = "47298d99d81b7746a1abb0bfff4dd89e6eb25ec7"
-group = 5
-
-[[repo]]
-name = "ConnorAtherton/loaders.css"
-category = "css"
-language = "CSS"
-stars = 10219
-size = 328
-url = "https://github.com/ConnorAtherton/loaders.css"
-commit = "dee8aabed3adbfb121b931a42e3ebc233fafdd68"
-group = 4
-
-[[repo]]
-name = "connors/photon"
-category = "css"
-language = "CSS"
-stars = 10113
-size = 3153
-url = "https://github.com/connors/photon"
-commit = "4e7e0438b71dd95ab554d659d659a3201652a880"
-group = 5
-
-[[repo]]
-name = "StylishThemes/GitHub-Dark"
-category = "css"
-language = "CSS"
-stars = 10028
-size = 106500
-url = "https://github.com/StylishThemes/GitHub-Dark"
-commit = "1d7baf88584a17f6bc8ce267b6b7d531b53292ee"
-group = 4
 
 [[repo]]
 name = "conventional-commits/conventionalcommits.org"
@@ -7084,16 +6904,6 @@ commit = "f26d3c3beaf3017c90fb27ac6f67168fac26de06"
 group = 5
 
 [[repo]]
-name = "Remix-Design/RemixIcon"
-category = "css"
-language = "Less"
-stars = 8489
-size = 34605
-url = "https://github.com/Remix-Design/RemixIcon"
-commit = "9fb7967c0a4c09910161192bde99efd3df09f5eb"
-group = 4
-
-[[repo]]
 name = "bencodezen/vue-enterprise-boilerplate"
 category = "css"
 language = "SCSS"
@@ -7112,16 +6922,6 @@ size = 1797
 url = "https://github.com/jonsuh/hamburgers"
 commit = "ecd014b3fba2741b110f7be7eca6ce8ee85fe1f8"
 group = 4
-
-[[repo]]
-name = "nordtheme/nord"
-category = "css"
-language = "SCSS"
-stars = 6925
-size = 2529
-url = "https://github.com/nordtheme/nord"
-commit = "1cef71605416a222e57225b544540ce0fcec18d4"
-group = 5
 
 [[repo]]
 name = "sivan/heti"
@@ -7144,16 +6944,6 @@ commit = "de9a75cfb9f5d895c08de3a1febaeb5f9b20f0d5"
 group = 5
 
 [[repo]]
-name = "chaselambda/makefiletutorial"
-category = "css"
-language = "SCSS"
-stars = 6033
-size = 921
-url = "https://github.com/chaselambda/makefiletutorial"
-commit = "2afd1e7ad69383e7c81c465047753ab0520c8c3e"
-group = 4
-
-[[repo]]
 name = "Keldos-Li/typora-latex-theme"
 category = "css"
 language = "SCSS"
@@ -7172,16 +6962,6 @@ size = 6089
 url = "https://github.com/black7375/Firefox-UI-Fix"
 commit = "d800e21dff7fe48c326f3051acb9c932426f99c1"
 group = 4
-
-[[repo]]
-name = "mqtt/mqtt.org"
-category = "css"
-language = "SCSS"
-stars = 5120
-size = 6988
-url = "https://github.com/mqtt/mqtt.org"
-commit = "faab2e8a055d73e1683f5f80a5bc139761a0402d"
-group = 5
 
 [[repo]]
 name = "BafS/Gutenberg"
@@ -7424,16 +7204,6 @@ commit = "5930c7fb69f45d996413c05c9cfc16fe6776de77"
 group = 5
 
 [[repo]]
-name = "goldbergyoni/nodebestpractices"
-category = "docker"
-language = "Dockerfile"
-stars = 105819
-size = 69590
-url = "https://github.com/goldbergyoni/nodebestpractices"
-commit = "dc3d60c29d5483d9ea99cf261bbd6203516a2ba7"
-group = 4
-
-[[repo]]
 name = "vulhub/vulhub"
 category = "docker"
 language = "Dockerfile"
@@ -7464,16 +7234,6 @@ commit = "5b2699bb9a2dd69c5ffdafad51aff8d4ba9aef2a"
 group = 5
 
 [[repo]]
-name = "autowarefoundation/autoware"
-category = "docker"
-language = "Dockerfile"
-stars = 12337
-size = 2532
-url = "https://github.com/autowarefoundation/autoware"
-commit = "4c0cc9b9eb3ef2c2d27df9d2c883b570726df2b8"
-group = 4
-
-[[repo]]
 name = "nodejs/docker-node"
 category = "docker"
 language = "Dockerfile"
@@ -7482,36 +7242,6 @@ size = 3326
 url = "https://github.com/nodejs/docker-node"
 commit = "bfa129e664ab93596babf2896975b562c64f682e"
 group = 5
-
-[[repo]]
-name = "datawhalechina/vibe-vibe"
-category = "docker"
-language = "Dockerfile"
-stars = 6338
-size = 415206
-url = "https://github.com/datawhalechina/vibe-vibe"
-commit = "f2e121d9b6c689c0e682921df60d73e279c5e316"
-group = 4
-
-[[repo]]
-name = "linuxserver/docker-webtop"
-category = "docker"
-language = "Dockerfile"
-stars = 4579
-size = 20039
-url = "https://github.com/linuxserver/docker-webtop"
-commit = "e92d041334d2b2adbf51d04320e15641d8d15ac0"
-group = 5
-
-[[repo]]
-name = "microsoft/vscode-remote-release"
-category = "docker"
-language = "Dockerfile"
-stars = 4225
-size = 102790
-url = "https://github.com/microsoft/vscode-remote-release"
-commit = "059f5d6419f4bf097f5122d02d4951b234b64681"
-group = 4
 
 [[repo]]
 name = "docker-library/php"
@@ -7524,46 +7254,6 @@ commit = "2e2631b4be576f69de4b390f3d168a06580231cc"
 group = 5
 
 [[repo]]
-name = "linuxserver/docker-swag"
-category = "docker"
-language = "Dockerfile"
-stars = 3773
-size = 1187
-url = "https://github.com/linuxserver/docker-swag"
-commit = "2dfcd78b9bdbb1e87f80f3050d3f34dcefc20c21"
-group = 4
-
-[[repo]]
-name = "linuxserver/docker-wireguard"
-category = "docker"
-language = "Dockerfile"
-stars = 3670
-size = 807
-url = "https://github.com/linuxserver/docker-wireguard"
-commit = "e0ab569dc9bba6ddf6388d987d5242806e710bf4"
-group = 5
-
-[[repo]]
-name = "Y1ran/Free-VPN-for-Coursera"
-category = "docker"
-language = "Dockerfile"
-stars = 3597
-size = 13891
-url = "https://github.com/Y1ran/Free-VPN-for-Coursera"
-commit = "887f61bdf0e0abdbb3ea1593716a896582f831d9"
-group = 4
-
-[[repo]]
-name = "ThinkDevelop/Free-SS-SSR"
-category = "docker"
-language = "Dockerfile"
-stars = 3513
-size = 4559
-url = "https://github.com/ThinkDevelop/Free-SS-SSR"
-commit = "c6d422a1b3b2f5bdd0b52a025979aee4ff1c6b74"
-group = 5
-
-[[repo]]
 name = "vimagick/dockerfiles"
 category = "docker"
 language = "Dockerfile"
@@ -7572,16 +7262,6 @@ size = 216054
 url = "https://github.com/vimagick/dockerfiles"
 commit = "c1004a23c31bd7dcfbbc9f49c8321a8d25503bee"
 group = 4
-
-[[repo]]
-name = "dunglas/symfony-docker"
-category = "docker"
-language = "Dockerfile"
-stars = 3189
-size = 919
-url = "https://github.com/dunglas/symfony-docker"
-commit = "138993880ccc17bc49d8ea74a0d3449c00465128"
-group = 5
 
 [[repo]]
 name = "storybookjs/storybook"
@@ -7722,16 +7402,6 @@ size = 420290
 url = "https://github.com/XRPLF/xrpl-dev-portal"
 commit = "3e22f0003335ebc3f5acade81c3ab3b9fef11959"
 group = 5
-
-[[repo]]
-name = "iampawan/FlutterExampleApps"
-category = "flutter"
-language = "Dart"
-stars = 21482
-size = 112899
-url = "https://github.com/iampawan/FlutterExampleApps"
-commit = "e15b221dec094587ec67840146b0c40afd93bfde"
-group = 4
 
 [[repo]]
 name = "kaina404/FlutterStory"
@@ -8174,16 +7844,6 @@ commit = "357cd83718373330df860c35ea5dce14f3927a53"
 group = 4
 
 [[repo]]
-name = "geekan/HowToLiveLonger"
-category = "html"
-language = "HTML"
-stars = 36434
-size = 6380
-url = "https://github.com/geekan/HowToLiveLonger"
-commit = "5637cbc7f6093d5556df9874855e3b7fc30cc120"
-group = 5
-
-[[repo]]
 name = "google/material-design-lite"
 category = "html"
 language = "HTML"
@@ -8244,16 +7904,6 @@ commit = "ebb0aa43fb7303505a993b9505f7867d9874ad69"
 group = 5
 
 [[repo]]
-name = "liguodongiot/llm-action"
-category = "html"
-language = "HTML"
-stars = 25343
-size = 25476
-url = "https://github.com/liguodongiot/llm-action"
-commit = "d33c2c0f06e4d402c669bd57e6506955efbec9ff"
-group = 4
-
-[[repo]]
 name = "dibingfa/flash-linux0.11-talk"
 category = "html"
 language = "HTML"
@@ -8272,16 +7922,6 @@ size = 31785
 url = "https://github.com/Polymer/polymer"
 commit = "26171d33853460066fb866e4c72a5b2d3b758e2a"
 group = 4
-
-[[repo]]
-name = "harvesthq/chosen"
-category = "html"
-language = "HTML"
-stars = 21887
-size = 3057
-url = "https://github.com/harvesthq/chosen"
-commit = "b6a69f44f76f0eedeb4527cd9bfe391a48c845d5"
-group = 5
 
 [[repo]]
 name = "rough-stuff/rough"
@@ -8314,16 +7954,6 @@ commit = "ef1b8921d37ea38eec9e2edf13c7d27d611549f6"
 group = 4
 
 [[repo]]
-name = "davideuler/architecture.of.internet-product"
-category = "html"
-language = "HTML"
-stars = 20781
-size = 845499
-url = "https://github.com/davideuler/architecture.of.internet-product"
-commit = "6473bc0e6a2d55b8f69348ef089daaeef4ddd5a9"
-group = 5
-
-[[repo]]
 name = "you-dont-need/You-Dont-Need-JavaScript"
 category = "html"
 language = "HTML"
@@ -8332,16 +7962,6 @@ size = 692808
 url = "https://github.com/you-dont-need/You-Dont-Need-JavaScript"
 commit = "7c8b847fedfec1ff648278bed629abd560ff277d"
 group = 4
-
-[[repo]]
-name = "WeNeedHome/SummaryOfLoanSuspension"
-category = "html"
-language = "HTML"
-stars = 20279
-size = 193948
-url = "https://github.com/WeNeedHome/SummaryOfLoanSuspension"
-commit = "811443f0e5e6307f910d2bd97cfdb19df0d4e63b"
-group = 5
 
 [[repo]]
 name = "uikit/uikit"
@@ -8414,16 +8034,6 @@ commit = "f7f8ceee38094e990fec5a76e10f50d8b91a5033"
 group = 4
 
 [[repo]]
-name = "alshedivat/al-folio"
-category = "html"
-language = "HTML"
-stars = 16442
-size = 372509
-url = "https://github.com/alshedivat/al-folio"
-commit = "c479d7e815907076abd0932166ff1af47038de92"
-group = 5
-
-[[repo]]
 name = "Unstructured-IO/unstructured"
 category = "html"
 language = "HTML"
@@ -8434,16 +8044,6 @@ commit = "acaee86e7c04e07731f05a99f461739b03d2c3a3"
 group = 4
 
 [[repo]]
-name = "keiyoushi/extensions"
-category = "html"
-language = "HTML"
-stars = 15938
-size = 260879
-url = "https://github.com/keiyoushi/extensions"
-commit = "e1117d0d7e7ee4abe28a06c315a9e636c02d8494"
-group = 5
-
-[[repo]]
 name = "jeromeetienne/AR.js"
 category = "html"
 language = "HTML"
@@ -8451,26 +8051,6 @@ stars = 15760
 size = 327340
 url = "https://github.com/jeromeetienne/AR.js"
 commit = "88f6b32d971455da4c4ef03f8a86281c0297345f"
-group = 4
-
-[[repo]]
-name = "rust-unofficial/patterns"
-category = "html"
-language = "Handlebars"
-stars = 8965
-size = 5623
-url = "https://github.com/rust-unofficial/patterns"
-commit = "36fdd17cdebfffd7af94479a4caa9375e40bde80"
-group = 5
-
-[[repo]]
-name = "rust-lang/rust-by-example"
-category = "html"
-language = "Handlebars"
-stars = 8193
-size = 6595
-url = "https://github.com/rust-lang/rust-by-example"
-commit = "dcc14f912bf8790792a2df082eddc82ab2539229"
 group = 4
 
 [[repo]]
@@ -8522,16 +8102,6 @@ size = 1075
 url = "https://github.com/ActiveCampaign/mailmason"
 commit = "f560a13fe4fac4431ccf49c75bf5e974ebc9e516"
 group = 5
-
-[[repo]]
-name = "Differential/meteor-boilerplate"
-category = "html"
-language = "Handlebars"
-stars = 868
-size = 2585
-url = "https://github.com/Differential/meteor-boilerplate"
-commit = "1139231af98f9aaa3ebc9f07e8a9d905068cd386"
-group = 4
 
 [[repo]]
 name = "NativeScript/NativeScript"
@@ -8672,16 +8242,6 @@ size = 1698
 url = "https://github.com/siteline/swiftui-introspect"
 commit = "a2b5e92c15dbfe009b48df15cb830e868c723ed4"
 group = 4
-
-[[repo]]
-name = "doocs/advanced-java"
-category = "java"
-language = "Java"
-stars = 79194
-size = 34550
-url = "https://github.com/doocs/advanced-java"
-commit = "9ea42df9fa11f9db5617e9e0b863316f36939818"
-group = 5
 
 [[repo]]
 name = "binarywang/WxJava"
@@ -8864,26 +8424,6 @@ commit = "2792f475002666ecf0cc16ac97d1f8db976778cb"
 group = 4
 
 [[repo]]
-name = "typicode/json-server"
-category = "js"
-language = "JavaScript"
-stars = 75749
-size = 4305
-url = "https://github.com/typicode/json-server"
-commit = "8d42c4079342acd0a6bbc21c9575219235d4e493"
-group = 5
-
-[[repo]]
-name = "resume/resume.github.com"
-category = "js"
-language = "JavaScript"
-stars = 62903
-size = 411
-url = "https://github.com/resume/resume.github.com"
-commit = "951598fde31ec86e3901ad56fcaff8eaa7095cef"
-group = 4
-
-[[repo]]
 name = "h5bp/html5-boilerplate"
 category = "js"
 language = "JavaScript"
@@ -8891,26 +8431,6 @@ stars = 57721
 size = 22958
 url = "https://github.com/h5bp/html5-boilerplate"
 commit = "257742f715f4b495ae6547fc0be1c82233e0c64b"
-group = 5
-
-[[repo]]
-name = "chinese-poetry/chinese-poetry"
-category = "js"
-language = "JavaScript"
-stars = 54939
-size = 227208
-url = "https://github.com/chinese-poetry/chinese-poetry"
-commit = "b8594f81a89752241442f2ce267d6f66f96704ee"
-group = 4
-
-[[repo]]
-name = "poteto/hiring-without-whiteboards"
-category = "js"
-language = "JavaScript"
-stars = 54551
-size = 3734
-url = "https://github.com/poteto/hiring-without-whiteboards"
-commit = "cb5d12350508114f6660914fef485fccd71fad0e"
 group = 5
 
 [[repo]]
@@ -9334,36 +8854,6 @@ commit = "7afa2b83a37c53403fb06b95045e5875344dd52c"
 group = 5
 
 [[repo]]
-name = "golang-standards/project-layout"
-category = "make"
-language = "Makefile"
-stars = 56767
-size = 429
-url = "https://github.com/golang-standards/project-layout"
-commit = "a9d6fae7015527b10550ebb6d6b71a71b1ef5ea7"
-group = 1
-
-[[repo]]
-name = "mindsdb/mindshub"
-category = "make"
-language = "Makefile"
-stars = 39919
-size = 281653
-url = "https://github.com/mindsdb/mindshub"
-commit = "06ca709a840fa63286c2eeb38ad5ebbd846d0465"
-group = 2
-
-[[repo]]
-name = "zh-google-styleguide/zh-google-styleguide"
-category = "make"
-language = "Makefile"
-stars = 10991
-size = 2717
-url = "https://github.com/zh-google-styleguide/zh-google-styleguide"
-commit = "c1f8ac9138bce1b829fdffcfa03e8df44584ef22"
-group = 3
-
-[[repo]]
 name = "motioneye-project/motioneyeos"
 category = "make"
 language = "Makefile"
@@ -9374,36 +8864,6 @@ commit = "50ede5492e530b48966cf171b3a96dde7847b9d6"
 group = 4
 
 [[repo]]
-name = "score-spec/spec"
-category = "make"
-language = "Makefile"
-stars = 8111
-size = 5373
-url = "https://github.com/score-spec/spec"
-commit = "d3d4e1420edf55c0de48006e3f4119b463274228"
-group = 5
-
-[[repo]]
-name = "bitemyapp/learnhaskell"
-category = "make"
-language = "Makefile"
-stars = 8033
-size = 3772
-url = "https://github.com/bitemyapp/learnhaskell"
-commit = "b196574f77c223c32e60fc2a15886065dd74793a"
-group = 1
-
-[[repo]]
-name = "teaxyz/white-paper"
-category = "make"
-language = "Makefile"
-stars = 7832
-size = 721
-url = "https://github.com/teaxyz/white-paper"
-commit = "eee77661fc078d595c3fbfbb0a42785fb44f7dd5"
-group = 2
-
-[[repo]]
 name = "PostgresApp/PostgresApp"
 category = "make"
 language = "Makefile"
@@ -9412,36 +8872,6 @@ size = 40797
 url = "https://github.com/PostgresApp/PostgresApp"
 commit = "baf432af9d0479352f1e0a9170314329f6527b2e"
 group = 3
-
-[[repo]]
-name = "foostan/crkbd"
-category = "make"
-language = "Makefile"
-stars = 7778
-size = 74439
-url = "https://github.com/foostan/crkbd"
-commit = "63366fb7f51cf2a796462fdd90527e99dd126055"
-group = 4
-
-[[repo]]
-name = "yuk7/ArchWSL"
-category = "make"
-language = "Makefile"
-stars = 7385
-size = 375
-url = "https://github.com/yuk7/ArchWSL"
-commit = "804a4d50824e5e74713bd9883a27779e934e4e9d"
-group = 5
-
-[[repo]]
-name = "deepseek-ai/DeepSeek-LLM"
-category = "make"
-language = "Makefile"
-stars = 7277
-size = 4946
-url = "https://github.com/deepseek-ai/DeepSeek-LLM"
-commit = "6712a86bfb7dd25c73383c5ad2eb7a8db540258b"
-group = 1
 
 [[repo]]
 name = "phpbrew/phpbrew"
@@ -9472,26 +8902,6 @@ size = 85685
 url = "https://github.com/openwrt/packages"
 commit = "3929ea5442fbc4c196c392413f925481e6757d47"
 group = 4
-
-[[repo]]
-name = "Naereen/badges"
-category = "make"
-language = "Makefile"
-stars = 4669
-size = 306
-url = "https://github.com/Naereen/badges"
-commit = "2673bff550611a65f15e9381719672894e279fae"
-group = 5
-
-[[repo]]
-name = "HaveAGitGat/Tdarr"
-category = "make"
-language = "Makefile"
-stars = 4447
-size = 75734
-url = "https://github.com/HaveAGitGat/Tdarr"
-commit = "75e84d410a7ebbee910dd0801d293a3360750203"
-group = 1
 
 [[repo]]
 name = "thedaviddias/Front-End-Checklist"
@@ -10004,16 +9414,6 @@ commit = "5c086406c49b09a1186f2a68c6db92d343b038ef"
 group = 2
 
 [[repo]]
-name = "CompVis/stable-diffusion"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 73633
-size = 43676
-url = "https://github.com/CompVis/stable-diffusion"
-commit = "21f890f9da3cfbeaba8e2ac3c425ee9e998d5229"
-group = 3
-
-[[repo]]
 name = "Lordog/dive-into-llms"
 category = "notebook"
 language = "Jupyter Notebook"
@@ -10022,26 +9422,6 @@ size = 136064
 url = "https://github.com/Lordog/dive-into-llms"
 commit = "f84c04268794ef94f8949808bbc14ab8636763a0"
 group = 4
-
-[[repo]]
-name = "facebookresearch/segment-anything"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 55319
-size = 18751
-url = "https://github.com/facebookresearch/segment-anything"
-commit = "dca509fe793f601edb92606367a655c15ac00fdf"
-group = 5
-
-[[repo]]
-name = "GokuMohandas/Made-With-ML"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 50488
-size = 3447
-url = "https://github.com/GokuMohandas/Made-With-ML"
-commit = "3361aeb8ddfc2affdba9f545c978c38c85cee764"
-group = 1
 
 [[repo]]
 name = "lyogavin/airllm"
@@ -10074,16 +9454,6 @@ commit = "b58316bfe718ba898b4a6f332624186b17140061"
 group = 4
 
 [[repo]]
-name = "suno-ai/bark"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 39420
-size = 2641
-url = "https://github.com/suno-ai/bark"
-commit = "f4f32d4cd480dfec1c245d258174bc9bde3c2148"
-group = 5
-
-[[repo]]
 name = "datawhalechina/happy-llm"
 category = "notebook"
 language = "Jupyter Notebook"
@@ -10092,16 +9462,6 @@ size = 54029
 url = "https://github.com/datawhalechina/happy-llm"
 commit = "3c201937502ba813bca9e90e5bedf0b32d68493e"
 group = 1
-
-[[repo]]
-name = "openai/CLIP"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 34753
-size = 9143
-url = "https://github.com/openai/CLIP"
-commit = "ded190a052fdf4585bd685cee5bc96e0310d2c93"
-group = 2
 
 [[repo]]
 name = "datawhalechina/self-llm"
@@ -10162,16 +9522,6 @@ size = 292619
 url = "https://github.com/shap/shap"
 commit = "f2ce12ae88a83ce8d90ee20082f0ec0e6ba3d603"
 group = 3
-
-[[repo]]
-name = "microsoft/OmniParser"
-category = "notebook"
-language = "Jupyter Notebook"
-stars = 25706
-size = 51748
-url = "https://github.com/microsoft/OmniParser"
-commit = "631a42a0fdd6b7c7af4b092f7741b3bf98c85140"
-group = 4
 
 [[repo]]
 name = "fastai/fastbook"
@@ -10252,16 +9602,6 @@ size = 7567
 url = "https://github.com/opa334/TrollStore"
 commit = "88424f683b2a08f34a3f88985f790f97d84ce1df"
 group = 2
-
-[[repo]]
-name = "MustangYM/WeChatExtension-ForMac"
-category = "objc"
-language = "Objective-C"
-stars = 22465
-size = 208656
-url = "https://github.com/MustangYM/WeChatExtension-ForMac"
-commit = "44ec84ded6d6b0deb1e51818531e1da81bb2c960"
-group = 3
 
 [[repo]]
 name = "BradLarson/GPUImage"
@@ -10434,46 +9774,6 @@ commit = "5ddba5e72f38e56010dbfac08b44478ee5000c0c"
 group = 5
 
 [[repo]]
-name = "laravel/laravel"
-category = "php"
-language = "Blade"
-stars = 85608
-size = 11059
-url = "https://github.com/laravel/laravel"
-commit = "a61022aaf79c999f26d5e3054ec5cd59d7cce6a2"
-group = 1
-
-[[repo]]
-name = "easychen/howto-make-more-money"
-category = "php"
-language = "PHP"
-stars = 18784
-size = 7943
-url = "https://github.com/easychen/howto-make-more-money"
-commit = "f19dec1708e982eb7d46d9d96a8c5610b2d5013b"
-group = 2
-
-[[repo]]
-name = "easychen/opc-methodology"
-category = "php"
-language = "PHP"
-stars = 17211
-size = 33706
-url = "https://github.com/easychen/opc-methodology"
-commit = "8fc6d5ff4bc043824b9e5a9aedd2d43fb719195f"
-group = 3
-
-[[repo]]
-name = "flarum/flarum"
-category = "php"
-language = "PHP"
-stars = 16454
-size = 931
-url = "https://github.com/flarum/flarum"
-commit = "eefcc0323e5bcf466cc40a72a88debdb0095e7ac"
-group = 4
-
-[[repo]]
 name = "barryvdh/laravel-ide-helper"
 category = "php"
 language = "PHP"
@@ -10584,16 +9884,6 @@ commit = "8681d81c678b30467f0e230afbe7e31745d752a2"
 group = 5
 
 [[repo]]
-name = "Hasnayeen/invobook"
-category = "php"
-language = "Blade"
-stars = 2232
-size = 3495
-url = "https://github.com/Hasnayeen/invobook"
-commit = "116993462e928036395d9467c8e9b954c3353a1e"
-group = 1
-
-[[repo]]
 name = "Qoraiche/laravel-mail-editor"
 category = "php"
 language = "Blade"
@@ -10684,26 +9974,6 @@ commit = "b6fc45af8862d4b677347dbea522fce12fc99f44"
 group = 5
 
 [[repo]]
-name = "dotnet/core"
-category = "powershell"
-language = "PowerShell"
-stars = 22076
-size = 73156
-url = "https://github.com/dotnet/core"
-commit = "5622e486c7f432309d62c2f9c15dcd7e9aca45c6"
-group = 1
-
-[[repo]]
-name = "YerongAI/Office-Tool"
-category = "powershell"
-language = "PowerShell"
-stars = 15002
-size = 44688
-url = "https://github.com/YerongAI/Office-Tool"
-commit = "b72b673e46872acf14f664c93c5ebb9dd9b79bff"
-group = 2
-
-[[repo]]
 name = "actions/runner-images"
 category = "powershell"
 language = "PowerShell"
@@ -10714,16 +9984,6 @@ commit = "1802dcc9b837519f9d0a5fe6a5876ed4fc41e5ad"
 group = 3
 
 [[repo]]
-name = "zoicware/RemoveWindowsAI"
-category = "powershell"
-language = "PowerShell"
-stars = 13655
-size = 9985
-url = "https://github.com/zoicware/RemoveWindowsAI"
-commit = "3d345a2e004e90ec099195c39f6bec6cf8d1fce1"
-group = 4
-
-[[repo]]
 name = "microsoft/sql-server-samples"
 category = "powershell"
 language = "PowerShell"
@@ -10732,16 +9992,6 @@ size = 509835
 url = "https://github.com/microsoft/sql-server-samples"
 commit = "f0c567a6bd948c94685f3b7fbe6fedbebfe1c883"
 group = 5
-
-[[repo]]
-name = "SpecterOps/BloodHound-Legacy"
-category = "powershell"
-language = "PowerShell"
-stars = 10651
-size = 190012
-url = "https://github.com/SpecterOps/BloodHound-Legacy"
-commit = "e8eda8653415f5095aa00091bc1d374f8f12b185"
-group = 1
 
 [[repo]]
 name = "samratashok/nishang"
@@ -10762,16 +10012,6 @@ size = 244897
 url = "https://github.com/farag2/Sophia-Script-for-Windows"
 commit = "b333eb3b7109a68acae75553236932cc1e3c2182"
 group = 3
-
-[[repo]]
-name = "mandiant/flare-vm"
-category = "powershell"
-language = "PowerShell"
-stars = 9455
-size = 15776
-url = "https://github.com/mandiant/flare-vm"
-commit = "5dc321d336f2d1b0c77343bdfd8cd3ac01ba1b37"
-group = 4
 
 [[repo]]
 name = "Orange-Cyberdefense/GOAD"
@@ -10814,16 +10054,6 @@ commit = "9f3852cb81edf3d012fea9d131bf974804ec650b"
 group = 3
 
 [[repo]]
-name = "k8gege/K8tools"
-category = "powershell"
-language = "PowerShell"
-stars = 6260
-size = 714282
-url = "https://github.com/k8gege/K8tools"
-commit = "7de2fde2233c6e09b4c68fff1cb121606b3d58c4"
-group = 4
-
-[[repo]]
 name = "hak5/usbrubberducky-payloads"
 category = "powershell"
 language = "PowerShell"
@@ -10832,46 +10062,6 @@ size = 59204
 url = "https://github.com/hak5/usbrubberducky-payloads"
 commit = "4fa639fd06972cd7efd9c48cc73136443f9cffb1"
 group = 5
-
-[[repo]]
-name = "farag2/SophiApp-for-Windows"
-category = "powershell"
-language = "PowerShell"
-stars = 5266
-size = 80874
-url = "https://github.com/farag2/SophiApp-for-Windows"
-commit = "1628d38bf9fba74d69e6a3a921e4ecf888105d1b"
-group = 1
-
-[[repo]]
-name = "denverdino/k8s-for-docker-desktop"
-category = "powershell"
-language = "PowerShell"
-stars = 5023
-size = 2681
-url = "https://github.com/denverdino/k8s-for-docker-desktop"
-commit = "d4d29dc6d915210edb0988677251c460f566ae9e"
-group = 2
-
-[[repo]]
-name = "mantvydasb/RedTeaming-Tactics-and-Techniques"
-category = "powershell"
-language = "PowerShell"
-stars = 4775
-size = 360974
-url = "https://github.com/mantvydasb/RedTeaming-Tactics-and-Techniques"
-commit = "af0022709dda2411250cc6a37029ae124d2027cd"
-group = 3
-
-[[repo]]
-name = "danielbohannon/Invoke-Obfuscation"
-category = "powershell"
-language = "PowerShell"
-stars = 4360
-size = 480
-url = "https://github.com/danielbohannon/Invoke-Obfuscation"
-commit = "b4e9054ccb4512dc5e472f1c88888994b8fca170"
-group = 4
 
 [[repo]]
 name = "itm4n/PrivescCheck"
@@ -10914,16 +10104,6 @@ commit = "45e3fc8b6de59002303d90b45ce3dd1a923fcf09"
 group = 3
 
 [[repo]]
-name = "S3cur3Th1sSh1t/WinPwn"
-category = "powershell"
-language = "PowerShell"
-stars = 3719
-size = 435778
-url = "https://github.com/S3cur3Th1sSh1t/WinPwn"
-commit = "a69199b1b60bb175f6093f7a2d31b600020613ab"
-group = 4
-
-[[repo]]
 name = "pester/Pester"
 category = "powershell"
 language = "PowerShell"
@@ -10932,16 +10112,6 @@ size = 24249
 url = "https://github.com/pester/Pester"
 commit = "713463d7cd4810eea93289181ee23fa6622b37dd"
 group = 5
-
-[[repo]]
-name = "521xueweihan/HelloGitHub"
-category = "python"
-language = "Python"
-stars = 197515
-size = 12839
-url = "https://github.com/521xueweihan/HelloGitHub"
-commit = "8cfeaf35c1c7a9addf6a113472bc266a8ba2537e"
-group = 1
 
 [[repo]]
 name = "harry0703/MoneyPrinterTurbo"
@@ -11054,16 +10224,6 @@ commit = "c7e7e1d884d3bb241ea6448f72a989434c2a35ec"
 group = 2
 
 [[repo]]
-name = "kilimchoi/engineering-blogs"
-category = "ruby"
-language = "Ruby"
-stars = 39145
-size = 1339
-url = "https://github.com/kilimchoi/engineering-blogs"
-commit = "50eab27eb2833dbf910ed4c79651bc1213c8a743"
-group = 3
-
-[[repo]]
 name = "lewagon/setup"
 category = "ruby"
 language = "Ruby"
@@ -11132,16 +10292,6 @@ size = 6653
 url = "https://github.com/Shopify/liquid"
 commit = "7e1eba28cd217cb92b4024b8b2e715775a88997a"
 group = 5
-
-[[repo]]
-name = "greatghoul/remote-working"
-category = "ruby"
-language = "Ruby"
-stars = 11867
-size = 2363
-url = "https://github.com/greatghoul/remote-working"
-commit = "917ceca5234717f07eb336b83e8d92416f393b7f"
-group = 1
 
 [[repo]]
 name = "jordansissel/fpm"
@@ -11354,16 +10504,6 @@ commit = "6d4cfd0e2753d4f8a88c4671d7a1a0796a24a91e"
 group = 2
 
 [[repo]]
-name = "lw-lin/CoolplaySpark"
-category = "scala"
-language = "Scala"
-stars = 3471
-size = 10001
-url = "https://github.com/lw-lin/CoolplaySpark"
-commit = "d4880cfb051d3e03ba8d8189eb3699000628ebdc"
-group = 3
-
-[[repo]]
 name = "scalanlp/breeze"
 category = "scala"
 language = "Scala"
@@ -11414,16 +10554,6 @@ commit = "f58280bbe4ecfef110bdf425f5aafccfbaa1bdba"
 group = 3
 
 [[repo]]
-name = "open-guides/og-aws"
-category = "shell"
-language = "Shell"
-stars = 36451
-size = 7680
-url = "https://github.com/open-guides/og-aws"
-commit = "cde02946c221492d46c03777de41894b88b7d1ff"
-group = 4
-
-[[repo]]
 name = "inkonchain/node"
 category = "shell"
 language = "Shell"
@@ -11434,16 +10564,6 @@ commit = "3ea9d0027b706a95362d1879461804aa62d87448"
 group = 5
 
 [[repo]]
-name = "shengxinjing/programmer-job-blacklist"
-category = "shell"
-language = "Shell"
-stars = 28370
-size = 1147
-url = "https://github.com/shengxinjing/programmer-job-blacklist"
-commit = "8ec837e7941808d688d9eb8e4b86152c0220c23e"
-group = 1
-
-[[repo]]
 name = "a2aproject/A2A"
 category = "shell"
 language = "Shell"
@@ -11452,46 +10572,6 @@ size = 37673
 url = "https://github.com/a2aproject/A2A"
 commit = "bdd9c9edfaeb11c33714fee059bd73c65ddda4d9"
 group = 2
-
-[[repo]]
-name = "powerline/fonts"
-category = "shell"
-language = "Shell"
-stars = 26310
-size = 21151
-url = "https://github.com/powerline/fonts"
-commit = "a029626780dd4af32f15a3e708a5b00528c22f1d"
-group = 3
-
-[[repo]]
-name = "eip-work/kuboard-press"
-category = "shell"
-language = "Shell"
-stars = 25285
-size = 234888
-url = "https://github.com/eip-work/kuboard-press"
-commit = "bb47465c812de262d0ec525e0c44a9e02cb5a6f6"
-group = 4
-
-[[repo]]
-name = "lewagon/dotfiles"
-category = "shell"
-language = "Shell"
-stars = 21885
-size = 227
-url = "https://github.com/lewagon/dotfiles"
-commit = "adfdd90bdc66d7ddbcf6ee25c65cc3801ebbf25b"
-group = 5
-
-[[repo]]
-name = "Nyr/openvpn-install"
-category = "shell"
-language = "Shell"
-stars = 20689
-size = 190
-url = "https://github.com/Nyr/openvpn-install"
-commit = "7ff931a00c37a6806bd1fa8cb61bf3369d963e94"
-group = 1
 
 [[repo]]
 name = "deviantony/docker-elk"
@@ -11544,16 +10624,6 @@ commit = "85461cc64753f861f5b692bcedc63c0fdf6c5343"
 group = 1
 
 [[repo]]
-name = "datacharmer/test_db"
-category = "sql"
-language = "PLpgSQL"
-stars = 4462
-size = 75177
-url = "https://github.com/datacharmer/test_db"
-commit = "e324b56193ca506ab7cc1ab143a9153d8c4535d7"
-group = 2
-
-[[repo]]
 name = "BrentOzarULTD/SQL-Server-First-Responder-Kit"
 category = "sql"
 language = "TSQL"
@@ -11572,16 +10642,6 @@ size = 8432
 url = "https://github.com/olahallengren/sql-server-maintenance-solution"
 commit = "146e20aa7ba74df953e2b8f68079c03b831f241d"
 group = 4
-
-[[repo]]
-name = "lihaoyi/macropy"
-category = "sql"
-language = "TSQL"
-stars = 3304
-size = 1963
-url = "https://github.com/lihaoyi/macropy"
-commit = "46ee500b877d5a32b17391bb8122c09b15a1826a"
-group = 5
 
 [[repo]]
 name = "openmaptiles/openmaptiles"
@@ -11604,26 +10664,6 @@ commit = "e0a6c384a6c77846d2560f9251089339c9637814"
 group = 2
 
 [[repo]]
-name = "lerocha/chinook-database"
-category = "sql"
-language = "TSQL"
-stars = 2657
-size = 25485
-url = "https://github.com/lerocha/chinook-database"
-commit = "7f67772503d71ba90f19283c38e93923addb43fa"
-group = 3
-
-[[repo]]
-name = "tigshop/Tigshop"
-category = "sql"
-language = "PLpgSQL"
-stars = 2532
-size = 136260
-url = "https://github.com/tigshop/Tigshop"
-commit = "bd8e222ff7124ee8cd03f59fd9bd532b3d4e7d03"
-group = 4
-
-[[repo]]
 name = "postgis/postgis"
 category = "sql"
 language = "PLpgSQL"
@@ -11644,16 +10684,6 @@ commit = "8ef56f5455b2797b094e2edbe362a680c0930218"
 group = 1
 
 [[repo]]
-name = "datalens-tech/datalens"
-category = "sql"
-language = "PLpgSQL"
-stars = 1714
-size = 3003
-url = "https://github.com/datalens-tech/datalens"
-commit = "4c239a9731b23862847caff6242d6073313ef8d5"
-group = 2
-
-[[repo]]
 name = "supabase/index_advisor"
 category = "sql"
 language = "PLpgSQL"
@@ -11664,16 +10694,6 @@ commit = "a6c959599357605cfdf262f96d30810b3201aa91"
 group = 3
 
 [[repo]]
-name = "guchengwuyue/yshop-drink"
-category = "sql"
-language = "PLpgSQL"
-stars = 1651
-size = 55372
-url = "https://github.com/guchengwuyue/yshop-drink"
-commit = "aa4278a7c1f3877cdab37ede48ec3c5b30cc2c8e"
-group = 4
-
-[[repo]]
 name = "NixOS/hydra"
 category = "sql"
 language = "PLpgSQL"
@@ -11682,46 +10702,6 @@ size = 20753
 url = "https://github.com/NixOS/hydra"
 commit = "39e041e2986c3a6ab4d95927ec85ccd58c564e22"
 group = 5
-
-[[repo]]
-name = "antontarasenko/smq"
-category = "sql"
-language = "TSQL"
-stars = 1536
-size = 120
-url = "https://github.com/antontarasenko/smq"
-commit = "fd22724e75d4ae25f3025668016504fcfd311e0a"
-group = 1
-
-[[repo]]
-name = "aneasystone/mysql-deadlocks"
-category = "sql"
-language = "PLpgSQL"
-stars = 1485
-size = 2890
-url = "https://github.com/aneasystone/mysql-deadlocks"
-commit = "d6e2283053687edfcd3d35a8981f1a37ef167ef0"
-group = 2
-
-[[repo]]
-name = "wwenj/tripRecord"
-category = "sql"
-language = "PLpgSQL"
-stars = 1472
-size = 11261
-url = "https://github.com/wwenj/tripRecord"
-commit = "328a352a2dbb345a87d6a4e5baec60f51abacd03"
-group = 3
-
-[[repo]]
-name = "amachanic/sp_whoisactive"
-category = "sql"
-language = "TSQL"
-stars = 1420
-size = 406
-url = "https://github.com/amachanic/sp_whoisactive"
-commit = "40ac17b8e61a9ae8ead6410ec51c74a480636ea0"
-group = 4
 
 [[repo]]
 name = "microsoft/fhir-server"
@@ -11754,16 +10734,6 @@ commit = "21ceed193bf370892d530c5115680839ee322851"
 group = 2
 
 [[repo]]
-name = "devrimgunduz/pagila"
-category = "sql"
-language = "PLpgSQL"
-stars = 1161
-size = 67316
-url = "https://github.com/devrimgunduz/pagila"
-commit = "5319fe9ed304a4e69889d55a05ce6f8d93bc8432"
-group = 3
-
-[[repo]]
 name = "DataWithBaraa/sql-data-warehouse-project"
 category = "sql"
 language = "TSQL"
@@ -11772,16 +10742,6 @@ size = 30151
 url = "https://github.com/DataWithBaraa/sql-data-warehouse-project"
 commit = "19fc99e3ac3a2cf10702c61c8987e927427da0f3"
 group = 4
-
-[[repo]]
-name = "ipfspics/ipfspics-server"
-category = "sql"
-language = "TSQL"
-stars = 1116
-size = 1427
-url = "https://github.com/ipfspics/ipfspics-server"
-commit = "c83afc86b66c66fc91050d37f2f2aa4db67cb12e"
-group = 5
 
 [[repo]]
 name = "smpetersgithub/AdvancedSQLPuzzles"
@@ -12074,16 +11034,6 @@ commit = "01d703408eac2c1598241a27f9dd25b194be3940"
 group = 4
 
 [[repo]]
-name = "SadServers/sadservers"
-category = "terraform"
-language = "HCL"
-stars = 3187
-size = 14901
-url = "https://github.com/SadServers/sadservers"
-commit = "9e506954998ba5561d88c03bba4bc856cdbf5c24"
-group = 5
-
-[[repo]]
 name = "zealvora/terraform-beginner-to-advanced-resource"
 category = "terraform"
 language = "HCL"
@@ -12202,16 +11152,6 @@ size = 760
 url = "https://github.com/bridgecrewio/terragoat"
 commit = "729f8da62c6a85ce4af5ad3d123de97776d954c4"
 group = 2
-
-[[repo]]
-name = "envygeeks/jekyll-docker"
-category = "terraform"
-language = "HCL"
-stars = 1008
-size = 796
-url = "https://github.com/envygeeks/jekyll-docker"
-commit = "66caad662719c1d8fd995d1cb88e1edef6fb6fdd"
-group = 3
 
 [[repo]]
 name = "terraform-google-modules/terraform-google-project-factory"
