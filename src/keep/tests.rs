@@ -93,6 +93,36 @@ fn a_hash_counts_only_when_it_is_the_hash_of_the_file() {
     assert_eq!(by_itself("README.md", &listed), None);
 }
 
+#[test]
+fn a_hash_of_a_generated_block_counts() {
+    use base64::Engine as _;
+    use md5::Digest as _;
+
+    let block = "x=1\ny  = 2\n";
+    let sha1 = crate::output::hex(&sha1::Sha1::digest(block));
+    let digest = md5::Md5::digest(block);
+    let md5 = crate::output::hex(&digest);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(digest);
+    let (short, sum) = (sha1.split_at(16).0, encoded.split_at(10).0);
+    let clinic = format!(
+        "/*[clinic input]\na\n[clinic start generated code]*/\n{block}/*[clinic end generated code: output={short} input=a]*/\n"
+    );
+    let cog = |end: &str| format!("# [[[cog\n# a()\n# ]]]\n{block}# [[[end]]] ({end})\n");
+    for (rel, text) in [
+        ("a.c", clinic),
+        ("a.py", cog(&format!("checksum: {md5}"))),
+        ("a.py", cog(&format!("sum: {sum}"))),
+    ] {
+        for text in [text.clone(), text.replace('\n', "\r\n")] {
+            assert_eq!(by_itself(rel, &text), Some(Keep::Hashed), "{text}");
+            let changed = text.replace("y  =", "y =");
+            assert_eq!(by_itself(rel, &changed), None, "{changed}");
+        }
+    }
+    let empty = "/*[clinic input]\na\n[clinic start generated code]*/\n/*[clinic end generated code: output=da39a3ee5e6b4b0d input=a]*/\n";
+    assert_eq!(by_itself("a.c", empty), None);
+}
+
 fn signed_source(before: &str, after: &str) -> String {
     use md5::Digest as _;
 

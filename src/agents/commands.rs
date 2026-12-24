@@ -171,19 +171,25 @@ impl<'a> Runner<'a> {
     }
 
     fn json(&self, args: &[&str], writes: bool) -> Result<Value, ToolError> {
+        self.json_and_warnings(args, writes)
+            .map(|(report, _)| report)
+    }
+
+    fn json_and_warnings(&self, args: &[&str], writes: bool) -> Result<(Value, String), ToolError> {
         let finished = self.run(args, writes)?;
+        let stderr = String::from_utf8_lossy(&finished.stderr).into_owned();
         if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
-            return Ok(json!({}));
+            return Ok((json!({}), stderr));
         }
-        serde_json::from_slice(&finished.stdout).map_err(|_| {
-            let stderr = String::from_utf8_lossy(&finished.stderr);
+        let report = serde_json::from_slice(&finished.stdout).map_err(|_| {
             let reason = if stderr.trim().is_empty() {
                 finished.status.to_string()
             } else {
                 shorten(stderr.trim(), 2000)
             };
             ToolError(format!("rasp {} failed: {reason}", args.join(" ")))
-        })
+        })?;
+        Ok((report, stderr))
     }
 }
 
@@ -219,10 +225,15 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let runner = Runner::new(args, cancelled)?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
-    let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
+    let (report, warnings) =
+        runner.json_and_warnings(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
-    let mut left_alone = Vec::new();
+    let mut left_alone: Vec<String> = warnings
+        .lines()
+        .filter_map(|line| line.strip_prefix("warning: skipped, "))
+        .map(|kept| format!("not changed, {kept}"))
+        .collect();
     for entry in items(Some(&report)) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));

@@ -22,9 +22,74 @@ static NAMED_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static SIGNED_HASH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("SignedSource<<([0-9a-f]{32})>>").ok());
 
+static CLINIC_HASH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"end generated code: output=([0-9a-f]{16})\b").ok());
+
+static COG_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"\[\[\[end\]\]\] *\((?:checksum: ([0-9a-f]{32})|sum: ([A-Za-z0-9+/]{10}))\)").ok()
+});
+
 pub(super) fn holds_own(text: &str, head: &str) -> bool {
     holds(text, SIGNED_SOURCE) && is_signed_source(text)
+        || holds(text, "end generated code: output=") && holds_a_clinic_block(text)
+        || holds(text, "[[[end]]]") && holds_a_cog_block(text)
         || holds_long_hex(head) && names_own_hash(text, head)
+}
+
+fn holds_a_clinic_block(text: &str) -> bool {
+    let unix = text.replace("\r\n", "\n");
+    CLINIC_HASH.as_ref().is_some_and(|regex| {
+        regex.captures_iter(&unix).any(|found| {
+            let (Some(whole), Some(hash)) = (found.get(0), found.get(1)) else {
+                return false;
+            };
+            let before = unix.get(..whole.start()).unwrap_or("");
+            let output = before
+                .rfind('\n')
+                .and_then(|end| before.get(..=end))
+                .and_then(|block| {
+                    let start = block.rfind("start generated code]")?;
+                    block.get(start..)?.split_once('\n')
+                });
+            output.is_some_and(|(_, output)| {
+                !output.is_empty() && sum(40, output.as_bytes()).starts_with(hash.as_str())
+            })
+        })
+    })
+}
+
+fn holds_a_cog_block(text: &str) -> bool {
+    use base64::Engine as _;
+
+    let unix = text.replace("\r\n", "\n");
+    COG_HASH.as_ref().is_some_and(|regex| {
+        regex.captures_iter(&unix).any(|found| {
+            let Some(whole) = found.get(0) else {
+                return false;
+            };
+            let before = unix.get(..whole.start()).unwrap_or("");
+            let output = before
+                .rfind('\n')
+                .and_then(|end| before.get(..=end))
+                .and_then(|block| {
+                    let start = block.rfind("]]]")?;
+                    block.get(start..)?.split_once('\n')
+                });
+            output.is_some_and(|(_, output)| {
+                if output.is_empty() {
+                    return false;
+                }
+                if let Some(hash) = found.get(1) {
+                    return sum(32, output.as_bytes()) == hash.as_str();
+                }
+                let digest = Md5::digest(output.as_bytes());
+                let encoded = base64::engine::general_purpose::STANDARD.encode(digest);
+                found
+                    .get(2)
+                    .is_some_and(|hash| encoded.starts_with(hash.as_str()))
+            })
+        })
+    })
 }
 
 fn is_signed_source(text: &str) -> bool {
@@ -125,5 +190,5 @@ pub(super) fn holds_long_hex(text: &str) -> bool {
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    NAMED_HASH.is_some() && SIGNED_HASH.is_some()
+    NAMED_HASH.is_some() && SIGNED_HASH.is_some() && CLINIC_HASH.is_some() && COG_HASH.is_some()
 }

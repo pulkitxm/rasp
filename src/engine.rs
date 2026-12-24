@@ -801,6 +801,11 @@ pub(crate) fn text_of(bytes: &[u8]) -> Result<&str, std::str::Utf8Error> {
 
 pub(crate) fn like(read: &str, updated: &str) -> String {
     let mark = if read.starts_with(MARK) { MARK } else { "" };
+    let feeds = memchr::memchr_iter(b'\n', read.as_bytes()).count();
+    let returns = memchr::memmem::find_iter(read.as_bytes(), "\r\n").count();
+    if returns > 0 && returns < feeds {
+        return format!("{mark}{}", with_mixed_ends(read, updated));
+    }
     let first = read.split_inclusive('\n').next().unwrap_or("");
     let newline = if first.ends_with("\r\n") {
         "\r\n"
@@ -814,6 +819,35 @@ pub(crate) fn like(read: &str, updated: &str) -> String {
         .replace('\n', newline);
     let end = if read.ends_with('\n') { newline } else { "" };
     format!("{mark}{body}{end}")
+}
+
+fn with_mixed_ends(read: &str, updated: &str) -> String {
+    let bare = |line: &str| line.trim_end_matches(['\r', '\n']).to_owned();
+    let read = read.strip_prefix(MARK).unwrap_or(read);
+    let old: Vec<&str> = read.split_inclusive('\n').collect();
+    let before: Vec<String> = old.iter().map(|line| bare(line)).collect();
+    let after: Vec<String> = updated.split_inclusive('\n').map(bare).collect();
+    let end_of = |at: usize| {
+        let line = old.get(at).copied().unwrap_or("\n");
+        if line.ends_with("\r\n") { "\r\n" } else { "\n" }
+    };
+    let mut result = String::with_capacity(read.len());
+    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &before, &after) {
+        let is_same = matches!(op.tag(), similar::DiffTag::Equal);
+        for (nth, line) in op.new_range().enumerate() {
+            let at = if is_same || nth < op.old_range().len() {
+                op.old_range().start + nth
+            } else {
+                op.old_range().end.saturating_sub(1)
+            };
+            result.push_str(after.get(line).map_or("", String::as_str));
+            result.push_str(end_of(at));
+        }
+    }
+    if !read.ends_with('\n') {
+        result.truncate(result.trim_end_matches(['\r', '\n']).len());
+    }
+    result
 }
 
 pub(crate) fn rewrite(path: &Path, read: &[u8], updated: &str) -> std::io::Result<()> {
@@ -868,6 +902,101 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
         return None;
     }
     String::from_utf8(bytes).ok()
+}
+
+const UNREAD: &str = "unread";
+const GIT_CRYPT: &[u8] = b"\0GITCRYPT\0";
+
+enum Contents {
+    Text(String),
+    Damaged(String),
+    Unread(&'static str),
+    Binary,
+}
+
+fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
+    if memchr::memchr(0, probe).is_some() {
+        let wide = [encoding_rs::UTF_16LE, encoding_rs::UTF_16BE]
+            .into_iter()
+            .filter(|_| encoding_rs::Encoding::for_bom(&bytes).is_some())
+            .find_map(|encoding| {
+                let (text, used, is_damaged) = encoding.decode(&bytes);
+                (used == encoding && !is_damaged && !text.contains('\0')).then(|| text.into_owned())
+            });
+        return match (wide, why_unread(rel, &bytes)) {
+            (Some(text), _) => Contents::Damaged(text),
+            (None, Some(reason)) => Contents::Unread(reason),
+            (None, None) => Contents::Binary,
+        };
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Contents::Text(text),
+        Err(error) => {
+            let bytes = error.into_bytes();
+            let is_binary = if Lang::detect(rel) == Lang::Text {
+                holds_control_bytes(&bytes)
+            } else {
+                is_video(&bytes)
+            };
+            if is_binary {
+                return Contents::Binary;
+            }
+            let mut text = String::with_capacity(bytes.len());
+            for chunk in bytes.utf8_chunks() {
+                text.push_str(chunk.valid());
+                text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
+            }
+            Contents::Damaged(text)
+        }
+    }
+}
+
+fn holds_control_bytes(bytes: &[u8]) -> bool {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
+    probe
+        .iter()
+        .any(|byte| *byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0c | 0x1b))
+}
+
+pub(crate) fn why_unread(rel: &str, bytes: &[u8]) -> Option<&'static str> {
+    (Lang::detect(rel) != Lang::Text
+        && !bytes.starts_with(GIT_CRYPT)
+        && !bytes.is_empty()
+        && !is_video(bytes))
+    .then_some("it has a NUL byte, so it was not read as text")
+}
+
+pub(crate) fn is_video(bytes: &[u8]) -> bool {
+    const PACKET: usize = 188;
+    const SYNC: u8 = b'G';
+    bytes.len() >= 2 * PACKET
+        && (0..5).all(|at| bytes.get(at * PACKET).is_none_or(|byte| *byte == SYNC))
+}
+
+pub(crate) fn unread(rel: &str, reason: &str) -> Diagnostic {
+    Diagnostic {
+        rule: UNREAD.to_owned(),
+        severity: Severity::Error,
+        path: rel.to_owned(),
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        message: reason.to_owned(),
+        source: None,
+        fixable: false,
+    }
+}
+
+pub(crate) fn name_unread(path: &Path, found: &mut Vec<Diagnostic>) {
+    found.retain(|diagnostic| {
+        let is_unread = diagnostic.rule == UNREAD;
+        if is_unread {
+            crate::skipped::unchecked(path, &diagnostic.message);
+        }
+        !is_unread
+    });
 }
 
 pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
@@ -966,30 +1095,39 @@ fn cached_check(
         .ok()?;
     let file = plan.for_file(rel);
     let is_large = state.len > file.options.max_bytes;
-    let found = if is_large && file.level("max-file-size") != Severity::Off {
-        file.oversized(rel, state.len)
-    } else if state.len > crate::skipped::MAX_BYTES && is_large {
+    let oversized = (is_large && file.level("max-file-size") != Severity::Off)
+        .then(|| file.oversized(rel, state.len));
+    if state.len > crate::skipped::MAX_BYTES && is_large {
         if starts_as_text(path) {
             _ = crate::skipped::too_large(path, state.len);
         }
-        return None;
-    } else {
-        results.get_or_compute_known(path, rel, &state, |bytes| {
-            Some(Computed::keep(
-                bytes
-                    .and_then(decode)
-                    .map_or_else(Vec::new, |text| file.check(rel, &text)),
-            ))
-        })?
-    };
-    let mut found = found;
+        return oversized.map(|found| FileResult {
+            diagnostics: vec![found],
+            fixes: 0,
+            unsaved: None,
+        });
+    }
+    let mut found = results.get_or_compute_known(path, rel, &state, |bytes| {
+        Some(Computed::keep(bytes.map_or_else(
+            Vec::new,
+            |bytes| match contents(rel, bytes) {
+                Contents::Text(text) => file.check(rel, &text),
+                Contents::Damaged(text) => file.report(rel, &text),
+                Contents::Unread(reason) => vec![unread(rel, reason)],
+                Contents::Binary => Vec::new(),
+            },
+        )))
+    })?;
+    name_unread(path, &mut found);
     if found.iter().any(|d| d.fixable) {
         if let Some(keep) = crate::keep::beside(path) {
             keep_all(&mut found, keep);
-        } else if fix && let Some(fixed) = file.fix(path, rel) {
+        } else if fix && let Some(mut fixed) = file.fix(path, rel) {
+            fixed.diagnostics.extend(oversized);
             return Some(fixed);
         }
     }
+    found.extend(oversized);
     Some(FileResult {
         diagnostics: found,
         fixes: 0,
@@ -1018,8 +1156,8 @@ pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) 
 }
 
 impl FilePlan<'_> {
-    fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
-        vec![Diagnostic {
+    fn oversized(&self, rel: &str, len: u64) -> Diagnostic {
+        Diagnostic {
             rule: "max-file-size".to_owned(),
             severity: self.level("max-file-size"),
             path: rel.to_owned(),
@@ -1030,7 +1168,15 @@ impl FilePlan<'_> {
             message: format!("{len} bytes, budget is {}", self.options.max_bytes),
             source: None,
             fixable: false,
-        }]
+        }
+    }
+
+    fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
+        let mut found = self.analyze(rel, text, Lang::detect(rel));
+        for (_, _, finding) in &mut found {
+            finding.fix = None;
+        }
+        to_diagnostics(rel, text, found)
     }
 
     fn check(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
@@ -1224,7 +1370,14 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = match contents(rel, read_bytes(path)?) {
+        Contents::Text(text) => text,
+        Contents::Unread(reason) => {
+            crate::skipped::unchecked(path, &reason);
+            return None;
+        }
+        Contents::Damaged(_) | Contents::Binary => return None,
+    };
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
     let messages = || found.iter().map(|(_, _, finding)| &finding.message);

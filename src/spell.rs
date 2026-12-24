@@ -410,7 +410,6 @@ mod checker {
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
-        let too_big = std::sync::Mutex::new(Vec::new());
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
@@ -430,24 +429,34 @@ mod checker {
                 if let Ok(meta) = std::fs::metadata(path)
                     && meta.len() > super::MAX_BYTES
                 {
-                    too_big
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                    crate::skipped::unchecked(
+                        path,
+                        &format!(
+                            "{} MiB is over the {} MiB that rasp spell reads",
                             meta.len() >> 20,
                             super::MAX_BYTES >> 20
-                        ));
+                        ),
+                    );
                     return Vec::new();
                 }
                 let mut cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let source = bytes
-                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
-                            .and_then(|bytes| decode(bytes, *explicit, policy));
-                        Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
+                        let bytes =
+                            bytes.filter(|_| policy.check_files && !engine::is_encrypted(&rel));
+                        let is_binary = bytes
+                            .as_deref()
+                            .is_some_and(|bytes| content_inspector::inspect(bytes).is_binary());
+                        let reason = bytes
+                            .as_deref()
+                            .filter(|_| is_binary && !*explicit && !policy.binary)
+                            .and_then(|bytes| engine::why_unread(&rel, bytes));
+                        let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
+                        let mut found = diagnose(path, &rel, level, &resolved, source);
+                        found.extend(reason.map(|reason| engine::unread(&rel, reason)));
+                        Some(Computed::keep(found))
                     })
                     .unwrap_or_default();
+                engine::name_unread(path, &mut cached);
                 if cached.iter().any(|d| d.fixable)
                     && let Some(keep) = crate::keep::beside(path)
                 {
@@ -465,8 +474,9 @@ mod checker {
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
                     .filter(|updated| {
-                        let saved = engine::overwrite(path, &text, updated, crate::keep::Change::Content)
-                            .map_err(|error| engine::Unsaved::new(path, error));
+                        let saved =
+                            engine::overwrite(path, &text, updated, crate::keep::Change::Content)
+                                .map_err(|error| engine::Unsaved::new(path, error));
                         saved
                             .map_err(|error| {
                                 unsaved
@@ -496,12 +506,8 @@ mod checker {
             .collect();
         progress(files.len());
         diagnostics.sort();
-        let mut notes = too_big
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        notes.sort();
         Ok(Outcome {
-            notes,
+            notes: Vec::new(),
             failed: unsaved
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),

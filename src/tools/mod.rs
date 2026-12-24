@@ -740,6 +740,27 @@ where
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn unread_files(tool: &'static str, root: &Path, files: &[PathBuf]) -> Vec<FileFailure> {
+    use rayon::prelude::*;
+
+    files
+        .par_iter()
+        .filter_map(|file| {
+            let reason = match std::fs::read(file) {
+                Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => return None,
+                Ok(_) => "it is not UTF-8 text".to_owned(),
+                Err(error) => error.to_string(),
+            };
+            Some(FileFailure {
+                tool,
+                is_excused: false,
+                path: engine::relative(root, file),
+                reason,
+            })
+        })
+        .collect()
+}
+
 fn lint_batches(
     tool: &'static str,
     root: &Path,
@@ -960,9 +981,8 @@ fn fixes_on_its_own(path: &Path) -> bool {
 fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     use crate::keep::{Change, of};
 
-    let could_change = |item: &Found| {
-        !item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path))
-    };
+    let could_change =
+        |item: &Found| !item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path));
     let paths: std::collections::HashSet<&str> = found
         .iter()
         .filter(|item| could_change(item))

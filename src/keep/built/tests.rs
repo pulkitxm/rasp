@@ -145,3 +145,14 @@ fn code_that_a_person_wrote_is_not_minified() {
         assert_eq!(by_content(rel, &text), None, "{rel} {shown}");
     }
 }
+
+#[test]
+fn a_long_string_does_not_make_code_minified() {
+    let font = format!("const font =\n  \"{}\";\n", "QUJD".repeat(600));
+    let body: String = (0..3)
+        .map(|n| format!("export function f{n}(a,b){{\n      return a+b*{n}\n}}\n"))
+        .collect();
+    let calls: Vec<_> = (0..30).map(|n| format!("f{}({n},1)", n % 3)).collect();
+    let text = format!("{font}{body}const x=[{}];\n", calls.join(","));
+    assert_eq!(by_content("a.js", &text), None);
+}

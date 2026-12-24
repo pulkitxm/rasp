@@ -377,9 +377,19 @@ fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
         .collect()
 }
 
+fn go_files(files: &[PathBuf]) -> Vec<PathBuf> {
+    let is_source = |file: &&PathBuf| {
+        file.file_name()
+            .is_some_and(|name| is_go(&name.to_string_lossy()))
+    };
+    files.iter().filter(is_source).cloned().collect()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(go) = go_binary() else {
-        return Ok(vet_without_go(root, files).into());
+        let mut linted = Linted::from(vet_without_go(root, files));
+        linted.failed = super::unread_files(Linter::Govet.tool(), root, &go_files(files));
+        return Ok(linted);
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
@@ -396,7 +406,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             Err(error) => failures.push((module, error)),
         }
     }
-    if !vetted && !failures.is_empty() {
+    let unread = if failures.is_empty() {
+        Vec::new()
+    } else {
+        super::unread_files(Linter::Govet.tool(), root, &go_files(files))
+    };
+    if !vetted && unread.is_empty() && !failures.is_empty() {
         return Err(failures.swap_remove(0).1);
     }
     let mut seen = HashSet::new();
@@ -418,6 +433,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             path: crate::engine::relative(root, &module.join("go.mod")),
             reason: format!("{error:#}"),
         })
+        .chain(unread)
         .collect();
     Ok(linted)
 }

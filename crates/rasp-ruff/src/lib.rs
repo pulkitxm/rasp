@@ -29,7 +29,7 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
-pub use diagnostics::has_unread;
+pub use diagnostics::{has_unread, unread};
 mod printer;
 pub mod resolve;
 mod stdin;

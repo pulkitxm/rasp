@@ -821,6 +821,10 @@ pub(crate) fn has_unread() -> bool {
     ruff::has_unread()
 }
 
+pub(crate) fn unread() -> Vec<(PathBuf, String)> {
+    ruff::unread()
+}
+
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;

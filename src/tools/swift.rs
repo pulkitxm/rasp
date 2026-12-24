@@ -348,9 +348,19 @@ fn crashed(output: &Output) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, &in_scope(root, files), |rels| {
-        check(root, rels, None)
-    })
+    let files = in_scope(root, files);
+    let mut linted =
+        super::lint_batches(SWIFTLINT.name, root, &files, |rels| check(root, rels, None))?;
+    for unread in super::unread_files(SWIFTLINT.name, root, &files) {
+        if linted
+            .failed
+            .iter()
+            .all(|failure| failure.path != unread.path)
+        {
+            linted.failed.push(unread);
+        }
+    }
+    Ok(linted)
 }
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {

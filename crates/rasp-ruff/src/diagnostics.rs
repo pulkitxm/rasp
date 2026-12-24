@@ -1,11 +1,11 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code))]
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::io::Write;
 use std::ops::{Add, AddAssign};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -68,7 +68,7 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                mark_unread();
+                note_unread(path.unwrap_or_else(|| Path::new("-")), err);
                 if settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
@@ -465,6 +465,32 @@ pub(crate) fn is_unparsed(name: &str) -> bool {
 
 pub(crate) fn mark_unread() {
     HAS_UNREAD.store(true, Ordering::Relaxed);
+}
+
+static UNREAD: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn note_unread(path: &Path, reason: &dyn std::fmt::Display) {
+    mark_unread();
+    if let Ok(mut unread) = UNREAD.lock() {
+        unread
+            .entry(path.to_path_buf())
+            .or_insert_with(|| reason.to_string());
+    }
+}
+
+pub fn unread() -> Vec<(PathBuf, String)> {
+    let mut unread = UNREAD
+        .lock()
+        .map(|unread| unread.clone())
+        .unwrap_or_default();
+    if let Ok(unparsed) = UNPARSED.lock() {
+        for name in unparsed.iter() {
+            unread
+                .entry(PathBuf::from(name))
+                .or_insert_with(|| "it does not parse".to_owned());
+        }
+    }
+    unread.into_iter().collect()
 }
 
 pub fn has_unread() -> bool {

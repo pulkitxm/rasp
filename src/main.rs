@@ -108,6 +108,12 @@ fn settle(code: ExitCode) -> ExitCode {
     if python::has_unread() {
         skipped::mark_unchecked();
     }
+    #[cfg(feature = "python")]
+    if skipped::names_unread() {
+        for (path, reason) in python::unread() {
+            skipped::report(&path, &reason);
+        }
+    }
     skipped::settle(keep::settle(&mut std::io::stderr().lock(), code))
 }
 

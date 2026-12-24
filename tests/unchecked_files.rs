@@ -1,0 +1,378 @@
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
+
+const HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+const CONFLICT: &str = "let a = 1;\n<<<<<<< HEAD\nlet b = 1;\n=======\nlet b = 2;\n>>>>>>> x\n";
+
+fn folder(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, bytes) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    dir
+}
+
+fn project(files: &[(&str, &[u8])]) -> tempfile::TempDir {
+    let dir = folder(files);
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    dir
+}
+
+fn command(dir: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(arguments)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[track_caller]
+fn expect(dir: &Path, arguments: &[&str], code: i32, names: &str) -> String {
+    let output = command(dir, arguments).output().unwrap();
+    let said = said(&output);
+    assert_eq!(output.status.code(), Some(code), "{arguments:?}\n{said}");
+    assert!(said.contains(names), "{arguments:?}\n{said}");
+    said
+}
+
+fn ask_mcp(dir: &Path, calls: &[(&str, Value)]) -> Vec<Value> {
+    let mut server = command(dir, &["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |request: Value| -> Value {
+        writeln!(input, "{request}").unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    drop(ask(
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "t", "version": "1"}
+        }}),
+    ));
+    let answers = calls
+        .iter()
+        .map(|(name, arguments)| {
+            let answer = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}}));
+            answer
+                .pointer("/result/structuredContent")
+                .unwrap_or_else(|| panic!("{answer}"))
+                .clone()
+        })
+        .collect();
+    server.kill().unwrap();
+    drop(server.wait());
+    answers
+}
+
+#[test]
+fn text_in_another_encoding_is_checked_and_never_written() {
+    let latin = |text: &str| [b"// caf\xe9\n", text.as_bytes()].concat();
+    let wide = |text: &str| {
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes
+    };
+    for (name, bytes) in [
+        ("a.js", latin(CONFLICT)),
+        ("a.py", latin(CONFLICT)),
+        ("a.md", latin(CONFLICT)),
+        ("a.txt", latin(CONFLICT)),
+        ("a.cs", wide(CONFLICT)),
+    ] {
+        let dir = project(&[(name, &bytes)]);
+        for arguments in [
+            &["check"][..],
+            &["check", "--fix"],
+            &["check", "--format", "json"],
+            &["check", name],
+        ] {
+            expect(dir.path(), arguments, 1, "conflict-markers");
+        }
+        assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), bytes);
+        std::fs::write(dir.path().join(name), latin("let a = 1;\n")).unwrap();
+        expect(dir.path(), &["check"], 0, "");
+    }
+}
+
+#[test]
+fn a_blank_that_a_fix_cannot_remove_stays_a_finding() {
+    let bytes = b"const a = '\xe9';   \n";
+    let dir = project(&[("a.js", bytes)]);
+    let arguments = ["check", "--fix", "--deny-warnings"];
+    expect(dir.path(), &arguments, 1, "trailing-whitespace");
+    assert_eq!(std::fs::read(dir.path().join("a.js")).unwrap(), bytes);
+}
+
+#[test]
+fn source_with_a_nul_byte_fails_and_is_named() {
+    let dir = project(&[
+        ("nul.js", b"\0let a = 1;\n// teh\n"),
+        ("data.bin", b"\0\x01\x02"),
+    ]);
+    for arguments in [
+        &["check"][..],
+        &["check", "-q"],
+        &["check", "--fix"],
+        &["check", "--format", "json"],
+        &["spell"],
+        &["spell", "--fix"],
+        &["fmt", "--check"],
+    ] {
+        let said = expect(dir.path(), arguments, 2, "nul.js");
+        assert!(!said.contains("data.bin"), "{said}");
+    }
+    let said = expect(dir.path(), &["check", "--format", "json"], 2, "");
+    assert!(said.contains("\"complete\": false"), "{said}");
+    std::fs::remove_file(dir.path().join("nul.js")).unwrap();
+    expect(dir.path(), &["check"], 0, "");
+    expect(dir.path(), &["spell"], 0, "");
+}
+
+#[test]
+fn source_that_git_crypt_locked_passes() {
+    let dir = project(&[("a.js", b"\0GITCRYPT\0\x01\x02\x03")]);
+    expect(dir.path(), &["check"], 0, "");
+    expect(dir.path(), &["spell"], 0, "");
+}
+
+#[test]
+fn an_unread_file_stays_unread_when_the_result_is_cached() {
+    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
+    let cache = tempfile::tempdir().unwrap();
+    for _ in 0..3 {
+        let output = command(dir.path(), &["check"])
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", cache.path())
+            .output()
+            .unwrap();
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("nul.js"), "{said}");
+    }
+}
+
+#[test]
+fn a_file_over_its_budget_is_still_checked() {
+    let large = format!("{}{CONFLICT}", "let a = 1;\n".repeat(110_000));
+    let dir = project(&[("big.js", large.as_bytes())]);
+    let said = expect(dir.path(), &["check"], 1, "conflict-markers");
+    assert!(said.contains("budget is"), "{said}");
+    let huge = format!("{}{CONFLICT}", "let a = 1;\n".repeat(1_000_000));
+    std::fs::write(dir.path().join("big.js"), huge).unwrap();
+    for arguments in [&["check"][..], &["check", "-q"], &["check", "--fix", "-q"]] {
+        expect(dir.path(), arguments, 2, "big.js");
+    }
+}
+
+#[test]
+fn a_quiet_lint_names_the_python_it_could_not_check() {
+    for (bytes, code) in [(&b"x = \"\xe9\"\n"[..], 2), (b"def (:\n", 1)] {
+        let dir = project(&[("bad.py", bytes)]);
+        expect(dir.path(), &["lint", "-q"], code, "bad.py");
+        expect(dir.path(), &["lint", "--fix", "-q"], code, "bad.py");
+        expect(dir.path(), &["lint", "--add-noqa", "-q"], 2, "bad.py");
+    }
+}
+
+#[test]
+fn reports_for_machines_name_unchecked_files() {
+    let large = "let a = 1;\n".repeat(1_100_000);
+    let dir = project(&[("big.js", large.as_bytes())]);
+    for format in ["json", "sarif"] {
+        let output = command(dir.path(), &["fmt", "--check", "--output-format", format])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{format}");
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(report.contains("big.js"), "{format}: {report}");
+    }
+}
+
+#[test]
+fn an_agent_is_told_which_files_were_not_checked() {
+    let large = "let a = 1;\n".repeat(1_100_000);
+    let font = format!("const a=\"{}\";", "a".repeat(10));
+    let packed = format!("{}\n", format!("{font}function b(c){{return c+1}};b(2);").repeat(60));
+    let dir = project(&[
+        ("big.js", large.as_bytes()),
+        ("nul.js", b"\0let a = 1;\n"),
+        ("packed.js", packed.as_bytes()),
+        ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
+    ]);
+    let answers = ask_mcp(
+        dir.path(),
+        &[
+            ("check", json!({"paths": ["big.js", "nul.js"]})),
+            ("fix", json!({"paths": ["nul.js"]})),
+            ("format", json!({"paths": ["nul.js", "packed.js"]})),
+            ("check", json!({"paths": ["rasp.toml"]})),
+        ],
+    );
+    let [check, fix, format, clean] = answers.as_slice() else {
+        panic!("{answers:?}");
+    };
+    assert!(check["failed"].to_string().contains("big.js"), "{check}");
+    assert!(check["failed"].to_string().contains("nul.js"), "{check}");
+    assert!(fix["failed"].to_string().contains("nul.js"), "{fix}");
+    assert!(format["failed"].to_string().contains("nul.js"), "{format}");
+    assert!(
+        format["left_alone"].to_string().contains("packed.js"),
+        "{format}"
+    );
+    assert_eq!(clean["failed"], json!([]), "{clean}");
+}
+
+#[test]
+fn an_agent_does_not_change_a_listed_file_outside_a_repository() {
+    let list = format!("{HEX}  ../src/a.txt\n");
+    let dir = folder(&[
+        ("rasp.toml", b""),
+        ("src/a.txt", b"a  \n"),
+        ("meta/SHA256SUMS", list.as_bytes()),
+    ]);
+    let answers = ask_mcp(dir.path(), &[("fix", json!({}))]);
+    assert_eq!(std::fs::read(dir.path().join("src/a.txt")).unwrap(), b"a  \n");
+    let [answer] = answers.as_slice() else {
+        panic!("{answers:?}");
+    };
+    assert!(
+        answer["left_alone"].to_string().contains("src/a.txt"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn a_search_for_dead_code_fails_when_a_config_does_not_parse() {
+    let source: &[(&str, &[u8])] = &[
+        ("package.json", b"{\"name\":\"a\",\"main\":\"src/main.js\"}"),
+        (
+            "src/main.js",
+            b"import { a } from '@/lib.js';\nconsole.log(a);\n",
+        ),
+        ("src/lib.js", b"export const a = 1;\nexport const b = 2;\n"),
+    ];
+    let config = b"{\"compilerOptions\":{,,\"paths\":{\"@/*\":[\"./src/*\"]}}}";
+    let dir = project(&[source, &[("tsconfig.json", config)]].concat());
+    for arguments in [
+        &["deadcode"][..],
+        &["deadcode", "--fix", "--allow-remove-files"],
+        &["deadcode", "--reporter", "json"],
+    ] {
+        expect(dir.path(), arguments, 2, "tsconfig.json");
+        let text = std::fs::read(dir.path().join("src/lib.js")).unwrap();
+        assert_eq!(text, source[2].1, "{arguments:?}");
+    }
+
+    let dir = project(&[
+        ("package.json", b"{\"name\":\"r\",\"workspaces\":[\"packages/*\"]}"),
+        ("packages/x/package.json", b"{\"name\":\"x\",\"dependencies\":{,}}"),
+        ("packages/x/index.js", b"export const a = 1;\n"),
+    ]);
+    let arguments = ["deadcode", "--fix", "--allow-remove-files"];
+    expect(dir.path(), &arguments, 2, "packages/x/package.json");
+    assert!(dir.path().join("packages/x/index.js").is_file());
+}
+
+#[test]
+fn a_page_with_a_broken_module_stops_the_removal_of_code() {
+    let dir = project(&[
+        ("package.json", b"{\"name\":\"a\",\"dependencies\":{\"b\":\"1\"}}"),
+        (
+            "index.html",
+            b"<script type=\"module\">\nimport { a } from './a.js';\nconst = ;\n</script>\n",
+        ),
+        ("a.js", b"export const a = 1;\n"),
+    ]);
+    let arguments = ["deadcode", "--fix", "--allow-remove-files"];
+    expect(dir.path(), &arguments, 2, "index.html");
+    assert!(dir.path().join("a.js").is_file());
+
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<script type=\"module\">\nimport b from 'b';\nb();\n</script>\n",
+    )
+    .unwrap();
+    let said = said(&command(dir.path(), &["deadcode"]).output().unwrap());
+    assert!(!said.contains("package.json"), "{said}");
+}
+
+#[cfg(unix)]
+fn with_tool(dir: &Path, name: &str, script: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tool = dir.join(name);
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tool
+}
+
+#[cfg(unix)]
+#[test]
+fn source_that_its_linter_silently_skips_fails() {
+    let tools = tempfile::tempdir().unwrap();
+    let swiftlint = with_tool(tools.path(), "swiftlint", "#!/bin/sh\necho '[]'\n");
+    let go = with_tool(
+        tools.path(),
+        "go",
+        "#!/bin/sh\necho 'a.go:1:7: illegal UTF-8 encoding' >&2\nexit 1\n",
+    );
+    for (name, more) in [
+        ("a.swift", None),
+        ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..]))),
+    ] {
+        let mut files = vec![(name, &b"// caf\xe9\n"[..])];
+        files.extend(more);
+        let dir = project(&files);
+        let output = command(dir.path(), &["lint"])
+            .env("RASP_SWIFTLINT", &swiftlint)
+            .env("RASP_GO", &go)
+            .output()
+            .unwrap();
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{name}: {said}");
+        assert!(said.contains(name), "{said}");
+    }
+}
+
+#[test]
+fn a_block_that_holds_its_own_hash_is_not_formatted() {
+    let text = "# [[[cog\n# import cog\n# ]]]\nx=1\ny  = 2\n# [[[end]]] (checksum: 831bde2545f1c461728d1cce1a74ed79)\n";
+    let dir = project(&[("a.py", text.as_bytes())]);
+    expect(dir.path(), &["fmt", "--check"], 1, "a.py");
+    expect(dir.path(), &["fmt"], 1, "a.py");
+    let after = std::fs::read(dir.path().join("a.py")).unwrap();
+    assert_eq!(after, text.as_bytes());
+}
+
+#[test]
+fn line_endings_of_a_mixed_manifest_stay() {
+    let manifest = "[package]\r\nname = \"a\"\nversion = \"0.1.0\"\r\nedition = \"2021\"\n\n[dependencies]\r\nserde = \"1\"\nunused = \"1\"\r\n";
+    let dir = project(&[
+        ("Cargo.toml", manifest.as_bytes()),
+        ("src/main.rs", b"use serde as _;\nfn main() {}\n"),
+    ]);
+    drop(command(dir.path(), &["deadcode", "--fix"]).output().unwrap());
+    let after = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+    assert_eq!(after, manifest.replace("unused = \"1\"\r\n", ""));
+}

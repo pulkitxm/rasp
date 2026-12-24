@@ -94,7 +94,7 @@ pub(crate) fn add_noqa(
                 Ok(None) => return Ok(0),
                 Err(e) => {
                     error!("Failed to extract source from {}: {e}", path.display());
-                    crate::diagnostics::mark_unread();
+                    crate::diagnostics::note_unread(path, &e);
                     return Ok(0);
                 }
             };
@@ -126,7 +126,7 @@ pub(crate) fn add_noqa(
                 Ok(count) => Ok(count),
                 Err(e) => {
                     error!("Failed to add suppression to {}: {e}", path.display());
-                    crate::diagnostics::mark_unread();
+                    crate::diagnostics::note_unread(path, &e);
                     Ok(0)
                 }
             }
@@ -178,7 +178,7 @@ fn add_suppressions_to_path(
     );
     if parsed.has_invalid_syntax() {
         error!("Failed to parse {}", path.display());
-        crate::diagnostics::mark_unread();
+        crate::diagnostics::note_unread(path, &"it does not parse");
     }
     let edits = generate_suppression_edits(
         path,

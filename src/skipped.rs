@@ -24,6 +24,10 @@ pub(crate) fn name_unread() {
     NAMES_UNREAD.store(true, Ordering::Relaxed);
 }
 
+pub(crate) fn names_unread() -> bool {
+    NAMES_UNREAD.load(Ordering::Relaxed)
+}
+
 pub(crate) fn note_unread(path: &Path, reason: &str) {
     UNCHECKED
         .lock()

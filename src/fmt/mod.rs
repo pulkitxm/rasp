@@ -763,19 +763,12 @@ fn template_note(path: &str) -> String {
     format!("{path} holds template code that a new layout could break, so it was left unformatted")
 }
 
-fn is_video(bytes: &[u8]) -> bool {
-    const PACKET: usize = 188;
-    const SYNC: u8 = b'G';
-    bytes.len() >= 2 * PACKET
-        && (0..5).all(|at| bytes.get(at * PACKET).is_none_or(|byte| *byte == SYNC))
-}
-
 fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {
     let Ok(bytes) = std::fs::read(root.join(path)) else {
         return Some("could not be read");
     };
     if std::str::from_utf8(&bytes).is_err() {
-        return (!is_video(&bytes)).then_some(NOT_UTF8);
+        return (!engine::is_video(&bytes)).then_some(NOT_UTF8);
     }
     Some(if bytes.contains(&0) {
         "contains a NUL byte"

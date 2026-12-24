@@ -69,10 +69,12 @@ fn is_minified(text: &str, is_script: bool) -> bool {
         if line.trim_start().is_empty() || is_a_comment(line) {
             continue;
         }
-        all += line.len();
+        let mut own = Code::default();
+        own.read(line, is_script);
+        all += own.bytes;
         if line.len() >= LONG_LINE {
-            long += line.len();
-            code.read(line, is_script);
+            long += own.bytes;
+            code.add(&own);
         }
     }
     long >= SMALLEST && long * 5 >= all * 4 && code.is_dense()
@@ -101,6 +103,12 @@ fn without_comments_before(text: &str) -> &str {
 impl Code {
     const fn is_dense(&self) -> bool {
         self.spaces * 10 < self.bytes && self.marks >= 8 && self.marks * 100 >= self.bytes
+    }
+
+    const fn add(&mut self, other: &Self) {
+        self.bytes += other.bytes;
+        self.spaces += other.spaces;
+        self.marks += other.marks;
     }
 
     fn read(&mut self, line: &str, is_script: bool) {
