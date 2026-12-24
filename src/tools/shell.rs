@@ -219,6 +219,10 @@ fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
         .is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+const POSIX_BY_FIRST_LINE: &str = "(parsed as posix via -ln=auto)";
+const BASH_ADVICE: &str =
+    "the first line asks for sh, so start the script with #!/usr/bin/env bash if it needs bash";
+
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
     if apply_ignore {
@@ -233,7 +237,11 @@ fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool)
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        let reason = super::reason(&output);
+        if reason.ends_with(POSIX_BY_FIRST_LINE) && reason.contains(" bash") {
+            bail!("{reason}; {BASH_ADVICE}");
+        }
+        bail!("{reason}");
     }
     Ok(String::from_utf8(output.stdout)?)
 }

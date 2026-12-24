@@ -410,3 +410,69 @@ fn a_script_named_like_a_flag_is_linted_with_the_rest() {
     let paths: BTreeSet<String> = rasp_findings(&root).into_iter().map(|key| key.0).collect();
     assert_eq!(paths, ["-x.sh", "run.sh"].map(str::to_owned).into());
 }
+
+#[test]
+fn a_script_without_a_first_line_for_a_shell_is_read_as_bash() {
+    let Some(shfmt) = official("RASP_PARITY_SHFMT", "shfmt") else {
+        return;
+    };
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("with space")).unwrap();
+    let body =
+        "if [[ \"$MODE\" == \"on\" ]];then\nfiles=( a  b )\n  echo \"caf\u{e9} ${files[@]}\"\nfi";
+    let scripts = [
+        ("plain.sh", format!("{body}\n")),
+        ("comment.sh", format!("# Upload.\n\n{body}\n")),
+        ("with space/cut.sh", body.to_owned()),
+        ("windows.sh", body.replace('\n', "\r\n") + "\r\n"),
+        ("bash.sh", format!("#!/usr/bin/env bash\n{body}\n")),
+    ];
+    for (rel, text) in &scripts {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let expected: Vec<String> = scripts
+        .iter()
+        .map(|(rel, text)| shfmt_output(&shfmt, &root, rel, text, &[]))
+        .collect();
+    let output = rasp(&root, &["fmt", "."]);
+    assert!(output.status.success(), "{output:?}");
+    for ((rel, _), want) in scripts.iter().zip(expected) {
+        assert_eq!(
+            std::fs::read_to_string(root.join(rel)).unwrap(),
+            want,
+            "{rel}"
+        );
+    }
+}
+
+#[test]
+fn a_bash_script_that_asks_for_sh_fails_and_says_what_to_change() {
+    if official("RASP_PARITY_SHFMT", "shfmt").is_none() {
+        return;
+    }
+    let dir = project();
+    let root = dir.path();
+    for (first, statement) in [
+        ("#!/bin/sh", "[[ -s $HOME/env.sh ]] && . $HOME/env.sh"),
+        ("#!/bin/sh -e", "here=\"${BASH_SOURCE[0]}\""),
+    ] {
+        let text = format!("{first}\n\n{statement}\necho   done\n");
+        std::fs::write(root.join("bundle.sh"), &text).unwrap();
+        let output = rasp(root, &["fmt", "bundle.sh"]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            shown.contains("start the script with #!/usr/bin/env bash if it needs bash"),
+            "{shown}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("bundle.sh")).unwrap(),
+            text
+        );
+    }
+    std::fs::write(root.join("bundle.sh"), "#!/bin/sh\nif true; then\n").unwrap();
+    let output = rasp(root, &["fmt", "bundle.sh"]);
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(!shown.contains("start the script with"), "{shown}");
+}
