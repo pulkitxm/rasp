@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use globset::GlobSet;
 use rayon::prelude::*;
 use regex::Regex;
@@ -156,14 +156,11 @@ pub(crate) struct ToolFailure {
     pub(crate) tool: String,
     pub(crate) problem: Problem,
     pub(crate) message: String,
+    pub(crate) fatal: bool,
 }
 
 impl ToolFailure {
-    pub(crate) fn is_error(&self) -> bool {
-        self.problem != Problem::NotFound
-    }
-
-    pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
+    pub(crate) fn new(tool: &str, error: &anyhow::Error, fatal: bool) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
         let runtime = error.downcast_ref::<crate::tools::MissingRuntime>();
         Self {
@@ -187,7 +184,43 @@ impl ToolFailure {
                 Problem::Failed
             },
             message: format!("{error:#}"),
+            fatal,
         }
+    }
+}
+
+const LEFT_OUT: &str = "RASP_LEFT_OUT";
+
+pub(crate) fn tell_pipeline(failed: &[ToolFailure]) -> Result<()> {
+    let Some(path) = std::env::var_os(LEFT_OUT).filter(|_| !failed.is_empty()) else {
+        return Ok(());
+    };
+    let mut lines = String::new();
+    for failure in failed {
+        lines.push_str(&serde_json::to_string(failure)?);
+        lines.push('\n');
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, lines.as_bytes()))
+        .with_context(|| format!("cannot write {}", path.display()))
+}
+
+pub(crate) struct LeftOut(tempfile::NamedTempFile);
+
+impl LeftOut {
+    pub(crate) fn of(command: &mut std::process::Command) -> Result<Self> {
+        let file = tempfile::NamedTempFile::new()?;
+        _ = command.env(LEFT_OUT, file.path());
+        Ok(Self(file))
+    }
+
+    pub(crate) fn read(&self) -> Result<Vec<ToolFailure>> {
+        std::fs::read_to_string(self.0.path())?
+            .lines()
+            .map(|line| Ok(serde_json::from_str(line)?))
+            .collect()
     }
 }
 
@@ -855,7 +888,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                         unsaved
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .push(ToolFailure::new("check", &error.into()));
+                            .push(ToolFailure::new("check", &error.into(), true));
                     }
                     file.diagnostics
                 }

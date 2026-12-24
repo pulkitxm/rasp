@@ -1,5 +1,6 @@
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -130,6 +131,7 @@ pub(crate) struct Settings {
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
     embedded: bool,
+    kept_code: AtomicBool,
 }
 
 impl Settings {
@@ -154,6 +156,7 @@ impl Settings {
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
+            kept_code: AtomicBool::new(false),
         }
     }
 
@@ -189,11 +192,25 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
+    format_component(options, language, text, &|| {})
+}
+
+pub(super) fn format_component(
+    options: &Options,
+    language: Language,
+    text: &str,
+    keeps_code: &dyn Fn(),
+) -> Result<String> {
     let mut settings = Settings::new(options, text);
     settings.js.arrow_type_parameter_comma =
         matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
     settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
-    format_with(&Arc::new(settings), language, text)
+    let settings = Arc::new(settings);
+    let formatted = format_with(&settings, language, text);
+    if settings.kept_code.load(Ordering::Relaxed) {
+        keeps_code();
+    }
+    formatted
 }
 
 pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
@@ -479,7 +496,13 @@ fn dispatch<'a>(
     };
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
-        Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
+        Err(EmbeddedError::Syntax(error)) => {
+            let is_block = matches!(language, Language::Js(_) | Language::Css(_));
+            if is_block && request.parent_context_as::<JsInVueTemplate>().is_none() {
+                settings.kept_code.store(true, Ordering::Relaxed);
+            }
+            DispatchResponse::SyntaxError(error)
+        }
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
     }
 }

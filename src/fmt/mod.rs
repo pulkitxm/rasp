@@ -30,7 +30,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,7 +48,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
-use crate::engine::{self, Request};
+use crate::engine::{self, Request, ToolFailure};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -429,6 +429,9 @@ fn format_or_leave(
                     template::format_html(&name, text, format)
                         .map(|formatted| formatted.unwrap_or_else(leave))
                 }
+                oxc::Language::Html(HtmlishVariant::Vue) => {
+                    oxc::format_component(options, language, text, &|| kept.set(Kept::Part))
+                }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
@@ -789,7 +792,7 @@ pub(crate) fn run(
         .collect();
     let mut files = Files::new();
     let mut unformattable = Vec::new();
-    let mut without_formatter = BTreeSet::new();
+    let mut without_formatter = BTreeMap::new();
     for path in crate::tools::in_scope(request.root, selected, true, None)? {
         let rel = engine::relative(request.root, &path);
         if let Some(kind) = Kind::detect(&rel) {
@@ -804,7 +807,9 @@ pub(crate) fn run(
                     missing: None,
                 });
             } else {
-                _ = without_formatter.insert(missing.to_string());
+                _ = without_formatter
+                    .entry(missing.to_string())
+                    .or_insert_with(|| ToolFailure::new(missing.name(), &missing.into(), false));
             }
         }
     }
@@ -862,7 +867,9 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
-    report.notes.extend(without_formatter);
+    let (missing, left_out): (Vec<_>, Vec<_>) = without_formatter.into_iter().unzip();
+    report.notes.extend(missing);
+    engine::tell_pipeline(&left_out)?;
     report.files += unformattable.len();
     report.failed.extend(unformattable);
     let mut broken = BTreeSet::new();

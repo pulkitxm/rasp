@@ -2,8 +2,6 @@ use std::env::consts::{ARCH, OS};
 
 use crate::constraint;
 
-use super::Source;
-
 const NEWEST_RELEASE: u32 = 27;
 
 const DEFAULT_EXPERIMENTS: [&str; 7] = [
@@ -183,11 +181,11 @@ impl Platform {
         }
     }
 
-    pub(super) fn builds(&self, source: &Source<'_>) -> bool {
-        if !self.accepts_name(source.name) {
+    pub(super) fn builds(&self, name: &str, text: &str) -> bool {
+        if !self.accepts_name(name) {
             return false;
         }
-        let header = header(source.text);
+        let header = header(text);
         if header.is_ambiguous {
             return false;
         }

@@ -450,7 +450,7 @@ mod checker {
                                 unsaved
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
+                                    .push(engine::ToolFailure::new("spell", &error.into(), true));
                             })
                             .is_ok()
                     })

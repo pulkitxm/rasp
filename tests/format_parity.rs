@@ -10,6 +10,10 @@ use reference::official;
 fn google_java_format() -> Option<PathBuf> {
     let has_no_release = cfg!(all(target_os = "macos", target_arch = "x86_64"));
     if has_no_release {
+        drop(writeln!(
+            std::io::stderr(),
+            "SKIPPED the comparison with google-java-format: it has no release for macOS on Intel"
+        ));
         return None;
     }
     official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format")

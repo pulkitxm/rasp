@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::tool_key::Key;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, Fixed, Found, Linter};
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 
@@ -685,20 +686,30 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut linted = Linted::default();
     if !available() {
-        return Ok(Vec::new());
+        return Ok(linted);
     }
     let projects = by_project(root, files);
     let chunks: Vec<(&Path, &[PathBuf])> = projects
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
         .collect();
-    let found: Vec<Vec<Found>> = chunks
+    let parts: Vec<Linted> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
+        .map(|(dir, chunk)| {
+            super::lint_batches(Linter::Rubocop.tool(), root, chunk, |rels| {
+                let files: Vec<PathBuf> = rels.iter().map(|rel| root.join(rel)).collect();
+                lint_chunk(root, dir, &files)
+            })
+        })
         .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+    for part in parts {
+        linted.found.extend(part.found);
+        linted.failed.extend(part.failed);
+    }
+    Ok(linted)
 }
 
 fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> {

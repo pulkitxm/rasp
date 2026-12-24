@@ -160,6 +160,221 @@ fn a_go_file_with_broken_syntax_is_reported_without_go() {
     );
 }
 
+const GO_MOD: &str = "module example.com/cart\n\ngo 1.22\n";
+
+fn with_go(dir: &Path, go: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GITHUB_ACTIONS")
+        .env("GOCACHE", dir.join(".cache"))
+        .env("GOMODCACHE", dir.join(".modules"))
+        .env("RASP_GO", go)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn go_files_that_vet_gives_up_on_are_reported_with_and_without_go() {
+    let go = official("RASP_PARITY_GO", "go");
+    let bad = b"package main\n\n// \xff\nfunc main() {}\n".as_slice();
+    let cases: [(&[(&str, &[u8])], &str); 5] = [
+        (
+            &[("a.go", b"package main\n\nimport \"fmt\n\nfunc main() {}\n")],
+            "a.go:3:8: error [govet/compile] string literal not terminated",
+        ),
+        (
+            &[("a.go", b"func main() {}\n")],
+            "a.go:1:1: error [govet/compile] expected 'package', found 'func'",
+        ),
+        (
+            &[("a.go", b"")],
+            "a.go:1:1: error [govet/compile] expected 'package', found 'EOF'",
+        ),
+        (
+            &[("a.go", bad)],
+            "a.go:3:4: error [govet/compile] illegal UTF-8 encoding",
+        ),
+        (
+            &[("a.go", b"package a\n"), ("b.go", b"package b\n")],
+            "b.go:1:9: error [govet/compile] found packages a (a.go) and b (b.go)",
+        ),
+    ];
+    for (files, message) in cases {
+        let dir = project(&[("go.mod", GO_MOD)]);
+        for (name, bytes) in files {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let args = ["lint", "--output-format", "concise"];
+        let mut outputs = vec![without_tools(dir.path(), &args)];
+        outputs.extend(go.as_ref().map(|go| with_go(dir.path(), go, &args)));
+        for output in outputs {
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(1), "{text}");
+            assert!(text.contains(message), "{message}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_go_module_that_is_not_downloaded_is_a_warning_in_every_format() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let dir = project(&[
+        (
+            "go.mod",
+            "module example.com/cart\n\ngo 1.22\n\nrequire example.com/price v1.0.0\n",
+        ),
+        (
+            "main.go",
+            "package main\n\nimport \"example.com/price\"\n\nfunc main() {\n\tprice.Show()\n}\n",
+        ),
+        ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+    ]);
+    for (format, wanted) in [
+        ("pretty", "incomplete"),
+        ("json", "\"fatal\": false"),
+        ("sarif", "\"executionSuccessful\": true"),
+        ("junit", "errors=\"0\""),
+        ("github", "::warning title=rasp go vet"),
+    ] {
+        let output = with_go(dir.path(), &go, &["lint", "--output-format", format]);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{format}: {text}");
+        assert!(text.contains(wanted), "{format}: {text}");
+    }
+    let named = ["lint", "--output-format", "sarif", "main.go"];
+    let output = with_go(dir.path(), &go, &named);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("\"executionSuccessful\": false"), "{text}");
+    for _ in 0..2 {
+        let output = with_go(dir.path(), &go, &["run", "lint"]);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(text.contains("incomplete"), "{text}");
+        assert!(!text.contains("cached"), "{text}");
+    }
+}
+
+#[test]
+fn a_named_file_without_its_tool_is_an_error_in_every_report() {
+    let dir = project(&[("a.rb", "def a; end\n")]);
+    for (format, wanted) in [
+        ("sarif", "\"executionSuccessful\": false"),
+        ("junit", "errors=\"1\""),
+        ("json", "\"fatal\": true"),
+        ("github", "::error title=rasp RuboCop"),
+    ] {
+        let output = without_tools(dir.path(), &["lint", "--output-format", format, "a.rb"]);
+        let text = shown(&output);
+        assert_eq!(output.status.code(), Some(2), "{format}: {text}");
+        assert!(text.contains(wanted), "{format}: {text}");
+    }
+}
+
+#[test]
+fn the_check_run_on_github_agrees_with_the_exit_code() {
+    let dir = project(&[("a.rb", "def a; end\n")]);
+    let conclusion = |args: &[&str], code: i32| {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let api = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let reply = std::thread::spawn(move || {
+            let mut request = server.recv().unwrap();
+            let body: serde_json::Value = serde_json::from_reader(request.as_reader()).unwrap();
+            let answer = r#"{"id": 5, "html_url": "https://github.test/runs/5"}"#;
+            request
+                .respond(tiny_http::Response::from_string(answer))
+                .unwrap();
+            body["conclusion"].as_str().unwrap().to_owned()
+        });
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "github"])
+            .args(args)
+            .current_dir(dir.path())
+            .env("PATH", dir.path())
+            .env("GITHUB_API_URL", api)
+            .env("GITHUB_REPOSITORY", "acme/shop")
+            .env("GITHUB_SHA", "abc123")
+            .env("GITHUB_TOKEN", "test-token")
+            .env("GITHUB_WORKSPACE", dir.path())
+            .env_remove("RASP_GITHUB_TOKEN")
+            .env_remove("RASP_CHECK_NAME")
+            .env_remove("RASP_RUBOCOP")
+            .env_remove("GITHUB_EVENT_PATH")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{}", shown(&output));
+        reply.join().unwrap()
+    };
+    assert_ne!(conclusion(&[], 0), "failure");
+    assert_eq!(conclusion(&["a.rb"], 2), "failure");
+}
+
+#[test]
+fn a_quiet_step_without_a_tool_is_not_stored_as_a_pass() {
+    let dir = project(&[
+        ("b.dart", "void  main() {}\n"),
+        (
+            "rasp.toml",
+            "[tasks.fmt]\nstep = \"fmt\"\nargs = [\"--quiet\"]\n[tasks.lint]\nstep = \"lint\"\nargs = [\"--quiet\", \".\"]\n",
+        ),
+    ]);
+    for task in ["fmt", "fmt", "lint", "lint"] {
+        let text = shown(&without_tools(dir.path(), &["run", task]));
+        assert!(
+            text.contains("incomplete: the Dart SDK could not be found"),
+            "{text}"
+        );
+        assert!(!text.contains("cached"), "{text}");
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_component_with_a_script_that_does_not_parse_is_named() {
+    let dir = project(&[
+        ("a.vue", "<script>\nconst = ;\n</script>\n"),
+        ("b.vue", "<style>\na { color: } }\n</style>\n"),
+        ("c.vue", "<template>\n  <p>{{ size }}</p>\n</template>\n"),
+    ]);
+    let output = without_tools(dir.path(), &["fmt", "--check"]);
+    let text = shown(&output);
+    for name in ["a.vue", "b.vue"] {
+        let note = format!("warning: {name} holds code that does not parse");
+        assert!(text.contains(&note), "{text}");
+    }
+    assert!(!text.contains("c.vue"), "{text}");
+}
+
+#[test]
+fn ruby_without_a_version_is_read_as_the_newest_one() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let dir = project(&[("point.rb", "def point(x, y) =  { x:, y: }\n")]);
+    let fmt = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("fmt")
+            .args(args)
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", &rubocop)
+            .env_remove("RUBOCOP_TARGET_RUBY_VERSION")
+            .output()
+            .unwrap()
+    };
+    let output = fmt(&["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{}", shown(&output));
+    let output = fmt(&[]);
+    assert_eq!(output.status.code(), Some(0), "{}", shown(&output));
+    let text = std::fs::read_to_string(dir.path().join("point.rb")).unwrap();
+    assert_eq!(text, "def point(x, y) = { x:, y: }\n");
+    let output = fmt(&["--check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", shown(&output));
+}
+
 #[test]
 fn a_ruby_file_with_broken_syntax_is_not_reported_as_formatted() {
     let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {

@@ -19,6 +19,7 @@ pub(crate) struct Broken {
     pub(crate) files: &'static [(&'static str, &'static str)],
     pub(crate) named: &'static str,
     pub(crate) caught_by: &'static [&'static str],
+    pub(crate) told_by_fmt: bool,
 }
 
 const EVERY: &[&str] = &["fmt --check", "fmt", "lint"];
@@ -48,6 +49,19 @@ const fn broken(
         files,
         named,
         caught_by,
+        told_by_fmt: false,
+    })
+}
+
+const fn component(files: &'static [(&'static str, &'static str)]) -> Option<Broken> {
+    let [(named, _), ..] = files else {
+        return None;
+    };
+    Some(Broken {
+        files,
+        named,
+        caught_by: &["lint"],
+        told_by_fmt: true,
     })
 }
 
@@ -225,6 +239,20 @@ pub(crate) const LANGUAGES: &[Language] = &[
         ..plain("kotlin")
     },
     Language {
+        support: &[(
+            "pubspec.yaml",
+            "name: cart\nenvironment:\n  sdk: ^3.5.0\n",
+        )],
+        messy: (
+            "lib/cart.dart",
+            "int size( ) {\n  var count = 1;\n  return 1;\n}\n",
+        ),
+        clean: ("lib/clean.dart", "int count() => 1;\n"),
+        broken: broken(&[("lib/broken.dart", "int size( {\n")], EVERY),
+        planted: Some(("dart/unused_local_variable", Level::Error)),
+        ..plain("dart")
+    },
+    Language {
         messy: ("Sources/cart.swift", "let size : Int = 1\n"),
         clean: ("Sources/clean.swift", "let count: Int = 1\n"),
         broken: broken(&[("Sources/broken.swift", "func size( {\n")], FORMATTER),
@@ -256,7 +284,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         messy: ("db/cart.sql", "SELECT a,b from  cart where a = 1\n"),
         clean: ("db/clean.sql", "SELECT a FROM cart\n"),
-        broken: broken(&[("db/broken.sql", "select from where (\n")], &["lint"]),
+        broken: broken(&[("db/broken.sql", "select from where (\n")], EVERY),
         planted: Some(("sqruff/CP01", Level::Error)),
         fixed: true,
         ..plain("sql")
@@ -325,10 +353,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
             "<script setup>\ndebugger\nconst size=1\n</script>\n<template><p>{{size}}</p></template>\n",
         ),
         clean: ("src/Clean.vue", "<template>\n  <p>Hi</p>\n</template>\n"),
-        broken: broken(
-            &[("src/Broken.vue", "<script>\nconst = ;\n</script>\n")],
-            &["lint"],
-        ),
+        broken: component(&[("src/Broken.vue", "<script>\nconst = ;\n</script>\n")]),
         planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
         ..plain("vue")
     },
@@ -338,10 +363,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
             "<script>\ndebugger\nconst size=1\n</script>\n<p>{size}</p>\n",
         ),
         clean: ("src/Clean.svelte", "<p>Hi</p>\n"),
-        broken: broken(
-            &[("src/Broken.svelte", "<script>\nconst = ;\n</script>\n")],
-            &["lint"],
-        ),
+        broken: component(&[("src/Broken.svelte", "<script>\nconst = ;\n</script>\n")]),
         planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
         ..plain("svelte")
     },

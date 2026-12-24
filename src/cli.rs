@@ -1513,7 +1513,7 @@ fn engine_reports(
                     codes.push(2);
                     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
                     let outcome = engine::Outcome {
-                        failed: vec![engine::ToolFailure::new("ruff", &error)],
+                        failed: vec![engine::ToolFailure::new("ruff", &error, true)],
                         ..engine::Outcome::default()
                     };
                     output::render(
@@ -1541,7 +1541,7 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     };
     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
     let outcome = engine::Outcome {
-        failed: vec![engine::ToolFailure::new("oxlint", &error)],
+        failed: vec![engine::ToolFailure::new("oxlint", &error, true)],
         ..engine::Outcome::default()
     };
     output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
@@ -1728,6 +1728,7 @@ struct External {
     outcome: engine::Outcome,
     failures: Vec<tools::EngineFailure>,
     warnings: Vec<String>,
+    named: BTreeSet<tools::Linter>,
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
@@ -1738,34 +1739,28 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
+    let named = lint_targets(setup)
+        .iter()
+        .filter(|target| target.is_file())
+        .filter_map(|target| tools::linter(target))
+        .collect();
+    let (outcome, failures, warnings) =
+        tools::lint(&setup.root, &setup.config, files, options, &named)?;
     Ok(Some(External {
         outcome,
         failures,
         warnings,
+        named,
     }))
 }
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
+        let (fatal, skipped): (Vec<_>, Vec<_>) = self
+            .failures
             .iter()
-            .filter(|target| target.is_file())
-            .filter_map(|target| tools::linter(target))
-            .collect();
-        let (fatal, skipped): (Vec<_>, Vec<_>) =
-            self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
-                    || error.is::<engine::Unsaved>()
-                    || tools::is_refused_fix(error)
-                    || error.is::<tools::managed::NotInstalled>()
-                    || !(linter.builds_the_project()
-                        || error.is::<tools::MissingRuntime>()
-                        || error.is::<tools::FixFailure>()
-                        || error
-                            .downcast_ref::<tools::FileFailure>()
-                            .is_some_and(|file| file.excused))
-            });
+            .partition(|failure| tools::is_fatal(&self.named, failure));
+        engine::tell_pipeline(&self.outcome.failed)?;
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
@@ -1794,12 +1789,8 @@ impl External {
                 first_line(&format!("{failure:#}"))
             )?;
         }
-        for (linter, failure) in &fatal {
-            let mut text = format!("{failure:#}");
-            if failure.is::<crate::child::Stopped>() {
-                let tool = linter.tool();
-                text = format!("{tool} did not finish, so its files were not linted: {text}");
-            }
+        for (_, failure) in &fatal {
+            let text = format!("{failure:#}");
             if told.insert(text.clone()) {
                 writeln!(err, "rasp: {text}")?;
             }
@@ -1878,6 +1869,7 @@ fn unreadable_failures(
             tool: "ruff".to_owned(),
             problem: engine::Problem::FileFailed,
             message: config.message(&setup.root, "linted"),
+            fatal: true,
         })
         .collect()
 }

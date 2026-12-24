@@ -322,9 +322,9 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         "runs": [{
             "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
             "invocations": [{
-                "executionSuccessful": !outcome.failed.iter().any(ToolFailure::is_error),
+                "executionSuccessful": !outcome.failed.iter().any(|failure| failure.fatal),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
-                    "level": if failure.is_error() { "error" } else { "warning" },
+                    "level": if failure.fatal { "error" } else { "warning" },
                     "message": { "text": failure.message },
                     "properties": { "tool": failure.tool, "problem": failure.problem },
                 })).collect::<Vec<_>>(),
@@ -403,12 +403,12 @@ pub(crate) fn github(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Resu
         &outcome.diagnostics,
         Path::new(root),
         &summary,
-        !outcome.failed.is_empty(),
+        outcome.failed.iter().any(|failure| failure.fatal),
     )?;
     for failure in &outcome.failed {
         annotation(
             out,
-            if failure.is_error() {
+            if failure.fatal {
                 "error"
             } else {
                 "warning"
@@ -493,7 +493,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         .values()
         .filter(|ds| ds.iter().any(|d| d.severity == Severity::Error))
         .count();
-    let errors = outcome.failed.iter().filter(|f| f.is_error()).count();
+    let errors = outcome.failed.iter().filter(|f| f.fatal).count();
     let skipped = outcome.failed.len() - errors;
     let tests = (by_file.len() + outcome.failed.len()).max(1);
     writeln!(out, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
@@ -510,7 +510,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         writeln!(out, r#"    <testcase classname="rasp" name="{tool}">"#)?;
         let summary = xml_escape(&crate::engine::describe(std::slice::from_ref(failure)));
         let message = xml_escape(&failure.message);
-        if failure.is_error() {
+        if failure.fatal {
             writeln!(
                 out,
                 r#"      <error message="{summary}" type="rasp">{message}</error>"#

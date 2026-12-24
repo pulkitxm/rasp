@@ -274,8 +274,13 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     if !unread.is_empty() && !report.bundles.is_empty() {
         writeln!(
             std::io::stderr().lock(),
-            "warning: found no file for {} of [i18n] locales, so nothing was checked there",
-            unread.join(", ")
+            "warning: found no file for {} of [i18n] locales, so nothing was checked there{}",
+            unread.join(", "),
+            if ctx.config.i18n.source.is_none() {
+                "; set source when one of them is the language of the default files"
+            } else {
+                ""
+            }
         )?;
     }
     let mut out = std::io::stdout().lock();

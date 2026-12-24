@@ -14,6 +14,7 @@ use std::io::Write as _;
 use std::process::Stdio;
 
 use languages::{LANGUAGES, Language, Level};
+use quick_xml::events::Event;
 use sandbox::{Run, Sandbox, run};
 use serde_json::Value;
 
@@ -89,8 +90,8 @@ macro_rules! languages {
 }
 
 languages! {
-    python, javascript, typescript, react, next, rust, go, ruby, java, kotlin, swift, c, shell,
-    sql, dockerfile, yaml, toml, json, markdown, css, html, graphql, vue, svelte, php, terraform,
+    python, javascript, typescript, react, next, rust, go, ruby, java, kotlin, dart, swift, c,
+    shell, sql, dockerfile, yaml, toml, json, markdown, css, html, graphql, vue, svelte, php, terraform,
     protobuf, actions,
 }
 
@@ -169,6 +170,7 @@ fn with_toolchain(repo: &Sandbox, args: &[&str]) -> Run {
         ("RASP_RUBOCOP", "RASP_PARITY_RUBOCOP"),
         ("RASP_SWIFT_FORMAT", "RASP_PARITY_SWIFT_FORMAT"),
         ("RASP_JAVA", "RASP_PARITY_JAVA"),
+        ("RASP_DART", "RASP_PARITY_DART"),
     ] {
         if let Some(path) = std::env::var_os(reference) {
             _ = command.env(variable, path);
@@ -336,13 +338,20 @@ fn a_broken_file_is_never_clean(language: &Language) {
             assert_eq!(named.code, Some(2), "{named}");
             continue;
         }
-        assert!(
-            matches!(run.code, Some(1 | 2)),
-            "a broken {} file passed: {run}",
-            language.name
-        );
+        let refused = if command.starts_with("fmt") {
+            run.code == Some(2)
+        } else {
+            matches!(run.code, Some(1 | 2))
+        };
+        assert!(refused, "a broken {} file passed: {run}", language.name);
         assert!(holds(&run, broken.named), "{run}");
         assert_eq!(repo.files(), start, "{run}");
+    }
+    if broken.told_by_fmt {
+        let repo = Sandbox::repo(&[language.support, broken.files].concat());
+        let run = with_toolchain(&repo, &["fmt", "--check", "."]);
+        assert!(run.stderr.contains("does not parse"), "{run}");
+        assert!(holds(&run, broken.named), "{run}");
     }
 }
 
@@ -458,6 +467,41 @@ fn lint() {
             .exits(2)
             .err("no such path"),
     );
+}
+
+#[test]
+fn every_report_format_can_be_read_and_names_the_problem() {
+    let repo = shop();
+    repo.write("src/trap.py", "import os\n");
+    repo.write("notes.txt", "one  \n");
+    let wanted = [
+        ("lint", "--output-format", "trap.py", "F401"),
+        ("check", "--format", "notes.txt", "trailing-whitespace"),
+    ];
+    for (command, flag, file, rule) in wanted {
+        for format in ["json", "sarif", "gitlab", "junit", "github", "concise"] {
+            let run = repo.rasp(&[command, flag, format]).exits(1);
+            assert!(holds(&run, file), "{run}");
+            assert!(holds(&run, rule), "{run}");
+            match format {
+                "json" | "sarif" | "gitlab" => drop(run.json()),
+                "junit" => {
+                    let mut reader = quick_xml::Reader::from_str(&run.stdout);
+                    let mut failures = 0;
+                    loop {
+                        match reader.read_event().unwrap() {
+                            Event::Start(tag) if tag.name().as_ref() == "failure" => failures += 1,
+                            Event::Eof => break,
+                            _ => {}
+                        }
+                    }
+                    assert!(failures > 0, "{run}");
+                }
+                "github" => assert!(run.stdout.contains("::error "), "{run}"),
+                _ => assert!(run.stdout.contains(":1:"), "{run}"),
+            }
+        }
+    }
 }
 
 fn spell() {

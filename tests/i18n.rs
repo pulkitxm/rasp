@@ -335,7 +335,12 @@ fn a_configured_locale_without_a_file_is_named() {
         write(dir.path(), "rasp.toml", &format!("[i18n]\n{settings}\n"));
         let out = rasp(dir.path(), &["i18n", "check", "--no-usage", "--quiet"]);
         assert_ne!(out.status.code(), Some(2), "{}", text(&out.stderr));
-        text(&out.stderr).contains("warning: found no file for fr of [i18n] locales")
+        let told = text(&out.stderr);
+        if told.contains("found no file") {
+            let hint = "; set source when";
+            assert_ne!(told.contains(hint), settings.contains("source"), "{told}");
+        }
+        told.contains("warning: found no file for fr of [i18n] locales")
     };
     let web = ["locales/en.json", "locales/de.json"];
     assert!(named(&web, "locales = [\"de\", \"fr\"]"));

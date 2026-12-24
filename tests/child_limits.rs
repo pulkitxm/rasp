@@ -115,6 +115,39 @@ fn a_batched_java_format_past_the_time_limit_fails_its_files() {
     assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
+#[test]
+fn a_linter_past_the_time_limit_names_every_file_it_did_not_check() {
+    let dir = project("[limits]\ntimeout = 1\n");
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "slow", slow_body());
+    for (tool, names) in [
+        ("RASP_RUBOCOP", ["a.rb", "b.rb"]),
+        ("RASP_DART", ["a.dart", "b.dart"]),
+    ] {
+        for name in names {
+            std::fs::write(dir.path().join(name), "\n").unwrap_or_else(|error| panic!("{error}"));
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1")
+            .env(tool, &slow)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let text = text(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        for name in names {
+            assert!(
+                text.contains(&format!("could not lint {name}: slow timed out after")),
+                "{name}: {text}"
+            );
+            std::fs::remove_file(dir.path().join(name)).unwrap_or_else(|error| panic!("{error}"));
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_formatter_past_the_memory_limit_fails_its_file() {

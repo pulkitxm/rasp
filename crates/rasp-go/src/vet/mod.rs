@@ -9,6 +9,7 @@ mod structtag;
 mod tests;
 mod unreachable;
 
+use std::borrow::Cow;
 use std::thread;
 
 use bumpalo::Bump;
@@ -16,7 +17,7 @@ use bumpalo::Bump;
 use crate::ast::{Comments, Expr, File};
 use crate::parser::ParseFailure;
 use crate::source::{Lines, Pos};
-use crate::{DEEP_STACK, DEEPEST_NESTING, FormatError, parser, printer};
+use crate::{DEEP_STACK, DEEPEST_NESTING, FormatError, SyntaxError, parser, printer};
 
 use names::{Names, Package};
 use platform::Platform;
@@ -24,7 +25,7 @@ use platform::Platform;
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
     pub name: &'a str,
-    pub text: &'a str,
+    pub text: &'a [u8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +36,8 @@ pub struct Finding {
     pub analyzer: &'static str,
     pub message: String,
 }
+
+pub const COMPILE: &str = "compile";
 
 struct Parsed<'s> {
     name: &'s str,
@@ -104,23 +107,49 @@ fn check_package(files: &[Parsed<'_>], findings: &mut Vec<Finding>) {
     }
 }
 
-fn is_one_package(files: &[Parsed<'_>]) -> bool {
-    files
-        .windows(2)
-        .all(|pair| pair[0].package() == pair[1].package())
-}
-
-fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFailure> {
-    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING)?;
+fn parse<'s>(arena: &'s Bump, name: &'s str, text: &'s str) -> Result<Parsed<'s>, ParseFailure> {
+    let parsed = parser::parse_file(arena, text, DEEPEST_NESTING)?;
     Ok(Parsed {
-        name: source.name,
+        name,
         lines: parsed.lines,
         file: parsed.file,
         comments: parsed.comments,
     })
 }
 
-fn syntax_error(source: &Source<'_>, failure: ParseFailure) -> Finding {
+fn illegal_encoding(text: &[u8]) -> Option<SyntaxError> {
+    let legal = std::str::from_utf8(text).err()?.valid_up_to();
+    let before = text.get(..legal)?;
+    Some(SyntaxError {
+        line: 1 + before.iter().filter(|byte| **byte == b'\n').count(),
+        column: 1 + before.iter().rev().take_while(|byte| **byte != b'\n').count(),
+        message: "illegal UTF-8 encoding".to_owned(),
+    })
+}
+
+fn second_package(files: &[Parsed<'_>], findings: &mut Vec<Finding>) {
+    let Some(first) = files.first() else {
+        return;
+    };
+    let Some(other) = files.iter().find(|file| file.package() != first.package()) else {
+        return;
+    };
+    let pos = other.file.name.as_ident().map_or(Pos::NONE, |name| name.pos);
+    let message = format!(
+        "found packages {} ({}) and {} ({})",
+        first.package(),
+        first.name,
+        other.package(),
+        other.name
+    );
+    Report {
+        source: other,
+        findings,
+    }
+    .add(COMPILE, pos, message);
+}
+
+fn syntax_error(name: &str, failure: ParseFailure) -> Finding {
     let (line, column, message) = match failure {
         ParseFailure::Error(FormatError::Syntax(error)) | ParseFailure::TooDeep(error) => {
             (error.line, error.column, error.message)
@@ -128,10 +157,10 @@ fn syntax_error(source: &Source<'_>, failure: ParseFailure) -> Finding {
         ParseFailure::Error(error) => (1, 1, error.to_string()),
     };
     Finding {
-        file: source.name.to_owned(),
+        file: name.to_owned(),
         line,
         column,
-        analyzer: "compile",
+        analyzer: COMPILE,
         message,
     }
 }
@@ -146,12 +175,20 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
         if source.name.starts_with(['_', '.']) {
             continue;
         }
-        let is_built = platform.builds(source);
-        let parsed = match parse(&arena, source) {
+        let text = match String::from_utf8_lossy(source.text) {
+            Cow::Borrowed(text) => text,
+            Cow::Owned(text) => arena.alloc_str(&text),
+        };
+        let is_built = platform.builds(source.name, text);
+        let outcome = illegal_encoding(source.text).map_or_else(
+            || parse(&arena, source.name, text),
+            |error| Err(ParseFailure::Error(FormatError::Syntax(error))),
+        );
+        let parsed = match outcome {
             Ok(parsed) => parsed,
             Err(failure) => {
                 if is_built {
-                    findings.push(syntax_error(source, failure));
+                    findings.push(syntax_error(source.name, failure));
                 }
                 continue;
             }
@@ -164,12 +201,11 @@ fn check_directory(sources: &[Source<'_>], findings: &mut Vec<Finding>) {
             package.push(parsed);
         }
     }
-    let is_empty = package.is_empty() && external_test.is_empty();
-    if !findings.is_empty()
-        || is_empty
-        || !is_one_package(&package)
-        || !is_one_package(&external_test)
-    {
+    if findings.is_empty() {
+        second_package(&package, findings);
+        second_package(&external_test, findings);
+    }
+    if !findings.is_empty() || package.is_empty() && external_test.is_empty() {
         return;
     }
     for source in &ignored {

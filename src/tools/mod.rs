@@ -34,7 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -109,10 +109,6 @@ impl Linter {
             Self::Sqruff => "sqruff",
         }
     }
-
-    pub(crate) const fn builds_the_project(self) -> bool {
-        matches!(self, Self::Govet | Self::Clippy | Self::Dart)
-    }
 }
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
@@ -136,6 +132,35 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct NotBuilt(String);
+
+impl std::fmt::Display for NotBuilt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotBuilt {}
+
+fn could_not_build(output: &Output, message: String) -> anyhow::Error {
+    if output.status.code().is_some() {
+        NotBuilt(message).into()
+    } else {
+        anyhow::Error::msg(message)
+    }
+}
+
+pub(crate) fn is_fatal(named: &BTreeSet<Linter>, (linter, error): &EngineFailure) -> bool {
+    let excused = error.is::<MissingRuntime>()
+        || error.is::<FixFailure>()
+        || error.is::<NotBuilt>()
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|file| file.excused);
+    named.contains(linter) || !excused
+}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -631,11 +656,14 @@ fn collect(
         }
         drop(prepared.insert(linter, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
+    let engines: Vec<(Linter, Vec<PathBuf>)> = work
+        .iter()
+        .map(|(linter, files, _)| (*linter, files.clone()))
+        .collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
         run_linter(linter, root, config, &files, options, track)
     });
-    for (linter, result) in engines.into_iter().zip(results) {
+    for ((linter, sent), result) in engines.into_iter().zip(results) {
         match result {
             Ok(Ok(linted)) => {
                 if let Some(ready) = prepared.remove(&linter) {
@@ -649,7 +677,18 @@ fn collect(
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
             }
-            Ok(Err(error)) => failures.push((linter, error)),
+            Ok(Err(error)) => match error.downcast::<crate::child::Stopped>() {
+                Ok(stopped) => failures.extend(sent.into_iter().map(|file| {
+                    let failure = FileFailure {
+                        tool: linter.tool(),
+                        path: engine::relative(root, &file),
+                        reason: stopped.to_string(),
+                        excused: false,
+                    };
+                    (linter, failure.into())
+                })),
+                Err(error) => failures.push((linter, error)),
+            },
             Err(panic) => failures.push((
                 linter,
                 anyhow::anyhow!(
@@ -835,12 +874,12 @@ fn run_linter(
         Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
-        Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Mago => return php::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -940,20 +979,6 @@ impl MissingRuntime {
     pub(crate) const fn name(&self) -> &'static str {
         self.needed.name
     }
-}
-
-pub(crate) fn missing_runtimes_in(log: &str) -> Vec<ToolFailure> {
-    log.lines()
-        .filter_map(|line| {
-            let message = line.strip_prefix("warning: ")?;
-            let (tool, _) = message.split_once(" is not installed, so ")?;
-            Some(ToolFailure {
-                tool: tool.to_owned(),
-                problem: engine::Problem::NotFound,
-                message: message.to_owned(),
-            })
-        })
-        .collect()
 }
 
 impl std::fmt::Display for MissingRuntime {
@@ -1111,6 +1136,7 @@ pub(crate) fn lint(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
+    named: &BTreeSet<Linter>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
@@ -1196,7 +1222,10 @@ pub(crate) fn lint(
     warnings.extend(partly);
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|failure| {
+            let (linter, error) = failure;
+            ToolFailure::new(linter.tool(), error, is_fatal(named, failure))
+        })
         .collect();
     outcome
         .failed

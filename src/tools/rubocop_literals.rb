@@ -170,6 +170,26 @@ module NameBrokenSyntax
   end
 end
 
+module ReadAsNewest
+  private
+
+  def get_processed_source(*, **)
+    source = super
+    return source if source.valid_syntax? || !@options[:fix_layout] || configured?(source.config)
+
+    newest = RuboCop::TargetRuby.supported_versions.max
+    source.class.new(source.raw_source, newest, source.path).tap do |newer|
+      newer.config = source.config
+      newer.registry = source.registry
+    end
+  end
+
+  def configured?(config)
+    !RuboCop::TargetRuby.new(config).source.is_a?(RuboCop::TargetRuby::Default)
+  end
+end
+
+RuboCop::Runner.prepend(ReadAsNewest)
 RuboCop::CLI::Command::ExecuteRunner.prepend(NameBrokenSyntax::Refuse)
 RuboCop::Cop::Commissioner.prepend(NameBrokenSyntax)
 RuboCop::Cop::Base.prepend(KeepCode)

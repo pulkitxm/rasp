@@ -591,11 +591,12 @@ fn clippy(
         });
     }
     if !output.status.success() && found.is_empty() {
-        bail!(
+        let failed = format!(
             "cargo clippy failed in {}: {}",
             workspace.display(),
             super::reason(&output)
         );
+        return Err(super::could_not_build(&output, failed));
     }
     Ok(found)
 }
