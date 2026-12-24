@@ -894,6 +894,19 @@ impl Outline {
                 .is_some_and(|line| line.matches('>').count() < self.quotes)
     }
 
+    fn is_of_a_directive(&self, node: &Node) -> bool {
+        let before = node
+            .position()
+            .and_then(|position| self.source.get(..position.start.offset))
+            .unwrap_or_default();
+        let named = before
+            .strip_suffix(']')
+            .and_then(|label| label.rsplit_once('['))
+            .map_or(before, |(named, _)| named);
+        let head = named.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'));
+        head.len() < named.len() && head.ends_with(':')
+    }
+
     fn template_tabs(&self, node: &Node) -> Option<Item> {
         let position = node.position()?;
         let end = node
@@ -1028,6 +1041,8 @@ impl Outline {
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if is_space(value) {
                     let _ = self.space.get_or_insert(' ');
+                } else if self.is_of_a_directive(node) {
+                    self.leaf(format!("attributes {value}"));
                 } else {
                     self.flush();
                     self.items.extend(self.template_tabs(node));

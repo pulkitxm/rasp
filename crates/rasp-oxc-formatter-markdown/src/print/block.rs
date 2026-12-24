@@ -20,7 +20,7 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
-    attribute_lines::ends_in_attribute_line,
+    attribute_lines::{ends_in_attribute_line, starts_with_attribute_line},
     context::{Container, DirectiveAround, MarkdownFormatContext},
     options::ProseWrap,
 };
@@ -450,6 +450,10 @@ pub fn double_gap(
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
     let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
         && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
+    let attributes_above_underline = matches!(node, Block::Heading(h) if matches!(h.kind, HeadingKind::Setext { .. }))
+        && starts_with_attribute_line(
+            ctx.source_text().slice_range(node.span().start, node.span().end),
+        );
     let liquid =
         !rule_below_attributes && (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)));
     let directive_in_text = matches!(
@@ -473,6 +477,7 @@ pub fn double_gap(
                 || html_after_paragraph
                 || list_in_python_paragraph
                 || liquid
+                || attributes_above_underline
                 || directive_in_text
                 || remainder_after_definition())))
 }

@@ -587,6 +587,21 @@ fn a_brace_in_an_attribute_of_an_admonition_is_text() {
 }
 
 #[test]
+fn the_attributes_of_a_directive_beside_an_element_are_no_code() {
+    for text in [
+        "<Icon />\n::youtube{id=\"abc\"}\n",
+        "<Icon /> a :b[c d]{d=\"1\"} x\n",
+        "<p>:b{d=\"1\"}</p>\n",
+    ] {
+        assert_eq!(
+            formatted(&format!("*  x\n\n{text}")),
+            format!("- x\n\n{text}")
+        );
+    }
+    assert_eq!(formatted("<Icon />  a: {b+1}\n"), "<Icon /> a: {b + 1}\n");
+}
+
+#[test]
 fn a_lone_plus_below_a_line_break_is_no_list() {
     assert_kept("*  x\n\na  \n+\n", "change what MDX reads");
     assert_kept("1.  x\n+\n", "change what MDX reads");

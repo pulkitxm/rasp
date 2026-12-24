@@ -651,7 +651,6 @@ pub(crate) fn format_file(
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
-            grows: true,
             format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
         };
         let settled = stable::settle(text, &printer.format)
@@ -1026,7 +1025,6 @@ fn native(
     let kept = Cell::default();
     let printer = Printer {
         yaml: yaml_in(kind),
-        grows: true,
         format: |text: &str| format_with_blocks(path, kind, text, options, mode, &kept),
     };
     let settled = stable::settle(text, &printer.format)
@@ -1134,7 +1132,6 @@ fn external_printer<'a>(
 ) -> Printer<impl Fn(&str) -> Result<String> + use<'a>> {
     Printer {
         yaml: Yaml::None,
-        grows: !crate::tools::compares_code(path),
         format: move |text: &str| crate::tools::format(tool, path, text, config),
     }
 }

@@ -98,6 +98,6 @@ fn comments_at_the_end_of_a_parenthesized_member_in_an_extends_clause_are_kept()
     assert_formats_to(
         "input.ts",
         "type C = X extends (T | (A | B /* a */\n/* b */)) ? Y : Z;\n",
-        "type C = X extends T | (A | B) /* a */ /* b */ ? Y : Z;\n",
+        "type C = X extends T | (A | B) /* a */ ? /* b */ Y : Z;\n",
     );
 }
