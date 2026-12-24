@@ -71,24 +71,21 @@ fn fold_tag_lines<'a>(
     let joined = join_tag_lines(&found, source, outside)?;
     let source = allocator.alloc_str(&joined.text);
     let ret = Parser::new(allocator, source).parse();
-    continue_their_paragraphs(&ret.root, source, &joined.lines).then_some((
-        source,
-        joined.outside,
-        ret,
-    ))
+    continue_their_blocks(&ret.root, source, &joined.lines).then_some((source, joined.outside, ret))
 }
 
-fn continue_their_paragraphs(root: &Root<'_>, source: &str, lines: &[(usize, usize)]) -> bool {
-    let mut paragraphs = Vec::new();
+fn continue_their_blocks(root: &Root<'_>, source: &str, lines: &[(usize, usize)]) -> bool {
+    let mut blocks = Vec::new();
     visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
-        if let Block::Paragraph(paragraph) = block {
-            paragraphs.push((paragraph.span.start as usize, paragraph.span.end as usize));
-        }
+        let span = match block {
+            Block::Paragraph(paragraph) => paragraph.span,
+            Block::Definition(definition) => definition.span,
+            _ => return,
+        };
+        blocks.push((span.start as usize, span.end as usize));
     });
     lines.iter().all(|(text, tag)| {
-        paragraphs
-            .binary_search_by_key(text, |paragraph| paragraph.0)
-            .is_ok_and(|at| *tag < paragraphs[at].1)
+        blocks.binary_search_by_key(text, |block| block.0).is_ok_and(|at| *tag < blocks[at].1)
     })
 }
 
