@@ -2111,7 +2111,7 @@ type Name = Row[/* the
   key */ "name"];
 ```
 
-For `(Row /* the` and `key */)["name"]` on the next line, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment stands beside it, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment stands beside it, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
 
 ## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
 
@@ -2134,7 +2134,7 @@ Prettier 3.10.3 needs two runs and then prints one comment, `// the second line 
   "base";
 ```
 
-When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()`, a media query or an interpolated path it also puts every path on its own line and indents the first one by one more step. It does the same after a `//` comment when the first path is interpolated and a media query follows.
+When the comment spans several lines, Prettier 3.10.3 prints the paths on the line where the comment ends. rasp starts a new line behind the comment. In a list with a `url()`, a media query or an interpolated path it also puts every path on its own line and indents the first one by one more step. It does the same after a `//` comment when a media query follows the first path.
 
 After a `//` comment Prettier keeps a media query on the line of its path and puts every path of a list on its own line. rasp starts a new line before the media query of a single path, and keeps `url(a.css), url(b.css)` on one line. A list of plain paths prints the same in both.
 

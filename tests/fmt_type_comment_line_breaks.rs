@@ -57,7 +57,7 @@ fn a_suppressed_type_before_a_comment_of_several_lines_stays_as_written() {
         ),
         (
             "let a:(A /* prettier-ignore */)[/* c\n d */]=1\n",
-            "let a: (A /* prettier-ignore */)[/* c\n d */] = 1;\n",
+            "let a: A /* prettier-ignore */[/* c\n d */] = 1;\n",
         ),
         (
             "type X = (A /* prettier-ignore */ /* c\n d */) extends B?C:D\n",
@@ -96,6 +96,14 @@ fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
         (
             "class C { n(): asserts this is // a\n// b\nB { return 1 } }\n",
             "class C {\n  n(): asserts this is // a\n    // b\n    B {\n    return 1;\n  }\n}\n",
+        ),
+        (
+            "type X = A extends\n// a\n// prettier-ignore\nC|D ? 1 : 2;\n",
+            "type X = A extends\n  // a\n  // prettier-ignore\n  C|D\n  ? 1\n  : 2;\n",
+        ),
+        (
+            "function f(x): asserts x /* a\n b */ is A {}\n",
+            "function f(x): asserts x /* a\n b */ is A {}\n",
         ),
         (
             "type X = A[ // a\n// b\n'c'];\n",

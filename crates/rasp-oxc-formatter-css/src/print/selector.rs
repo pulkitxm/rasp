@@ -201,7 +201,7 @@ pub(super) fn write_complex_selector<'a>(
     let span = to_span(complex.span());
     let holds_comment = has_comments_between(span.start, span.end, f);
     if holds_comment && !holds_placeholder(span, f) {
-        value::write_verbatim(span, f);
+        value::write_verbatim_value(span, f);
         return;
     }
     write_relative_selector(None, complex, f);

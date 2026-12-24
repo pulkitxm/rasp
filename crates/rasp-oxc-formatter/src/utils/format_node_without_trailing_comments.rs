@@ -1,9 +1,10 @@
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::TSType};
 use oxc_span::GetSpan;
 
 use crate::{
     Format, format_args,
     formatter::{JsFormatContext, JsFormatter, prelude::*, trivia::FormatTrailingComments},
+    print::union_operand,
     utils::typecast::cast_target_end,
     write,
 };
@@ -44,8 +45,9 @@ pub fn is_suppressed_across_lines(start: u32, next_start: u32, f: &JsFormatter<'
         return false;
     }
     let (_, behind_token) = f.comments().split_at_token_before(next_start);
-    let before_len = comments.len().saturating_sub(behind_token.len());
-    comments[..before_len].iter().any(|comment| f.comments().is_suppression_comment(comment))
+    let before_token = &comments[..comments.len().saturating_sub(behind_token.len())];
+    before_token.iter().any(Comment::is_multiline_block)
+        && before_token.iter().any(|comment| f.comments().is_suppression_comment(comment))
 }
 
 pub struct FormatBeforeSameLineToken<'b, T> {
@@ -79,6 +81,15 @@ impl<T> FormatBeforeSameLineToken<'_, T> {
             [init @ .., _] if init.iter().any(Comment::is_line) => Some(init[0].span.start),
             _ => None,
         }
+    }
+
+    pub fn leaves_line_comments_to(&self, right: &TSType<'_>, f: &JsFormatter<'_, '_>) -> bool {
+        union_operand(right).is_some()
+            && !f
+                .comments()
+                .comments_before(self.next_start)
+                .iter()
+                .any(|comment| f.comments().is_suppression_comment(comment))
     }
 }
 

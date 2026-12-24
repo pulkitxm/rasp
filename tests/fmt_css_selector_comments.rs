@@ -53,3 +53,15 @@ fn a_comment_in_a_nest_or_supports_selector_stays_in_place() {
 fn a_comment_in_a_custom_selector_stays_in_place() {
     assert_matches_prettier("rules.scss", CUSTOM_SELECTOR);
 }
+
+#[test]
+fn the_comments_before_and_in_an_extended_selector_stay_in_place() {
+    let source = ".a{&:extend(.b, /* x */ .c /* y */ .d);}";
+    let formatted = ".a {\n  &:extend(.b, /* x */ .c /* y */ .d);\n}\n";
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [source, formatted] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "a.less", source);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), formatted);
+    }
+}
