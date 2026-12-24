@@ -543,6 +543,10 @@ pub(super) fn may_be_clickhouse(signs: &Signs) -> bool {
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let is_shown = |dialect: &DialectKind| {
+        let mut choices = signs.choices.iter();
+        choices.any(|choice| choice.dialect == *dialect && choice.sign != Sign::Parser)
+    };
     let because = |sign| {
         move |dialect: &DialectKind| Choice {
             dialect: *dialect,
@@ -553,7 +557,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     };
     let kin = KIN
         .iter()
-        .filter(move |kin| kin.iter().any(is_tried))
+        .filter(move |kin| kin.iter().any(is_shown))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
