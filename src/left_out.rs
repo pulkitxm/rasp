@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crate::style::plural;
 
@@ -36,7 +36,7 @@ const RUFF_LEAVES_OUT: [&str; 24] = [
 
 static FOLDERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 static READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED_READ: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PYTHON: Mutex<BTreeMap<PathBuf, BTreeSet<PathBuf>>> = Mutex::new(BTreeMap::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
@@ -88,7 +88,7 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
         }
     }
     insert(&READ, folders);
-    insert(&NAMED_READ, own);
+    insert_named(own);
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -104,6 +104,13 @@ fn insert(places: &Mutex<BTreeSet<PathBuf>>, new: impl IntoIterator<Item = PathB
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .extend(new);
+}
+
+fn insert_named(files: impl IntoIterator<Item = PathBuf>) {
+    NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(files);
 }
 
 pub(crate) fn was_read(file: &Path) -> bool {
@@ -123,13 +130,10 @@ pub(crate) fn holds_read(folder: &Path) -> bool {
 }
 
 pub(crate) fn linted_by_ruff() {
-    for (ledger, places) in [&READ, &NAMED_READ]
-        .into_iter()
-        .zip(crate::python::places_read())
-    {
-        let real = |place: PathBuf| plain(&place.canonicalize().unwrap_or(place));
-        insert(ledger, places.into_iter().map(real));
-    }
+    let real = |place: PathBuf| canonical(&place);
+    let [folders, files] = crate::python::places_read();
+    insert(&READ, folders.into_iter().map(real));
+    insert_named(files.into_iter().map(real));
 }
 
 fn is_left_out_by_ruff(name: Option<&OsStr>) -> bool {
@@ -143,11 +147,16 @@ pub(crate) fn is_hidden_from_ruff(folder: &Path) -> bool {
         || (folder.file_name().is_some_and(is_hidden) && is_left_out_by_ruff(folder.file_name()))
 }
 
+pub(crate) fn is_below_a_left_out_name(file: &Path) -> bool {
+    file.parent()
+        .is_some_and(|parent| parent.iter().any(|name| is_left_out_by_ruff(Some(name))))
+}
+
 pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
-    if targets.contains(file) || !parent.iter().any(|name| is_left_out_by_ruff(Some(name))) {
+    if !is_below_a_left_out_name(file) || targets.contains(file) {
         return;
     }
     let folder = parent
@@ -190,7 +199,11 @@ pub(crate) fn start_afresh() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
-    for folders in [&FOLDERS, &READ, &NAMED_READ] {
+    NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    for folders in [&FOLDERS, &READ] {
         folders
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

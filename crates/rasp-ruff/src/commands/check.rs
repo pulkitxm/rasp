@@ -3,7 +3,7 @@ use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -14,7 +14,7 @@ use log::{debug, warn};
 use rayon::prelude::*;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
@@ -33,34 +33,33 @@ use crate::diagnostics::Diagnostics;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
 static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
-static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED_READ: LazyLock<Mutex<FxHashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 
 fn remember(path: &Path, named: bool) {
-    let (kept, places) = if named {
-        (Some(path), &NAMED_READ)
-    } else {
-        (path.parent(), &FOLDERS_READ)
-    };
-    let mut read = places.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(kept) = kept
-        && !read.contains(kept)
+    if named {
+        let path = path.to_path_buf();
+        NAMED_READ
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path);
+        return;
+    }
+    let mut read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(folder) = path.parent()
+        && !read.contains(folder)
     {
-        read.insert(kept.to_path_buf());
+        read.insert(folder.to_path_buf());
     }
 }
 
-pub fn folders_read() -> BTreeSet<PathBuf> {
-    FOLDERS_READ
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+pub fn folders_read() -> Vec<PathBuf> {
+    let read = FOLDERS_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    read.iter().cloned().collect()
 }
 
-pub fn named_read() -> BTreeSet<PathBuf> {
-    NAMED_READ
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+pub fn named_read() -> Vec<PathBuf> {
+    let read = NAMED_READ.lock().unwrap_or_else(PoisonError::into_inner);
+    read.iter().cloned().collect()
 }
 
 pub fn linted_files() -> usize {

@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal, Read, Write};
@@ -1338,12 +1339,26 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text).components().collect());
+        let target = cwd.join(text);
+        targets.push(if is_plain(text) {
+            target
+        } else {
+            target.components().collect()
+        });
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
     }
     targets
+}
+
+fn is_plain(path: &str) -> bool {
+    !cfg!(windows)
+        && path
+            .strip_prefix('/')
+            .unwrap_or(path)
+            .split('/')
+            .all(|part| !matches!(part, "" | "."))
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
@@ -1372,7 +1387,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         setup.extras.affected.as_deref(),
     )?;
     let targets = lint_targets(setup);
-    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
@@ -1382,6 +1397,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
         if python::is_python(&path)
+            && crate::left_out::is_below_a_left_out_name(&path)
             && only.as_ref().is_none_or(|only| {
                 only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
             })
@@ -2232,12 +2248,14 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
     let is_below = |path: &Path, leaves_out: fn(&Path) -> bool| {
-        path.ancestors()
-            .take_while(|dir| !starts.contains(dir))
-            .skip(1)
-            .any(leaves_out)
+        path.ancestors().skip(1).any(leaves_out)
+            && path
+                .ancestors()
+                .take_while(|dir| !starts.contains(dir))
+                .skip(1)
+                .any(leaves_out)
     };
     for path in missing.into_iter().chain(tools::walk_sources(&present)) {
         python = python

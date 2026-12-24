@@ -839,7 +839,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
-pub(crate) fn places_read() -> [std::collections::BTreeSet<PathBuf>; 2] {
+pub(crate) fn places_read() -> [Vec<PathBuf>; 2] {
     [ruff::folders_read(), ruff::named_read()]
 }
 
