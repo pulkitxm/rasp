@@ -243,7 +243,8 @@ fn a_rule_that_looks_at_a_whole_folder_checks_every_file_again() {
     let packages = CONFIG.replace("EXTRA", r#"<module name="JavadocPackageCheck"/>"#);
     let project = Project::new(&[("checkstyle.xml", &packages)]);
     assert!(is_kept(&project, &[]));
-    project.write("project/src/B.java", "class B { }\n");
+    let source = "class B { int a = document(1); }\n";
+    project.write("project/src/B.java", source);
     assert!(is_kept(&project, &[]));
     project.write("project/src/package.html", "<p>about</p>\n");
     assert!(is_kept(&project, &[]));

@@ -91,8 +91,11 @@ pub(super) fn key(root: &Path, options: &JavaLint) -> Option<Key> {
     Some(key)
 }
 
-pub(super) fn reads_more(_: &Path, bytes: &[u8]) -> bool {
-    READS_MORE.is_match(bytes)
+pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
+    let is_source = path
+        .extension()
+        .is_some_and(|extension| extension == "java" || extension == "html");
+    !is_source && READS_MORE.is_match(bytes)
 }
 
 fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
