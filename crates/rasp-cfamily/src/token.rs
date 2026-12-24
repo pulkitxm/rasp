@@ -467,25 +467,37 @@ pub fn is_a_declaration<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
     if is_specifier(first) {
         return true;
     }
+    if first == "[" {
+        return codes.next() == Some("[")
+            && codes.next().is_some_and(is_word)
+            && matches!(codes.next(), Some("]" | "(" | "::" | ","));
+    }
     if !is_word(first) || is_a_statement_word(first) {
         return false;
     }
-    let is_grouped = codes.next_if(|code| *code == "(").is_some();
-    let mut is_pointer = false;
-    while let Some(code) = codes.next_if(|code| *code == "*" || is_specifier(code)) {
-        is_pointer |= code == "*";
+    let is_a_name = |code: &str| is_word(code) && !is_a_statement_word(code);
+    match codes.next() {
+        Some("*" | "<") => true,
+        Some("(") => {
+            let is_a_declarator = codes.peek().is_some_and(|code| matches!(*code, "*" | "^"));
+            let mut depth = 1_usize;
+            for code in codes.by_ref() {
+                match code {
+                    "(" => depth += 1,
+                    ")" => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    break;
+                }
+            }
+            codes.next().is_some_and(|next| {
+                next == "*" || is_a_name(next) || is_a_declarator && matches!(next, "(" | "[")
+            })
+        }
+        Some(next) => is_a_name(next),
+        None => false,
     }
-    if is_grouped && !is_pointer
-        || !codes
-            .next()
-            .is_some_and(|name| is_word(name) && !is_a_statement_word(name))
-    {
-        return false;
-    }
-    if is_grouped {
-        return codes.next() == Some(")") && codes.next() == Some("(");
-    }
-    matches!(codes.next(), Some("=" | ";" | "," | "[" | "(" | ":")) || !is_pointer
 }
 
 fn is_a_statement_word(code: &str) -> bool {

@@ -139,8 +139,8 @@ fn a_space_that_keeps_a_comment_plain_stays() {
     becomes(
         "SpacesInLineCommentPrefix: {Minimum: 0, Maximum: 0}\n",
         "x.cpp",
-        "// ::testing::x\n// :a\n// ! foo\n// b\nint a;\n",
-        "// ::testing::x\n// :a\n// ! foo\n//b\nint a;\n",
+        "// ::testing::x\n// :a\n//   ! foo\n// b\nint a;\n///  <x\nint b;\n",
+        "// ::testing::x\n// :a\n// ! foo\n//b\nint a;\n/// <x\nint b;\n",
     );
 }
 
@@ -227,4 +227,67 @@ fn braces_behind_a_directive_stay() {
             );
         }
     }
+}
+
+#[test]
+fn an_else_never_loses_its_if_to_a_stray_semicolon() {
+    let options = "BasedOnStyle: LLVM\nRemoveBracesLLVM: true\n";
+    for body in [
+        "while (b) { h(); }",
+        "for (;;) { h(); }",
+        "switch (b) { case 1: h(); }",
+        "if (b) { h(); } else { i(); }",
+        "try { h(); } catch (...) { h(); }",
+        "asm { x }",
+        "foreach (x, y) { h(); }",
+        "{ h(); }",
+    ] {
+        let code = format!(
+            "void g() {{\n  if (a) {{ {body}; }} else if (c) {{ {body}; }} else {{ y(); }}\n}}\n"
+        );
+        let out = formatted(options, "x.cpp", &code, Limits::default());
+        assert!(
+            out.as_ref().is_ok_and(|text| text.contains("if (a) {\n")
+                && text.contains("} else if (c) {\n")
+                && text.contains("} else {\n")),
+            "{body}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn declarations_of_every_shape_keep_their_braces() {
+    let options = "RemoveBracesLLVM: true\n";
+    let braced = |body: &str| format!("void g() {{\n  if (a) {{\n    {body}\n  }}\n}}\n");
+    let bare = |body: &str| format!("void g() {{\n  if (a)\n    {body}\n}}\n");
+    for body in [
+        "foo_t *x __attribute__((unused)) = f();",
+        "foo_t (*x)[3] = g();",
+        "foo_t (*x[3])(void);",
+        "foo_t *__restrict x = f();",
+        "[[maybe_unused]] int x = f();",
+        "__declspec(align(16)) int x;",
+        "typeof(x) y = x;",
+    ] {
+        becomes(options, "x.c", &braced(body), &braced(body));
+    }
+    for body in ["__weak typeof(self) w = s;", "NSArray<NSString *> *a = x;"] {
+        becomes(options, "x.m", &braced(body), &braced(body));
+    }
+    for body in [
+        "f(x)->y = 1;",
+        "f(*x);",
+        "x[1] = 2;",
+        "*x = 1;",
+        "(void)x;",
+        "f(a)(b);",
+    ] {
+        becomes(options, "x.c", &braced(body), &bare(body));
+    }
+    becomes(
+        options,
+        "x.m",
+        &braced("[[Foo bar] baz];"),
+        &bare("[[Foo bar] baz];"),
+    );
 }

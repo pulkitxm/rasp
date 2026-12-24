@@ -164,7 +164,7 @@ The check stops these files, because clang-format changes their code. These are 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 - With `RemoveParentheses`, three or more pairs of parentheses around a macro that is passed by name to another macro of the file, when that macro quotes its argument.
-- With `InsertBraces`, a label as the body of an `if` or a loop, as in `if (a) b: c();`, and bodies nested about 100 levels deep.
+- With `InsertBraces`, a label in front of a block or of `;` as the body of an `if` or a loop, as in `if (a) b: { c(); }`, and bodies nested more than about 110 levels deep.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
 - Files whose lines end in a bare carriage return and that define macros.
 

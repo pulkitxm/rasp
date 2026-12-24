@@ -274,7 +274,7 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
     while index > 0 {
         index -= 1;
         if items.get(index) == Some(&Item::DirectiveEnd)
-            && let Some(hash) = up_to(items, index).iter().rposition(|item| item.is("#"))
+            && let Some(hash) = start_of_directive(up_to(items, index))
         {
             index = hash;
             continue;
@@ -419,14 +419,25 @@ fn ends_with_a_list_macro(items: &[Item<'_>], names: &Names<'_>) -> bool {
                 .is_none_or(|before| matches!(*before, "," | "{" | ")")))
 }
 
+fn start_of_directive(items: &[Item<'_>]) -> Option<usize> {
+    items
+        .iter()
+        .enumerate()
+        .rev()
+        .take_while(|(_, item)| **item != Item::DirectiveEnd)
+        .filter(|(_, item)| item.is("#"))
+        .last()
+        .map(|(at, _)| at)
+}
+
 fn trailing_comma(items: &[Item<'_>]) -> Option<usize> {
-    let mut backwards = items.iter().enumerate().rev();
-    while let Some((at, item)) = backwards.next() {
-        match item {
+    let mut end = items.len();
+    while end > 0 {
+        let at = end - 1;
+        end = at;
+        match items.get(at)? {
             Item::Comment(_) => {}
-            Item::DirectiveEnd => {
-                backwards.find(|(_, item)| item.is("#"))?;
-            }
+            Item::DirectiveEnd => end = start_of_directive(up_to(items, at))?,
             Item::Code(code) if code == "," => return Some(at),
             _ => return None,
         }
@@ -1149,7 +1160,14 @@ impl Braces<'_, '_> {
         let (start, opened) = (self.at, self.out.len());
         self.out.push(Item::new("{"));
         self.statement()?;
-        if self.sees(";") && self.out.last().is_some_and(|last| last.is("}")) {
+        let is_before_an_else = self
+            .items
+            .iter()
+            .skip(self.at + 1)
+            .find(|item| **item != Item::LineEnd)
+            .is_some_and(|next| next.is("else"));
+        if self.sees(";") && !is_before_an_else && self.out.last().is_some_and(|last| last.is("}"))
+        {
             self.copy();
         }
         let codes = self.items.iter().skip(start).filter_map(Item::code);

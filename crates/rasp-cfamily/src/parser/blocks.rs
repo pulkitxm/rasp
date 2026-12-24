@@ -179,11 +179,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             }
             self.format_tok.set_finalized_type(TT::BlockLBrace);
         }
+        let swallowed = self.swallowed_semicolons;
         self.parse_plain_block();
-        let swallowed_a_semicolon = self.tokens.previous_token().is(Kind::Semi);
-        state.statement_count = state
-            .statement_count
-            .wrapping_add(1 + u32::from(swallowed_a_semicolon));
+        self.count_statement(state, swallowed);
         self.add_unwrapped_line();
     }
 
@@ -193,6 +191,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if_kind: Option<&mut IfStmtKind>,
         state: &mut LevelState<'a>,
     ) {
+        let swallowed = self.swallowed_semicolons;
         self.parse_structural_element(
             opening_brace,
             if_kind,
@@ -200,7 +199,14 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             Some(&mut state.has_do_while),
             Some(&mut state.has_label),
         );
-        state.statement_count = state.statement_count.wrapping_add(1);
+        self.count_statement(state, swallowed);
+    }
+
+    fn count_statement(&self, state: &mut LevelState<'a>, swallowed: u32) {
+        let semicolons = self.swallowed_semicolons.wrapping_sub(swallowed);
+        state.statement_count = state
+            .statement_count
+            .wrapping_add(semicolons.saturating_add(1));
     }
 
     pub(super) fn calculate_brace_types(&mut self, expect_class_body: bool) {
@@ -473,7 +479,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
 
         let mut if_l_brace = None;
+        let swallowed = self.swallowed_semicolons;
         let simple_block = self.parse_level(Some(tok), if_kind, Some(&mut if_l_brace));
+        self.swallowed_semicolons = swallowed;
 
         if self.eof() {
             self.leave_declaration_scope();
@@ -550,6 +558,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
 
         if munch_semi && self.format_tok.is(Kind::Semi) {
+            self.swallowed_semicolons = self.swallowed_semicolons.wrapping_add(1);
             self.next_token();
         }
 
@@ -615,7 +624,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let state = self.enter_line_state(false);
         self.enter_declaration_scope(false);
         self.increase_level();
+        let swallowed = self.swallowed_semicolons;
         self.parse_level(Some(opening_brace), None, None);
+        self.swallowed_semicolons = swallowed;
         self.flush_comments(self.is_on_new_line(self.format_tok));
         self.decrease_level();
         self.leave_declaration_scope();

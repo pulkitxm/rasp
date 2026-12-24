@@ -351,7 +351,14 @@ fn ends_with_a_list_macro(last: Tok<'_>, names: &Names<'_>) -> bool {
 
 fn ends_with_other_code(gap: &str) -> bool {
     gap.lines()
-        .filter_map(|line| line.trim_start().strip_prefix('#'))
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let code = line
+                .strip_prefix("/*")
+                .and_then(|rest| rest.split_once("*/"));
+            code.map_or(line, |(_, code)| code.trim_start())
+                .strip_prefix('#')
+        })
         .any(|directive| {
             let word = directive.trim_start();
             ["include", "import", "else", "elif"]

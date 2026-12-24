@@ -267,3 +267,12 @@ fn a_string_without_a_prefix_can_be_split_after_one_with_a_prefix() {
     differs(config, "a = L\"b\" \"cd\";", "a = L\"bcd\";");
     differs(config, "a = L\"b\" \"cd\";", "a = L\"b\" L\"cd\";");
 }
+
+#[test]
+fn a_semicolon_in_front_of_an_else_is_never_a_part_of_the_body() {
+    differs(
+        "RemoveBracesLLVM: true",
+        "if (a) { while (b) { h(); }; } else { y(); }",
+        "if (a) while (b) { h(); }; else { y(); }",
+    );
+}

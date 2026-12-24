@@ -204,8 +204,12 @@ fn line_comment_known_prefix(comment: &str, style: &FormatStyle) -> &'static str
         .unwrap_or("")
 }
 
-fn changes_a_prefix(content: &[u8]) -> bool {
-    matches!(content.first(), Some(b'!' | b'/' | b':'))
+fn changes_a_prefix(prefix: &str, content: &[u8]) -> bool {
+    match content.first() {
+        Some(b'!' | b'/' | b':') => true,
+        Some(b'<') => matches!(prefix, "///" | "//!"),
+        _ => false,
+    }
 }
 
 fn comment_split(
@@ -214,7 +218,7 @@ fn comment_split(
     column_limit: u32,
     style: &FormatStyle,
     decoration_ends_with_star: bool,
-    joins_the_prefix: bool,
+    joined_prefix: Option<&str>,
 ) -> Option<Split> {
     if column_limit <= content_start_column.wrapping_add(1) {
         return None;
@@ -250,7 +254,9 @@ fn comment_split(
         }
         let rest = bytes.get(offset..).unwrap_or_default();
         let word = first_non_blank(rest).and_then(|start| rest.get(start..));
-        let would_mark = joins_the_prefix && word.is_some_and(changes_a_prefix);
+        let would_mark = joined_prefix
+            .zip(word)
+            .is_some_and(|(prefix, word)| changes_a_prefix(prefix, word));
         if would_mark || word.and_then(numbered_list_item).is_some() {
             space_offset = last_blank_before(bytes, offset);
             continue;
@@ -913,7 +919,7 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             column_limit,
             self.style,
             self.decoration.ends_with('*'),
-            false,
+            None,
         )
     }
 
@@ -1181,8 +1187,10 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             } else {
                 original_spaces
             };
-            if spaces == 0 && original_spaces > 0 && changes_a_prefix(rest.as_bytes()) {
+            if spaces == 0 && original_spaces > 0 && changes_a_prefix(known_prefix, rest.as_bytes())
+            {
                 spaces = 1;
+                prefix_space_change = 1 - original_spaces.cast_signed();
             }
         }
 
@@ -1236,7 +1244,7 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             column_limit,
             self.style,
             false,
-            line.spaces == 0,
+            (line.spaces == 0).then_some(line.known_prefix),
         )
     }
 

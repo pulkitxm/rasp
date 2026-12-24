@@ -109,6 +109,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let is_finished = match self.format_tok.kind.get() {
             Kind::KwAsm => {
                 self.parse_inline_asm();
+                if self.format_tok.is(Kind::Semi) && self.tokens.previous_token().is(Kind::RBrace) {
+                    self.swallowed_semicolons = self.swallowed_semicolons.wrapping_add(1);
+                }
                 false
             }
             Kind::KwNamespace => {
