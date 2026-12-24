@@ -799,6 +799,7 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
         Formatter::Rustfmt => "fn    probe()    {}\n",
         Formatter::ClangFormat => "int    probe    ;\n",
         Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
+        #[cfg(feature = "php")]
         Formatter::Mago => {
             return Some(["<?php\n$probe    =    1    ;\n", "<?php\n)))    (((\n"]);
         }
