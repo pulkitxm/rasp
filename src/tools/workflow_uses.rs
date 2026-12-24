@@ -1,5 +1,6 @@
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::str::Chars;
 
 use serde::Deserializer;
 use serde::de::{
@@ -26,15 +27,15 @@ enum Level {
     Uses(Kind),
 }
 
-#[derive(Default)]
-struct Seen {
-    uses: Vec<(Kind, String)>,
-    stop_at: Option<usize>,
+struct Use {
+    kind: Kind,
+    value: String,
+    place: Option<Place>,
 }
 
 struct Walk<'seen> {
     level: Level,
-    seen: &'seen mut Seen,
+    seen: &'seen mut Vec<Use>,
 }
 
 impl<'de> DeserializeSeed<'de> for Walk<'_> {
@@ -81,13 +82,15 @@ impl<'de> Visitor<'de> for Walk<'_> {
     }
 
     fn visit_str<E: Error>(self, text: &str) -> Result<(), E> {
-        if let Level::Uses(kind) = self.level {
-            if self.seen.stop_at == Some(self.seen.uses.len()) {
-                return Err(E::custom("found"));
-            }
-            self.seen.uses.push((kind, text.to_owned()));
-        }
-        Ok(())
+        let Level::Uses(kind) = self.level else {
+            return Ok(());
+        };
+        self.seen.push(Use {
+            kind,
+            value: text.to_owned(),
+            place: None,
+        });
+        Err(E::custom("seen"))
     }
 
     fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<(), A::Error> {
@@ -123,108 +126,140 @@ impl<'de> Visitor<'de> for Walk<'_> {
                     continue;
                 }
             };
-            entries.next_value_seed(Walk {
+            let before = self.seen.len();
+            let walked = entries.next_value_seed(Walk {
                 level,
                 seen: self.seen,
-            })?;
+            });
+            let added = self.seen.len() > before;
+            if let Err(error) = walked {
+                match self.seen.last_mut() {
+                    Some(last) if matches!(level, Level::Uses(_)) && added => {
+                        last.place = place_in(&error.to_string());
+                    }
+                    _ => return Err(error),
+                }
+            }
         }
         Ok(())
     }
 }
 
-fn walk(text: &str, seen: &mut Seen) -> Result<(), serde_yaml_ng::Error> {
-    serde_yaml_ng::Deserializer::from_str(text)
+fn place_in(error: &str) -> Option<Place> {
+    let (_, place) = error.rsplit_once(" at line ")?;
+    let (line, column) = place.split_once(" column ")?;
+    Some((line.parse().ok()?, column.parse().ok()?))
+}
+
+fn walk(text: &str) -> Vec<Use> {
+    let mut seen = Vec::new();
+    let walked = serde_yaml_ng::Deserializer::from_str(text)
         .next()
-        .map_or(Ok(()), |first| {
+        .map(|first| {
             Walk {
                 level: Level::Workflow,
-                seen,
+                seen: &mut seen,
             }
             .deserialize(first)
-        })
-}
-
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-struct Reference {
-    kind: Kind,
-    first: usize,
-    count: usize,
-    names: Vec<String>,
-}
-
-pub(super) struct Uses<'text> {
-    text: &'text str,
-    references: Vec<Reference>,
-}
-
-impl<'text> Uses<'text> {
-    pub(super) fn read(root: &Path, rel: &str, text: &'text str) -> Self {
-        let mut seen = Seen::default();
-        let uses = walk(text, &mut seen).map_or_else(|_| Vec::new(), |()| seen.uses);
-        let project = root.join(rel).ancestors().skip(1).find_map(|folder| {
-            (folder.join(".github").join("workflows").is_dir() && folder.join(".git").exists())
-                .then(|| folder.to_path_buf())
         });
-        let mut known: HashMap<(Kind, String), usize> = HashMap::new();
-        let mut references: Vec<Reference> = Vec::new();
-        for (index, (kind, value)) in uses.into_iter().enumerate() {
-            if !value.starts_with("./") {
+    match walked {
+        Some(Ok(())) => seen,
+        _ => Vec::new(),
+    }
+}
+
+fn escaped(chars: &mut Chars<'_>) -> Option<char> {
+    let digits = match chars.next()? {
+        'a' => return Some('\u{7}'),
+        'b' => return Some('\u{8}'),
+        'f' => return Some('\u{c}'),
+        'n' => return Some('\n'),
+        'r' => return Some('\r'),
+        't' => return Some('\t'),
+        'v' => return Some('\u{b}'),
+        'x' => 2,
+        'u' => 4,
+        'U' => 8,
+        other => return Some(other),
+    };
+    let code = (0..digits).try_fold(0, |code, _| Some(code * 16 + chars.next()?.to_digit(16)?))?;
+    char::from_u32(code)
+}
+
+pub(super) fn quotes(message: &str) -> impl Iterator<Item = String> {
+    let mut chars = message.chars();
+    std::iter::from_fn(move || {
+        _ = chars.find(|c| *c == '"')?;
+        let mut quote = String::new();
+        loop {
+            match chars.next()? {
+                '"' => return Some(quote),
+                '\\' => quote.push(escaped(&mut chars)?),
+                c => quote.push(c),
+            }
+        }
+    })
+}
+
+fn project_of(root: &Path, rel: &str) -> Option<PathBuf> {
+    let file = root.join(rel);
+    let project = file.ancestors().skip(1).find(|folder| {
+        folder.join(".github").join("workflows").is_dir() && folder.join(".git").exists()
+    })?;
+    Some(dunce::simplified(project).to_path_buf())
+}
+
+pub(super) struct Uses {
+    places_of: HashMap<(Kind, String), Vec<Place>>,
+    moved: HashMap<(Kind, String), usize>,
+}
+
+impl Uses {
+    pub(super) fn read(root: &Path, rel: &str, text: &str) -> Self {
+        let project = project_of(root, rel);
+        let mut known = HashSet::new();
+        let mut places_of: HashMap<(Kind, String), Vec<Place>> = HashMap::new();
+        for Use { kind, value, place } in walk(text) {
+            let Some(place) = place.filter(|_| value.starts_with("./")) else {
+                continue;
+            };
+            if !known.insert((kind, value.clone())) {
                 continue;
             }
-            let at = *known.entry((kind, value)).or_insert_with_key(|(_, value)| {
-                let names = match (kind, &project) {
-                    (Kind::Workflow, _) => vec![quoted(value)],
-                    (Kind::Action, None) => Vec::new(),
-                    (Kind::Action, Some(project)) => {
-                        let folder = super::tidy_sources::cleaned(&project.join(value));
-                        [
-                            folder.join("action.yml"),
-                            folder.join("action.yaml"),
-                            folder,
-                        ]
+            let names = match (kind, &project) {
+                (Kind::Workflow, _) => vec![value],
+                (Kind::Action, None) => Vec::new(),
+                (Kind::Action, Some(project)) => {
+                    let folder = super::tidy_sources::cleaned(&project.join(value));
+                    let file = |name| folder.join(name);
+                    [file("action.yml"), file("action.yaml"), folder.clone()]
                         .iter()
-                        .map(|path| quoted(&path.to_string_lossy()))
+                        .map(|path| path.to_string_lossy().into_owned())
                         .collect()
-                    }
-                };
-                references.push(Reference {
-                    kind,
-                    first: index,
-                    count: 0,
-                    names,
-                });
-                references.len() - 1
-            });
-            if let Some(reference) = references.get_mut(at) {
-                reference.count += 1;
+                }
+            };
+            for name in names {
+                places_of.entry((kind, name)).or_default().push(place);
             }
         }
-        Self { text, references }
+        Self {
+            places_of,
+            moved: HashMap::new(),
+        }
     }
 
-    pub(super) fn first(&self, kind: Kind, message: &str) -> Option<Place> {
-        let mut named = self.references.iter().filter(|reference| {
-            reference.kind == kind && reference.names.iter().any(|name| message.contains(name))
-        });
-        let reference = named.next()?;
-        if reference.count == 1 || named.next().is_some() {
-            return None;
-        }
-        let mut seen = Seen {
-            stop_at: Some(reference.first),
-            ..Seen::default()
-        };
-        let found = walk(self.text, &mut seen).err()?.location()?;
-        Some((found.line(), found.column()))
+    pub(super) fn first(&mut self, kind: Kind, message: &str) -> Option<Place> {
+        let places = quotes(message).find_map(|name| self.places_of.get(&(kind, name)))?;
+        let moved = self.moved.entry((kind, message.to_owned())).or_default();
+        let place = places.get(*moved).copied();
+        *moved += 1;
+        place
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Uses};
+    use super::{Kind, Uses, quotes};
 
     fn first(text: &str, message: &str) -> Option<(usize, usize)> {
         let root = std::path::Path::new("project");
@@ -249,7 +284,10 @@ mod tests {
                 Some((11, column)),
                 "{call}"
             );
-            assert_eq!(first(&text, "could not read \"./a.yml#b\": x"), None);
+            assert_eq!(
+                first(&text, "could not read \"./a.yml#b\": x").map(|(_, column)| column),
+                Some(11)
+            );
             assert_eq!(first(&text, "could not read \"./b.yml\": x"), None);
         }
     }
@@ -260,5 +298,12 @@ mod tests {
         assert_eq!(first(text, "\"./b.yml\""), Some((11, 11)));
         assert_eq!(first("jobs: [", "\"./b.yml\""), None);
         assert_eq!(first("", "\"./b.yml\""), None);
+    }
+
+    #[test]
+    fn quoted_names_are_split_as_go_writes_them() {
+        let message = r#"name "a \"b\" \\" is at "C:\\x y\u3000\x7f\U000e0001\t" and "open"#;
+        let found: Vec<String> = quotes(message).collect();
+        assert_eq!(found, ["a \"b\" \\", "C:\\x y\u{3000}\u{7f}\u{e0001}\t"]);
     }
 }

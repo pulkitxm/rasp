@@ -1,4 +1,4 @@
-use std::cell::LazyCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -7,7 +7,7 @@ use serde_yaml_ng::Value;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::workflow_uses::{Kind, Uses};
+use super::workflow_uses::{Kind, Uses, quotes};
 use super::{FileFailure, Found, run_bounded, run_tool, shell};
 use crate::diagnostic::Severity;
 
@@ -172,11 +172,8 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     }
     let findings: Vec<Finding> =
         serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
-    let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
-    let uses = LazyCell::new(|| Uses::read(root, rel, &text));
-    Ok(without_repeats(findings)
+    Ok(at_first_use(root, rel, without_repeats(findings))
         .into_iter()
-        .map(|finding| at_first_use(&text, &uses, finding))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -197,64 +194,66 @@ fn broken_call(message: &str) -> Option<&str> {
         .or_else(|| message.strip_prefix("error while parsing reusable workflow "))
 }
 
-fn malformed_call(message: &str) -> Option<&str> {
+fn malformed_call(message: &str) -> Option<String> {
     let call = message.strip_prefix("reusable workflow call ")?;
-    let end = call.find(" at \"uses\" is not following the format ")?;
-    call.get(..end)
+    quotes(call)
+        .next()
+        .filter(|_| call.contains(" at \"uses\" is not following the format "))
 }
 
 fn without_repeats(findings: Vec<Finding>) -> Vec<Finding> {
-    let malformed: Vec<String> = findings
+    let malformed: HashSet<String> = findings
         .iter()
         .filter_map(|finding| malformed_call(&finding.message))
-        .map(|call| format!("{call}:"))
         .collect();
     findings
         .into_iter()
         .filter(|finding| {
             broken_call(&finding.message)
-                .is_none_or(|broken| !malformed.iter().any(|call| broken.starts_with(call)))
+                .and_then(|broken| quotes(broken).next())
+                .is_none_or(|call| !malformed.contains(&call))
         })
         .collect()
 }
 
-fn at_first_use<'text>(
-    text: &str,
-    uses: &LazyCell<Uses<'text>, impl FnOnce() -> Uses<'text>>,
-    finding: Finding,
-) -> Finding {
-    let broken_call = broken_call(&finding.message).is_some();
-    let kind = match finding.kind.as_str() {
-        _ if broken_call => Kind::Workflow,
-        "action" => Kind::Action,
-        _ => return finding,
-    };
-    let first = uses.first(kind, &finding.message);
-    if first.is_none() && !broken_call {
-        return finding;
-    }
-    let (line, column) = first.unwrap_or((finding.line, finding.column));
-    let shown = text
-        .lines()
-        .nth(line.saturating_sub(1))
-        .unwrap_or("")
+fn is_about_one_use(message: &str) -> bool {
+    message.contains(" defined at \"./")
+}
+
+fn last_shown(line: &str, column: usize) -> usize {
+    let shown = line
         .chars()
         .skip(column.saturating_sub(1))
-        .take_while(|c| !c.is_whitespace())
+        .take_while(|c| !matches!(c, ' ' | '\t'))
         .count();
-    Finding {
-        kind: if broken_call {
-            "workflow-call".to_owned()
-        } else {
-            finding.kind
-        },
-        line,
-        column,
-        end_column: if first.is_some() {
-            column + shown.saturating_sub(1)
-        } else {
-            finding.end_column
-        },
-        ..finding
-    }
+    column + shown.saturating_sub(1)
+}
+
+fn at_first_use(root: &Path, rel: &str, findings: Vec<Finding>) -> Vec<Finding> {
+    let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut uses = None;
+    findings
+        .into_iter()
+        .map(|mut finding| {
+            let kind = if broken_call(&finding.message).is_some() {
+                "workflow-call".clone_into(&mut finding.kind);
+                Kind::Workflow
+            } else if finding.kind == "action" && !is_about_one_use(&finding.message) {
+                Kind::Action
+            } else {
+                return finding;
+            };
+            if let Some((line, column)) = uses
+                .get_or_insert_with(|| Uses::read(root, rel, &text))
+                .first(kind, &finding.message)
+            {
+                finding.line = line;
+                finding.column = column;
+                let shown = lines.get(line.saturating_sub(1)).copied();
+                finding.end_column = last_shown(shown.unwrap_or(""), column);
+            }
+            finding
+        })
+        .collect()
 }

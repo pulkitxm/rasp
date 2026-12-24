@@ -168,3 +168,41 @@ fn hundreds_of_old_actions_are_quick() {
     assert_eq!(found.first().unwrap().len(), 1500);
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
+
+#[test]
+fn two_spellings_of_one_action_are_reported_at_the_first_of_each() {
+    let mut text = "on: push\njobs:\n".to_owned();
+    for (job, uses) in [
+        ("a", "./tools/plan"),
+        ("b", "./tools/plan/"),
+        ("c", "./tools/plan"),
+        ("d", "./tools/plan/"),
+    ] {
+        writeln!(
+            text,
+            "  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}"
+        )
+        .unwrap();
+    }
+    let place = |line, end| (line, 15, end, "actionlint/action".to_owned());
+    assert_eq!(
+        runs(&text),
+        BTreeSet::from([vec![place(6, 26), place(10, 27)]])
+    );
+}
+
+#[test]
+fn many_different_missing_workflows_are_quick() {
+    let mut text = "on: push\njobs:\n".to_owned();
+    for (job, name) in (0..1500).chain(0..1500).enumerate() {
+        writeln!(
+            text,
+            "  j{job}:\n    uses: ./.github/workflows/no{name}.yml"
+        )
+        .unwrap();
+    }
+    let start = std::time::Instant::now();
+    let found = repeated(&text, 1);
+    assert_eq!(found.first().unwrap().len(), 1500);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
