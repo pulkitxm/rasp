@@ -42,6 +42,14 @@ pub(crate) const LOCAL_VARIABLES: [&str; 9] = [
     "GIT_INTERNAL_SUPER_PREFIX",
 ];
 
+pub(crate) fn temporary_index() -> Option<PathBuf> {
+    let named = PathBuf::from(std::env::var_os("GIT_INDEX_FILE")?);
+    if named.file_name().is_none_or(|name| name == "index") {
+        return None;
+    }
+    std::path::absolute(named).ok()
+}
+
 pub(crate) fn finds_the_same(dir: &Path) -> bool {
     std::env::var_os("GIT_DIR").is_none_or(|named| {
         let named = Path::new(&named).canonicalize().ok();

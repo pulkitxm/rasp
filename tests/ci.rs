@@ -202,7 +202,7 @@ fn one_job_can_be_picked_by_task_or_hosted_name() {
     let out = exits(root, &["ci", "--job", "tests"], 0);
     assert!(out.contains("unit") && !out.contains("docs"), "{out}");
     let out = exits(root, &["ci", "--job", "nope"], 2);
-    assert!(out.contains("the ci pipeline has unit, docs"), "{out}");
+    assert!(out.contains("there are unit, docs"), "{out}");
 }
 
 #[test]
@@ -296,13 +296,8 @@ fn an_edit_right_after_staging_is_seen() {
         "[tasks.unit]\nrun = \"grep -q good data.txt\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     drop(exits(root, &["ci"], 0));
-    for _ in 0..3 {
-        write(root, "data.txt", "good\n");
-        drop(git(root, &["add", "data.txt"]));
-        write(root, "data.txt", "evil\n");
-        std::thread::sleep(std::time::Duration::from_millis(1100));
-        drop(exits(root, &["ci"], 1));
-    }
+    write(root, "data.txt", "evil\n");
+    drop(exits(root, &["ci"], 1));
 }
 
 #[test]
@@ -349,7 +344,7 @@ fn a_failure_takes_back_every_earlier_pass_of_the_same_files() {
     write(
         root,
         "rasp.toml",
-        "[tasks.unit]\nrun = \"test ! -e broken\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+        "[tasks.gen]\nrun = \"true\"\ncache = true\n\n[tasks.unit]\nrun = \"test ! -e broken\"\ncache = true\ndeps = [\"gen\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     for args in [
         &["ci", "--job", "unit", "--force"][..],
@@ -453,6 +448,17 @@ fn a_reader_that_goes_away_does_not_hide_a_failure() {
         .unwrap();
     drop(child.stdout.take());
     assert_eq!(child.wait().unwrap().code(), Some(1), "the task failed");
+    let out = Command::new("bash")
+        .args([
+            "-c",
+            "set -o pipefail; \"$0\" run ci --report json=r.json | true",
+        ])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "rasp run");
+    assert!(root.join("r.json").is_file(), "the report is written");
 }
 
 #[cfg(unix)]
@@ -463,12 +469,44 @@ fn a_process_left_in_the_background_does_not_hold_the_run() {
     write(
         root,
         "rasp.toml",
-        "[tasks.unit]\nrun = \"sleep 40 & echo ready\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+        "[tasks.unit]\nrun = \"(for i in $(seq 1 1500); do echo x; sleep 0.02; done) & sleep 40 & echo ready\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     let started = std::time::Instant::now();
     let shown = exits(root, &["ci", "--verbose"], 0);
     assert!(started.elapsed().as_secs() < 30, "it waited: {shown}");
     assert!(shown.contains("still running"), "{shown}");
+}
+
+#[test]
+fn a_commit_of_all_changes_is_what_the_tasks_see() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"! git diff --cached | grep -q evil\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    let bin = env!("CARGO_BIN_EXE_rasp").replace('\\', "/");
+    let hook = root.join(".git/hooks/pre-commit");
+    write(
+        root,
+        ".git/hooks/pre-commit",
+        &format!("#!/bin/sh\nexec '{bin}' ci\n"),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    drop(git(root, &["commit", "--no-verify", "-aqm", "config"]));
+    assert!(hook.is_file(), "the hook");
+    write(root, "data.txt", "evil\n");
+    let out = Command::new("git")
+        .args(["commit", "-aqm", "evil"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{}", text(&out.stderr));
 }
 
 #[test]

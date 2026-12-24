@@ -206,7 +206,15 @@ fn unwrapped(words: &[String]) -> Command {
 }
 
 pub(super) fn program(word: &str) -> &str {
+    if let Some((scope, name)) = word.strip_prefix('@').and_then(|word| word.split_once('/')) {
+        return if name.starts_with("cli") {
+            scope
+        } else {
+            program(name)
+        };
+    }
     let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    let name = name.split_once('@').map_or(name, |(name, _)| name);
     name.strip_suffix(".exe")
         .or_else(|| name.strip_suffix(".cmd"))
         .or_else(|| name.strip_suffix(".bat"))

@@ -668,3 +668,70 @@ fn a_gitlab_file_is_read_the_way_gitlab_reads_it() {
     let shown = ok(root, &["ci", "--verbose"]);
     assert!(shown.contains("x-y in two"), "{shown}");
 }
+
+#[test]
+fn a_job_outside_the_pipeline_is_written_and_can_be_run() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  db:\n    runs-on: ubuntu-latest\n    services:\n      postgres:\n        image: postgres:16\n    env:\n      API_KEY: ${{ secrets.API_KEY }}\n    steps:\n      - run: echo db-ran\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    assert!(out.contains("no task can go into the ci pipeline"), "{out}");
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("[pipelines"), "{config}");
+    assert!(config.contains("pass_env = [\"API_KEY\"]"), "{config}");
+    let shown = ok(root, &["ci", "--job", "db", "--verbose"]);
+    assert!(shown.contains("db-ran"), "{shown}");
+    std::fs::remove_file(root.join(CI)).unwrap();
+    drop(ok(root, &["ci", "import"]));
+    assert!(
+        !read(root, "rasp.toml").contains("tasks.db"),
+        "the job is gone"
+    );
+}
+
+#[test]
+fn powershell_steps_do_not_end_up_in_bash() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: $env:FOO = 'x'\n      - run: echo bash\n        shell: bash\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("$env:FOO"), "{config}");
+    assert!(out.contains("runs in PowerShell"), "{out}");
+}
+
+#[test]
+fn gitlab_conditions_with_several_parts_are_read_whole() {
+    let dir = project(".");
+    let root = dir.path();
+    let rule = |name: &str, condition: &str| {
+        format!("{name}:\n  script:\n    - echo {name}-ran\n  rules:\n    - if: '{condition}'\n")
+    };
+    write(
+        root,
+        ".gitlab-ci.yml",
+        &format!(
+            "{}{}",
+            rule(
+                "either",
+                "$CI_PIPELINE_SOURCE == \"merge_request_event\" || $CI_COMMIT_TAG"
+            ),
+            rule(
+                "both",
+                "$CI_PIPELINE_SOURCE != \"schedule\" && $CI_COMMIT_TAG"
+            ),
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("either-ran"), "{config}");
+    assert!(!config.contains("both-ran"), "{config}");
+}

@@ -64,7 +64,7 @@ pub(crate) struct SelectionOptions {
 pub(crate) struct RunOptions {
     #[arg(long, help = "Ignore cached results and run every task")]
     pub(crate) force: bool,
-    #[arg(long, help = "Neither read nor write the cache")]
+    #[arg(long, help = "Reuse and store no results")]
     pub(crate) no_cache: bool,
     #[arg(
         long,
@@ -683,6 +683,37 @@ impl Scheduler<'_> {
         usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache)
     }
 
+    fn key_after_deps(&mut self, index: usize) -> Option<String> {
+        let mut wanted = BTreeSet::from([index]);
+        let mut queue = vec![index];
+        while let Some(next) = queue.pop() {
+            for dep in self
+                .graph
+                .nodes
+                .get(next)
+                .into_iter()
+                .flat_map(|node| &node.deps)
+            {
+                if wanted.insert(*dep) {
+                    queue.push(*dep);
+                }
+            }
+        }
+        for next in self
+            .graph
+            .levels
+            .iter()
+            .flatten()
+            .filter(|next| wanted.contains(next))
+        {
+            if self.keys.get(*next).is_none_or(Option::is_none) {
+                let key = self.key(*next).ok().flatten();
+                self.remember(*next, key);
+            }
+        }
+        self.keys.get(index).cloned().flatten()
+    }
+
     fn remember(&mut self, index: usize, key: Option<String>) {
         if let Some(slot) = self.keys.get_mut(index) {
             *slot = key;
@@ -921,7 +952,7 @@ impl Scheduler<'_> {
             let key = if self.use_cache {
                 self.keys.get(message.index).cloned().flatten()
             } else {
-                self.key(message.index)?
+                self.key_after_deps(message.index)
             };
             if let Some(key) = key {
                 self.cache.forget(&key);
@@ -1038,11 +1069,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
     } else {
         style.green("✓")
     };
-    writeln!(
-        std::io::stdout().lock(),
-        "{mark} {}",
-        finished.summary(&graph)
-    )?;
+    writeln!(stdout(), "{mark} {}", finished.summary(&graph))?;
     finished.report(&title, &graph, &args.options)?;
     Ok(finished.exit_code())
 }

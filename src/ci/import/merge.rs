@@ -57,6 +57,10 @@ impl Target {
         })
     }
 
+    pub(super) fn has_owned(&self) -> bool {
+        !self.owned.is_empty()
+    }
+
     pub(super) const fn taken(&self) -> &BTreeSet<String> {
         &self.taken
     }
@@ -170,6 +174,10 @@ impl Target {
             }
         }
         let pipelines = table(document, "pipelines", self.file.name)?;
+        if names.is_empty() {
+            drop(pipelines.remove(DEFAULT_PIPELINE));
+            return Ok(());
+        }
         if pipelines.get(DEFAULT_PIPELINE).is_none() {
             let mut pipeline = Table::new();
             drop(pipeline.insert(
@@ -369,6 +377,9 @@ fn written(task: &Task) -> Result<Table> {
             drop(env.insert(name, value.into()));
         }
         put("env", toml_edit::value(env));
+    }
+    if !task.pass_env.is_empty() {
+        put("pass_env", list(&task.pass_env));
     }
     if let Some(shell) = task.shell {
         put(

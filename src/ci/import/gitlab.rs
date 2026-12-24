@@ -197,6 +197,9 @@ enum Holds {
 }
 
 fn holds(condition: &str) -> Holds {
+    if condition.contains("&&") || condition.contains("||") {
+        return combined(condition);
+    }
     let other_events = ["schedule", "web", "api", "trigger", "pipeline", "chat"];
     let names_other_event = other_events.iter().any(|event| {
         condition.contains(&format!("\"{event}\"")) || condition.contains(&format!("'{event}'"))
@@ -216,6 +219,30 @@ fn holds(condition: &str) -> Holds {
         .skip(1)
         .any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
     if foreign { Holds::Unknown } else { Holds::Yes }
+}
+
+fn combined(condition: &str) -> Holds {
+    if condition.contains('(') {
+        return Holds::Unknown;
+    }
+    let all = |part: &str| {
+        let found: Vec<Holds> = part.split("&&").map(holds).collect();
+        if found.contains(&Holds::No) {
+            Holds::No
+        } else if found.contains(&Holds::Unknown) {
+            Holds::Unknown
+        } else {
+            Holds::Yes
+        }
+    };
+    let found: Vec<Holds> = condition.split("||").map(all).collect();
+    if found.contains(&Holds::Yes) {
+        Holds::Yes
+    } else if found.contains(&Holds::Unknown) {
+        Holds::Unknown
+    } else {
+        Holds::No
+    }
 }
 
 fn rules(job: &Yaml) -> Option<String> {

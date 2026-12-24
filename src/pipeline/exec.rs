@@ -65,21 +65,25 @@ fn capture(mut command: Command) -> Result<Captured> {
         }
     }));
     let mut bytes = Vec::new();
+    let mut looked = Instant::now();
     let status = loop {
         match receiver.recv_timeout(LOOK_EVERY) {
             Ok(part) => bytes.extend(part),
             Err(RecvTimeoutError::Disconnected) => break child.wait()?,
-            Err(RecvTimeoutError::Timeout) => {
-                if let Some(status) = child.try_wait()? {
-                    break status;
-                }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if looked.elapsed() >= LOOK_EVERY {
+            looked = Instant::now();
+            if let Some(status) = child.try_wait()? {
+                break status;
             }
         }
     };
     let ended = Instant::now();
     let is_still_open = loop {
         match receiver.recv_timeout(LEFT_BEHIND.saturating_sub(ended.elapsed())) {
-            Ok(part) => bytes.extend(part),
+            Ok(part) if ended.elapsed() < LEFT_BEHIND => bytes.extend(part),
+            Ok(_) => break true,
             Err(error) => break error == RecvTimeoutError::Timeout,
         }
     };
@@ -125,6 +129,9 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
     if ctx.forget_git {
         for name in crate::hooks::git::LOCAL_VARIABLES {
             _ = command.env_remove(name);
+        }
+        if let Some(index) = crate::hooks::git::temporary_index() {
+            _ = command.env("GIT_INDEX_FILE", index);
         }
     }
     if let Some(package) = &node.package {

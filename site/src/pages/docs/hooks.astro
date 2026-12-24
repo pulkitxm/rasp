@@ -423,8 +423,8 @@ const sections: Section[] = [
             "Check the summary line. `skip (no matching files)` means its placeholder or filters matched nothing. `stop (not run after a failure)` means an earlier command failed with `fail_fast` on.",
           ],
           [
-            "`git sent nothing to the pre-push hook`",
-            "git gives pre-push and post-rewrite the refs on stdin. rasp waits 30 seconds for them and then goes on without. Run by hand, `rasp hooks run pre-push` uses refs you pipe in, and otherwise compares with the upstream branch.",
+            "`nothing arrived on the stdin of the pre-push hook`",
+            "git gives pre-push and post-rewrite the refs on stdin. rasp waits 30 seconds for them and then goes on without. Run by hand, `rasp hooks run pre-push` uses refs you pipe in when they arrive within half a second, and otherwise compares with the upstream branch.",
           ],
         ],
       },

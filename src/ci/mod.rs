@@ -126,11 +126,13 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
         };
         let is_listed = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
         if found.is_empty() && !is_listed {
-            let known: Vec<String> = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
-            bail!(
-                "no job named `{job}`; the ci pipeline has {}",
-                known.join(", ")
-            );
+            let mut known = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
+            for (name, task) in tasks {
+                if task.source.is_some() && !task.setup && !known.contains(name) {
+                    known.push(name.clone());
+                }
+            }
+            bail!("no job named `{job}`; there are {}", known.join(", "));
         }
         for name in if found.is_empty() {
             vec![job.clone()]

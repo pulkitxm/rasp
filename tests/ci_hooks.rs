@@ -68,8 +68,8 @@ fn shop(config: &str) -> tempfile::TempDir {
         .tempdir()
         .unwrap();
     let top = dir.path();
-    git(top, &["init", "-q", "--bare", "remote.git"]);
-    git(top, &["init", "-q", "-b", "main", "shop"]);
+    drop(git(top, &["init", "-q", "--bare", "remote.git"]));
+    drop(git(top, &["init", "-q", "-b", "main", "shop"]));
     let root = top.join("shop");
     for (name, value) in [
         ("user.email", "dev@example.com"),
@@ -78,9 +78,9 @@ fn shop(config: &str) -> tempfile::TempDir {
         ("core.autocrlf", "false"),
         ("core.hooksPath", ".git/hooks"),
     ] {
-        git(&root, &["config", name, value]);
+        drop(git(&root, &["config", name, value]));
     }
-    git(&root, &["remote", "add", "origin", "../remote.git"]);
+    drop(git(&root, &["remote", "add", "origin", "../remote.git"]));
     write(&root, "rasp.toml", config);
     write(&root, "tea.txt", "hot\n");
     write(&root, ".gitignore", "*.log\n");
@@ -88,8 +88,8 @@ fn shop(config: &str) -> tempfile::TempDir {
 }
 
 fn commit(root: &Path, message: &str) {
-    git(root, &["add", "-A"]);
-    git(root, &["commit", "-q", "-m", message]);
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-q", "-m", message]));
 }
 
 fn runs(root: &Path) -> usize {
@@ -109,7 +109,7 @@ fn installs_and_uninstalls_without_a_trace() {
     ] {
         let dir = shop(&config);
         let root = dir.path().join("shop");
-        rasp(&root, &["hooks", "install", "--local-ci"]);
+        drop(rasp(&root, &["hooks", "install", "--local-ci"]));
         let installed = read(&root, "rasp.toml");
         for run in [
             "rasp fmt --check --staged",
@@ -119,9 +119,9 @@ fn installs_and_uninstalls_without_a_trace() {
             assert!(installed.contains(run), "{run}:\n{installed}");
         }
         assert!(root.join(".git/hooks/pre-push").is_file(), "pre-push");
-        rasp(&root, &["hooks", "install", "--local-ci"]);
+        drop(rasp(&root, &["hooks", "install", "--local-ci"]));
         assert_eq!(read(&root, "rasp.toml"), installed, "a second install");
-        rasp(&root, &["hooks", "uninstall", "--local-ci"]);
+        drop(rasp(&root, &["hooks", "uninstall", "--local-ci"]));
         assert_eq!(read(&root, "rasp.toml"), config, "after uninstall");
         assert_eq!(
             root.join(".git/hooks/pre-push").is_file(),
@@ -141,9 +141,9 @@ fn a_config_made_for_the_hooks_goes_with_them() {
     let dir = shop(CONFIG);
     let root = dir.path().join("shop");
     std::fs::remove_file(root.join("rasp.toml")).unwrap();
-    rasp(&root, &["hooks", "install", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     assert!(root.join("rasp.toml").is_file(), "made");
-    rasp(&root, &["hooks", "uninstall", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "uninstall", "--local-ci"]));
     assert!(!root.join("rasp.toml").exists(), "gone");
 }
 
@@ -152,12 +152,12 @@ fn checks_only_staged_files_before_a_commit() {
     let dir = shop(CONFIG);
     let root = dir.path().join("shop");
     commit(&root, "start");
-    rasp(&root, &["hooks", "install", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     write(&root, "loose.json", "{\"a\":1}\n");
     write(&root, "good.json", "{ \"a\": 1 }\n");
-    git(&root, &["add", "good.json", "rasp.toml"]);
-    git(&root, &["commit", "-q", "-m", "good"]);
-    git(&root, &["add", "loose.json"]);
+    drop(git(&root, &["add", "good.json", "rasp.toml"]));
+    drop(git(&root, &["commit", "-q", "-m", "good"]));
+    drop(git(&root, &["add", "loose.json"]));
     let out = refused(&root, &["commit", "-q", "-m", "bad"]);
     assert!(out.contains("loose.json"), "{out}");
     write(&root, "loose.json", "{ \"a\": 1 }\n");
@@ -172,18 +172,18 @@ fn checks_only_staged_files_before_a_commit() {
 fn a_second_push_of_the_same_files_comes_from_the_cache() {
     let dir = shop(CONFIG);
     let root = dir.path().join("shop");
-    rasp(&root, &["hooks", "install", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
     let out = git(&root, &["push", "-q", "-u", "origin", "main"]);
     assert!(out.contains("1 passed (0 cached)"), "{out}");
     assert_eq!(runs(&root), 1, "first push");
     let out = git(&root, &["push", "-q", "origin", "main:copy"]);
     assert!(out.contains("1 passed (1 cached)"), "{out}");
-    git(
+    drop(git(
         &root,
         &["commit", "-q", "--allow-empty", "-m", "same files"],
-    );
-    git(&root, &["push", "-q"]);
+    ));
+    drop(git(&root, &["push", "-q"]));
     assert_eq!(runs(&root), 1, "nothing new to run");
 
     write(&root, "tea.txt", "cold\n");
@@ -206,12 +206,12 @@ fn a_tag_runs_the_release_pipeline_and_a_deletion_runs_nothing() {
     );
     let dir = shop(&release);
     let root = dir.path().join("shop");
-    rasp(&root, &["hooks", "install", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
-    git(&root, &["push", "-q", "origin", "main"]);
+    drop(git(&root, &["push", "-q", "origin", "main"]));
     assert!(!root.join("notes.log").exists(), "a branch is no release");
-    git(&root, &["tag", "v1"]);
-    git(&root, &["push", "-q", "origin", "v1"]);
+    drop(git(&root, &["tag", "v1"]));
+    drop(git(&root, &["push", "-q", "origin", "v1"]));
     assert!(root.join("notes.log").exists(), "the release pipeline ran");
     let before = runs(&root);
     let out = git(&root, &["push", "-q", "origin", ":v1"]);
@@ -223,9 +223,9 @@ fn a_tag_runs_the_release_pipeline_and_a_deletion_runs_nothing() {
 fn commits_that_are_not_checked_out_are_named_and_not_called_passed() {
     let dir = shop(CONFIG);
     let root = dir.path().join("shop");
-    rasp(&root, &["hooks", "install", "--local-ci"]);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
-    git(&root, &["branch", "other"]);
+    drop(git(&root, &["branch", "other"]));
     write(&root, "tea.txt", "warm\n");
     commit(&root, "warm");
     let out = git(&root, &["push", "-q", "origin", "other"]);
@@ -243,7 +243,7 @@ fn init_sets_up_the_import_and_the_hooks() {
         ".github/workflows/ci.yml",
         "on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo unit\n",
     );
-    rasp(&root, &["init", "--local-ci"]);
+    drop(rasp(&root, &["init", "--local-ci"]));
     let config = read(&root, "rasp.toml");
     assert!(config.contains("[tasks.unit]"), "{config}");
     assert!(config.contains("rasp ci --push"), "{config}");

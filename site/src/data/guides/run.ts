@@ -82,7 +82,7 @@ const guide: CommandGuide = {
               flag: "--force",
               text: "Ignore stored results and run every task. Passing results are still written, so the next run can hit them.",
             },
-            { flag: "--no-cache", text: "Neither read nor write the cache." },
+            { flag: "--no-cache", text: "Reuse and store no results." },
           ],
         },
         { h3: "Output" },

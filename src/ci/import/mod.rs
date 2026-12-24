@@ -87,6 +87,7 @@ struct Job {
     installs: Vec<Install>,
     steps: Vec<Step>,
     env: BTreeMap<String, String>,
+    pass_env: Vec<String>,
     needs: Vec<String>,
     outputs: Vec<String>,
     uncached: bool,
@@ -528,6 +529,20 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
     if setups.iter().any(|setup| uses_pip(&setup.install)) {
         found.note("pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`");
     }
+    let left: BTreeSet<(String, String)> = found
+        .jobs
+        .iter()
+        .flat_map(|job| job.needs.iter().map(move |need| (job, need)))
+        .filter(|(_, need)| {
+            !own.contains_key(*need) && !found.jobs.iter().any(|other| other.source == **need)
+        })
+        .filter_map(|(job, need)| Some((job.name.clone(), need.split_once('#')?.1.to_owned())))
+        .collect();
+    for (name, need) in left {
+        found.note(format!(
+            "{name} runs without {need}, which stays on hosted CI"
+        ));
+    }
     let compares = |job: &Job| {
         job.steps
             .iter()
@@ -598,6 +613,7 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
                 source: Some(job.source.clone()),
                 deps,
                 env,
+                pass_env: job.pass_env.clone(),
                 outputs: job.outputs.clone(),
                 cache: is_stable.then_some(true),
                 ..script::compose(&job.steps)
@@ -664,7 +680,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
         )?;
         return Ok(ExitCode::SUCCESS);
     }
-    if imported.tasks.is_empty() {
+    if imported.tasks.is_empty() && !target.has_owned() {
         report(&found, &mut out)?;
         if found.files.is_empty() {
             bail!(
@@ -681,6 +697,12 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
         write!(out, "{}", change.diff())?;
     } else {
         change.write()?;
+    }
+    if imported.pipeline.is_empty() {
+        writeln!(
+            out,
+            "note: no task can go into the ci pipeline on this machine"
+        )?;
     }
     let verb = if dry_run { "would import" } else { "imported" };
     writeln!(

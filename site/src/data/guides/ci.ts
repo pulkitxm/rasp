@@ -46,7 +46,7 @@ const guide: CommandGuide = {
               flag: "--force",
               text: "Run every task, whatever passed before.",
             },
-            { flag: "--no-cache", text: "Neither read nor write the cache." },
+            { flag: "--no-cache", text: "Reuse and store no results." },
             {
               flag: "--fail-fast, --no-fail-fast",
               text: "Stop starting tasks after the first failure, or keep going.",

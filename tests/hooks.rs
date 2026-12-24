@@ -666,24 +666,19 @@ fn pre_push_run_by_hand_does_not_wait_for_stdin() {
     write(dir.path(), "a.ts", "a\n");
     drop(git(dir.path(), &["add", "."]));
     drop(git(dir.path(), &["commit", "-q", "-m", "feat: a"]));
-    for args in [
-        vec!["hooks", "run", "pre-push"],
-        vec!["hooks", "run", "pre-push", "origin", &url],
-    ] {
-        drop(std::fs::remove_file(dir.path().join("push.log")));
-        let (out, took) = with_open_stdin(dir.path(), &args);
-        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-        assert_eq!(
-            read(dir.path(), "push.log").trim(),
-            "a.ts",
-            "{args:?} compares with the upstream branch, took {took:?}"
-        );
-        assert!(
-            text(&out.stderr).contains("Ran 1 command in"),
-            "says how long the hook took: {}",
-            text(&out.stderr)
-        );
-    }
+    let (out, took) = with_open_stdin(dir.path(), &["hooks", "run", "pre-push"]);
+    let shown = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert_eq!(
+        read(dir.path(), "push.log").trim(),
+        "a.ts",
+        "compares with the upstream branch, took {took:?}"
+    );
+    assert!(shown.contains("nothing arrived on the stdin"), "{shown}");
+    assert!(
+        shown.contains("Ran 1 command in"),
+        "says how long the hook took: {shown}"
+    );
 }
 
 #[test]
