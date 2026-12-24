@@ -155,7 +155,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     options: [
       {
         flag: "allow_paths",
-        text: 'Path prefixes, relative to the project root, where debug calls are allowed. `allow_paths = ["scripts/"]` skips everything under `scripts/`. These are plain prefixes, not globs.',
+        text: 'Path prefixes, relative to the folder of the `rasp.toml` that holds them, where debug calls are allowed. `allow_paths = ["scripts/"]` skips everything under `scripts/`. These are plain prefixes, not globs.',
       },
     ],
     optionExample:

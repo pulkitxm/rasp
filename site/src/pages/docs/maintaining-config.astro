@@ -528,12 +528,13 @@ todo-comments = "warn"`}</code></pre>
     <li>
       Resolved for each file: <code>preset</code>, <code>[rules]</code>,{" "}
       <code>[[overrides]]</code>, <code>[[custom]]</code>,{" "}
-      <code>[files] exclude</code>, <code>[fmt]</code> and <code>[lint]</code>.
+      <code>[files] exclude</code>, <code>[fmt]</code> and <code>[lint]</code>,
+      and <code>[agents] autofix</code> for the file an agent edits.
     </li>
     <li>
       Taken from the nearest config for the run: <code>[hooks]</code>,{" "}
-      <code>[tasks]</code>, <code>[pipelines]</code>, <code>[agents]</code>,{" "}
-      <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
+      <code>[tasks]</code>, <code>[pipelines]</code>, the rest of{" "}
+      <code>[agents]</code>, <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
       <code>[audit]</code>, <code>[loc]</code>, <code>[doctor]</code>,{" "}
       <code>[limits]</code> and <code>[files] vendored</code>.
     </li>

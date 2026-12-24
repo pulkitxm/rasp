@@ -5,16 +5,23 @@ pub(super) fn merged(texts: &[&str]) -> Option<String> {
 }
 
 fn json(texts: &[&str]) -> Option<String> {
-    let mut documents = texts
+    let documents = texts
         .iter()
         .filter(|text| !text.trim().is_empty())
         .map(|text| serde_json::from_str::<Value>(text).ok())
-        .collect::<Option<Vec<_>>>()?
-        .into_iter();
-    let mut whole = documents.next()?;
-    if !whole.is_array() && !whole.is_object() {
+        .collect::<Option<Vec<_>>>()?;
+    let alike = [
+        Value::is_array,
+        |document: &Value| document.get("runs").is_some_and(Value::is_array),
+        |document: &Value| document.get("diagnostics").is_some_and(Value::is_array),
+    ]
+    .iter()
+    .any(|has_list| documents.iter().all(has_list));
+    if !alike {
         return None;
     }
+    let mut documents = documents.into_iter();
+    let mut whole = documents.next()?;
     for document in documents {
         append(&mut whole, document);
     }

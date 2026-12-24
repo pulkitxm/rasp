@@ -160,6 +160,14 @@ impl Unreadable {
         path.starts_with(&self.dir)
     }
 
+    pub(crate) fn meets(&self, target: &Path) -> bool {
+        self.covers(target) || self.dir.starts_with(target)
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.config == other.config
+    }
+
     pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
         format!(
             "the Python files under {} were not {undone}, because ruff cannot read {}: {}",

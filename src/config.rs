@@ -425,6 +425,7 @@ impl Home {
                 let anchored = layers.iter().rev().map(|layer| {
                     let mut table = layer.table.clone();
                     anchor(&mut table, &glob_prefix(&base, &layer.dir));
+                    anchor_allowed(&mut table, &crate::engine::relative(&base, &layer.dir));
                     anchor_tools(&mut table, &layer.dir);
                     table
                 });
@@ -464,7 +465,7 @@ impl Home {
             .ancestors()
             .take_while(|dir| dir.starts_with(&self.top))
             .find(|dir| holds(dir))
-            .unwrap_or(&self.top)
+            .unwrap_or(&self.base)
             .to_path_buf()
     }
 
@@ -607,10 +608,14 @@ impl Tree {
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
         self.beside_or_inside(dir)
             && above.is_some_and(|home| {
-                home.excludes(file)
+                home.excludes(&file.with_extension(""))
                     || dir
                         .ancestors()
-                        .take_while(|folder| self.beside_or_inside(folder))
+                        .take_while(|folder| {
+                            self.beside_or_inside(folder)
+                                && folder.starts_with(&home.base)
+                                && *folder != home.base
+                        })
                         .any(|folder| home.excludes(folder))
             })
     }
@@ -737,6 +742,25 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
     }
 }
 
+fn anchor_allowed(table: &mut toml::Table, folder: &str) {
+    if folder.is_empty() {
+        return;
+    }
+    let anchor = |table: &mut toml::Table| {
+        let paths = table
+            .get_mut("rules")
+            .and_then(|rules| rules.get_mut("debug-leftovers")?.get_mut("allow_paths"))
+            .and_then(toml::Value::as_array_mut);
+        for path in paths.into_iter().flatten() {
+            if let toml::Value::String(path) = path {
+                *path = format!("{folder}/{path}");
+            }
+        }
+    };
+    anchor(table);
+    entries(table, "overrides").for_each(anchor);
+}
+
 const TOOL_PATHS: &[(&str, &str)] = &[
     ("cpp", "compile_commands"),
     ("java", "config"),
@@ -770,6 +794,14 @@ fn anchor_tools(table: &mut toml::Table, dir: &Path) {
         return;
     };
     let base = dunce::simplified(dir).to_string_lossy();
+    if let Some(toml::Value::String(cache)) = python.get_mut("cache-dir")
+        && !cache.starts_with(['~', '$'])
+    {
+        *cache = Path::new(&*base)
+            .join(&*cache)
+            .to_string_lossy()
+            .into_owned();
+    }
     let base = if cfg!(windows) {
         globset::escape(&base.replace('\\', "/"))
     } else {

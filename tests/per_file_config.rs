@@ -1082,3 +1082,137 @@ fn a_linter_takes_its_config_from_the_nearest_folder_from_any_directory() {
     assert_eq!(lint("named"), []);
     assert_eq!(lint("found"), []);
 }
+
+#[test]
+fn a_broken_ruff_config_outside_the_project_is_named() {
+    let repo = Repo::new(&[
+        ("web/rasp.toml", "root = true\n"),
+        ("utils/rasp.toml", "root = true\n"),
+        ("utils/a.py", "x = 1\n"),
+        ("utils/py/pyproject.toml", "[tool.ruff]\nbogus = 1\n"),
+        ("utils/py/b.py", UNUSED),
+    ]);
+    for args in [["lint", "../utils"], ["fmt", "../utils"]] {
+        let run = repo.rasp("web", &args);
+        assert_eq!(run.code, Some(2), "{}", run.both());
+        assert!(run.both().contains("pyproject.toml"), "{}", run.both());
+    }
+}
+
+#[test]
+fn every_file_keeps_its_line_in_a_report_of_json_lines() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", "x=1\n"),
+        ("web/rasp.toml", "[fmt.python]\nline-length = 60\n"),
+        ("web/b.py", "x=1\n"),
+    ]);
+    let run = repo.rasp(
+        "",
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "json-lines",
+            "a.py",
+            "web/b.py",
+        ],
+    );
+    for name in ["a.py", "b.py"] {
+        assert!(run.stdout.contains(name), "{}", run.both());
+    }
+}
+
+#[test]
+fn a_package_without_python_still_gets_a_report() {
+    let repo = Repo::new(&[
+        ("web/rasp.toml", "[lint.python]\nselect = [\"F\"]\n"),
+        ("web/notes.txt", "a\n"),
+    ]);
+    let run = repo.rasp("", &["lint", "web", "--output-format", "json"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    drop(
+        serde_json::from_str::<serde_json::Value>(&run.stdout)
+            .unwrap_or_else(|_| panic!("{}", run.both())),
+    );
+    assert!(!repo.rasp("", &["lint", "web"]).stdout.is_empty());
+}
+
+#[test]
+fn allowed_paths_of_a_rule_start_from_the_folder_of_their_config() {
+    let debug = "console.log(1);\n";
+    let allowed = "{ level = \"error\", allow_paths = [\"scripts/\"] }";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "pkg/rasp.toml",
+            &format!("[rules]\ndebug-leftovers = {allowed}\n"),
+        ),
+        ("pkg/scripts/a.ts", debug),
+        ("pkg/b.ts", debug),
+        (
+            "over/rasp.toml",
+            &format!(
+                "[[overrides]]\nfiles = [\"**\"]\nrules = {{ debug-leftovers = {allowed} }}\n"
+            ),
+        ),
+        ("over/scripts/a.ts", debug),
+        ("over/b.ts", debug),
+    ]);
+    let paths = |dir: &str| -> Vec<String> {
+        repo.findings(dir, &["--rule", "debug-leftovers"])
+            .into_iter()
+            .map(|(path, ..)| path)
+            .collect()
+    };
+    assert_eq!(paths(""), ["over/b.ts", "pkg/b.ts"]);
+    assert_eq!(paths("pkg").len(), 1);
+    assert_eq!(paths("over").len(), 1);
+}
+
+#[test]
+fn an_exclude_does_not_match_folders_above_its_config() {
+    let repo = Repo::new(&[
+        ("a/rasp.toml", "root = true\n"),
+        (
+            "legacy/b/rasp.toml",
+            "root = true\n[files]\nexclude = [\"legacy\", \"*.toml\"]\n[rules]\ntodo-comments = \"error\"\n",
+        ),
+        (
+            "legacy/b/sub/rasp.toml",
+            "[rules]\ntodo-comments = \"off\"\n",
+        ),
+        ("legacy/b/sub/a.ts", TODO),
+    ]);
+    for (dir, target) in [
+        ("", "legacy/b/sub"),
+        ("a", "../legacy/b/sub"),
+        ("legacy/b", "sub"),
+        ("legacy/b/sub", "."),
+    ] {
+        let run = repo.rasp(dir, &["check", "--rule", "todo-comments", target]);
+        assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
+    }
+}
+
+#[test]
+fn python_that_only_ruff_finds_keeps_the_config_of_its_folder() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nrespect-gitignore = false\n"),
+        (".gitignore", "/gen/\n"),
+        ("gen/rasp.toml", "[lint.python]\nselect = [\"F\"]\n"),
+        ("gen/b.py", UNUSED),
+        ("gen/sub/d.py", UNUSED),
+        ("web/rasp.toml", "[lint.python]\nselect = [\"E\"]\n"),
+        ("web/c.py", UNUSED),
+    ]);
+    let run = repo.rasp("", &["lint", "--output-format", "concise"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    for (name, found) in [
+        ("gen/b.py", true),
+        ("gen/sub/d.py", true),
+        ("web/c.py", false),
+    ] {
+        assert_eq!(run.stdout.contains(name), found, "{name}: {}", run.both());
+    }
+}

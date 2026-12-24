@@ -71,7 +71,10 @@ pub(crate) struct Context {
 }
 
 pub(crate) fn gather(root: &Path, config: &Config) -> Result<Context> {
-    let files = engine::collect_files(root, &[], config)?;
+    let mut files = engine::collect_files(root, &[], config)?;
+    if let Ok(groups) = config::Tree::new(root, None).and_then(|tree| tree.groups(files.clone())) {
+        files = groups.into_iter().flat_map(|group| group.files).collect();
+    }
     let mut counts: BTreeMap<Lang, usize> = BTreeMap::new();
     for path in &files {
         let lang = Lang::detect(&engine::relative(root, path));

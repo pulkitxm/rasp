@@ -106,6 +106,14 @@ impl Unreadable {
     pub(crate) fn covers(&self, _: &Path) -> bool {
         match self.never {}
     }
+
+    pub(crate) fn meets(&self, _: &Path) -> bool {
+        match self.never {}
+    }
+
+    pub(crate) fn same(&self, _: &Self) -> bool {
+        match self.never {}
+    }
 }
 
 #[derive(Debug)]

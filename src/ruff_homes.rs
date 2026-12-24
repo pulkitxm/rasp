@@ -3,12 +3,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::canonical::Canonical;
 use crate::config::{Home, Tree};
 use crate::engine;
-use crate::python::{self, Blocks, Invocation, Mode};
+use crate::python::{self, Blocks, Invocation, Mode, Unreadable};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Folders {
@@ -85,6 +85,7 @@ pub(crate) struct Homes<'a> {
     pub(crate) root: &'a Path,
     pub(crate) cwd: &'a Path,
     pub(crate) folders: &'a Folders,
+    pub(crate) unreadable: &'a [Unreadable],
 }
 
 fn key(home: &Home) -> String {
@@ -154,6 +155,18 @@ impl Homes<'_> {
         Ok((!found.keys().all(|key| *key == start_key)).then_some(found))
     }
 
+    fn all_known(&self, unreadable: &[Unreadable], targets: &[PathBuf]) -> Result<()> {
+        let missed = unreadable.iter().find(|config| {
+            config.holds_python
+                && targets.iter().any(|target| config.meets(target))
+                && !self.unreadable.iter().any(|known| known.same(config))
+        });
+        match missed {
+            Some(config) => bail!("{}", config.message(self.root, "checked")),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn differ(&self, invocation: &Invocation) -> Result<bool> {
         Ok(self.territories(invocation)?.is_some())
     }
@@ -163,18 +176,37 @@ impl Homes<'_> {
             return Ok(None);
         };
         let options = python::without_files(mode, invocation);
+        let vendored = self.tree.home(self.root)?.config.files.vendored;
         let mut canonical = Canonical::default();
         let mut parts = Vec::with_capacity(territories.len());
-        for (own_key, Territory { home, named, inner }) in territories {
+        let mut seen: BTreeSet<String> = territories.keys().cloned().collect();
+        let mut waiting = territories;
+        while let Some((own_key, Territory { home, named, inner })) = waiting.pop_first() {
             let targets: Vec<PathBuf> = named.iter().chain(&inner).cloned().collect();
-            let overrides = python::overrides(&home.config, &home.base, &targets, &options)?.values;
-            let mut known: HashMap<PathBuf, bool> = HashMap::new();
+            let mut config = home.config.clone();
+            config.files.vendored = vendored;
+            let found = python::overrides(&config, &home.base, &targets, &options)?;
+            self.all_known(&found.unreadable, &targets)?;
+            let overrides = found.values;
+            let mut owners: HashMap<PathBuf, (String, Arc<Home>)> = HashMap::new();
+            let mut strays: Vec<(String, Arc<Home>, PathBuf)> = Vec::new();
+            let mut problem = None;
             let mut own = |path: &Path| {
                 let path = canonical.path(path).unwrap_or_else(|_| path.to_path_buf());
                 let dir = path.parent().unwrap_or(self.root);
-                *known
-                    .entry(dir.to_path_buf())
-                    .or_insert_with(|| self.tree.home(dir).is_ok_and(|home| key(&home) == own_key))
+                if !owners.contains_key(dir) {
+                    match self.tree.home(dir) {
+                        Ok(home) => drop(owners.insert(dir.to_path_buf(), (key(&home), home))),
+                        Err(error) => problem = Some(error),
+                    }
+                }
+                let Some((owner, home)) = owners.get(dir) else {
+                    return false;
+                };
+                if !seen.contains(owner) {
+                    strays.push((owner.clone(), Arc::clone(home), path.clone()));
+                }
+                *owner == own_key
             };
             let mut files = BTreeSet::new();
             let mut blocks = Blocks::default();
@@ -182,19 +214,35 @@ impl Homes<'_> {
                 if paths.is_empty() {
                     continue;
                 }
-                let mut args = options.clone();
-                if forced {
-                    args.push("--force-exclude".into());
-                }
-                args.extend(
-                    paths
-                        .iter()
-                        .map(|path| dunce::simplified(path).as_os_str().to_owned()),
-                );
+                let force = forced.then(|| OsString::from("--force-exclude"));
+                let args: Vec<OsString> = force
+                    .into_iter()
+                    .chain(options.iter().cloned())
+                    .chain(
+                        paths
+                            .iter()
+                            .map(|path| dunce::simplified(path).as_os_str().to_owned()),
+                    )
+                    .collect();
                 let picked = python::selected(mode, &args, &overrides)?;
                 files.extend(picked.files.into_iter().filter(|path| own(path)));
                 blocks.extend(picked.blocks, &mut own);
             }
+            if let Some(error) = problem {
+                return Err(error);
+            }
+            for (owner, home, path) in strays {
+                waiting
+                    .entry(owner)
+                    .or_insert_with(|| Territory {
+                        home,
+                        named: Vec::new(),
+                        inner: Vec::new(),
+                    })
+                    .inner
+                    .push(path);
+            }
+            seen.extend(waiting.keys().cloned());
             parts.push(Part {
                 overrides,
                 files: files.into_iter().collect(),

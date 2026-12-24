@@ -877,6 +877,7 @@ impl Prepared {
             root: &self.root,
             cwd: &self.cwd,
             folders: &self.folders,
+            unreadable: &self.unreadable,
         }
     }
 }
@@ -2443,10 +2444,20 @@ fn ruff_runs(
         return Ok(vec![invocation]);
     };
     let options = python::without_files(python::Mode::Check, &invocation);
-    parts
+    let runs = parts
         .iter()
         .filter_map(|part| part.invocation(python::Mode::Check, &options).transpose())
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    if !runs.is_empty() {
+        return Ok(runs);
+    }
+    let nothing: Vec<OsString> = ["--force-exclude", "--exclude=*"]
+        .into_iter()
+        .map(OsString::from)
+        .chain(invocation.user_args.iter().cloned())
+        .collect();
+    let run = python::parse(python::Mode::Check, &nothing, &prepared.overrides)?;
+    Ok(vec![run])
 }
 
 fn splits(setup: &Setup, ruff: Option<&python::Invocation>) -> Result<bool> {
@@ -2455,6 +2466,7 @@ fn splits(setup: &Setup, ruff: Option<&python::Invocation>) -> Result<bool> {
         root: &setup.root,
         cwd: &setup.cwd,
         folders: &setup.folders,
+        unreadable: &setup.unreadable,
     };
     ruff.map_or(Ok(false), |invocation| homes.differ(invocation))
 }
