@@ -303,19 +303,32 @@ impl Roots {
         }
         let folders = self.folders.get(&dir.to_path_buf(), || named_folders(dir));
         let above = file.ancestors().skip(1);
-        folders
+        let mut found = folders
             .iter()
             .map(PathBuf::as_path)
             .chain([dir])
             .chain(above.take_while(|folder| folder.starts_with(dir)))
             .map(|folder| folder.join(import))
-            .find(|imported| imported.is_file())
+            .filter(|imported| imported.is_file());
+        let first = found.next()?;
+        if !self.read(&first).imports_itself_as(import) {
+            return Some(first);
+        }
+        let meant = found.find(|other| !self.read(other).imports_itself_as(import));
+        meant.or(Some(first))
+    }
+
+    pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
+        let imported = folder.join(import);
+        imported.is_file()
+            && (!self.read(&imported).imports_itself_as(import)
+                || self.named(import).contains(&&imported))
     }
 
     pub(super) fn is_nowhere(&self, file: &Path, line: usize) -> bool {
         let read = self.read(file);
         let mut imports = read.imports.iter().filter(|import| import.line == line);
-        imports.all(|import| self.named(&import.name).next().is_none())
+        imports.all(|import| self.named(&import.name).is_empty())
     }
 
     fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
@@ -325,7 +338,7 @@ impl Roots {
         while let Some(file) = queue.pop() {
             for import in &self.read(&file).imports {
                 let imported = dir.join(&import.name);
-                if stays_inside(&import.name) && imported.is_file() {
+                if stays_inside(&import.name) && self.holds(dir, &import.name) {
                     if graph.files.insert(imported.clone()) {
                         queue.push(imported.clone());
                     }
@@ -568,13 +581,15 @@ impl Roots {
         sources
     }
 
-    fn named(&self, import: &str) -> impl Iterator<Item = &PathBuf> {
+    fn named(&self, import: &str) -> Vec<&PathBuf> {
         let name = import.rsplit('/').next().unwrap_or(import);
-        self.files()
-            .get(name)
-            .into_iter()
-            .flatten()
-            .filter(move |file| file.ends_with(import))
+        let files = self.files().get(name).into_iter().flatten();
+        let named: Vec<&PathBuf> = files.filter(|file| file.ends_with(import)).collect();
+        let meant = named.iter().copied();
+        let meant: Vec<&PathBuf> = meant
+            .filter(|file| !self.read(file).imports_itself_as(import))
+            .collect();
+        if meant.is_empty() { named } else { meant }
     }
 
     fn find(&self, import: &str, wanted: &[Import]) -> Result<PathBuf, Missing> {
@@ -584,7 +599,7 @@ impl Roots {
             let source = source_root(file, import);
             let resolved = wanted
                 .iter()
-                .filter(|import| source.join(&import.name).is_file())
+                .filter(|import| self.holds(&source, &import.name))
                 .count();
             if resolved > most {
                 best.clear();
@@ -633,7 +648,7 @@ impl Roots {
                 let inside = stays_inside(name);
                 let near = [dir, &source]
                     .into_iter()
-                    .find(|folder| inside && folder.join(name).is_file());
+                    .find(|folder| inside && self.holds(folder, name));
                 let found = match near {
                     Some(folder) => Ok(folder.join(name)),
                     None if BUILT_IN.contains(&name.as_str()) => continue,

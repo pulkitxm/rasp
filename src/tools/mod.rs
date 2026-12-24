@@ -665,6 +665,12 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(project_formatter::take_notes())
 }
 
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
+}
+
 fn reason(output: &Output) -> String {
     let stderr = message::message(&String::from_utf8_lossy(&output.stderr));
     if !stderr.is_empty() {

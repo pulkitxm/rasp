@@ -236,7 +236,7 @@ exec "{}" "$@"
         "{failed:?}"
     );
     assert_eq!(first, 8);
-    assert_eq!(lint(), (found.clone(), failed.clone(), 0));
+    assert_eq!(lint(), (found.clone(), failed, 0));
     let raised = "[limits]\nmemory = 201\n";
     std::fs::write(root.join("rasp.toml"), raised).unwrap();
     let (again, renamed, runs) = lint();

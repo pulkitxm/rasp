@@ -338,31 +338,28 @@ impl From<&anyhow::Error> for Cause {
     }
 }
 
+type Runs<'a> = Vec<(&'a String, Result<Vec<Found>>)>;
+
 fn each<'a>(
     root: &Path,
     scripts: Vec<(&'a String, BTreeSet<String>)>,
     flow: Flow,
-) -> Result<Vec<(&'a String, Result<Vec<Found>>)>> {
+) -> Result<Runs<'a>> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let names: Vec<&String> = scripts.iter().map(|(script, _)| *script).collect();
-    let runs = super::run_bounded(scripts, cores.div_ceil(2), |(script, sources)| {
-        check(root, std::slice::from_ref(script), &sources, flow)
-    });
-    names
-        .into_iter()
-        .zip(runs)
-        .map(|(script, run)| {
-            let run = run.map_err(|_| anyhow::anyhow!("{} panicked", SHELLCHECK.name))?;
-            Ok((script, run))
-        })
-        .collect()
+    super::run_bounded(scripts, cores.div_ceil(2), |(script, sources)| {
+        let run = check(root, std::slice::from_ref(script), &sources, flow);
+        (script, run)
+    })
+    .into_iter()
+    .map(|run| run.map_err(|_| anyhow::anyhow!("{} panicked", SHELLCHECK.name)))
+    .collect()
 }
 
 fn together<'a>(
     root: &Path,
     scripts: Vec<(&'a String, BTreeSet<String>)>,
     flow: Flow,
-) -> Result<Vec<(&'a String, Result<Vec<Found>>)>> {
+) -> Result<Runs<'a>> {
     let names: Vec<String> = scripts.iter().map(|(name, _)| (*name).clone()).collect();
     let sources = scripts.iter().flat_map(|(_, sources)| sources.clone());
     let Ok(found) = check(root, &names, &sources.collect(), flow) else {

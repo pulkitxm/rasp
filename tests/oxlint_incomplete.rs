@@ -140,6 +140,19 @@ fn a_config_whose_rules_need_no_types_is_complete_without_the_type_aware_linter(
 }
 
 #[test]
+fn a_type_check_that_did_not_run_is_named_without_rules_that_need_none() {
+    let config = "{\"options\":{\"typeAware\":true,\"typeCheck\":true},\"categories\":{\"correctness\":\"off\"},\"rules\":{\"eqeqeq\":\"error\"}}";
+    let (_dir, root) = project(&[(".oxlintrc.json", config), ("index.ts", SOURCE)]);
+    let (_, rules, failed) = report(&root, &["index.ts"]);
+    assert_eq!(rules, ["oxlint/eslint/eqeqeq"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains(&format!("oxlint left out the type check: {LEFT_OUT}")),
+        "{failed:?}"
+    );
+}
+
+#[test]
 fn a_disable_comment_of_a_rule_that_did_not_run_is_not_called_unused() {
     let reported = TYPED.replace(
         "\"typeAware\": true",

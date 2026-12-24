@@ -93,7 +93,16 @@ fn children(target: &Target) -> Option<Vec<Target>> {
                     .collect(),
             );
         }
-        folder = parts.into_keys().next()?;
+        let (path, files) = parts.into_iter().next()?;
+        if files.len() == 1 && files.contains(&path) {
+            return (path != target.path).then(|| {
+                vec![Target {
+                    files,
+                    ..Target::new(path, false)
+                }]
+            });
+        }
+        folder = path;
     }
 }
 
@@ -229,9 +238,9 @@ pub(super) fn analyze(
             most = files.div_ceil(2);
         }
         match halves(run) {
-            Ok([first, rest]) => {
-                queue.push_front(rest);
-                queue.push_front(first);
+            Ok(parts) => {
+                let parts = parts.into_iter().rev().filter(|part| !part.is_empty());
+                parts.for_each(|part| queue.push_front(part));
                 continue;
             }
             Err(whole) => {

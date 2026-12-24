@@ -13,7 +13,7 @@ use super::proto_cycles::{Cycles, Imports};
 use super::proto_names::{self, Source};
 use super::proto_roots::{self, Group, Lost, Roots};
 use super::tidy_sources::cleaned;
-use super::{FileFailure, Found, run_tool};
+use super::{FileFailure, Found, run_tool, shown};
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -216,7 +216,7 @@ fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
         source
             .imports
             .iter()
-            .filter(|import| folder.join(&import.name).is_file())
+            .filter(|import| roots.holds(folder, &import.name))
             .count()
     };
     let best = [Some(dir), Some(root), below_source_set, below_package]
@@ -353,7 +353,7 @@ fn annotate(
     }
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
     args.extend(paths.iter().map(|file| {
-        if file.contains([',', '"']) {
+        if file.contains([',', '"', '\n', '\r']) {
             format!("--path=\"{}\"", file.replace('"', "\"\""))
         } else {
             format!("--path={file}")
@@ -429,19 +429,23 @@ fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) ->
     found
 }
 
-const STANDING: [&str; 3] = [
-    "unexpected ",
-    "missing ",
-    "message fields have the same JSON name",
+const SHAKY: [&str; 6] = [
+    CYCLE,
+    UNKNOWN,
+    "file imported multiple times",
+    "expected ",
+    "mismatched types",
+    "extension with",
 ];
 
+const SCALAR: &str = "found scalar type";
+
 fn stands_beside_a_circle(source: &Source, found: &Annotation) -> bool {
-    found.message == NO_IMPORT
-        || STANDING
-            .iter()
-            .any(|start| found.message.starts_with(start))
-        || quoted(found)
-            .is_some_and(|name| source.declares_twice(name) || !source.declares_named(name))
+    let message = &found.message;
+    let is_shaky = SHAKY.iter().any(|start| message.starts_with(start));
+    (!is_shaky || message.contains(SCALAR))
+        && quoted(found)
+            .is_none_or(|name| source.declares_twice(name) || !source.declares_named(name))
 }
 
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
@@ -746,8 +750,8 @@ fn message_sets(roots: &Roots, dir: &Path, files: &[String]) -> Vec<(String, Str
         .filter(|file| roots.read(file).message_set)
         .map(|file| crate::engine::relative(dir, &file))
         .collect();
-    let causes = Imports::causes(roots, dir, files, &uses);
-    let caused = |file: &String| uses.get(file).or_else(|| causes.get(file)).cloned();
+    let importers = Imports::causes(roots, dir, files, &uses);
+    let caused = |file: &String| uses.get(file).or_else(|| importers.get(file)).cloned();
     files
         .iter()
         .filter_map(|file| Some((file.clone(), caused(file)?)))
@@ -803,7 +807,12 @@ impl Checked<'_> {
         let (root, dir) = (self.root, &module.dir);
         let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
         let in_project = |file: &str| crate::engine::relative(root, &cleaned(&dir.join(file)));
-        let partners = self.roots.partners(root, dir, wanted, !apart);
+        let mut partners = self.roots.partners(root, dir, wanted, !apart);
+        if apart {
+            let mates = self.roots.every().filter(|file| !partners.contains(*file));
+            let mates = mates.filter(|file| *self::module(root, self.roots, file) == *module);
+            partners.extend(mates.cloned().collect::<Vec<_>>());
+        }
         let mut files: Vec<String> = partners
             .iter()
             .map(|path| crate::engine::relative(dir, path))
@@ -1066,12 +1075,6 @@ impl Checked<'_> {
     }
 }
 
-fn shown(root: &Path, dir: &Path) -> String {
-    Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned())
-}
-
 struct Borrowers {
     groups: Vec<Group>,
     lost: BTreeMap<String, Lost>,
@@ -1219,14 +1222,19 @@ fn lint_module(
         Ok(annotations) => annotations,
         Err(reason) if !module.configured && reason.contains(IMAGE) => {
             conflicts = true;
-            let files: Vec<String> = wanted.iter().map(in_module).collect();
             let all = proto_roots::every(dir);
+            let files: Vec<String> = all
+                .iter()
+                .map(|file| crate::engine::relative(dir, file))
+                .collect();
             if let Some((file, reason)) =
                 dispute(roots, |name| dir.join(name), &all, &files, &reason)
             {
                 let path = in_project(&file);
-                wanted.retain(|kept| *kept != path);
-                checked.failed(path, reason);
+                if wanted.contains(&path) {
+                    wanted.retain(|kept| *kept != path);
+                    checked.failed(path, reason);
+                }
             }
             Vec::new()
         }

@@ -133,6 +133,8 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 const FILES_PER_RUN: usize = 2000;
 
+const OPTIONS: &str = "analysis_options.yaml";
+
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 struct Options {
@@ -173,7 +175,7 @@ fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
 }
 
 fn options(dir: &Path) -> Option<Options> {
-    parsed(&dir.join("analysis_options.yaml"))
+    parsed(&dir.join(OPTIONS))
 }
 
 fn parsed(file: &Path) -> Option<Options> {
@@ -269,7 +271,7 @@ fn included(dir: &Path, folder: &Path, uri: &str) -> Option<PathBuf> {
 fn included_excludes(dir: &Path) -> Vec<globset::GlobSet> {
     let mut sets = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut queue = vec![dir.join("analysis_options.yaml")];
+    let mut queue = vec![dir.join(OPTIONS)];
     while let Some(file) = queue.pop() {
         let Some(options) = Some(&file)
             .filter(|file| seen.insert((*file).clone()))
@@ -426,6 +428,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .into_iter()
         .map(|run| run.iter().filter_map(|path| targets.remove(path)).collect())
         .collect();
+    let folders: BTreeSet<&Path> = files
+        .iter()
+        .flat_map(|file| file.ancestors().skip(1))
+        .filter(|dir| dir.starts_with(root))
+        .collect();
+    let options: BTreeSet<String> = folders
+        .into_iter()
+        .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
+        .collect();
     let analyzed = dart_runs::analyze(runs, |run| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(run.iter().map(|target| target.path.display().to_string()));
@@ -439,8 +450,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .flat_map(|text| text.lines())
         .filter(|line| seen.insert(*line))
-        .filter_map(|line| finding(root, line))
-        .filter(|item| wanted.contains(&item.path))
+        .filter_map(|line| Some((line.starts_with("ERROR|"), finding(root, line)?)))
+        .filter(|(is_error, item)| {
+            wanted.contains(&item.path) || *is_error && options.contains(&item.path)
+        })
+        .map(|(_, item)| item)
         .collect();
     let mut linted = Linted::from(found);
     linted.failed = analyzed
@@ -448,7 +462,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .into_iter()
         .map(|(path, reason)| super::FileFailure {
             tool: "dart",
-            path: crate::engine::relative(root, &path),
+            path: super::shown(root, &path),
             reason,
         })
         .collect();

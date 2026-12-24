@@ -140,10 +140,11 @@ pub(crate) struct Ran {
 }
 
 fn incomplete(left_out: &LeftOut) -> String {
-    let mut parts = vec![left_out.rules.map_or_else(
-        || "the type-aware rules".to_owned(),
-        |rules| plural(rules, "type-aware rule"),
-    )];
+    let mut parts = match left_out.rules {
+        Some(0) => Vec::new(),
+        Some(rules) => vec![plural(rules, "type-aware rule")],
+        None => vec!["the type-aware rules".to_owned()],
+    };
     if left_out.type_check {
         parts.push("the type check".to_owned());
     }

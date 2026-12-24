@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
@@ -313,6 +314,27 @@ fn uses_pattern() -> Regex {
     Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
 }
 
+fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
+    match value {
+        Yaml::Mapping(entries) => {
+            for (key, value) in entries {
+                match value.as_str().filter(|_| key.as_str() == Some("uses")) {
+                    Some(target) if target.starts_with("./") => {
+                        _ = targets.insert(target.trim_end().to_owned());
+                    }
+                    _ => add_uses(value, targets),
+                }
+            }
+        }
+        Yaml::Sequence(values) => {
+            for value in values {
+                add_uses(value, targets);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
     let mut found = Vec::new();
@@ -320,11 +342,18 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        for capture in USES.captures_iter(&text) {
-            let Some(target) = capture.get(1) else {
-                continue;
+        let mut targets: BTreeSet<String> = USES
+            .captures_iter(&text)
+            .filter_map(|capture| Some(capture.get(1)?.as_str().to_owned()))
+            .collect();
+        for document in serde_yaml_ng::Deserializer::from_str(&text) {
+            let Ok(document) = Yaml::deserialize(document) else {
+                break;
             };
-            let target = root.join(target.as_str());
+            add_uses(&document, &mut targets);
+        }
+        for target in targets {
+            let target = root.join(target);
             found.extend(
                 ["action.yml", "action.yaml"]
                     .iter()
@@ -334,4 +363,35 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_references;
+
+    #[test]
+    fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("w.yml");
+        for (text, name) in [
+            ("- uses: ./act", "act"),
+            ("- uses : ./act # note", "act"),
+            ("- \"uses\": './act'", "act"),
+            ("- {name: a, uses: ./act}", "act"),
+            ("- {\"uses\":\"./act\"}", "act"),
+            ("- uses: >-\n    ./act", "act"),
+            ("- uses: |\n    ./act\n", "act"),
+            ("- uses: \"./my act\"", "my act"),
+            ("- uses: ./my act", "my act"),
+            ("- uses: \"./\\u0061ct\"", "act"),
+            ("- uses: ./act\n- broken: [", "act"),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            let found = local_references(dir.path(), std::slice::from_ref(&file));
+            let action = dir.path().join(name).join("action.yml");
+            assert!(found.contains(&action), "{text}: {found:?}");
+        }
+        std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
+        assert!(local_references(dir.path(), &[file]).is_empty());
+    }
 }
