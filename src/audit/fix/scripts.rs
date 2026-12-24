@@ -159,6 +159,7 @@ impl Script {
             concat!(
                 r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|\beval\b|\bFunction\(\s*[^)\s]"#,
                 r#"|(?i:<|%3c|\\x3c|\\u003c)(?i:script\b|s(?:c(?:r(?:i(?:pt?)?)?)?)?["'`])"#,
+                r#"|(?i:["'`]s(?:c(?:r(?:ip?)?)?)?["'`])\s*\+\s*["'`]"#,
                 r#"|(?i:createElement)\(\s*(?:["'`]\w*["'`]\s*[^)\s,]|\[)"#,
                 r#"|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
             ),
@@ -691,6 +692,7 @@ mod tests {
             ("fetch(u).then(t=>eval(t))".to_owned(), true),
             ("fetch(u).then(t=>{e.innerHTML=t})".to_owned(), true),
             ("fetch(u).then(t=>{e.textContent=t})".to_owned(), false),
+            ("add('scr'+'ipt',u)".to_owned(), true),
             ("(0,r.jsx)('script',{ src:u })".to_owned(), true),
             ("e.innerHTML='<b>x</b>'".to_owned(), false),
         ] {
