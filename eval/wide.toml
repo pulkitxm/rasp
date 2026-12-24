@@ -91,8 +91,9 @@ repo = "calcom/cal.com"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 53
-issue = 766
+count = 709
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "outline/outline"
@@ -363,8 +364,9 @@ repo = "mattermost/mattermost-mobile"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 106
-issue = 788
+count = 130
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "mattermost/mattermost-mobile"
@@ -372,7 +374,8 @@ class = "lost finding"
 command = "lint"
 rule = "sqruff/LXR"
 count = 2
-issue = 788
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
 
 [[known]]
 repo = "software-mansion/react-native-reanimated"
@@ -643,8 +646,9 @@ repo = "duckdb/duckdb"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 656
-issue = 766
+count = 698
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "dotnet/aspnetcore"
@@ -707,8 +711,9 @@ repo = "bitwarden/server"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 32
-issue = 788
+count = 61588
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "bitwarden/server"
@@ -716,15 +721,17 @@ class = "lost finding"
 command = "lint"
 rule = "sqruff/LT05"
 count = 1
-issue = 788
+issue = 886
+reason = "False finding of 0.1.6, which counted the byte order mark as a character of the line"
 
 [[known]]
 repo = "bitwarden/server"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LXR"
-count = 404
-issue = 788
+count = 28177
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read the byte order mark and names in brackets"
 
 [[known]]
 repo = "lively-community/lively"
@@ -1555,8 +1562,9 @@ repo = "Significant-Gravitas/AutoGPT"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 1
-issue = 766
+count = 1074
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "huggingface/transformers"
@@ -1747,8 +1755,9 @@ repo = "openai/codex"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 16
-issue = 766
+count = 188
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "rust-lang/rust"
@@ -1819,8 +1828,9 @@ repo = "openinterpreter/openinterpreter"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 16
-issue = 766
+count = 182
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "warpdotdev/warp"
@@ -1835,8 +1845,9 @@ repo = "apache/spark"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/LT02"
-count = 86
-issue = 766
+count = 493
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "akka/akka-core"
@@ -2021,6 +2032,978 @@ command = "lint"
 rule = "links/broken"
 count = 74
 issue = 753
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 24
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "BookStackApp/BookStack"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 293
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 17
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AM02"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for DISTINCT or ALL after UNION, which AM02 does not ask in the dialect"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 39
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 27
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 3018
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "alibaba/nacos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "alibaba/nacos"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 464
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 88
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL03"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for an alias in a clause that ansi does not know"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 37
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AM02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for DISTINCT or ALL after UNION, which AM02 does not ask in the dialect"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP01"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took names of the dialect for keywords"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 367
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP04"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for `true`, `false` and `null` after a part that ansi does not know"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 7
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 245
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/ST03"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and did not find where a WITH query is used"
+
+[[known]]
+repo = "bagisto/bagisto"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "chatwoot/chatwoot"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "chroxify/haptic"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 23
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 8
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "discourse/discourse"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 22
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "discourse/discourse"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 16
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AM02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for DISTINCT or ALL after UNION, which AM02 does not ask in the dialect"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 34
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 50
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 70
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 52
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 90
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 22
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 389
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 14
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 20
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 143
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "immich-app/immich"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 1
+issue = 886
+reason = "A part that no dialect of sqruff reads. rasp now names it in the warning sqruff/unread"
+
+[[known]]
+repo = "immich-app/immich"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "immich-app/immich"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 19
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 45
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 267
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "louislam/uptime-kuma"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "louislam/uptime-kuma"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 139
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases without AS"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/AL05"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 9
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP03"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for functions"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT06"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took a word before a bracket for the name of a function"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 20
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 2
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 11
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 6
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 48
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "openai/codex"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "openinterpreter/openinterpreter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 112
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "playframework/playframework"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 12
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "scosman/CMSaasStarter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 30
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "snowplow/snowplow"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "snowplow/snowplow"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 14
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "spring-projects/spring-framework"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 17
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 53
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/????"
+count = 1
+issue = 886
+reason = "A part that no dialect of sqruff reads. rasp now names it in the warning sqruff/unread"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+count = 10
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for spaces in calls, types and operators of the dialect"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 102
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 4
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/RF01"
+count = 40
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and took columns and functions of the dialect for tables"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/ST03"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and did not find where a WITH query is used"
+
+[[known]]
+repo = "unionlabs/union"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "unionlabs/union"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP05"
+count = 3
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for types"
+
+[[known]]
+repo = "unionlabs/union"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 62
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LXR"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and could not read signs of the dialect or of a client"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+count = 1
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for one case for words of the dialect that it took for names"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 27
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 268
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "xxnuo/open-coreui"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 5
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
+
+[[known]]
+repo = "zed-industries/zed"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 251
+issue = 886
+reason = "False findings of 0.1.6, which read the files as ansi and asked for the wrong indentation after a part that ansi does not know"
 
 [[known]]
 repo = "apache/spark"
