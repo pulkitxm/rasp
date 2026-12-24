@@ -222,7 +222,7 @@ fn a_syntax_error_that_comes_from_the_encoding_says_so() {
             .unwrap_or_else(|| panic!("{name}: {text}"))
     };
     assert!(
-        told("latin.rb").ends_with(" in UTF-8, not in ISO-8859-1)"),
+        told("latin.rb").ends_with(" in UTF-8, not in iso-8859-1)"),
         "{text}"
     );
     assert!(!told("open.rb").contains("UTF-8"), "{text}");
@@ -240,7 +240,7 @@ fn piped_text_in_another_encoding_is_not_reported_as_formatted() {
     };
     let source = "# encoding: iso-8859-1\nputs  '\u{e9}'\n";
     let dir = project(&[(".rubocop.yml", "AllCops:\n  Exclude:\n    - left_out.rb\n")]);
-    let pipe = |name: &str, flags: &[&str]| {
+    let pipe = |name: &str, source: &str, flags: &[&str]| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--stdin-filepath", name])
             .args(flags)
@@ -258,18 +258,34 @@ fn piped_text_in_another_encoding_is_not_reported_as_formatted() {
         child.wait_with_output().unwrap()
     };
     for flags in [&["--check"][..], &["-l"], &["--diff"], &[]] {
-        let output = pipe("a.rb", flags);
+        let output = pipe("a.rb", source, flags);
         let said = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{flags:?}: {said}");
         assert!(
-            said.contains("names the encoding ISO-8859-1"),
+            said.contains("names the encoding iso-8859-1"),
             "{flags:?}: {said}"
         );
         assert!(output.stdout.is_empty(), "{flags:?}");
     }
-    let output = pipe("left_out.rb", &["--check"]);
+    for (comment, code) in [
+        ("# vim: set fileencoding=latin1 :", 2),
+        ("# a\n# coding: sjis", 2),
+        ("# coding: utf-8", 1),
+        ("# Encoding: UTF8-MAC", 1),
+        ("a = 1\n# decoding: words", 2),
+        ("# a\n# b\n# coding: sjis", 1),
+    ] {
+        let output = pipe(
+            "a.rb",
+            &format!("{comment}\nputs  '\u{e9}'\n"),
+            &["--check"],
+        );
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{comment}: {said}");
+    }
+    let output = pipe("left_out.rb", source, &["--check"]);
     assert_eq!(output.status.code(), Some(0));
-    let output = pipe("left_out.rb", &[]);
+    let output = pipe("left_out.rb", source, &[]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), source);
 }
