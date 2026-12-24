@@ -367,21 +367,24 @@ fn grouped<'a>(root: &Path, rels: &'a [String]) -> Vec<(&'a [String], BTreeSet<S
             .collect();
     }
     let links = Links::read(root, rels);
+    let long = |names: &[String]| names.iter().map(|name| name.len() + 3).sum::<usize>();
     let mut groups = Vec::new();
     let mut queue: VecDeque<&[String]> = rels.chunks(TOGETHER).collect();
     while let Some(chunk) = queue.pop_front() {
         let beside = links.beside(chunk);
-        let names = chunk.iter().chain(&beside);
-        let long = names.map(|name| name.len() + 3).sum::<usize>();
-        if long <= LONGEST && beside.len() <= 2 * TOGETHER {
-            groups.push((chunk, beside));
-        } else if chunk.len() <= FEW {
-            groups.push((chunk, BTreeSet::new()));
-        } else {
+        let mut left = LONGEST.saturating_sub(long(chunk));
+        if long(&beside) > left && chunk.len() > FEW {
             let (first, rest) = chunk.split_at(chunk.len().div_ceil(2));
             queue.push_front(rest);
             queue.push_front(first);
+            continue;
         }
+        let fits = |name: &String| {
+            let rest = left.checked_sub(name.len() + 3);
+            left = rest.unwrap_or(0);
+            rest.is_some()
+        };
+        groups.push((chunk, beside.into_iter().take_while(fits).collect()));
     }
     groups
 }

@@ -94,6 +94,21 @@ fn a_script_reads_another_however_many_scripts_stand_between_them() {
 }
 
 #[test]
+fn a_script_reads_the_one_beside_it_among_hundreds_with_its_name() {
+    let (_dir, root) = project();
+    write(&root, "aa.sh", "#!/bin/sh\necho a\n");
+    for at in 100..800 {
+        write(&root, &format!("p{at}/lib.sh"), "#!/bin/sh\nexport v=1\n");
+        write(
+            &root,
+            &format!("p{at}/run.sh"),
+            "#!/bin/sh\n# shellcheck source-path=SCRIPTDIR\n. ./lib.sh\necho \"$v\"\n",
+        );
+    }
+    assert_eq!(lint(&root, None, ""), []);
+}
+
+#[test]
 fn a_changed_script_that_a_step_reads_is_seen() {
     let (dir, root) = project();
     let cache = dir.path().join("cache");

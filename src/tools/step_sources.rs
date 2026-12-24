@@ -1,9 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use rayon::prelude::*;
 use regex::Regex;
+use serde::Deserialize as _;
+use serde_yaml_ng::Value as Yaml;
 
 use super::tidy_sources::compile;
 
@@ -18,33 +20,58 @@ pub(super) fn may_read_others(text: &str) -> bool {
 
 pub(super) fn read_by_steps(root: &Path, workflows: &[PathBuf]) -> Option<BTreeSet<PathBuf>> {
     let mut named = BTreeSet::new();
-    let mut queue = workflows.to_vec();
-    while let Some(file) = queue.pop() {
-        let Ok(bytes) = std::fs::read(&file) else {
-            continue;
-        };
-        let text = joined(&bytes);
+    let mut queue: Vec<String> = workflows.iter().filter_map(|file| read(file)).collect();
+    let steps: Vec<String> = queue.iter().flat_map(|text| scalars(text)).collect();
+    queue.extend(steps);
+    while let Some(text) = queue.pop() {
         if text.contains("source-path") {
             return None;
         }
-        for line in text.lines().filter(|line| READS.is_match(line)) {
-            for name in names(line) {
-                let path = root.join(name);
-                if named.insert(path.clone()) && path.is_file() {
-                    queue.push(path);
-                }
+        for name in reading_lines(&joined(&text)).flat_map(names).flatten() {
+            let path = root.join(name);
+            if named.insert(path.clone()) && path.is_file() {
+                queue.extend(read(&path));
             }
         }
     }
     Some(named)
 }
 
-fn joined(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .replace("\r\n", "\n")
-        .replace("\\\n", " ")
+fn read(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn scalars(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for document in serde_yaml_ng::Deserializer::from_str(text) {
+        let Ok(document) = Yaml::deserialize(document) else {
+            break;
+        };
+        let mut queue = vec![document];
+        while let Some(value) = queue.pop() {
+            match value {
+                Yaml::String(text) => found.push(text),
+                Yaml::Sequence(values) => queue.extend(values),
+                Yaml::Mapping(entries) => queue.extend(entries.into_iter().map(|(_, value)| value)),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+fn joined(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace("\\\n", "")
         .replace("\\ ", SPACE)
 }
+
+fn reading_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|line| READS.is_match(line))
+}
+
+const ALIKE: usize = 8;
 
 pub(super) struct Links<'a>(HashMap<&'a str, Vec<&'a String>>);
 
@@ -56,32 +83,29 @@ impl<'a> Links<'a> {
             named.entry(name).or_default().push(script);
         }
         let reads = |script: &'a String| {
-            let text = joined(&std::fs::read(root.join(script)).unwrap_or_default());
-            let lines = text.lines().filter(|line| READS.is_match(line));
-            let read: BTreeSet<&String> = lines
-                .flat_map(|line| line.split(['"', '\'']).chain(line.split(is_divider)))
-                .map(|word| tail(&word.replace(SPACE, " ")))
-                .flat_map(|tail| {
-                    let name = tail.rsplit('/').next().unwrap_or(&tail);
-                    let alike = named.get(name).into_iter().flatten().copied();
-                    alike
-                        .filter(|script| Path::new(script).ends_with(&tail))
-                        .collect::<Vec<_>>()
+            let text = joined(&read(&root.join(script)).unwrap_or_default());
+            let found: BTreeSet<&String> = reading_lines(&text)
+                .flat_map(names)
+                .flat_map(|ends| {
+                    let mut ends = ends.iter().map(|end| alike(&named, script, end));
+                    ends.find(|found| !found.is_empty()).unwrap_or_default()
                 })
                 .collect();
-            (!read.is_empty()).then(|| (script.as_str(), Vec::from_iter(read)))
+            (!found.is_empty()).then(|| (script.as_str(), Vec::from_iter(found)))
         };
         Self(scripts.par_iter().filter_map(reads).collect())
     }
 
-    pub(super) fn beside(&self, chunk: &[String]) -> BTreeSet<String> {
+    pub(super) fn beside(&self, chunk: &[String]) -> Vec<String> {
         let own: BTreeSet<&String> = chunk.iter().collect();
-        let mut beside = BTreeSet::new();
-        let mut queue: Vec<&str> = chunk.iter().map(String::as_str).collect();
-        while let Some(script) = queue.pop() {
-            for read in self.0.get(script).into_iter().flatten() {
-                if !own.contains(read) && beside.insert((*read).clone()) {
-                    queue.push(read);
+        let mut seen = BTreeSet::new();
+        let mut beside = Vec::new();
+        let mut queue: VecDeque<&str> = chunk.iter().map(String::as_str).collect();
+        while let Some(script) = queue.pop_front() {
+            for read in self.0.get(script).into_iter().flatten().copied() {
+                if !own.contains(read) && seen.insert(read) {
+                    beside.push(read.clone());
+                    queue.push_back(read);
                 }
             }
         }
@@ -89,33 +113,54 @@ impl<'a> Links<'a> {
     }
 }
 
-fn is_divider(c: char) -> bool {
-    c.is_whitespace() || "\"'`;&|()<>={}".contains(c)
-}
-
-fn tail(word: &str) -> String {
-    let parts = word.rsplit('/');
-    let mut kept: Vec<&str> = parts
-        .take_while(|part| !matches!(*part, "" | "." | "..") && !part.contains('$'))
+fn alike<'a>(named: &HashMap<&str, Vec<&'a String>>, script: &str, end: &str) -> Vec<&'a String> {
+    let end = end.trim_start_matches("./");
+    let name = end.rsplit('/').next().unwrap_or(end);
+    let mut found: Vec<&String> = named
+        .get(name)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|path| Path::new(path).ends_with(end))
         .collect();
-    kept.reverse();
-    kept.join("/")
+    if found.len() > ALIKE {
+        let shared = |path: &str| {
+            let (path, own) = (Path::new(path).components(), Path::new(script).components());
+            path.zip(own)
+                .take_while(|(one, other)| one == other)
+                .count()
+        };
+        let most = found.iter().map(|path| shared(path)).max();
+        found.retain(|path| *path == end || Some(shared(path)) == most);
+    }
+    found
 }
 
-fn names(line: &str) -> BTreeSet<String> {
-    let words = line.split(is_divider);
-    let quoted = line.split(['"', '\'']);
+fn names(line: &str) -> Vec<Vec<String>> {
+    let bare = line.replace(['"', '\'', '\\'], "");
+    let ends_command = |c: char| ";&|)}".contains(c);
+    let divided = |c: char| c.is_whitespace() || "\"'`;&|()<>={}".contains(c);
+    let loose = bare
+        .split_whitespace()
+        .map(|word| word.trim_end_matches(ends_command));
+    let words: BTreeSet<String> = line
+        .split(divided)
+        .chain(line.split(['"', '\'']))
+        .chain(line.split('"'))
+        .chain(line.split('\''))
+        .chain(bare.split(divided))
+        .chain(loose)
+        .map(|word| word.replace(SPACE, " ").trim().to_owned())
+        .collect();
     words
-        .chain(quoted)
-        .map(|word| word.replace(SPACE, " "))
-        .flat_map(|word| {
-            let shorter: Vec<String> = word
-                .match_indices('/')
-                .filter_map(|(at, _)| Some(word.get(at + 1..)?.to_owned()))
-                .collect();
-            std::iter::once(word).chain(shorter)
+        .into_iter()
+        .map(|word| {
+            let shorter = word.match_indices(['/', '=']);
+            let shorter = shorter.filter_map(|(at, _)| Some(word.get(at + 1..)?.to_owned()));
+            let ends: Vec<String> = shorter.filter(|end| !end.is_empty()).collect();
+            let whole = Some(word).filter(|word| !word.is_empty());
+            whole.into_iter().chain(ends).collect()
         })
-        .filter(|name| !name.is_empty())
         .collect()
 }
 
@@ -159,6 +204,13 @@ mod tests {
             ("  . \"ci/my dir/env.sh\"", "ci/my dir/env.sh"),
             ("  . ci/my\\ dir/env.sh", "ci/my dir/env.sh"),
             ("  . ci/later.sh", "ci/later.sh"),
+            ("run: \". ./ci/env.sh\\necho $port\"", "./ci/env.sh"),
+            ("run: \". \\\"./ci/env.sh\\\"; echo\"", "./ci/env.sh"),
+            ("run: \"\\x2e ./ci/env.sh\"", "./ci/env.sh"),
+            ("run: >\n  true &&\n  source\n  ci/env.sh", "ci/env.sh"),
+            ("  . ./ci/\"env\".sh", "./ci/env.sh"),
+            ("  . ci/env\\.sh", "ci/env.sh"),
+            ("  { . ci/env.sh; }", "ci/env.sh"),
         ] {
             std::fs::write(&file, text).unwrap();
             let found = read_by_steps(root, std::slice::from_ref(&file)).unwrap();
@@ -188,8 +240,17 @@ mod tests {
     fn scripts_are_linked_by_the_end_of_the_path_they_name() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let scripts = ["a/lib.sh", "b/lib.sh", "b/my env.sh", "c/lib.sh", "run.sh"];
-        for script in &scripts[..4] {
+        let scripts = [
+            "a/lib.sh",
+            "b/lib.sh",
+            "b/my env.sh",
+            "c/lib.sh",
+            "it's.sh",
+            "x=y.sh",
+            "a&b(c).sh",
+            "run.sh",
+        ];
+        for script in &scripts[..7] {
             std::fs::create_dir_all(root.join(script).parent().unwrap()).unwrap();
             std::fs::write(root.join(script), "x=1\n").unwrap();
         }
@@ -208,12 +269,31 @@ mod tests {
                 &["a/lib.sh", "b/lib.sh", "b/my env.sh", "c/lib.sh"],
             ),
             ("./a/lib.sh", &[]),
+            (". \"$(dirname \"$0\")/../b/my env.sh\"", &["b/my env.sh"]),
+            (". \"./it's.sh\"", &["it's.sh"]),
+            (". ./x=y.sh", &["x=y.sh"]),
+            ("# shellcheck source=x=y.sh\n. $X", &["x=y.sh"]),
+            (". ./a\\&b\\(c\\).sh", &["a&b(c).sh"]),
+            (". ./\"x=\"'y'.sh", &["x=y.sh"]),
+            (". ./c/li\\\nb.sh", &["c/lib.sh"]),
         ] {
             std::fs::write(root.join("run.sh"), text).unwrap();
             let links = Links::read(root, &scripts);
-            let beside = links.beside(&scripts[4..]);
-            assert_eq!(Vec::from_iter(beside), expected, "{text}");
+            let mut beside = links.beside(&scripts[7..]);
+            beside.sort();
+            assert_eq!(beside, expected, "{text}");
         }
+    }
+
+    #[test]
+    fn of_many_scripts_with_one_name_the_nearest_is_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut scripts: Vec<String> = (0..40).map(|at| format!("p{at}/lib.sh")).collect();
+        scripts.extend(["lib.sh".to_owned(), "p7/sub/run.sh".to_owned()]);
+        std::fs::create_dir_all(dir.path().join("p7/sub")).unwrap();
+        std::fs::write(dir.path().join("p7/sub/run.sh"), ". ../lib.sh\n").unwrap();
+        let links = Links::read(dir.path(), &scripts);
+        assert_eq!(links.beside(&scripts[41..]), ["lib.sh", "p7/lib.sh"]);
     }
 
     #[test]
