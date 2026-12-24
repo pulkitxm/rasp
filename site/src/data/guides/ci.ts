@@ -12,7 +12,7 @@ const guide: CommandGuide = {
         "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints.",
         {
           list: [
-            "It prints the output of a task only when the task fails. `--verbose` prints all of it.",
+            "It prints the output of a task that fails or has findings. `--verbose` prints all of it.",
             "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
             "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
           ],

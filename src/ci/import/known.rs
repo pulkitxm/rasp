@@ -1433,7 +1433,7 @@ pub(super) fn judge(name: &str, rest: &[String], allowed: &[String]) -> Judgemen
         return runs_known_goals(runner, &all)
             .map_or(Judgement::Local, |word| unknown(format!("{name} {word}")));
     }
-    let mut label = known.to_owned();
+    let mut label = name.to_owned();
     let mut words = given.iter();
     let Some(mut allowed_verbs) = VERBS
         .iter()
@@ -1493,8 +1493,6 @@ const CHECKING: &[&str] = &[
 
 const WRITE_UNLESS_TOLD: &[(&str, &str)] = &[
     ("alejandra", ""),
-    ("autoflake", "-i"),
-    ("autopep8", "-i"),
     ("black", ""),
     ("cargo", "fmt"),
     ("cargo", "sort"),

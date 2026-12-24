@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
-use super::shell::{Command, commands, joined, program};
+use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
 struct Risk {
@@ -1296,7 +1296,6 @@ fn risk_of_find(words: &[String], project: &Project) -> Option<String> {
     risk_of(&inner, project)
 }
 
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 const INTERPRETERS: &[&str] = &[
     "node", "python", "python3", "ruby", "perl", "deno", "tsx", "ts-node", "php", "pwsh", "source",
     ".",
@@ -1774,7 +1773,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     followed.or_else(|| match known::judge(name, rest, &project.allow) {
         Judgement::Local => None,
         Judgement::Unknown(label) => Some(format!(
-            "rasp does not know what {label} changes, name it in `allow` under [ci] to import it"
+            "runs {label}, which rasp does not know; name it in `allow` under [ci] to import it"
         )),
     })
 }

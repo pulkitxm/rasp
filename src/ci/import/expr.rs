@@ -361,6 +361,8 @@ pub(super) fn condition(text: &str, scope: &Scope) -> Option<bool> {
     }
 }
 
+const MOST_TEXT: usize = 100_000;
+
 pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
     let mut filled = String::new();
     let mut rest = text;
@@ -373,6 +375,9 @@ pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
             .text()
             .ok_or_else(|| format!("${{{{ {} }}}}", inner.trim()))?;
         filled.push_str(&value);
+        if filled.len() > MOST_TEXT {
+            return Err(format!("${{{{ {} }}}}", inner.trim()));
+        }
         rest = tail;
     }
     filled.push_str(rest);

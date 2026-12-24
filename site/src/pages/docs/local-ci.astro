@@ -179,7 +179,7 @@ run = "npm ci"`;
     the end. A command it does not know is left out, and the import says so:
   </p>
   <pre><code>{`left out, these stay on your hosted CI:
-  test / grove lint --all: \`grove lint --all\` rasp does not know what grove changes, name it in \`allow\` under [ci] to import it`}</code></pre>
+  test / grove lint --all: \`grove lint --all\` runs grove, which rasp does not know; name it in \`allow\` under [ci] to import it`}</code></pre>
   <p>
     When you know that the command only checks, name it in{" "}
     <code>rasp.toml</code> and import again:

@@ -33,4 +33,7 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
-- A pipeline that starts itself is stopped through the `RASP_RUNNING` variable.
+- A pipeline that keeps starting itself is stopped after five rounds, through the `RASP_RUNNING` variable. One that ends by itself still works.
+- A task that leaves a process in the background is not cached: its outputs may not be complete.
+- `--affected` looks up the pass of the whole project, but stores its own. A failure drops both.
+- Each PowerShell step runs in its own child process, as on a hosted runner.

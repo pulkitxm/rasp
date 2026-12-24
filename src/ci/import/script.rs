@@ -103,7 +103,10 @@ const PROVIDED: &[(&str, &str)] = &[
     ("GITHUB_SHA", "\"$(git rev-parse HEAD)\""),
     ("CI_COMMIT_SHA", "\"$(git rev-parse HEAD)\""),
     ("CI_COMMIT_SHORT_SHA", "\"$(git rev-parse --short=8 HEAD)\""),
-    ("RUNNER_OS", "\"$(uname -s | sed s/Darwin/macOS/)\""),
+    (
+        "RUNNER_OS",
+        "\"$(uname -s | sed 's/Darwin/macOS/; s/^[CM].*_NT.*/Windows/')\"",
+    ),
     ("GITHUB_STEP_SUMMARY", "/dev/null"),
     ("GITHUB_OUTPUT", "/dev/null"),
 ];
@@ -313,7 +316,9 @@ fn prelude(steps: &[Step]) -> String {
 }
 
 fn pwsh(steps: &[Step]) -> Task {
-    let mut text = String::from("$ErrorActionPreference = 'Stop'\n");
+    const CHILD: &str = "& $rasp -NoProfile -NonInteractive -OutputFormat Text -Command {";
+    let mut text =
+        String::from("$ErrorActionPreference = 'Stop'\n$rasp = (Get-Process -Id $PID).Path\n");
     for step in steps {
         let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
         _ = writeln!(
@@ -321,22 +326,23 @@ fn pwsh(steps: &[Step]) -> Task {
             "Write-Output {}",
             literal(&format!("== {}", step.label()))
         );
+        _ = writeln!(text, "{CHILD}\n$ErrorActionPreference = 'Stop'");
         for (name, value) in &step.env {
             _ = writeln!(text, "$env:{name} = {}", literal(value));
         }
         if let Some(dir) = &step.dir {
-            _ = writeln!(text, "Push-Location {}", literal(dir));
+            _ = writeln!(text, "Set-Location -LiteralPath {}", literal(dir));
         }
         let run = step.run.trim_end();
-        if step.may_fail {
-            _ = writeln!(text, "try {{\n{run}\n}} catch {{ Write-Output $_ }}");
-        } else {
-            _ = writeln!(text, "{run}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}");
-        }
-        if step.dir.is_some() {
-            text.push_str("Pop-Location\n");
+        _ = writeln!(
+            text,
+            "{run}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\n}}"
+        );
+        if !step.may_fail {
+            text.push_str("if ($LASTEXITCODE) { exit $LASTEXITCODE }\n");
         }
     }
+    text.push_str("exit 0\n");
     Task {
         run: Some(text),
         shell: Some(Shell::Pwsh),

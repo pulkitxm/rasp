@@ -167,6 +167,8 @@ fn slug(text: &str) -> String {
     slug.trim_matches(['-', '.']).to_owned()
 }
 
+const MOST_LEGS: usize = 8;
+
 const GENERATED: &[&str] = &[
     "build",
     "coverage",
