@@ -190,7 +190,7 @@ const GAP: &str = r"(?:\s|//[^\n]*\n|/\*(?s:.*?)\*/)";
 static GROUPS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(&format!(r"\buse{GAP}*(?:::{GAP}*)?\{{")).ok());
 static TOKENS: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(&format!(r"{GAP}|[A-Za-z_][A-Za-z0-9_]*|::|[{{}},;]")).ok());
+    LazyLock::new(|| Regex::new(&format!("{GAP}|[A-Za-z_][A-Za-z0-9_]*|::|[{{}},;]")).ok());
 
 fn grouped_uses(code: &str) -> BTreeSet<&str> {
     let mut found = BTreeSet::new();

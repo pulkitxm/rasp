@@ -412,6 +412,22 @@ mod checker {
             .collect()
     }
 
+    fn is_too_large(path: &Path) -> bool {
+        let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
+        if len > super::MAX_BYTES {
+            crate::skipped::unchecked(
+                path,
+                &format!(
+                    "{} MiB is over the {} MiB that rasp spell reads",
+                    len >> 20,
+                    super::MAX_BYTES >> 20
+                ),
+            );
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -438,17 +454,7 @@ mod checker {
                 let Resolved {
                     policy, explicit, ..
                 } = &resolved;
-                if let Ok(meta) = std::fs::metadata(path)
-                    && meta.len() > super::MAX_BYTES
-                {
-                    crate::skipped::unchecked(
-                        path,
-                        &format!(
-                            "{} MiB is over the {} MiB that rasp spell reads",
-                            meta.len() >> 20,
-                            super::MAX_BYTES >> 20
-                        ),
-                    );
+                if is_too_large(path) {
                     return Vec::new();
                 }
                 let mut cached: Vec<Diagnostic> = results
