@@ -10,6 +10,7 @@ const MOST_WORST: usize = 20;
 const MOST_PAGES: usize = 10;
 const MOST_CAUSES: usize = 3;
 const MOST_PROBLEMS: usize = 25;
+const MOST_NOTES: usize = 10;
 const TEXT_BUDGET: usize = 300;
 
 pub(super) fn tool() -> Value {
@@ -18,7 +19,7 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "audit",
         "title": "Audit the pages of a site",
-        "description": "Run Lighthouse on every page of a built site, or on live URLs, and get the problems grouped by cause: how many pages each one affects, the points it costs, the element, the source file when known, and what to change. Build the site first. It takes about 10 seconds per page and form factor and starts Chrome; pass `sample: 1` for one page of each template, `pages` for the pages you changed, or `static_only: true` for checks that need no browser. Pages that did not change since the last run are not audited again unless their last result failed, so after a client timeout call it again to continue.",
+        "description": "Run Lighthouse on every page of a built site, or on live URLs, and get the problems grouped by cause: how many pages each one affects, the points it costs, the element, the source file when known, and what to change. Build the site first. It starts Chrome, and each Lighthouse run takes about 10 seconds: by default 3 runs per page and form factor, and 3 more when it fails on speed; pass `sample: 1` for one page of each template, `pages` for the pages you changed, or `static_only: true` for checks that need no browser. Pages that did not change since the last run are not audited again, so after a client timeout call it again to continue.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -28,7 +29,7 @@ pub(super) fn tool() -> Value {
                 "include": globs("Only pages whose path matches one of these globs"),
                 "exclude": globs("Leave out pages whose path matches one of these globs"),
                 "sample": { "type": "integer", "minimum": 1, "description": "Audit this many pages of each group of alike pages, such as /blog/*" },
-                "runs": { "type": "integer", "minimum": 1, "description": "Lighthouse runs per page and form factor; the median counts. Default: 3, or `runs` in rasp.toml" },
+                "runs": { "type": "integer", "minimum": 1, "description": "Lighthouse runs per page and form factor; the median counts, and a page that fails on timing gets as many runs once more. Default: 3, or `runs` in rasp.toml" },
                 "form_factor": { "type": "string", "enum": ["mobile", "desktop"], "description": "Default: both" },
                 "static_only": { "type": "boolean", "description": "Only the static checks of the built HTML, without Chrome", "default": false }
             },
@@ -195,7 +196,10 @@ fn worst(result: &Value) -> Value {
         .into_iter()
         .flatten()
         .filter_map(|(category, score)| {
-            Some((category.clone(), json!((score.as_f64()? * 100.0).round())))
+            Some((
+                category.clone(),
+                json!((score.as_f64()? * 1000.0).round() / 10.0),
+            ))
         })
         .collect();
     json!({
@@ -215,27 +219,40 @@ fn compact(report: &Value) -> Value {
         kept
     };
     let (findings, statics, failed) = (cut("findings"), cut("static"), cut("failed"));
+    let mut notes = first(report.get("notes"), MOST_NOTES);
+    notes.iter_mut().for_each(short);
+    omitted += items(report.get("notes")).len() - notes.len();
     let problems: Vec<Value> = first(report.get("problems"), MOST_PROBLEMS)
         .iter()
         .map(problem)
         .collect();
     omitted += items(report.get("problems")).len() - problems.len();
+    let all_failed = items(report.get("failed"));
+    let checked = report
+        .get("static_pages")
+        .and_then(Value::as_u64)
+        .and_then(|pages| usize::try_from(pages).ok())
+        .unwrap_or_default();
+    let unread = all_failed
+        .iter()
+        .filter(|failure| failure.get("form_factor").is_none_or(Value::is_null))
+        .count();
     let mut pages: Vec<&str> = results
         .iter()
-        .chain(&failed)
+        .chain(&all_failed)
         .filter_map(|result| result.get("target")?.as_str())
         .collect();
     pages.sort_unstable();
     pages.dedup();
     json!({
         "passed": report.get("passed"),
-        "pages": pages.len(),
+        "pages": pages.len().max(checked + unread),
         "problems": problems,
         "worst": results.iter().take(MOST_WORST).map(worst).collect::<Vec<_>>(),
         "findings": findings,
         "static": statics,
         "failed": failed,
-        "notes": items(report.get("notes")),
+        "notes": notes,
         "left_out": items(report.get("left_out")).len(),
         "omitted": omitted
     })
@@ -306,7 +323,7 @@ mod tests {
         let pages: Vec<String> = (0..5000).map(|n| format!("/blog/post-{n}/")).collect();
         let results: Vec<_> = pages
             .iter()
-            .map(|page| json!({ "target": page, "form_factor": "mobile", "median": { "scores": { "seo": 0.5 } } }))
+            .map(|page| json!({ "target": page, "form_factor": "mobile", "median": { "scores": { "seo": 0.955 } } }))
             .collect();
         let causes: Vec<_> = (0..50)
             .map(|n| json!({ "element": "x".repeat(5000), "pages": n, "examples": pages }))
@@ -321,8 +338,27 @@ mod tests {
         assert_eq!(shown["pages"], 5000);
         assert_eq!(shown["problems"][0]["page_count"], 5000);
         assert_eq!(shown["problems"][0]["more_causes"], 50);
-        assert_eq!(shown["worst"][0]["scores"]["seo"], 50.0);
+        assert_eq!(shown["worst"][0]["scores"]["seo"], 95.5);
         assert_eq!(shown["omitted"], 4980 + 35);
         assert_eq!(shown["left_out"], 2);
+    }
+
+    #[test]
+    fn notes_are_few_and_static_failures_count_as_pages() {
+        let notes: Vec<String> = (0..50_000)
+            .map(|n| format!("{n} {}", "y".repeat(2000)))
+            .collect();
+        let shown = compact(&json!({
+            "passed": false,
+            "results": [],
+            "static_pages": 3,
+            "failed": [{ "target": "/a/", "url": "http://a.test/a/", "form_factor": null, "message": "answered 500" }],
+            "notes": notes
+        }));
+        assert!(shown.to_string().len() < 10_000, "{shown}");
+        assert_eq!(shown["omitted"], 49_990);
+        assert_eq!(shown["passed"], false);
+        assert_eq!(shown["failed"][0]["message"], "answered 500");
+        assert_eq!(shown["pages"], 4);
     }
 }
