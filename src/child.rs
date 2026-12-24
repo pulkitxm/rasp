@@ -131,7 +131,7 @@ const MIB: u64 = 1024 * 1024;
 
 const LEAST: u64 = 600 * MIB;
 
-const LEAST_JAVA: u64 = 2300 * MIB;
+const LEAST_JAVA: u64 = 1900 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
 

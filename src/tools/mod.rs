@@ -618,7 +618,11 @@ fn collect(
                 if let Some(ready) = prepared.remove(&linter) {
                     ready.finish(&linted);
                 }
-                found.extend(linted.found);
+                let mut more = linted.found;
+                if more.len() > found.len() {
+                    std::mem::swap(&mut found, &mut more);
+                }
+                found.append(&mut more);
                 failures.extend(
                     linted
                         .failed
@@ -1061,25 +1065,29 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
-    for mut item in found {
-        item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
+    found.sort_unstable_by(|one, other| one.path.cmp(&other.path));
+    let mut open: Option<(String, String, LineIndex)> = None;
+    let reported = found.into_iter().filter_map(|item| {
+        let rule = reported_rule(config, item.rule);
+        let severity = if configured(config, &rule) {
+            plan.engine_level(&rule, &item.path)
         } else {
             item.severity
         };
         if severity == Severity::Off {
-            continue;
+            return None;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        if open.as_ref().is_none_or(|(path, ..)| *path != item.path) {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            open = Some((item.path.clone(), text, index));
+        }
+        let source = open.as_ref().map(|(_, text, index)| {
+            crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()
         });
-        outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
-            rule: item.rule,
+        Some(Diagnostic {
+            source,
+            rule,
             severity,
             path: item.path,
             line: item.line,
@@ -1088,9 +1096,10 @@ pub(crate) fn lint(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
-        });
-    }
-    outcome.diagnostics.sort();
+        })
+    });
+    outcome.diagnostics = reported.collect();
+    outcome.diagnostics.sort_unstable();
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))

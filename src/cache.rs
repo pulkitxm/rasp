@@ -22,6 +22,8 @@ use table::{Entry, Fresh, OnDisk, Peek, Table};
 const STORE_FILE: &str = "results.bin";
 const RECENT_FILE: &str = "recent.bin";
 const RECENT_SHARE: usize = 16;
+const PACKED_FROM: usize = 16 * 1024;
+const ZLIB: u8 = 0x78;
 const MAX_PEEKS: usize = 256;
 const MAX_UNUSED_SECS: u32 = 30 * 24 * 60 * 60;
 const USE_GRANULARITY_SECS: u32 = 24 * 60 * 60;
@@ -290,8 +292,25 @@ fn now_secs() -> u32 {
 
 type Covers<'a, T> = &'a dyn Fn(&T, u128) -> bool;
 
+fn encoded<T: Serialize>(value: &T) -> Option<Vec<u8>> {
+    let payload = serde_json::to_vec(value).ok()?;
+    if payload.len() < PACKED_FROM {
+        return Some(payload);
+    }
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    packed.write_all(&payload).ok()?;
+    packed.finish().ok()
+}
+
 fn decoded<T: DeserializeOwned>(entry: &Entry<'_>) -> Option<T> {
-    serde_json::from_slice(entry.payload).ok()
+    if entry.payload.first() != Some(&ZLIB) {
+        return serde_json::from_slice(entry.payload).ok();
+    }
+    let mut unpacked = Vec::new();
+    _ = flate2::read::ZlibDecoder::new(entry.payload)
+        .read_to_end(&mut unpacked)
+        .ok()?;
+    serde_json::from_slice(&unpacked).ok()
 }
 
 #[derive(Debug, Default)]
@@ -675,7 +694,7 @@ impl ResultCache {
     }
 
     pub(crate) fn store<T: Serialize>(&self, pending: Pending, value: &T) {
-        let Ok(payload) = serde_json::to_vec(value) else {
+        let Some(payload) = encoded(value) else {
             return;
         };
         self.remember(

@@ -599,9 +599,10 @@ fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
         std::fs::metadata(path)
             .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
     });
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     large
         .chunks(1)
-        .chain(small.chunks(256))
+        .chain(small.chunks(batch_size(small.len(), cores)))
         .map(|chunk| {
             chunk
                 .iter()
@@ -609,6 +610,12 @@ fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
                 .collect()
         })
         .collect()
+}
+
+const LARGEST_BATCH: usize = if cfg!(windows) { 256 } else { 1024 };
+
+fn batch_size(files: usize, cores: usize) -> usize {
+    files.div_ceil(4 * cores).clamp(256, LARGEST_BATCH)
 }
 
 fn run_chunks(
@@ -620,9 +627,14 @@ fn run_chunks(
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
         run_halves(tool, sources, &run)
     });
+    let runs = runs
+        .into_iter()
+        .map(|run| run.map_err(|_| anyhow!("the Java linter panicked"))?)
+        .collect::<Result<Vec<Linted>>>()?;
     let mut linted = Linted::default();
+    let found = runs.iter().map(|run| run.found.len()).sum();
+    linted.found.reserve_exact(found);
     for run in runs {
-        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
         linted.found.extend(run.found);
         linted.failed.extend(run.failed);
     }
@@ -955,6 +967,16 @@ mod tests {
         assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+    }
+
+    #[test]
+    fn many_files_share_a_java_process_but_every_core_has_work() {
+        use super::{LARGEST_BATCH, batch_size};
+        assert_eq!(batch_size(0, 4), 256);
+        assert_eq!(batch_size(1500, 4), 256);
+        assert_eq!(batch_size(1_000_000, 4), LARGEST_BATCH);
+        assert_eq!(batch_size(8000, 4), LARGEST_BATCH.min(500));
+        assert_eq!(batch_size(8000, 64), 256);
     }
 
     #[test]

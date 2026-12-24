@@ -90,6 +90,31 @@ fn same_stamp_with_new_content_is_caught_by_the_hash() {
 }
 
 #[test]
+fn a_large_result_is_stored_small_and_read_back_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let texts: Vec<String> = (0..4000).map(|at| format!("line {at} \u{e4}")).collect();
+    for (name, value) in [("small.txt", &texts[..3]), ("large.txt", &texts[..])] {
+        let file = dir.path().join(name);
+        std::fs::write(&file, name).unwrap();
+        let get = |found: Option<&[String]>| -> Option<Vec<String>> {
+            let cache = ResultCache::at(store.clone(), 1);
+            let value =
+                cache.get_or_compute(&file, name, |_| Some(Computed::keep(found?.to_vec())));
+            cache.save().unwrap();
+            value
+        };
+        assert_eq!(get(Some(value)).as_deref(), Some(value));
+        assert_eq!(get(None).as_deref(), Some(value));
+    }
+    let written: u64 = std::fs::read_dir(&store)
+        .unwrap()
+        .map(|entry| entry.unwrap().metadata().unwrap().len())
+        .sum();
+    assert!(written < 30_000, "{written} bytes");
+}
+
+#[test]
 fn skipped_results_are_not_stored() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.txt");
