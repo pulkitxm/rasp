@@ -1295,30 +1295,31 @@ fn a_linter_without_a_config_runs_from_the_folder_of_the_only_rasp_config() {
 
 #[test]
 fn a_cached_task_runs_again_when_the_config_of_a_package_changes() {
-    let repo = Repo::new(&[
-        (
-            "rasp.toml",
-            "[tasks.chk]\nstep = \"check\"\ninputs = [\"**/*.js\"]\n",
-        ),
-        ("pkg/rasp.toml", "[rules]\ndebug-leftovers = \"off\"\n"),
-        ("pkg/a.js", "debugger;\n"),
-    ]);
-    let cached = |run: &Run| run.both().contains("cached");
-    let first = repo.rasp("", &["run", "chk"]);
-    assert_eq!(first.code, Some(0), "{}", first.both());
-    let second = repo.rasp("", &["run", "chk"]);
-    assert!(
-        second.code == Some(0) && cached(&second),
-        "{}",
-        second.both()
-    );
-    std::fs::write(
-        repo.root.join("pkg/rasp.toml"),
-        "[rules]\ndebug-leftovers = \"error\"\n",
-    )
-    .unwrap();
-    let third = repo.rasp("", &["run", "chk"]);
-    assert_eq!(third.code, Some(1), "{}", third.both());
+    let task = "[tasks.chk]\nstep = \"check\"\ninputs = [\"**/*.js\"]\n";
+    for (ignored, args) in [
+        ("", &["run", "chk"][..]),
+        ("pkg/rasp.toml\n", &["run", "chk"]),
+        ("", &["run", "chk", "--config", "my.toml"]),
+    ] {
+        let repo = Repo::new(&[
+            ("rasp.toml", task),
+            ("my.toml", task),
+            (".gitignore", ignored),
+            ("pkg/rasp.toml", "[rules]\ndebug-leftovers = \"off\"\n"),
+            ("pkg/a.js", "debugger;\n"),
+        ]);
+        let first = repo.rasp("", args);
+        assert_eq!(first.code, Some(0), "{}", first.both());
+        let second = repo.rasp("", args);
+        assert!(second.both().contains("cached"), "{}", second.both());
+        std::fs::write(
+            repo.root.join("pkg/rasp.toml"),
+            "[rules]\ndebug-leftovers = \"error\"\n",
+        )
+        .unwrap();
+        let third = repo.rasp("", args);
+        assert_eq!(third.code, Some(1), "{ignored} {args:?}: {}", third.both());
+    }
 }
 
 #[cfg(unix)]
@@ -1368,7 +1369,7 @@ fn a_bare_ruff_exclude_of_a_package_does_not_match_the_folders_above_it() {
         ("rasp.toml", "[lint.python]\nextend-exclude = [\"top\"]\n"),
         (
             "old/pkg/rasp.toml",
-            "[lint.python]\nselect = [\"F\"]\nextend-exclude = [\"old\"]\n",
+            "[lint.python]\nselect = [\"F\"]\nextend-exclude = [\"old\", \".\", \"./\"]\n",
         ),
         ("old/pkg/a.py", UNUSED),
         ("old/pkg/old/b.py", UNUSED),

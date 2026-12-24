@@ -858,12 +858,13 @@ fn anchor_ruff(python: &mut toml::Table, base: &str, nested: bool) {
         let anywhere = !matches!(*key, "src" | "namespace-packages");
         match python.get_mut(*key) {
             Some(toml::Value::Array(patterns)) => {
+                let excludes = nested && key.ends_with("exclude");
+                if excludes {
+                    patterns.retain(|pattern| pattern.as_str().is_none_or(names_a_path));
+                }
                 for pattern in patterns {
                     if let toml::Value::String(text) = pattern {
-                        *text = if nested
-                            && key.ends_with("exclude")
-                            && !text.contains(['/', '~', '$'])
-                        {
+                        *text = if excludes && !text.contains(['/', '~', '$']) {
                             format!("{base}/**/{text}")
                         } else {
                             ruff_pattern(base, text, anywhere)
@@ -880,6 +881,10 @@ fn anchor_ruff(python: &mut toml::Table, base: &str, nested: bool) {
             _ => {}
         }
     }
+}
+
+fn names_a_path(pattern: &str) -> bool {
+    pattern.starts_with('/') || !pattern.trim_matches(['.', '/']).is_empty()
 }
 
 fn ruff_pattern(base: &str, pattern: &str, anywhere: bool) -> String {

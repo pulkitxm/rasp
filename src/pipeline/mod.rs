@@ -124,34 +124,31 @@ struct Loaded {
 }
 
 impl Loaded {
-    fn configs(&self) -> Result<String> {
+    fn configs(&self) -> String {
         if let Some(known) = self.configs.get() {
-            return Ok(known.clone());
+            return known.clone();
         }
-        let mut found = match &self.explicit {
-            Some(_) => String::new(),
-            None => {
-                cache::hash_inputs(
-                    &self.root,
-                    &crate::config::FILE_NAMES.map(|name| format!("**/{name}")),
-                    &[],
-                )?
-                .0
-            }
-        };
-        let top = git_toplevel(&self.root).unwrap_or_else(|_| self.root.clone());
-        let above = self
-            .root
-            .ancestors()
-            .take_while(|dir| dir.starts_with(&top))
-            .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)));
-        for path in above.chain(self.explicit.clone()) {
-            found.push('\0');
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                found.push_str(&text);
+        let mut folders = cache::folders(&self.root);
+        for dir in self.root.ancestors() {
+            folders.push(dir.to_path_buf());
+            if dir.join(".git").exists() {
+                break;
             }
         }
-        Ok(self.configs.get_or_init(|| found).clone())
+        let files = folders
+            .iter()
+            .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
+            .chain(self.explicit.clone());
+        let mut found = String::new();
+        for path in files {
+            if let Ok(bytes) = std::fs::read(&path) {
+                found.push_str(&crate::engine::relative(&self.root, &path));
+                found.push('\0');
+                found.push_str(&String::from_utf8_lossy(&bytes));
+                found.push('\0');
+            }
+        }
+        self.configs.get_or_init(|| found).clone()
     }
 }
 
@@ -245,7 +242,7 @@ fn node_key(
         node,
         dep_keys,
         inputs: inputs_hash,
-        config: loaded.configs()?,
+        config: loaded.configs(),
         extra: base.into_iter().cloned().collect(),
     })?))
 }
