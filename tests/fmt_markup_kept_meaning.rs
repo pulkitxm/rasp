@@ -559,22 +559,25 @@ fn brackets_in_the_strings_and_comments_of_astro_code_open_no_tag() {
     }
 }
 
-#[test]
-fn a_loose_bracket_in_astro_markup_is_named_where_it_stands() {
+fn refused(name: &str, page: &str) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--stdin-filepath", "a.astro"])
+        .args(["fmt", "--stdin-filepath", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let page = "<p>x</p>\n{<!---->\n  <{\" \"}>}\n";
     let mut input = child.stdin.take().unwrap();
     input.write_all(page.as_bytes()).unwrap();
     drop(input);
     let output = child.wait_with_output().unwrap();
-    let printed = String::from_utf8(output.stderr).unwrap();
     assert!(!output.status.success());
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn a_loose_bracket_in_astro_markup_is_named_where_it_stands() {
+    let printed = refused("a.astro", "<p>x</p>\n{<!---->\n  <{\" \"}>}\n");
     assert!(
         printed.contains("a `<` that opens no tag at 3:3"),
         "{printed}"
@@ -621,4 +624,78 @@ fn an_awaited_svelte_expression_with_markup_in_a_string_is_formatted() {
     ] {
         assert_formats("a.svelte", source, expected);
     }
+}
+
+#[test]
+fn a_bracket_in_a_text_inside_astro_markup_is_a_text() {
+    for page in [
+        "<div>{list.map((a) => <li><b>{a.x}</b> < 5</li>)}</div>\n",
+        "<div>{ok && <p><br/> < 3 <br/></p>}</div>\n",
+        "<div>{ok && <p>a < {\" \"}b</p>}</div>\n",
+        "<p>{cond && <><b>x</b> < y</>}</p>\n",
+        "<p>{list.map((x) => <li>{x} > < y</li>)}</p>\n",
+    ] {
+        let output = format("a.astro", &page.replacen('>', "   >", 1));
+        assert!(output.contains(" < "), "{output}");
+        let words = |text: &str| {
+            text.replace("{\" \"}", "")
+                .replace([' ', '\n', '(', ')'], "")
+        };
+        assert_eq!(words(&output), words(page));
+        assert_formats("a.astro", &output, &output);
+    }
+}
+
+#[test]
+fn a_closed_iframe_before_an_iframe_in_an_attribute_is_formatted() {
+    assert_formats(
+        "a.astro",
+        "<iframe src=\"x\" />\n<Code   code=\"<iframe></iframe>\" />\n",
+        "<iframe src=\"x\" />\n<Code code=\"<iframe></iframe>\" />\n",
+    );
+    assert_formats(
+        "a.vue",
+        "<template>\n  <iframe src=\"x\" />\n  <input   value=\"<iframe src='x'></iframe>\" />\n</template>\n",
+        "<template>\n  <iframe src=\"x\" />\n  <input value=\"<iframe src='x'></iframe>\" />\n</template>\n",
+    );
+}
+
+#[test]
+fn a_page_is_refused_only_when_its_tags_or_texts_would_change() {
+    for (name, page, message) in [
+        (
+            "a.astro",
+            "{\n  <!-- note -->\n  <{\" \"}y\n}\n",
+            "a `<` that opens no tag at 3:3",
+        ),
+        (
+            "a.astro",
+            "</* a   b */meta>\n",
+            "a `<` that opens no tag at 1:1",
+        ),
+        (
+            "a.astro",
+            "note{\" \"}---\n<p>---</p>\n",
+            "front matter that does not end at 1:10",
+        ),
+        (
+            "a.html",
+            "<iframe><p id=a title=\"</iframe>\"></p></iframe>\n",
+            "an end tag in the text of an iframe at 1:9",
+        ),
+    ] {
+        let printed = refused(name, page);
+        assert!(printed.contains(message), "{printed}");
+    }
+    assert_formats(
+        "a.astro",
+        "{<b>x</b></* note */i>y</i>}\n",
+        "{\n  <b>x</b>\n  </* note */i>y</i>\n}\n",
+    );
+    assert_formats("a.astro", "</* note */meta>\n", "</* note */meta>\n");
+    assert_formats(
+        "a.html",
+        "<iframe><p   title=\"</iframe>\"></p></iframe>\n",
+        "<iframe><p title=\"</iframe>\"></p></iframe>\n",
+    );
 }

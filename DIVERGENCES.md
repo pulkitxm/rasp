@@ -804,13 +804,13 @@ Here the dashes are text. Prettier 3.10.3 puts each `---` on a line of its own, 
 
 To a browser the first `</script` is a part of the script, since no space, `/` or `>` follows it. Prettier 3.10.3 starts a new line behind it, and then it ends the script. rasp names the file and leaves it as it is.
 
-## HTML: an end tag of an iframe inside a tag is refused
+## HTML: an end tag of an iframe inside a tag that would change is refused
 
 ```text
-<iframe><p title="</iframe>"></p></iframe>
+<iframe><p id=a title="</iframe>"></p></iframe>
 ```
 
-A browser ends the iframe at the first `</iframe`, also in the value of an attribute. Prettier 3.10.3 reads the content of an iframe as markup and formats across that end. rasp names the tag and leaves the file as it is.
+A browser ends the iframe at the first `</iframe`, also in the value of an attribute, so `<p id=a title="` is its text. Prettier 3.10.3 reads the content of an iframe as markup, and adds quotes to that text. rasp names the tag and leaves the file as it is when the text would change. When only spaces and line breaks differ, it formats the page.
 
 ## HTML: the ends of a conditional comment stay in one piece
 
@@ -916,13 +916,16 @@ prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About<
 
 When markup comes first in the braces, Astro 7 reads everything behind it as text. prettier-plugin-astro 1.1.2 removes the parentheses, and the page then shows `x || fallback` and `y /* note */`. rasp keeps the parentheses. It removes them where nothing follows, as in `{(<b>x</b>)}`.
 
-## Astro: a comment before the name of an end tag is refused
+## Astro: a comment or a loose `<` that a new layout would change is refused
 
-```astro
-</* note */meta>
+```text
+{
+  <!-- note -->
+  <{" "}y
+}
 ```
 
-prettier-plugin-astro 1.1.2 makes a start tag of this end tag, `< /* note */ meta />`. With a line comment, as in `<// note` with `meta>` on the next line, the name would move into the comment. rasp names the file and leaves it as it is.
+Astro 7 drops the `y` behind the written space, and reads the text `< y` once the space is a plain one. A comment before the name of a tag, as in `</* a   b */meta>`, is read as text by the formatter, which would join its spaces. prettier-plugin-astro 1.1.2 makes a start tag of that one, `< /* a b */ meta />`. When a page holds such a `<`, rasp reads its own output again, and compares the tags, texts and comments with the source. Only when one of them differs does it name the place and leave the file as it is. A `<` in a text, as in `<p>1 < 2</p>`, stays a text and is formatted.
 
 ## Astro: a written space in the last text of a page stays written
 
@@ -943,25 +946,6 @@ const note = <p   >hi</p>;
 
 prettier-plugin-astro 1.1.2 formats this front matter as JSX. In Astro it is TypeScript, where `<p>` before a value is a type, and Astro 7 reports an error. rasp leaves the front matter as it is and formats the page below it.
 
-## Astro: a `<` that opens no tag is refused next to a tag
-
-```text
-{
-  <!-- note -->
-  <{" "}>
-}
-```
-
-When markup comes first in the braces, a `<` behind it can be text. With a tag or a comment before it and a space, `{" "}`, another `<` or the closing brace behind it, a line break more or less decides whether Astro 7 reads text or a tag. rasp names the place and leaves the file as it is. A `<` in a string, a template or a comment, and a comparison, are not affected.
-
-## Astro: a space or a comment before the name of a second tag is refused
-
-```text
-{<b>x</b></* note */i>y</i>}
-```
-
-Astro 7 reads `</* note */i>` as a start tag when it touches the tag before it, and as text when a line break stands between them. The tags would be on lines of their own after formatting, so rasp names the place and leaves the file as it is.
-
 ## Astro: front matter that does not end is refused
 
 ```text
@@ -969,7 +953,7 @@ note{" "}---
 <p>---</p>
 ```
 
-Astro 7 reads no front matter here, because the `{` comes before the first `---`. prettier-plugin-astro 1.1.2 prints `note ---`, and Astro then takes everything from there to the next `---` as front matter. rasp names the place and leaves the file as it is.
+Astro 7 reads no front matter here, because the `{` comes before the first `---`. prettier-plugin-astro 1.1.2 prints `note ---`, and Astro then takes everything from there to the next `---` as front matter. rasp reads its own output again, and when it holds front matter that the source does not, it names the place and leaves the file as it is.
 
 ## Astro: the project decides which line breaks are spaces
 
