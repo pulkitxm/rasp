@@ -856,6 +856,16 @@ struct Prepared {
     unreadable: Vec<Unreadable>,
 }
 
+impl Prepared {
+    fn typed(&self) -> &[PathBuf] {
+        if self.only.is_some() {
+            &[]
+        } else {
+            &self.paths
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Setup {
     extras: Extras,
@@ -1992,11 +2002,8 @@ fn lint_with(
             } else {
                 Vec::new()
             };
-            let mut worst = 0;
-            for run in ruff_runs(python::Mode::Check, invocation, &files, &prepared)? {
-                worst = worst.max(python::run(run)?);
-            }
-            codes.push(worst);
+            let runs = ruff_runs(python::Mode::Check, invocation, &files, &prepared)?;
+            codes.push(report_ruff(runs, &prepared.ruff_args)?);
         }
     }
     if let Some(text) = incomplete.filter(|_| codes.len() > 1 && !quiet) {
@@ -2007,6 +2014,24 @@ fn lint_with(
         crate::footer::say_beside_data(format!("Linted {}", plural(linted, "file")));
     }
     Ok(combine(&codes))
+}
+
+fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
+    let format = output_format(args);
+    if runs.len() < 2 || !format.is_some_and(crate::ruff_reports::joins) {
+        return runs
+            .into_iter()
+            .try_fold(0, |worst, run| Ok(worst.max(python::run(run)?)));
+    }
+    let captured = runs
+        .iter()
+        .map(|run| ruff_capture::run_captured(run, false))
+        .collect::<Result<Vec<_>>>()?;
+    let Some(report) = ruff_capture::merge(captured, format) else {
+        return Ok(0);
+    };
+    report.print(false)?;
+    Ok(report.code)
 }
 
 fn languages(targets: &[PathBuf]) -> (bool, bool) {
@@ -2320,18 +2345,47 @@ fn without_too_deep(
     Ok((runs, 2, counted))
 }
 
-type RuffHomes = Vec<(Arc<config::Home>, Vec<PathBuf>)>;
+struct RuffHome {
+    home: Arc<config::Home>,
+    typed: bool,
+    files: Vec<PathBuf>,
+}
+
+fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> Result<bool> {
+    let at_root = tree.home(root)?;
+    let simple = dunce::simplified(root);
+    let mut last = None;
+    for file in files {
+        let dir = file.parent();
+        if dir == last {
+            continue;
+        }
+        last = dir;
+        let dir = cwd.join(dir.unwrap_or_else(|| Path::new("")));
+        let home = match dir.strip_prefix(simple) {
+            Ok(rel) if simple != root => tree.home(&root.join(rel))?,
+            _ => tree.home(&dir)?,
+        };
+        if !Arc::ptr_eq(&home, &at_root) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 
 fn ruff_homes(
     tree: &config::Tree,
     root: &Path,
     files: &[PathBuf],
     named: &[PathBuf],
-) -> Result<Option<RuffHomes>> {
+) -> Result<Option<Vec<RuffHome>>> {
     if files.is_empty() {
         return Ok(None);
     }
     let cwd = std::env::current_dir()?.canonicalize()?;
+    if one_home(tree, root, &cwd, files)? {
+        return Ok(None);
+    }
     let simple = dunce::simplified(root);
     let mut canonical = crate::canonical::Canonical::default();
     let mut absolute = |file: &PathBuf| {
@@ -2351,31 +2405,35 @@ fn ruff_homes(
         given.entry(absolute(file)).or_default().push(file.clone());
     }
     let at_root = python::settings(&tree.home(root)?.config);
-    let mut keyed: BTreeMap<Vec<String>, (Arc<config::Home>, Vec<PathBuf>)> = BTreeMap::new();
+    let mut keyed: BTreeMap<(Vec<String>, bool), RuffHome> = BTreeMap::new();
     let mut kept = 0;
     for group in tree.partition(given.keys().cloned().collect())? {
-        let (_, files) = keyed
-            .entry(python::settings(&group.home.config))
-            .or_insert_with(|| (Arc::clone(&group.home), Vec::new()));
-        let before = files.len();
-        files.extend(
-            group
-                .files
-                .iter()
-                .filter(|path| named.contains(*path) || !group.home.excludes(path))
-                .filter_map(|path| given.get(path))
-                .flatten()
-                .cloned(),
-        );
-        kept += files.len() - before;
+        let settings = python::settings(&group.home.config);
+        let guarded = python::sets_excludes(&group.home.config);
+        for path in &group.files {
+            let named = named.contains(path);
+            if !named && group.home.excludes(path) {
+                continue;
+            }
+            let typed = named && guarded;
+            let run = keyed
+                .entry((settings.clone(), typed))
+                .or_insert_with(|| RuffHome {
+                    home: Arc::clone(&group.home),
+                    typed,
+                    files: Vec::new(),
+                });
+            let paths = given.get(path).map_or(&[][..], Vec::as_slice);
+            run.files.extend_from_slice(paths);
+            kept += paths.len();
+        }
     }
-    if kept == files.len() && keyed.keys().all(|key| *key == at_root) {
+    if kept == files.len() && keyed.keys().all(|(settings, _)| *settings == at_root) {
         return Ok(None);
     }
-    for (_, files) in keyed.values_mut() {
-        files.sort();
+    for run in keyed.values_mut() {
+        run.files.sort();
     }
-    keyed.retain(|_, (_, files)| !files.is_empty());
     Ok(Some(keyed.into_values().collect()))
 }
 
@@ -2388,16 +2446,16 @@ fn ruff_runs(
     if invocation.stdin || invocation.range.is_some() || invocation.one_config {
         return Ok(vec![invocation]);
     }
-    let named = &invocation.files;
+    let named = prepared.typed();
     let Some(homes) = ruff_homes(&prepared.tree, &prepared.root, files, named)? else {
         return Ok(vec![invocation]);
     };
     let options = python::without_files(mode, &invocation);
     homes
         .into_iter()
-        .map(|(home, files)| {
+        .map(|RuffHome { home, typed, files }| {
             let mut args = options.clone();
-            if python::sets_excludes(&home.config) {
+            if !typed && python::sets_excludes(&home.config) {
                 args.insert(0, "--force-exclude".into());
             }
             args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
@@ -2420,7 +2478,7 @@ fn blocks_by_home(prepared: &Prepared, blocks: &mut python::Blocks) -> Result<()
     let mode = python::Mode::Format;
     let invocation = python::parse(mode, &prepared.ruff_args, &prepared.overrides)?;
     let options = python::without_files(mode, &invocation);
-    for (home, files) in homes {
+    for RuffHome { home, files, .. } in homes {
         let mut args = options.clone();
         args.extend(files.into_iter().map(PathBuf::into_os_string));
         blocks.extend(python::discovered(&args, &home_overrides(&home, &prepared.root))?.blocks);
@@ -2432,7 +2490,9 @@ fn splits(setup: &Setup, found: &Scan, ruff: Option<&python::Invocation>) -> Res
     let files = ruff
         .filter(|_| found.nested)
         .map_or_else(Vec::new, ruff_files);
-    let named = ruff.map_or(&[][..], |invocation| &invocation.files);
+    let named = ruff
+        .filter(|_| !setup.extras.scoped())
+        .map_or(&[][..], |invocation| &invocation.files);
     Ok(ruff_homes(&setup.tree, &setup.root, &files, named)?.is_some())
 }
 

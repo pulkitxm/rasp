@@ -959,3 +959,81 @@ fn a_config_that_is_wrong_is_named() {
         assert!(shown.contains("p/rasp.toml"), "{shown}");
     }
 }
+
+#[test]
+fn a_git_selection_does_not_count_as_a_typed_path() {
+    let source = "import os\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", source),
+        ("pkg/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("pkg/gen/b.py", source),
+        ("pkg/c.py", source),
+    ]);
+    let added = Command::new("git")
+        .args(["add", "."])
+        .current_dir(&repo.root)
+        .status()
+        .unwrap();
+    assert!(added.success());
+    let run = repo.rasp("", &["lint", "--staged"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(run.both().contains("a.py"), "{}", run.both());
+    assert!(run.both().contains("c.py"), "{}", run.both());
+    assert!(!run.both().contains("b.py"), "{}", run.both());
+    let run = repo.rasp("", &["lint", "--staged", "--fix"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let kept = std::fs::read_to_string(repo.root.join("pkg/gen/b.py")).unwrap();
+    assert_eq!(kept, source);
+}
+
+#[test]
+fn a_too_deep_file_does_not_bring_back_excluded_ones() {
+    let deep = format!("a = {}1{}\n", "(".repeat(3000), ")".repeat(3000));
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", &deep),
+        ("pkg/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("pkg/gen/b.py", "b  = 1\n"),
+        ("pkg/c.py", "c  = 1\n"),
+    ]);
+    let run = repo.rasp("", &["fmt", "."]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+    let read = |path: &str| std::fs::read_to_string(repo.root.join(path)).unwrap();
+    assert_eq!(read("pkg/gen/b.py"), "b  = 1\n");
+    assert_eq!(read("pkg/c.py"), "c = 1\n");
+}
+
+#[test]
+fn a_typed_path_is_checked_even_when_its_config_excludes_it() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nexclude = [\"gen\"]\n"),
+        ("gen/a.py", "import os\na  = 1\n"),
+        ("pkg/rasp.toml", "[lint.python]\nline-length = 40\n"),
+        ("pkg/a.py", "a = 1\n"),
+    ]);
+    let run = repo.rasp("", &["lint", "gen/a.py", "pkg/a.py"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(run.both().contains("F401"), "{}", run.both());
+    let run = repo.rasp("", &["fmt", "--check", "gen/a.py", "pkg/a.py"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    let run = repo.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[test]
+fn a_python_lint_report_of_several_configs_is_one_document() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", "import os\n"),
+        ("pkg/rasp.toml", "[lint.python]\nline-length = 40\n"),
+        ("pkg/b.py", "import sys\n"),
+    ]);
+    let run = repo.rasp("", &["lint", "--output-format", "rdjson"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    let mut documents =
+        serde_json::Deserializer::from_str(&run.stdout).into_iter::<serde_json::Value>();
+    let first = documents.next().unwrap().unwrap();
+    assert_eq!(first["diagnostics"].as_array().unwrap().len(), 2);
+    assert!(!matches!(documents.next(), Some(Ok(_))), "{}", run.stdout);
+}

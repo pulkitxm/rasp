@@ -1,5 +1,9 @@
 use serde_json::Value;
 
+pub(crate) fn joins(format: &str) -> bool {
+    matches!(format, "gitlab" | "rdjson" | "sarif" | "junit")
+}
+
 pub(crate) fn join(format: &str, documents: &[&str]) -> Option<String> {
     let documents: Vec<&str> = documents
         .iter()
