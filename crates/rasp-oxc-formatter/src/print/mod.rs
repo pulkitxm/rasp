@@ -1583,13 +1583,18 @@ fn line_comment_behind_colon<'a>(
 
 /// The `?` of a member, behind the block comments up to `end`: `f? /* c */: T` -> `f /* c */?: T`.
 pub fn write_optional_marker(end: u32, f: &mut JsFormatter<'_, '_>) {
+    write_comments_behind_member_name(end, f);
+    write!(f, "?");
+}
+
+/// The block comments between the name of a member and `end`, on the line of the name: `f /* c */: T`.
+fn write_comments_behind_member_name(end: u32, f: &mut JsFormatter<'_, '_>) {
     let comments = f.context().comments().comments_before(end);
     if comments.iter().all(|comment| {
         comment.is_block() && !comment.preceded_by_newline() && !comment.followed_by_newline()
     }) {
         FormatTrailingComments::Comments(comments).fmt(f);
     }
-    write!(f, "?");
 }
 
 /// The type of a variable, a parameter or a member, with a space in front of a comment before its `:`.
@@ -2032,9 +2037,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
             write!(f, ["readonly", space()]);
         }
         format_property_key(&self.key(), f);
+        let end = self.type_annotation.as_ref().map(|annotation| annotation.span.start);
         if self.optional() {
-            let end = self.type_annotation.as_ref().map_or(self.span.end, |t| t.span.start);
-            write_optional_marker(end, f);
+            write_optional_marker(end.unwrap_or(self.span.end), f);
+        } else if let Some(end) = end {
+            write_comments_behind_member_name(end, f);
         }
         write!(f, FormatTypeAnnotation(self.type_annotation()));
     }

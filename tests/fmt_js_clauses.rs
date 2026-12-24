@@ -381,6 +381,23 @@ fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
     }
 }
 
+fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
+    for options in [
+        r#"{"endOfLine":"auto"}"#,
+        r#"{"endOfLine":"auto","printWidth":40,"semi":false}"#,
+    ] {
+        let mut expected = format_stdin(&prettier(), &[], options, name, text);
+        for _ in 0..6 {
+            expected = format_stdin(&prettier(), &[], options, name, &expected);
+        }
+        let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+        for source in [text, &expected] {
+            let actual = format_stdin(rasp, &["fmt"], options, name, source);
+            assert_eq!(actual, expected, "{name} with {options}");
+        }
+    }
+}
+
 const COMMENTS_IN_HERITAGE_CLAUSES: &str = "class A extends // c
 // d
 B {a}
@@ -928,6 +945,28 @@ fn a_comment_in_front_of_a_function_body_stays_behind_the_parameters() {
         "bodies.js",
         COMMENTS_IN_FRONT_OF_A_BODY_THAT_PRETTIER_MOVES_AGAIN,
     );
+}
+
+const COMMENTS_BEHIND_MEMBER_NAMES: &str = r#"interface A { a /* c */ : T }
+interface A { a /* c */: T; b }
+interface A { a /* c
+ d */ : T; b }
+interface A { "a" /* c */ : T }
+interface A { [a /* c */] : T }
+interface A { a /* c */ /* d */ : T }
+interface A { a // c
+ : T }
+interface A { a /* c */; b }
+interface A { readonly a /* c */ : { b } }
+interface A { a /* prettier-ignore */ : { b  } }
+type A = { a /* c */ : T }
+class A { a /* c */ : T }
+class A { a? /* c */ : T }
+"#;
+
+#[test]
+fn a_comment_behind_a_member_name_takes_no_space_in_front_of_the_colon() {
+    assert_matches_prettier("names.ts", COMMENTS_BEHIND_MEMBER_NAMES);
 }
 
 const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore
