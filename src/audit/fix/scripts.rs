@@ -167,7 +167,7 @@ impl Script {
         static SETS: OnceLock<Option<Regex>> = OnceLock::new();
         static FUNCTIONS: OnceLock<Option<Regex>> = OnceLock::new();
         static FRAMES: OnceLock<Option<Regex>> = OnceLock::new();
-        static ADDRESSES: OnceLock<Option<Regex>> = OnceLock::new();
+        static INSIDE: OnceLock<Option<Regex>> = OnceLock::new();
         static SNIPPETS: OnceLock<Option<Regex>> = OnceLock::new();
         let text = pattern(
             &SNIPPETS,
@@ -209,16 +209,12 @@ impl Script {
                     .collect();
                 !matches!(code.as_str(), "returnthis" | "r,regeneratorRuntime=r")
             });
-        let frames = || {
-            has(&FRAMES, r"\biframe\b")
-                && pattern(&ADDRESSES, r"\.src\s*=\s*([^=\s][^;,\n]{0,12})").is_none_or(|sets| {
-                    sets.captures_iter(text)
-                        .filter_map(|found| found.get(1))
-                        .map(|value| value.as_str().trim_start_matches(['"', '\'', '`']))
-                        .any(|value| !(value.starts_with("https://") || value.starts_with("//")))
-                })
-        };
-        if made || frames() {
+        let frames = has(&FRAMES, r"\biframe\b")
+            && has(
+                &INSIDE,
+                r#"["'`](?:[^"'`\s:/]|/[^"'`\s:/])[^"'`\s:]*\.x?html?(?:[?\#][^"'`]*)?["'`]"#,
+            );
+        if made || frames {
             return true;
         }
         if !has(&NAMED, r#"(?i)["'`]script["'`]"#) {
@@ -353,7 +349,10 @@ fn sets_an_id(script: &Script) -> bool {
 
 fn sets_any_attribute(script: &Script) -> bool {
     static SITES: Shape = OnceLock::new();
-    script.matches(&SITES, r#"\bsetAttribute\(\s*[^"'`\s]"#)
+    script.matches(
+        &SITES,
+        r#"\bsetAttribute\(\s*[^"'`\s]|\w\[\w+\]\s*=\s*\w+\[\w+\]"#,
+    )
 }
 
 fn works_out_an_id(script: &Script) -> bool {
@@ -381,7 +380,8 @@ fn has_text_in(scripts: &[Rc<Script>]) -> bool {
         && any(
             &WRITES,
             concat!(
-                r"\b(?:inner|outer)HTML\s*\+?=[^=]|\b(?:inner|outer)HTML\s*:|\b__html\b|\binsertAdjacentHTML\b",
+                r#"\b(?:inner|outer)HTML\s*\+?=\s*(?:[^=\s"'`]|["'][^"'\n]*["']\s*\+|`[^`]*\$\{)"#,
+                r"|\b(?:inner|outer)HTML\s*:|\b__html\b|\binsertAdjacentHTML\b|\bdocument\.write",
                 r"|\bcreateContextualFragment\b|\bsetHTMLUnsafe\b|\bDOMParser\b",
             ),
         )
@@ -616,7 +616,13 @@ impl Scripts {
         }
         let inside = page
             .named("iframe")
-            .filter_map(|frame| frame.attr("src"))
+            .flat_map(|frame| {
+                let inside: Vec<&str> = attributes(&frame)
+                    .filter(|(name, _)| *name == "src" || name.starts_with("data-"))
+                    .map(|(_, address)| address)
+                    .collect();
+                inside
+            })
             .chain(page.named("embed").filter_map(|frame| frame.attr("src")))
             .chain(page.named("object").filter_map(|frame| frame.attr("data")))
             .any(|src| may_run(src) && page.local(folder, path, src).is_some());
@@ -700,6 +706,10 @@ mod tests {
             "e.textContent=f(1)"
         ]));
         assert!(!has(["f=u=>fetch(u).then(r=>r.text())", "x=e.innerHTML"]));
+        assert!(!has([
+            "f=u=>fetch(u).then(r=>r.text())",
+            "e.innerHTML='<b>x</b>'"
+        ]));
     }
 
     #[test]
@@ -801,6 +811,7 @@ mod tests {
         write("a.pdf", "");
         write("a.svg", "");
         assert!(!of("<iframe src=a.pdf></iframe>").1);
+        assert!(of("<iframe data-src=a.html></iframe>").1);
         assert!(of("<object data=a.svg></object>").1);
         assert!(of("<embed src=a.svg>").1);
     }
@@ -854,7 +865,8 @@ mod tests {
                 "Function(\"r\",\"regeneratorRuntime = r\")(r)".to_owned(),
                 false,
             ),
-            ("f=d.createElement('iframe');f.src=u".to_owned(), true),
+            ("f=d.createElement('iframe');f.src='a.html'".to_owned(), true),
+            ("f=d.createElement('iframe');f.src=u".to_owned(), false),
             (
                 "f=d.createElement('iframe');f.src='https://player.example/'+u".to_owned(),
                 false,

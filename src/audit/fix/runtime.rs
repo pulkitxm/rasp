@@ -201,7 +201,10 @@ fn without_markup(text: &str) -> String {
     static ACTS: OnceLock<Option<Regex>> = OnceLock::new();
     let known = (
         MARKUP.get_or_init(|| {
-            Regex::new(r#""dangerouslySetInnerHTML":\{"__html":"(?:[^"\\]|\\.)*"\}"#).ok()
+            Regex::new(
+                r#""dangerouslySetInnerHTML":\{"__html":"(?:\$([0-9a-f]+)|(?:[^"\\]|\\.)*)"\}"#,
+            )
+            .ok()
         }),
         ACTS.get_or_init(|| {
             Regex::new(
@@ -215,6 +218,7 @@ fn without_markup(text: &str) -> String {
     };
     let quiet = !acts.is_match(text);
     let mut out = String::with_capacity(text.len());
+    let mut named = Vec::new();
     for (at, part) in text.split(START).enumerate() {
         if at > 0 {
             out.push_str(START);
@@ -226,12 +230,34 @@ fn without_markup(text: &str) -> String {
             _ => quiet && kind.starts_with(|c: char| c.is_ascii_lowercase()),
         };
         if at > 0 && shown {
+            named.extend(markup.captures(part).and_then(|found| found.get(1)));
             out.push_str(&markup.replacen(part, 1, ""));
         } else {
             out.push_str(part);
         }
     }
+    for id in named {
+        out = without_row(&out, id.as_str());
+    }
     out
+}
+
+fn without_row(text: &str, id: &str) -> String {
+    let row = format!("{id}:T");
+    let found = text
+        .match_indices(&row)
+        .find(|(at, _)| {
+            text.get(..*at)
+                .is_some_and(|before| !before.ends_with(|c: char| c.is_ascii_hexdigit()))
+        })
+        .filter(|_| !text.contains(&format!("\"${id}\"")))
+        .and_then(|(at, _)| {
+            let (length, _) = text.get(at + row.len()..)?.split_once(',')?;
+            let start = at + row.len() + length.len() + 1;
+            let end = start.checked_add(usize::from_str_radix(length, 16).ok()?)?;
+            Some(format!("{}{}", text.get(..at)?, text.get(end..)?))
+        });
+    found.unwrap_or_else(|| text.to_owned())
 }
 
 pub(crate) fn read_payload(text: &str) -> Payload {
@@ -347,6 +373,7 @@ mod tests {
             r#"["$","$L5",null,{"id":"x","children":"resizeAll()"}]"#,
             r#"["$","$L5",null,{"dangerouslySetInnerHTML":{"__html":"run()"}}]"#,
             r#"["$","script",null,{"dangerouslySetInnerHTML":{"__html":"run()"}}]"#,
+            r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"$3"}}]["$","$L5",null,{"children":"$3"}]3:T10,<p>()=>x;</p>abc"#,
             r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"<style>@import url(a.css)</style>"}}]"#,
         ] {
             assert!(read_payload(code).holds_code, "{code}");
@@ -362,6 +389,7 @@ mod tests {
             r#"["$","p",null,{"children":"The function of a fox"}]"#,
             r#"["$","script",null,{"type":"application/ld+json","dangerouslySetInnerHTML":{"__html":"{\"a\":\"window.x\"}"}}]"#,
             r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"<p>a =&gt; b</p>"}}]"#,
+            r#"["$","div",null,{"dangerouslySetInnerHTML":{"__html":"$3"}}]3:T10,<p>()=>x;</p>abc4:["$","p"]"#,
         ] {
             assert!(!read_payload(data).holds_code, "{data}");
         }

@@ -4736,6 +4736,56 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
 }
 
 #[test]
+fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
+    for (attribute, script, safe) in [
+        (
+            "data-main",
+            "document.querySelector(\"[data-main]\").src=u",
+            false,
+        ),
+        (
+            "data-dark=\"b.png\"",
+            "for(const i of all)i.src=i.dataset.dark",
+            false,
+        ),
+        (
+            "role=\"img\"",
+            "document.querySelector(\"[role=img]\").src=u",
+            false,
+        ),
+        ("onclick=\"swap(this)\"", "function swap(i){i.src=u}", false),
+        ("id=\"big\"", "big.srcset=\"b.png 1x\"", false),
+        ("id=\"big\"", "big.setAttribute(\"srcset\",u)", false),
+        (
+            "",
+            "document.querySelector(\"h1\").nextElementSibling.src=u",
+            false,
+        ),
+        (
+            "data-main",
+            "document.querySelector(\"[data-other]\").src=u",
+            true,
+        ),
+        ("data-main", "console.log(\"[data-main]\")", true),
+    ] {
+        let page = whole(
+            "",
+            &format!("<img {attribute} src=\"a.png\" alt=\"x\"><script>{script}</script>"),
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{attribute} {script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn a_script_that_cannot_size_the_image_keeps_a_size_safe() {
     let auto = "<style>img{height:auto;}</style>\n";
     let small = "<style>.p{width:200px;}</style>\n";

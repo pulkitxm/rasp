@@ -613,7 +613,7 @@ impl<'a> Doctor<'a> {
         } else if swaps_source(entry, image) {
             Some("a script of the page may show another image in its place")
         } else if entry.code == Code::Unseen {
-            Some("the page loads a script that rasp cannot read")
+            Some("the page loads a script or text that rasp cannot read")
         } else if entry.may_be_sized(image)
             || (width_fixed && entry.may_lose(image, "width"))
             || (height_fixed && entry.may_lose(image, "height"))
@@ -1285,19 +1285,6 @@ fn covers_the_page(element: &ElementRef<'_>) -> bool {
         })
 }
 
-fn says_word(script: &str, word: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
-    script.match_indices(word).any(|(at, _)| {
-        let before = script
-            .get(..at)
-            .and_then(|before| before.chars().next_back());
-        let after = script
-            .get(at + word.len()..)
-            .and_then(|after| after.chars().next());
-        !before.is_some_and(is_part) && !after.is_some_and(is_part)
-    })
-}
-
 fn fills_text(script: &str) -> bool {
     [
         "textContent",
@@ -1417,14 +1404,14 @@ fn seen_text(entry: &SitePage, element: &ElementRef<'_>) -> Result<String, Strin
             ".find(",
         ];
         let from_above = GOES_ON.iter().any(|way| script.contains(way))
-            && around.iter().any(|name| says_word(script, name));
+            && around.iter().any(|name| says(script, name));
         let selected = ["querySelector", "$(", "getElementsByTagName", "closest"]
             .iter()
             .any(|way| script.contains(way));
-        (selected && tags.iter().any(|tag| says_word(script, tag)))
+        (selected && tags.iter().any(|tag| says(script, tag)))
             || from_above
-            || data.iter().any(|name| says_word(script, name))
-            || marks.iter().any(|name| says_word(script, name))
+            || data.iter().any(|name| says(script, name))
+            || marks.iter().any(|name| says(script, name))
     };
     if entry
         .scripts
@@ -1791,7 +1778,7 @@ fn sets_media(script: &Script) -> bool {
     static SETS: Shape = OnceLock::new();
     script.matches(
         &SETS,
-        r#"\.media\s*=[^=]|\.media\.mediaText\b|["'`]media["'`]\s*[,)\]]|\{\s*media\s*:"#,
+        r#"\.media\s*=[^=]|\.media\.mediaText\b|["'`]media["'`]\s*[,)\]]"#,
     )
 }
 
@@ -1802,7 +1789,7 @@ fn rearranges(script: &Script) -> bool {
         concat!(
             r"\b(?:appendChild|insertBefore|removeChild|replaceChild|replaceWith|replaceChildren)\b",
             r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|innerText|moveBefore|wrap|(?:ap|pre)pendTo)\b",
-            r"|\.(?:append|prepend|before|after|remove|detach|empty)\(|\btextContent\s*=[^=]",
+            r"|\.(?:append|prepend|before|after)\(|\.(?:remove|detach|empty)\(\s*\)|\btextContent\s*=[^=]",
             r"|\b(?:extract|surround)Contents\b",
         ),
     )
@@ -1879,18 +1866,32 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    let assigns = |script: &str| {
-        script.contains("(\"src\"")
-            || script.contains("('src'")
-            || script.split(".src").skip(1).any(|rest| {
-                let rest = rest.trim_start();
-                rest.starts_with('=') && !rest.starts_with("==")
-            })
-            || (script.contains("assign(") && (script.contains("src:") || script.contains("src :")))
-    };
-    acts_on(entry, image, "swaps", |script| {
-        script.recall("swaps", || assigns(script))
-    })
+    acts_on(entry, image, "swaps", swaps)
+        || entry.recall("swaps beside", || {
+            entry.scripts.iter().any(|script| swaps_beside(script))
+        })
+}
+
+fn swaps(script: &Script) -> bool {
+    static SWAPS: Shape = OnceLock::new();
+    script.matches(
+        &SWAPS,
+        concat!(
+            r#"\(["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
+            r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
+        ),
+    )
+}
+
+fn swaps_beside(script: &Script) -> bool {
+    static BESIDE: Shape = OnceLock::new();
+    script.matches(
+        &BESIDE,
+        concat!(
+            r"\.(?:(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling|child(?:ren|Nodes)\[[^\]]*\])",
+            r"\??\.src(?:set)?\s*=[^=]",
+        ),
+    )
 }
 
 fn acts_on(
@@ -1906,6 +1907,16 @@ fn acts_on(
             })
         })
     };
+    let selected = |name: &str| {
+        entry.recall(&format!("{question}\n[{name}"), || {
+            entry.scripts.iter().any(|script| {
+                acts(script)
+                    && script.recall(&format!("selects [{name}"), || {
+                        script.contains(&format!("[{name}"))
+                    })
+            })
+        })
+    };
     entry.recall(question, || {
         entry
             .scripts
@@ -1917,6 +1928,16 @@ fn acts_on(
             .any(|element| {
                 let value = element.value();
                 value.id().into_iter().chain(value.classes()).any(named)
+                    || attributes(&element).any(|(name, code)| {
+                        if name.starts_with("on") {
+                            return says(code, "this") || says(code, "event");
+                        }
+                        let own = !matches!(name, "alt" | "class" | "id" | "src" | "style");
+                        own && (selected(name)
+                            || name
+                                .strip_prefix("data-")
+                                .is_some_and(|key| named(&data_key(key))))
+                    })
             })
 }
 

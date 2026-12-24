@@ -17,7 +17,7 @@ const COMMON: [&str; 5] = ["html", "head", "body", "meta", "title"];
 const HEAD: [&str; 3] = ["link", "script", "style"];
 const ENOUGH: usize = 3;
 const DEEPEST: usize = 16;
-const LONGEST: usize = 16 * 1024;
+const LONGEST: usize = 8 * 1024;
 const SAYING: [&str; 11] = [
     "a", "button", "h1", "h2", "h3", "h4", "h5", "h6", "label", "p", "summary",
 ];
@@ -123,6 +123,7 @@ fn telling(source: &str) -> Vec<Part> {
     }
     tags::scan(source, Dialect::Template)
         .into_iter()
+        .filter(|tag| !tag.name.starts_with("x-") && !tag.name.contains(':'))
         .filter(|tag| !tag.conditional && !COMMON.contains(&tag.name.as_str()))
         .filter(|tag| fixed(tag).next().is_some() || says(tag).is_some())
         .map(|tag| Part {
@@ -153,17 +154,31 @@ fn without_comments(source: &str) -> Cow<'_, str> {
         })
 }
 
+fn without_values(source: &str) -> Cow<'_, str> {
+    static VALUES: OnceLock<Option<Regex>> = OnceLock::new();
+    VALUES
+        .get_or_init(|| {
+            Regex::new(r"@(?:choice|csrf|json|lang|stack|yield)\b(?:\([^()\n]*\))?").ok()
+        })
+        .as_ref()
+        .map_or(Cow::Borrowed(source), |values| {
+            values.replace_all(source, "{{ x }}")
+        })
+}
+
 fn without_optional(source: &str) -> String {
     static STEPS: OnceLock<Option<Regex>> = OnceLock::new();
     static ENDS: OnceLock<Option<Regex>> = OnceLock::new();
     static OPENS: OnceLock<Option<Regex>> = OnceLock::new();
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
+    static BEGINS: OnceLock<Option<Regex>> = OnceLock::new();
     let source = without_comments(source);
+    let source = without_values(&source);
     let source = source.as_ref();
     let known = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
         known.get_or_init(|| Regex::new(shape).ok()).as_ref()
     };
-    let (Some(steps), Some(ends), Some(opens), Some(code)) = (
+    let (Some(steps), Some(ends), Some(opens), Some(code), Some(begins)) = (
         known(
             &STEPS,
             r"(?s)\{\{[-~\s]*(.*?)[-~\s]*\}\}|\{%[-+~\s]*(.*?)[-+~\s]*%\}|(?:<%|<\?(?:php)?)[-_\s]*(.*?)[-_;\s]*(?:%>|\?>)|@(\w+)",
@@ -173,6 +188,10 @@ fn without_optional(source: &str) -> String {
         known(
             &CODE,
             r"(?s)^(?:(?:begin|case|for|foreach|if|switch|unless|while)\b)|\{$|\bdo(?:\s*\|[^|]*\|)?$",
+        ),
+        known(
+            &BEGINS,
+            r"(?s)\b(?:for|foreach|if|switch|while)\s*\(.*\)\s*:(?:[^:]|$)",
         ),
     ) else {
         return source.to_owned();
@@ -203,10 +222,10 @@ fn without_optional(source: &str) -> String {
             }
             3 if whole.as_str().starts_with("<?") => {
                 let goes_on = matches!(word, "case" | "default" | "else" | "elseif");
-                (
-                    said.ends_with([':', '{']) && !goes_on,
-                    said.starts_with('}') || ends,
-                )
+                let said = said.split("//").next().unwrap_or_default().trim_end();
+                let begins =
+                    said.ends_with([':', '{']) || begins.is_match(said) && !said.contains("end");
+                (begins && !goes_on, said.starts_with('}') || ends)
             }
             3 => (code.is_match(said), said.starts_with('}') || ends),
             _ => {
@@ -232,7 +251,8 @@ fn without_optional(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut from = 0;
     for (start, end) in found {
-        if start >= from {
+        let whole = source.get(start..end).unwrap_or_default();
+        if start >= from && !whole.to_ascii_lowercase().contains("<html") {
             out.push_str(source.get(from..start).unwrap_or_default());
             out.push_str("{{ x }}");
             from = end;
@@ -508,6 +528,10 @@ mod tests {
             "@section('t', 'x')@section('side')<i class=\"i\">a</i>@show",
             "<?php $a = 1; if ($x): ?><i class=\"i\">a</i><?php else: ?><b id=\"b\">a</b><?php endif; ?>",
             "<?php foreach ($a as $b) { ?><i class=\"i\">a</i><?php } if ($c) d(); ?>",
+            "<?php if ($x): // note ?><i class=\"i\">a</i><?php endif; ?>",
+            "<?php if ($x): $z = 1; ?><i class=\"i\">a</i><?php endif; ?>",
+            "<?php while (a()) : b(); ?><i class=\"i\">a</i><?php endwhile; ?>",
+            "<h1>@yield('title')</h1><x-foot class=\"z\"/><livewire:cart id=\"q\"/>",
             "{% set a %}<i class=\"i\">a</i>{% endset %}",
             "@hasSection('a')<i class=\"i\">a</i>@endif",
             "@env('a')<i class=\"i\">a</i>@endenv",
@@ -515,6 +539,8 @@ mod tests {
         ] {
             let source = template(&format!("{layout}{part}{{{{ body }}}}{foot}"));
             assert!(makes(&source, &page), "{part}");
+            let named = format!("{{{{ define \"base\" }}}}{source}{{{{ end }}}}");
+            assert!(makes(&named, &page), "{part}");
         }
         let told = page.replace("About", "About us");
         assert!(!makes(
