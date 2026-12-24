@@ -21,6 +21,13 @@ done
 echo "Audit done."
 "#;
 
+const OWN_CHECK: &str = r#"<module name="Checker">
+  <module name="TreeWalker">
+    <module name="org.example.OwnCheck"/>
+  </module>
+</module>
+"#;
+
 fn fake_java(dir: &Path) -> PathBuf {
     let path = dir.join("java");
     std::fs::write(&path, JAVA).unwrap();
@@ -32,6 +39,7 @@ fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("rasp.toml"), "[limits]\ntimeout = 1\n").unwrap();
+    std::fs::write(dir.path().join("checkstyle.xml"), OWN_CHECK).unwrap();
     for (rel, text) in files {
         std::fs::write(dir.path().join(rel), text).unwrap();
     }
