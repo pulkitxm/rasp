@@ -3060,28 +3060,28 @@ fn a_table_named_settings_is_no_sign_of_clickhouse() {
 }
 
 #[test]
-fn the_files_around_a_file_do_not_speak_against_its_project() {
+fn the_files_around_a_file_speak_against_a_driver_but_not_against_a_name() {
     let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
-    let broken = "DELETE FROM t WHERE a = 1 1;\n";
-    let around = ("db/b.sql", mergetree);
-    let dir = project(&[("package.json", MYSQL2), around, ("db/a.sql", broken)]);
+    let dir = project(&[
+        ("mysql/b.sql", mergetree),
+        ("mysql/a.sql", "DELETE FROM t WHERE a = 1 1;\n"),
+    ]);
     assert_eq!(unread(dir.path()).len(), 1);
-    let clickhouse = project(&[around, ("db/a.sql", "SELECT a FROM t PREWHERE b = 1;\n")]);
-    assert_eq!(unread(clickhouse.path()), Vec::<String>::new());
+    let trigger = "DROP TRIGGER a;\nCREATE TRIGGER a AFTER UPDATE OF b, c ON t\nWHEN NEW.b = OLD.b\nBEGIN\n  UPDATE t SET b = OLD.b + 1 WHERE c = NEW.c;\nEND;\n";
+    let dir = project(&[
+        ("api/package.json", PG),
+        ("cache/migrations/1.sql", SQLITE),
+        ("cache/migrations/2.sql", trigger),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
 }
 
 #[test]
-fn two_drivers_or_the_files_around_a_file_leave_out_the_other_databases() {
+fn two_drivers_leave_out_the_other_databases() {
     let snowflake = "SELECT * EXCLUDE (a) FROM t;\n";
     let both = "{\"dependencies\": {\"pg\": \"8\", \"sqlite3\": \"5\"}}\n";
-    let serial = "CREATE TABLE t (a SERIAL, b JSONB);\n";
-    for files in [
-        &[("package.json", both), ("db/a.sql", snowflake)][..],
-        &[("db/b.sql", serial), ("db/a.sql", snowflake)],
-    ] {
-        let dir = project(files);
-        assert_eq!(unread(dir.path()).len(), 1, "{files:?}");
-    }
+    let dir = project(&[("package.json", both), ("db/a.sql", snowflake)]);
+    assert_eq!(unread(dir.path()).len(), 1);
     let dir = project(&[("package.json", both), ("db/a.sql", POSTGRES_ONLY)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     let dir = project(&[("db/a.sql", snowflake)]);

@@ -545,17 +545,18 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         Some(project.because(nearest))
     });
     let nearest: Vec<_> = nearest.collect();
-    let first = choices.first().or_else(|| nearest.first());
-    let known = first.map(|choice| choice.dialect);
+    let named = choices.first().map(|choice| choice.dialect);
     let Scores { clear, all } = syntax::dialects(text);
     let syntax = |dialect| of(dialect, "their syntax");
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| *folder.neighbours);
-    let around = around.filter(|around| known.is_none_or(|known| are_kin(known, *around)));
+    let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
     choices.extend(around.map(|dialect| of(dialect, "the syntax of the files around them")));
+    let of_the_project = nearest.first().map(|choice| choice.dialect);
+    let known = named.or(of_the_project);
+    let shown = named.or(around).or(of_the_project);
     choices.extend(nearest);
-    let shown = known.or(around);
     let of_known = all
         .iter()
         .filter(|(dialect, _)| known.is_some_and(|known| are_kin(known, *dialect)));
@@ -570,7 +571,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     }
     Signs {
         names_a_database,
-        is_of_a_project: shown.is_some(),
+        is_of_a_project: known.is_some(),
         drivers: project.drivers(),
         shown,
         choices,

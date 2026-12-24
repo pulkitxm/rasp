@@ -555,8 +555,8 @@ folders, the SQL itself, the SQL files around it and the database drivers of the
 project. It tries up to four dialects and takes the first that can read the file.
 When none of them can, it tries the statement that failed in the common dialects,
 except `tsql`, and takes the first of those that can read the whole file. It leaves
-this step out when a setting, a name, a driver or the SQL files around it show the
-database, because a broken file of a Postgres project would pass as another dialect.
+this step out when a setting, a name or a driver shows the database, because a broken
+file of a Postgres project would pass as another dialect.
 With drivers of several databases, it tries only those. For a file in the
 migrations folder of Prisma, the `out` folder of Drizzle or directly in a folder
 that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb`
