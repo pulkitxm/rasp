@@ -158,7 +158,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "Rust" },
-        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches each crate's `.rs` files for uses of each dependency, the way cargo-machete does. It needs no build and no nightly toolchain. Dependencies listed under `ignored` in `[package.metadata.cargo-machete]`, `[workspace.metadata.cargo-machete]`, or the same tables for cargo-udeps and cargo-shear, are skipped.",
+        "rasp reads `Cargo.toml`, including every member of a Cargo workspace, and searches each crate's `.rs` files for uses of each dependency, the way cargo-machete does. A dependency that `[features]` names counts as used, because cargo cannot read the manifest without it. It needs no build and no nightly toolchain. Dependencies listed under `ignored` in `[package.metadata.cargo-machete]`, `[workspace.metadata.cargo-machete]`, or the same tables for cargo-udeps and cargo-shear, are skipped.",
       ],
     },
     {
