@@ -231,3 +231,8 @@ fn a_countdown_in_an_event_handler_is_no_comment() {
         "<b\n  onclick=\"\n    for (var i = n; i-- > 0;) {\n      f(i);\n    }\n  \"\n></b>\n",
     );
 }
+
+#[test]
+fn text_behind_dashes_on_a_line_closes_no_front_matter_in_html() {
+    assert_formats("a.html", "---e\n--->\n", "---e --->\n");
+}

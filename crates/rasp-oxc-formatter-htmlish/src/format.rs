@@ -3,7 +3,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     Document, EmbeddedIr, Format, FormatSession, FormatState, Formatted, Formatter, InputKind,
     builders::{empty_line, hard_line_break, indent, text},
-    spec::{FrontMatter, blank_front_matter, parse_front_matter, split_bom},
+    spec::{FrontMatter, blank_front_matter, parse_page_front_matter, split_bom},
     write, write_front_matter,
 };
 use oxc_htmlish_parser::{
@@ -196,7 +196,8 @@ fn parse_root<'a>(
     let unblanked = oxc_formatter_core::normalize_newlines_in(source_text, allocator);
     // Blanked byte for byte, so every span still indexes the same source.
     // Astro's frontmatter is the parser's (`NodeKind::AstroFrontmatter`): code, and not only at the start
-    let front_matter = if dialect == Dialect::Astro { None } else { parse_front_matter(unblanked) };
+    let front_matter =
+        if dialect == Dialect::Astro { None } else { parse_page_front_matter(unblanked) };
     let source: &'a str = match &front_matter {
         Some(fm) => allocator.alloc_str(&blank_front_matter(unblanked, fm.raw.len())),
         None => unblanked,
