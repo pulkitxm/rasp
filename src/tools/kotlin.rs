@@ -103,8 +103,33 @@ fn version(java: &Path) -> Option<String> {
         .output()
         .ok()
         .filter(|output| output.status.success())?;
-    let text = [output.stderr, output.stdout].concat();
-    Some(String::from_utf8_lossy(&text).into_owned())
+    Some(without_logs(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn without_logs(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn java_locale() -> Option<String> {
+    let output = Command::new(java()?)
+        .args(["-XshowSettings:locale", "-version"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    Some(default_locale(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn default_locale(settings: &str) -> String {
+    settings
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("default ") && line.contains("locale"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn available() -> bool {
@@ -497,4 +522,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_locale, without_logs};
+
+    #[test]
+    fn what_java_says_about_itself_is_the_same_on_every_run() {
+        let text = "openjdk version \"21\"\n[0.003s][warning][gc] slow\nOpenJDK Server VM\n";
+        assert_eq!(
+            without_logs(text),
+            "openjdk version \"21\"\nOpenJDK Server VM"
+        );
+        let settings = "Locale settings:\n    default locale = English\n    default display locale = Deutsch\n    default timezone = UTC\n    available locales = af\n";
+        assert_eq!(
+            default_locale(settings),
+            "default locale = English\ndefault display locale = Deutsch"
+        );
+    }
 }

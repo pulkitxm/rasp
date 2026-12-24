@@ -584,11 +584,23 @@ pub(super) fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     Ok(Prepared::plain(config))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
+pub(super) fn lint(
+    root: &Path,
+    files: &[PathBuf],
+    options: &JavaLint,
+    known: Option<&Prepared>,
+) -> Result<Linted> {
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    let rules = rules(root, options)?;
+    let found;
+    let rules = match known {
+        Some(rules) => rules,
+        None => {
+            found = rules(root, options)?;
+            &found
+        }
+    };
     let chunks = batches(root, files);
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
@@ -680,27 +692,43 @@ fn crashed(stderr: &str) -> Option<Crashed> {
         .map(Crashed)
 }
 
-fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
+fn killed(output: &Output) -> Option<Crashed> {
+    output
+        .status
+        .code()
+        .is_none()
+        .then_some(Crashed("a signal that stopped it"))
+}
+
+fn is_whole(stdout: &str) -> bool {
+    stdout.ends_with('\n')
+        && stdout.lines().count() > 1
+        && stdout
+            .lines()
+            .last()
+            .is_some_and(|line| !CHECKSTYLE_LINE.is_match(line))
+}
+
+fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Result<Linted> {
+    let config = PathBuf::from(&rules.config);
     let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, &config, rules)
     }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
-    let config = PathBuf::from(&rules.config);
     if !config.is_file() {
         return Err(failed);
     }
     let folder = rules.source.parent().unwrap_or(root);
     let adapted =
-        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, &rules))?;
+        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, rules))?;
     let Some(adapted) = adapted else {
         return Err(failed);
     };
-    rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
     let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, &adapted.config, rules)
     })?;
     linted.found.extend(
         adapted
@@ -731,18 +759,18 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    if stdout.contains("Audit done.") {
+    if is_whole(&stdout) {
         return Ok(None);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
-fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
+fn checkstyle(root: &Path, sources: &[String], config: &Path, rules: &Prepared) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
-        let (found, stopped) = checkstyle_until_stopped(root, rest, rules)?;
+        let (found, stopped) = checkstyle_until_stopped(root, rest, config, rules)?;
         linted.found.extend(found);
         let Some(Unparsable { index, reason }) = stopped else {
             return Ok(linted);
@@ -817,17 +845,19 @@ fn run_checkstyle(
 fn checkstyle_until_stopped(
     root: &Path,
     sources: &[String],
+    config: &Path,
     rules: &Prepared,
 ) -> Result<(Vec<Found>, Option<Unparsable>)> {
-    let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
+    let output = run_checkstyle(root, sources, config, rules)?;
+    if let Some(killed) = killed(&output) {
+        return Err(killed.into());
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut found = Vec::new();
-    let mut matched = false;
     for line in stdout.lines() {
         let Some(caps) = CHECKSTYLE_LINE.captures(line) else {
             continue;
         };
-        matched = true;
         let number = |i: usize| {
             caps.get(i)
                 .and_then(|m| m.as_str().parse().ok())
@@ -853,7 +883,7 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
+    let finished = is_whole(&stdout);
     if stopped.is_none()
         && let Some(crash) = crashed(&stderr)
     {
@@ -893,7 +923,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
-    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
+    let crash = killed(&output).or_else(|| crashed(&String::from_utf8_lossy(&output.stderr)));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         if let Some(crash) = crash {
             return Err(crash.into());

@@ -15,7 +15,7 @@ use twox_hash::{XxHash3_64, XxHash3_128};
 mod stamp;
 mod table;
 
-pub(crate) use stamp::{FileState, Mark, mark, states};
+pub(crate) use stamp::{FileState, Mark, changed_since, mark, states};
 use stamp::{Stamp, nanos};
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 

@@ -8,10 +8,16 @@ use quick_xml::reader::Reader;
 use regex::bytes::Regex;
 
 use super::checkstyle_config::Prepared;
-use super::java::{CHECKSTYLE, Engine, JavaLint, PMD, PMD_RULES, rules};
+use super::java::{CHECKSTYLE, Engine, JavaLint, PMD, PMD_RULES};
+use super::kotlin::java_locale;
 use super::tool_key::{Key, stamp};
 
-const JAVA_VARIABLES: [&str; 3] = ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"];
+const JAVA_VARIABLES: [&str; 4] = [
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "_JAVA_OPTIONS",
+    "OPENJ9_JAVA_OPTIONS",
+];
 
 const CHECKSTYLE_FILES: [&str; 3] = ["file", "headerFile", "headerFiles"];
 
@@ -31,7 +37,8 @@ static READS_MORE: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i)<!ENTITY|&#|<!DOCTYPE\s+\S+\s+SYSTEM|\x00|",
         r"\b(?:doc|doc-available|document|collection|uri-collection|json-doc|transform|",
         r"unparsed-text[\w-]*|environment-variable|available-environment-variables|",
-        r"current-[\w-]+|system-property|random-number-generator|load-xquery-module)\s*\(",
+        r"current-[\w-]+|system-property|random-number-generator|load-xquery-module|",
+        r"function-lookup)\s*(?:[(#]|<!--|\]\]>)",
     ))
     .expect("the pattern of inputs that cannot be followed compiles")
 });
@@ -50,7 +57,7 @@ static PLAIN_FLAG: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("the pattern of Java flags that name no input compiles")
 });
 
-pub(super) fn key(root: &Path, options: &JavaLint) -> Option<Key> {
+pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<Key> {
     if std::env::var_os("CLASSPATH").is_some() {
         return None;
     }
@@ -67,12 +74,17 @@ pub(super) fn key(root: &Path, options: &JavaLint) -> Option<Key> {
             key.part(Some(format!("{name}={value}")))?;
         }
     }
-    let rules = rules(root, options).ok()?;
+    if !cfg!(target_os = "linux") {
+        key.part(java_locale())?;
+    }
     key.part(Some(rules.source.display().to_string()))?;
+    if Path::new(&rules.config) != rules.source {
+        key.part(std::fs::read_to_string(&rules.config).ok())?;
+    }
     match options.engine {
         Engine::Checkstyle => {
             key.tool(&CHECKSTYLE)?;
-            let reads = checkstyle_reads(root, &rules)?;
+            let reads = checkstyle_reads(root, rules)?;
             key.files(reads.files);
             if reads.packages {
                 key.depends_on_every_file();
@@ -81,6 +93,9 @@ pub(super) fn key(root: &Path, options: &JavaLint) -> Option<Key> {
         Engine::Pmd => {
             key.tool(&PMD)?;
             key.part(Some(pmd_libraries()?))?;
+            for name in PMD_FOLDERS {
+                key.watch(root.join(name));
+            }
             key.files(pmd_reads(root, &rules.source)?);
         }
     }
@@ -95,7 +110,7 @@ pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
     let is_source = path
         .extension()
         .is_some_and(|extension| extension == "java" || extension == "html");
-    !is_source && READS_MORE.is_match(bytes)
+    !is_source && bytes.contains(&b'<') && READS_MORE.is_match(bytes)
 }
 
 fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -159,6 +174,9 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
                 }
                 let expanded = |value: &str| expand(value, folder, &rules.properties);
                 let mut value = attribute(element, "value")?;
+                if value.contains("$$") {
+                    return None;
+                }
                 if is_unset(&expanded(&value)) {
                     value = attribute(element, "default")?;
                 }
@@ -215,7 +233,10 @@ fn pmd_libraries() -> Option<String> {
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<Result<_, _>>()
         .ok()?;
-    if jars.iter().any(|jar| jar.is_dir()) {
+    if jars
+        .iter()
+        .any(|jar| PMD_FOLDERS.iter().any(|name| jar.ends_with(name)))
+    {
         return None;
     }
     jars.sort_unstable();

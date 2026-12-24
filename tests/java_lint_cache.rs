@@ -8,14 +8,17 @@ use std::process::Command;
 
 const JAVA: &str = r#"#!/bin/sh
 if [ "$1" = -version ]; then
-  cat "${0%/*}/version" 2>/dev/null
+  cat "${0%/*}/version" >&2 2>/dev/null
+  echo "[$$][warning][gc] slow"
+  echo "[$$][warning][gc] slow" >&2
   exit 0
 fi
-if [ -n "$JAVA_EDITS" ]; then
+if [ -n "$JAVA_EDITS" ] && [ -e "$JAVA_EDITS" ]; then
   text=$(cat "$JAVA_EDITS")
   echo changed > "$JAVA_EDITS"
   printf '%s\n' "$text" > "$JAVA_EDITS"
 fi
+case "$*" in *PmdCli*) ;; *) echo Starting audit... ;; esac
 separator=
 errors=
 case "$*" in *PmdCli*) printf '{"files":[' ;; esac
@@ -33,10 +36,15 @@ for file; do
         separator=,
       fi
       ;;
-    *.java) echo "$file" >> "$JAVA_LOG"; echo "[WARN] $file:1:1: seen [Seen]" ;;
+    *.java)
+      echo "$file" >> "$JAVA_LOG"
+      echo "[WARN] $file:1:1: seen [Seen]"
+      if grep -q kill "$file"; then kill -9 $$; fi
+      if grep -q leave "$file"; then exit 0; fi
+      ;;
   esac
 done
-case "$*" in *PmdCli*) printf '],"processingErrors":[%s]}' "$errors" ;; *) echo Audit done. ;; esac
+case "$*" in *PmdCli*) printf '],"processingErrors":[%s]}' "$errors" ;; *) echo Beendet. ;; esac
 "#;
 
 const CONFIG: &str = r#"<?xml version="1.0"?>
@@ -70,6 +78,7 @@ impl Project {
         project.write("checkstyle", "one");
         project.write("pmd/bin/pmd", "one");
         project.write("pmd/bin/lib/pmd-core.jar", "one");
+        project.write("pmd/bin/lib/controlsfx-11/controlsfx.jar", "one");
         for (name, text) in [
             ("src/A.java", "class A {}\n"),
             ("src/B.java", "class B {}\n"),
@@ -122,7 +131,21 @@ impl Project {
     fn lint(&self, env: &[(&OsStr, &OsStr)]) -> (serde_json::Value, Vec<String>) {
         let log = self.dir.path().join("java.log");
         std::fs::write(&log, "").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        let output = self.command(env).output().unwrap();
+        let mut report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["durationMs"] = serde_json::Value::Null;
+        let mut checked: Vec<String> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(ToOwned::to_owned)
+            .collect();
+        checked.sort_unstable();
+        (report, checked)
+    }
+
+    fn command(&self, env: &[(&OsStr, &OsStr)]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(["lint", "--format", "json"])
             .current_dir(self.root())
             .env_remove("GITHUB_ACTIONS")
@@ -135,19 +158,9 @@ impl Project {
             .env("RASP_JAVA", self.dir.path().join("java"))
             .env("RASP_CHECKSTYLE", self.dir.path().join("checkstyle"))
             .env("RASP_PMD", self.dir.path().join("pmd/bin/pmd"))
-            .env("JAVA_LOG", &log)
-            .envs(env.iter().copied())
-            .output()
-            .unwrap();
-        let mut report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        report["durationMs"] = serde_json::Value::Null;
-        let mut checked: Vec<String> = std::fs::read_to_string(&log)
-            .unwrap()
-            .lines()
-            .map(ToOwned::to_owned)
-            .collect();
-        checked.sort_unstable();
-        (report, checked)
+            .env("JAVA_LOG", self.dir.path().join("java.log"))
+            .envs(env.iter().copied());
+        command
     }
 }
 
@@ -212,6 +225,7 @@ fn a_result_that_depends_on_something_unseen_is_never_kept() {
         header(r#"value="https://example.com/header.txt""#),
         header(r#"value="file:${config_loc}/header.txt""#),
         header(r#"value="${header}""#),
+        header(r#"value="a$$b.txt""#),
         header(r#"value="${user.dir}/header.txt" default="other.txt""#),
         with("").replace(
             "configuration_1_3.dtd\">",
@@ -232,6 +246,7 @@ fn a_result_that_depends_on_something_unseen_is_never_kept() {
         "<!DOCTYPE s [<!ENTITY rest SYSTEM \"rest.xml\">]><s>&rest;</s>",
         r#"<suppress-xpath query="//IDENT[doc-available ('x.xml')]"/>"#,
         r#"<suppress-xpath query="//IDENT[environment-variable('X')]"/>"#,
+        r#"<suppress-xpath query="let $f := doc#1 return $f('x.xml')"/>"#,
     ] {
         project.write("project/more.xml", quiet);
         assert!(!is_kept(&project, &[]), "{quiet}");
@@ -332,6 +347,7 @@ fn pmd_is_kept_only_while_its_whole_ruleset_is_known() {
         r#"<rule ref="https://example.com/rules.xml"/>"#,
         r#"<rule name="n"><property name="xpath"><value>doc ('x.xml')</value></property></rule>"#,
         r#"<rule name="n"><property name="xpath"><value>doc&#40;'x.xml')</value></property></rule>"#,
+        r#"<rule name="n"><property name="xpath"><value>doc<!-- c -->('x.xml')</value></property></rule>"#,
         r#"<rule ref="more.xml"/>"#,
     ] {
         project.write("project/pmd.xml", &ruleset(rule));
@@ -363,12 +379,109 @@ fn a_result_is_not_kept_when_an_input_changed_while_java_ran() {
     }
 }
 
+fn findings(project: &Project, env: &[(&OsStr, &OsStr)]) -> usize {
+    let (report, _) = project.lint(env);
+    report["diagnostics"].as_array().unwrap().len()
+}
+
+const HADOLINT: &str = r#"#!/bin/sh
+if [ -n "$NEW" ]; then cp "$NEW" "$OLD"; touch "$OLD.done"; fi
+printf '[]'
+"#;
+
+const SLOW_JAVA: &str = r#"#!/bin/sh
+if [ "$1" != -version ] && [ -n "$NEW" ]; then
+  tries=0
+  while [ ! -e "$OLD.done" ] && [ $tries -lt 200 ]; do sleep 0.05; tries=$((tries + 1)); done
+fi
+for arg; do
+  case "$arg" in
+    *.xml) config=$arg ;;
+    *.java) if [ "$1" != -version ] && grep -q loud "$config"; then echo "[WARN] $arg:1:1: seen [Seen]"; fi ;;
+  esac
+done
+if [ "$1" != -version ]; then echo Audit done.; echo; fi
+"#;
+
+#[test]
+fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
+    let pom = |name: &str| {
+        format!(
+            "<project><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId><configuration><configLocation>{name}</configLocation></configuration></plugin></plugins></build></project>"
+        )
+    };
+    let loud = CONFIG.replace("EXTRA", "<!-- loud -->");
+    let quiet = CONFIG.replace("EXTRA", "");
+    for (old, first, other) in [
+        ("pom.xml", Some(pom("loud.xml")), pom("quiet.xml")),
+        ("checkstyle.xml", None, quiet.clone()),
+    ] {
+        let project = Project::new(&[
+            ("Dockerfile", "FROM a\n"),
+            ("loud.xml", &loud),
+            ("quiet.xml", &quiet),
+            ("config/checkstyle/checkstyle.xml", &loud),
+        ]);
+        project.write("java", SLOW_JAVA);
+        project.write("hadolint", HADOLINT);
+        std::fs::set_permissions(
+            project.dir.path().join("hadolint"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        project.write("new", &other);
+        let path = project.root().join(old);
+        if let Some(first) = &first {
+            project.write(&format!("project/{old}"), first);
+        }
+        let hadolint = project.dir.path().join("hadolint");
+        let new = project.dir.path().join("new");
+        let hadolint = ("RASP_HADOLINT".as_ref(), hadolint.as_os_str());
+        _ = findings(
+            &project,
+            &[
+                hadolint,
+                ("NEW".as_ref(), new.as_os_str()),
+                ("OLD".as_ref(), path.as_os_str()),
+            ],
+        );
+        match &first {
+            Some(first) => project.write(&format!("project/{old}"), first),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        assert_eq!(findings(&project, &[hadolint]), 2, "{old}");
+        assert_eq!(findings(&project, &[hadolint]), 2, "{old}");
+    }
+}
+
+#[test]
+fn a_java_that_ends_too_early_leaves_no_file_clean() {
+    let project = Project::new(&[("src/A.java", "kill")]);
+    for _ in 0..2 {
+        let (report, checked) = project.lint(&[]);
+        let failed = report["failed"].to_string();
+        assert!(
+            failed.contains("checkstyle could not lint src/A.java"),
+            "{failed}"
+        );
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(report["diagnostics"][0]["path"], "src/B.java");
+        assert!(checked.contains(&"src/A.java".to_owned()));
+    }
+    project.write("project/src/A.java", "leave");
+    for _ in 0..2 {
+        let (report, _) = project.lint(&[]);
+        let failed = report["failed"].to_string();
+        assert!(failed.contains("checkstyle failed"), "{report}");
+    }
+}
+
 #[test]
 fn another_java_behind_the_same_launcher_checks_again() {
     let project = Project::new(&[]);
-    project.write("version", "21");
+    project.write("version", "21\n");
     assert!(is_kept(&project, &[]));
-    project.write("version", "25");
+    project.write("version", "25\n");
     assert!(is_kept(&project, &[]));
 }
 

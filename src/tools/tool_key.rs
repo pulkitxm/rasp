@@ -7,10 +7,12 @@ use twox_hash::XxHash3_128;
 
 use super::kotlin;
 use super::managed::Tool;
+use crate::cache::{Mark, mark};
 
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
+    watched: Vec<(PathBuf, Mark)>,
     whole_run: bool,
 }
 
@@ -19,6 +21,7 @@ impl Key {
         Self {
             parts: vec![settings],
             candidates: BTreeSet::new(),
+            watched: Vec::new(),
             whole_run: false,
         }
     }
@@ -50,6 +53,15 @@ impl Key {
     pub(crate) fn java(&mut self) -> Option<()> {
         self.binary(kotlin::java()?)?;
         self.part(kotlin::java_version().map(ToOwned::to_owned))
+    }
+
+    pub(crate) fn watch(&mut self, path: PathBuf) {
+        let mark = mark(&path);
+        self.watched.push((path, mark));
+    }
+
+    pub(crate) fn watched(&self) -> &[(PathBuf, Mark)] {
+        &self.watched
     }
 
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &PathBuf> {

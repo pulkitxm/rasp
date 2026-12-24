@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
+use std::time::SystemTime;
 
 use rayon::prelude::*;
 use regex::Regex;
@@ -10,7 +11,7 @@ use twox_hash::XxHash3_128;
 use super::managed::Tool;
 use super::tool_key::Key;
 use super::{Found, Linter, actions, docker, java, java_inputs, kotlin, links, shell};
-use crate::cache::{Lookup, Mark, Pending, ResultCache, mark};
+use crate::cache::{Lookup, Mark, Pending, ResultCache, changed_since, mark};
 
 struct Policy {
     tools: Vec<&'static Tool>,
@@ -88,6 +89,7 @@ enum State {
     Dir,
     File,
     Content(String),
+    Unsure,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +114,22 @@ impl Dependency {
             content,
             state,
         }
+    }
+
+    pub(crate) fn linted(
+        path: PathBuf,
+        content: bool,
+        found: Option<bool>,
+        at: SystemTime,
+    ) -> Self {
+        let mut seen = Self::observe(path, content);
+        let is_there = seen.state != State::Missing;
+        if found.is_some_and(|found| found != is_there)
+            || (content && is_there && changed_since(&seen.path, at))
+        {
+            seen.state = State::Unsure;
+        }
+        seen
     }
 }
 
@@ -188,6 +206,7 @@ impl Inputs {
             .inputs()
             .chain(files)
             .map(|path| (path.clone(), mark(path)))
+            .chain(key.watched().iter().cloned())
             .collect();
         Self {
             key,
@@ -249,6 +268,9 @@ impl Prepared {
                 continue;
             }
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
+            if deps.iter().any(|target| target.state == State::Unsure) {
+                continue;
+            }
             results.store(pending, &CachedRef { found, deps });
         }
         drop(results.save());

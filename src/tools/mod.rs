@@ -593,13 +593,17 @@ fn collect(
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
+    let java = by_linter
+        .contains_key(&Linter::Java)
+        .then(|| java::rules(root, &config.lint.java).ok())
+        .flatten();
     let mut found = Vec::new();
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
         let key = (!options.fix && !online && !crate::cache::disabled())
-            .then(|| lint_key(linter, root, config))
+            .then(|| lint_key(linter, root, config, java.as_ref()))
             .flatten();
         let mut ready = match key {
             Some(key) => lint_cache::prepare(root, linter, files, key),
@@ -614,7 +618,7 @@ fn collect(
     }
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+        run_linter(linter, root, config, &files, options, track, java.as_ref())
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -790,10 +794,15 @@ fn lint_batches(
     Ok(linted)
 }
 
-fn lint_key(linter: Linter, root: &Path, config: &Config) -> Option<tool_key::Key> {
+fn lint_key(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    java: Option<&checkstyle_config::Prepared>,
+) -> Option<tool_key::Key> {
     match linter {
         Linter::Lychee => Some(tool_key::Key::new(format!("{:?}", config.lint.links))),
-        Linter::Java => java_inputs::key(root, &config.lint.java),
+        Linter::Java => java_inputs::key(root, &config.lint.java, java?),
         _ => Some(tool_key::Key::new(String::new())),
     }
 }
@@ -805,6 +814,7 @@ fn run_linter(
     files: &[PathBuf],
     options: LintOptions,
     track: bool,
+    java: Option<&checkstyle_config::Prepared>,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
         return links::lint(root, files, &config.lint.links, options.online, track);
@@ -826,7 +836,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java, java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
