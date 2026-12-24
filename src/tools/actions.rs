@@ -208,18 +208,17 @@ fn is_about_one_use(message: &str) -> bool {
 }
 
 fn by_its_own_rule(finding: Finding) -> Finding {
-    let message = finding.message.as_str();
-    let kind = if message.starts_with("could not read reusable workflow file for ")
-        || message.starts_with("error while parsing reusable workflow ")
-    {
-        "workflow-call"
-    } else if message.starts_with("could not parse action metadata in ") {
-        "action"
-    } else {
+    let broken_call = [
+        "could not read reusable workflow file for ",
+        "error while parsing reusable workflow ",
+    ]
+    .iter()
+    .any(|start| finding.message.starts_with(start));
+    if !broken_call {
         return finding;
-    };
+    }
     Finding {
-        kind: kind.to_owned(),
+        kind: "workflow-call".to_owned(),
         ..finding
     }
 }

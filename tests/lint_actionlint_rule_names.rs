@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::process::Command;
 
 #[test]
-fn a_broken_local_reference_always_has_the_same_rule_and_place() {
+fn a_broken_reusable_workflow_always_has_the_same_rule_and_place() {
     let project = tempfile::tempdir().unwrap();
     let write = |rel: &str, text: &str| {
         let path = project.path().join(rel);
@@ -16,22 +17,23 @@ fn a_broken_local_reference_always_has_the_same_rule_and_place() {
         .unwrap();
     assert!(git.success());
     write(".github/workflows/called.yml", "on: [workflow_call\n");
-    write(".github/actions/plan/action.yml", "name: [Plan\n");
-    let job = |name: &str, uses: &str| {
-        format!(
-            "  {name}:\n    uses: ./.github/workflows/{uses}.yml\n    with:\n      to: ${{{{ github.sha }}}}\n"
+    let mut text = "on: push\njobs:\n".to_owned();
+    for (job, workflow) in [("a", "missing"), ("b", "missing"), ("c", "called")] {
+        write!(
+            text,
+            "  {job}:\n    uses: ./.github/workflows/{workflow}.yml\n"
         )
-    };
-    write(
-        ".github/workflows/main.yml",
-        &format!(
-            "on: push\njobs:\n{}{}{}{}  plan:\n    runs-on: ubuntu-latest\n    steps:\n      - id: plan\n        uses: ./.github/actions/plan\n      - run: echo '${{{{ steps.plan.outputs.to }}}}'\n",
-            job("a", "missing"),
-            job("b", "missing"),
-            job("c", "called"),
-            job("d", "called"),
-        ),
-    );
+        .unwrap();
+    }
+    for job in ["a", "b", "c"] {
+        let step = format!("run: echo '${{{{ needs.{job}.outputs.x }}}}'");
+        write!(
+            text,
+            "  after-{job}:\n    needs: [{job}]\n    runs-on: ubuntu-latest\n    steps:\n      - {step}\n"
+        )
+        .unwrap();
+    }
+    write(".github/workflows/main.yml", &text);
     let runs: BTreeSet<Vec<(u64, u64, String)>> = (0..24)
         .map(|_| {
             let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -65,8 +67,7 @@ fn a_broken_local_reference_always_has_the_same_rule_and_place() {
         .collect();
     let expected = vec![
         (4, 11, "actionlint/workflow-call".to_owned()),
-        (12, 11, "actionlint/workflow-call".to_owned()),
-        (23, 15, "actionlint/action".to_owned()),
+        (8, 11, "actionlint/workflow-call".to_owned()),
     ];
     assert_eq!(runs, BTreeSet::from([expected]));
 }
