@@ -265,7 +265,8 @@ module Partial
       return if Partial.syntax_only?
 
       loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
-      absent = Partial::DEPARTMENTS.reject { |name, _| loaded.include?(name) }
+      there = loaded.map { |name| Partial::DEPARTMENTS[name.split('/').first] }
+      absent = Partial::DEPARTMENTS.reject { |_, gem| there.include?(gem) }
       of_plugins, others = names.partition { |name| absent.key?(name.split('/').first) }
       of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
       super(others)
@@ -297,8 +298,10 @@ end
 
 module Partial
   module SyntaxOnly
-    def enabled(*)
-      Partial.syntax_only? ? [RuboCop::Cop::Lint::Syntax] : super
+    def enabled(*, **)
+      cops = super
+      syntax = cops & [RuboCop::Cop::Lint::Syntax]
+      Partial.syntax_only? && syntax.any? ? syntax : cops
     end
   end
 

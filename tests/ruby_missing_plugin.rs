@@ -630,3 +630,21 @@ fn an_old_department_of_a_missing_plugin_names_its_gem() {
         assert!(shown.text.contains("Layout/ExtraSpacing"), "{}", shown.text);
     }
 }
+
+#[test]
+fn a_plugin_that_loaded_is_not_called_missing_for_a_cop_it_does_not_have() {
+    let cop = "module RuboCop\n  module Cop\n    module I18n\n      module GetText\n        class Here < Base\n        end\n      end\n    end\n  end\nend\n";
+    for name in ["GetText/DecorateString", "I18n/Typo"] {
+        let config = format!("require: ./cop.rb\n{name}:\n  Enabled: false\n{QUIET}");
+        let Some(project) =
+            Project::new(&[&[(".rubocop.yml", &config), ("cop.rb", cop), ("a.rb", UGLY)]])
+        else {
+            return;
+        };
+        let shown = project.rasp(&["lint", "."]);
+        assert!(shown.text.contains(name), "{}", shown.text);
+        assert!(shown.text.contains("unrecognized cop"), "{}", shown.text);
+        assert!(!shown.text.contains("did not load"), "{}", shown.text);
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+    }
+}
