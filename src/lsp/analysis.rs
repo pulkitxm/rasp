@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::details::{Detail, Key, Repair};
 use super::pool::{Ended, Output};
-use super::text::{Breaks, Encoding, Places, Text};
+use super::text::{Breaks, Encoding, MARK, Places, Text};
 use super::worker::{Kind, State, Trailer};
 use crate::diagnostic::{Diagnostic, Fix, Severity};
 use crate::engine::ToolFailure;
@@ -196,6 +196,7 @@ impl Analysis {
         }
         let page = Page {
             text,
+            mark: if trailer.marked { MARK.len_utf8() } else { 0 },
             places: Places::new(text, Breaks::Newlines),
             returns: Places::new(text, Breaks::Returns),
         };
@@ -279,6 +280,7 @@ fn elsewhere(diagnostic: Diagnostic) -> Found {
 
 struct Page<'t> {
     text: &'t Text,
+    mark: usize,
     places: Places<'t>,
     returns: Places<'t>,
 }
@@ -294,7 +296,8 @@ impl Page<'_> {
         let is_notebook = std::path::Path::new(&diagnostic.path)
             .extension()
             .is_some_and(|ext| ext == "ipynb");
-        if is_notebook && diagnostic.rule.starts_with("ruff/") {
+        let is_python = diagnostic.rule.starts_with("ruff/");
+        if is_notebook && is_python {
             return Found {
                 span: 0..0,
                 severity,
@@ -304,19 +307,23 @@ impl Page<'_> {
                 fixable: diagnostic.fixable,
             };
         }
+        let is_sql = diagnostic.rule.starts_with("sqruff/");
         let base = self.text.base();
+        let shift = |at: usize| at.saturating_sub(self.mark);
         let span = detail
             .range
+            .map(|range| shift(range.start)..shift(range.end))
             .filter(|range| self.fits(range.start, range.end))
             .map_or_else(
                 || {
-                    let places = if diagnostic.rule.starts_with("sqruff/") {
-                        &self.returns
-                    } else {
-                        &self.places
+                    let places = if is_sql { &self.returns } else { &self.places };
+                    let counts_mark = self.mark > 0 && !is_sql && !is_python;
+                    let place = |line: usize, column: usize| {
+                        let extra = usize::from(counts_mark && line == 1);
+                        places.offset(line, column.saturating_sub(extra).max(1))
                     };
-                    let start = places.offset(diagnostic.line, diagnostic.column);
-                    let end = places.offset(diagnostic.end_line, diagnostic.end_column);
+                    let start = place(diagnostic.line, diagnostic.column);
+                    let end = place(diagnostic.end_line, diagnostic.end_column);
                     start..end.max(start)
                 },
                 |range| range.start + base..range.end + base,
@@ -324,6 +331,13 @@ impl Page<'_> {
         let repairs = detail
             .repairs
             .into_iter()
+            .map(|mut repair| {
+                for edit in &mut repair.edits {
+                    edit.start = shift(edit.start);
+                    edit.end = shift(edit.end);
+                }
+                repair
+            })
             .filter(|repair| {
                 let edits = &repair.edits;
                 !edits.is_empty() && edits.iter().all(|edit| self.fits(edit.start, edit.end))
@@ -342,7 +356,7 @@ impl Page<'_> {
             rule: diagnostic.rule,
             message: diagnostic.message,
             repairs,
-            fixable: diagnostic.fixable,
+            fixable: diagnostic.fixable || is_sql,
         }
     }
 }

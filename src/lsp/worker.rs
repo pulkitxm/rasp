@@ -6,6 +6,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use super::details::{self, Recorded, Unchecked};
+use super::text::MARK;
 
 #[derive(
     Debug,
@@ -51,12 +52,14 @@ pub(crate) struct Job {
     pub(crate) file: PathBuf,
     pub(crate) text: String,
     pub(crate) source: Source,
+    pub(crate) marked: bool,
     pub(crate) fix: Vec<Kind>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Trailer {
     pub(crate) state: State,
+    pub(crate) marked: bool,
     pub(crate) refused: Option<String>,
     pub(crate) recorded: Vec<Recorded>,
     pub(crate) unchecked: Vec<Unchecked>,
@@ -101,6 +104,16 @@ fn is_external(file: &Path) -> bool {
     crate::tools::linter(file).is_some_and(|linter| !linter.runs_in_process())
 }
 
+const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
+
+fn is_marked(file: &Path) -> bool {
+    let mut start = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|file| file.take(3).read_to_end(&mut start))
+        .is_ok()
+        && start == MARK_BYTES
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Saved {
     Same,
@@ -110,8 +123,7 @@ enum Saved {
 }
 
 fn compare(saved: &[u8], text: &str) -> Saved {
-    let mark: &[u8] = "\u{feff}".as_bytes();
-    let saved = saved.strip_prefix(mark).unwrap_or(saved);
+    let saved = saved.strip_prefix(MARK_BYTES).unwrap_or(saved);
     if saved == text.as_bytes() {
         return Saved::Same;
     }
@@ -138,9 +150,14 @@ fn perform(kind: Kind, job: Job) -> Trailer {
             ..Trailer::default()
         };
     }
+    let marked = job.marked || is_marked(&job.file);
     let saved = match job.source {
         Source::Buffer => {
-            rasp_write::hold(rasp_write::names_of(&job.file), job.text.into_bytes());
+            let mut text = job.text.into_bytes();
+            if marked {
+                drop(text.splice(..0, MARK.to_string().into_bytes()));
+            }
+            rasp_write::hold(rasp_write::names_of(&job.file), text);
             Saved::Same
         }
         Source::Disk => {
@@ -177,6 +194,7 @@ fn perform(kind: Kind, job: Job) -> Trailer {
                 recorded
             },
             unchecked: details::take_unchecked(),
+            marked,
             ..Trailer::default()
         };
     }
@@ -190,7 +208,9 @@ fn perform(kind: Kind, job: Job) -> Trailer {
     let after = rasp_write::held(&job.file);
     Trailer {
         refused: refused.filter(|_| after == before),
-        text: after.and_then(|text| String::from_utf8(text).ok()),
+        text: after
+            .and_then(|text| String::from_utf8(text).ok())
+            .map(|text| text.strip_prefix(MARK).map(str::to_owned).unwrap_or(text)),
         ..Trailer::default()
     }
 }

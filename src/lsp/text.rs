@@ -111,7 +111,7 @@ pub(super) struct Text {
     lines: Vec<usize>,
 }
 
-const MARK: char = '\u{feff}';
+pub(super) const MARK: char = '\u{feff}';
 
 impl Text {
     pub(super) fn new(content: String) -> Self {

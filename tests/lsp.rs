@@ -6,6 +6,7 @@ use std::path::Path;
 use client::{Client, apply, apply_as, cli, everywhere, modern, project, slice, uri};
 use serde_json::{Value, json};
 
+const MARK: char = '\u{feff}';
 const NOISY_PYTHON: &str = "import os\nx = 1 \nprint(f\"a teh word\")\n";
 
 fn rules(diagnostics: &[Value]) -> Vec<&str> {
@@ -949,4 +950,47 @@ fn a_minified_file_is_left_alone() {
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "let a=1;let b=2\n");
     assert_eq!(client.format(&path), Ok(json!([])));
+}
+
+#[test]
+fn a_mark_on_disk_changes_no_finding_and_no_place() {
+    let cases = [
+        ("a.py", "import os; x = 1 \nimport sys\n"),
+        ("b.js", "debugger; var a = 1;  \ndebugger;\n"),
+        ("c.md", "teh word  \n"),
+        ("d.sql", "select  a,b from t where x=1\n"),
+    ];
+    for (name, text) in cases {
+        let dir = project(&[(name, text)]);
+        let path = dir.path().join(name);
+        let mut client = Client::start(dir.path(), &modern());
+        client.open(&path, text);
+        let plain = client.published(&path, 1);
+        let marked = format!("{MARK}{text}");
+        std::fs::write(&path, &marked).unwrap();
+        client.replace(&path, 2, text);
+        assert_eq!(client.published(&path, 2), plain, "{name}");
+        let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
+        for action in actions {
+            let action = client.ask("codeAction/resolve", &action).unwrap();
+            let updated = apply(text, &edits_of(&action, &path));
+            drop(cli(dir.path(), &["lint", "--fix", name]));
+            drop(cli(dir.path(), &["check", "--fix", name]));
+            let fixed = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(updated, fixed.trim_start_matches('\u{feff}'), "{name}");
+        }
+    }
+    let text = "{\"name\":\"x\"}\n";
+    let dir = project(&[("package.json", &format!("{MARK}{text}"))]);
+    let path = dir.path().join("package.json");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(
+        rules(&client.published(&path, 1)),
+        rules_of(&from_cli(dir.path(), "package.json"))
+    );
+}
+
+fn rules_of(found: &[(String, u64, u64, String, u64)]) -> Vec<&str> {
+    found.iter().map(|item| item.0.as_str()).collect()
 }

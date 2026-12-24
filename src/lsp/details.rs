@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use super::text::MARK;
 use crate::diagnostic::{Diagnostic, Fix};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,17 +119,6 @@ pub(crate) fn record(diagnostic: &Diagnostic, detail: impl FnOnce() -> Detail) {
         });
 }
 
-pub(crate) fn without_mark(text: &str, mut fixes: Vec<Fix>) -> Vec<Fix> {
-    let mark = '\u{feff}'.len_utf8();
-    if text.starts_with('\u{feff}') {
-        for fix in &mut fixes {
-            fix.start = fix.start.saturating_sub(mark);
-            fix.end = fix.end.saturating_sub(mark);
-        }
-    }
-    fixes
-}
-
 #[derive(Deserialize)]
 struct RuffFix {
     applicability: String,
@@ -151,17 +141,23 @@ struct RuffPlace {
 
 struct Lines {
     text: String,
+    mark: usize,
     starts: Vec<usize>,
 }
 
 impl Lines {
     fn new(text: String) -> Self {
+        let mark = if text.starts_with(MARK) {
+            MARK.len_utf8()
+        } else {
+            0
+        };
         let starts = super::text::line_starts(&text);
-        Self { text, starts }
+        Self { text, mark, starts }
     }
 
     fn offset(&self, row: usize, column: usize) -> Option<usize> {
-        let start = *self.starts.get(row.checked_sub(1)?)?;
+        let start = (*self.starts.get(row.checked_sub(1)?)?).max(self.mark);
         let end = self.starts.get(row).copied().unwrap_or(self.text.len());
         let line = self.text.get(start..end)?;
         let wanted = column.checked_sub(1)?;
@@ -279,5 +275,8 @@ mod tests {
         assert_eq!(lines.offset(4, 2), Some(13));
         assert_eq!(lines.offset(4, 3), None);
         assert_eq!(lines.offset(5, 1), None);
+        let marked = Lines::new("\u{feff}ab\nc".to_owned());
+        assert_eq!(marked.offset(1, 2), Some(4));
+        assert_eq!(marked.offset(2, 1), Some(6));
     }
 }

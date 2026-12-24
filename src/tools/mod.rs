@@ -47,7 +47,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-use crate::lsp::details::{Detail, without_mark};
+use crate::lsp::details::Detail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -1097,9 +1097,7 @@ pub(crate) fn lint(
             message: item.message,
             fixable: !item.fixes.is_empty(),
         };
-        crate::lsp::details::record(&diagnostic, || {
-            Detail::default().with_fix(without_mark(text, item.fixes), true)
-        });
+        crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
         outcome.diagnostics.push(diagnostic);
     }
     outcome.diagnostics.sort();

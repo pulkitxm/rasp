@@ -138,6 +138,7 @@ impl Document {
             file: self.path.clone(),
             text: self.text.body().to_owned(),
             source,
+            marked: self.text.base() > 0,
             fix: Vec::new(),
         }
     }
