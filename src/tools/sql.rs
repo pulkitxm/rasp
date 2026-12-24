@@ -66,9 +66,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let read = |setup: &Setup, settings: &Settings| pieces::format(setup, settings, path, text);
     let failure = |_: &Setup, rewritten: &Rewritten| rewritten.unparsed().cloned();
     match crate::fmt::on_large_stacks(|| reader.read(read, failure))?? {
-        (_, Some(unparsed)) => Err(Left(unparsed.to_string()).into()),
+        (_, Some(unparsed)) | (Rewritten::Unparsed(unparsed), None) => {
+            Err(Left(unparsed.to_string()).into())
+        }
         (Rewritten::Text(fixed), None) => Ok(fixed),
-        (Rewritten::Unparsed(unparsed), None) => Err(Left(unparsed.to_string()).into()),
         (Rewritten::Refused(difference), None) => Err(refused(&difference)),
     }
 }

@@ -23,7 +23,9 @@ struct Attempts<'a, T, Read, Failure> {
     reader: &'a Reader<'a>,
     read: Read,
     failure: Failure,
+    is_set: bool,
     is_a_guess: bool,
+    reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
     result: std::marker::PhantomData<T>,
 }
@@ -35,6 +37,8 @@ struct Furthest {
 }
 
 type Attempt<T> = std::result::Result<T, (Option<T>, Unparsed)>;
+
+type Found<T> = Option<(T, Option<Choice>)>;
 
 impl<T, Read, Failure> Attempts<'_, T, Read, Failure>
 where
@@ -78,6 +82,82 @@ where
         }
         Ok(None)
     }
+
+    fn search(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
+        for choice in &signs.choices {
+            match self.read(&self.reader.settings_for(Some(choice)))? {
+                Ok(result) => return Ok(Some((result, Some(choice.clone())))),
+                Err((_, reason)) => drop(self.reasons.insert(choice.dialect, reason)),
+            }
+        }
+        let line = failed.line().unwrap_or(1);
+        let tries_others = !self.is_set && !failed.too_large;
+        let has_signs = !signs.choices.is_empty();
+        if tries_others
+            && !has_signs
+            && let Some(found) = self.read_as_another(signs, line)?
+        {
+            return Ok(Some(found));
+        }
+        for choice in &signs.choices {
+            if let Some(result) = self.read_more(Some(choice))? {
+                return Ok(Some((result, Some(choice.clone()))));
+            }
+        }
+        if (self.is_set || self.is_a_guess)
+            && let Some(result) = self.read_more(None)?
+        {
+            return Ok(Some((result, None)));
+        }
+        if tries_others
+            && has_signs
+            && let Some(found) = self.read_as_another(signs, line)?
+        {
+            return Ok(Some(found));
+        }
+        let Reader { path, text, .. } = *self.reader;
+        let is_clear = signs
+            .choices
+            .first()
+            .is_some_and(|choice| choice.sign != Sign::Syntax);
+        if !tries_others || is_clear || template::hint(text).is_some() {
+            return Ok(None);
+        }
+        for choice in dialect::near(path, text, signs) {
+            if let Some(result) = self.read_more(Some(&choice))? {
+                return Ok(Some((result, Some(choice))));
+            }
+        }
+        Ok(None)
+    }
+
+    fn read_as_another(&self, signs: &Signs, line: usize) -> Result<Found<T>> {
+        for choice in self.reader.others(signs, line) {
+            if let Ok(result) = self.read(&self.reader.settings_for(Some(&choice)))? {
+                return Ok(Some((result, Some(choice))));
+            }
+        }
+        Ok(None)
+    }
+
+    fn tried(&self, first: Option<&Choice>) -> Option<DialectKind> {
+        let first = first.filter(|_| self.reader.is_too_large_as_a_whole());
+        self.furthest.as_ref().map_or_else(
+            || first.map(|choice| choice.dialect),
+            |furthest| furthest.dialect,
+        )
+    }
+
+    fn reason(mut self, tried: Option<DialectKind>) -> Result<Option<Unparsed>> {
+        let more = match &self.furthest {
+            Some(furthest) => self.read(&furthest.settings)?.err(),
+            None => None,
+        };
+        let more = more
+            .map(|(_, reason)| reason)
+            .filter(|reason| !reason.too_large);
+        Ok(more.or_else(|| self.reasons.remove(&tried?)))
+    }
 }
 
 impl Reader<'_> {
@@ -93,15 +173,17 @@ impl Reader<'_> {
             ..
         } = self;
         dialect::forget(path);
+        let is_set = config::sets_dialect(settings) || config::names_dialect(text);
         let mut attempts = Attempts {
             reader: self,
             read,
             failure,
+            is_set,
             is_a_guess: false,
+            reasons: HashMap::new(),
             furthest: None,
             result: std::marker::PhantomData,
         };
-        let is_set = config::sets_dialect(settings) || config::names_dialect(text);
         let (result, failed) = match attempts.read(settings)? {
             Ok(result) => return Ok((result, None)),
             Err((None, reason)) if !is_set => return Err(Left(reason.to_string()).into()),
@@ -112,72 +194,21 @@ impl Reader<'_> {
         } else {
             dialect::choices(path, text)
         };
-        let mut reasons = HashMap::new();
-        for choice in &signs.choices {
-            match attempts.read(&self.settings_for(Some(choice)))? {
-                Ok(result) => return Ok(self.chose(result, choice)),
-                Err((_, reason)) => drop(reasons.insert(choice.dialect, reason)),
-            }
-        }
-        let sign = signs
-            .choices
-            .first()
-            .map_or(Sign::Syntax, |choice| choice.sign);
+        let first = signs.choices.first();
+        let sign = first.map_or(Sign::Syntax, |choice| choice.sign);
         attempts.is_a_guess = !is_set && sign != Sign::Proof;
-        let line = failed.line().unwrap_or(1);
-        let tries_others = !is_set && !failed.too_large;
-        let has_signs = !signs.choices.is_empty();
-        if tries_others
-            && !has_signs
-            && let Some(found) = self.read_as_another(&attempts, &signs, line)?
-        {
-            return Ok(found);
-        }
-        for choice in &signs.choices {
-            if let Some(result) = attempts.read_more(Some(choice))? {
-                return Ok(self.chose(result, choice));
+        if let Some((result, choice)) = attempts.search(&signs, &failed)? {
+            if let Some(choice) = choice {
+                dialect::remember(path, choice);
             }
-        }
-        if (is_set || attempts.is_a_guess)
-            && let Some(result) = attempts.read_more(None)?
-        {
             return Ok((result, None));
         }
-        if tries_others
-            && has_signs
-            && let Some(found) = self.read_as_another(&attempts, &signs, line)?
-        {
-            return Ok(found);
-        }
-        let hint = template::hint(text);
-        if tries_others && sign == Sign::Syntax && hint.is_none() {
-            for choice in dialect::near(path, text, &signs) {
-                if let Some(result) = attempts.read_more(Some(&choice))? {
-                    return Ok(self.chose(result, &choice));
-                }
-            }
-        }
-        let first = signs.choices.first();
-        let tried = attempts.furthest.as_ref().map_or_else(
-            || {
-                let first = first.filter(|_| self.is_too_large_as_a_whole());
-                first.map(|choice| choice.dialect)
-            },
-            |furthest| furthest.dialect,
-        );
+        let tried = attempts.tried(first);
         if !is_set {
             dialect::remember_failure(path, tried, first);
         }
-        let more = match attempts.furthest.take() {
-            Some(furthest) => attempts.read(&furthest.settings)?.err(),
-            None => None,
-        };
-        let reason = more
-            .map(|(_, reason)| reason)
-            .filter(|reason| !reason.too_large)
-            .or_else(|| reasons.remove(&tried?))
-            .unwrap_or(failed);
-        let reason = match hint {
+        let reason = attempts.reason(tried)?.unwrap_or(failed);
+        let reason = match template::hint(text) {
             Some(hint) => reason.because(hint),
             None => reason,
         };
@@ -185,29 +216,6 @@ impl Reader<'_> {
             Some(result) => Ok((result, Some(reason))),
             None => Err(Left(reason.to_string()).into()),
         }
-    }
-
-    fn read_as_another<T, Read, Failure>(
-        &self,
-        attempts: &Attempts<'_, T, Read, Failure>,
-        signs: &Signs,
-        line: usize,
-    ) -> Result<Option<(T, Option<Unparsed>)>>
-    where
-        Read: Fn(&Setup, &Settings) -> Result<T>,
-        Failure: Fn(&Setup, &T) -> Option<Unparsed>,
-    {
-        for choice in self.others(signs, line) {
-            if let Ok(result) = attempts.read(&self.settings_for(Some(&choice)))? {
-                return Ok(Some(self.chose(result, &choice)));
-            }
-        }
-        Ok(None)
-    }
-
-    fn chose<T>(&self, result: T, choice: &Choice) -> (T, Option<Unparsed>) {
-        dialect::remember(self.path, choice.clone());
-        (result, None)
     }
 
     fn settings_for(&self, choice: Option<&Choice>) -> Settings {

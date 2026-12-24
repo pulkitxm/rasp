@@ -54,7 +54,7 @@ fn names_a_procedure(call: &ErasedSegment) -> bool {
         let head = name.get(..start.len());
         head.is_some_and(|head| head.eq_ignore_ascii_case(start))
     };
-    name.contains('.') || ["sp_", "xp_"].iter().any(|start| starts_with(start))
+    name.contains('.') || ["sp_", "xp_"].iter().any(starts_with)
 }
 
 fn names_nothing(tree: &ErasedSegment) -> bool {

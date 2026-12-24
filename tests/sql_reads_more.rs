@@ -753,3 +753,45 @@ fn copied_rows_after_a_tab_are_no_sql() {
     let written = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
     assert_eq!(written, text);
 }
+
+#[test]
+fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
+    let slips = [
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann'),\n(2 'bob');\n",
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann',),\n(2, 'bob');\n",
+        "INSERT INTO t (a) VALUES ('ann')\nINSERT INTO t (a) VALUES ('bob')\n",
+        "INSERT INTO t (a) VALUES ('ann')@@\nINSERT INTO t (a) VALUES ('bob')@@\n",
+        "SELECT a FROM t WHERE a IN (1 2);\n",
+        "CREATE TABLE t (a int, b int,);\n",
+        "CREATE TABLE t AS SELECT FROM u;\n",
+        "UPDATE t SET a = FROM t INNER JOIN u ON t.a = u.a;\n",
+        "UPDATE t SET a = 2 WHERE a = 1\n\nSELECT b FROM u;\n",
+        "DELETE FROM t WHERE a = 1\n\nSELECT b FROM u;\n",
+        "ALTER TABLE t ADD COLUMN a int\nALTER TABLE t ADD COLUMN b int;\n",
+    ];
+    let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    for (name, text) in files {
+        assert!(
+            found.iter().any(|line| line.contains(name)),
+            "{text}{found:#?}"
+        );
+    }
+}
+
+#[test]
+fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
+    let texts = [
+        "INSERT INTO t (a) VALUES (1), (-2);\nALTER TABLE t DROP CONSTRAINT c;\n",
+        "ALTER SYSTEM SET ob_vector_memory_limit_percentage = 30;\n",
+        "SELECT 'a' 'b', -1, 2 FROM t;\nALTER TABLE t DROP CONSTRAINT c;\nSELECT 1",
+        "ALTER TABLE t DROP CONSTRAINT c;;\n\n-- \\ is no command\nSELECT a FROM t;\n",
+    ];
+    for text in texts {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        assert!(note(dir.path()).contains("the first that can read them"));
+    }
+}

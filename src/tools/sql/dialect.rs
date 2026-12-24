@@ -470,7 +470,7 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
     near.filter(|dialect| NEAR.contains(dialect) && seen.insert(*dialect))
         .map(|dialect| Choice {
             dialect,
-            sign: Sign::Parser,
+            sign: Sign::Syntax,
             why: "the syntax of other files of the project".to_owned(),
         })
         .collect()

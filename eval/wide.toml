@@ -190,14 +190,6 @@ files = [
 ]
 
 [[known]]
-repo = "infiniflow/ragflow"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
-files = ["docker/oceanbase/init.d/vec_memory.sql"]
-
-[[known]]
 repo = "jeecgboot/JeecgBoot"
 class = "tool failure"
 command = "lint"
@@ -222,14 +214,6 @@ files = [
   "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue/V${currentDate}_1__menu_insert_${entityName}.sql",
   "jeecg-boot/jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/tab/onetomany/java/${bussiPackage}/${entityPackage}/vue3/V${currentDate}_1__menu_insert_${entityName}.sql",
 ]
-
-[[known]]
-repo = "langgenius/dify"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "`ALTER SYSTEM SET` of OceanBase, which no dialect of sqruff reads."
-files = ["docker/volumes/oceanbase/init.d/vec_memory.sql"]
 
 [[known]]
 repo = "matomo-org/matomo"
