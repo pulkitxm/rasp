@@ -60,7 +60,7 @@ fn an_astro_page_that_is_refused_as_a_file_stays_in_markdown() {
     assert_stays_in_markdown(
         "astro",
         &[
-            "<p  >a</p></* c */meta>",
+            "<p  >a</p></* c   d */meta>",
             "<p  >a</p><div  b",
             "<p  >a</b></p>",
             "{a  +}<p  >b</p>",

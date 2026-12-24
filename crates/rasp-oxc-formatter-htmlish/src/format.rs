@@ -252,7 +252,12 @@ fn parse_root<'a>(
     } else {
         None
     };
+    let has_iframe =
+        |node: &Node<'_>| matches!(&node.kind, NodeKind::Element(el) if el.key == "iframe");
     let doubt = doubt.or_else(|| {
+        if !root.nodes.iter().any(has_iframe) {
+            return None;
+        }
         let (_, tag) = tags_with_an_iframe_end(&root, source, dialect).next()?;
         Some(("an end tag in the text of an iframe", tag))
     });
@@ -275,10 +280,12 @@ fn odd_bracket(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
             let is_commented = node.span.slice(source).starts_with("</*");
             is_commented.then_some(("a comment before the name of an end tag", node.span))
         }
-        NodeKind::Text(_) if !is_raw(root, node.parent) => {
-            let at = memchr::memchr(b'<', node.span.slice(source).as_bytes())?;
+        NodeKind::Text(_) => {
+            let text = &source.as_bytes()[node.span.start as usize..node.span.end as usize];
+            let at = memchr::memchr(b'<', text)?;
             let start = node.span.start + u32::try_from(at).unwrap_or(0);
-            Some(("a `<` that opens no tag", Span::new(start, start + 1)))
+            (!is_raw(root, node.parent))
+                .then_some(("a `<` that opens no tag", Span::new(start, start + 1)))
         }
         NodeKind::AstroFrontmatter(_) => {
             let at = memchr::memmem::find(node.span.slice(source).as_bytes(), b"-->")?;
@@ -297,14 +304,15 @@ fn is_raw(root: &Root<'_>, parent: Option<NodeId>) -> bool {
 
 fn loose_fence(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
     let is_fenced = |node: &Node<'_>| matches!(node.kind, NodeKind::AstroFrontmatter(_));
-    let at = root.nodes.iter().filter(|node| matches!(node.kind, NodeKind::Text(_))).find_map(
-        |node| {
-            let at = memchr::memmem::find(node.span.slice(source).as_bytes(), b"---")?;
-            Some(node.span.start + u32::try_from(at).unwrap_or(0))
-        },
-    )?;
-    (!root.nodes.iter().any(is_fenced))
-        .then_some(("front matter that does not end", Span::new(at, at + 3)))
+    if root.nodes.iter().any(is_fenced) {
+        return None;
+    }
+    let fence = memchr::memmem::Finder::new("---");
+    root.nodes.iter().filter(|node| matches!(node.kind, NodeKind::Text(_))).find_map(|node| {
+        let at = fence.find(node.span.slice(source).as_bytes())?;
+        let start = node.span.start + u32::try_from(at).unwrap_or(0);
+        Some(("front matter that does not end", Span::new(start, start + 3)))
+    })
 }
 
 pub fn is_wide_space(c: char) -> bool {
