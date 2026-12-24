@@ -34,7 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -276,22 +276,36 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
-        return Some(Formatter::Rubocop);
-    }
-    if rust::is_rust(name) && rust::can_format() {
-        return Some(Formatter::Rustfmt);
-    }
-    if dart::is_dart(name) && dart::available() {
-        return Some(Formatter::Dart);
-    }
-    if kotlin::is_kotlin(name) && kotlin::available() {
-        return Some(Formatter::Ktlint);
-    }
-    if swift::is_swift(name) && swift::can_format() {
-        return Some(Formatter::SwiftFormat);
+    if let Some((formatter, needed, _)) = from_toolchain(name) {
+        return needed.is_met().then_some(formatter);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
+}
+
+fn from_toolchain(name: &str) -> Option<(Formatter, &'static Requirement, &'static str)> {
+    if ruby::is_ruby(name) {
+        return Some((Formatter::Rubocop, &RUBOCOP, "Ruby"));
+    }
+    if rust::is_rust(name) {
+        return Some((Formatter::Rustfmt, &RUSTFMT, "Rust"));
+    }
+    if dart::is_dart(name) {
+        return Some((Formatter::Dart, &DART, "Dart"));
+    }
+    if kotlin::is_kotlin(name) {
+        return Some((Formatter::Ktlint, &JAVA, "Kotlin"));
+    }
+    swift::is_swift(name).then_some((Formatter::SwiftFormat, &SWIFT_FORMAT, "Swift"))
+}
+
+pub(crate) fn missing_formatter(rel: &str) -> Option<MissingRuntime> {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let (_, needed, language) = from_toolchain(name)?;
+    (!needed.is_met()).then(|| MissingRuntime {
+        needed,
+        languages: language.to_owned(),
+        undone: "were not formatted",
+    })
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
@@ -829,6 +843,7 @@ fn run_linter(
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
+#[derive(Debug)]
 struct Requirement {
     name: &'static str,
     install: &'static str,
@@ -870,6 +885,20 @@ const GO: Requirement = Requirement {
     available: golang::available,
 };
 
+const RUSTFMT: Requirement = Requirement {
+    name: "rustfmt",
+    install: "run `rustup component add rustfmt` or set RASP_RUSTFMT",
+    fallback: None,
+    available: rust::can_format,
+};
+
+const SWIFT_FORMAT: Requirement = Requirement {
+    name: "swift-format",
+    install: "install a Swift toolchain or set RASP_SWIFT_FORMAT",
+    fallback: None,
+    available: swift::can_format,
+};
+
 const CARGO: Requirement = Requirement {
     name: "cargo",
     install: "install Rust with rustup or set RASP_CARGO",
@@ -889,32 +918,67 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
-        BTreeMap::new();
+#[derive(Debug, Clone)]
+pub(crate) struct MissingRuntime {
+    needed: &'static Requirement,
+    languages: String,
+    undone: &'static str,
+}
+
+impl MissingRuntime {
+    pub(crate) const fn name(&self) -> &'static str {
+        self.needed.name
+    }
+}
+
+impl std::fmt::Display for MissingRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is not installed, so {} files {}; {}",
+            self.needed.name, self.languages, self.undone, self.needed.install
+        )
+    }
+}
+
+impl std::error::Error for MissingRuntime {}
+
+fn missing_runtimes(files: &[PathBuf]) -> (Vec<EngineFailure>, Vec<String>) {
+    let mut missing: BTreeMap<
+        &'static str,
+        (&'static Requirement, BTreeMap<&'static str, Linter>),
+    > = BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
         if let Some((needed, language)) = requirement(engine)
             && !(needed.available)()
         {
-            skipped
+            _ = missing
                 .entry(needed.name)
-                .or_insert_with(|| (needed, BTreeSet::new()))
+                .or_insert_with(|| (needed, BTreeMap::new()))
                 .1
-                .extend([language]);
+                .insert(language, engine);
         }
     }
-    skipped
-        .into_iter()
-        .map(|(name, (needed, languages))| {
-            let languages: Vec<&str> = languages.into_iter().collect();
-            format!(
-                "{name} is not installed, so {} files {}; {}",
-                languages.join(" and "),
-                needed.fallback.unwrap_or("were not linted"),
-                needed.install
-            )
-        })
-        .collect()
+    let mut failures = Vec::new();
+    let mut warnings = Vec::new();
+    for (needed, engines) in missing.into_values() {
+        let languages: Vec<&str> = engines.keys().copied().collect();
+        let error = MissingRuntime {
+            needed,
+            languages: languages.join(" and "),
+            undone: needed.fallback.unwrap_or("were not linted"),
+        };
+        if needed.fallback.is_some() {
+            warnings.push(error.to_string());
+            continue;
+        }
+        failures.extend(
+            engines
+                .into_values()
+                .map(|engine| (engine, error.clone().into())),
+        );
+    }
+    (failures, warnings)
 }
 
 fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
@@ -1096,11 +1160,16 @@ pub(crate) fn lint(
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();
     outcome.duration = started.elapsed();
+    let (missing, partly) = missing_runtimes(files);
+    failures.extend(missing);
+    warnings.extend(partly);
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    warnings.extend(missing_runtimes(files));
+    outcome
+        .failed
+        .dedup_by(|a, b| a.tool == b.tool && a.message == b.message);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))

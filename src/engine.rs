@@ -121,6 +121,7 @@ pub(crate) struct Outcome {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Problem {
     NotInstalled,
+    NotFound,
     Failed,
     FileFailed,
     FixFailed,
@@ -160,10 +161,17 @@ pub(crate) struct ToolFailure {
 impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
+        let runtime = error.downcast_ref::<crate::tools::MissingRuntime>();
         Self {
-            tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
+            tool: missing
+                .map(|missing| missing.tool)
+                .or_else(|| runtime.map(|runtime| runtime.name()))
+                .unwrap_or(tool)
+                .to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
+            } else if runtime.is_some() {
+                Problem::NotFound
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
@@ -183,6 +191,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
     let mut parts = Vec::new();
     for (problem, phrase) in [
         (Problem::NotInstalled, "could not be installed"),
+        (Problem::NotFound, "could not be found"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
         (Problem::FixFailed, "could not fix every file"),

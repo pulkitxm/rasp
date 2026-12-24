@@ -646,6 +646,9 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
+        if let Some(missing) = crate::tools::missing_formatter(rel) {
+            return Err(missing.into());
+        }
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -785,15 +788,27 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
-        })
-        .collect();
+    let mut files = Files::new();
+    let mut unformattable = Vec::new();
+    let mut without_formatter = BTreeSet::new();
+    for path in crate::tools::in_scope(request.root, selected, true, None)? {
+        let rel = engine::relative(request.root, &path);
+        if let Some(kind) = Kind::detect(&rel) {
+            if kind.native() {
+                files.push((path, rel, kind));
+            }
+        } else if let Some(missing) = crate::tools::missing_formatter(&rel) {
+            if request.paths.contains(&path) {
+                unformattable.push(Failed {
+                    path: rel,
+                    message: missing.to_string(),
+                    missing: None,
+                });
+            } else {
+                _ = without_formatter.insert(missing.to_string());
+            }
+        }
+    }
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -848,6 +863,9 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
+    report.notes.extend(without_formatter);
+    report.files += unformattable.len();
+    report.failed.extend(unformattable);
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);

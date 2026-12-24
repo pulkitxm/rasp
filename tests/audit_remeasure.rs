@@ -434,7 +434,7 @@ fn continued(args: &[&str]) -> Step {
         if site.runs() == 2 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     child.kill().unwrap();
     drop(child.wait());

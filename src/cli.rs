@@ -1745,7 +1745,15 @@ impl External {
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
         }
+        let mut told = BTreeSet::new();
         for (linter, failure) in &skipped {
+            if let Some(runtime) = failure.downcast_ref::<tools::MissingRuntime>() {
+                let text = runtime.to_string();
+                if told.insert(text.clone()) {
+                    writeln!(err, "warning: {text}")?;
+                }
+                continue;
+            }
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
                 writeln!(err, "warning: {}", first_line(&file.to_string()))?;
                 continue;
@@ -1762,7 +1770,10 @@ impl External {
             )?;
         }
         for (_, failure) in &fatal {
-            writeln!(err, "rasp: {failure:#}")?;
+            let text = format!("{failure:#}");
+            if told.insert(text.clone()) {
+                writeln!(err, "rasp: {text}")?;
+            }
         }
         if !fatal.is_empty() {
             return Ok(2);
