@@ -174,12 +174,16 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         if !in_requires_expression && tok.is_not(TT::MacroBlockBegin) {
             if self.try_to_parse_braced_list() {
+                state.statement_count = state.statement_count.wrapping_add(1);
                 return;
             }
             self.format_tok.set_finalized_type(TT::BlockLBrace);
         }
         self.parse_plain_block();
-        state.statement_count = state.statement_count.wrapping_add(1);
+        let swallowed_a_semicolon = self.tokens.previous_token().is(Kind::Semi);
+        state.statement_count = state
+            .statement_count
+            .wrapping_add(1 + u32::from(swallowed_a_semicolon));
         self.add_unwrapped_line();
     }
 

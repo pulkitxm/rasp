@@ -13,14 +13,6 @@ use crate::token::{
 
 use super::UnwrappedLineParser;
 
-fn names_a_variable(name: Tok<'_>) -> bool {
-    let codes = std::iter::once(name)
-        .filter(|tok| tok.is_not(Kind::Comment))
-        .map(|tok| tok.text.get())
-        .chain(codes_before(name));
-    starts_a_declaration(codes.map(|code| (!code.contains('"')).then_some(code)))
-}
-
 fn codes_before(tok: Tok<'_>) -> impl Iterator<Item = &str> {
     std::iter::successors(tok.prev(), |tok| tok.prev())
         .filter(|tok| tok.is_not(Kind::Comment))
@@ -45,6 +37,16 @@ struct ParenContext<'a> {
 }
 
 impl<'a> UnwrappedLineParser<'a, '_> {
+    fn names_a_variable(&self, opens_at: usize) -> bool {
+        let before = self.all_tokens.get(..opens_at).unwrap_or_default();
+        let codes = before
+            .iter()
+            .rev()
+            .filter(|tok| tok.is_not(Kind::Comment))
+            .map(|tok| tok.text.get());
+        starts_a_declaration(codes.map(|code| (!code.contains('"')).then_some(code)))
+    }
+
     pub(super) fn try_to_parse_lambda(&mut self) -> bool {
         if !self.is_cpp {
             self.next_token();
@@ -295,7 +297,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let mut excess_less = 0u32;
         let is_argument_of_a_declaration = self.is_in_a_declaration;
         self.is_in_a_declaration = self.style.remove_parentheses != RemoveParenthesesStyle::Leave
-            && previous.is_some_and(names_a_variable);
+            && previous.is_some()
+            && self.names_a_variable(opens_at);
         let is_in_a_call = self.is_in_a_call;
         self.is_in_a_call |= previous.is_some_and(|name| may_name_a_macro(name.text.get()));
         let saw_a_comma = std::mem::take(&mut self.saw_a_comma);

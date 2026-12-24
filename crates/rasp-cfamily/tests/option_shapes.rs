@@ -180,3 +180,19 @@ fn a_long_comment_never_turns_into_a_documentation_comment() {
         }
     }
 }
+
+#[test]
+fn a_block_beside_a_semicolon_is_two_statements() {
+    let options = "RemoveBracesLLVM: true\n";
+    let code = "void g() {\n  while (a) {\n    { h(); }\n    ;\n  }\n}\n";
+    let wanted = "void g() {\n  while (a) {\n    {\n      h();\n    };\n  }\n}\n";
+    becomes(options, "x.cpp", code, wanted);
+}
+
+#[test]
+fn a_macro_on_the_line_before_a_call_is_no_reason_to_stop() {
+    let options = "RemoveParentheses: ReturnStatement\n";
+    let code = "void g() {\n  IFX(arr[1])\n  f(((1 == h(b))));\n}\n";
+    let wanted = "void g() {\n  IFX(arr[1])\n  f((1 == h(b)));\n}\n";
+    becomes(options, "x.cpp", code, wanted);
+}

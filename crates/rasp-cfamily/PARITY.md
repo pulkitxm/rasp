@@ -81,9 +81,15 @@ Two more, found by hand:
 - With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
 - With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };`. Without it the code does not compile.
 - With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.
-- With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values.
+- With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values, or before an `#else` or `#elif`.
 - With `NumericLiteralCase` and `IntegerLiteralSeparator`, numbers in directives without an expression stay, such as `#line 10000` and `#pragma warning(disable : 10000)`.
 - With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.
+- With `RemoveBracesLLVM`, braces that hold only a declaration stay in `.c`, `.h` and `.m` files. C does not allow `if (a) int x = 1;`.
+- With `InsertBraces` and `RemoveBracesLLVM`, a body with a stray `;` after it, as in `if (a) { b(); };`, stays as written.
+- With `QualifierAlignment`, a qualifier right after `*`, `&` or `&&` never moves. In `char **FAR *const x`, clang-format moves the `const` behind the name.
+- With `RemoveParentheses`, every macro that the file defines keeps the parentheses in its arguments, also when it has no parameters, as in `#define dt decltype`, and also inside a lambda or a block in an argument.
+- With `Standard: c++03`, literals that are newer stay in one piece, such as `u8"a"`, `U"a"`, `"a"_s` and `1'000'000`. clang-format puts blanks into them.
+- A comment that starts without a space, as in `//(a`, is never broken before a word that starts with `!`, `/` or `:`, and with `SpacesInLineCommentPrefix` the space in `// ! a` stays. `//!` would start a documentation comment.
 - With `IntegerLiteralSeparator`, a number at the start of a line that a backslash continues gets its separators. clang-format tears the line apart.
 - A comment is never broken right after a backslash, since the backslash would join the next line to it.
 - With `NumericLiteralCase`, numbers in the file names of includes and of `__has_include` stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
@@ -156,6 +162,10 @@ The check stops these files, because clang-format changes their code. These are 
 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
+- With `RemoveParentheses`, three or more pairs of parentheses around a macro that is passed by name to another macro of the file, when that macro quotes its argument.
+- With `InsertBraces`, a label as the body of an `if` or a loop, as in `if (a) b: c();`, and bodies nested about 100 levels deep.
+- `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
+- Files whose lines end in a bare carriage return and that define macros.
 
 ## Causes of differences
 
