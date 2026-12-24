@@ -1655,10 +1655,10 @@ mod tests {
         }
         let long = format!("//\n{}", "// a b\nc();\n".repeat(100_000));
         let wrapped = long.replace("a b", "a\n// b");
-        assert!(found(Lang::Java, &long, &wrapped).is_ok());
-        let many: String = (0..100_000).map(|n| format!("//{n}\n")).collect();
+        found(Lang::Java, &long, &wrapped).unwrap();
+        let many = (0..100_000).fold(String::new(), |text, n| text + "//" + &n.to_string() + "\n");
         let apart = many.replace("//", "// x");
-        assert!(found(Lang::Java, &many, &apart).is_ok());
+        found(Lang::Java, &many, &apart).unwrap();
     }
 
     #[test]
