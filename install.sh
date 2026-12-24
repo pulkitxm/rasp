@@ -5,6 +5,10 @@ repo="pulkitxm/rasp"
 default_dir="$HOME/.rasp/bin"
 dir="${RASP_INSTALL_DIR:-$default_dir}"
 
+fetch() {
+  curl -fsSL --retry 5 --retry-connrefused "$@"
+}
+
 say() {
   printf '%s\n' "$*"
 }
@@ -38,7 +42,7 @@ target="$arch-$os"
 asset="rasp-$target.tar.xz"
 tag="${RASP_VERSION:-}"
 if [ -z "$tag" ]; then
-  latest="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")" ||
+  latest="$(fetch -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")" ||
     fail "could not find the latest release"
   tag="${latest##*/}"
 fi
@@ -52,8 +56,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 say "Downloading rasp ${tag#v} for $target"
-curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
-curl -fsSL "$base/$asset" -o "$tmp/$asset" || fail "could not download $base/$asset"
+fetch "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
+fetch "$base/$asset" -o "$tmp/$asset" || fail "could not download $base/$asset"
 
 expected="$(grep " \*\{0,1\}$asset\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)"
 if command -v sha256sum >/dev/null 2>&1; then
