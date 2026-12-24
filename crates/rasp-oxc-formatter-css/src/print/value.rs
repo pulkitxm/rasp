@@ -40,7 +40,7 @@ use oxc_span::Span;
 
 use crate::{
     CssFormatOptions, CssVariant,
-    comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
+    comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     context::CssFormatContext,
     format::to_span,
     print::{
@@ -1196,28 +1196,23 @@ pub(super) fn write_group_comma(comma_start: Option<u32>, f: &mut CssFormatter<'
         write!(f, ",");
         return;
     };
-    let source = f.context().source_text();
-    let mut line_comment_deferred = false;
     while let Some(comment) = f.context().comments().peek()
         && comment.span.end <= comma
     {
-        if comment.inline && is_followed_by_list_item(comma + 1, source) {
-            break;
+        if comment.inline {
+            if is_followed_by_list_item(comma + 1, f) {
+                break;
+            }
+            write!(f, ",");
+            flush_trailing_value_comments(comma, f);
+            return;
         }
         f.context().comments().take_before(comment.span.end);
-        if comment.inline {
-            write!(f, FormatLineCommentSuffix::new(comment).with_leading_space());
-            line_comment_deferred = true;
-            break;
-        }
         write!(f, space());
         comments::write_comment_text(comment, f);
     }
     write!(f, ",");
     flush_line_comment_after_comma(comma, f);
-    if line_comment_deferred {
-        write!(f, hard_line_break());
-    }
 }
 
 /// A `//` on the line of the comma just written (`a, // c`, `a, /* b */ // c`) stays on that line,
@@ -1229,14 +1224,14 @@ pub(super) fn flush_line_comment_after_comma(comma_start: u32, f: &mut CssFormat
     let source = f.context().source_text();
     let run_end = line_comment_run_end(comma_end, f.context().comments().iter_remaining(), source);
     if let Some(run_end) = run_end
-        && !is_followed_by_list_item(run_end, source)
+        && !is_followed_by_list_item(run_end, f)
     {
         flush_same_line_comments(comma_end, run_end, f);
     }
 }
 
-fn is_followed_by_list_item(position: u32, source: SourceText<'_>) -> bool {
-    let rest = source.as_str().as_bytes();
+fn is_followed_by_list_item(position: u32, f: &CssFormatter<'_, '_>) -> bool {
+    let rest = f.context().source_text().as_str().as_bytes();
     let mut i = position as usize;
     while i < rest.len() {
         match rest[i] {
@@ -1254,6 +1249,7 @@ fn is_followed_by_list_item(position: u32, source: SourceText<'_>) -> bool {
                 i += 2;
             }
             b')' | b']' | b'}' | b';' => return false,
+            b'{' => return matches!(f.options().variant, CssVariant::Less),
             _ => return true,
         }
     }
