@@ -215,3 +215,92 @@ fn a_type_from_the_import_of_an_import_is_left_to_the_build() {
         "{failed:?}"
     );
 }
+
+#[test]
+fn options_of_a_type_from_a_missing_import_are_left_to_the_build() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let folder = root.join("src/main/proto/x");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    std::fs::write(
+        folder.join("rule.proto"),
+        "syntax = \"proto3\";\npackage x;\nimport \"google/protobuf/descriptor.proto\";\nimport \"gen/rule.proto\";\nextend google.protobuf.FieldOptions {\n  gen.Rule rule = 50001;\n}\nmessage Q {\n  string name = 1 [(rule).min = 1];\n  string nick = 2 [(rule) = {min: 1}];\n  repeated gen.Kind kinds = 3 [packed = true];\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("user.proto"),
+        "syntax = \"proto3\";\npackage x;\nimport \"x/rule.proto\";\nmessage User {\n  string name = 1 [(rule).min = 1];\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("page.proto"),
+        "syntax = \"proto3\";\npackage x;\nimport \"x/user.proto\";\nenum Page { bad = 0; }\n",
+    )
+    .unwrap();
+    let (found, failed) = lint(root, &["."]);
+    assert!(found.is_empty(), "{found:?}");
+    for name in ["rule", "user", "page"] {
+        let file = format!("could not lint src/main/proto/x/{name}.proto:");
+        assert!(
+            failed.iter().any(|failed| failed.contains(&file)),
+            "{name}: {failed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_file_in_another_module_fails_only_the_files_that_need_it() {
+    let except = "lint:\n  except: [PACKAGE_VERSION_SUFFIX]\n";
+    let one = format!("version: v1\n{except}");
+    let two = format!("version: v2\nmodules:\n  - path: a\n  - path: b\n{except}");
+    let layouts: [&[(&str, &str)]; 2] = [
+        &[("buf.yaml", &two)],
+        &[
+            ("buf.work.yaml", "version: v1\ndirectories: [a, b]\n"),
+            ("a/buf.yaml", &one),
+            ("b/buf.yaml", &one),
+        ],
+    ];
+    for configs in layouts {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join("a/pa")).unwrap();
+        std::fs::create_dir_all(root.join("b/pb")).unwrap();
+        for (name, text) in configs {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        for (name, body) in [
+            ("b/pb/x", "package pb;\nmessage X { Nope a = 1; }\n"),
+            ("a/pa/d", "package pa;\nimport \"pb/x.proto\";\n"),
+            ("a/pa/e", "package pa;\noption go_package = \"one\";\n"),
+            ("a/pa/f", "package pa;\noption go_package = \"two\";\n"),
+        ] {
+            let text = format!("syntax = \"proto3\";\n{body}");
+            std::fs::write(root.join(format!("{name}.proto")), text).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .env("RASP_CACHE_DIR", root.join("cache"))
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let (found, failed) = lint(root, &["."]);
+        assert_eq!(
+            found,
+            [
+                "a/pa/e.proto buf/PACKAGE_SAME_GO_PACKAGE",
+                "a/pa/f.proto buf/PACKAGE_SAME_GO_PACKAGE",
+                "b/pb/x.proto buf/COMPILE",
+            ]
+        );
+        let [message] = &failed[..] else {
+            panic!("{failed:?}")
+        };
+        assert!(
+            message.contains("a/pa/d.proto: it needs b/pb/x.proto"),
+            "{message}"
+        );
+    }
+}
