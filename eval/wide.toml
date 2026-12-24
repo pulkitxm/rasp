@@ -319,3 +319,45 @@ class = "tool failure"
 command = "lint (second run)"
 message = "rubocop could not lint"
 reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ExtraSpacing"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/SpaceAroundOperators"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/EmptyBlock"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/Syntax"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ExpandPathArguments"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StringLiterals"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
