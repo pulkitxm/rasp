@@ -320,6 +320,12 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if empty_brackets_in_calls(text) > empty_brackets_in_calls(&formatted) {
         bail!("rustfmt drops `<>` from a macro call in this file, so it was left as it was");
     }
+    if visible_types(text) > visible_types(&formatted) {
+        bail!("rustfmt drops a `pub` from this file, so it was left as it was");
+    }
+    if text.matches(':').count() < formatted.matches(':').count() {
+        bail!("rustfmt would add a `:` to this file, so it was left as it was");
+    }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
         && formatted == body.replace("\r\n", "\n")
@@ -347,6 +353,25 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
                     String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
                 })
         })
+}
+
+fn visible_types(text: &str) -> usize {
+    text.match_indices("type")
+        .filter(|(at, word)| {
+            let before = text.get(..*at).unwrap_or("");
+            let after = text.get(at + word.len()..).unwrap_or("");
+            let name = before.trim_end();
+            let scope = || {
+                name.rsplit_once("pub")
+                    .map_or("", |(_, scope)| scope.trim())
+            };
+            after.starts_with(char::is_whitespace)
+                && (name.len() < before.len() && name.ends_with("pub")
+                    || name.ends_with(')')
+                        && scope().starts_with('(')
+                        && scope().matches(')').count() == 1)
+        })
+        .count()
 }
 
 fn empty_brackets_in_calls(text: &str) -> usize {
@@ -820,6 +845,18 @@ mod tests {
             three,
             "let a = \"one\n  two\";\nlet b = \"\n\";\n"
         ));
+    }
+
+    #[test]
+    fn types_with_a_visibility_are_counted() {
+        for (text, count) in [
+            ("pub type A = B;", 1),
+            ("pub(crate) type A = B; pub (in a::b)\ntype C<> = D;", 2),
+            ("type A = B; pub fn f() {} type C = D;", 0),
+            ("pub use a::(b); f(c) type D = E;", 0),
+        ] {
+            assert_eq!(visible_types(text), count, "{text}");
+        }
     }
 
     #[test]

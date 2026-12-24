@@ -191,7 +191,7 @@ fn repeats_a_comment(before: &str, after: &str) -> bool {
 fn format_with_all_comments(path: &Path, text: &str) -> Result<String> {
     let assumed = format!("--assume-filename={}", path.display());
     let formatted = run_swift_format(path, &["format", &assumed], Some(text))?;
-    if super::lost_comment(Lang::Swift, text, &formatted).is_none() {
+    if !super::drops_a_comment(Lang::Swift, text, &formatted) {
         return Ok(formatted);
     }
     let dump = ["format", "dump-configuration", "--effective"];

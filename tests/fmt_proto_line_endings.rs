@@ -47,7 +47,7 @@ fn an_unfinished_field_keeps_its_equals_sign() {
     std::fs::create_dir_all(project.path().join(".git")).unwrap();
     let path = project.path().join("a.proto");
     let source = "message A {\n  m\n  D=\n}\n";
-    for source in [source, "+package\n", "-d p\n"] {
+    for source in [source, "+package\n", "-d p\n", "option(meson)=</*trailing"] {
         std::fs::write(&path, source).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--no-cache"])

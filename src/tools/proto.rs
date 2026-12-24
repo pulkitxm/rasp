@@ -150,6 +150,10 @@ fn complete(text: &str, formatted: String) -> Result<String> {
     if let Some(sign) = dropped {
         bail!("buf format would drop a `{sign}`, so the file was left as it was");
     }
+    let opened = |text: &str| text.matches(['<', '{']).count();
+    if opened(text) < opened(&formatted) || !super::missing_words(&formatted, text).is_empty() {
+        bail!("buf format would repeat a part of this file, so it was left as it was");
+    }
     if formatted == text.replace("\r\n", "\n") {
         return Ok(text.to_owned());
     }

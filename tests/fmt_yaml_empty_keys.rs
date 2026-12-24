@@ -123,13 +123,24 @@ fn a_toml_key_of_two_numbers_may_start_with_a_zero() {
         "a.toml",
         &[
             ("[0.1]\na  = 1\n", "[0.1]\na = 1\n"),
+            ("v  = { 0.1 = 0.5 }\n", "v = { 0.1 = 0.5 }\n"),
+            (
+                "v  = { 0.1 = 0.5, a = [0.5, { 0.2.0 = -0.5 }] }\nw = 0.5\n",
+                "v = { 0.1 = 0.5, a = [0.5, { 0.2.0 = -0.5 }] }\nw = 0.5\n",
+            ),
             ("[ 0\t.0 ]\n", "[0.0]\n"),
             ("[versions.0.10]\na  = 1\n", "[versions.0.10]\na = 1\n"),
             ("[[00.0]]\n0.1  = 2\n", "[[00.0]]\n0.1 = 2\n"),
         ],
     );
     let folder = tempfile::tempdir().unwrap();
-    for source in ["a  = 00.5\n", "0.1  = 00.5\n", "[0.1\n", "[[0.1]\n"] {
+    for source in [
+        "v  = { 0.1 = 00.5 }\n",
+        "a  = 00.5\n",
+        "0.1  = 00.5\n",
+        "[0.1\n",
+        "[[0.1]\n",
+    ] {
         let (output, written) = fmt(folder.path(), "a.toml", source);
         assert!(!output.status.success(), "{source:?}\n{output:?}");
         assert_eq!(written, source);

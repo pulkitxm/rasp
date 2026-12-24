@@ -104,6 +104,21 @@ const TERRAFORM: Syntax = Syntax {
     ..C_LIKE
 };
 
+const ESCAPED_SQL: Syntax = Syntax {
+    quotes: &[
+        Quote {
+            escapes: true,
+            ..LINES
+        },
+        Quote {
+            open: "'",
+            close: "'",
+            escapes: true,
+            lines: true,
+        },
+    ],
+    ..SQL
+};
 const SQL: Syntax = Syntax {
     line_comments: &["--"],
     quotes: &[
@@ -209,8 +224,24 @@ fn sorted_signs(before: &str, after: &str, kept: &str) -> Result<bool, String> {
 }
 
 pub(super) fn sql(before: &str, after: &str) -> Result<bool, String> {
+    let joined = |text: &str| {
+        let mut parts = text.split('.');
+        let mut joined = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let named = joined.ends_with(|c: char| c.is_alphabetic() || c == '_');
+            let digits = part.trim_start();
+            let is_number = digits.starts_with(|c: char| c.is_ascii_digit());
+            joined.push('.');
+            joined.push_str(if named && is_number { digits } else { part });
+        }
+        joined
+    };
+    let (before, after) = (&joined(before), &joined(after));
     _ = first_difference(&code_words_of(before), &code_words_of(after))?;
-    lexed(before, after, &SQL, |token| match token {
+    let is_escape = |token: &Token| *token == Token::Code("\\".to_owned());
+    let escapes = lex(before, &SQL).is_none_or(|tokens| tokens.iter().any(is_escape));
+    let syntax = if escapes { &ESCAPED_SQL } else { &SQL };
+    lexed(before, after, syntax, |token| match token {
         Token::Code(text) => Some(text.to_lowercase()),
         Token::Number(_) | Token::Text(_) | Token::Comment(_) => verbatim(token),
     })
@@ -330,7 +361,7 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
 
 fn without_opening_mark(text: &str) -> String {
     let marked = text.trim_start_matches('\u{feff}');
-    let text = if marked.len() < text.len() {
+    let text = if text.starts_with("\u{feff}\u{feff}") {
         marked.trim_start_matches(' ')
     } else {
         text
@@ -338,8 +369,7 @@ fn without_opening_mark(text: &str) -> String {
     let mut found = String::new();
     let mut opens = true;
     for line in text.split_inclusive('\n') {
-        let inner = line.trim_start_matches(' ');
-        let kept = match inner.strip_prefix('\u{feff}') {
+        let kept = match line.strip_prefix('\u{feff}') {
             Some(rest) if opens => rest.trim_start_matches('\u{feff}'),
             _ => line,
         };
@@ -643,11 +673,24 @@ fn without_empty_imports(text: &str) -> String {
 }
 
 pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
+    let makes_a_list = before
+        .split("vec!")
+        .skip(1)
+        .any(|rest| rest.trim_start().starts_with(['{', '(']));
     compare(before, after, |text| {
         let mut text = without_empty_imports(text)
             .replace("\r\n", "\n")
             .replace("::", " ")
-            .replace("..", " .. ");
+            .replace("...", " \u{2026} ")
+            .replace("where;", ";")
+            .replace("where {", " {")
+            .replace("..", " .. ")
+            .replace("#[derive()]", "");
+        while let Some(slash) = text.find("\\\n") {
+            let rest = &text[slash + 2..];
+            let blanks = rest.len() - rest.trim_start().len();
+            text.replace_range(slash..slash + 2 + blanks, "");
+        }
         while let Some((start, end)) = empty_brackets(&text) {
             text.replace_range(start..end, " ");
         }
@@ -671,9 +714,12 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
             is_import &= *token != Token::Code(";".to_owned());
             kept
         });
-        let mut units = code(&tokens, |token| {
-            without(&[",", "{", "}", ";", "|", "(", ")"], token)
-        });
+        let marks: &[&str] = if makes_a_list {
+            &[",", "{", "}", ";", "|", "(", ")", "[", "]"]
+        } else {
+            &[",", "{", "}", ";", "|", "(", ")"]
+        };
+        let mut units = code(&tokens, |token| without(marks, token));
         units.sort_unstable();
         units.retain(|unit| unit != "\"C\"" && unit != "use");
         let mut comments = comment_words(&tokens);
@@ -707,7 +753,9 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
         });
         units.extend(comment_words(&tokens));
         units.sort_unstable();
-        units.dedup_by(|a, b| a == b && matches!(a.as_str(), "private" | "public" | "static"));
+        units.dedup_by(|a, b| {
+            a == b && matches!(a.as_str(), "private" | "public" | "static" | "import")
+        });
         Some(units)
     })
 }
@@ -727,7 +775,7 @@ fn dedented(text: &str) -> String {
 
 fn with_sorted_imports(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
-    let is_import = |line: &&str| line.starts_with("import ");
+    let is_import = |line: &&str| line.trim_start().starts_with("import ");
     let comment = |line: &str| {
         [line.find("//"), line.find("/*")]
             .into_iter()
@@ -759,7 +807,7 @@ fn with_sorted_imports(text: &str) -> String {
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     let comments_an_import = before
         .lines()
-        .any(|line| line.starts_with("import") && line.contains('/'));
+        .any(|line| line.trim_start().starts_with("import") && line.contains('/'));
     compare(before, after, |text| {
         let mut tokens = lex(&with_sorted_imports(text), &KOTLIN)?;
         for at in 0..tokens.len() {
@@ -806,12 +854,7 @@ fn unescaped(text: &str) -> String {
 }
 
 pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
-    let plain = |text: &str| {
-        text.replace("\"${", "{")
-            .replace("}\"", "}")
-            .replace("list(string)", "list")
-            .replace("map(string)", "map")
-    };
+    let plain = |text: &str| text.replace("\"${", "{").replace("}\"", "}");
     let marks = [",", "$", "{", "}", "(", ")"];
     let unwraps = before.contains("\"${");
     let dropped = if unwraps { &marks[..] } else { &marks[..4] };
@@ -820,9 +863,34 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
         let mut units = code(&tokens, |token| {
             without(dropped, token).map(|text| unescaped(text.trim_matches('"')))
         });
+        units.retain(|unit| !matches!(unit.as_str(), "(" | ")"));
+        for at in (0..units.len()).rev() {
+            let is_kind = |at: usize, kinds: &[&str]| {
+                units
+                    .get(at)
+                    .is_some_and(|unit| kinds.contains(&unit.as_str()))
+            };
+            if is_kind(at, &["string", "any"])
+                && at
+                    .checked_sub(1)
+                    .is_some_and(|at| is_kind(at, &["list", "map", "set"]))
+            {
+                _ = units.remove(at);
+            }
+        }
         units.push("and the comments".to_owned());
         units.extend(comment_words(&tokens));
         Some(units)
+    })
+    .and_then(|compared| {
+        let brackets = |text: &str| signs(text, "()").len();
+        let has_a_type = ["list", "map", "set"]
+            .iter()
+            .any(|kind| before.contains(kind));
+        if !unwraps && !has_a_type && brackets(before) != brackets(after) {
+            return Err("other round brackets".to_owned());
+        }
+        Ok(compared)
     })
 }
 
@@ -832,15 +900,15 @@ fn end_mark(behind: &str) -> &str {
 }
 
 fn with_end_marks(before: &str, after: &str) -> String {
+    let trimmed = |mark: &'_ str| mark.trim_matches([' ', '\t']).to_owned();
     let mut marks: Vec<&str> = after
         .lines()
         .rev()
         .take_while(|mark| {
-            !before.lines().any(|line| line.trim() == mark.trim())
-                && before
-                    .split("<<")
-                    .skip(1)
-                    .any(|rest| !mark.trim().is_empty() && end_mark(rest).starts_with(mark.trim()))
+            !before.lines().any(|line| line.trim() == trimmed(mark))
+                && before.split("<<").skip(1).any(|rest| {
+                    !trimmed(mark).is_empty() && end_mark(rest).starts_with(&trimmed(mark))
+                })
         })
         .collect();
     marks.reverse();
@@ -848,9 +916,14 @@ fn with_end_marks(before: &str, after: &str) -> String {
 }
 
 fn shell_commands(text: &str) -> Vec<String> {
-    const KEYWORDS: [&str; 7] = ["then", "do", "else", "elif", "fi", "done", "esac"];
+    const KEYWORDS: [&str; 10] = [
+        "if", "while", "until", "then", "do", "else", "elif", "fi", "done", "esac",
+    ];
     let mut commands = vec![Vec::new()];
-    for line in text.replace("\\\n", " ").split(['\n', ';', '|', '(', ')']) {
+    for line in text
+        .replace("\\\n", " ")
+        .split(['\n', ';', '|', '(', ')', '&'])
+    {
         commands.push(Vec::new());
         for word in split_words(line) {
             if KEYWORDS.contains(&word) {
@@ -870,7 +943,8 @@ fn shell_commands(text: &str) -> Vec<String> {
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
     let before = &with_end_marks(before, after);
     let read = |text: &str| {
-        let (code, comments) = without_comments(text, crate::lang::Lang::Shell);
+        let text = text.replace(")#", ") #").replace(";#", "; #");
+        let (code, comments) = without_comments(&text, crate::lang::Lang::Shell);
         wordy(&format!("{code}\n{comments}"))
     };
     let mut found = read(after);
@@ -890,14 +964,26 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
     let strips = |text: &str| vec![text.replace("\\\n", "").matches("<<-").count().to_string()];
     _ = first_difference(&strips(before), &strips(after))?;
     let read = |text: &str| signs(&text.replace("\\\n", ""), "\"'<>=!&|+*%^~?@-");
-    first_difference(&read(before), &read(after))
+    let (mut before, mut after) = (read(before), read(after));
+    if moves_a_redirection {
+        before.sort_unstable();
+        after.sort_unstable();
+    }
+    first_difference(&before, &after)
 }
 
 pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut text = text.to_owned();
-        for tag in ["<p>", "</p>", "<P>", "</P>", "<p<"] {
-            text = text.replace(tag, " ");
+        for comment in crate::comments::find(&text, crate::lang::Lang::Java)
+            .iter()
+            .rev()
+        {
+            let mut body = comment.body.clone();
+            for tag in ["<p>", "</p>", "<P>", "</P>", "<p<"] {
+                body = body.replace(tag, " ");
+            }
+            text.replace_range(comment.start..comment.end, &body);
         }
         while let Some(start) = text
             .match_indices("import")
@@ -953,8 +1039,8 @@ fn without_end_tag(text: &str) -> &str {
 pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
     let (before, after) = (without_end_tag(before), without_end_tag(after));
     let read = |text: &str| {
-        let text = php_uses_apart(text);
-        let mut words: Vec<String> = code_words_of(&text)
+        let (code, comments) = without_comments(&php_uses_apart(text), crate::lang::Lang::Php);
+        let mut words: Vec<String> = code_words_of(&format!("{code}\n{comments}"))
             .into_iter()
             .filter(|word| word != "use")
             .collect();
@@ -1482,7 +1568,7 @@ fn the_php_check_finds_what_changes_the_code() {
 
 #[test]
 fn the_other_tool_checks_find_what_changes_the_code() {
-    let kept: [(Check, &str, &str); 12] = [
+    let kept: &[(Check, &str, &str)] = &[
         (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
         (
             kotlin,
@@ -1524,10 +1610,10 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "private var e = []\nprivate var ()\n",
         ),
     ];
-    for (check, before, after) in kept {
+    for &(check, before, after) in kept {
         assert_eq!(check(before, after), Ok(true), "{before:?}");
     }
-    let changed: [(Check, &str, &str); 12] = [
+    let changed: &[(Check, &str, &str)] = &[
         (kotlin, "import a.b\nimport a.c", "import a.b\n"),
         (ruby, "a { | # b\nc| d }", "a { |c| d }"),
         (ruby, "a - b # c", "a + b # c"),
@@ -1558,7 +1644,7 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         ),
         (go, "package p\n\n// +build a\n", "package p\n"),
     ];
-    for (check, before, after) in changed {
+    for &(check, before, after) in changed {
         assert!(check(before, after).is_err(), "{before:?}");
     }
 }

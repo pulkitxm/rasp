@@ -94,3 +94,49 @@ fn a_macro_keeps_its_empty_brackets() {
         "{printed}"
     );
 }
+
+#[test]
+fn a_parameter_never_moves_into_a_comment() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    for source in [
+        "fn a(/**///\n_:S){}\n",
+        "fn a(/* b */ // c\nx:S){}\n",
+        "fn a(/* b */ // c\r\nx:S){}\r\n",
+    ] {
+        let (code, printed, text) = fmt(project.path(), source);
+        assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");
+        assert!(
+            printed.contains("into a comment or the other way round"),
+            "{printed}"
+        );
+    }
+    let plain = "fn a(/* b */ x:S){} // c\n";
+    let (code, printed, text) = fmt(project.path(), plain);
+    assert_eq!(
+        (code, text.as_str()),
+        (Some(0), "fn a(/* b */ x: S) {} // c\n"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_visible_type_and_a_single_colon_stay() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    for (source, reason) in [
+        ("impl r{pub type r=impl r<(e)>;}\n", "drops a `pub`"),
+        ("s!(const _//\n:u;);\n", "would add a `:`"),
+    ] {
+        let (code, printed, text) = fmt(project.path(), source);
+        assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");
+        assert!(printed.contains(reason), "{printed}");
+    }
+    let plain = "pub  type A = B;\npub use c::{};\n";
+    let (code, printed, text) = fmt(project.path(), plain);
+    assert_eq!(
+        (code, text.as_str()),
+        (Some(0), "pub type A = B;\n"),
+        "{printed}"
+    );
+}

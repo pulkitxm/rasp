@@ -191,46 +191,77 @@ fn markup_comment(text: &str, start: usize) -> Comment {
     Comment { start, end, body }
 }
 
+fn tag_end(text: &str, start: usize) -> Option<usize> {
+    let mut quote = None;
+    let mut depth = 0_usize;
+    let mut before = b'<';
+    for (at, byte) in text.bytes().enumerate().skip(start + 1) {
+        let opens_text = depth > 0 || before == b'=';
+        match (quote, byte) {
+            (Some(open), _) if open == byte => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'' | b'`') if opens_text => quote = Some(byte),
+            (None, b'{') => depth += 1,
+            (None, b'}') => depth = depth.saturating_sub(1),
+            (None, b'>') if depth == 0 => return Some(at),
+            (None, b'<') if depth == 0 => return Some(at - 1),
+            _ => {}
+        }
+        if !byte.is_ascii_whitespace() {
+            before = byte;
+        }
+    }
+    None
+}
+
 fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
-    let mut comments = Vec::new();
+    let bytes = text.as_bytes();
     let frontmatter = text
         .starts_with("---")
         .then(|| find_from(text, 3, "\n---"))
         .flatten();
+    let mut comments = Vec::new();
     let mut blocks: Vec<(usize, usize)> = frontmatter.map(|close| (3, close)).into_iter().collect();
     let mut from = frontmatter.unwrap_or(0);
-    let mut comment = find_from(text, from, "<!--");
-    let mut script = find_from(text, from, "<script");
-    loop {
-        if comment.is_some_and(|at| at < from) {
-            comment = find_from(text, from, "<!--");
+    let last_close = text.rfind("</script").unwrap_or(0);
+    let last_tag_end = text.rfind('>').unwrap_or(0);
+    let mut all_tags_end = true;
+    while let Some(start) = find_from(text, from, "<") {
+        let rest = text.get(start..).unwrap_or("");
+        if rest.starts_with("<!--") {
+            let found = markup_comment(text, start);
+            from = found.end;
+            comments.push(found);
+            continue;
         }
-        if script.is_some_and(|at| at < from) {
-            script = find_from(text, from, "<script");
+        from = start + 1;
+        let is_tag = bytes.get(from).is_some_and(u8::is_ascii_alphabetic);
+        let is_script = rest.strip_prefix("<script").is_some_and(|behind| {
+            behind.starts_with(|next: char| next.is_ascii_whitespace() || matches!(next, '/' | '>'))
+        });
+        if !is_tag || !(all_tags_end || is_script && start < last_tag_end) {
+            continue;
         }
-        from = match (comment, script) {
-            (Some(start), tag) if tag.is_none_or(|tag| start < tag) => {
-                let found = markup_comment(text, start);
-                let end = found.end;
-                comments.push(found);
-                end
-            }
-            (_, Some(tag)) => {
-                let Some(open) = find_from(text, tag, ">") else {
-                    script = None;
-                    continue;
-                };
-                if text.get(..open).is_some_and(|tag| tag.ends_with('/')) {
-                    from = open + 1;
-                    continue;
-                }
-                let end = find_from(text, open, "</script").unwrap_or(text.len());
-                blocks.push((open + 1, end));
-                end.max(open + 1)
-            }
-            _ => return (comments, blocks),
-        };
+        let careful = all_tags_end.then(|| tag_end(text, start)).flatten();
+        all_tags_end &= careful.is_some();
+        let end = careful.or_else(|| is_script.then(|| find_from(text, start, ">")).flatten());
+        let Some(end) = end else { continue };
+        from = end + 1;
+        let opens = bytes.get(end) == Some(&b'>') && bytes.get(end - 1) != Some(&b'/');
+        let is_quoted = start
+            .checked_sub(1)
+            .and_then(|before| bytes.get(before))
+            .is_some_and(|before| b"\"'`".contains(before));
+        if is_script && opens && !is_quoted {
+            let close = (from <= last_close)
+                .then(|| find_from(text, from, "</script"))
+                .flatten()
+                .unwrap_or(text.len());
+            blocks.push((from, close));
+            from = close;
+        }
     }
+    (comments, blocks)
 }
 
 fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
@@ -631,9 +662,55 @@ mod tests {
                 vec!["<!-- a -->", "// b"],
             ),
             ("<!-- a", vec!["<!-- a"]),
+            (
+                "<template>\n  <script-editor />\n  <!-- a -->\n</template>\n",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<script is:inline src=\"/a.js\" />\n<!-- a -->\n<p>a</p>\n",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<p>{\"<script>\"}</p>\n<!-- a -->\n<p>b</p>\n",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<p title=\"<!--\">a</p>\n<script>\n// a\n</script>\n",
+                vec!["// a"],
+            ),
+            (
+                "<p title={\"<!--\"} b={() => 1}>a</p><script>// a\n</script>",
+                vec!["// a"],
+            ),
+            (
+                "<script generic=\"T extends A<B>\">// a\n</script>",
+                vec!["// a"],
+            ),
+            ("a <b don't <!-- a --> don't", vec!["<!-- a -->"]),
+            ("<a b=\"<!-- a -->", vec!["<!-- a -->"]),
+            ("<a b=\"\n<script c>// a\n</script>", vec!["// a"]),
         ] {
             assert_eq!(bodies(page, Lang::Vue), comments, "{page}");
         }
+    }
+
+    #[test]
+    fn a_page_of_open_tags_is_read_in_one_pass() {
+        let start = std::time::Instant::now();
+        for part in [
+            "<a {",
+            "<a b=\"",
+            "<script ",
+            "<script>",
+            "<a <",
+            "<!--",
+            "<a b='<script>",
+        ] {
+            for end in ["", ">", "</script>", "\"'}>"] {
+                drop(find(&(part.repeat(200_000) + end), Lang::Vue));
+            }
+        }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]

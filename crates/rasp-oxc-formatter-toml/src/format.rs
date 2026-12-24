@@ -67,6 +67,7 @@ const ZERO_PADDED: &str = "zero-padded numbers are not allowed";
 /// The parser rejects a dotted key whose first two parts are digits when it starts with a zero (`[0.1]`), which TOML allows.
 /// Such a text is parsed again with a `1` in place of the zero:
 /// the tree holds no text, only the places, and those stay the same.
+/// After such a key in an inline table the parser takes the value for a key too, so the zeros of values come back at the end.
 fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
     let parse = oxc_toml::parse(source_text);
     if parse.errors.is_empty() {
@@ -95,9 +96,18 @@ fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
         }
         let mut keys = Vec::new();
         collect_keys(&parse.root, &mut keys);
-        if let Some(value) = padded.iter().find(|start| !is_in_key(&keys, **start)) {
-            return Err(OxcDiagnostic::error(format!("Syntax error: {ZERO_PADDED}"))
-                .with_label(Span::empty(*value)));
+        padded.retain(|start| !is_in_key(&keys, *start));
+        if padded.is_empty() {
+            return closed(parse.root);
+        }
+        for start in padded {
+            bytes[start as usize] = b'0';
+        }
+        let Ok(text) = std::str::from_utf8(&bytes) else { break };
+        let parse = oxc_toml::parse(text);
+        if !parse.errors.is_empty() {
+            errors = parse.errors;
+            break;
         }
         return closed(parse.root);
     }

@@ -34,6 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -336,15 +337,52 @@ const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -
     }
 }
 
-fn lost_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
-    let read = |text: &str| {
-        let comments = crate::comments::find(text, lang).into_iter();
-        let bodies: Vec<String> = comments
-            .map(|comment| comment.body.trim().to_owned())
-            .collect();
-        bodies
+fn with_blanks_before_comments(lang: Lang, text: &str) -> Cow<'_, str> {
+    let opens = |before: Option<char>, after: Option<char>| match lang {
+        Lang::Ruby => !matches!(after, Some('{' | '$' | '@')),
+        Lang::Shell => matches!(before, Some(';' | ')')),
+        _ => false,
     };
-    let (written, left) = (read(before), read(after));
+    let mut apart = String::new();
+    let mut kept = 0;
+    for at in memchr::memchr_iter(b'#', text.as_bytes()) {
+        let (before, after) = text.split_at(at);
+        if opens(before.chars().next_back(), after.chars().nth(1)) {
+            apart.push_str(text.get(kept..at).unwrap_or(""));
+            apart.push(' ');
+            kept = at;
+        }
+    }
+    if kept == 0 {
+        return Cow::Borrowed(text);
+    }
+    apart.push_str(text.get(kept..).unwrap_or(""));
+    Cow::Owned(apart)
+}
+
+fn comment_bodies(lang: Lang, text: &str) -> Vec<String> {
+    let text = with_blanks_before_comments(lang, text);
+    let comments = crate::comments::find(&text, lang).into_iter();
+    comments
+        .map(|comment| comment.body.trim().to_owned())
+        .collect()
+}
+
+fn crossed_word(before: &str, after: &str, written: &[String], left: &[String]) -> Option<String> {
+    let (written, left) = (written.join("\n"), left.join("\n"));
+    let crossed = |from: &str, to: &str, file: &str, other: &str| {
+        let moved = missing_words(from, to);
+        if moved.is_empty() {
+            return None;
+        }
+        let gone: HashSet<&str> = missing_words(file, other).into_iter().collect();
+        let word = moved.into_iter().find(|word| !gone.contains(word));
+        word.map(str::to_owned)
+    };
+    crossed(&left, &written, after, before).or_else(|| crossed(&written, &left, before, after))
+}
+
+fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) -> Option<String> {
     let (all_written, all_left) = (written.join("\n"), left.join("\n"));
     let gone: HashSet<&str> = missing_words(before, after).into_iter().collect();
     let gone_from_comments: HashSet<&str> =
@@ -382,6 +420,30 @@ fn lost_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
     })
 }
 
+fn drops_a_comment(lang: Lang, before: &str, after: &str) -> bool {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    lost_comment(before, after, &written, &left).is_some()
+}
+
+fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    if differs_only_in_blanks(before, after)
+        && differs_only_in_blanks(&written.concat(), &left.concat())
+    {
+        return Ok(());
+    }
+    if let Some(word) = lost_comment(before, after, &written, &left) {
+        bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
+    }
+    let has_a_page = lang == Lang::Php && before.contains("?>");
+    if !has_a_page && let Some(word) = crossed_word(before, after, &written, &left) {
+        bail!(
+            "its formatter would turn `{word}` into a comment or the other way round, so the file was left as it was"
+        );
+    }
+    Ok(())
+}
+
 fn complete(
     formatter: Formatter,
     text: &str,
@@ -389,10 +451,9 @@ fn complete(
     config: &FmtConfig,
 ) -> Result<String> {
     if let Some(lang) = language_with_kept_comments(formatter, config)
-        && !differs_only_in_blanks(text, &output)
-        && let Some(word) = lost_comment(lang, text, &output)
+        && text != output
     {
-        bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
+        keeps_comments(lang, text, &output)?;
     }
     if formatter == Formatter::Shfmt && shell::changes_an_end_mark(text, &output) {
         bail!(
