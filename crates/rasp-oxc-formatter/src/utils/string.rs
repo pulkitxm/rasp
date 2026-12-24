@@ -4,7 +4,10 @@ use oxc_formatter_core::string_width;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::StringLiteral;
-use oxc_formatter_core::{Format, arena_cow_str, normalize_newlines, spec::{is_simple_number, normalize_string}};
+use oxc_formatter_core::{
+    Format, arena_cow_str, normalize_newlines,
+    spec::{is_simple_number, normalize_string},
+};
 use oxc_span::SourceType;
 use oxc_syntax::{identifier::is_identifier_name_patched, number::ToJsString as _};
 
@@ -25,8 +28,7 @@ pub fn is_plain_key(key: &str, source_type: SourceType) -> bool {
 }
 
 pub fn is_number_key(key: &str) -> bool {
-    is_simple_number(key)
-        && key.parse::<f64>().is_ok_and(|value| value.to_js_string() == key)
+    is_simple_number(key) && key.parse::<f64>().is_ok_and(|value| value.to_js_string() == key)
 }
 
 #[derive(Eq, PartialEq, Debug, Clone, Copy)]

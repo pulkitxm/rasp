@@ -157,8 +157,7 @@ pub fn format_grouped_parameters_with_return_type<'a>(
     group(&format_with(|f| {
         let format_type_parameters = type_parameters.memoized();
         let format_parameters = params.memoized();
-        let format_return_type =
-            return_type.as_ref().map(FormatReturnType).memoized();
+        let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.

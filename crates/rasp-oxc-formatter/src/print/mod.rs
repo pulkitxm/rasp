@@ -97,6 +97,7 @@ use crate::{
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
         string::{FormatLiteralStringToken, StringLiteralParentKind, is_number_key},
+        suppressed::FormatSuppressedNode,
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -360,6 +361,13 @@ pub fn unary_argument_takes_comment_parens(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UnaryExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        // A type has no parentheses around a number: `type A = -(/* c */ 1)` does not parse
+        if matches!(self.parent(), AstNodes::TSLiteralType(_))
+            && unary_argument_takes_comment_parens(self, f)
+        {
+            write!(f, FormatSuppressedNode(self.span));
+            return;
+        }
         write!(f, self.operator().as_str());
         if self.operator().is_keyword() {
             write!(f, space());

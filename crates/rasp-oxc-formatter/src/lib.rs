@@ -95,16 +95,25 @@ pub fn format_with_session<'a>(
 ) -> FormatReturn<'a> {
     let (source_text, program) = parse(source);
     let result = program.and_then(|program| {
-        let formatted = format_program_with_session(session, program, options);
-        match formatted.context().comments().first_lost() {
-            Some(comment) => {
-                Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
-                    .with_label(comment))
-            }
-            None => Ok(formatted),
-        }
+        without_lost_comments(format_program_with_session(session, program, options))
     });
     FormatReturn { source_text, result }
+}
+
+/// `formatted`, unless one of the comments did not print, or printed twice.
+///
+/// # Errors
+/// Names the first such comment. The caller must not use the output then.
+pub fn without_lost_comments<'a>(
+    formatted: Formatted<'a, JsFormatContext<'a>>,
+) -> Result<Formatted<'a, JsFormatContext<'a>>, OxcDiagnostic> {
+    match formatted.context().comments().first_lost() {
+        Some(comment) => {
+            Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
+                .with_label(comment))
+        }
+        None => Ok(formatted),
+    }
 }
 
 /// Parse `source_text` and build the IR for embedding into another formatter's document

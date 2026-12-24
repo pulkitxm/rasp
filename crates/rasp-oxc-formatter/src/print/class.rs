@@ -511,7 +511,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
         });
 
         if group_mode {
-            let indented = format_with(|f| write!(f, [head, indent(&format_heritage_clauses)]));
+            let has_heritage = super_class.is_some() || !implements.is_empty();
+            let heritage = has_heritage.then(|| indent(&format_heritage_clauses));
+            let indented = format_with(|f| write!(f, [head, heritage]));
 
             let heritage_id = f.group_id("heritageGroup");
             write!(f, [group(&indented).with_group_id(Some(heritage_id))]);
@@ -801,8 +803,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
 
     group(&format_with(|f| {
         let format_parameters = params.memoized();
-        let format_return_type =
-            return_type.as_ref().map(FormatReturnType).memoized();
+        let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.
