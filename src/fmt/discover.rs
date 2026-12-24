@@ -668,10 +668,10 @@ impl Resolver {
         let mut skip = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
-        let editorconfig = external.as_ref().map_or_else(
-            || !matches!(self.discovery, Discovery::Off),
-            |external| external.editorconfig,
-        );
+        let discovers = !matches!(self.discovery, Discovery::Off);
+        let editorconfig = external
+            .as_ref()
+            .map_or(discovers, |external| external.editorconfig);
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             origin = external.origin;
             source = Some(external.path.clone());
