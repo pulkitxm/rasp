@@ -87,7 +87,7 @@ fn every_folder_keeps_its_own_sqruff_settings() {
 }
 
 #[test]
-fn a_large_file_is_skipped_even_when_its_settings_cannot_be_used() {
+fn a_large_file_whose_settings_cannot_be_used_is_named() {
     let large = WRONG_CASE.repeat(1500);
     for wrong in ["templater = jinja", "rules = ZZ99"] {
         let (_dir, root) = project(&[
@@ -96,8 +96,9 @@ fn a_large_file_is_skipped_even_when_its_settings_cannot_be_used() {
         ]);
         for command in [&["fmt"][..], &["fmt", "--check"], &["lint"]] {
             let (code, text) = rasp(&root, command);
-            assert_eq!(code, Some(0), "{command:?} with {wrong}: {text}");
-            assert!(text.contains("large_file_skip_byte_limit"), "{text}");
+            assert_eq!(code, Some(2), "{command:?} with {wrong}: {text}");
+            assert!(text.contains("sub/a.sql"), "{command:?}: {text}");
+            assert_eq!(read(&root, "sub/a.sql"), large, "{command:?}");
         }
     }
 }
