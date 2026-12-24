@@ -854,6 +854,13 @@ fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
         ),
         ("names.js", format!("a('{cut}', {names}, {names}2);\n")),
         (
+            "words.java",
+            format!(
+                "signer.use('MC4CAQAwBQYDK2VwBCIEI{}...').with(SignatureAlgorithm.Ed25519);\n",
+                pieces(&short_key(), 25)[0]
+            ),
+        ),
+        (
             "joined.js",
             format!("expect(key).toBe('{cut}' +\n{}'...');\n", " ".repeat(40)),
         ),
@@ -1054,6 +1061,10 @@ fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
             format!("{{ \"key\": \"{}\" }}\n", key.replacen("EowI", "G\\/AI", 1)),
         ),
         (
+            "short.js",
+            format!("key('MCUCAQEEI{}==');\n", pieces(&short_key(), 41)[0]),
+        ),
+        (
             "slash.url",
             format!("a=1&key={}\n", key.replacen("EowI", "G%2FAI", 1)),
         ),
@@ -1077,6 +1088,11 @@ fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
 #[test]
 fn a_file_full_of_key_starts_is_checked_in_time() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("b.txt"),
+        format!("{}\n{}\n", header(""), "MIIEvQIBADAN%2B".repeat(60000)),
+    )
+    .unwrap();
     let gap = "a ".repeat(36);
     let starts: Vec<String> = (b'C'..=b'H')
         .flat_map(|first| (b'A'..=b'Z').map(move |second| [b'M', first, second]))

@@ -48,13 +48,13 @@ static BEFORE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static KEY_REST: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r#"^(?:[A-Za-z0-9+/=]|\\{1,2}(?:[nr] ?|/)|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+        r#"^(?:[A-Za-z0-9+/=]|\\+(?:[nr] ?|/|u002[BbFf])|%2[BbFf]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     )
     .ok()
 });
 static OPENSSH_REST: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"^(?:[A-Za-z0-9+/=]|\\{1,2}(?:[nr] ?|/)|\r?\n[ \t]*[A-Za-z0-9+/]{16}",
+        r"^(?:[A-Za-z0-9+/=]|\\+(?:[nr] ?|/|u002[BbFf])|%2[BbFf]|\r?\n[ \t]*[A-Za-z0-9+/]{16}",
         r#"|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     ))
     .ok()
@@ -89,6 +89,7 @@ const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const OPENSSH_START: &str = "b3Blbn";
+const CUTS: [&str; 2] = ["...", "\u{2026}"];
 const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
@@ -132,8 +133,10 @@ impl Detached<'_> {
         } else {
             SHORTEST_KEY
         };
+        let chars = count_key_chars(self.text);
         !is_filled_up(self.text)
-            && (count_key_chars(self.text) >= shortest
+            && (chars >= shortest
+                || key_chars_by_its_start(self.text) == Some(chars)
                 || text
                     .get(self.start..text.floor_char_boundary(self.start + READ))
                     .is_some_and(|rest| goes_on_in_even_lines(rest, shortest)))
@@ -141,12 +144,16 @@ impl Detached<'_> {
 }
 
 fn count_key_chars(text: &str) -> usize {
-    let mut chars = text.chars().peekable();
+    let Some(escaped) = ESCAPED_CHAR.as_ref() else {
+        return 0;
+    };
+    let plain = escaped.replace_all(text, "+");
+    let mut chars = plain.chars().peekable();
     let mut count = 0;
     while let Some(c) = chars.next() {
         if c == '\\' {
             _ = chars.next_if(|next| matches!(next, 'n' | 'r'));
-        } else if is_key_char(c) || c == '=' {
+        } else if is_key_char(c) {
             count += 1;
         }
     }
@@ -177,22 +184,29 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
     if is_filled_up(&start) {
         return false;
     }
-    let mut reach = first.end + GAP;
+    let mut end = first.end;
+    let mut is_next = true;
     let mut length = start.len();
     let mut last = start.clone();
     let whole = key_chars_by_its_start(&start);
     for (place, line) in lines {
-        if length >= shortest || place.start > reach || line.get(..3) == start.get(..3) {
+        if length >= shortest || place.start > end + GAP || line.get(..3) == start.get(..3) {
             break;
         }
-        if line.len() < start.len() && whole == Some(length + line.len()) {
+        let follows = is_next
+            && text
+                .get(end..place.start)
+                .is_some_and(|gap| !CUTS.iter().any(|cut| gap.contains(cut)));
+        if follows && line.len() < start.len() && whole == Some(length + line.len()) {
             return true;
         }
+        is_next = false;
         if line == last || !is_key_piece(&line) {
             continue;
         }
         if line.len() == start.len() {
-            reach = place.end + GAP;
+            end = place.end;
+            is_next = true;
             length += line.len();
             last = line;
         } else if line.len() < start.len()
