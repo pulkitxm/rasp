@@ -11,8 +11,10 @@ on:
       - crates/**
       - src/**
       - tests/child_limits.rs
+      - tests/cli/**
       - tests/smoke/**
       - tests/smoke_every_command.rs
+      - tests/support/**
       - tests/unchecked_files.rs
 
 permissions:
