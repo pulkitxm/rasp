@@ -311,6 +311,7 @@ pub(crate) fn output(
 
 pub(crate) fn stop_whole_projects_with_rasp() {
     _ = STOPS_WHOLE_PROJECTS.set(());
+    watch_signals();
 }
 
 pub(crate) fn stops_whole_projects() -> bool {
@@ -917,6 +918,9 @@ pub(crate) fn watch_signals() {
                         companions.keys().copied().for_each(kill_group);
                         companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
+                        if stops_whole_projects() {
+                            kill_group(std::process::id());
+                        }
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);
                         drop(whole);
