@@ -1966,7 +1966,7 @@ fn front_matter(text: &str) -> (Option<(&str, &str)>, &str) {
             .filter(|fence| ["---", "+++"].contains(fence))?;
         let language = opening[3..].trim();
         let is_blank = |c| matches!(c, ' ' | '\t' | '\r');
-        if language.starts_with(['-', '+'])
+        if language.starts_with(|c: char| !c.is_alphanumeric())
             || language.contains("{{")
             || opening[3..].trim_matches(is_blank) != language
         {

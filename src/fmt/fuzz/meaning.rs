@@ -1261,10 +1261,20 @@ fn without_end_tag(text: &str) -> &str {
 
 pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
     let (before, after) = (without_end_tag(before), without_end_tag(after));
+    let spells_out =
+        before.contains('?') && after.matches("|null").count() > before.matches("|null").count();
+    let after = if spells_out {
+        &after.replace("|null", "")
+    } else {
+        after
+    };
+    let before = if spells_out {
+        &before.replace("|null", "")
+    } else {
+        before
+    };
     let read = |text: &str| {
-        let text = php_uses_apart(text)
-            .replace('#', " //")
-            .replace(" //[", "#[");
+        let text = php_uses_apart(text);
         let (code, comments) = without_comments(&text, crate::lang::Lang::Php);
         let mut words = code_words_of(&format!("{code}\n{comments}"));
         let mut modifiers = Vec::new();
@@ -2450,6 +2460,12 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (swift, "import A\nimport A", "import A\n"),
     (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
     (
+        php,
+        "<?php function a((?b)$c){}",
+        "<?php\nfunction a((b|null) $c) {}\n",
+    ),
+    (php, "<?php a(); # b", "<?php\na(); // b\n"),
+    (
         go,
         "package p\nconst(_=0X1.P3)",
         "package p\n\nconst (\n\t_ = 0x1.p3\n)\n",
@@ -2552,6 +2568,8 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "import a // b\nval c = 1\nval d = c",
             "import a // b\nval d = c\nval c = 1",
         ),
+        (php, "<?php a(); # b", "<?php\na();\n"),
+        (php, "<?php a(b|null $c)", "<?php a(b $c)"),
         (go, "var a = 0x1.P3", "var a = 0x1.p4"),
         (go, "package p\n\n// +build a\n", "package p\n"),
         (go, "package p\nimport\"\\x61\"", "package p\nimport \"b\""),
