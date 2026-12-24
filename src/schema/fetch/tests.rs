@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
 use super::pem;
-use super::{Silent, Timeouts, download_agent, download_with};
+use super::{Fetcher, Silent, Timeouts, download_agent, download_with};
 
 const FAST: Timeouts = Timeouts {
     connect: Duration::from_millis(300),
@@ -194,4 +194,42 @@ fn the_root_file_reads_back_as_the_same_certificates() {
         .collect();
     assert!(read.len() > 100, "{} certificates", read.len());
     assert_eq!(read, roots);
+}
+
+#[test]
+fn a_cached_schema_is_whole_while_others_fetch_it() {
+    let schema = format!("{{\"description\": \"{}\"}}", "x".repeat(4 << 20));
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{schema}",
+        schema.len()
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/schema.json", listener.local_addr().unwrap());
+    drop(std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, reply) = (stream.unwrap(), reply.clone());
+            drop(std::thread::spawn(move || {
+                read_request(&mut stream);
+                stream.write_all(reply.as_bytes()).unwrap();
+            }));
+        }
+    }));
+    let cache = tempfile::tempdir().unwrap();
+    let fetcher = Fetcher {
+        cache: cache.path().to_path_buf(),
+        offline: false,
+        refresh: true,
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            drop(scope.spawn(|| {
+                for _ in 0..5 {
+                    assert_eq!(fetcher.text(&url).unwrap().len(), schema.len());
+                    let cached = std::fs::read_to_string(fetcher.cached_path(&url)).unwrap();
+                    assert_eq!(cached.len(), schema.len());
+                }
+            }));
+        }
+    });
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
 }

@@ -217,10 +217,8 @@ impl Cache {
             }
         }
         let path = self.record_path(&record.key);
-        let staging = path.with_extension("json.tmp");
-        std::fs::write(&staging, serde_json::to_vec(record)?)?;
-        std::fs::rename(&staging, &path)?;
-        Ok(())
+        let dir = self.dir.join("runs");
+        crate::cache::write_atomic(&dir, &path, &serde_json::to_vec(record)?).map(drop)
     }
 
     pub(crate) fn restore(&self, node: &Node, record: &Record) -> Result<usize> {

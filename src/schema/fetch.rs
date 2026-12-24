@@ -271,10 +271,11 @@ impl Fetcher {
             .read_to_string()
             .with_context(|| format!("cannot read {location}"))?;
         if std::fs::create_dir_all(&self.cache).is_ok() {
-            let staging = cached.with_extension("tmp");
-            if std::fs::write(&staging, &text).is_ok() {
-                drop(std::fs::rename(&staging, &cached));
-            }
+            drop(crate::cache::write_atomic(
+                &self.cache,
+                &cached,
+                text.as_bytes(),
+            ));
         }
         Ok(text)
     }
