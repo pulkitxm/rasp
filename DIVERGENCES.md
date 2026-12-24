@@ -564,10 +564,10 @@ project. It takes the first reading that succeeds, in this order:
 2. The second reading that the next section describes, in the same dialects, and
    as `ansi` unless a setting or a name shows the dialect.
 3. The statement that failed in the close relatives of these dialects, such as
-   `mariadb` for `mysql`, and in the common dialects, except `tsql`, unless a setting
-   or a name shows the dialect. rasp takes the first of them that can read the whole
-   file. When there is no sign at all, this
-   step comes before the second.
+   `mariadb` for `mysql`, and in the common dialects, except `tsql`. The common
+   dialects are left out when a setting or a name shows the dialect. rasp takes the
+   first that can read the whole file. When there is no sign at all, this step comes
+   before the second.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or a
 path of `sqlc.yaml`, rasp tries only the dialect of that setting and its close
@@ -591,14 +591,17 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
 - Where nothing but the parser points to a dialect, rasp takes one only when each
-  statement that `ansi` cannot read has something that databases add to standard
-  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`, and when
-  `ansi` reads the rest of the file. It takes none for a file with a comma before
-  `)`, `,` or `;`, or with a number beside another value and no comma between them.
+  statement that `ansi` cannot read holds keywords that databases add to standard
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`.
   `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
-  SQL, for example `CREATE TABLE a (x int)` without its `;`, so a mistake would pass.
-  They also differ in what `//` means, which starts a comment in `snowflake` and
-  divides in `duckdb`.
+  SQL, so a mistake such as `VALUES (2 'bob')` would pass. For the same reason rasp
+  takes no such dialect for a file with one of these:
+  - two statements without a `;` or `/` between them
+  - a name such as `delete` or `select`, which is the start of a statement whose `;`
+    is missing
+  - a comma before `)`, `,` or `;`, or a number beside another value without a comma
+  - a comment with `//`, which divides in `duckdb`, or a command with `\`
+  - an Oracle command such as `start x` whose file has no `.` and no `/`
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not
   fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
