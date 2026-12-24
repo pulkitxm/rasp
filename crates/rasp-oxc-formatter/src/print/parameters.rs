@@ -50,8 +50,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             if !self.has_parameter() {
                 write!(f, FormatLeadingComments::Comments(comments));
             }
-        } else if !comments.is_empty() {
-            write!(f, [space(), FormatTrailingComments::Comments(comments)]);
+        } else {
+            // Without a parameter to lead, a comment on its own line goes behind the `)`, in front of the body
+            let leads_body = !self.has_parameter()
+                && matches!(self.parent(), AstNodes::Function(function)
+                    if function.body.is_some() && function.this_param.is_none())
+                && !f.comments().has_comment_in_span(self.span);
+            let kept_len = comments
+                .iter()
+                .take_while(|comment| !leads_body || !comment.preceded_by_newline())
+                .count();
+            if kept_len > 0 {
+                write!(f, [space(), FormatTrailingComments::Comments(&comments[..kept_len])]);
+            }
         }
 
         let parentheses_not_needed = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
@@ -113,7 +124,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
 
         match layout {
             ParameterLayout::NoParameters => {
-                write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
+                if f.comments().has_comment_in_span(self.span) {
+                    write!(f, format_dangling_comments(self.span()).with_soft_block_indent());
+                }
             }
             ParameterLayout::Hug => {
                 write!(f, ParameterList::with_layout(self, this_param, layout));

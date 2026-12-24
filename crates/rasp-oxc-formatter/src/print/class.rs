@@ -730,20 +730,31 @@ impl FormatClassElementWithSemicolon<'_, '_> {
     /// A definite/optional marker may sit between it and the `;` (`z? /* e */;`);
     /// a comment there still ends up behind the semicolon like Prettier.
     fn content_end(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
-        let (value, type_annotation, key) = match self.element.as_ref() {
-            ClassElement::PropertyDefinition(def) => (&def.value, &def.type_annotation, &def.key),
-            ClassElement::AccessorProperty(def) => (&def.value, &def.type_annotation, &def.key),
+        let (value, type_annotation, key, optional) = match self.element.as_ref() {
+            ClassElement::PropertyDefinition(def) => {
+                (&def.value, &def.type_annotation, &def.key, def.optional)
+            }
+            ClassElement::AccessorProperty(def) => {
+                (&def.value, &def.type_annotation, &def.key, false)
+            }
             ClassElement::MethodDefinition(def) => return function_content_end(&def.value, f),
             ClassElement::TSIndexSignature(def) => return Some(def.type_annotation.span.end),
             ClassElement::StaticBlock(_) => return None,
         };
-        Some(
-            value
-                .as_ref()
-                .map(|value| assignment_chain_leaf_end(value, f))
-                .or_else(|| type_annotation.as_ref().map(|ta| ta.span.end))
-                .unwrap_or_else(|| key.span().end),
-        )
+        if let Some(value) = value {
+            return Some(assignment_chain_leaf_end(value, f));
+        }
+        if let Some(type_annotation) = type_annotation {
+            return Some(type_annotation.span.end);
+        }
+        let mut end = key.span().end;
+        for (is_present, character) in [(self.element.as_ref().computed(), b']'), (optional, b'?')]
+        {
+            if is_present {
+                end = f.comments().position_after_character(end, character);
+            }
+        }
+        Some(end)
     }
 }
 

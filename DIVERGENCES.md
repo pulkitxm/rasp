@@ -418,6 +418,20 @@ interface Props {
 }
 ```
 
+Two line comments around the end of a statement stay two comments as well. With the source:
+
+```text
+do {} // one
+while (a); // two
+```
+
+Prettier 3.10.3 prints `do {} while (a); // one // two`, where the second comment is text of the first. `rasp fmt` prints the second one on the next line:
+
+```text
+do {} while (a); // one
+// two
+```
+
 ## TypeScript: a comment does not split a class member
 
 With the source:

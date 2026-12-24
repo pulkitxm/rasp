@@ -3,7 +3,9 @@
 #[path = "support/prettier_options.rs"]
 mod prettier_options;
 
-use prettier_options::assert_matches_prettier;
+use std::path::Path;
+
+use prettier_options::{assert_formats_to, assert_matches_prettier, format_stdin, prettier};
 
 const NESTED_PATTERNS_IN_SIGNATURES: &str = r#"declare function f({ a, it: { b } }: T, c: number): void;
 declare function f(c: number, { a, it: { b } }: T): void;
@@ -362,11 +364,25 @@ fn comments_behind_catch_finally_do_and_for_keep_to_their_clause() {
     assert_matches_prettier("clauses.js", COMMENTS_BEHIND_KEYWORDS);
 }
 
+fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
+    for options in [
+        r#"{"endOfLine":"auto"}"#,
+        r#"{"endOfLine":"auto","printWidth":40,"semi":false}"#,
+    ] {
+        let mut expected = format_stdin(&prettier(), &[], options, name, text);
+        for _ in 0..6 {
+            expected = format_stdin(&prettier(), &[], options, name, &expected);
+        }
+        let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+        for source in [text, &expected] {
+            let actual = format_stdin(rasp, &["fmt"], options, name, source);
+            assert_eq!(actual, expected, "{name} with {options}");
+        }
+    }
+}
+
 const COMMENTS_IN_HERITAGE_CLAUSES: &str = "class A extends // c
 // d
-B {a}
-class A implements
-// c
 B {a}
 class A implements
 // c
@@ -378,9 +394,6 @@ class A implements
 /* c */ B, C {a}
 class A implements /* c
  */ B, C {a}
-interface A extends
-// c
-B {a}
 interface A extends
 // c
 B, C {a}
@@ -397,12 +410,25 @@ interface A extends // c
 /* d */ B {a}
 ";
 
+const COMMENTS_IN_HERITAGE_CLAUSES_THAT_PRETTIER_MOVES_AGAIN: &str = "class A implements
+// c
+B {a}
+interface A extends
+// c
+B {a}
+";
+
 #[test]
 fn a_comment_leaves_a_heritage_clause_only_from_the_line_of_its_keyword() {
     assert_matches_prettier("heritage.ts", COMMENTS_IN_HERITAGE_CLAUSES);
+    assert_matches_the_last_run_of_prettier(
+        "heritage.ts",
+        COMMENTS_IN_HERITAGE_CLAUSES_THAT_PRETTIER_MOVES_AGAIN,
+    );
 }
 
-const LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN: &str = "class A { x // c
+const LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN_THAT_PRETTIER_MOVES_AGAIN: &str =
+    "class A { x // c
  = // é
  1; y = 2 }
 class A { x: 1 // c
@@ -418,7 +444,10 @@ class A { accessor x // c
 
 #[test]
 fn two_line_comments_around_an_equals_sign_stay_with_their_value() {
-    assert_matches_prettier("values.ts", LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN);
+    assert_matches_the_last_run_of_prettier(
+        "values.ts",
+        LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN_THAT_PRETTIER_MOVES_AGAIN,
+    );
 }
 
 const COMMENTS_AROUND_A_CATCH_PARAMETER: &str = "try {} catch (e /* a */ // one
@@ -473,4 +502,489 @@ function f({ a = // z
 #[test]
 fn a_type_cast_stays_in_front_of_its_parenthesis_in_a_default_value() {
     assert_matches_prettier("casts.js", CASTS_BEHIND_LINE_COMMENTS);
+}
+
+const COMMENTS_IN_LOOP_HEADS: &str = "for (const a // c
+of b) c;
+for (const a /* é */ of b) c;
+for (const a /* c
+ d */ of b) c;
+for (const a
+// c
+of b) c;
+for (const a of // c
+b) c;
+for (const a of /* c */ b) c;
+for (const a of
+/* c */ b) c;
+for (const a of /* c */
+b) c;
+for (const a of
+// c
+b) c;
+for (const a of // c
+// d
+b) c;
+for (const a // d
+of // c
+b) c;
+for (const a of b
+// c
+) c;
+for (const a of b
+// c
+) {c}
+for (const a of b /* c */) {c}
+for (const a of b /* c
+ d */) {c}
+for (const a of b
+/* c */) {c}
+for (const a of b /* c */
+) {c}
+for (const a of b
+// c
+) {}
+for (const a of b
+// c
+) ;
+for (const a of b) // c
+ {c}
+for (const a of b) // c
+ c
+for (const a of b)
+// c
+ c
+for (a // c
+in b) {c}
+for (a.b // c
+in b) {c}
+for (a // c
+of b) {c}
+for (const {a, b} // c
+of b) {c}
+for (const a in // c
+b) c;
+for (const a in b
+// c
+) c;
+for await (const a of // c
+b) c;
+for await (const a // c
+of b) c;
+for (const a of // c
+[a, b, () => { c }]) c;
+for (const a of // c
+foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, aaaaaaaaaa)) c;
+for // c
+(const a of b) c;
+for ( // c
+const a of b) c;
+for ( /* c */ const a of b) c;
+for (
+// c
+const a of b) c;
+for /* c */ (a in b) c;
+";
+
+const COMMENTS_IN_LOOP_HEADS_THAT_PRETTIER_MOVES_AGAIN: &str = "for (const a of b // c
+) c;
+for (const a of b // c
+) {c}
+for (const a of b // c
+) {}
+for (const a in b // c
+) c;
+for (const a in b // c
+) {c}
+";
+
+#[test]
+fn comments_of_a_loop_head_stay_on_their_side_of_the_keyword() {
+    assert_matches_prettier("loops.js", COMMENTS_IN_LOOP_HEADS);
+    assert_matches_the_last_run_of_prettier(
+        "loops.js",
+        COMMENTS_IN_LOOP_HEADS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const OWN_LINE_COMMENTS_IN_A_FOR_HEAD: &str = "for (let i = 0
+// c
+; i < 1; i++) { a }
+for (let i = 0 // d
+// c
+; i < 1; i++) { a }
+for (let i = 0; i < 1
+// c
+; i++) { a }
+for (let i = 0; i < 1; i++
+// c
+) { a }
+for (let i = 0; i < 1; i++ // c
+) { a }
+for (let i = 0; i < 1; i++ /* c */
+) { a }
+for (let i = 0; i < 1; i++ // d
+ // c
+) { a }
+for (let i = 0; i < 1; (i++)
+// c
+) { a }
+for (let i = 0; i < 1; i++
+// c
+) a;
+for (; a
+// c
+; i++) a;
+for (let i = 0; // d
+ i < 1; i++) { a }
+";
+
+#[test]
+fn an_own_line_comment_of_a_for_head_leads_what_follows() {
+    assert_matches_prettier("for.js", OWN_LINE_COMMENTS_IN_A_FOR_HEAD);
+}
+
+const COMMENTS_INSIDE_SPECIFIERS: &str = r#"export { d2 /* a
+ b */ as e2 };
+export { d2 as /* a
+ b */ e2 };
+export { /* a
+ b */ d2 as e2 };
+export { d2 as e2 /* a
+ b */ };
+export { d2
+/* c */
+as e2 };
+export { d2
+/* c */ as e2 };
+export { d2 /* c */
+as e2 };
+export { d2 as
+/* c */
+e2 };
+export { d2 as
+/* c */
+e2, b };
+export { d2 as // c
+e2, b };
+export { b, d2 as // c
+e2 };
+export { d2 as // c
+e2 };
+export { d2 // c
+ as /* a */ e2 };
+export { d2 as /* a
+ b */ e2, b };
+import { b as
+/* c */
+c2 } from "x";
+import { b
+/* c */
+as c2 } from "x";
+import { b /* c */
+as c2 } from "x";
+import { b /* a
+ c */ as c2 } from "x";
+import { b as /* a
+ c */ c2 } from "x";
+import { b as /* a
+ c */ c2, d } from "x";
+import { a, b as
+/* c */
+c2 } from "x";
+import { type b as
+/* c */
+c2 } from "x";
+import { type /* c */ b as c2 } from "x";
+import { type
+/* c */
+b as c2 } from "x";
+import { type // c
+b as c2 } from "x";
+import { type // c
+b } from "x";
+import { type /* a
+ c */ b } from "x";
+export { type
+/* c */
+b as c2 };
+export { type // c
+b };
+"#;
+
+const COMMENTS_INSIDE_SPECIFIERS_THAT_PRETTIER_MOVES_AGAIN: &str = r#"import { a, b as
+/** @type {b} */
+c2 } from "x";
+"#;
+
+#[test]
+fn a_comment_of_its_own_line_leads_the_whole_specifier() {
+    assert_matches_prettier("specifiers.ts", COMMENTS_INSIDE_SPECIFIERS);
+    assert_matches_the_last_run_of_prettier(
+        "specifiers.ts",
+        COMMENTS_INSIDE_SPECIFIERS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_IN_REQUIRE_CALLS: &str = r#"import r = require /* c */ ("a");
+import r = require( /* c */ "a");
+import r = require("a" /* c */ );
+import r = require("a" // c
+ );
+import r = require( // c
+"a");
+import r = require(
+// c
+"a");
+import r = require("a"
+// c
+);
+import r = require("a"
+/* c */
+);
+import r = require("a" /* c
+ d */ );
+import r = require("a") /* c */;
+"#;
+
+#[test]
+fn a_comment_stays_on_the_line_of_a_required_module() {
+    assert_matches_prettier("require.ts", COMMENTS_IN_REQUIRE_CALLS);
+}
+
+const COMMENTS_BEHIND_ELSE: &str = "if (a) { b; } else
+// c
+if (c) d; else { e }
+if (a) { b; } else // c
+if (c) d; else { e }
+if (a) { b; } else /* c */ if (c) d; else { e }
+if (a) { b; } else /* c */
+if (c) d; else { e }
+if (a) { b; } else
+/* c */ if (c) d; else { e }
+if (a) { b; } else /* a
+ b */ if (c) d; else { e }
+if (a) { b; } else
+/* c */
+if (c) {d} else { e }
+if (a) { b; } else
+// c
+if (c) {d}
+if (a) { b; } else
+// c
+// d
+if (c) {d}
+if (a) { b; } else // c
+// d
+if (c) {d}
+if (a) { b; } else /* c */ // d
+if (c) {d}
+if (a) { b; } else /**
+ * c
+ */ if (c) {d}
+";
+
+#[test]
+fn an_own_line_comment_behind_else_indents_the_if() {
+    assert_matches_prettier("else.js", COMMENTS_BEHIND_ELSE);
+}
+
+const COMMENTS_BEHIND_CASTS: &str = "x = <a>{/** @type {U} */ (c || d
+// k
+) /* k1 */}</a>
+x = <a>{/** @type {U} */ (c || d) /* k1 */}</a>
+x = <a>{/** @type {U} */ (c) /* k1 */}</a>
+x = <a>{/** @type {U} */ (c) // k1
+}</a>
+x = <a>{/** @type {U} */ (c)
+// k1
+}</a>
+x = <a b={/** @type {U} */ (c) /* k1 */}/>
+x = <a b={/** @type {U} */ (c // d
+) /* k1 */}/>
+x = <a>{/** @type {U} */ (c // d
+) /* k1 */}</a>
+x = <a>{/** @type {U} */ (c /* d */) /* k1 */}</a>
+x = <a>{/** @type {U} */ (c /* d */ ) /* k1 */ /* k2 */}</a>
+x = <a>{/** @type {U} */ (c // d
+) // e
+}</a>
+x = `${/** @type {U} */ (c // d
+) /* k1 */}`
+";
+
+const COMMENTS_BEHIND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = <a {.../** @type {U} */ (c // d
+) /* k1 */}/>
+";
+
+#[test]
+fn a_comment_behind_a_cast_with_a_comment_stays_in_its_braces() {
+    assert_matches_prettier("casts.jsx", COMMENTS_BEHIND_CASTS);
+    assert_matches_the_last_run_of_prettier(
+        "casts.jsx",
+        COMMENTS_BEHIND_CASTS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_IN_FRONT_OF_A_BODY: &str = "function h()
+/* c */
+{ b }
+function h()
+/* c */ { b }
+function h()
+// c
+{ b }
+function h()
+// c
+// d
+{ b }
+function h()
+/* c */
+/* d */
+{ b }
+function h()
+/* c */
+// d
+{ b }
+function h()
+/* c
+ d */
+{ b }
+function h()
+/**
+ * c
+ */
+{ b }
+function h()
+/* c */
+{}
+function h(a)
+/* c */
+{ b }
+function h
+/* c */
+() { b }
+function h /* c */
+() { b }
+function h
+/* c */
+(a) { b }
+function h
+/* c */
+() {}
+x = function
+/* c */
+() { b }
+x = function (a)
+/* c */
+{ b }
+x = (a) =>
+/* c */
+{ b }
+class A { m()
+/* c */
+{ b } }
+class A { m
+/* c */
+() { b } }
+class A { m
+// c
+(a) { b } }
+class A { m /* c */ () { b } }
+x = { m
+/* c */
+() {} }
+x = { m // c
+() {} }
+x = { m() // c
+ {} }
+x = { get m
+/* c */
+() { b } }
+";
+
+const COMMENTS_IN_FRONT_OF_A_BODY_THAT_PRETTIER_MOVES_AGAIN: &str = "function h
+// c
+() { b }
+function h // c
+() { b }
+x = function // c
+ () { b }
+class A { m
+// c
+() { b } }
+x = { m
+// c
+() {} }
+x = { async *m
+// c
+() {}, c }
+";
+
+#[test]
+fn a_comment_in_front_of_a_function_body_stays_behind_the_parameters() {
+    assert_matches_prettier("bodies.js", COMMENTS_IN_FRONT_OF_A_BODY);
+    assert_matches_the_last_run_of_prettier(
+        "bodies.js",
+        COMMENTS_IN_FRONT_OF_A_BODY_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore
+; b }
+class A { a // prettier-ignore
+; b }
+class A { a: B // prettier-ignore
+; b }
+class A { a = 1 // prettier-ignore
+; b }
+class A { a? // prettier-ignore
+: B; b }
+class A { a /* prettier-ignore */ ?: B; b }
+class A { static a? // prettier-ignore
+; b }
+class A { static  a // prettier-ignore
+; b }
+class A { a?; // prettier-ignore
+ b }
+interface A { a? // prettier-ignore
+; b }
+interface A { a? // prettier-ignore
+: B; b }
+interface A { readonly  a? // prettier-ignore
+; b }
+class A { declare a? // prettier-ignore
+; b }
+class A { accessor a // prettier-ignore
+; b }
+function f(a? // prettier-ignore
+) {}
+let a // prettier-ignore
+: B;
+type A = [a? // prettier-ignore
+: B];
+class A { [a] // prettier-ignore
+; b }
+class A { [a]  ? // prettier-ignore
+; b }
+class A { [ a ] = 1 // prettier-ignore
+; b }
+class A { static [ a]?: B // prettier-ignore
+; b }
+class A { accessor [a] // prettier-ignore
+; b }
+";
+
+#[test]
+fn an_ignored_class_member_keeps_its_marker_and_its_brackets() {
+    assert_matches_prettier("ignored.ts", IGNORED_CLASS_MEMBERS);
+}
+
+#[test]
+fn two_comments_around_the_end_of_a_loop_stay_apart() {
+    assert_formats_to(
+        "while.js",
+        "do {} // one\nwhile (a); // two\nb();\n",
+        "do {} while (a); // one\n// two\nb();\n",
+    );
 }

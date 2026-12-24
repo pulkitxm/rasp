@@ -255,7 +255,10 @@ where
     } else {
         write!(f, group(&format_args!("(", soft_block_indent(&format_node), ")")));
     }
-    format_trailing_comments(node.parent().span(), span, node.following_span_start()).fmt(f);
+    // From the cast `)` on: a comment printed inside the parens is no part of the gap to the next one
+    let printed_span = parens_end.map_or(span, |end| Span::new(span.start, end));
+    format_trailing_comments(node.parent().span(), printed_span, node.following_span_start())
+        .fmt(f);
 
     true
 }

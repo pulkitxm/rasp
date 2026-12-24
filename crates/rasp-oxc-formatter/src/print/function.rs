@@ -1,6 +1,6 @@
 use std::ops::Deref;
 
-use oxc_ast::{CommentKind, ast::*};
+use oxc_ast::ast::*;
 
 use super::{
     FormatWrite,
@@ -15,10 +15,7 @@ use crate::{
         trivia::{FormatCommentBeforeContent, FormatLeadingComments},
     },
     print::semicolon::OptionalSemicolon,
-    utils::{
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
-        statement_body::write_head_body_separator_moving_into_body,
-    },
+    utils::format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     write,
 };
 
@@ -148,11 +145,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
                 BlockBodyComments::InsideBody => {}
             }
         } else {
-            write_head_body_separator_moving_into_body(
-                self.span.start,
-                |comment| comment.kind == CommentKind::Line,
-                f,
-            );
+            // The block comments of a function stay on the line of its `)`, a line comment moves into the body
+            let comments = f.context().comments().comments_before(self.span.start);
+            let head_len = comments.iter().take_while(|comment| comment.is_block()).count();
+            write!(f, [space(), FormatLeadingComments::Comments(&comments[..head_len])]);
         }
         let inner = f.context().comments().comments_before(self.span.start);
 
