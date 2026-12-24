@@ -1,6 +1,6 @@
 # Terraform and Protocol Buffers parity
 
-Last update: 2026-12-22
+Last update: 2026-12-24
 
 The code of `rasp fmt` and `rasp lint` for Terraform and Protocol Buffers is in this crate. It replaces `terraform fmt`, `tflint`, `buf format` and `buf lint`. This page says how close it is to them, and how to measure that again.
 
