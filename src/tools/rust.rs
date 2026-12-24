@@ -1159,7 +1159,14 @@ impl Check<'_> {
     ) -> Result<Ended> {
         let mut last = None;
         while let Some((kept, group)) = trial.next() {
-            write_fixes(self.root, sources, kept, group)?;
+            match write_fixes(self.root, sources, kept, group) {
+                Written::All => {}
+                Written::Without(left) => {
+                    trial.leave_out(|fix| left.contains(&fix.path));
+                    continue;
+                }
+                Written::Changed => return Ok(Ended::Changed),
+            }
             if sources.values().all(Source::is_verified) {
                 trial.accept();
                 continue;
@@ -1364,6 +1371,7 @@ enum Ended {
     Settled(Option<Box<Checked>>),
     TooLong,
     Unchecked,
+    Changed,
 }
 
 struct Broke {
@@ -1414,6 +1422,7 @@ struct Source {
     read: String,
     verified: String,
     written: String,
+    unsaved: Option<Unsaved>,
 }
 
 impl Source {
@@ -1421,12 +1430,16 @@ impl Source {
         self.written == self.verified
     }
 
-    fn with<'f>(&self, fixes: impl Iterator<Item = &'f Fix>) -> Result<String> {
+    fn with<'f>(&self, fixes: impl Iterator<Item = &'f Fix>) -> std::io::Result<String> {
         let mut code = rustfix::CodeFix::new(&self.read);
         for fix in fixes {
             drop(code.apply(&fix.suggestion));
         }
-        Ok(code.finish()?)
+        code.finish().map_err(std::io::Error::other)
+    }
+
+    fn is_in_place(&self, file: &Path) -> bool {
+        self.is_verified() && std::fs::read(file).is_ok_and(|now| now == self.verified.as_bytes())
     }
 
     fn applied<'f>(&self, fixes: impl Iterator<Item = &'f Fix>) -> Vec<&'f Fix> {
@@ -1436,7 +1449,7 @@ impl Source {
             .collect()
     }
 
-    fn take_back(&mut self, file: &Path) -> Result<()> {
+    fn take_back(&mut self, file: &Path) -> Result<(), Unsaved> {
         if self.is_verified() {
             return Ok(());
         }
@@ -1453,16 +1466,16 @@ impl Source {
         crate::unverified::settle([file]);
         if !is_ours {
             let reason = if is_taken_out {
-                "it was saved while rasp tried a fix in it, so rasp took that fix back; run rasp again"
+                "the file changed while rasp tried a fix in it, so rasp took that fix back; run rasp again"
             } else {
-                "it was saved while rasp tried a fix in it, so rasp left it alone; check that it still compiles"
+                "the file changed while rasp tried a fix in it, so rasp left it alone; check that it still compiles"
             };
-            return Err(unsaved(std::io::Error::other(reason)).into());
+            return Err(unsaved(std::io::Error::other(reason)));
         }
         Ok(())
     }
 
-    fn write(&mut self, file: &Path, text: String) -> Result<()> {
+    fn write(&mut self, file: &Path, text: String) -> Result<(), Unsaved> {
         if text == self.written {
             return Ok(());
         }
@@ -1472,7 +1485,7 @@ impl Source {
                 .and_then(|()| crate::write::update(file, &self.verified, &text));
             if let Err(error) = saved {
                 crate::unverified::settle([file]);
-                return Err(Unsaved::new(file, error).into());
+                return Err(Unsaved::new(file, error));
             }
             self.written = text;
         }
@@ -1537,22 +1550,48 @@ impl Refused {
     }
 }
 
-fn write_fixes(root: &Path, sources: &mut Sources, kept: &[Fix], group: &[Fix]) -> Result<()> {
-    for (path, source) in sources {
-        let fixes = kept.iter().chain(group).filter(|fix| fix.path == *path);
-        let text = source.with(fixes)?;
-        source.write(&root.join(path), text)?;
-    }
-    Ok(())
+enum Written {
+    All,
+    Without(BTreeSet<String>),
+    Changed,
 }
 
-fn take_back(root: &Path, sources: &mut Sources) -> Result<()> {
-    let mut taken_back = Ok(());
+fn write_fixes(root: &Path, sources: &mut Sources, kept: &[Fix], group: &[Fix]) -> Written {
+    let mut left = BTreeSet::new();
     for (path, source) in sources {
-        let of_file = source.take_back(&root.join(path));
-        taken_back = taken_back.and(of_file);
+        if source.unsaved.is_some() {
+            continue;
+        }
+        let file = root.join(path);
+        let fixes = kept.iter().chain(group).filter(|fix| fix.path == *path);
+        let saved = source
+            .with(fixes)
+            .map_err(|error| Unsaved::new(&file, error))
+            .and_then(|text| source.write(&file, text));
+        if let Err(error) = saved {
+            source.unsaved = Some(error);
+            if !source.is_in_place(&file) {
+                return Written::Changed;
+            }
+            _ = left.insert(path.clone());
+        }
     }
-    taken_back
+    if left.is_empty() {
+        Written::All
+    } else {
+        Written::Without(left)
+    }
+}
+
+fn take_back(root: &Path, sources: &mut Sources) -> bool {
+    let mut is_done = true;
+    for (path, source) in sources {
+        if let Err(error) = source.take_back(&root.join(path)) {
+            is_done = false;
+            _ = source.unsaved.get_or_insert(error);
+        }
+    }
+    is_done
 }
 
 fn note_not_applied<'a>(
@@ -1645,36 +1684,43 @@ fn fix_workspace(
     };
     let mut current = Checked { read, offered };
     let mut runs_left = MOST_RUNS;
-    let mut locked = BTreeSet::new();
-    let mut saved = BTreeSet::new();
+    let mut left = BTreeSet::new();
     for _ in 0..FIX_PASSES {
-        let mut now_saved = BTreeSet::new();
-        let (mut sources, mut fixes) = offers(check, &current, refused, &mut now_saved)?;
-        for path in now_saved {
-            if saved.insert(path.clone()) {
-                outcome.fail(Unsaved::new(
-                    &check.root.join(path),
-                    crate::write::changed(),
-                ));
-            }
+        let mut saved = BTreeMap::new();
+        let (mut sources, mut fixes) = offers(check, &current, refused, &left, &mut saved);
+        for (path, error) in saved {
+            outcome.fail(Unsaved::new(&check.root.join(&path), error));
+            _ = left.insert(path);
         }
         sources.retain(|path, _| {
             let file = check.root.join(path);
             let Err(error) = File::options().write(true).open(&file) else {
                 return true;
             };
-            if locked.insert(path.clone()) {
-                outcome.fail(Unsaved::new(&file, error));
-            }
+            _ = left.insert(path.clone());
+            outcome.fail(Unsaved::new(&file, error));
             false
         });
         fixes.retain(|fix| sources.contains_key(&fix.path));
         let mut trial = Trial::new(fixes);
         let ended = check.settle(&mut sources, &mut trial, &known, &mut runs_left);
-        let taken_back = take_back(check.root, &mut sources);
-        let settled = trial.end();
+        let is_taken_back = take_back(check.root, &mut sources);
+        let mut settled = trial.end();
+        let was_changed = matches!(ended, Ok(Ended::Changed));
         refused.extend(settled.refused.iter().map(Refused::new));
-        for (path, source) in sources {
+        for (path, mut source) in sources {
+            let file = check.root.join(&path);
+            let is_lost =
+                (was_changed || source.verified != source.read) && !source.is_in_place(&file);
+            let changed_since = || is_lost.then(|| Unsaved::new(&file, crate::write::changed()));
+            if let Some(error) = source.unsaved.take().or_else(changed_since) {
+                settled.open.retain(|fix| fix.path != path);
+                _ = left.insert(path.clone());
+                outcome.fail(error);
+            }
+            if is_lost {
+                continue;
+            }
             if source.verified == source.read {
                 continue;
             }
@@ -1685,14 +1731,15 @@ fn fix_workspace(
             }
             _ = changed.insert(path);
         }
-        let ended = ended?;
-        taken_back?;
-        let reason = match ended {
-            Ended::Settled(Some(checked)) => {
+        let reason = match ended? {
+            Ended::Settled(Some(checked)) if is_taken_back => {
                 current = *checked;
                 continue;
             }
-            Ended::Settled(None) => break,
+            Ended::Settled(_) => break,
+            Ended::Changed => {
+                "another file changed or could not be restored while rasp tried the fixes"
+            }
             Ended::TooLong => "rasp stopped looking for the ones that break the code",
             Ended::Unchecked => "cargo stopped before it had checked the code",
         };
@@ -1710,8 +1757,9 @@ fn offers(
     check: &Check<'_>,
     Checked { read, offered }: &Checked,
     refused: &[Refused],
-    saved: &mut BTreeSet<String>,
-) -> Result<(Sources, Vec<Fix>)> {
+    left: &BTreeSet<String>,
+    saved: &mut BTreeMap<String, std::io::Error>,
+) -> (Sources, Vec<Fix>) {
     let root = check.root;
     let mut names = Names::new(root, &check.workspace.root, check.wanted);
     let unfinished: Vec<Unit<'_>> = offered.unfinished(check.workspace).collect();
@@ -1748,6 +1796,8 @@ fn offers(
             continue;
         };
         if !read.contains_key(&path)
+            || left.contains(&path)
+            || saved.contains_key(&path)
             || (check.is_one_of_several && !ours.contains(&path))
             || unsure.contains(&path)
         {
@@ -1761,22 +1811,29 @@ fn offers(
             continue;
         }
         if let Entry::Vacant(entry) = sources.entry(path) {
-            let text = std::fs::read_to_string(root.join(entry.key()))?;
-            if read.get(entry.key()) != Some(&XxHash3_128::oneshot(text.as_bytes())) {
-                _ = saved.insert(entry.key().clone());
-                continue;
-            }
+            let is_read = |text: &String| {
+                read.get(entry.key()) == Some(&XxHash3_128::oneshot(text.as_bytes()))
+            };
+            let text = match std::fs::read_to_string(root.join(entry.key())) {
+                Ok(text) if is_read(&text) => text,
+                now => {
+                    let error = now.err().unwrap_or_else(crate::write::changed);
+                    drop(saved.insert(entry.key().clone(), error));
+                    continue;
+                }
+            };
             _ = entry.insert(Source {
                 package: offer.package.clone(),
                 verified: text.clone(),
                 written: text.clone(),
                 read: text,
+                unsaved: None,
             });
         }
         fixes.push(fix);
     }
     fixes.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok((sources, fixes))
+    (sources, fixes)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {

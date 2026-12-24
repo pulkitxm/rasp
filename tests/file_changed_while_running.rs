@@ -19,6 +19,7 @@ fn rasp(directory: &Path, arguments: &[&str], variable: &str, tool: &Path) -> Ou
         .env("RASP_NO_CACHE", "1")
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
+        .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap()
 }
@@ -125,9 +126,118 @@ fn lint_fix_keeps_what_was_saved_while_a_rust_fix_was_being_checked() {
             "{}",
             text(&output)
         );
-        let is_named = text(&output).contains("it was saved while rasp tried a fix in it");
+        let is_named = text(&output).contains("the file changed while rasp tried a fix in it");
         assert_eq!(is_named, !save.is_empty(), "{}", text(&output));
     }
+}
+
+fn crate_of(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    for (name, text) in files.iter().chain(&[("Cargo.toml", manifest)]) {
+        let path = project.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    project
+}
+
+const LONG: &str = "pub fn one() -> i32 {\n    return 1;\n}\n";
+
+#[test]
+fn a_rust_file_that_cannot_be_saved_does_not_stop_the_fixes_of_the_others() {
+    let library = format!("pub mod made;\n{LONG}");
+    let project = crate_of(&[("src/lib.rs", &library), ("src/made/mod.rs", LONG)]);
+    let folder = project.path().join("src/made");
+    let rights = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    rights(0o555).unwrap();
+    let is_locked = std::fs::write(folder.join("probe"), "").is_err();
+    let cargo = Path::new("cargo");
+    let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", cargo);
+    rights(0o755).unwrap();
+    if !is_locked {
+        return;
+    }
+    let said = text(&output);
+    let read = |name: &str| std::fs::read_to_string(project.path().join(name)).unwrap();
+    assert_eq!(read("src/made/mod.rs"), LONG, "{said}");
+    assert!(!read("src/lib.rs").contains("return"), "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert_eq!(said.matches("cannot write").count(), 1, "{said}");
+    assert!(said.contains("src/made/mod.rs: "), "{said}");
+}
+
+#[test]
+fn every_rust_file_that_was_saved_during_a_trial_is_named() {
+    let project = crate_of(&[
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        ("src/a.rs", LONG),
+        ("src/b.rs", LONG),
+    ]);
+    let tools = tempfile::tempdir().unwrap();
+    let mine = "pub fn one() -> i32 {\n    2\n}\n";
+    std::fs::write(tools.path().join("mine"), mine).unwrap();
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        "if [ \"$1\" = clippy ] && ! grep -q return src/a.rs; then\n[ -e \"$0.ran\" ] || { cp \"${0%/*}/mine\" src/a.rs; cp \"${0%/*}/mine\" src/b.rs; : > \"$0.ran\"; }\nexit 1\nfi\nexec cargo \"$@\"",
+    );
+    let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", &cargo);
+    let said = text(&output);
+    assert!(tools.path().join("cargo.ran").exists(), "{said}");
+    for name in ["src/a.rs", "src/b.rs"] {
+        let now = std::fs::read_to_string(project.path().join(name)).unwrap();
+        assert_eq!(now, mine, "{said}");
+        assert!(
+            said.contains(&format!("{name}: the file changed")),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_rust_file_that_was_saved_during_the_check_that_passed_is_named() {
+    let project = crate_of(&[("src/lib.rs", LONG)]);
+    let tools = tempfile::tempdir().unwrap();
+    let mine = "pub fn one() -> i32 {\n    1 + 1\n}\n";
+    std::fs::write(tools.path().join("mine"), mine).unwrap();
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        "if [ \"$1\" = clippy ] && ! grep -q return src/lib.rs && [ ! -e \"$0.ran\" ]; then\n: > \"$0.ran\"\ncargo \"$@\"\nended=$?\ncp \"${0%/*}/mine\" src/lib.rs\nexit $ended\nfi\nexec cargo \"$@\"",
+    );
+    let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", &cargo);
+    let said = text(&output);
+    assert!(tools.path().join("cargo.ran").exists(), "{said}");
+    let now = std::fs::read_to_string(project.path().join("src/lib.rs")).unwrap();
+    assert_eq!(now, mine, "{said}");
+    assert_eq!(said.matches("the file changed").count(), 1, "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
+}
+
+#[test]
+fn a_rust_file_that_was_not_saved_is_named_when_nobody_reads_the_output() {
+    let project = crate_of(&[("src/lib.rs", LONG)]);
+    let path = project.path().join("src/lib.rs");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    if std::fs::OpenOptions::new().write(true).open(&path).is_ok() {
+        return;
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix"])
+        .current_dir(project.path())
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("CARGO_TARGET_DIR")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    let said = text(&output);
+    assert!(said.contains("src/lib.rs"), "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
 }
 
 #[test]
@@ -157,6 +267,7 @@ fn stopping_a_rust_fix_at_any_moment_leaves_no_edit_that_was_not_checked() {
             .env("RASP_CARGO", &cargo)
             .env("RASP_NO_CACHE", "1")
             .env_remove("GITHUB_ACTIONS")
+            .env_remove("CARGO_TARGET_DIR")
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()

@@ -511,7 +511,7 @@ fn verify(
 
 struct Unwritten {
     file: Option<String>,
-    error: Unsaved,
+    errors: Vec<Unsaved>,
 }
 
 fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
@@ -535,20 +535,18 @@ fn write(fixed: &Edited, texts: &Texts) -> Result<usize, Unwritten> {
         if let Err(error) = saved {
             failed = Some(Unwritten {
                 file: Some((*name).clone()),
-                error: Unsaved::new(&text.path, error),
+                errors: vec![Unsaved::new(&text.path, error)],
             });
             break;
         }
         written += 1;
     }
-    if failed.is_some() {
+    if let Some(failed) = &mut failed {
         for (_, text, after) in changed.iter().take(written) {
             if let Err(error) = crate::write::update(&text.path, after, &text.before) {
                 _ = stuck.insert(text.path.as_path());
-                failed = Some(Unwritten {
-                    file: None,
-                    error: Unsaved::new(&text.path, error),
-                });
+                failed.file = None;
+                failed.errors.push(Unsaved::new(&text.path, error));
             }
         }
     }
@@ -691,7 +689,9 @@ fn converse(
                 }
                 Err(failed) => failed,
             };
-            outcome.fixed.fail(failed.error);
+            for error in failed.errors {
+                outcome.fixed.fail(error);
+            }
             let Some(name) = failed.file else {
                 break;
             };
