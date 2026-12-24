@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -88,20 +89,30 @@ def target(path):
     return Path(f"{path}-target")
 
 
+def run(command, cwd, timeout):
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    ) as child:
+        try:
+            out, err = child.communicate(timeout=timeout)
+        except BaseException:
+            os.killpg(child.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(command, child.returncode, out, err)
+
+
 def attempt(command, cwd):
     left = _deadline - time.monotonic()
     if left <= 0:
         raise OutOfTime(OUT_OF_TIME)
     try:
-        done = subprocess.run(
-            command,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=min(LIMIT_S, left),
-            check=False,
-        )
+        done = run(command, cwd, min(LIMIT_S, left))
     except (OSError, subprocess.TimeoutExpired) as error:
         if isinstance(error, subprocess.TimeoutExpired) and left < LIMIT_S:
             raise OutOfTime(OUT_OF_TIME) from None
