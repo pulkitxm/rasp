@@ -305,40 +305,46 @@ echo '{"comments":[]}'
 }
 
 #[test]
-fn an_error_in_the_config_is_kept_beside_a_script_that_is_too_large() {
+fn an_error_in_the_config_is_told_once_with_or_without_a_script_that_is_too_large() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("rasp.toml"), "[limits]\nmemory = 100\n").unwrap();
     std::fs::write(root.join("deep flow.sh"), "#!/bin/sh\necho $(id)\n").unwrap();
+    std::fs::write(root.join("small.sh"), "#!/bin/sh\necho 1\n").unwrap();
     std::fs::write(root.join(".shellcheckrc"), "disable = SC1091\n").unwrap();
     let tools = tempfile::tempdir().unwrap();
     let shellcheck = fake_shellcheck(tools.path());
     let text = std::fs::read_to_string(&shellcheck).unwrap();
     let config = root.join(".shellcheckrc");
     let broken = comment(1, 1134).replace("deep flow.sh", &config.to_string_lossy());
-    let with_config = text.replace(
-        &comment(2, 2046),
-        &format!("{},{broken},{broken}", comment(2, 2046)),
-    );
+    let other = broken.replace("found", "another");
+    let every = format!("{broken},{broken},{other}");
+    let with_config = text
+        .replace(&comment(2, 2046), &format!("{},{every}", comment(2, 2046)))
+        .replace("\"comments\":[]", &format!("\"comments\":[{every}]"));
     std::fs::write(&shellcheck, with_config).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--no-cache", "--output-format", "json", "."])
-        .current_dir(&root)
-        .env("RASP_SHELLCHECK", &shellcheck)
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let found = report["diagnostics"].as_array().unwrap();
-    let mut rules: Vec<&str> = found
-        .iter()
-        .map(|item| item["rule"].as_str().unwrap())
-        .collect();
-    rules.sort_unstable();
-    assert_eq!(
-        rules,
-        ["shellcheck/SC1134", "shellcheck/SC2046"],
-        "{report}"
-    );
+    let config_only = vec!["shellcheck/SC1134 another", "shellcheck/SC1134 found"];
+    let with_script = [&config_only[..], &["shellcheck/SC2046 found"]].concat();
+    for (paths, expected) in [(".", &with_script), ("small.sh", &config_only)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--no-cache", "--output-format", "json", paths])
+            .current_dir(&root)
+            .env("RASP_SHELLCHECK", &shellcheck)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut rows: Vec<String> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                let text = |key: &str| item[key].as_str().unwrap().to_owned();
+                format!("{} {}", text("rule"), text("message"))
+            })
+            .collect();
+        rows.sort_unstable();
+        assert_eq!(&rows, expected, "{paths}: {report}");
+    }
 }

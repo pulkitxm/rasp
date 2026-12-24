@@ -338,6 +338,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             reason: Cause::from(&error).reason,
         });
     }
+    let scripts: BTreeSet<String> = rels.into_iter().collect();
+    let mut elsewhere = BTreeSet::new();
+    linted.found.retain(|item| {
+        scripts.contains(&item.path)
+            || elsewhere.insert((
+                item.path.clone(),
+                item.rule.clone(),
+                (item.line, item.column),
+                item.message.clone(),
+            ))
+    });
     Ok(linted)
 }
 
@@ -393,11 +404,7 @@ fn together<'a>(
         .map(|(script, _)| (script, of.remove(script).unwrap_or_default()))
         .collect();
     if let Some((_, found)) = runs.first_mut() {
-        let mut places = BTreeSet::new();
-        let elsewhere = of.into_values().flatten();
-        found.extend(elsewhere.filter(|item| {
-            places.insert((item.path.clone(), item.rule.clone(), item.line, item.column))
-        }));
+        found.extend(of.into_values().flatten());
     }
     Ok(runs
         .into_iter()
