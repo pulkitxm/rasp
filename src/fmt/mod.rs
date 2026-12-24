@@ -21,7 +21,7 @@ mod python;
 #[cfg(feature = "js")]
 mod server_tags;
 mod sort_order;
-mod stable;
+pub(crate) mod stable;
 #[cfg(feature = "js")]
 mod static_config;
 #[cfg(feature = "js")]
@@ -790,14 +790,6 @@ pub(crate) fn run(
     let (c_family, files) = split_small_c_family(files);
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, mode);
-    let format_sql = |(path, rel, tool): &SqlFile| {
-        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-        if count.is_multiple_of(64) {
-            progress(count);
-        }
-        external(&caches, *tool, path, rel, resolver.external(), mode)
-            .map(|outcome| (outcome, None))
-    };
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -805,15 +797,16 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let formatted_sql = scope.spawn(|| crate::tools::side_by_side(&sql, format_sql));
+        let formatted_sql = scope.spawn(|| {
+            format_sql(&sql, mode, &caches, resolver.external(), &|| {
+                count_file(&done, progress);
+            })
+        });
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files
                 .par_iter()
                 .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
+                    count_file(&done, progress);
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
                             .map(|outcome| (outcome, None));
@@ -840,9 +833,7 @@ pub(crate) fn run(
             .chain(
                 formatted_sql
                     .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-                    .into_iter()
-                    .flatten(),
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
             )
             .collect();
         (outcomes, batched)
@@ -1142,7 +1133,7 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = crate::tools::settle(tool, path, &text, config);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
@@ -1181,6 +1172,32 @@ fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
         }
     }
     (sql, rest)
+}
+
+fn count_file(done: &AtomicUsize, progress: &(dyn Fn(usize) + Sync)) {
+    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+    if count.is_multiple_of(64) {
+        progress(count);
+    }
+}
+
+fn format_sql(
+    files: &[SqlFile],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    config: &crate::config::FmtConfig,
+    count: &(dyn Fn() + Sync),
+) -> Outcomes {
+    let outcomes = crate::tools::largest_first(
+        files,
+        |(path, ..)| path,
+        |(path, rel, tool)| {
+            count();
+            external(caches, *tool, path, rel, config, mode)
+        },
+    );
+    let outcomes = outcomes.into_iter().flatten();
+    outcomes.map(|outcome| (outcome, None)).collect()
 }
 
 fn clang_format_batches(

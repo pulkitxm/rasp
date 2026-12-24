@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::helper::{self, Outcome};
 use crate::child::Limits;
+use crate::fmt::stable::Settled;
 use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
@@ -50,6 +51,7 @@ mod native {
 pub(super) enum Work {
     Warm,
     Format,
+    Settle,
     Fix,
     Lint {
         shown: String,
@@ -113,6 +115,7 @@ pub(super) enum Reply {
         text: String,
         later: Option<String>,
     },
+    Settled(Settled),
     Unparsed(String),
     Refused(String),
     Linted {

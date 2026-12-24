@@ -12,12 +12,13 @@ use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;
 use super::lint_cache::Linted;
-use super::threads::side_by_side;
+use super::threads::largest_first;
 use super::{Corrected, FileFailure, Fixed, Found};
 use crate::config::Config;
 use crate::diagnostic::Severity;
 use crate::engine::Plan;
 use crate::fmt::Left;
+use crate::fmt::stable::{self, Settled};
 
 mod apart;
 mod config;
@@ -55,9 +56,27 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     match apart::run(Work::Format, path, text) {
         Reply::Text(fixed) => Ok(fixed),
         Reply::Unparsed(reason) => Err(Left(reason).into()),
-        Reply::Refused(difference) => {
-            bail!("formatting would damage {difference}, so the file was left as it is")
-        }
+        Reply::Refused(difference) => Err(would_damage(&difference)),
+        Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        _ => bail!(NO_ANSWER),
+    }
+}
+
+fn would_damage(difference: &str) -> anyhow::Error {
+    anyhow!("formatting would damage {difference}, so the file was left as it is")
+}
+
+fn settle_file(path: &Path, text: &str) -> Result<Settled> {
+    stable::settle(text, |text| match format_file(path, text)? {
+        Rewritten::Text(fixed) => super::not_emptied(text, fixed),
+        Rewritten::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
+        Rewritten::Refused(difference) => Err(would_damage(&difference.to_string())),
+    })
+}
+
+pub(crate) fn settle(path: &Path, text: &str) -> Result<Settled> {
+    match apart::run(Work::Settle, path, text) {
+        Reply::Settled(settled) => Ok(settled),
         Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
         _ => bail!(NO_ANSWER),
     }
@@ -72,6 +91,7 @@ fn answer(request: &Request) -> Reply {
     let reply = match work {
         Work::Warm => format_file(path, "SELECT 1;\n").map(|_| Reply::Warm),
         Work::Format => format_file(path, text).map(Reply::from),
+        Work::Settle => settle_file(path, text).map(Reply::Settled),
         Work::Fix => fix_file(path, text).map(|(fixed, later)| match fixed {
             Rewritten::Text(text) => Reply::Fixed {
                 text,
@@ -309,7 +329,7 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut all = Fixed::default();
-    let results = side_by_side(files, |file| fix_and_save(root, file));
+    let results = largest_first(files, PathBuf::as_path, |file| fix_and_save(root, file));
     for (file, (fixed, unparsed)) in files.iter().zip(results) {
         all.files += fixed.files;
         all.failures.extend(fixed.failures);
@@ -398,7 +418,7 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
 const MOST_RUNS: usize = 5;
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
-    let replies = side_by_side(files, |file| {
+    let replies = largest_first(files, PathBuf::as_path, |file| {
         let path = crate::engine::relative(root, file);
         let reply = std::fs::read_to_string(file).map_or_else(
             |error| Reply::Failed(error.to_string()),

@@ -28,7 +28,7 @@ pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve
 pub(crate) mod swift;
 pub(crate) mod terraform;
 mod threads;
-pub(crate) use threads::side_by_side;
+pub(crate) use threads::largest_first;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
@@ -51,6 +51,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::fmt::stable::{self, Settled};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -337,6 +338,19 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
 #[cfg(not(feature = "sql"))]
 pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> Result<bool> {
     Ok(true)
+}
+
+pub(crate) fn settle(
+    formatter: Formatter,
+    path: &Path,
+    text: &str,
+    config: &FmtConfig,
+) -> Result<Settled> {
+    #[cfg(feature = "sql")]
+    if formatter == Formatter::Sqruff {
+        return sql::settle(path, text);
+    }
+    stable::settle(text, |text| format(formatter, path, text, config))
 }
 
 pub(crate) fn format(

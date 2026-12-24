@@ -1,9 +1,17 @@
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 const OPEN_FOR_EACH_WORKER: usize = 2;
 
-pub(crate) fn side_by_side<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let waiting = Mutex::new(items.iter().enumerate());
+pub(crate) fn largest_first<T: Sync, R: Send>(
+    items: &[T],
+    path: impl Fn(&T) -> &Path,
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let size = |item| std::fs::metadata(path(item)).map_or(0, |found| found.len());
+    let mut waiting: Vec<_> = items.iter().enumerate().collect();
+    waiting.sort_by_cached_key(|(_, item)| std::cmp::Reverse(size(item)));
+    let waiting = Mutex::new(waiting.into_iter());
     let done = Mutex::new(Vec::with_capacity(items.len()));
     let run = || {
         loop {
@@ -39,15 +47,31 @@ pub(crate) fn side_by_side<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::side_by_side;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    use super::largest_first;
 
     #[test]
-    fn results_keep_the_order_of_the_items() {
-        let items: Vec<u32> = (0..500).collect();
-        let doubled = side_by_side(&items, |item| item * 2);
-        let expected: Vec<u32> = items.iter().map(|item| item * 2).collect();
-        assert_eq!(doubled, expected);
-        let none: [u32; 0] = [];
-        assert_eq!(side_by_side(&none, |item| *item), none);
+    fn large_files_start_first_and_results_keep_their_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<_> = (0..100_u8)
+            .map(|number| dir.path().join(number.to_string()))
+            .collect();
+        for (size, file) in (0..100_usize).zip(&files) {
+            std::fs::write(file, "a".repeat(size)).unwrap();
+        }
+        let started = Mutex::new(Vec::new());
+        let results = largest_first(&files, PathBuf::as_path, |file| {
+            started.lock().unwrap().push(file.clone());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            file.clone()
+        });
+        assert_eq!(results, files);
+        let started = started.into_inner().unwrap();
+        let place = |of: &Path| started.iter().position(|file| file == of).unwrap();
+        assert!(place(&files[99]) < place(&files[0]));
+        let none: [PathBuf; 0] = [];
+        assert!(largest_first(&none, PathBuf::as_path, |_| ()).is_empty());
     }
 }
