@@ -944,7 +944,10 @@ impl Cached {
         let paths = std::env::join_paths(paths).unwrap();
         let variables = vec![
             ("GEM_PATH", paths.into_string().unwrap()),
-            ("RASP_CACHE_DIR", cache.to_str().unwrap().to_owned()),
+            (
+                "RASP_CACHE_DIR",
+                cache.into_os_string().into_string().unwrap(),
+            ),
             ("RASP_NO_CACHE", String::new()),
         ];
         let then = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
@@ -1061,19 +1064,25 @@ fn a_cached_result_ends_when_the_ruby_of_a_folder_gets_another_gem() {
 
 #[test]
 fn a_gem_that_is_there_but_holds_no_code_is_not_to_be_installed() {
-    let config = format!("require: acme-style\n{QUIET}");
+    let spec = "Gem::Specification.new do |s|\n  s.name = 'rubocop-acme'\n  s.version = '1.0.0'\n  s.summary = 'style'\n  s.authors = ['acme']\nend\n";
+    let config = format!("require: rubocop-acme\n{QUIET}");
     let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
         return;
     };
-    cached.install("1.0.0", 2);
-    let shown = cached.rasp(&["fmt", "--check", "."]);
-    assert_eq!(shown.code, Some(2), "{}", shown.text);
-    assert!(
-        shown.text.contains("acme-style did not load"),
-        "{}",
-        shown.text
-    );
-    assert!(!shown.text.contains("gem install"), "{}", shown.text);
+    for there in [false, true] {
+        if there {
+            let specs = cached.gems.join("specifications");
+            write(&specs.join("rubocop-acme-1.0.0.gemspec"), spec);
+        }
+        let shown = cached.rasp(&["fmt", "--check", "."]);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
+        for (told, wanted) in [
+            ("rubocop-acme did not load", true),
+            ("gem install rubocop-acme", !there),
+        ] {
+            assert_eq!(shown.text.contains(told), wanted, "{told} {}", shown.text);
+        }
+    }
 }
 
 #[test]
