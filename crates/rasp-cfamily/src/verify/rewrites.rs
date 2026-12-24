@@ -1002,7 +1002,7 @@ struct UsingLine {
     in_class: bool,
 }
 
-fn dependencies(lines: &[UsingLine]) -> Vec<String> {
+fn dependencies(lines: &[UsingLine], defined: &FxHashSet<&str>) -> Vec<String> {
     let names: Vec<_> = lines
         .iter()
         .map(|line| used_names(line.text.split(' '), line.in_class))
@@ -1028,6 +1028,26 @@ fn dependencies(lines: &[UsingLine]) -> Vec<String> {
             });
         }
     }
+    for (at, (line, names)) in lines.iter().zip(&names).enumerate() {
+        let reads_a_macro = names.iter().any(|name| {
+            let mut words = name.scopes.iter().chain(&name.introduced);
+            words.any(|word| defined.contains(word))
+        });
+        if !reads_a_macro {
+            continue;
+        }
+        if found.len() > MOST_DEPENDENCIES {
+            return lines.iter().map(|line| line.text.clone()).collect();
+        }
+        for (place, other) in lines.iter().enumerate() {
+            let (line, other) = (&line.text, &other.text);
+            if at < place && line != other {
+                found.push(format!("{line} before {other}"));
+            } else if at > place && line != other {
+                found.push(format!("{other} before {line}"));
+            }
+        }
+    }
     found.sort_unstable();
     found.dedup();
     found
@@ -1038,6 +1058,10 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
         return items.to_vec();
     }
     let partners = partners(items);
+    let defined: FxHashSet<&str> = (0..items.len())
+        .filter(|&at| is_at(items, at, "#") && is_at(items, at + 1, "define"))
+        .filter_map(|at| code_at(items, at + 2))
+        .collect();
     let mut classes: Vec<bool> = Vec::new();
     let mut groups: Vec<Vec<UsingLine>> = Vec::new();
     let mut follows_a_body = false;
@@ -1102,7 +1126,7 @@ fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<It
     for item in &mut out {
         if let Item::Usings(lines, comments) = item {
             let group = groups.next().unwrap_or_default();
-            let kept_in_order = dependencies(&group);
+            let kept_in_order = dependencies(&group, &defined);
             lines.extend(group.into_iter().map(|line| line.text));
             lines.sort_unstable();
             lines.dedup();

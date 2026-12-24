@@ -5,6 +5,17 @@ use rasp_cfamily::budget::Limits;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
+const RAW_STRINGS: &str = "RawStringFormats:
+  - Language: Cpp
+    Delimiters: [cc, cpp]
+    BasedOnStyle: google
+  - Language: TextProto
+    Delimiters: [pb]
+    EnclosingFunctions: [PARSE_TEXT_PROTO]
+    CanonicalDelimiter: pb
+    BasedOnStyle: google
+";
+
 fn result(options: &str, name: &str, code: &str) -> Result<String, String> {
     let config = format!("BasedOnStyle: LLVM\n{options}");
     formatted(&config, name, code, Limits::default()).map_err(|failure| failure.to_string())
@@ -186,9 +197,9 @@ fn stars_around_words_of_a_comment_are_not_lost() {
 
 #[test]
 fn code_inside_a_string_is_checked_too() {
-    let google = "BasedOnStyle: Google\n";
+    let google = format!("BasedOnStyle: Google\n{RAW_STRINGS}");
     let text = |code: &str| {
-        formatted(google, "x.cpp", code, Limits::default()).map_err(|failure| failure.to_string())
+        formatted(&google, "x.cpp", code, Limits::default()).map_err(|failure| failure.to_string())
     };
     assert!(text("const char* a = R\"cc(int a = b <<< c;)cc\";\n").is_err());
     let words = "a comment that is longer than the limit of eighty columns and has to be broken";
@@ -454,7 +465,8 @@ fn equal_includes_with_equal_comments_become_one() {
 
 #[test]
 fn raw_strings_without_a_known_name_are_compared_as_they_are() {
-    let config = "BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\n";
+    let config =
+        format!("BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\n{RAW_STRINGS}");
     for (code, wanted) in [
         (
             "auto a = PARSE_TEXT_PROTO(R\"(a: 1)\");\n",
@@ -469,7 +481,7 @@ fn raw_strings_without_a_known_name_are_compared_as_they_are() {
             "void f() {\n  if (x) {\n    foo(R\"(if (a) b; else c)\");\n  }\n}\n",
         ),
     ] {
-        let output = formatted(config, "x.cpp", code, Limits::default());
+        let output = formatted(&config, "x.cpp", code, Limits::default());
         assert_eq!(
             output.map_err(|failure| failure.to_string()),
             Ok(wanted.to_owned())

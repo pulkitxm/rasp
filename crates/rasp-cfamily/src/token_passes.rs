@@ -324,7 +324,6 @@ pub fn starts_with_a_macro(before_the_brace: Option<Tok<'_>>) -> bool {
     if before.peek().is_some() && !before.any(|tok| tok.is(Kind::LParen)) {
         return true;
     }
-    let before_the_brace = parameters_before_a_colon(before_the_brace).or(before_the_brace);
     let mut last = before_the_brace.and_then(|tok| {
         if tok.is(Kind::Comment) {
             tok.previous_non_comment()
@@ -332,6 +331,17 @@ pub fn starts_with_a_macro(before_the_brace: Option<Tok<'_>>) -> bool {
             Some(tok)
         }
     });
+    if let Some(parameters) = parameters_before_a_colon(last) {
+        let initializes_a_member = last.is_some_and(|last| {
+            last.is(Kind::RBrace)
+                || last.is(Kind::RParen)
+                    && called_name(last).is_some_and(|name| !names_a_macro(name.text.get()))
+        });
+        if initializes_a_member {
+            return false;
+        }
+        last = Some(parameters);
+    }
     let mut is_named = false;
     while let Some(word) = last.filter(|tok| tok.is(Kind::Identifier) || follows_parameters(tok)) {
         is_named |= !follows_parameters(word) && !names_a_macro(word.text.get());

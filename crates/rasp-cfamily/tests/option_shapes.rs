@@ -783,6 +783,12 @@ fn an_initializer_in_capitals_is_no_macro() {
     becomes(
         "RemoveSemicolon: true\n",
         "x.cpp",
+        "class C {\n  C() : x(1), Y{2} {};\n  C(int) : x(1) {};\n  int y;\n};\n",
+        "class C {\n  C() : x(1), Y{2} {}\n  C(int) : x(1) {}\n  int y;\n};\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
         "Foo::Foo(int a) : URL(a) { g(); };\nint x;\n",
         "Foo::Foo(int a) : URL(a) { g(); }\nint x;\n",
     );
@@ -858,4 +864,80 @@ fn a_comment_after_a_using_declaration_in_a_body_stays_in_place() {
         "void f(int a) {\n  if (a)\n  l:\n    using q::h;\n  using q::g;\n}\n",
         "void f(int a) {\n  if (a) {\n  l:\n    using q::h;\n  }\n  using q::g;\n}\n",
     );
+}
+
+#[test]
+fn includes_in_the_middle_of_code_keep_their_order() {
+    stays(
+        "",
+        "int a[] = {\n#include \"b.inc\"\n#include \"a.inc\"\n};\n",
+    );
+    stays(
+        "",
+        "void f() {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+    );
+    stays(
+        "",
+        "int x =\n#include \"b.inc\"\n#include \"a.inc\"\n    ;\n",
+    );
+    stays("", "f(\n#include \"b.inc\"\n#include \"a.inc\"\n);\n");
+    becomes(
+        "",
+        "x.cpp",
+        "#if X\nint a[] = {\n#else\nint b[] = {\n#endif\n#include \"b.inc\"\n#include \"a.inc\"\n};\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "#if X\nint a[] = {\n#else\nint b[] = {\n#endif\n#include \"b.inc\"\n#include \"a.inc\"\n};\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\n#include \"b.inc\"\n#include \"a.inc\"\n#ifdef __cplusplus\n}\n#endif\nnamespace a {\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\n#include \"a.inc\"\n#include \"b.inc\"\n#ifdef __cplusplus\n}\n#endif\nnamespace a {\n#include \"a.inc\"\n#include \"b.inc\"\n} // namespace a\n",
+    );
+}
+
+#[test]
+fn a_namespace_split_over_two_conditions_ends_the_right_one() {
+    becomes(
+        "",
+        "x.cpp",
+        "namespace a {\n#if X\nnamespace b {\n#endif\nint z;\n#if X\n} // b\n#endif\n} // a\n",
+        "namespace a {\n#if X\nnamespace b {\n#endif\nint z;\n#if X\n} // b\n#endif\n} // namespace a\n",
+    );
+}
+
+#[test]
+fn using_declarations_that_a_macro_renames_keep_their_order() {
+    stays("", "#define T E\nusing NS::T;\nusing E::x;\n");
+    stays("", "#define T E\nusing q::T;\nusing b::c;\n");
+}
+
+#[test]
+fn a_using_declaration_is_dropped_only_when_nothing_is_lost() {
+    stays("", "using a::p;\nusing a::p, b::r;\n");
+    stays("", "using a::p; // one\nusing a::p; // two\n");
+    becomes(
+        "",
+        "x.cpp",
+        "using a::p;\nusing a::p;\nusing a::b;\n",
+        "using a::b;\nusing a::p;\n",
+    );
+}
+
+#[test]
+fn raw_strings_change_only_when_the_configuration_asks_for_it() {
+    let code = "auto s = R\"cc(int   x;)cc\";\nauto t = R\"pb(a: 1   b: 2)pb\";\nauto u = PARSE_TEXT_PROTO(R\"(a: 1   b: 2)\");\n";
+    let text = |config: &str| formatted(config, "x.cpp", code, Limits::default()).unwrap();
+    assert_eq!(text("BasedOnStyle: Google\n"), code);
+    let asked = text(
+        "BasedOnStyle: Google\nRawStringFormats:\n  - Language: Cpp\n    Delimiters: [cc]\n    BasedOnStyle: google\n",
+    );
+    assert!(asked.contains("R\"cc(int x;)cc\""), "{asked}");
+    assert!(asked.contains("R\"pb(a: 1   b: 2)pb\""), "{asked}");
+}
+
+#[test]
+fn using_declarations_on_one_line_are_not_commented_out() {
+    let code = "using std::cout; using std::cin; // io\nint x;\n";
+    let text = formatted("BasedOnStyle: LLVM\n", "x.cpp", code, Limits::default()).unwrap();
+    assert!(text.contains("using std::cout;\n"), "{text}");
 }

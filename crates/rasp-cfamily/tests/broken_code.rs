@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 const STYLES: [&str; 5] = [
-    "BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\nEnumTrailingComma: Insert\n",
+    "BasedOnStyle: Google\nInsertBraces: true\nRemoveSemicolon: true\nEnumTrailingComma: Insert\nRawStringFormats:\n  - Language: Cpp\n    Delimiters: [cc]\n    BasedOnStyle: google\n",
     "BasedOnStyle: LLVM\nRemoveBracesLLVM: true\nRemoveParentheses: MultipleParentheses\nEnumTrailingComma: Remove\nCompactNamespaces: true\n",
     "BasedOnStyle: Mozilla\nRemoveParentheses: ReturnStatement\nQualifierAlignment: Left\nSortUsingDeclarations: Lexicographic\nReflowComments: Always\n",
     "BasedOnStyle: Microsoft\nQualifierAlignment: Right\nInsertBraces: true\nColumnLimit: 40\nIntegerLiteralSeparator: {Decimal: 3, Hex: 2}\n",

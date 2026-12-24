@@ -3,9 +3,10 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::analyzer::{Analyzer, Context, KeptLines};
 use crate::kinds::{Kind, TT};
@@ -146,9 +147,58 @@ pub fn used_names<'t>(
     names
 }
 
+fn defined_names(code: &str) -> FxHashSet<&str> {
+    code.match_indices("define")
+        .filter(|&(at, _)| {
+            let before = code.get(..at).unwrap_or_default();
+            before
+                .trim_end_matches([' ', '\t'])
+                .ends_with(['#', ':', '/'])
+        })
+        .filter_map(|(at, word)| {
+            let name = code.get(at + word.len()..)?.trim_start_matches([' ', '\t']);
+            let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
+            name.get(..end.unwrap_or(name.len()))
+        })
+        .collect()
+}
+
+fn loses_text(
+    declarations: &[UsingDeclaration<'_>],
+    sorted: &[UsingDeclaration<'_>],
+    code: &str,
+) -> bool {
+    let text = |declaration: &UsingDeclaration<'_>| {
+        let line = declaration.line;
+        code.get(line.first.loc.get() as usize..line.last().end_loc() as usize)
+    };
+    let is_shared = declarations
+        .iter()
+        .skip(1)
+        .any(|declaration| declaration.line.first.newlines_before.get() == 0);
+    if is_shared
+        && declarations
+            .iter()
+            .any(|declaration| declaration.line.last().is(TT::LineComment))
+    {
+        return true;
+    }
+    if sorted.len() == declarations.len() {
+        return false;
+    }
+    let kept: FxHashMap<&str, _> = sorted
+        .iter()
+        .map(|declaration| (declaration.label.as_str(), text(declaration)))
+        .collect();
+    declarations
+        .iter()
+        .any(|declaration| kept.get(declaration.label.as_str()) != Some(&text(declaration)))
+}
+
 fn breaks_a_dependency(
     declarations: &[UsingDeclaration<'_>],
     sorted: &[UsingDeclaration<'_>],
+    defined: &FxHashSet<&str>,
 ) -> bool {
     let places: FxHashMap<&str, usize> = sorted
         .iter()
@@ -166,6 +216,15 @@ fn breaks_a_dependency(
             used_names(codes, declaration.in_class)
         })
         .collect();
+    let is_defined = |name: &str| defined.contains(name);
+    if !defined.is_empty()
+        && names.iter().flatten().any(|name| {
+            name.scopes.iter().any(|scope| is_defined(scope))
+                || name.introduced.is_some_and(is_defined)
+        })
+    {
+        return true;
+    }
     let mut users: FxHashMap<&str, Vec<(usize, &UsingDeclaration<'_>)>> = FxHashMap::default();
     for (at, (declaration, names)) in declarations.iter().zip(&names).enumerate() {
         for scope in names.iter().flat_map(|name| &name.scopes) {
@@ -189,9 +248,10 @@ fn breaks_a_dependency(
     false
 }
 
-fn end_block(
+fn end_block<'a>(
     declarations: &mut Vec<UsingDeclaration<'_>>,
-    code: &str,
+    code: &'a str,
+    defined: &OnceCell<FxHashSet<&'a str>>,
     fixes: &mut Replacements,
     options: SortUsingDeclarationsOptions,
 ) {
@@ -205,7 +265,19 @@ fn end_block(
     let mut sorted = declarations.clone();
     sorted.sort_by(|left, right| compare_labels(&left.label, &right.label, options));
     sorted.dedup_by(|current, kept| current.label == kept.label);
-    if breaks_a_dependency(declarations, &sorted) {
+    let is_sorted = declarations.len() == sorted.len()
+        && declarations
+            .iter()
+            .zip(&sorted)
+            .all(|(old, new)| std::ptr::eq(old.line, new.line));
+    if is_sorted {
+        declarations.clear();
+        return;
+    }
+    let defined = defined.get_or_init(|| defined_names(code));
+    if loses_text(declarations, &sorted, code)
+        || breaks_a_dependency(declarations, &sorted, defined)
+    {
         declarations.clear();
         return;
     }
@@ -257,6 +329,7 @@ pub fn sort_using_declarations(
     let options = style.sort_using_declarations;
     let mut fixes = Replacements::default();
     let mut declarations: Vec<UsingDeclaration<'_>> = Vec::new();
+    let defined = OnceCell::new();
     let mut classes: Vec<bool> = Vec::new();
     for &line in lines {
         let first = line.first;
@@ -273,14 +346,14 @@ pub fn sort_using_declarations(
             || !line.starts_with((Kind::KwUsing,))
             || laid_out.keeps(first)
         {
-            end_block(&mut declarations, code, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, options);
             continue;
         }
         let is_in_another_body = declarations
             .last()
             .is_some_and(|last| last.line.level.get() != line.level.get());
         if first.newlines_before.get() > 1 || is_in_another_body {
-            end_block(&mut declarations, code, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, options);
         }
         let using_tok = if first.is(Kind::Comment) {
             first.next_non_comment()
@@ -288,7 +361,7 @@ pub fn sort_using_declarations(
             Some(first)
         };
         let Some(label) = using_tok.and_then(using_declaration_label) else {
-            end_block(&mut declarations, code, &mut fixes, options);
+            end_block(&mut declarations, code, &defined, &mut fixes, options);
             continue;
         };
         declarations.push(UsingDeclaration {
@@ -297,7 +370,7 @@ pub fn sort_using_declarations(
             in_class: classes.last().copied().unwrap_or_default(),
         });
     }
-    end_block(&mut declarations, code, &mut fixes, options);
+    end_block(&mut declarations, code, &defined, &mut fixes, options);
     fixes
 }
 

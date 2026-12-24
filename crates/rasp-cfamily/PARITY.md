@@ -85,6 +85,9 @@ Two more, found by hand:
 - With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values, before an `#else` or `#elif`, or when a value in another `#if` follows.
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
 - A `using` that is the body of an `if` or a loop is never sorted together with the next one, and `using` declarations keep their order when one of them names what another one brings in, as in `using q::E;` and `using E::x;`. clang-format sorts both, and another function can be called.
+- `using` declarations also keep their order when a macro of the file has one of their names, and a repeated one stays when its comment or its list of names differs.
+- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, and the arguments of a call. Order matters there. Only includes at the top of a file, in a namespace or in `extern "C"` are sorted.
+- With `BasedOnStyle: Google`, raw strings such as `R"pb(...)pb"` and `R"cc(...)cc"` stay as they are. clang-format changes their text, and so what the program reads or prints. They are formatted when `.clang-format` has its own `RawStringFormats`.
 - A comment on the line of the `}` that ends a namespace stays apart, as in `/* end of a */ }`. clang-format writes a second `// namespace a` behind it.
 - With `NumericLiteralCase` and `IntegerLiteralSeparator`, numbers in directives without an expression stay, such as `#line 10000` and `#pragma warning(disable : 10000)`.
 - With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.
@@ -174,6 +177,7 @@ The check stops these files, because clang-format changes their code. These are 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 - With `InsertBraces`, a label in front of a block or of `;` as the body of an `if` or a loop, as in `if (a) b: { c(); }`, and bodies nested more than about 110 levels deep.
+- `__asm` instructions without braces and without a semicolon, as in `__asm mov eax, 1`, with a statement on the next line.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
 - With `RemoveBracesLLVM`, a body in a lambda that starts in two branches of an `#if` and ends after it.
 - More than about 125 macro calls in a row without semicolons and with several on a line, as in `X(0) X(1) X(2)`. Each run of clang-format moves only one of them to its own line, and rasp stops after 128 runs.

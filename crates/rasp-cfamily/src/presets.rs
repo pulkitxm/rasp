@@ -18,15 +18,15 @@ use crate::style::{
     LanguageStandard, LineEndingStyle, MainIncludeCharDiscriminator, NamespaceIndentationKind,
     NumericLiteralCaseStyle, OperandAlignmentStyle, PPDirectiveIndentStyle, PackArgumentsStyle,
     PackConstructorInitializersStyle, PackParametersStyle, PointerAlignmentStyle,
-    QualifierAlignmentStyle, RawStringFormat, ReferenceAlignmentStyle, ReflowCommentsStyle,
-    RemoveParenthesesStyle, RequiresClausePositionStyle, RequiresExpressionIndentationKind,
-    ReturnTypeBreakingStyle, SeparateDefinitionStyle, ShortBlockStyle,
-    ShortCaseStatementsAlignmentStyle, ShortFunctionStyle, ShortIfStyle, ShortLambdaStyle,
-    ShortRecordStyle, SortIncludesOptions, SortJavaStaticImportOptions,
-    SortUsingDeclarationsOptions, SpaceAroundPointerQualifiersStyle, SpaceBeforeParensCustom,
-    SpaceBeforeParensStyle, SpaceInEmptyBracesStyle, SpacesInAnglesStyle, SpacesInLineComment,
-    SpacesInParensCustom, SpacesInParensStyle, TrailingCommaStyle, TrailingCommentsAlignmentKinds,
-    TrailingCommentsAlignmentStyle, UseTabStyle, WrapNamespaceBodyWithEmptyLinesStyle,
+    QualifierAlignmentStyle, ReferenceAlignmentStyle, ReflowCommentsStyle, RemoveParenthesesStyle,
+    RequiresClausePositionStyle, RequiresExpressionIndentationKind, ReturnTypeBreakingStyle,
+    SeparateDefinitionStyle, ShortBlockStyle, ShortCaseStatementsAlignmentStyle,
+    ShortFunctionStyle, ShortIfStyle, ShortLambdaStyle, ShortRecordStyle, SortIncludesOptions,
+    SortJavaStaticImportOptions, SortUsingDeclarationsOptions, SpaceAroundPointerQualifiersStyle,
+    SpaceBeforeParensCustom, SpaceBeforeParensStyle, SpaceInEmptyBracesStyle, SpacesInAnglesStyle,
+    SpacesInLineComment, SpacesInParensCustom, SpacesInParensStyle, TrailingCommaStyle,
+    TrailingCommentsAlignmentKinds, TrailingCommentsAlignmentStyle, UseTabStyle,
+    WrapNamespaceBodyWithEmptyLinesStyle,
 };
 
 const EMPTY_ONLY: ShortFunctionStyle = ShortFunctionStyle {
@@ -73,21 +73,6 @@ fn include_categories(items: &[(&str, i32)]) -> Vec<IncludeCategory> {
             regex_is_case_sensitive: false,
         })
         .collect()
-}
-
-fn raw_string_format(
-    language: LanguageKind,
-    delimiters: &[&str],
-    enclosing_functions: &[&str],
-    canonical_delimiter: &str,
-) -> RawStringFormat {
-    RawStringFormat {
-        language,
-        delimiters: strings(delimiters),
-        enclosing_functions: strings(enclosing_functions),
-        canonical_delimiter: canonical_delimiter.to_owned(),
-        based_on_style: "google".to_owned(),
-    }
 }
 
 fn split_empty_brace_wrapping() -> BraceWrapping {
@@ -452,30 +437,6 @@ pub fn google_style(language: LanguageKind) -> FormatStyle {
     style.objc_space_before_protocol_list = true;
     style.pack_constructor_initializers = PackConstructorInitializersStyle::NextLine;
     style.pointer_alignment = PointerAlignmentStyle::Left;
-    style.raw_string_formats = vec![
-        raw_string_format(
-            LanguageKind::Cpp,
-            &["cc", "CC", "cpp", "Cpp", "CPP", "c++", "C++"],
-            &[],
-            "",
-        ),
-        raw_string_format(
-            LanguageKind::TextProto,
-            &["pb", "PB", "proto", "PROTO"],
-            &[
-                "EqualsProto",
-                "EquivToProto",
-                "PARSE_PARTIAL_TEXT_PROTO",
-                "PARSE_TEST_PROTO",
-                "PARSE_TEXT_PROTO",
-                "ParseTextOrDie",
-                "ParseTextProtoOrDie",
-                "ParseTestProto",
-                "ParsePartialTestProto",
-            ],
-            "pb",
-        ),
-    ];
 
     style.spaces_before_trailing_comments = 2;
     style.standard = LanguageStandard::Auto;

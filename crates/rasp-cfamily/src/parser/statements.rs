@@ -250,7 +250,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             } else if tok.is(Kind::RSquare) {
                 depth -= 1;
                 if depth == 0 {
-                    return tokens.next().is_some_and(|tok| tok.is(Kind::RSquare));
+                    return tokens.next().is_some_and(|tok| tok.is(Kind::RSquare))
+                        && !tokens.next().is_some_and(|tok| tok.is(Kind::Semi));
                 }
             }
         }
