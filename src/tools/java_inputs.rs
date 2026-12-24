@@ -34,13 +34,31 @@ const PMD_FOLDERS: [&str; 2] = ["category", "rulesets"];
 )]
 static READS_MORE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)<!ENTITY|&#|<!DOCTYPE\s+\S+\s+SYSTEM|\x00|",
+        r"(?i)<!ENTITY|&#|\x00|",
         r"\b(?:doc|doc-available|document|collection|uri-collection|json-doc|transform|",
         r"unparsed-text[\w-]*|environment-variable|available-environment-variables|",
         r"current-[\w-]+|system-property|random-number-generator|load-xquery-module|",
         r"function-lookup)\s*(?:[(#]|<!--|\]\]>)",
     ))
     .expect("the pattern of inputs that cannot be followed compiles")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static DOCTYPE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?i-u)<!DOCTYPE(?-i:(\s+[\w.:-]+\s+PUBLIC\s+"(?:"#,
+        r"-//Checkstyle//DTD (?:Checkstyle Configuration 1\.[0-3]|",
+        r"ImportControl Configuration 1\.[0-5]|Package Names Configuration 1\.0|",
+        r"SuppressionFilter Configuration 1\.[0-2]|",
+        r"SuppressionXpathFilter (?:Experimental )?Configuration 1\.[12])|",
+        r"-//Puppy Crawl//DTD (?:Check Configuration 1\.[0-3]|Import Control 1\.[0-5]|",
+        r"Package Names 1\.0|Suppressions 1\.[0-2]|Suppressions Xpath (?:Experimental )?1\.[12])",
+        r#")//EN"\s+"https?://[^"]*"\s*>))?"#,
+    ))
+    .expect("the pattern of known document types compiles")
 });
 
 #[expect(
@@ -110,7 +128,15 @@ pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
     let is_source = path
         .extension()
         .is_some_and(|extension| extension == "java" || extension == "html");
-    !is_source && bytes.contains(&b'<') && READS_MORE.is_match(bytes)
+    !is_source
+        && bytes.contains(&b'<')
+        && (READS_MORE.is_match(bytes) || has_unknown_doctype(bytes))
+}
+
+fn has_unknown_doctype(bytes: &[u8]) -> bool {
+    DOCTYPE
+        .captures_iter(bytes)
+        .any(|found| found.get(1).is_none())
 }
 
 fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -271,7 +297,7 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{checkstyle_reads, expand, is_unset, is_url};
+    use super::{checkstyle_reads, expand, is_unset, is_url, reads_more};
     use crate::tools::checkstyle_config::Prepared;
     use std::path::Path;
 
@@ -289,6 +315,39 @@ mod tests {
         ));
         assert!(!is_unset("${checkstyle.a}/${user.dir}"));
         assert!(!is_unset("a.xml"));
+    }
+
+    #[test]
+    fn only_a_document_type_checkstyle_ships_is_followed() {
+        let known = r#"PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN""#;
+        let site = "https://checkstyle.org/dtds/configuration_1_3.dtd";
+        for (declared, is_followed) in [
+            (format!("<!DOCTYPE module {known}\n  \"{site}\">"), true),
+            (
+                "<!DOCTYPE suppressions PUBLIC \"-//Puppy Crawl//DTD Suppressions 1.1//EN\" \"http://www.puppycrawl.com/dtds/suppressions_1_1.dtd\">"
+                    .to_owned(),
+                true,
+            ),
+            (String::new(), true),
+            (format!("<!DOCTYPE module {known} \"checks.dtd\">"), false),
+            (
+                format!("<!DOCTYPE module PUBLIC \"-//acme//checks//EN\" \"{site}\">"),
+                false,
+            ),
+            (
+                format!("<!DOCTYPE module PUBLIC '-//acme//checks//EN' \"{site}\">"),
+                false,
+            ),
+            ("<!DOCTYPE module SYSTEM \"checks.dtd\">".to_owned(), false),
+            (format!("<!DOCTYPE module {known} \"{site}\" []>"), false),
+        ] {
+            let text = format!("<?xml version=\"1.0\"?>\n{declared}\n<module name=\"Checker\"/>");
+            assert_eq!(
+                !reads_more(Path::new("checks.xml"), text.as_bytes()),
+                is_followed,
+                "{declared}"
+            );
+        }
     }
 
     #[test]
