@@ -700,7 +700,7 @@ fn powershell_steps_do_not_end_up_in_bash() {
     write(
         root,
         CI,
-        "on: push\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: $env:FOO = 'x'\n      - run: echo bash\n        shell: bash\n",
+        "on: push\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: $env:FOO = 'x'\n      - run: printf bash\n        shell: bash\n",
     );
     let out = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
@@ -769,7 +769,7 @@ fn a_step_left_with_a_comment_is_valid() {
         root,
         CI,
         &workflow(
-            "      - run: |\n          # needed by the tests\n          sudo apt-get install -y libssl-dev\n      - run: '# nothing'\n        env:\n          A: b\n      - run: echo ran\n",
+            "      - run: |\n          # needed by the tests\n          sudo apt-get install -y libssl-dev\n      - run: '# nothing'\n        env:\n          A: b\n      - run: printf ran\n",
         ),
     );
     drop(ok(root, &["ci", "import"]));
@@ -803,7 +803,7 @@ fn a_variable_of_the_runner_only_blocks_the_lines_that_read_it() {
     write(
         root,
         ".gitlab-ci.yml",
-        "variables:\n  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n  FULL: x/$IMAGE_TAG\ntest:\n  script:\n    - echo run the tests\n    - echo build $FULL\nflaky:\n  script: [exit 3]\n  allow_failure:\n    exit_codes: 3\n",
+        "variables:\n  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n  FULL: x/$IMAGE_TAG\ntest:\n  script:\n    - printf 'run the tests'\n    - echo build $FULL\nflaky:\n  script: [exit 3]\n  allow_failure:\n    exit_codes: 3\n",
     );
     let out = ok(root, &["ci", "import"]);
     let config = read(root, "rasp.toml");
@@ -868,7 +868,7 @@ fn gitlab_includes_literal_variables_and_folders_are_followed() {
     write(
         root,
         ".gitlab-ci.yml",
-        "include:\n  - local: 'ci/*.yml'\n  - local: 'more/**.yml'\nvariables:\n  PATTERN: {value: 'a$b', expand: false}\n  USES: \"x-$PATTERN\"\nseen:\n  script:\n    - test \"$PATTERN\" = 'a$b'\n    - test \"$USES\" = 'x-a$b'\nshared:\n  script:\n    - cd web\n    - rm -rf src\n  artifacts:\n    reports: {dotenv: build.env}\n",
+        "include:\n  - local: 'ci/*.yml'\n  - local: 'more/**.yml'\nvariables:\n  PATTERN: {value: 'a$b', expand: false}\n  USES: \"x-$PATTERN\"\nseen:\n  script:\n    - test \"$PATTERN\" = 'a$b'\n    - test \"$USES\" = 'x-a$b'\nshared:\n  script:\n    - cd web\n    - rm -rf src\n    - printf rest\n  artifacts:\n    reports: {dotenv: build.env}\nhollow:\n  script:\n    - cd web\n    - rm -rf src\n",
     );
     write(root, "ci/one.yml", "one:\n  script: [echo one]\n");
     write(root, "ci/deep/two.yml", "two:\n  script: [echo two]\n");
@@ -883,6 +883,8 @@ fn gitlab_includes_literal_variables_and_folders_are_followed() {
     assert!(!config.contains("rm -rf src"), "{config}");
     assert!(shown.contains("rm -rf src"), "{shown}");
     assert!(shown.contains("dotenv"), "{shown}");
+    assert!(!config.contains("[tasks.hollow]"), "{config}");
+    assert!(shown.contains("hollow: has no command"), "{shown}");
     drop(ok(root, &["ci", "--job", "seen"]));
 }
 

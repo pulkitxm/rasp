@@ -618,7 +618,10 @@ impl Reader<'_> {
             found.leave_out(name, "after_script", "cleans up after the hosted run");
         }
         let (installs, step) = commands::split_installs(Step::plain(kept.join("\n")));
-        let Some(step) = step.filter(|step| !step.run.trim().is_empty()) else {
+        let Some(step) = step.filter(|step| {
+            let is_empty = found.has_left_out(name) && commands::only_prepares(&step.run);
+            !step.run.trim().is_empty() && !is_empty
+        }) else {
             found.leave_out(name, "", "has no command to run on this machine");
             return None;
         };

@@ -40,6 +40,9 @@
     "agents": {
       "$ref": "#/$defs/Agents"
     },
+    "ci": {
+      "$ref": "#/$defs/CiConfig"
+    },
     "fmt": {
       "$ref": "#/$defs/FmtConfig"
     },
@@ -255,6 +258,19 @@
         "autofix": {
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "CiConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       }
     },

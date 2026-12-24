@@ -691,10 +691,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     When the key matches a stored passing run, the task is marked{" "}
     <code>cached</code>: its log and findings are replayed and its outputs are
     copied back, rewriting only files that differ. Failed runs are never stored,
-    and a failure removes a pass stored for the same files.
-    Because every key includes the keys of its dependencies, a change anywhere
-    upstream runs everything downstream again, and a task that depends on an
-    uncached task is not cached either.
+    and a failure removes a pass stored for the same files. Because every key
+    includes the keys of its dependencies, a change anywhere upstream runs
+    everything downstream again, and a task that depends on an uncached task is
+    not cached either.
   </p>
   <p>
     Results live under <code>.rasp/cache</code> in the project root, which

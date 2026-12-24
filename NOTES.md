@@ -8,6 +8,11 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - `source` marks a task as owned by the import. A second import rewrites or removes only those. Tasks a person wrote are never touched, and an imported task that a hand-written one still uses is kept.
 - A name that is taken, or that is a built-in step such as `lint`, gets the prefix `ci-`.
 - Everything that could lose work or reach outside the project is left out and listed: git commands that write, broad `rm`, `sudo`, system packages, toolchain changes, publishing, deploys, scripts piped from the network. A flat script loses only its install lines; any other script is left out whole.
+- Only commands rasp knows to be local, and can follow to the end, are imported. A list of dangerous commands was tried first; reviews kept finding ways around it (scripts named through variables, loops, make pattern rules, wrappers). An unknown command is left out with its name, and `allow` under `[ci]` accepts it. `allow` never accepts a known risk.
+- A variable stands for every value the script may have given it. When a command depends on one that is not known, it is left out.
+- `rm` of a folder git ignores is refused unless its name says that a build makes it: `data/` may hold work of a person.
+- When a job loses steps and only `cd`, `echo` and the like are left, it is not imported. An empty task that passes would look like a check.
+- What stays unseen: what a known program does, and Python, Node and other scripts, which are only searched for calls that publish or push.
 - Dependency installs at the start of a job become shared `setup` tasks. Two jobs that both run `npm ci` in one folder would otherwise delete each other's `node_modules`.
 - `needs.*.outputs.*` in a condition counts as true: such gates exist to skip work that is not needed, and locally the cache does that.
 - Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.

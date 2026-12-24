@@ -371,7 +371,7 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
     };
     let listed = match tool {
         "make" => made(&project, &text),
-        "just" => justs(&text),
+        "just" => in_justfile(&text),
         _ => match yaml::parse(&text, "Taskfile") {
             Ok(parsed) => tasks(&parsed),
             Err(_) => return Some("runs targets of a file rasp cannot read".to_owned()),
@@ -468,7 +468,7 @@ fn made(project: &Project, text: &str) -> Listed {
     }
 }
 
-fn justs(text: &str) -> Listed {
+fn in_justfile(text: &str) -> Listed {
     let at_start = text
         .lines()
         .filter(|line| !line.starts_with([' ', '\t']))
@@ -776,7 +776,7 @@ pub(super) fn just(root: &Root) -> Result<Found> {
     let Some((file, text)) = first_file(root, JUSTFILES)? else {
         return Ok(Found::default());
     };
-    let listed = justs(&text);
+    let listed = in_justfile(&text);
     Ok(jobs(
         &listed.targets,
         &Runner {

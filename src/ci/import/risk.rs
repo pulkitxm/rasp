@@ -734,8 +734,10 @@ impl Project {
         };
         path.strip_prefix(root).is_ok_and(|inside| {
             let inside = inside.to_string_lossy();
-            !inside.is_empty()
-                && crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", &inside])
+            let folder = format!("{inside}/");
+            let is_listed =
+                |path: &str| crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", path]);
+            !inside.is_empty() && (is_listed(&inside) || is_listed(&folder))
         })
     }
 
@@ -746,11 +748,11 @@ impl Project {
             || target.split('/').any(|part| {
                 let part = part.to_ascii_lowercase();
                 super::GENERATED.contains(&part.as_str())
-                    || part.starts_with('.') && !part.starts_with(".env")
+                    || part.len() > 2 && part.starts_with('.') && !part.starts_with(".env")
                     || part.ends_with('~')
                     || MADE_AGAIN.iter().any(|made| part.contains(made))
             });
-        !is_made && (self.is_ignored(target) || self.is_ignored(&format!("{target}/")))
+        !is_made && self.is_ignored(target)
     }
 
     fn may_be_your_settings(&self, target: &str, is_copied: bool) -> bool {
@@ -2404,11 +2406,7 @@ mod tests {
             ),
             ("tool.py", "print(1)\n"),
         ]);
-        std::fs::write(
-            dir.path().join("latin"),
-            b"#!/bin/sh\n# caf\xe9\ngit push\n",
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("latin"), b"#!/bin/sh\n# \xe9\ngit push\n").unwrap();
         for script in [
             "yarn run ship",
             "yarn ship",

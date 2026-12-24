@@ -7,7 +7,6 @@ imported 6 tasks from .gitlab-ci.yml into rasp.toml
   flaky (not in the ci pipeline: it is allowed to fail; run it with `rasp ci --job flaky`)
 left out, these stay on your hosted CI:
   include / Security/SAST.gitlab-ci.yml: is not a file of this project
-  pages-build / ./build.sh: `./build.sh` runs a script that is not in the project yet (./build.sh)
   test / apt-get install -y sqlite3: `apt-get install -y sqlite3` changes the system, install what it needs yourself
   test / after_script: cleans up after the hosted run
   upload / curl --header "Token: $UPLOAD_TOKEN" https://ledger.example.com/upload: needs the secret UPLOAD_TOKEN

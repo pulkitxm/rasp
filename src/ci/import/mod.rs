@@ -128,6 +128,10 @@ impl Found {
         }
     }
 
+    fn has_left_out(&self, job: &str) -> bool {
+        self.left_out.iter().any(|item| item.job == job)
+    }
+
     fn note(&mut self, note: impl Into<String>) {
         let note = note.into();
         if !self.notes.contains(&note) {

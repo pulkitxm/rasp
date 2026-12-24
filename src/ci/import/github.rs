@@ -428,6 +428,10 @@ impl Reader<'_> {
             ));
         }
         self.without_powershell(shown, &mut built.steps);
+        let is_empty = |step: &Step| commands::only_prepares(&step.run);
+        if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
+            built.steps.clear();
+        }
         let settings = commands::settings(&env.known);
         for install in &mut built.installs {
             install.env.clone_from(&settings);
