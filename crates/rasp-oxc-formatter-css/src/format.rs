@@ -1040,10 +1040,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && !(less
                         && !in_value
                         && reads_address_as_call(&source[statement..at], has_call, has_address))
+                    && !(source[..at].last().is_some_and(u8::is_ascii_whitespace)
+                        && source[..at].trim_ascii_end().ends_with(b"\\"))
                     && !source[..at].last().is_some_and(|&byte| {
                         byte == b'.'
                             || byte.is_ascii_alphanumeric()
-                            || b"-_".contains(&byte)
+                            || b"-_#".contains(&byte)
                             || !byte.is_ascii()
                     });
                 if less
@@ -1081,7 +1083,8 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
 
             b'@' if source.get(at + 1) == Some(&b'{') => {
                 has_call = true;
-                at = end_of(2, b"}");
+                let end = at + 2 + name_length(&source[at + 2..]);
+                at = if source.get(end) == Some(&b'}') { end + 1 } else { at + 1 };
             }
             b'@' => {
                 has_call = true;
@@ -1128,9 +1131,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b'(' => {
                 has_call = true;
                 let name = name_before(&source[..at]);
-                if name.len() > 4 && name[..4].eq_ignore_ascii_case(b"nth-") {
-                    let start = after_blanks(source, at + 1, variant);
-                    if source.get(start) == Some(&b'+') && lone_hyphen(start + 1) {
+                let start = after_blanks(source, at + 1, variant);
+                if source.get(start) == Some(&b'+') && lone_hyphen(start + 1) {
+                    let written =
+                        source[statement..at].rsplit(|byte| b":/ \t\n".contains(byte)).next();
+                    let name = without_escapes(written.unwrap_or_default());
+                    if name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"nth-")) {
                         return Some(offsets((start, start + 2)));
                     }
                 }

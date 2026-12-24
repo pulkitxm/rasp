@@ -137,9 +137,17 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     // String params with a comment: as written (Prettier's raw `node.params`).
     // A `//` right before the `;` would swallow it, the structured printers below place it.
     let is_open = || {
+        let in_address = |comment: &comments::CssComment| {
+            let before = source.slice_range(name_span.end, comment.span.start);
+            let last = before.rsplit(')').next().unwrap_or(before);
+            let last = last.cow_to_ascii_lowercase();
+            last.split_once("url(")
+                .is_some_and(|(_, address)| !address.trim_ascii_start().starts_with(['"', '\'']))
+        };
         at_rule.block.is_none()
-            && unclosed(source.slice_range(name_span.end, region_end), f.options().variant)
+            && (unclosed(source.slice_range(name_span.end, region_end), f.options().variant)
                 .is_some()
+                || f.context().comments().iter_before(region_end).any(in_address))
     };
     if has_params_comments && is_open()
         || has_params_comments
@@ -822,6 +830,9 @@ fn write_token_value<'a>(
     let write_dropped = move |f: &mut CssFormatter<'_, 'a>| {
         if let Some(comma) = dropped_comma {
             value::flush_comments_before(comma, f);
+            if !top_level {
+                write!(f, ",");
+            }
         }
     };
 
@@ -1099,7 +1110,7 @@ fn write_token_run<'a>(
                 && is_glued(run[j - 1].span, tok.span)
                 && source.text_for(&to_span(run[j - 1].span)).eq_ignore_ascii_case("url")
                 && !matches!(inner.first().map(|t| &t.token), Some(Token::Str(_)))
-                && !has_comments_between(tok.span.start, run[k - 1].span.end, f);
+                && !source.slice_range(tok.span.start, run[k - 1].span.end).contains('\n');
             if is_plain_url {
                 let url = oxc_span::Span::new(tok.span.start, run[k - 1].span.end);
                 value::write_verbatim(url, f);
@@ -1121,11 +1132,6 @@ fn write_token_run<'a>(
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write!(f, soft_line_break());
                     write_token_value(inner, false, f);
-                    if (open == "{" || inner.len() == 1)
-                        && matches!(inner.last().map(|token| &token.token), Some(Token::Comma(_)))
-                    {
-                        write!(f, ",");
-                    }
                     value::flush_trailing_value_comments(close_start, f);
                 });
                 write!(
@@ -1162,7 +1168,10 @@ fn write_token_run<'a>(
             }
             Token::Dimension(_) => {
                 let d = tok.dimension(source.as_str()).unwrap();
-                write!(f, text(arena_cow_str(&value::print_unit_number(d.value.raw), f)));
+                write!(
+                    f,
+                    text(arena_cow_str(&value::print_unit_number(d.value.raw, d.unit.raw), f))
+                );
                 write!(f, text(d.unit.raw));
             }
             Token::Percentage(_) => {

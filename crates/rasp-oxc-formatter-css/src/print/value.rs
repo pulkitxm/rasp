@@ -44,7 +44,8 @@ use crate::{
     context::CssFormatContext,
     format::{to_span, unclosed},
     print::{
-        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less,
+        CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
+        less,
         operator::operator_gaps,
         pair::{Frame, write_pair},
         scss,
@@ -87,12 +88,27 @@ fn canonical_unit(lowercased: &str) -> Option<&'static str> {
     }
 }
 
+/// `s-.1` ends in a name and `5e+.1` in a unit, which a zero before the dot would change.
+fn continues_name(number: Span, source: SourceText<'_>) -> bool {
+    let raw = source.text_for(&number);
+    let before = &source.as_bytes()[..number.start as usize];
+    let is_name = |byte: &u8| *byte == b'_' || byte.is_ascii_alphanumeric() || !byte.is_ascii();
+    let name = if raw.starts_with('.') { before.strip_suffix(b"-") } else { Some(before) };
+    if raw.starts_with('.') && matches!(before, [.., b'e' | b'E', b'+']) {
+        return true;
+    }
+    raw.trim_start_matches('-').starts_with('.')
+        && name.is_some_and(|name| name.last().is_some_and(is_name))
+}
+
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
     let after = &source.as_bytes()[number.span.end as usize..];
     let next = after.first();
-    if matches!(after, [b'.', digit, ..] if digit.is_ascii_digit()) {
+    if continues_name(to_span(number.span), source)
+        || matches!(after, [b'.', digit, ..] if digit.is_ascii_digit())
+    {
         write!(f, text(raw));
         return;
     }
@@ -103,16 +119,18 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     }
 }
 
-/// A dot at the end stays before a unit: `1.x` is no `1x`.
-pub(super) fn print_unit_number(raw: &str) -> Cow<'_, str> {
-    if raw.ends_with('.') { Cow::Borrowed(raw) } else { print_css_number(raw) }
+/// A dot at the end stays before a unit: `1.x` is no `1x`, and `5e0e6` is no `5e6`.
+pub(super) fn print_unit_number<'a>(raw: &'a str, unit: &str) -> Cow<'a, str> {
+    let has_two_exponents = matches!(unit.as_bytes(), [b'e' | b'E', b'0'..=b'9' | b'-', ..])
+        && raw.contains(['e', 'E']);
+    if raw.ends_with('.') || has_two_exponents { Cow::Borrowed(raw) } else { print_css_number(raw) }
 }
 
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     let number = source.text_for(&to_span(dimension.value.span));
-    if number.ends_with('.') {
-        write!(f, text(number));
+    if number.ends_with('.') || number.contains(['e', 'E']) {
+        write!(f, text(arena_cow_str(&print_unit_number(number, dimension.unit.name), f)));
     } else {
         write_number(&dimension.value, f);
     }
@@ -148,11 +166,17 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
             write_verbatim_value(span, f);
         }
         Token::Number(_) => {
-            write!(f, text(arena_cow_str(&print_css_number(source.text_for(&span)), f)));
+            let raw = source.text_for(&span);
+            let printed =
+                if continues_name(span, source) { raw.into() } else { print_css_number(raw) };
+            write!(f, text(arena_cow_str(&printed, f)));
         }
         Token::Dimension(_) => {
             let dimension = tok.dimension(source.as_str()).unwrap();
-            write!(f, text(arena_cow_str(&print_unit_number(dimension.value.raw), f)));
+            write!(
+                f,
+                text(arena_cow_str(&print_unit_number(dimension.value.raw, dimension.unit.raw), f))
+            );
             let unit_start = span.end - u32::try_from(dimension.unit.raw.len()).unwrap();
             print_unit(without_escape_end(Span::new(unit_start, span.end), source), f);
         }
@@ -480,7 +504,7 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                     let printed = if unit.is_empty() && ends_word {
                         print_css_number(number)
                     } else {
-                        print_unit_number(number)
+                        print_unit_number(number, unit)
                     };
                     changed |= matches!(printed, Cow::Owned(_));
                     out.push_str(&printed);
@@ -1169,7 +1193,10 @@ pub(super) fn write_declaration_value<'a>(
         return;
     }
 
-    if holds_loose_address(values, f.context().source_text()) {
+    let divides_nothing = f.options().variant == CssVariant::Scss
+        && values.len() > 1
+        && f.context().source_text().text_for(&to_span(values[values.len() - 1].span())) == "/";
+    if divides_nothing || holds_loose_address(values, f.context().source_text()) {
         let start = to_span(values[0].span()).start;
         write_verbatim(Span::new(start, values[values.len() - 1].span().end), f);
         if let Some(bound) = ctx.tail_bound {
@@ -3607,14 +3634,13 @@ fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
     let is_computed = match variant {
         CssVariant::Css => false,
-        CssVariant::Scss => address.split("#{").enumerate().any(|(i, part)| {
-            let written =
-                if i == 0 { part } else { part.split_once('}').map_or("", |(_, rest)| rest) };
-            written.contains('$')
-        }),
+        CssVariant::Scss => address.starts_with('$'),
         CssVariant::Less => address.contains('@'),
     };
+    let is_quoted = address.starts_with(['"', '\'']);
     if variant == CssVariant::Scss && address.starts_with("//")
+        || variant == CssVariant::Css && !is_quoted && address.contains("/*")
+        || address.starts_with("/*")
         || address.starts_with([':', ';', '+', '*', '%', '{', '}'])
         || closes_unopened(address)
     {
@@ -3650,7 +3676,11 @@ pub(super) fn write_function<'a>(
     // An interpolated name (`foo#{/* c */ $x}(...)`) prints its comments as written
     write_verbatim(name_span, f);
 
-    if func.args.is_empty() {
+    let is_loose = |f: &CssFormatter<'_, 'a>| {
+        let call = f.context().source_text().text_for(&to_span(func.span()));
+        has_loose_address(call, f.options().variant)
+    };
+    if func.args.is_empty() && !(is_url && is_loose(f)) {
         write!(f, "(");
         // The comments are the body, glued (`f(/* c */)`, as Prettier)
         let r_paren = func.span().end.saturating_sub(1);
@@ -3681,14 +3711,13 @@ pub(super) fn write_function<'a>(
                     )
                 )
         });
-        if holds_sign
-            || has_loose_address(source.text_for(&to_span(func.span())), f.options().variant)
-        {
+        if holds_sign || is_loose(f) {
             let start = name_span.end + 1;
             let inner = source.slice_range(start, func.span().end.saturating_sub(1));
             let start =
                 start + u32::try_from(inner.len() - inner.trim_ascii_start().len()).unwrap();
-            let span = Span::sized(start, u32::try_from(inner.trim_ascii().len()).unwrap());
+            let span =
+                Span::sized(start, u32::try_from(at_rule::trim_prelude(inner).len()).unwrap());
             let ends_in_comment = f
                 .context()
                 .comments()
@@ -3953,7 +3982,7 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
                     // Prettier keeps the raw url contents verbatim.
                     if matches!(f.options().variant, crate::options::CssVariant::Scss)
                         && ![" ", "/+", "+/"].iter().any(|kept| trimmed.contains(kept))
-                        && !trimmed.starts_with(['+', ':'])
+                        && (trimmed.starts_with('$') || trimmed.contains(['"', '\'']))
                         && !closes_unopened(trimmed)
                         && !trimmed.ends_with('+')
                         && let Some(spaced) = spaced_concatenation(trimmed)
@@ -3996,6 +4025,7 @@ fn spaced_concatenation(url: &str) -> Option<String> {
             _ => {}
         }
         if c == '+' && is_code {
+            names_all &= previous.is_alphanumeric() || "-_.)}\"'%".contains(previous);
             spaced.push_str(" + ");
         } else {
             spaced.push(c);

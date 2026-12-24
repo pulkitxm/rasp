@@ -366,3 +366,17 @@ fn an_unknown_rule_that_ends_after_a_comment_gets_one_semicolon() {
     let once = "@a url(#{}// k)\n*;\n";
     assert_formats("a.scss", "@a url(#{}// k)\n*", once);
 }
+
+#[test]
+fn a_number_never_takes_part_of_the_name_beside_it() {
+    let expected = "a {\n  b: 5e0e6;\n  c: : s-.1;\n  d: 5em;\n  e: 1 -0.5;\n}\n";
+    assert_formats("a.css", "a{b:5e0e6;c: :s-.1;d:5e0em;e:1 -.5}", expected);
+}
+
+#[test]
+fn an_address_in_an_unknown_rule_or_block_keeps_its_comment_signs() {
+    let rule = "@b \"\"url(x/**/);\n";
+    assert_formats("a.scss", "@b\"\"url(x/**/);", rule);
+    let block = "{\n  --: {\n    : url(/**/b);\n  };\n}\n";
+    assert_formats("a.css", "{--:{:url(/**/b)}}", block);
+}

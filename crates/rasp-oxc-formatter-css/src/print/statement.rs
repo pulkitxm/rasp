@@ -1027,7 +1027,9 @@ fn respace_value_tokens(v: &str) -> String {
                 && !bytes[i].is_ascii_whitespace()
                 && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'))
             {
-                i = string_end(bytes, i);
+                let is_address = bytes[i] == b'(' && value::ends_with_url(&bytes[..i]);
+                let end = is_address.then(|| memchr::memchr(b')', &bytes[i..])).flatten();
+                i = end.map_or_else(|| string_end(bytes, i), |end| i + end);
             }
         }
         if last_was_token {

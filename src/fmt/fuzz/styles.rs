@@ -154,7 +154,7 @@ impl Reader<'_> {
         };
         let is_empty = self.rest.get(2..).is_some_and(|rest| {
             let start = rest.trim_start();
-            start.starts_with('}') || self.dialect == Dialect::Less && name(start) == 0
+            start.starts_with('}') || self.dialect == Dialect::Less && name(rest) == 0
         });
         if !is_empty && opens.iter().any(|open| self.rest.starts_with(open)) {
             self.open.push('#');
@@ -434,21 +434,22 @@ fn address(text: &str, dialect: Dialect) -> Option<usize> {
     }
     let mut chars = body.char_indices().peekable();
     let mut depth = 0_usize;
+    let mut blank = None;
     while let Some((at, c)) = chars.next() {
         let next = chars.peek().map(|&(_, next)| next);
         match c {
             '\\' => drop(chars.next()),
             '#' if dialect == Dialect::Scss && next == Some('{') => depth += 1,
             '}' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && c.is_ascii_whitespace() && at >= body.len() - start.len() => {
+                blank = blank.or(Some(at));
+            }
             '"' | '\'' | '(' if depth == 0 => return None,
             ')' if depth == 0 => {
-                let line = body
-                    .get(..at)?
-                    .split_once("//")
-                    .map_or("", |(_, line)| line);
+                let written = body.get(..at)?;
                 let is_split = dialect == Dialect::Scss
-                    && line.contains('\n')
-                    && line.trim_end().contains('\n');
+                    && written.contains("//")
+                    && blank.is_some_and(|blank| blank < written.trim_end().len());
                 return (!is_split).then_some(opened + at + 1);
             }
             _ => {}
@@ -465,7 +466,16 @@ fn units(pieces: &[Piece]) -> Vec<String> {
     for (at, piece) in pieces.iter().enumerate() {
         match piece.kind {
             Kind::Sign('(' | '[') | Kind::Opens(_) => depth += 1,
-            Kind::Sign(')' | ']') | Kind::Closes => depth = depth.saturating_sub(1),
+            Kind::Sign(')' | ']') | Kind::Closes => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && piece.kind == Kind::Sign(')') {
+                    let call = pieces.get(start..=at).unwrap_or_default();
+                    if calls_with_rules(call) {
+                        statement(call, false, custom > 0, &mut found);
+                        start = at + 1;
+                    }
+                }
+            }
             Kind::Sign(end @ (';' | '{' | '}')) if depth == 0 => {
                 let pieces = pieces.get(start..at).unwrap_or_default();
                 statement(pieces, end == '{', custom > 0, &mut found);
@@ -542,6 +552,13 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
     }
 }
 
+fn calls_with_rules(pieces: &[Piece]) -> bool {
+    matches!(pieces, [name, paren, ..]
+        if matches!(&name.kind, Kind::Word(name) if !name.starts_with('@'))
+            && paren.kind == Kind::Sign('('))
+        && pieces.iter().any(|piece| piece.kind == Kind::Sign('{'))
+}
+
 fn holds_loose_number(pieces: &[Piece]) -> bool {
     let mut depth = 0_usize;
     pieces.iter().skip(2).any(|piece| {
@@ -593,7 +610,7 @@ fn statement(pieces: &[Piece], has_block: bool, is_custom: bool, found: &mut Vec
             .into_iter()
             .flatten()
             .find(|next| next.kind != Kind::Sign(','))
-            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | ';')));
+            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | '}' | ';')));
         found.push(match &piece.kind {
             Kind::Sign(',') if closes && !is_single(pieces, at) => continue,
             Kind::Sign(',')
