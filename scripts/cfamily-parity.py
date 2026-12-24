@@ -30,6 +30,7 @@ FILES_PER_PACKAGE = 150
 LARGEST_FILE = 400_000
 MOST_RUNS = 16
 FILES_PER_CALL = 25
+MOST_MEMORY = 6 << 30
 
 
 def main():
@@ -178,7 +179,7 @@ def run_clang_format(clang_format, folder, names):
 
 def call(clang_format, folder, names):
     run = subprocess.run(
-        [clang_format, "-i", *names],
+        ["prlimit", f"--as={MOST_MEMORY}", clang_format, "-i", *names],
         cwd=folder,
         stdin=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
