@@ -418,10 +418,6 @@ die(
 
 rasp leaves the comma out when the project's PHP version is older than 8.4.
 
-## PHP: code nested too deep to format safely is left as it is
-
-mago 1.66.3 copies the arguments of some calls two or three times, when the first of two arguments or the last one may take several lines and mago has to choose where to break, such as `f([1] + $a)` or `f(1, 2, function () {})`. Such calls inside each other multiply the copies, so a dozen of them need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and 13 such calls inside each other, or 7 when each of them copies three times. A small file at that limit takes less than 300 MB.
-
 ## PHP: code that mago reads in another order than PHP is left as it is
 
 mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
@@ -429,6 +425,10 @@ mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanc
 ## PHP: only the formatter's part of a mago config is checked
 
 mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+
+## PHP: a file mago cannot finish is left as it is
+
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -451,7 +451,7 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 

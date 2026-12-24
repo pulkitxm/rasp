@@ -4644,6 +4644,7 @@ dependencies = [
  "biome_json_formatter",
  "biome_json_parser",
  "biome_languages",
+ "blake3",
  "bpaf",
  "camino",
  "clap",

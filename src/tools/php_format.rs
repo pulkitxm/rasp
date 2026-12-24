@@ -1,8 +1,11 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Error, Result, anyhow, bail};
 use mago_allocator::LocalArena;
 use mago_database::exclusion::Exclusion;
 use mago_database::file::File;
@@ -12,28 +15,152 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_span::HasSpan as _;
-use mago_syntax::cst::{
-    Access, Argument, ArgumentList, Call, Construct, Expression, Literal, Node, Program,
-};
+use mago_syntax::cst::{Construct, Expression, Literal, Node, Program};
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
 use mago_syntax::token::TokenKind;
 use mago_syntax_core::input::Input;
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
 use super::tool_key::Key;
-use crate::fmt::depth::MAX_NESTING;
+use crate::child::Stopped;
 
-const MAX_TREE_DEPTH: usize = 5_000;
-const MAX_TYPE_MEMBERS: usize = 8_000;
-const MAX_COPIED_NODES: u64 = 500_000;
-const MAX_COPIES: u64 = 8;
+pub(crate) const CHILD: &str = "--serve-php-format";
+const STACK: usize = 256 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+enum Progress {
+    Started(usize),
+    Finished(usize, Result<String, String>),
+}
+
+pub(crate) fn serve() -> Result<()> {
+    let sources: Vec<(OsString, String)> = serde_json::from_reader(std::io::stdin().lock())?;
+    let note = |progress: &Progress| -> Result<()> {
+        let mut line = serde_json::to_vec(progress)?;
+        line.push(b'\n');
+        let mut stdout = std::io::stdout().lock();
+        stdout.write_all(&line)?;
+        Ok(stdout.flush()?)
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || {
+                for (at, (path, text)) in sources.iter().enumerate() {
+                    note(&Progress::Started(at))?;
+                    let formatted =
+                        format_here(Path::new(path), text).map_err(|error| format!("{error:#}"));
+                    note(&Progress::Finished(at, formatted))?;
+                }
+                Ok(())
+            })?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn crash(output: &Output) -> String {
+    let reason = super::reason(output);
+    if output.status.success() {
+        "mago's formatter returned no result".to_owned()
+    } else if reason.contains("overflowed its stack") {
+        "mago's formatter ran out of stack".to_owned()
+    } else {
+        format!("mago's formatter crashed: {reason}")
+    }
+}
+
+struct Attempt {
+    started: Option<usize>,
+    finished: BTreeMap<usize, Result<String, String>>,
+    problem: String,
+    worth_a_retry: bool,
+}
+
+fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
+    let sources: Vec<(&OsStr, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_os_str(), *text))
+        .collect();
+    let ended = crate::child::output(
+        crate::child::rasp()?.arg(CHILD),
+        Some(&serde_json::to_string(&sources)?),
+        crate::child::Limits::since_output(),
+    );
+    let (said, problem, worth_a_retry) = match ended {
+        Ok(output) => {
+            let problem = crash(&output);
+            (output.stdout, problem, false)
+        }
+        Err(error) => {
+            let mut stopped = error.downcast::<Stopped>()?;
+            let said = stopped.take_stdout();
+            let of_memory = !stopped.ran_out_of_time();
+            (said, stopped.of("mago's formatter").to_string(), of_memory)
+        }
+    };
+    let mut attempt = Attempt {
+        started: None,
+        finished: BTreeMap::new(),
+        problem,
+        worth_a_retry,
+    };
+    for line in said.split(|byte| *byte == b'\n') {
+        match serde_json::from_slice(line) {
+            Ok(Progress::Started(at)) => attempt.started = Some(at),
+            Ok(Progress::Finished(at, result)) => {
+                attempt.started = None;
+                drop(attempt.finished.insert(at, result));
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(attempt)
+}
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+    let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
+    let mut waiting: Vec<usize> = (0..files.len()).collect();
+    let mut at_once = files.len();
+    while !waiting.is_empty() {
+        let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();
+        let chosen: Vec<(&Path, &str)> = batch
+            .iter()
+            .filter_map(|at| files.get(*at).copied())
+            .collect();
+        let mut tried = attempt(&chosen)?;
+        let settled = tried.finished.len();
+        let mut again = Vec::new();
+        for (place, at) in batch.iter().copied().enumerate() {
+            let guilty = tried.started == Some(place);
+            if let Some(result) = tried.finished.remove(&place) {
+                drop(results.insert(at, result.map_err(Error::msg)));
+            } else if batch.len() == 1 || (guilty && (place == 0 || !tried.worth_a_retry)) {
+                drop(results.insert(at, Err(Error::msg(tried.problem.clone()))));
+            } else {
+                again.push(at);
+            }
+        }
+        if settled == 0 && tried.started.is_none() {
+            at_once = batch.len().div_ceil(2);
+        }
+        again.append(&mut waiting);
+        waiting = again;
+    }
+    Ok(results.into_values().collect())
+}
+
+pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    format_all(&[(path, text)])?
+        .pop()
+        .unwrap_or_else(|| bail!("the formatter returned no result"))
+}
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
     CONFIG_NAMES
@@ -157,13 +284,18 @@ struct Format {
 
 impl Settings {
     fn load(root: &Path, dir: &Path) -> Result<Self> {
-        let layers = match local_config(root).or_else(shared_config) {
-            Some(path) => load_layer(&path, &mut HashSet::new())
+        let config = local_config(root).or_else(shared_config);
+        let layers = match &config {
+            Some(path) => load_layer(path, &mut HashSet::new())
                 .with_context(|| format!("cannot read {}", path.display()))?,
             None => Value::Object(Map::new()),
         };
-        let mut settings: Self = serde_json::from_value(layers)
-            .map_err(|error| anyhow!("invalid mago configuration: {error}"))?;
+        let mut settings: Self = serde_json::from_value(layers).map_err(|error| {
+            let place = config
+                .as_ref()
+                .map_or_else(String::new, |path| format!(" in {}", path.display()));
+            anyhow!("invalid mago configuration{place}: {error}")
+        })?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version
                 .parse()
@@ -389,237 +521,6 @@ fn merge(target: &mut Value, source: Value) {
     }
 }
 
-fn parser_overflows(file: &File, settings: LexerSettings) -> Option<String> {
-    let mut lexer = Lexer::new(Input::from_file(file), settings);
-    let mut parens = 0_usize;
-    let mut members = 0_usize;
-    while let Some(Ok(token)) = lexer.advance() {
-        match token.kind {
-            TokenKind::LeftParenthesis => parens += 1,
-            TokenKind::RightParenthesis => parens = parens.saturating_sub(1),
-            TokenKind::Pipe | TokenKind::Ampersand | TokenKind::Question => members += 1,
-            TokenKind::QualifiedIdentifier | TokenKind::FullyQualifiedIdentifier => {}
-            kind if kind.is_trivia() || kind.is_identifier_maybe_reserved() => {}
-            _ => members = 0,
-        }
-        if parens > MAX_NESTING {
-            return Some(format!(
-                "nested more than {MAX_NESTING} levels deep, too deep to format"
-            ));
-        }
-        if members > MAX_TYPE_MEMBERS {
-            return Some(format!(
-                "a type with more than {MAX_TYPE_MEMBERS} members, too long to format"
-            ));
-        }
-    }
-    None
-}
-
-fn too_deep(program: &Program<'_>, text: &[u8], width: usize) -> Option<String> {
-    let mut nodes = 0_u64;
-    let mut extra = 0_u64;
-    let mut pending = vec![(Node::Program(program), 0_usize, 1_u64)];
-    while let Some((node, depth, copies)) = pending.pop() {
-        nodes += 1;
-        extra = extra.saturating_add(copies - 1);
-        if depth > MAX_TREE_DEPTH {
-            return Some(format!(
-                "nested more than {MAX_TREE_DEPTH} levels deep, too deep to format"
-            ));
-        }
-        if let Some(problem) = misread(node) {
-            return Some(problem.to_owned());
-        }
-        let copies = copies.saturating_mul(match node {
-            Node::ArgumentList(list) => {
-                let values: Vec<_> = list
-                    .arguments
-                    .iter()
-                    .map(|one| (one.start_offset(), Some(one.value())))
-                    .collect();
-                copies_of(&values, text, width)
-            }
-            Node::PartialArgumentList(list) => {
-                let values: Vec<_> = list
-                    .arguments
-                    .iter()
-                    .map(|one| (one.start_offset(), one.value()))
-                    .collect();
-                copies_of(&values, text, width)
-            }
-            _ => 1,
-        });
-        node.visit_children(|child| pending.push((child, depth + 1, copies)));
-    }
-    (extra > MAX_COPIED_NODES.saturating_add(nodes.saturating_mul(MAX_COPIES)))
-        .then(|| "too many calls inside closures and arrays of other calls to format".to_owned())
-}
-
-fn misread(node: Node<'_, '_>) -> Option<&'static str> {
-    let object = match node {
-        Node::Binary(binary)
-            if binary.operator.is_instanceof() && matches!(binary.rhs, Expression::Binary(_)) =>
-        {
-            return Some(
-                "mago reads the operators after `instanceof` in another order than PHP; \
-                 put parentheses around the `instanceof` to format this file",
-            );
-        }
-        Node::FunctionCall(call) => call.function,
-        Node::MethodCall(call) => call.object,
-        Node::NullSafeMethodCall(call) => call.object,
-        Node::StaticMethodCall(call) => call.class,
-        Node::PropertyAccess(access) => access.object,
-        Node::NullSafePropertyAccess(access) => access.object,
-        Node::StaticPropertyAccess(access) => access.class,
-        Node::ClassConstantAccess(access) => access.class,
-        Node::ArrayAccess(access) => access.array,
-        _ => return None,
-    };
-    let mut bare = object;
-    while let Expression::Parenthesized(inner) = bare {
-        bare = inner.expression;
-    }
-    matches!(
-        bare,
-        Expression::Literal(Literal::Integer(_) | Literal::Float(_))
-            | Expression::Construct(Construct::Exit(_) | Construct::Die(_))
-    )
-    .then_some("mago would remove parentheses that PHP needs around a number or an `exit`")
-}
-
-fn copies_of(values: &[(u32, Option<&Expression<'_>>)], text: &[u8], width: usize) -> u64 {
-    match values {
-        [(start, Some(only))] if hugs(only) && !commented(*start, only, text) => 1,
-        [(_, Some(first)), (_, Some(last))]
-            if breaks(last) && (breaks(first) || fits_on_a_line(first, width)) =>
-        {
-            1
-        }
-        [(_, Some(first)), _] if may_break(first, text) => 3,
-        [.., (_, Some(before)), (_, Some(last))] if before.node_kind() == last.node_kind() => 1,
-        [.., (_, Some(last))] if may_break(last, text) => 2,
-        _ => 1,
-    }
-}
-
-fn commented(start: u32, value: &Expression<'_>, text: &[u8]) -> bool {
-    text.get(start as usize..value.start_offset() as usize)
-        .is_none_or(|before| before.iter().any(|byte| matches!(byte, b'/' | b'#')))
-}
-
-fn hugs(value: &Expression<'_>) -> bool {
-    let list = match value {
-        Expression::Call(Call::Function(call)) => &call.argument_list,
-        Expression::Call(Call::StaticMethod(call)) => &call.argument_list,
-        _ => return breaks(value),
-    };
-    match list.arguments.as_slice() {
-        [] => false,
-        [only] => !matches!(
-            only.value(),
-            Expression::Call(inner) if inner.get_argument_list().arguments.is_empty()
-        ),
-        _ => true,
-    }
-}
-
-const fn breaks(value: &Expression<'_>) -> bool {
-    matches!(
-        value,
-        Expression::Array(_)
-            | Expression::LegacyArray(_)
-            | Expression::List(_)
-            | Expression::Closure(_)
-            | Expression::AnonymousClass(_)
-            | Expression::Match(_)
-    )
-}
-
-fn fits_on_a_line(value: &Expression<'_>, width: usize) -> bool {
-    match value {
-        Expression::Literal(Literal::String(string)) => {
-            string.raw.len() < width && !string.raw.contains(&b'\n')
-        }
-        Expression::Parenthesized(inner) => fits_on_a_line(inner.expression, width),
-        Expression::UnaryPrefix(operation) => fits_on_a_line(operation.operand, width),
-        Expression::Binary(operation) => {
-            fits_on_a_line(operation.lhs, width) && fits_on_a_line(operation.rhs, width)
-        }
-        Expression::ArrayAccess(access) => {
-            fits_on_a_line(access.array, width) && fits_on_a_line(access.index, width)
-        }
-        Expression::Call(call) if call.get_argument_list().arguments.is_empty() => match call {
-            Call::Function(call) => fits_on_a_line(call.function, width),
-            Call::Method(call) => call.method.is_identifier() && fits_on_a_line(call.object, width),
-            Call::NullSafeMethod(call) => {
-                call.method.is_identifier() && fits_on_a_line(call.object, width)
-            }
-            Call::StaticMethod(call) => {
-                call.method.is_identifier() && fits_on_a_line(call.class, width)
-            }
-        },
-        Expression::Literal(_)
-        | Expression::Static(_)
-        | Expression::Parent(_)
-        | Expression::Self_(_)
-        | Expression::Identifier(_)
-        | Expression::Variable(_)
-        | Expression::ConstantAccess(_)
-        | Expression::MagicConstant(_)
-        | Expression::Access(Access::ClassConstant(_)) => true,
-        _ => false,
-    }
-}
-
-fn may_break(value: &Expression<'_>, text: &[u8]) -> bool {
-    let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        let list = match value {
-            Expression::ArrowFunction(_) | Expression::CompositeString(_) => return true,
-            value if breaks(value) => return true,
-            Expression::Literal(Literal::String(string)) => {
-                if string.raw.iter().any(|byte| matches!(byte, b'\n' | b'\r')) {
-                    return true;
-                }
-                None
-            }
-            Expression::Binary(operation) => {
-                pending.push(operation.lhs);
-                None
-            }
-            Expression::Parenthesized(inner) => {
-                pending.push(inner.expression);
-                None
-            }
-            Expression::Instantiation(new) => new.argument_list.as_ref(),
-            Expression::Call(call) => Some(call.get_argument_list()),
-            _ => None,
-        };
-        if let Some(list) = list {
-            if written_broken(list, text) {
-                return true;
-            }
-            pending.extend(list.arguments.iter().map(Argument::value));
-        }
-    }
-    false
-}
-
-fn written_broken(list: &ArgumentList<'_>, text: &[u8]) -> bool {
-    let arguments = list.arguments.as_slice();
-    let Some(first) = arguments.first() else {
-        return false;
-    };
-    let gap = list.left_parenthesis.start.offset as usize..first.span().start.offset as usize;
-    arguments.len() > 1
-        && (text.get(gap).is_some_and(|gap| gap.contains(&b'\n'))
-            || arguments
-                .iter()
-                .all(|argument| matches!(argument, Argument::Named(_))))
-}
-
 fn parse<'arena>(
     arena: &'arena LocalArena,
     file: &File,
@@ -655,7 +556,51 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     key.part(Some(MAGO.version.to_owned()))
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+fn misread(program: &Program<'_>) -> Option<&'static str> {
+    let mut pending = vec![Node::Program(program)];
+    while let Some(node) = pending.pop() {
+        if let Some(problem) = misread_node(node) {
+            return Some(problem);
+        }
+        node.visit_children(|child| pending.push(child));
+    }
+    None
+}
+
+fn misread_node(node: Node<'_, '_>) -> Option<&'static str> {
+    let object = match node {
+        Node::Binary(binary)
+            if binary.operator.is_instanceof() && matches!(binary.rhs, Expression::Binary(_)) =>
+        {
+            return Some(
+                "mago reads the operators after `instanceof` in another order than PHP; \
+                 put parentheses around the `instanceof` to format this file",
+            );
+        }
+        Node::FunctionCall(call) => call.function,
+        Node::MethodCall(call) => call.object,
+        Node::NullSafeMethodCall(call) => call.object,
+        Node::StaticMethodCall(call) => call.class,
+        Node::PropertyAccess(access) => access.object,
+        Node::NullSafePropertyAccess(access) => access.object,
+        Node::StaticPropertyAccess(access) => access.class,
+        Node::ClassConstantAccess(access) => access.class,
+        Node::ArrayAccess(access) => access.array,
+        _ => return None,
+    };
+    let mut bare = object;
+    while let Expression::Parenthesized(inner) = bare {
+        bare = inner.expression;
+    }
+    matches!(
+        bare,
+        Expression::Literal(Literal::Integer(_) | Literal::Float(_))
+            | Expression::Construct(Construct::Exit(_) | Construct::Die(_))
+    )
+    .then_some("mago would remove parentheses that PHP needs around a number or an `exit`")
+}
+
+fn format_here(path: &Path, text: &str) -> Result<String> {
     if text.is_empty() {
         return Ok(String::new());
     }
@@ -673,9 +618,6 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let lexer = LexerSettings {
         enable_short_tags: short_tags,
     };
-    if let Some(problem) = parser_overflows(&file, lexer) {
-        bail!("{problem}");
-    }
     let arena = LocalArena::new();
     let program = parse(&arena, &file, short_tags);
     if let Some(error) = program.errors.first() {
@@ -686,7 +628,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .preset
         .map_or_default(FormatterPreset::settings);
     let style = settings.formatter.settings.merge_with(base);
-    if let Some(problem) = too_deep(program, text.as_bytes(), style.print_width) {
+    if let Some(problem) = misread(program) {
         bail!("{problem}");
     }
     let formatted = Formatter::new(&arena, settings.php_version, style).format(&file, program);

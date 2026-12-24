@@ -443,6 +443,8 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format_all(files),
         Formatter::Dart => Ok(dart::format_all(files)),
         _ => Ok(files
             .iter()

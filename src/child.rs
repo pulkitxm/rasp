@@ -5,7 +5,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -88,6 +88,30 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
     })
 }
 
+fn drain_timed<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    heard: Arc<Mutex<Instant>>,
+) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut buffer = vec![0; 1 << 16];
+        let Some(mut pipe) = pipe else {
+            return bytes;
+        };
+        loop {
+            match pipe.read(&mut buffer) {
+                Ok(0) => return bytes,
+                Ok(read) => {
+                    bytes.extend(buffer.iter().take(read));
+                    *heard.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return bytes,
+            }
+        }
+    })
+}
+
 fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String> {
     let started = Instant::now();
     loop {
@@ -108,6 +132,7 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 pub(crate) struct Limits {
     time: Option<Duration>,
     memory: Option<u64>,
+    since_output: bool,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -204,6 +229,14 @@ impl Limits {
             time: (configured.timeout > 0)
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
+            since_output: false,
+        }
+    }
+
+    pub(crate) fn since_output() -> Self {
+        Self {
+            since_output: true,
+            ..Self::per_file(1)
         }
     }
 
@@ -215,7 +248,7 @@ impl Limits {
             .map(|(alone, all)| all.min(alone + all / 64));
         Self {
             time: shared,
-            memory: all.memory,
+            ..all
         }
     }
 
@@ -227,6 +260,7 @@ impl Limits {
         Stopped {
             tool: tool_name(program),
             reason: Reason::Time(self.time.unwrap_or_default()),
+            stdout: Vec::new(),
         }
         .into()
     }
@@ -242,6 +276,7 @@ fn tool_name(program: &Path) -> String {
 pub(crate) struct Stopped {
     tool: String,
     reason: Reason,
+    stdout: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -253,6 +288,17 @@ enum Reason {
 impl Stopped {
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
+    }
+
+    pub(crate) fn of(self, tool: &str) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            ..self
+        }
+    }
+
+    pub(crate) fn take_stdout(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.stdout)
     }
 }
 
@@ -288,10 +334,28 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
-            Ok(output) => return Ok(output),
+        let Attempted {
+            ended,
+            stdout,
+            stderr,
+        } = attempt(command, stdin, limits, slot, &tool)?;
+        match ended {
+            Ok(status) => {
+                return Ok(Output {
+                    status,
+                    stdout,
+                    stderr,
+                });
+            }
             Err(End::Crowded(rss)) => needed = needed.max(rss),
-            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+            Err(End::Stopped(reason)) => {
+                return Err(Stopped {
+                    tool,
+                    reason,
+                    stdout,
+                }
+                .into());
+            }
         }
     }
 }
@@ -319,7 +383,16 @@ pub(crate) fn converse<T: Send>(
             answered.store(true, Ordering::Release);
             talked
         });
-        let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
+        let waited = supervise(
+            &mut child,
+            limits,
+            slot,
+            &tool,
+            Watch {
+                answered: Some(&answered),
+                heard: None,
+            },
+        );
         child.kill();
         (waited, talking.join().ok().flatten())
     });
@@ -335,7 +408,12 @@ pub(crate) fn converse<T: Send>(
     };
     match (talked, waited?) {
         (Some(Ok(answer)), _) => Ok(answer),
-        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (_, Err(End::Stopped(reason))) => Err(Stopped {
+            tool,
+            reason,
+            stdout: Vec::new(),
+        }
+        .into()),
         (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
             "" => Err(error),
             said => Err(anyhow::anyhow!("{error:#}: {said}")),
@@ -362,15 +440,25 @@ fn attempt(
     limits: Limits,
     slot: u64,
     tool: &str,
-) -> std::io::Result<Result<Output, End>> {
+) -> std::io::Result<Attempted> {
     let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))
     });
-    let stdout = drain(child.take_stdout());
+    let heard = limits
+        .since_output
+        .then(|| Arc::new(Mutex::new(Instant::now())));
+    let stdout = match &heard {
+        Some(heard) => drain_timed(child.take_stdout(), Arc::clone(heard)),
+        None => drain(child.take_stdout()),
+    };
     let stderr = drain(child.take_stderr());
-    let waited = supervise(&mut child, limits, slot, tool, None);
+    let watch = Watch {
+        answered: None,
+        heard: heard.as_deref(),
+    };
+    let waited = supervise(&mut child, limits, slot, tool, watch);
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
@@ -380,11 +468,17 @@ fn attempt(
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    Ok(waited?.map(|status| Output {
-        status,
+    Ok(Attempted {
+        ended: waited?,
         stdout,
         stderr,
-    }))
+    })
+}
+
+struct Attempted {
+    ended: Result<ExitStatus, End>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 enum End {
@@ -398,12 +492,18 @@ fn pause(running: Duration) -> Duration {
         .clamp(Duration::from_micros(500), Duration::from_millis(10))
 }
 
+#[derive(Clone, Copy)]
+struct Watch<'a> {
+    answered: Option<&'a AtomicBool>,
+    heard: Option<&'a Mutex<Instant>>,
+}
+
 fn supervise(
     child: &mut ProcessTree,
     limits: Limits,
     slot: u64,
     tool: &str,
-    answered: Option<&AtomicBool>,
+    watch: Watch<'_>,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
     let mut silent = None;
@@ -413,12 +513,17 @@ fn supervise(
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
         }
-        if answered.is_some_and(|answered| answered.load(Ordering::Acquire))
+        if watch
+            .answered
+            .is_some_and(|answered| answered.load(Ordering::Acquire))
             && silent.get_or_insert_with(Instant::now).elapsed() >= GRACE
         {
             child.kill();
         }
-        if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
+        let since = watch.heard.map_or(started, |heard| {
+            *heard.lock().unwrap_or_else(PoisonError::into_inner)
+        });
+        if let Some(limit) = limits.time.filter(|limit| since.elapsed() >= *limit) {
             return Ok(Err(End::Stopped(Reason::Time(limit))));
         }
         if watched && measured.elapsed() >= MEMORY_EVERY {
