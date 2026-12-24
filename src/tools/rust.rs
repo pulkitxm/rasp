@@ -317,6 +317,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if changes_a_string(text, &formatted) {
         bail!("rustfmt changes the text of a string in this file, so it was left as it was");
     }
+    if empty_brackets_in_calls(text) > empty_brackets_in_calls(&formatted) {
+        bail!("rustfmt drops `<>` from a macro call in this file, so it was left as it was");
+    }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
         && formatted == body.replace("\r\n", "\n")
@@ -344,6 +347,40 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
                     String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
                 })
         })
+}
+
+fn empty_brackets_in_calls(text: &str) -> usize {
+    let is_empty = |rest: &str| {
+        rest.strip_prefix('<')
+            .is_some_and(|inside| inside.trim_start().starts_with('>'))
+    };
+    let marks = || text.match_indices('<').map(|(at, _)| at);
+    if !marks().any(|at| text.get(at..).is_some_and(is_empty)) {
+        return 0;
+    }
+    let lexed = crate::comments::lex(text, crate::lang::Lang::Rust);
+    let mut calls = Vec::new();
+    let mut calls_a_macro = false;
+    let mut found = 0;
+    for (at, c) in text.char_indices() {
+        if c.is_whitespace() || lexed.in_string(at) || lexed.comment_at(at).is_some() {
+            continue;
+        }
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        match c {
+            '(' | '[' | '{' => {
+                calls.push(calls_a_macro || calls.last() == Some(&true));
+            }
+            ')' | ']' | '}' => _ = calls.pop(),
+            '<' if calls.last() == Some(&true) => {
+                found += usize::from(text.get(at..).is_some_and(is_empty));
+            }
+            _ => {}
+        }
+        let before = text.get(..at).and_then(|before| before.chars().next_back());
+        calls_a_macro = c == '!' && before.is_some_and(is_name);
+    }
+    found
 }
 
 fn changes_a_string(before: &str, after: &str) -> bool {
@@ -764,7 +801,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
 
 #[cfg(test)]
 mod tests {
-    use super::{changes_a_string, lockfile_refused, relative_inside};
+    use super::{changes_a_string, empty_brackets_in_calls, lockfile_refused, relative_inside};
 
     #[test]
     fn a_string_that_only_gets_other_line_breaks_is_the_same() {
@@ -783,6 +820,18 @@ mod tests {
             three,
             "let a = \"one\n  two\";\nlet b = \"\n\";\n"
         ));
+    }
+
+    #[test]
+    fn empty_brackets_count_only_inside_macro_calls() {
+        for (code, found) in [
+            ("fn f() { m!(F< >) }", 1),
+            ("fn f() { m! { a: [F<>], b: G<> } }", 2),
+            ("impl<> A { fn f() { if !(a::<>()) {} } }", 0),
+            ("fn f() { m!(\"F<>\", /* F<> */ a <b> c) }", 0),
+        ] {
+            assert_eq!(empty_brackets_in_calls(code), found, "{code}");
+        }
     }
 
     #[test]

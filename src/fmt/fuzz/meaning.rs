@@ -626,16 +626,38 @@ pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
+fn empty_brackets(text: &str) -> Option<(usize, usize)> {
+    text.match_indices('<').find_map(|(start, _)| {
+        let inside = &text[start + 1..];
+        let rest = inside.trim_start().strip_prefix('>')?;
+        Some((start, text.len() - rest.len()))
+    })
+}
+
 pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
+    let drops_an_import = before
+        .split("use")
+        .skip(1)
+        .any(|rest| squeezed(rest.split(';').next().unwrap_or_default()).contains("{}"));
     compare(before, after, |text| {
-        let text = text
+        let mut text = text
             .replace("\r\n", "\n")
             .replace("::", " ")
-            .replace("<>", " ");
-        let tokens = lex(&text, &RUST)?;
+            .replace("..", " .. ");
+        while let Some((start, end)) = empty_brackets(&text) {
+            text.replace_range(start..end, " ");
+        }
+        let mut tokens = lex(&text, &RUST)?;
+        for at in (0..tokens.len()).rev() {
+            let ends = tokens.get(at + 1).is_some_and(
+                |next| matches!(next, Token::Code(sign) if ";,={>)".contains(sign.as_str())),
+            );
+            if ends && tokens[at] == Token::Code("+".to_owned()) {
+                drop(tokens.remove(at));
+            }
+        }
         let mut is_import = false;
         let mut imported = std::collections::BTreeSet::new();
-        let mut tokens: Vec<Token> = tokens;
         tokens.retain(|token| {
             is_import |= *token == Token::Code("use".to_owned());
             let kept = !is_import || matches!(token, Token::Comment(_));
@@ -650,7 +672,12 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         });
         units.sort_unstable();
         units.retain(|unit| unit != "\"C\"" && unit != "use");
-        units.extend(comment_words(&tokens));
+        let mut comments = comment_words(&tokens);
+        comments.sort_unstable();
+        units.extend(comments);
+        if drops_an_import {
+            imported.clear();
+        }
         let marks = [",", "{", "}", ";", "use"];
         imported.retain(|unit| !marks.contains(&unit.as_str()));
         units.extend(imported);
@@ -660,7 +687,7 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
 
 pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
-        let tokens = lex(text, &SWIFT)?;
+        let tokens = lex(&with_sorted_imports(text), &SWIFT)?;
         let mut units = code(&tokens, |token| {
             without(
                 &[";", ",", "(", ")", "-", ">", "Void", "let", "var", "case"],
@@ -670,6 +697,7 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
         });
         units.extend(comment_words(&tokens));
         units.sort_unstable();
+        units.dedup_by(|a, b| a == b && matches!(a.as_str(), "private" | "public" | "static"));
         Some(units)
     })
 }
@@ -717,10 +745,47 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
+fn unescaped(text: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some((start, behind)) = rest.split_once('\\') {
+        plain.push_str(start);
+        let code = behind.strip_prefix('u').and_then(|code| code.get(..4));
+        let named = code.and_then(|code| char::from_u32(u32::from_str_radix(code, 16).ok()?));
+        let (length, c) = match (named, behind.chars().next()) {
+            (Some(c), _) => (5, c),
+            (None, Some('t')) => (1, '\t'),
+            (None, Some('r')) => (1, '\r'),
+            (None, Some(c)) => {
+                plain.push('\\');
+                (c.len_utf8(), c)
+            }
+            (None, None) => break,
+        };
+        plain.push(c);
+        rest = &behind[length..];
+    }
+    plain + rest
+}
+
 pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
-    let plain = |text: &str| text.replace("\"${", "{").replace("}\"", "}");
-    lexed(&plain(before), &plain(after), &TERRAFORM, |token| {
-        without(&[",", "$", "{", "}"], token).map(|text| text.trim_matches('"').to_owned())
+    let plain = |text: &str| {
+        text.replace("\"${", "{")
+            .replace("}\"", "}")
+            .replace("list(string)", "list")
+            .replace("map(string)", "map")
+    };
+    let marks = [",", "$", "{", "}", "(", ")"];
+    let unwraps = before.contains("\"${");
+    let dropped = if unwraps { &marks[..] } else { &marks[..4] };
+    compare(&plain(before), &plain(after), |text| {
+        let tokens = lex(text, &TERRAFORM)?;
+        let mut units = code(&tokens, |token| {
+            without(dropped, token).map(|text| unescaped(text.trim_matches('"')))
+        });
+        units.push("and the comments".to_owned());
+        units.extend(comment_words(&tokens));
+        Some(units)
     })
 }
 
@@ -802,10 +867,15 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
 pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut text = text.to_owned();
-        for tag in ["<p>", "</p>", "<P>", "</P>"] {
+        for tag in ["<p>", "</p>", "<P>", "</P>", "<p<"] {
             text = text.replace(tag, " ");
         }
-        while let Some(start) = text.find("import ") {
+        while let Some(start) = text
+            .match_indices("import")
+            .map(|(at, word)| (at, &text[at + word.len()..]))
+            .find(|(_, rest)| rest.starts_with(|c: char| c.is_whitespace() || c == '/'))
+            .map(|(at, _)| at)
+        {
             let end = text[start..]
                 .find(';')
                 .map_or(text.len(), |end| start + end);
@@ -1378,5 +1448,65 @@ fn the_php_check_finds_what_changes_the_code() {
         ("<?php a() ?><?php b();", "<?php a()\nb();"),
     ] {
         assert!(php(before, after).is_err(), "{before:?}");
+    }
+}
+
+#[test]
+fn the_other_tool_checks_find_what_changes_the_code() {
+    let kept: [(Check, &str, &str); 9] = [
+        (
+            rust,
+            "fn f(){match[.. 4]{}}",
+            "fn f() {\n    match [..4] {}\n}\n",
+        ),
+        (rust, "use s::{};use b;", "use b;\n"),
+        (
+            rust,
+            "use{m/*C*/,//m\ne};",
+            "use {\n    //m\n    e,\n    m, /*C*/\n};\n",
+        ),
+        (
+            rust,
+            "impl r{type I=r<>+;}",
+            "impl r {\n    type I = r;\n}\n",
+        ),
+        (
+            terraform,
+            "a{\ne=\"${n((e))}\"\n}",
+            "a {\n  e = (n((e)))\n}",
+        ),
+        (
+            terraform,
+            "a\"\t\"{\ntype=\"list\"\n}",
+            "a \"\\t\" {\n  type = list(string)\n}",
+        ),
+        (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
+        (swift, "import A\nimport A", "import A\n"),
+        (
+            swift,
+            "private var e = [],()",
+            "private var e = []\nprivate var ()\n",
+        ),
+    ];
+    for (check, before, after) in kept {
+        assert_eq!(check(before, after), Ok(true), "{before:?}");
+    }
+    let changed: [(Check, &str, &str); 9] = [
+        (rust, "fn f(){ a..4 }", "fn f() { a.4 }"),
+        (rust, "use a::{b, c};", "use a::{b};"),
+        (rust, "fn f() { a + b }", "fn f() { a b }"),
+        (rust, "use a; // b\n", "use a;\n"),
+        (
+            terraform,
+            "a {\n b = (c + d) * e\n}",
+            "a {\n b = c + d * e\n}",
+        ),
+        (terraform, "a \"b\" {}", "a \"c\" {}"),
+        (java, "class a { b c; }", "class a { c; }"),
+        (swift, "import A\nimport B", "import A\n"),
+        (swift, "e /*k\n*/ ()", "e /*k\n*/\n() /*k\n*/"),
+    ];
+    for (check, before, after) in changed {
+        assert!(check(before, after).is_err(), "{before:?}");
     }
 }

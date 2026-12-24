@@ -36,6 +36,7 @@ const KEPT: &[(&str, &str)] = &[
     ),
 ];
 
+const TWICE: &str = "e/*k\n*/()\n";
 const LOST: &str = "func f() {\n  if (a /* == */) { return }\n}\n";
 
 fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
@@ -85,6 +86,9 @@ fn comments_stay_once_and_in_place() {
             assert_eq!(code, Some(0), "{printed}");
         }
     }
+    let (code, printed, text) = fmt(project.path(), TWICE);
+    assert_eq!(text, TWICE, "{printed}");
+    assert_eq!(code, Some(2), "{printed}");
     let (code, printed, text) = fmt(project.path(), LOST);
     assert_eq!(text, LOST, "{printed}");
     assert!(

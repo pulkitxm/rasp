@@ -160,6 +160,35 @@ fn format_script(path: &Path, text: &str) -> Result<String> {
 }
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
+    let formatted = format_with_all_comments(path, text)?;
+    if repeats_a_comment(text, &formatted) {
+        bail!("swift-format prints a comment twice, so the file was left as it was");
+    }
+    Ok(formatted)
+}
+
+fn repeats_a_comment(before: &str, after: &str) -> bool {
+    if !before.contains("/*") {
+        return false;
+    }
+    let read = |text: &str| {
+        let mut bodies: Vec<String> = crate::comments::find(text, Lang::Swift)
+            .into_iter()
+            .filter(|comment| comment.body.contains('\n'))
+            .map(|comment| comment.body.split_whitespace().collect())
+            .collect();
+        bodies.sort_unstable();
+        bodies
+    };
+    let (written, printed) = (read(before), read(after));
+    let count = |bodies: &[String], body: &String| bodies.iter().filter(|b| *b == body).count();
+    printed.len() > written.len()
+        && written
+            .iter()
+            .any(|body| count(&printed, body) > count(&written, body))
+}
+
+fn format_with_all_comments(path: &Path, text: &str) -> Result<String> {
     let assumed = format!("--assume-filename={}", path.display());
     let formatted = run_swift_format(path, &["format", &assumed], Some(text))?;
     if super::lost_comment(Lang::Swift, text, &formatted).is_none() {

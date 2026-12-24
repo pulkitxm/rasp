@@ -78,3 +78,19 @@ fn a_comment_of_signs_on_two_lines_may_move() {
     assert_ne!(text, source);
     assert!(text.contains("/* ..."), "{text}");
 }
+
+#[test]
+fn a_macro_keeps_its_empty_brackets() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let source = "fn n() {\n    m!(F<>)\n}\n";
+    let (code, printed, text) = fmt(project.path(), source);
+    assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");
+    let plain = "impl<> A for B<> {}\n";
+    let (code, printed, text) = fmt(project.path(), plain);
+    assert_eq!(
+        (code, text.as_str()),
+        (Some(0), "impl A for B {}\n"),
+        "{printed}"
+    );
+}

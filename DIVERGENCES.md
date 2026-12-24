@@ -2283,6 +2283,14 @@ buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp wr
 
 rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
 
+## Rust: a macro call with empty angle brackets stays as written
+
+rustfmt drops `<>` from the arguments of a macro, so `m!(F<>)` becomes `m!(F)` and the macro receives other tokens. rasp reports the file and leaves it as it is.
+
+## Swift: a file whose comment would be printed twice stays as written
+
+swift-format 6.4.4 prints a comment of several lines between a name and its arguments, `e /* a` and `b */ ()`, two times. rasp reports the file and leaves it as it is.
+
 ## Shell: a here-document whose end mark starts with a hyphen stays as written
 
 shfmt 3.15.0 prints `cat << -E` as `cat <<-E`. The shell then looks for the end mark `E` instead of `-E` and reads the rest of the script as text. rasp reports the file and leaves it as it is. With quotes, `cat << '-E'`, the file is formatted.
