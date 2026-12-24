@@ -629,14 +629,14 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
+        let printer = external_printer(formatter, path, resolver.external());
         return settled_text(
             resolver,
             path,
             rel,
             text,
             settled,
-            range,
-            &external_printer(formatter, path, resolver.external()),
+            range.map(|span| (span, &printer)),
         )
         .map(Some);
     }
