@@ -56,10 +56,16 @@ fn sourced(
         .flat_map(|named| {
             let quote = named.chars().next().filter(|c| matches!(c, '"' | '\''));
             let quoted = quote.and_then(|quote| named.split(quote).nth(1));
-            quoted.into_iter().chain(named.split_whitespace())
+            let named = named.replace("\\ ", "\0");
+            let words = named.split_whitespace().map(|word| word.replace('\0', " "));
+            quoted
+                .map(str::to_owned)
+                .into_iter()
+                .chain(words)
+                .collect::<Vec<_>>()
         })
-        .map(constant_part)
-        .flat_map(|path| {
+        .flat_map(|word| {
+            let path = constant_part(&word);
             let near: Vec<String> = [cleaned(Path::new(path)), cleaned(&folder.join(path))]
                 .iter()
                 .map(|path| path.to_string_lossy().replace('\\', "/"))
@@ -123,8 +129,9 @@ mod tests {
             ("empty.sh", ""),
             (
                 "spaces.sh",
-                ". \"./a b.sh\"\n. '../x/lib/four.sh'\nsource \\\n  ./a.sh\n",
+                ". \"./a b.sh\"\n. '../x/lib/four.sh'\nsource \\\n  ./a.sh\n. ./lib/five\\ six.sh\n",
             ),
+            ("lib/five six.sh", ""),
             ("conf/other/vars.sh", ""),
             ("conf/vars.sh", ""),
             (
@@ -145,7 +152,10 @@ mod tests {
         assert_eq!(all("lib/four.sh"), [&["a.sh"], &libs[1..]].concat());
         assert_eq!(all("a.sh"), [""; 0]);
         assert_eq!(all("empty.sh"), [""; 0]);
-        assert_eq!(all("spaces.sh"), [&["a b.sh", "a.sh"], &libs[..]].concat());
+        assert_eq!(
+            all("spaces.sh"),
+            [&["a b.sh", "a.sh", "lib/five six.sh"], &libs[..]].concat()
+        );
         let vars = ["conf/other/vars.sh", "conf/vars.sh"];
         assert_eq!(all("elsewhere.sh"), vars);
     }
