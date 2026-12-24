@@ -138,6 +138,14 @@ fn ends_in_open_row(block: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
     .is_some_and(|last| ends_in_open_row(last, f))
 }
 
+fn without_quoted_blanks(span: Span, is_quoted: bool, f: &MarkdownFormatter<'_, '_>) -> Span {
+    let raw = f.context().slice(span);
+    let kept = raw.trim_end_matches([' ', '\t', '>', '\n']).len();
+    let end = raw[kept..].find('\n').filter(|_| is_quoted && kept > 0).map(|at| kept + at);
+    end.and_then(|end| u32::try_from(end).ok())
+        .map_or(span, |end| Span::new(span.start, span.start + end))
+}
+
 fn starts_an_item(line: &str) -> bool {
     let line = line.trim_start_matches(' ');
     let digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
@@ -589,7 +597,8 @@ pub fn write_block<'a>(
         if matches!(block, Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented)) {
             write!(f, text("    "));
         }
-        write_verbatim(block.span(), f);
+        let is_quoted = matches!(parent, Parent::Container { .. });
+        write_verbatim(without_quoted_blanks(block.span(), is_quoted, f), f);
         return;
     }
     match block {
