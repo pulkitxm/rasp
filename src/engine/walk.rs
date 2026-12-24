@@ -365,7 +365,9 @@ impl Inside<'_> {
                 Err(error) => self.walk.report(&entry.path(), &error),
             }
         }
-        names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        if !self.walk.is_quiet {
+            names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        }
         Ok(names)
     }
 }

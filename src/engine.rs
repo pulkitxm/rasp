@@ -513,7 +513,7 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
-            || (!vendored && is_vendored(dir))
+            || !vendored && VENDORED.contains(&name.as_ref()) && !is_jvm_package(dir)
     })
 }
 
@@ -718,7 +718,15 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
-fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+fn folder_of(path: &Path) -> &[u8] {
+    let path = path.as_os_str().as_encoded_bytes();
+    let end = path
+        .iter()
+        .rposition(|byte| std::path::is_separator(char::from(*byte)));
+    path.get(..end.unwrap_or(0)).unwrap_or(&[])
+}
+
+pub(crate) fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     let root = root.as_os_str().as_encoded_bytes();
     let path = path.as_os_str().as_encoded_bytes();
     let rest = path.strip_prefix(root)?.strip_prefix(b"/")?;
@@ -1081,7 +1089,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let fixes_applied = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
-        .par_chunk_by(|a, b| a.parent() == b.parent())
+        .par_chunk_by(|a, b| folder_of(a) == folder_of(b))
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
         .flat_map(|files| files.par_iter().zip(cache::states(files)))
         .flat_map_iter(|(path, state)| {

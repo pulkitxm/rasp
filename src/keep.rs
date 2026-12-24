@@ -804,8 +804,7 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     {
         return Some(Keep::Signed);
     }
-    let head = head(text);
-    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text, head) {
+    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text) {
         return Some(Keep::Hashed);
     }
     if lang == Lang::Text && !prose && listed::is_checksum_list(text) {
@@ -822,6 +821,7 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         if holds!(text, "\n+++ ") && matches(&PATCH, text) {
             return Some(Keep::Patch);
         }
+        let head = head(text);
         let has_header = ["Message-ID: ", "MIME-Version: ", "Received: "];
         if has_header.iter().any(|name| holds(head, name)) && matches(&MAIL, head) {
             return Some(Keep::Mail);
@@ -852,12 +852,16 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
     })
 }
 
-fn head(text: &str) -> &str {
+fn start_of(text: &str) -> &str {
     let mut end = text.len().min(HEAD);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let cut = text.get(..end).unwrap_or(text);
+    text.get(..end).unwrap_or(text)
+}
+
+fn head(text: &str) -> &str {
+    let cut = start_of(text);
     memchr::memchr_iter(b'\n', cut.as_bytes())
         .nth(HEAD_LINES)
         .and_then(|at| cut.get(..at))
