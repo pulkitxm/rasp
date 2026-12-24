@@ -373,11 +373,10 @@ const S = {
     because rasp cannot see what it styles, or when one of its own scripts can
     make another style size the image: it adds or removes the class or sets the
     id that the style depends on, moves the image or what stands next to it,
-    turns on a print stylesheet, or puts text that it fetches into the page as
-    HTML. A style that would give the image both a width and a height is no
-    reason, since it wins over the attributes. The viewport needs it when rasp
-    cannot tell that the page fits a phone, since phones would then show only a
-    part of it. A fix that waits for <code>--unsafe</code> says why. The
+    turns on a print stylesheet, puts text that it fetches into the page as
+    HTML, or may show another picture in its place. A style that would give the
+    image both a width and a height is no reason, since it wins over the
+    attributes. A fix that waits for <code>--unsafe</code> says why. The
     framework code of Next.js does not count as a script of the page. The size
     of an image is written in whole pixels, so where the page already gives one
     side, the other can change by less than one pixel.
@@ -412,8 +411,12 @@ const S = {
         <td>
           <code>meta-viewport</code>
         </td>
-        <td>safe</td>
-        <td>Add the viewport meta tag, or the width it lacks.</td>
+        <td>unsafe</td>
+        <td>
+          Add the viewport meta tag, or the width it lacks. A phone then shows
+          the page as wide as its screen instead of a small picture of all of
+          it, so a part with a fixed width can be cut off.
+        </td>
       </tr>
       <tr>
         <td>

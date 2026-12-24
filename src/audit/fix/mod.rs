@@ -15,7 +15,6 @@ mod minify;
 mod origin;
 pub(crate) mod outcome;
 mod page;
-mod phone;
 mod plan;
 mod programs;
 mod remedies;

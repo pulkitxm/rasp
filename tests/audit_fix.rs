@@ -145,7 +145,6 @@ const BROKEN: &str = r#"<html>
 const REPAIRED: &str = r#"<html lang="en-US">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Garden notes</title>
   <meta property="og:locale" content="en_US">
   <link rel="canonical" href="https://garden.example/">
@@ -182,7 +181,7 @@ fn a_plain_folder_is_fixed_in_place_and_only_once() {
         said(&first)
     );
     assert!(
-        said(&first).contains("6 fixes made and checked"),
+        said(&first).contains("5 fixes made and checked"),
         "{}",
         said(&first)
     );
@@ -201,13 +200,17 @@ fn windows_line_ends_stay() {
     write(
         dir.path(),
         "site/index.html",
-        "<html lang=\"en\">\r\n<head>\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n",
+        "<!doctype html>\r\n<html lang=\"en\">\r\n<head>\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n",
     );
     track(dir.path());
-    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    drop(rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--unsafe"],
+        &[],
+    ));
     assert_eq!(
         read(dir.path(), "site/index.html"),
-        "<html lang=\"en\">\r\n<head>\r\n  <meta charset=\"utf-8\">\r\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n"
+        "<!doctype html>\r\n<html lang=\"en\">\r\n<head>\r\n  <meta charset=\"utf-8\">\r\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\r\n  <title>x</title>\r\n</head>\r\n<body></body>\r\n</html>\r\n"
     );
 }
 
@@ -224,7 +227,7 @@ fn a_diff_writes_nothing() {
     let text = said(&output);
     assert!(text.contains("+  <meta charset=\"utf-8\">"), "{text}");
     assert!(text.contains("+<html lang=\"en-US\">"), "{text}");
-    assert!(text.contains("6 fixes to make"), "{text}");
+    assert!(text.contains("5 fixes to make"), "{text}");
 }
 
 #[test]
@@ -2381,42 +2384,34 @@ fn an_aria_name_that_a_script_writes_stays() {
 }
 
 #[test]
-fn a_page_with_a_fixed_width_gets_no_viewport_by_itself() {
-    let bare = |head: &str, body: &str| {
-        whole(head, body).replace(
-            "<meta name=\"viewport\" content=\"width=device-width\">\n",
-            "",
-        )
-    };
-    let wide =
-        "<style>.page{ width:960px } @media (prefers-color-scheme: dark){b{color:red}}</style>\n";
-    let no_width = "<meta name=\"viewport\" content=\"user-scalable=no\">\n";
-    for (head, body) in [
-        (wide, "<p>x</p>"),
-        ("", "<table width=\"960\"><tr><td>x</td></tr></table>"),
-        ("", "<div style=\"width: 960px\">x</div>"),
-        ("", "<div style=\"width:960px !important\">x</div>"),
-        ("", "<div style=\"width:60em\">x</div>"),
-        (no_width, "<div style=\"width: 960px\">x</div>"),
+fn a_viewport_needs_a_yes() {
+    let bare = "<meta name=\"viewport\" content=\"width=device-width\">\n";
+    for (meta, wanted) in [
         (
             "",
-            "<img src=\"a.png\" alt=\"x\" width=\"600\" height=\"400\">",
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        ),
+        (
+            "<meta name=\"viewport\" content=\"user-scalable=yes\">\n",
+            "content=\"width=device-width, initial-scale=1, user-scalable=yes\"",
         ),
     ] {
-        assert_eq!(kept(&[], &bare(head, body)), None, "{head}{body}");
+        let page = whole("", "<p>x</p>").replace(bare, meta);
+        assert_eq!(kept(&[], &page), None, "{meta}");
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix"];
+        let asked = said(&rasp(dir.path(), &args, &[]));
+        assert!(asked.contains("as wide as its screen"), "{asked}");
+        assert_eq!(read(dir.path(), "site/index.html"), page, "{meta}");
+        drop(rasp(
+            dir.path(),
+            &["site", "--static-only", "--fix", "--unsafe"],
+            &[],
+        ));
+        let fixed = read(dir.path(), "site/index.html");
+        assert!(fixed.contains(wanted), "{fixed}");
     }
-    for head in [
-        "",
-        "<style>@media (max-width: 600px){b{width:9px}}</style>\n",
-    ] {
-        let after = kept(&[], &bare(head, "<p style=\"width: 100px\">x</p>"));
-        assert!(after.is_some_and(|after| after.contains("width=device-width")));
-    }
-    let after = kept(&[], &bare(no_width, "<p>x</p>")).unwrap();
-    assert!(
-        after.contains("content=\"width=device-width, initial-scale=1, user-scalable=no\""),
-        "{after}"
-    );
 }
 
 #[test]
@@ -2608,7 +2603,14 @@ fn a_css_state_or_a_class_that_a_script_changes_never_hides_a_size() {
 #[test]
 fn a_page_whose_head_is_not_written_gets_its_tags() {
     let page = "<!doctype html>\n<html lang=\"en\"><body><p>Hello</p></body></html>\n";
-    let after = kept(&[], page).unwrap();
+    let dir = project(&[("site/index.html", page)]);
+    track(dir.path());
+    drop(rasp(
+        dir.path(),
+        &["site", "--static-only", "--fix", "--unsafe"],
+        &[],
+    ));
+    let after = read(dir.path(), "site/index.html");
     assert!(
         after.contains("<meta charset=\"utf-8\">") && after.contains("width=device-width"),
         "{after}"
@@ -3192,38 +3194,6 @@ fn more_ways_to_size_an_image_never_hide_from_the_fix() {
     assert_eq!(kept(&files, &whole(themes, image)), None, "another theme");
     let zero = whole("", "<img src=\"a.png\" alt=\"x\" width=\"0\">");
     assert_eq!(kept(&[], &zero), None, "zero");
-}
-
-#[test]
-fn a_fixed_width_next_to_a_width_query_gets_no_viewport_by_itself() {
-    let page = |css: &str| {
-        whole(
-            &format!("<style>{css}</style>\n"),
-            "<div class=\"w\">x</div>",
-        )
-        .replace(
-            "<meta name=\"viewport\" content=\"width=device-width\">\n",
-            "",
-        )
-    };
-    let query = "@media (max-width:300px){a{color:red}}";
-    for rule in [
-        ".w{width:960px;margin:0 auto}",
-        ".w{min-width:60em}",
-        ".w{display:grid;grid-template-columns:300px 700px}",
-    ] {
-        assert_eq!(kept(&[], &page(&format!("{query} {rule}"))), None, "{rule}");
-    }
-    for rule in [
-        ".w{width:960px;max-width:100%}",
-        "@media (min-width:1000px){.w{ width:960px }}",
-        ".w{width:90%}",
-    ] {
-        assert!(
-            kept(&[], &page(&format!("{query} {rule}"))).is_some(),
-            "{rule}"
-        );
-    }
 }
 
 #[test]
@@ -4815,79 +4785,17 @@ fn a_menu_button_keeps_a_size_safe_and_a_new_place_or_sheet_does_not() {
     }
 }
 
-#[test]
-fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
-    let cells = "<td>Quarter</td>".repeat(12);
-    let line = "x".repeat(20) + " " + &"y ".repeat(40);
-    let links = "<a href=\"/\">Products</a>".repeat(8);
-    let phone = "<style>@media (max-width:600px){p{color:red}}nav{ display:flex }</style>";
-    for (body, safe) in [
-        ("<p>Some text</p>".to_owned(), true),
-        (
-            "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
-            true,
-        ),
-        (format!("<table><tr>{cells}</tr></table>"), false),
-        (
-            format!("<div style=\"overflow-x:auto\"><table><tr>{cells}</tr></table></div>"),
-            true,
-        ),
-        (format!("<pre>{line}</pre>"), false),
-        (format!("<pre>short\nlines</pre><p>{line}</p>"), true),
-        (
-            format!("<pre style=\"white-space:pre-wrap\">{line}</pre>"),
-            true,
-        ),
-        ("<input size=\"60\" aria-label=\"x\">".to_owned(), false),
-        ("<input size=\"20\" aria-label=\"x\">".to_owned(), true),
-        (
-            "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
-            false,
-        ),
-        (format!("{phone}<nav>{links}</nav>"), false),
-        (
-            format!("<nav style=\"white-space:nowrap\">{links}</nav>"),
-            false,
-        ),
-        ("<div style=\"width:380px\">x</div>".to_owned(), false),
-        (
-            format!("{phone}<nav style=\"flex-wrap:wrap\">{links}</nav>"),
-            true,
-        ),
-        (
-            "<input size=\"60\" style=\"width:100%\" aria-label=\"x\">".to_owned(),
-            true,
-        ),
-        (
-            format!("<pre><code style=\"overflow-x:auto\">{line}</code></pre>"),
-            true,
-        ),
-        (
-            format!("<table><tr style=\"display:block\">{cells}</tr></table>"),
-            true,
-        ),
-        (
-            format!(
-                "<div style=\"overflow-wrap:break-word\"><table><tr>{cells}</tr></table></div>"
-            ),
-            false,
-        ),
-        (format!("<pre>{}</pre>", "\u{6f22}".repeat(30)), false),
-        (format!("<h2>{}</h2>", "Long".repeat(8)), false),
-    ] {
-        let page = format!(
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
-        );
-        let dir = project(&[("site/index.html", &page)]);
-        track(dir.path());
-        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), "site/index.html").contains("name=\"viewport\""),
-            safe,
-            "{body}: {}",
-            said(&output)
-        );
-    }
+fn sizes_beside(attribute: &str, script: &str) -> (bool, String) {
+    let page = whole(
+        "",
+        &format!("<img {attribute} src=\"a.png\" alt=\"x\"><script>{script}</script>"),
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(300, 200));
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    let sized = read(dir.path(), "site/index.html").contains("width=\"300\"");
+    (sized, said(&output))
 }
 
 #[test]
@@ -4911,17 +4819,38 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         ("onclick=\"swap(this)\"", "function swap(i){i.src=u}", false),
         ("id=\"big\"", "big.srcset=\"b.png 1x\"", false),
         ("id=\"big\"", "big.setAttribute(\"srcset\",u)", false),
+        ("id=\"big\"", "big.setAttribute(\"SRC\",u)", false),
+        ("id=\"big\"", "big.setAttribute(name,u)", false),
         (
-            "",
-            "document.querySelector(\"h1\").nextElementSibling.src=u",
+            "id=\"big\"",
+            "big.setAttribute(far?\"data-src\":\"src\",u)",
             false,
         ),
+        (
+            "id=\"big\"",
+            "const s=[{ src:u }];Object.assign(big,s[0])",
+            false,
+        ),
+        (
+            "id=\"big\"",
+            "big.outerHTML=big.outerHTML.replace(\"a\",\"b\")",
+            false,
+        ),
+        ("id=\"big\"", "open(big.getAttribute(\"src\"))", true),
+        ("id=\"big\"", "if(big.hasAttribute(\"src\"))go()", true),
+        ("id=\"big\"", "big.getAttributeNode(\"src\").value=u", false),
+        (
+            "id=\"big\"",
+            "big.setAttributeNode(document.createAttribute(\"src\"))",
+            false,
+        ),
+        ("id=\"big\"", "big.style.content=u", false),
+        (":src=\"now\"", "start()", false),
         (
             "data-main",
             "document.querySelector(\"[data-other]\").src=u",
             true,
         ),
-        ("", "document.querySelector(\"[alt=x]\").src=u", false),
         (
             "class=\"main\"",
             "document.querySelector( \".main\" ).setAttribute( \"src\", u );",
@@ -4930,16 +4859,6 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         (
             "class=\"main\"",
             "document.querySelector(\n  \".main\"\n).setAttribute(\n  \"srcset\",\n  u\n)",
-            false,
-        ),
-        (
-            "",
-            "on(\"click\",e=>{if(e.target.tagName===\"IMG\")e.target.src=u})",
-            false,
-        ),
-        (
-            "",
-            "on(\"click\",({target})=>{const t=target;if(t instanceof HTMLImageElement)t.src=u})",
             false,
         ),
         ("name=\"slide\"", "document.slide.src=u", false),
@@ -4961,20 +4880,75 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             false,
         ),
     ] {
-        let page = whole(
-            "",
-            &format!("<img {attribute} src=\"a.png\" alt=\"x\"><script>{script}</script>"),
-        );
-        let dir = project(&[("site/index.html", &page)]);
-        write(dir.path(), "site/a.png", png(300, 200));
-        track(dir.path());
-        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), "site/index.html").contains("width=\"300\""),
-            safe,
-            "{attribute} {script}: {}",
-            said(&output)
-        );
+        let (sized, output) = sizes_beside(attribute, script);
+        assert_eq!(sized, safe, "{attribute} {script}: {output}");
+    }
+}
+
+#[test]
+fn a_script_that_plays_a_film_and_reads_a_link_keeps_a_size_safe() {
+    let load = "const s=document.createElement(\"video\");s.src=u;";
+    for script in [
+        "a.target=\"_blank\"",
+        "if(a.target===\"_blank\")go()",
+        "open({ target:\"_blank\" })",
+        "document.querySelector(\":root\").lang=l",
+        "document.querySelector(\":scope > a\").focus()",
+        "go(a.targetUrl)",
+        "on(\"click\",e=>{if(!e.target.closest(\".menu\"))shut()})",
+        "document.querySelector(\"input:checked\").value",
+        "document.querySelector(\":focus\").blur()",
+        "document.getElementById(\"menu\").focus()",
+    ] {
+        let (sized, output) = sizes_beside("", &format!("{load}{script}"));
+        assert!(sized, "{script}: {output}");
+    }
+}
+
+#[test]
+fn a_script_that_may_reach_any_image_needs_a_yes() {
+    for script in [
+        "document.querySelector(\"h1\").nextElementSibling.src=u",
+        "on(\"click\",e=>{e.target.src=u})",
+        "on(\"click\",e=>{const t=e.target;t.src=u})",
+        "for(const i of document.querySelector(\"main\").children)i.src=u",
+        "$(\"h1\").next().attr(\"src\",u)",
+        "$(\"h1\").next().attr({ src: u })",
+        "on(\"click\",e=>{const t=e[\"target\"];t.src=u})",
+        "document.evaluate(p,document).singleNodeValue.src=u",
+        "document.querySelector(\"main > :first-child\").src=u",
+        "document.elementsFromPoint(1,1)[0].src=u",
+        "$(\"h1\").nextAll().attr(\"src\",u)",
+        "const w=document.createTreeWalker(document.body,1);w.nextNode().src=u",
+        "document[\"images\"][0].src=u",
+        "const one=s=>document.querySelector(s);one(\"main > *\").src=u",
+        "document.body.innerHTML=document.body.innerHTML.replace(\"a\",\"b\")",
+        "document.getElementById(\"slide\"+n).src=u",
+        "document.getElementById(`slide${n}`).src=u",
+        "document.querySelector(name).src=u",
+        "const { images }=document;images[0].src=u",
+        "const { children:[i] }=document.querySelector(\"p\");i.src=u",
+        "on(\"click\",e=>{Reflect.set(near(e.target),\"src\",u)})",
+        "const k=\"src\";document.querySelector(\"h1\").nextElementSibling[k]=u",
+        "document.activeElement.src=u",
+        "on(\"click\",e=>{e.composedPath()[0].src=u})",
+        "document.all[9].src=u",
+        "getSelection().anchorNode.src=u",
+        "on(\"click\",e=>{Reflect.set(e.target,\"src\",u)})",
+        "on(\"click\",e=>{e.target.setAttributeNS(null,\"src\",u)})",
+        "on(\"click\",e=>{$.attr(e.target,\"src\",u)})",
+        "on(\"click\",e=>{e.target.src&&=u})",
+        "on(\"click\",e=>{e.target.attributes.src.value=u})",
+        "function next(b){const i=b.previousElementSibling;i.src=u}",
+        "const [i]=document.querySelector(\"p\").children;i.src=u",
+        "on(\"click\",({ target: t })=>{if(t.src)t.src=u})",
+        "for(const i of document.querySelectorAll(\"body *\"))i.src=u",
+        "document.querySelector(\"[alt=x]\").src=u",
+        "on(\"click\",e=>{if(e.target.tagName===\"IMG\")e.target.src=u})",
+        "on(\"click\",({target})=>{const t=target;if(t instanceof HTMLImageElement)t.src=u})",
+    ] {
+        let (sized, output) = sizes_beside("", script);
+        assert!(!sized, "{script}: {output}");
     }
 }
 

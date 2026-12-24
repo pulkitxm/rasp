@@ -11,11 +11,10 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
-use super::phone::needs_more_room;
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
-use super::styles::{ALIGNS, Styles, length};
+use super::styles::{ALIGNS, Styles};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
 use crate::audit::static_audit::{blocks_zoom, exempt_from_alt};
@@ -54,13 +53,11 @@ pub(crate) const HEADING: &str = "h1";
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 const WATCHED: &str = "a style or a script of the page depends on what it changes";
-const WIDE: &str =
-    "rasp cannot tell that the page fits a phone, which would then show only a part of it";
 
 pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("doctype", Kind::Unsafe),
     ("charset", Kind::Safe),
-    ("meta-viewport", Kind::Safe),
+    ("meta-viewport", Kind::Unsafe),
     ("html-lang", Kind::Safe),
     ("document-title", Kind::Safe),
     ("meta-description", Kind::Safe),
@@ -80,6 +77,9 @@ fn why_unsafe(fix: &str) -> &'static str {
     match fix {
         "doctype" => "it ends quirks mode, which can move things",
         "aria-role" => "it changes what screen readers say",
+        "meta-viewport" => {
+            "a phone then shows the page as wide as its screen, which cuts off a part that is wider"
+        }
         "viewport-zoom" => "it lets visitors zoom where the page forbids it",
         "render-blocking-script" => "the scripts run later than before",
         _ => "",
@@ -347,15 +347,13 @@ impl<'a> Doctor<'a> {
             } else {
                 Change::First(tag)
             };
-            let narrow = self.fits_a_phone();
-            let step = self.step(
+            _ = self.step(
                 "meta-viewport",
                 &place,
                 &after.unwrap_or(place),
                 change,
                 "add the viewport meta tag".to_owned(),
             );
-            Self::unsafe_when(step, !narrow, WIDE);
             return;
         };
         let content = attr(&meta, "content").unwrap_or_default();
@@ -365,7 +363,6 @@ impl<'a> Doctor<'a> {
                 let (name, value) = part.split_once('=')?;
                 (name.trim() == "initial-scale").then(|| value.trim().parse::<f64>().ok())
             });
-            let narrow = self.fits_a_phone();
             let given = content.trim().trim_end_matches([',', ';', ' ']);
             let content = match scale {
                 None if given.is_empty() => VIEWPORT.to_owned(),
@@ -382,14 +379,13 @@ impl<'a> Doctor<'a> {
                     return;
                 }
             };
-            let step = self.step(
+            _ = self.step(
                 "meta-viewport",
                 &meta,
                 &meta,
                 Change::Set("content", content),
                 "give the viewport its width".to_owned(),
             );
-            Self::unsafe_when(step, !narrow, WIDE);
         }
         let kept: Vec<&str> = content
             .split([',', ';'])
@@ -413,62 +409,6 @@ impl<'a> Doctor<'a> {
                 "let visitors zoom".to_owned(),
             );
         }
-    }
-
-    fn fits_a_phone(&self) -> bool {
-        const PHONE: f64 = 360.0;
-        let styles = &self.entry.page.styles;
-        let fluid = styles.are_fluid();
-        if !fluid && !styles.are_none() {
-            return false;
-        }
-        let pixels = |value: &str| {
-            let value = value.split('!').next().unwrap_or_default().trim();
-            value
-                .parse::<f64>()
-                .ok()
-                .or_else(|| length(value))
-                .is_some_and(|width| width > PHONE)
-        };
-        !self.entry.page.elements().any(|element| {
-            let image = element.value().name() == "img";
-            let says = |names: &[&str], wide: &dyn Fn(&str) -> bool| {
-                names.iter().any(|property| {
-                    styles
-                        .on_a_phone(&element, property)
-                        .iter()
-                        .any(|value| wide(value))
-                })
-            };
-            let limits = ["max-width", "max-inline-size"];
-            let limited = says(&limits, &|value| !may_be_wide(value, PHONE))
-                && !says(&limits, &|value| {
-                    value == "none" || may_be_wide(value, PHONE)
-                });
-            let wide = |value: &str| may_be_wide(value, PHONE);
-            let tracks = |value: &str| tracks(value).is_none_or(|width| width > PHONE);
-            let inline = says(&["min-width", "min-inline-size"], &wide)
-                || says(&["grid-template-columns", "grid-template"], &tracks)
-                || (!limited && says(&["width", "inline-size", "flex", "flex-basis"], &wide));
-            let video = element.value().name() == "video";
-            let widths = styles.on_a_phone(&element, "width");
-            let sized = !widths.is_empty()
-                && widths
-                    .iter()
-                    .all(|value| length(value).is_some() || value.ends_with('%'));
-            let natural = || {
-                blank(attr(&element, "width")) && video
-                    || image
-                        && blank(attr(&element, "width"))
-                        && attr(&element, "src")
-                            .and_then(|src| self.site.picture(self.entry, src))
-                            .is_some_and(|size| f64::from(size.width) > PHONE)
-            };
-            inline
-                || (!limited && !sized && attr(&element, "width").is_some_and(pixels))
-                || (!limited && !sized && natural())
-                || (!limited && needs_more_room(styles, &element))
-        })
     }
 
     fn images(&mut self) {
@@ -1218,60 +1158,6 @@ fn names_no_picture(text: &str) -> bool {
         .is_none_or(|credit| credit.is_match(text))
 }
 
-fn may_be_wide(value: &str, limit: f64) -> bool {
-    let value = value.split('!').next().unwrap_or_default().trim();
-    if value.starts_with("fit-content") {
-        return false;
-    }
-    if let Some(given) = value
-        .strip_prefix("min(")
-        .or_else(|| value.strip_prefix("clamp("))
-        .and_then(|given| given.strip_suffix(')'))
-        && !given.contains('(')
-    {
-        let mut given = given.split(',');
-        return if value.starts_with("clamp(") {
-            given.next().is_some_and(|least| may_be_wide(least, limit))
-        } else {
-            given.all(|width| may_be_wide(width, limit))
-        };
-    }
-    value.contains("var(")
-        || value
-            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '%')))
-            .filter_map(length)
-            .any(|width| width > limit)
-}
-
-fn tracks(value: &str) -> Option<f64> {
-    static SMALLEST: OnceLock<Option<Regex>> = OnceLock::new();
-    static REPEAT: OnceLock<Option<Regex>> = OnceLock::new();
-    if value.contains("var(") {
-        return None;
-    }
-    let columns = value.rsplit('/').next().unwrap_or(value);
-    let sum = |text: &str| {
-        text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '%')))
-            .filter_map(length)
-            .sum::<f64>()
-    };
-    let small = SMALLEST
-        .get_or_init(|| Regex::new(r"minmax\(([^,()]*),[^()]*(?:\([^()]*\))?[^()]*\)").ok())
-        .as_ref()?
-        .replace_all(columns, "$1");
-    let repeat = REPEAT
-        .get_or_init(|| Regex::new(r"repeat\(\s*([\w-]+)\s*,([^()]*(?:\([^()]*\))?[^()]*)\)").ok())
-        .as_ref()?;
-    let repeated: f64 = repeat
-        .captures_iter(&small)
-        .map(|found| {
-            let times = found.get(1).and_then(|times| times.as_str().parse().ok());
-            times.unwrap_or(1.0) * found.get(2).map_or(0.0, |tracks| sum(tracks.as_str()))
-        })
-        .sum();
-    Some(repeated + sum(&repeat.replace_all(&small, "")))
-}
-
 fn covers_the_page(element: &ElementRef<'_>) -> bool {
     const LAYERS: [&str; 9] = [
         "consent",
@@ -1758,6 +1644,10 @@ fn is_unclear(styles: &Styles) -> bool {
         .iter()
         .any(|properties| styles.unclear(properties))
         || styles.unclear(&[
+            "contain",
+            "container-type",
+            "content-visibility",
+            "object-view-box",
             "display",
             "all",
             "aspect-ratio",
@@ -1867,6 +1757,24 @@ fn reaches_inside(script: &Script) -> bool {
     )
 }
 
+fn points_at_any(script: &Script) -> bool {
+    static POINTS: Shape = OnceLock::new();
+    script.matches(
+        &POINTS,
+        concat!(
+            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|originalTarget|currentNode|(?:next|anchor|focus)Node|addedNodes|singleNodeValue|snapshotItem|iterateNext)\b",
+            r"|\bdocument\.all\b|\.(?:(?:next|prev)(?:All|Until)?|siblings|parent|children|contents)\(|\.path\[",
+            r#"|\[["'`](?:(?:currentT|t)arget|images|children|(?:first|last)(?:Element)?Child)["'`]\]"#,
+            r#"|\b(?:getElement\w+|querySelector(?:All)?|\$)\(\s*(?:["'][^"'\n]*["']\s*\+|`[^`\n]*\$\{|[\w$.\[\]]+\s*(?:\+|\)\??\.(?:src|setAttribute)))"#,
+            r"|\{[^{}]*\b(?:images|children|(?:first|last)(?:Element)?Child)\b[^{}]*\}\s*=[^=]",
+            r#"|\.(?:currentT|t)arget\b\s*(?:[^\s=.]|\.(?:[^c]|c[^l]|cl[^o])|={2,3}\s*[^"'`\s=]|$)"#,
+            r#"|["'`][^"'`\n]*(?:>\s*\*|:(?:first|last|only)-child|:nth-[\w-]+\([^"'`\n]*\))\s*["'`]|\bbody\.innerHTML\b"#,
+            r"|[(,{]\s*(?:currentT|t)arget\s*(?:[,}]|:\s*[\w${\[])",
+        ),
+    ) || reaches_inside(script)
+        || selects_tag(script, "img")
+}
+
 fn selects_tag(script: &str, name: &str) -> bool {
     static SELECTS: Shape = OnceLock::new();
     SELECTS
@@ -1885,7 +1793,9 @@ fn selects_tag(script: &str, name: &str) -> bool {
                 .flat_map(|selector| selector.as_str().split([' ', '>', '+', '~', ',', '(', ')']))
                 .any(|part| {
                     let tag = part.split(['.', '#', ':', '[']).next().unwrap_or_default();
-                    tag == "*" || tag.eq_ignore_ascii_case(name)
+                    tag == "*"
+                        || tag.eq_ignore_ascii_case(name)
+                        || part.starts_with(':') && ![":checked", ":focus", ":root", ":scope"].contains(&part)
                 })
         })
 }
@@ -1914,9 +1824,15 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    acts_on(entry, image, "swaps", swaps)
+    attributes(image).any(|(name, _)| name.ends_with(":src") || name.ends_with(":srcset"))
+        || acts_on(entry, image, "swaps", |script| {
+            swaps(script) || may_swap(script)
+        })
         || entry.recall("swaps beside", || {
-            entry.scripts.iter().any(|script| swaps_beside(script))
+            entry
+                .scripts
+                .iter()
+                .any(|script| swaps(script) && points_at_any(script))
         })
 }
 
@@ -1925,19 +1841,23 @@ fn swaps(script: &Script) -> bool {
     script.matches(
         &SWAPS,
         concat!(
-            r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
+            r#"(?:\[|(?:(?:set|create)Attribute|AttributeNode|[^e])\()\s*["'`](?i:src(?:set)?)["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
+            r"|\.style\.content\s*=[^=]|\bbody\.innerHTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
+            r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
+            r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
         ),
     )
 }
 
-fn swaps_beside(script: &Script) -> bool {
-    static BESIDE: Shape = OnceLock::new();
+fn may_swap(script: &Script) -> bool {
+    static MAY: Shape = OnceLock::new();
     script.matches(
-        &BESIDE,
+        &MAY,
         concat!(
-            r"\.(?:(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling|child(?:ren|Nodes)\[[^\]]*\])",
-            r"\??\.src(?:set)?\s*=[^=]",
+            r#"\bsetAttribute\(\s*(?:[\w$.]+\s*[,?(\[]|[^"'`\w$\s])"#,
+            r#"|(?s)\bsrc(?:set)?["'`]?\s*:.*\bassign\(|(?-s)\?\s*["'`]src(?:set)?["'`]"#,
+            r"|\b(?:inner|outer)HTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
         ),
     )
 }
@@ -2099,38 +2019,8 @@ pub(crate) fn already(value: Option<&Value>, change: &Change) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        FIXES, ImageSize, Kind, candidates, filled, has_doctype, may_be_wide, names_no_picture,
-        resizes, says, tracks,
+        FIXES, ImageSize, Kind, candidates, filled, has_doctype, names_no_picture, resizes, says,
     };
-
-    #[test]
-    fn widths_that_do_not_fit_a_phone() {
-        for (value, wide) in [
-            ("900px", true),
-            ("calc(900px + 20px)", true),
-            ("max(100%,900px)", true),
-            ("var(--w)", true),
-            ("0 0 900px", true),
-            ("min(100%, 900px)", false),
-            ("min(900px,1200px)", true),
-            ("clamp(800px,50vw,1200px)", true),
-            ("clamp(200px,50vw,1200px)", false),
-            ("100%", false),
-            ("20rem", false),
-        ] {
-            assert_eq!(may_be_wide(value, 412.0), wide, "{value}");
-        }
-        for (value, width) in [
-            ("repeat(4,240px)", 960.0),
-            ("minmax(700px,1fr) 300px", 1000.0),
-            ("auto / 500px 500px", 1000.0),
-            ("repeat(auto-fill,minmax(200px,1fr))", 200.0),
-            ("minmax(0,900px) 1fr", 0.0),
-            ("1fr 2fr", 0.0),
-        ] {
-            assert_eq!(tracks(value), Some(width), "{value}");
-        }
-    }
 
     #[test]
     fn a_script_that_sizes_things_is_seen() {
