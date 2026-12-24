@@ -149,10 +149,21 @@ fn reads_alike(line: &str, path: &str) -> bool {
         return false;
     };
     let is_match = |glob: &str| matcher(glob).is_some_and(|files| files.is_match(path));
-    !glob.contains(['[', ']', '\\', '!'])
-        && !glob.contains("..")
-        && !glob.contains("//")
-        && is_match(glob) == is_match(&glob.replace("**/", "**/*/"))
+    let inside_a_folder = glob
+        .strip_prefix("**/")
+        .or_else(|| glob.strip_prefix("/**/"))
+        .map_or_else(|| glob.to_owned(), |rest| format!("**/*/{rest}"))
+        .replace("{**/", "{**/*/")
+        .replace(",**/", ",**/*/");
+    let is_anchored = glob.contains('/')
+        || glob.starts_with("**")
+        || !glob.replace("{**", "").replace(",**", "").contains("**");
+    is_anchored
+        && !glob.contains(['[', ']', '\\', '!'])
+        && !["..", "//", "{/", ",/", "***"]
+            .iter()
+            .any(|odd| glob.contains(odd))
+        && is_match(glob) == is_match(&inside_a_folder)
 }
 
 #[expect(
@@ -334,7 +345,36 @@ impl Braces {
 mod tests {
     use std::path::Path;
 
-    use super::{EditorConfig, properties};
+    use super::{EditorConfig, properties, reads_alike};
+
+    #[test]
+    fn only_sections_that_every_reader_matches_alike_are_trusted() {
+        for (line, path, wanted) in [
+            ("[*.kt]", "a.kt", true),
+            ("[*.{kt,kts}]", "a/b.kt", true),
+            ("[gen/**]", "gen/a.kt", true),
+            ("[gen/**/*.kt]", "gen/a.kt", true),
+            ("[**/gen/**]", "a/gen/b.kt", true),
+            ("[{Makefile,**.mk}]", "a.kt", true),
+            ("max_line_length = 100", "a.kt", true),
+            ("; note", "a.kt", true),
+            ("[**/gen/**]", "gen/b.kt", false),
+            ("[/**/a.kt]", "a.kt", false),
+            ("[{b/**,**/gen/**}]", "gen/a.kt", false),
+            ("[gen**]", "a/gen/b.kt", false),
+            ("[{s,x}**]", "a.kt", false),
+            ("[{/gen/**,/proto/**}]", "gen/a.kt", false),
+            ("[{gen,/build}/**]", "gen/a.kt", false),
+            ("[[a].kt]", "a.kt", false),
+            ("[/****/{**/a,b}.kt]", "t/a.kt", false),
+            ("[{1..3}.kt]", "1.kt", false),
+            ("max_line_length 100", "a.kt", false),
+            ("root = true # stop", "a.kt", false),
+            ("ktlint = disabled\t", "a.kt", false),
+        ] {
+            assert_eq!(reads_alike(line, path), wanted, "{line} on {path}");
+        }
+    }
 
     fn matches(section: &str, path: &str) -> bool {
         let config = EditorConfig::parse(&format!("[{section}]\nkey = value\n"), Path::new("/p"));

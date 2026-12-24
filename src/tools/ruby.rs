@@ -139,7 +139,7 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
         return None;
     }
     for dir in path.ancestors().skip(1) {
-        if dir.as_os_str().is_empty() || HOMES.iter().any(|home| home == dir) {
+        if dir.as_os_str().is_empty() || is_home(dir) {
             break;
         }
         if wanted(dir) {
@@ -162,6 +162,10 @@ pub(super) fn has_other_settings(path: &Path) -> bool {
             .ancestors()
             .skip(1)
             .any(|dir| dir.join(".rubocop").exists())
+}
+
+pub(super) fn is_home(dir: &Path) -> bool {
+    HOMES.iter().any(|home| home == dir)
 }
 
 pub(super) fn has_user_config() -> bool {

@@ -76,10 +76,11 @@ pub(super) fn is_left_alone(formatter: Formatter, path: &Path, text: Option<&str
 
 fn swift_ignores(text: &str) -> bool {
     let mut lines = text.lines();
-    let is_marked = lines
-        .by_ref()
-        .take_while(|line| line.is_empty() || line.starts_with("//"))
-        .any(|line| line == "// swift-format-ignore-file");
+    let is_marked = !text.starts_with(['\n', '\r'])
+        && lines
+            .by_ref()
+            .take_while(|line| line.is_empty() || line.starts_with("//"))
+            .any(|line| line == "// swift-format-ignore-file");
     is_marked && lines.any(|line| !line.trim().is_empty())
 }
 
@@ -123,10 +124,11 @@ fn rubocop_leaves_out(path: &Path, root: Option<&Path>) -> bool {
         .ancestors()
         .skip(1)
         .take_while(|folder| *folder != dir)
-        .any(ruby::has_gemfile);
+        .any(|folder| ruby::has_gemfile(folder) || folder.join(".git").exists());
     if configs.next().is_some()
         || is_run_elsewhere
         || has_project_inside
+        || config.is_some_and(ruby::is_home)
         || ruby::has_other_settings(&path)
         || crate::slash::path(dir).contains(GLOB_SIGNS)
         || crate::slash::path(dir).contains(['*', '?'])
@@ -183,8 +185,10 @@ fn listed(text: &str) -> Option<Vec<String>> {
         patterns
             .as_sequence()?
             .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
+            .filter_map(|pattern| match pattern {
+                Value::String(pattern) => Some(pattern.clone()),
+                _ => None,
+            })
             .collect(),
     )
 }
@@ -258,6 +262,10 @@ mod tests {
             listed("inherit_from: base.yml\nAllCops:\n  Exclude:\n    - a.rb\n"),
             Some(vec!["a.rb".to_owned()])
         );
+        assert_eq!(
+            listed("AllCops:\n  Exclude:\n    - !ruby/regexp /a/\n    - !ruby/sym a.rb\n"),
+            Some(Vec::new())
+        );
     }
 
     #[test]
@@ -288,7 +296,8 @@ mod tests {
             ("// swift-format-ignore-file \nlet a=1\n", false),
             ("// swift-format-ignore-file: A\nlet a=1\n", false),
             ("let a=1\n// swift-format-ignore-file\nlet b=1\n", false),
-            ("\n// swift-format-ignore-file\n\n", false),
+            ("// swift-format-ignore-file\n\n", false),
+            ("\n// swift-format-ignore-file\nlet a=1\n", false),
         ] {
             assert_eq!(swift_ignores(text), wanted, "{text}");
         }

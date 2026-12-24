@@ -276,9 +276,7 @@ fn config_of(path: &Path) -> Option<(PathBuf, toml::Table)> {
         .ancestors()
         .skip(1)
         .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
-        .find(|config| {
-            std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
-        })?;
+        .find(|config| config.is_file())?;
     let table = toml::from_str(&crate::engine::read_text(&config).ok()?).ok()?;
     Some((config, table))
 }

@@ -1176,6 +1176,37 @@ fn only_files_that_wait_for_a_program_are_blamed_on_it() {
 }
 
 #[test]
+fn the_folders_that_rubocop_leaves_out_count_from_where_it_runs() {
+    let project = Bare::new(&[
+        ("Gemfile", ""),
+        (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
+        ("vendor/up/.git/HEAD", "ref: refs/heads/main\n"),
+        ("vendor/up/lib/x.rb", "x=1\n"),
+        ("tmp/x.rb", "x=1\n"),
+    ]);
+    for (file, code) in [("vendor/up/lib/x.rb", 2), ("tmp/x.rb", 0)] {
+        for command in [&["lint"][..], &["fmt", "--check"]] {
+            let ran = project.rasp(&[command, &[file]].concat());
+            assert_eq!(ran.code, Some(code), "{command:?} {file}: {}", ran.both());
+        }
+    }
+}
+
+#[test]
+fn an_empty_rustfmt_config_ends_the_one_above_it() {
+    let project = Bare::new(&[
+        ("rustfmt.toml", "disable_all_formatting = true\n"),
+        ("a.rs", "fn  a(){}\n"),
+        ("g/rustfmt.toml", ""),
+        ("g/a.rs", "fn  a(){}\n"),
+    ]);
+    for (file, code) in [("a.rs", 0), ("g/a.rs", 2)] {
+        let ran = project.rasp(&["fmt", "--check", file]);
+        assert_eq!(ran.code, Some(code), "{file}: {}", ran.both());
+    }
+}
+
+#[test]
 fn a_go_mod_alone_needs_go() {
     let project = Bare::new(&[("go.mod", "module example.com/a\n\nrequire (\n")]);
     let ran = project.rasp(&["lint"]);
