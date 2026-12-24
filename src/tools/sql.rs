@@ -7,7 +7,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
+pub(crate) use self::dialect::{configure, may_choose, take_note};
 use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};

@@ -81,3 +81,13 @@ pub(crate) fn say_sql_dialects() {
 
 #[cfg(not(feature = "sql"))]
 pub(crate) const fn say_sql_dialects() {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn may_choose_sql_dialect(path: &std::path::Path) -> bool {
+    super::sql::may_choose(path)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn may_choose_sql_dialect(_: &std::path::Path) -> bool {
+    false
+}
