@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use super::depends;
 use super::tree::{self, Stamp};
 use super::writers;
 use crate::hooks::git;
@@ -78,7 +79,11 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
     }
     let mut by_git = BTreeSet::new();
     let mut unmerged = BTreeSet::new();
-    for line in ask(top, &LIST, &names)? {
+    let (listed, edited) = std::thread::scope(|scope| {
+        let edited = scope.spawn(|| ask(top, &EDITED, &names));
+        (ask(top, &LIST, &names), edited.join().ok().flatten())
+    });
+    for line in listed? {
         let (Some(tag), Some(name)) = (line.first(), line.get(2..)) else {
             return None;
         };
@@ -92,10 +97,8 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
             _ = by_git.insert(path);
         }
     }
-    if !by_git.is_empty() {
-        for name in ask(top, &EDITED, &names)? {
-            _ = by_git.remove(&top.join(git::name(&name)));
-        }
+    for name in edited? {
+        _ = by_git.remove(&top.join(git::name(&name)));
     }
     by_git.extend(unmerged);
     Some(by_git)
@@ -135,7 +138,12 @@ impl Gate {
                 untouched.by_git.extend(by_git);
             }
         }
-        for file in writers::being_written(&now) {
+        let in_place: BTreeSet<PathBuf> = now
+            .iter()
+            .filter(|file| depends::is_fixed_in_place(file))
+            .cloned()
+            .collect();
+        for file in &writers::not_done(&now) | &writers::being_written(&in_place) {
             _ = now.remove(&file);
             _ = untouched.later.insert(file);
         }

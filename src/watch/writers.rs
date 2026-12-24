@@ -77,23 +77,23 @@ fn changed_within(path: &Path, time: Duration) -> bool {
         .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < time))
 }
 
+pub(super) fn not_done(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let (mut files, pause) = if TELLS_THE_END {
+        (files & &written_to(), LONGEST_PAUSE)
+    } else {
+        (files.clone(), QUIET)
+    };
+    files.retain(|file| changed_within(file, pause));
+    files
+}
+
 pub(super) fn being_written(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-    if !TELLS_THE_END {
-        return files
-            .iter()
-            .filter(|file| changed_within(file, QUIET))
-            .cloned()
-            .collect();
+    let mut open = not_done(files);
+    if TELLS_THE_END && !files.is_empty() {
+        let handles = OpenFiles::now();
+        let can_be_written = |file: &&PathBuf| handles.can_be_written(file);
+        open.extend(files.iter().filter(can_be_written).cloned());
     }
-    let mut open = files & &written_to();
-    open.retain(|file| changed_within(file, LONGEST_PAUSE));
-    let handles = OpenFiles::now();
-    open.extend(
-        files
-            .iter()
-            .filter(|file| handles.can_be_written(file))
-            .cloned(),
-    );
     open
 }
 
