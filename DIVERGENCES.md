@@ -992,6 +992,10 @@ $sizes: (
 );
 ```
 
+## SCSS: `@each` keeps the comma behind a single list
+
+`@each $item in $list, {` loops once, over a list that holds `$list`. Prettier 3.10.3 removes the comma, and the loop then runs once for every item of `$list`. rasp keeps it.
+
 ## SCSS: a comment in a media query with an interpolation is kept
 
 Prettier 3.10.3 removes a comment from the list of an `@media` rule that holds `#{}`. rasp keeps it.

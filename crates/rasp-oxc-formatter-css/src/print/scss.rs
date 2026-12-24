@@ -702,7 +702,7 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                                 ValueContext::default(),
                                 f,
                             );
-                            if expr_elements.len() > 1 {
+                            if expr_elements.len() > 1 || expr_comma_start(0).is_some() {
                                 value::write_group_comma(expr_comma_start(0), f);
                             }
                         });
