@@ -870,6 +870,33 @@ fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
 }
 
 #[test]
+fn a_plugin_that_conflicts_with_another_gem_does_not_stop_the_other_cops() {
+    let paths = "$LOAD_PATH.unshift(File.join(__dir__, 'lib'))\n";
+    let clash = "rbi = Gem::Specification.new('rbi', '0.5.0')\nprism = Gem::Specification.new('prism', '2.3.0')\nraise Gem::ConflictError.new(rbi, prism => [Gem::Dependency.new('prism', '~> 1.0')])\n";
+    for key in ["plugins", "require"] {
+        let config = format!("{key}: rubocop-sorbet\n{QUIET}");
+        let Some(project) = Project::new(&[&[
+            (".rubocop", "--require ./paths.rb\n"),
+            (".rubocop.yml", &config),
+            ("paths.rb", paths),
+            ("lib/rubocop-sorbet.rb", clash),
+            ("a.rb", UGLY),
+        ]]) else {
+            return;
+        };
+        let shown = project.rasp(&["lint", "."]);
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        for told in [
+            "rubocop-sorbet (Unable to activate rbi-0.5.0, because prism-2.3.0 conflicts with prism (~> 1.0)) did not load",
+            "Layout/ExtraSpacing",
+        ] {
+            assert!(shown.text.contains(told), "{told}: {}", shown.text);
+        }
+        assert!(!shown.text.contains("gem install"), "{}", shown.text);
+    }
+}
+
+#[test]
 fn a_gem_named_by_its_file_is_told_once() {
     let config = format!(
         "require: rubocop/require_tools\nRequire/MissingRequireStatement:\n  Enabled: true\n{QUIET}"
