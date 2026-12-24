@@ -87,7 +87,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it
-            // (Prettier moves one on its own line into the parentheses of a function or an overload, but not of another method)
+            // (Prettier moves one on its own line into the parentheses of a function or an overload, but not of another method without type parameters)
             let is_kept_in_front = match self.parent() {
                 AstNodes::Function(function) => {
                     let is_method = match function.parent() {
@@ -97,7 +97,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                         AstNodes::ObjectMethodProperty(_) => true,
                         _ => false,
                     };
-                    is_method || !kept.iter().any(Comment::preceded_by_newline)
+                    (is_method && function.type_parameters.is_none())
+                        || !kept.iter().any(Comment::preceded_by_newline)
                 }
                 _ => false,
             };

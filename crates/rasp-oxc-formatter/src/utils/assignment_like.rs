@@ -202,6 +202,8 @@ fn write_definite_key<'a>(
         let before_colon = comments.comments_before_character(marker_end, b':').len();
         let on_line = comments.end_of_line_comments_after(marker_end);
         let behind_marker = if on_line.len() > before_colon { &[] } else { on_line };
+        // A string does not print the comments behind it itself
+        let in_front = if stay_in_front { comments.comments_before(marker_end) } else { &[] };
         let blocks_len = behind_marker.iter().take_while(|comment| comment.is_block()).count();
         let (blocks, line_comment) = behind_marker.split_at(blocks_len);
         let (blocks, line_comment) =
@@ -210,6 +212,7 @@ fn write_definite_key<'a>(
             } else {
                 (&[][..], &[][..])
             };
+        write!(f, FormatTrailingComments::Comments(in_front));
         write!(f, [FormatTrailingComments::Comments(blocks), "!"]);
         write!(f, FormatTrailingComments::Comments(line_comment));
     } else {

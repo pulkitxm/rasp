@@ -154,6 +154,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
                 f.context_mut().comments_mut().increment_printed_leading_count(comment);
                 write!(f, format_comment_text(comment));
 
+                let terminator_limit =
+                    terminator_limit.map(|limit| f.comments().empty_line_limit(comment, limit));
                 let lines_after = f
                     .source_text()
                     .lines_after_skipping_terminators(comment.span.end, terminator_limit);

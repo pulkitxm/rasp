@@ -1444,10 +1444,26 @@ U> = T;
 class A<T extends /** c
  */
 U> {}
+foo()
+// k
+;
+
+bar()
+foo
+
+// k
+;
+
+bar()
 foo = 1
 // k
 ;
 bar()
+let a = b
+// k
+;
+
+let c
 ";
 
 const COMMENTS_AROUND_CONSTRAINTS_THAT_PRETTIER_MOVES_AGAIN: &str = "type A<T extends
@@ -1619,6 +1635,8 @@ class A { a! /* c */
 : T; d }
 class A { a! /* c */ /* e */
 : T; d }
+function f(): T /* prettier-ignore */ // c
+ { a ( ) }
 class A { m
   /**
    * c
@@ -1735,6 +1753,11 @@ x = (
 );
 
 foo();
+return_ = a
+  // )
+;
+
+foo();
 ";
 
 const BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = () => (
@@ -1754,6 +1777,206 @@ fn a_blank_line_follows_the_comment_that_ends_a_parenthesised_value() {
     assert_matches_the_last_run_of_prettier(
         "blank_parentheses.ts",
         BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_BEFORE_TERMINATORS_AND_CASTS: &str = "abstract class A { abstract m<T>
+/**
+ * c
+ */
+(a): T; b }
+class A { 'a' /* c */ ! /* d */ : T; }
+class A { 'a' /* c */ ! /* d */
+: T; }
+class A { 'a' /* c */ ! // d
+: T; }
+class A { 'a' /* c */ ! : T; }
+class A { 'a'! /* c */
+: T; }
+class A { 'a-b' /* c */ ! /* d */
+: T; }
+class A { ['a'] /* c */ ! /* d */
+: T; }
+class A { a /* c */ ! /* d */
+: T; }
+class A { m<T> /* k
+ x */ (a: T) { b; } }
+class A { m<T> /* k
+ x */ (a: T): T; }
+class A { m<T>
+/**
+ * c
+ */
+(a): T { b; } }
+class A { m<T>
+/**
+ * c
+ */
+(a): T {} }
+foo() /* c */;
+
+b;
+foo() // c
+;
+
+b;
+foo()
+  .a()
+  // .b()
+  // .c()
+;
+
+b;
+foo()
+  .a()
+  // .b()
+;
+
+b;
+foo()
+  .a()
+  // .b()
+;
+b;
+foo()
+/* c */;
+
+b;
+foo()
+/* c */
+;
+
+b;
+foo()
+// c
+;[a].b;
+foo()
+// c
+
+;
+
+b;
+function f() /* prettier-ignore */ {b ( )}
+function f() { foo()
+  .a()
+  // .b()
+;
+
+}
+function f() { return foo()
+  .a()
+  // .b()
+;
+
+}
+function f(a) /* c */ /* prettier-ignore */ {b ( )}
+function f(a) /* prettier-ignore */ /* c */ {b ( )}
+function f(a) /* prettier-ignore */ {b ( )}
+function f(a): T /* c */ /* prettier-ignore */ {b ( )}
+function f(a): T /* prettier-ignore */ // c
+ {b ( )}
+function f(a): T /* prettier-ignore */ {b ( )}
+function f<T>
+/**
+ * c
+ */
+(a) { b; }
+import a from 'a'
+// c
+;
+
+b;
+switch (a) { case 1: { a }
+// c
+;
+
+case 2: }
+type A = B
+// c
+;
+
+b;
+x = <(T /* k */)>a;
+x = <T /* k */> /* l */ a;
+x = <T /* k */>a;
+x = <T // k
+>{ a };
+x = <T // prettier-ignore
+>a;
+x = <T>( // k1
+// k2
+a);
+x = foo()
+  .a()
+  // .b()
+;
+
+b;
+x = { m<T>
+/**
+ * c
+ */
+(a) { b; } };
+x = { m<T>
+/**
+ * c
+ */
+(a) {} };
+{ foo()
+  .a()
+  // .b()
+;
+
+b }
+";
+
+const COMMENTS_BEFORE_TERMINATORS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { 'a'!
+/* c */
+: T; }
+switch (a) { case 1: a; foo()
+  // .b()
+  /* c */
+;
+
+// d
+case 2: b }
+switch (a) { case 1: foo()
+  .a()
+  // .b()
+;
+
+case 2: }
+switch (a) { case 1: foo()
+  .a()
+  // .b()
+;
+case 2: }
+switch (a) { case 1: foo()
+  // .b()
+;
+}
+switch (a) { case 1: if (a) foo()
+  // .b()
+;
+
+case 2: }
+switch (a) { default: foo()
+  // .b()
+;
+
+// d
+ }
+x = <T>(
+// k1
+a);
+";
+
+#[test]
+fn a_comment_in_front_of_a_semicolon_a_colon_or_a_cast_stays_where_prettier_prints_it() {
+    assert_matches_prettier("terminators.ts", COMMENTS_BEFORE_TERMINATORS_AND_CASTS);
+    assert_matches_the_last_run_of_prettier(
+        "terminators.ts",
+        COMMENTS_BEFORE_TERMINATORS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN,
     );
 }
 
@@ -1844,4 +2067,20 @@ fn an_ignore_comment_and_a_comment_behind_it_leave_the_first_statement_as_it_is(
         "function f() // prettier-ignore\n/* c */ { a ( ); b ( ) }\nclass A { m(): T // prettier-ignore\n/* c */ { a ( ) } }\n",
         "function f() {\n  // prettier-ignore\n  /* c */ a ( );\n  b();\n}\nclass A {\n  m(): T {\n    // prettier-ignore\n    /* c */ a ( );\n  }\n}\n",
     );
+}
+
+#[test]
+fn a_comment_around_the_end_of_a_type_assertion_settles() {
+    for (source, expected) in [
+        (
+            "x = <T>(\n// k1\n// k2\na);\n",
+            "x = <\n  T // k1\n>// k2\na;\n",
+        ),
+        (
+            "x = <T // k1\n// k2\n>a;\n",
+            "x = <\n  T // k1\n  // k2\n>a;\n",
+        ),
+    ] {
+        assert_formats_to("assertion.ts", source, expected);
+    }
 }

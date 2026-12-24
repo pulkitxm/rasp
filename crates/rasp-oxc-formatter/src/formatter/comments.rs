@@ -154,6 +154,8 @@ pub struct Comments<'a> {
     /// See [`Self::mark_suppressed`].
     suppressed_start: Option<u32>,
     semicolon_in_place: Option<u32>,
+    /// See [`Self::mark_empty_line_behind`].
+    empty_line_behind: u32,
     /// Optional limit for the unprinted_comments view.
     ///
     /// When set, [`Self::unprinted_comments()`] will only return comments up to this index,
@@ -169,6 +171,21 @@ pub struct Comments<'a> {
 
 // Construction and the printed cursor / view state
 impl<'a> Comments<'a> {
+    /// The empty line behind the node that ends at `end` is printed in front of the comments that end the node,
+    /// so it does not print behind them once more.
+    pub fn mark_empty_line_behind(&mut self, end: u32) {
+        self.empty_line_behind = end;
+    }
+
+    /// Where to stop looking for an empty line behind `comment`, which leads the node at `node_start`.
+    pub fn empty_line_limit(&self, comment: &Comment, node_start: u32) -> u32 {
+        if comment.span.end <= self.empty_line_behind {
+            node_start.min(self.empty_line_behind)
+        } else {
+            node_start
+        }
+    }
+
     pub fn new(
         source_text: SourceText<'a>,
         source_type: SourceType,
@@ -183,6 +200,7 @@ impl<'a> Comments<'a> {
             type_cast_node_span: Span::default(),
             suppressed_start: None,
             semicolon_in_place: None,
+            empty_line_behind: 0,
             view_limit: None,
             skipped: None,
             has_printed_leading: false,

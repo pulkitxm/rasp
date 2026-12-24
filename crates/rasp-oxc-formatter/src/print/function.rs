@@ -138,9 +138,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatFunction<'a, '_> {
 /// Whether the ignore comment in front of a body moves into it, as the comments from the first line comment on do.
 pub fn ignores_first_statement(comments: &[Comment], f: &JsFormatter<'_, '_>) -> bool {
     let is_ignore = |comment: &Comment| f.comments().is_suppression_comment(comment);
-    let (kept, moved) =
-        comments.split_at(comments.iter().position(Comment::is_line).unwrap_or(comments.len()));
-    !kept.iter().any(is_ignore) && moved.iter().any(is_ignore)
+    comments.iter().any(Comment::is_line) && comments.iter().any(is_ignore)
 }
 
 /// Writes the body of a function or a method.
