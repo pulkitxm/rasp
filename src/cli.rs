@@ -1501,11 +1501,7 @@ fn engine_reports(
         ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            let files = if invocation.stdin || invocation.standalone {
-                Vec::new()
-            } else {
-                python::resolved(&invocation)?
-            };
+            let files = ruff_files(&invocation);
             for run in ruff_runs(python::Mode::Check, invocation, &files, &prepared)? {
                 if file.exists() {
                     std::fs::remove_file(&file)?;
@@ -1995,11 +1991,7 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            let files = if invocation.stdin || invocation.standalone {
-                Vec::new()
-            } else {
-                python::resolved(&invocation)?
-            };
+            let files = ruff_files(&invocation);
             let mut worst = 0;
             for run in ruff_runs(python::Mode::Check, invocation, &files, &prepared)? {
                 worst = worst.max(python::run(run)?);
@@ -2416,11 +2408,16 @@ fn ruff_runs(
         .collect()
 }
 
+fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {
+    if invocation.stdin || invocation.standalone {
+        Vec::new()
+    } else {
+        python::resolved(invocation).unwrap_or_default()
+    }
+}
+
 fn ruff_splits(setup: &Setup, ruff: Option<&python::Invocation>) -> Result<bool> {
-    let Some(invocation) = ruff.filter(|python| !python.stdin && !python.standalone) else {
-        return Ok(false);
-    };
-    let files = python::resolved(invocation)?;
+    let files = ruff.map(ruff_files).unwrap_or_default();
     Ok(ruff_homes(&setup.tree, &setup.root, &files)?.is_some())
 }
 
