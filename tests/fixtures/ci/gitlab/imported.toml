@@ -85,7 +85,7 @@ pytest --store "$LEDGER_STORE" --out "$REPORTS"
 
 [tasks.database]
 source = ".gitlab-ci.yml#database"
-deps = ["pip-install", "pages-build"]
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
 cache = true
 env = { CI = "true", LEDGER_ENV = "test" }
 shell = "bash"
@@ -103,7 +103,7 @@ pytest tests/database
 
 [tasks.flaky]
 source = ".gitlab-ci.yml#flaky"
-deps = ["pip-install", "pages-build"]
+deps = ["pip-install", "pip-install-requirements-dev", "pages-build"]
 cache = true
 env = { CI = "true", LEDGER_ENV = "test" }
 shell = "bash"

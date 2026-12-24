@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use toml_edit::{DocumentMut, Item, Table};
 
 use crate::config::{Config, FILE_NAMES};
@@ -131,12 +131,33 @@ impl Change {
             return Ok(());
         }
         let path = self.root.join(self.name);
+        if std::fs::metadata(&path).is_ok_and(|file| file.permissions().readonly()) {
+            bail!("{} is read-only; nothing was written", self.name);
+        }
         if self.after.is_empty() && !path.is_symlink() {
             return std::fs::remove_file(&path)
                 .with_context(|| format!("cannot remove {}", self.name));
         }
         crate::write::replace(&path, &self.after)
             .with_context(|| format!("cannot write {}", self.name))
+    }
+}
+
+pub(super) fn leave_at_end(document: &mut DocumentMut, comments: &str) {
+    if comments.is_empty() {
+        return;
+    }
+    if let Some(end) = document
+        .get_mut(END.trim_matches(['[', ']', '\n']))
+        .and_then(Item::as_table_mut)
+    {
+        let before = end
+            .decor()
+            .prefix()
+            .and_then(|prefix| prefix.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        end.decor_mut().set_prefix(format!("{before}\n{comments}"));
     }
 }
 

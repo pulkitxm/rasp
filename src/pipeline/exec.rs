@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -42,6 +43,9 @@ struct Captured {
     output: String,
 }
 
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+const LEFT_BEHIND: Duration = Duration::from_secs(2);
+
 fn capture(mut command: Command) -> Result<Captured> {
     let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
     _ = command
@@ -50,12 +54,45 @@ fn capture(mut command: Command) -> Result<Captured> {
         .stderr(writer);
     let mut child = command.spawn().context("cannot start the task")?;
     drop(command);
+    let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+    drop(std::thread::spawn(move || {
+        let mut buffer = vec![0; 64 * 1024];
+        while let Ok(read @ 1..) = reader.read(&mut buffer) {
+            let part = buffer.get(..read).unwrap_or_default().to_vec();
+            if sender.send(part).is_err() {
+                break;
+            }
+        }
+    }));
     let mut bytes = Vec::new();
-    _ = reader.read_to_end(&mut bytes)?;
-    let status = child.wait()?;
+    let status = loop {
+        match receiver.recv_timeout(LOOK_EVERY) {
+            Ok(part) => bytes.extend(part),
+            Err(RecvTimeoutError::Disconnected) => break child.wait()?,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(status) = child.try_wait()? {
+                    break status;
+                }
+            }
+        }
+    };
+    let ended = Instant::now();
+    let is_still_open = loop {
+        match receiver.recv_timeout(LEFT_BEHIND.saturating_sub(ended.elapsed())) {
+            Ok(part) => bytes.extend(part),
+            Err(error) => break error == RecvTimeoutError::Timeout,
+        }
+    };
+    let mut output = String::from_utf8_lossy(&bytes).into_owned();
+    if is_still_open {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str("rasp: a process this task started in the background is still running\n");
+    }
     Ok(Captured {
         code: status.code(),
-        output: String::from_utf8_lossy(&bytes).into_owned(),
+        output,
     })
 }
 
@@ -148,7 +185,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
-            _ = command.arg(script.replace("\r\n", "\n"));
+            _ = command.arg(script);
             base_env(&mut command, node, ctx);
             let captured = capture(command)?;
             StepResult::plain(captured.code, captured.output)

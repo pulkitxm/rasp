@@ -29,6 +29,16 @@ fn ok(dir: &Path, args: &[&str]) -> String {
     text(&out.stdout)
 }
 
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+    text(&out.stdout).trim().to_owned()
+}
+
 fn write(dir: &Path, path: &str, content: &str) {
     let path = dir.join(path);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -170,7 +180,7 @@ fn keeps_what_a_person_wrote_in_rasp_toml() {
     let dir = project(".");
     let root = dir.path();
     write(root, CI, WORKFLOW);
-    let own = "# our settings\n[files]\nexclude = [\"vendor/**\"] # not ours\n\n# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n\n[pipelines.ci]\ntasks = [\"unit\"] # in order\nfail_fast = true\n# parallel = 2\n";
+    let own = "# our settings\n[files]\nexclude = [\"vendor/**\"] # not ours\n\n# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n\n[pipelines.ci]\ntasks = [\"unit\"] # in order\nfail_fast = true\n# parallel = 2\n\n[tasks.docs]\nrun = \"echo my docs\"\n";
     write(root, "rasp.toml", own);
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
@@ -179,8 +189,8 @@ fn keeps_what_a_person_wrote_in_rasp_toml() {
         "# not ours\n",
         "# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n",
         "fail_fast = true\n# parallel = 2\n",
-        "[tasks.ci-unit]\n",
-        "tasks = [\"unit\", \"ci-unit\", \"docs\"] # in order\n",
+        "[tasks.ci-docs]\n",
+        "tasks = [\"unit\", \"ci-docs\"] # in order\n",
     ] {
         assert!(config.contains(kept), "no {kept:?} in:\n{config}");
     }
@@ -353,4 +363,308 @@ fn a_step_that_would_lose_work_is_never_imported() {
         assert!(!config.contains(step), "{step} is in:\n{config}");
         assert!(out.contains(&format!("docs / {step}: ")), "{step}:\n{out}");
     }
+}
+
+#[test]
+fn own_settings_and_release_scripts_are_left_alone() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "scripts/ship.sh",
+        "#!/bin/sh\nset -e\ngit push origin main\n",
+    );
+    write(root, "scripts/ok.sh", "#!/bin/sh\necho fine\n");
+    write(
+        root,
+        "package.json",
+        "{\"scripts\": {\"check\": \"npm run send\", \"send\": \"npm publish\", \"good\": \"echo good\"}}\n",
+    );
+    write(root, "notes.txt", "mine\n");
+
+    drop(git(root, &["add", "."]));
+    let steps = [
+        "cp .env.example .env",
+        "sh scripts/ship.sh",
+        "./scripts/release.sh",
+        "npm run check",
+        "echo x > notes.txt",
+        "sed -i s/mine/yours/ notes.txt",
+    ];
+    let mut workflow = WORKFLOW.to_owned();
+    for step in steps.iter().chain(&["sh scripts/ok.sh", "npm run good"]) {
+        workflow.push_str("      - run: ");
+        workflow.push_str(step);
+        workflow.push('\n');
+    }
+    workflow.push_str("  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n  nightly:\n    if: github.event_name == 'schedule'\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo night\n");
+    write(root, CI, &workflow);
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    for step in steps {
+        assert!(!config.contains(step), "{step} was imported:\n{config}");
+        assert!(out.contains(step), "{step} is not listed:\n{out}");
+    }
+    for kept in ["sh scripts/ok.sh", "npm run good"] {
+        assert!(config.contains(kept), "{kept} is missing:\n{config}");
+    }
+    assert!(!config.contains("echo hi"), "{config}");
+    assert!(out.contains("nightly: runs only if"), "{out}");
+}
+
+#[test]
+fn a_file_with_windows_line_endings_keeps_long_scripts() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[files]\r\nexclude = [\"vendor/**\"]\r\n",
+    );
+    let workflow = format!("{WORKFLOW}      - run: echo one\n      - run: echo two\n");
+    write(root, CI, &workflow);
+    drop(ok(root, &["ci", "import"]));
+    let first = read(root, "rasp.toml");
+    assert!(first.contains("echo two\r\n"), "{first:?}");
+    drop(ok(root, &["ci", "import"]));
+    assert_eq!(read(root, "rasp.toml"), first, "a second import");
+    assert!(ok(root, &["ci", "--verbose"]).contains("two"), "it runs");
+}
+
+#[test]
+fn a_task_a_person_took_over_stays_theirs() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, CI, &format!("{WORKFLOW}      - run: echo hosted\n"));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    let own: String = config
+        .lines()
+        .filter(|line| !line.starts_with("source"))
+        .map(|line| line.replace("echo hosted", "echo mine") + "\n")
+        .collect();
+    write(root, "rasp.toml", &own);
+    let out = ok(root, &["ci", "import"]);
+    assert_eq!(read(root, "rasp.toml"), own, "{out}");
+    assert!(out.contains("has its own task"), "{out}");
+}
+
+#[test]
+fn installs_into_one_folder_never_race() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "package.json", "{}\n");
+    write(root, "package-lock.json", "{}\n");
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci --ignore-scripts\n      - run: echo a\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n      - run: echo b\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert_eq!(config.matches("setup = true").count(), 1, "{config}");
+    assert_eq!(config.matches("deps = [\"npm-ci\"]").count(), 2, "{config}");
+    assert!(out.contains("install into the same folder"), "{out}");
+}
+
+#[test]
+fn gitlab_jobs_of_one_branch_stay_on_hosted_ci() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "unit:\n  script: echo unit\nmain-rule:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n  script: echo one\nmain-only:\n  only: [main]\n  script: echo two\nafter:\n  when: on_failure\n  script: echo three\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("[tasks.unit]"), "{config}");
+    for name in ["main-rule", "main-only", "after"] {
+        assert!(!config.contains(name), "{name}: {config}");
+        assert!(out.contains(&format!("  {name}: ")), "{name}: {out}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_long_value_reaches_the_next_step() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        &format!(
+            "{WORKFLOW}      - run: |\n          {{ echo 'NOTES<<EOF'; echo one; echo 'two=2'; echo EOF; echo 'SHIFT=1<<2'; }} >> \"$GITHUB_ENV\"\n      - run: echo \"[$NOTES] [$SHIFT]\"\n"
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let out = ok(root, &["ci", "--verbose"]);
+    assert!(out.contains("[one"), "{out}");
+    assert!(out.contains("two=2] [1<<2]"), "{out}");
+}
+
+#[test]
+fn comments_survive_a_second_import() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, CI, WORKFLOW);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml")
+        .replace("[tasks.docs]", "# why docs exist\n[tasks.docs]")
+        .replace("run = \"echo docs\"", "run = \"echo docs\" # beside docs")
+        .replace(
+            "run = \"echo unit\"",
+            "# above unit\nrun = \"echo unit\" # beside unit",
+        )
+        .replace(
+            "tasks = [\"unit\", \"docs\"]",
+            "tasks = [\n  # the quick one\n  \"unit\", # first\n  \"docs\",\n]",
+        );
+    write(root, "rasp.toml", &config);
+    let changed = WORKFLOW
+        .replace("echo unit", "echo units")
+        .replace("  docs:", "  site:");
+    write(root, CI, &changed);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    for comment in [
+        "# why docs exist",
+        "# beside docs",
+        "# above unit\nrun = \"echo units\" # beside unit",
+        "# the quick one",
+        "# first",
+    ] {
+        assert!(config.contains(comment), "no {comment} in:\n{config}");
+    }
+    let once = config;
+    drop(ok(root, &["ci", "import"]));
+    assert_eq!(read(root, "rasp.toml"), once, "a second import");
+}
+
+#[test]
+fn reading_one_origin_keeps_the_tasks_of_another() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, CI, WORKFLOW);
+    write(root, "Makefile", "lint:\n\techo lint\n");
+    drop(ok(root, &["ci", "import"]));
+    drop(ok(root, &["ci", "import", "--from", "make"]));
+    let config = read(root, "rasp.toml");
+    for task in ["[tasks.unit]", "[tasks.docs]", "make lint"] {
+        assert!(config.contains(task), "no {task} in:\n{config}");
+    }
+    assert!(config.contains("\"unit\", \"docs\""), "{config}");
+}
+
+#[test]
+fn a_read_only_config_is_not_replaced() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, CI, WORKFLOW);
+    write(root, "rasp.toml", "# mine\n");
+    let path = root.join("rasp.toml");
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    let before = permissions.clone();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    fails(root, &["ci", "import"], "rasp.toml is read-only");
+    assert_eq!(read(root, "rasp.toml"), "# mine\n", "unchanged");
+    std::fs::set_permissions(&path, before).unwrap();
+}
+
+#[test]
+fn a_called_workflow_keeps_the_place_of_its_caller() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".github/workflows/shared.yml",
+        "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo shared\n",
+    );
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo first\n  call:\n    needs: first\n    uses: ./.github/workflows/shared.yml\n  main:\n    if: github.ref == 'refs/heads/main'\n    uses: ./.github/workflows/shared.yml\n  last:\n    needs: call\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo last\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("deps = [\"first\"]"), "{config}");
+    assert!(config.contains("deps = [\"call-test\"]"), "{config}");
+    assert!(!config.contains("main-test"), "{config}");
+    assert!(out.contains("main: runs only if"), "{out}");
+}
+
+#[test]
+fn steps_mean_what_they_mean_on_the_runner() {
+    let dir = project(".");
+    let root = dir.path();
+    let steps = [
+        "- run: false; echo loose\n        shell: bash {0}",
+        "- run: echo '${{ github.workspace }}'",
+        "- run: ls\n        working-directory: /srv/shop",
+        "- run: echo soft\n        continue-on-error: ${{ true }}",
+        "- run: mkdir -p bin && printf '#!/bin/sh\\necho found-it\\n' > bin/tool-x && chmod +x bin/tool-x && echo \"$PWD/bin\" >> \"$GITHUB_PATH\"",
+        "- run: tool-x",
+        "- uses: actions/checkout@v4\n        with:\n          repository: acme/other\n          path: other",
+        "- uses: crate-ci/typos@v1\n        if: runner.os == 'Windows'",
+    ];
+    let mut workflow =
+        "on: push\njobs:\n  unit:\n    runs-on: ubuntu-latest\n    env:\n      API_KEY: ${{ secrets.API_KEY }}\n    steps:\n"
+            .to_owned();
+    for step in steps {
+        workflow.push_str("      ");
+        workflow.push_str(step);
+        workflow.push('\n');
+    }
+    write(root, CI, &workflow);
+    write(root, ".gitignore", "bin\n");
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("typos"), "{config}");
+    for wanted in [
+        "where the shell does not fill it in",
+        "runs outside the project",
+        "checks out another folder",
+        "gets API_KEY from a secret",
+    ] {
+        assert!(out.contains(wanted), "no {wanted} in:\n{out}");
+    }
+    let shown = ok(root, &["ci", "--verbose"]);
+    assert!(shown.contains("found-it"), "{shown}");
+}
+
+#[test]
+fn risky_scripts_behind_runners_are_left_out() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "Makefile",
+        "check:\n\t$(MAKE) reset\nreset:\n\tgit reset --hard\ntest:\n\trm -rf $(HOME)/.cache/shop\nlint:\n\techo lint\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("make lint"), "{config}");
+    for name in ["make check", "make test"] {
+        assert!(!config.contains(name), "{name}:\n{config}\n{out}");
+    }
+}
+
+#[test]
+fn a_gitlab_file_is_read_the_way_gitlab_reads_it() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "one.yml", "variables:\n  WHERE: one\n");
+    write(root, "two.yml", "variables:\n  WHERE: two\n");
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "include:\n  - local: one.yml\n  - local: two.yml\nvariables:\n  A: x\n  AB: y\n  BOTH: \"$A-$AB\"\nunit:\n  script:\n    - echo \"$BOTH in $WHERE\"\nship:\n  stage: deploy\n  script:\n    - echo ship\nnever:\n  script:\n    - echo never\n  except:\n    - branches\n",
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("echo ship"), "{config}");
+    assert!(!config.contains("echo never"), "{config}");
+    let shown = ok(root, &["ci", "--verbose"]);
+    assert!(shown.contains("x-y in two"), "{shown}");
 }

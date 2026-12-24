@@ -82,6 +82,10 @@ pub(crate) enum Shell {
     Pwsh,
 }
 
+fn script<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(|run| run.map(|run| run.replace("\r\n", "\n")))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Task {
@@ -89,7 +93,12 @@ pub(crate) struct Task {
     pub(crate) description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "script",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<String>")]
     pub(crate) run: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) shell: Option<Shell>,

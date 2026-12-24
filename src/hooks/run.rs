@@ -708,24 +708,45 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
     Ok(changed.len())
 }
 
-const FIRST_BYTE: Duration = Duration::from_secs(5);
+const FIRST_BYTE: Duration = Duration::from_secs(30);
+const BY_HAND: Duration = Duration::from_millis(500);
+
+#[derive(Debug)]
+pub(crate) enum Piped {
+    Terminal,
+    Silent,
+    Data(Vec<u8>),
+}
+
+impl Piped {
+    pub(crate) fn data(self) -> Vec<u8> {
+        match self {
+            Self::Data(data) => data,
+            Self::Terminal | Self::Silent => Vec::new(),
+        }
+    }
+}
 
 fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
     if !STDIN_HOOKS.contains(&hook) {
         return None;
     }
     let by_git = !args.is_empty();
-    Some(
-        by_git
-            .then(|| piped(FIRST_BYTE))
-            .flatten()
-            .unwrap_or_default(),
-    )
+    let patience = if by_git { FIRST_BYTE } else { BY_HAND };
+    let input = piped(patience);
+    if by_git && matches!(input, Piped::Silent) {
+        drop(writeln!(
+            std::io::stderr(),
+            "warning: git sent nothing to the {hook} hook within {}s; going on without the list of refs",
+            patience.as_secs()
+        ));
+    }
+    Some(input.data())
 }
 
-pub(crate) fn piped(patience: Duration) -> Option<Vec<u8>> {
+pub(crate) fn piped(patience: Duration) -> Piped {
     if std::io::stdin().is_terminal() {
-        return None;
+        return Piped::Terminal;
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     drop(std::thread::spawn(move || {
@@ -741,8 +762,10 @@ pub(crate) fn piped(patience: Duration) -> Option<Vec<u8>> {
         drop(stdin);
         drop(sender.send(data));
     }));
-    drop(receiver.recv_timeout(patience).ok()?);
-    receiver.recv().ok()
+    if receiver.recv_timeout(patience).is_err() {
+        return Piped::Silent;
+    }
+    receiver.recv().map_or(Piped::Silent, Piped::Data)
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {

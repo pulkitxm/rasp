@@ -1,23 +1,18 @@
 pub(crate) mod hooks;
 pub(crate) mod import;
 mod push;
-mod receipt;
 mod settings;
-mod tree;
 
 use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 
-use self::receipt::{Receipt, Slot};
-use self::tree::Tree;
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
-use crate::style::{Style, duration, plural};
+use crate::style::{Style, duration};
 
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true)]
@@ -150,21 +145,6 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn passed_whole(
-    loaded: &Loaded,
-    target: &str,
-    only: &[String],
-    args: &CiArgs,
-    tree: &Tree,
-) -> Result<Option<Receipt>> {
-    let whole = SelectionOptions {
-        affected: None,
-        ..args.selection.clone()
-    };
-    let graph = pipeline::build(loaded, target, only, &whole, args.options.stops_early())?;
-    Ok(Slot::new(&graph, loaded, tree)?.load())
-}
-
 fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     let only = chosen(loaded, &args.jobs)?;
     let graph = pipeline::build(
@@ -174,72 +154,15 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
         &args.selection,
         args.options.stops_early(),
     )?;
-    let uses_receipts = !args.options.no_cache;
-    let before = tree::of(&loaded.root);
-    let slot = match (&before, uses_receipts) {
-        (Ok(tree), true) => Some(Slot::new(&graph, loaded, tree)?),
-        _ => None,
-    };
-    if !args.options.force
-        && let (Some(slot), Ok(tree)) = (&slot, &before)
-    {
-        let known = match slot.load() {
-            None if args.selection.affected.is_some() => {
-                passed_whole(loaded, target, &only, args, tree)?
-            }
-            known => known,
-        };
-        if let Some(receipt) = known {
-            return already(&receipt, args, &graph);
-        }
-    }
     let detail = if args.verbose {
         Detail::Everything
     } else {
         Detail::Failures
     };
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
-    if let (Some(slot), Ok(before)) = (&slot, &before) {
-        if done.passed() {
-            if tree::of(&loaded.root).is_ok_and(|after| after == *before) {
-                slot.store(graph.nodes.len(), done.elapsed)?;
-            }
-        } else {
-            slot.forget();
-        }
-    }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
-}
-
-fn already(receipt: &Receipt, args: &CiArgs, graph: &Graph) -> Result<ExitCode> {
-    let style = Style::stdout();
-    let age = Duration::from_secs(receipt::now().saturating_sub(receipt.finished));
-    writeln!(
-        std::io::stdout().lock(),
-        "{} {}",
-        style.green("✓"),
-        format_args!(
-            "the {} pipeline passed for exactly these files {} ago ({} in {}), nothing to run; --force runs it again",
-            graph.name,
-            rough(age),
-            plural(receipt.tasks, "task"),
-            duration(Duration::from_millis(receipt.took_ms))
-        )
-    )?;
-    let done = Done::known(graph);
-    done.report("rasp ci", graph, &args.options)?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn rough(age: Duration) -> String {
-    let minutes = age.as_secs().div_euclid(60);
-    match minutes {
-        0 => format!("{}s", age.as_secs()),
-        1..=59 => format!("{minutes}m"),
-        _ => format!("{}h", minutes.div_euclid(60)),
-    }
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {
@@ -254,7 +177,7 @@ fn hint(loaded: &Loaded) -> Result<()> {
         return Ok(());
     };
     writeln!(
-        std::io::stdout().lock(),
+        pipeline::stdout(),
         "rasp.toml has no ci pipeline yet, so this runs rasp's own checks; `rasp ci import` brings in what {found} runs"
     )?;
     Ok(())
@@ -262,7 +185,7 @@ fn hint(loaded: &Loaded) -> Result<()> {
 
 fn summary(graph: &Graph, done: &Done) -> Result<()> {
     let style = Style::stdout();
-    let mut out = std::io::stdout().lock();
+    let mut out = pipeline::stdout();
     let width = done
         .outcomes
         .iter()

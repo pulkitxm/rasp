@@ -495,8 +495,13 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
     }
     let nodes = builder.nodes;
     let levels = levels(&nodes)?;
+    let (name, kind, description) = if options.only.is_empty() {
+        (options.target.to_owned(), kind, description)
+    } else {
+        (options.only.join(", "), Kind::Task, None)
+    };
     Ok(Graph {
-        name: options.target.to_owned(),
+        name,
         kind,
         description,
         parallel: options

@@ -4,8 +4,8 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
-use super::Imported;
-use crate::ci::settings::{Change, File, table};
+use super::{Imported, Origin};
+use crate::ci::settings::{Change, File, leave_at_end, table};
 use crate::config::Config;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
 
@@ -13,11 +13,12 @@ use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
 pub(super) struct Target {
     file: File,
     config: Config,
+    owned: BTreeSet<String>,
     taken: BTreeSet<String>,
 }
 
 impl Target {
-    pub(super) fn read(root: &Path) -> Result<Self> {
+    pub(super) fn read(root: &Path, origins: &[Origin]) -> Result<Self> {
         let file = File::read(root)?;
         let config = file.config()?;
         if config
@@ -30,11 +31,20 @@ impl Target {
                 file.name
             );
         }
-        let taken = config
+        let owned: BTreeSet<String> = config
             .tasks
             .iter()
-            .filter(|(_, task)| task.source.is_none())
-            .map(|(name, _)| name)
+            .filter(|(_, task)| {
+                task.source
+                    .as_ref()
+                    .is_some_and(|source| origins.iter().any(|origin| origin.made(source)))
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        let taken = config
+            .tasks
+            .keys()
+            .filter(|name| !owned.contains(*name))
             .chain(config.pipelines.keys())
             .cloned()
             .chain(std::iter::once(DEFAULT_PIPELINE.to_owned()))
@@ -42,6 +52,7 @@ impl Target {
         Ok(Self {
             file,
             config,
+            owned,
             taken,
         })
     }
@@ -50,13 +61,29 @@ impl Target {
         &self.taken
     }
 
+    pub(super) fn own(&self) -> BTreeSet<String> {
+        self.config
+            .pipelines
+            .get(DEFAULT_PIPELINE)
+            .into_iter()
+            .flat_map(|pipeline| &pipeline.tasks)
+            .filter(|name| {
+                self.config
+                    .tasks
+                    .get(*name)
+                    .is_some_and(|task| task.source.is_none())
+            })
+            .cloned()
+            .collect()
+    }
+
     fn still_used(&self, imported: &Imported) -> BTreeSet<String> {
         let mut used: BTreeSet<String> = self
             .config
             .tasks
-            .values()
-            .filter(|task| task.source.is_none())
-            .flat_map(|task| task.deps.iter())
+            .iter()
+            .filter(|(name, _)| !self.owned.contains(*name))
+            .flat_map(|(_, task)| task.deps.iter())
             .chain(
                 self.config
                     .pipelines
@@ -87,29 +114,21 @@ impl Target {
             }
         }
         used.retain(|name| {
-            self.config
-                .tasks
-                .get(name)
-                .is_some_and(|task| task.source.is_some())
-                && !imported.tasks.iter().any(|(new, _)| new == name)
+            self.owned.contains(name) && !imported.tasks.iter().any(|(new, _)| new == name)
         });
         used
     }
 
     pub(super) fn with(&self, imported: &Imported) -> Result<Change> {
         let kept = self.still_used(imported);
-        let owned: BTreeSet<&String> = self
-            .config
-            .tasks
-            .iter()
-            .filter(|(_, task)| task.source.is_some())
-            .map(|(name, _)| name)
-            .collect();
         let change = self.file.edited(|document| {
+            let mut comments = String::new();
             let tasks = table(document, "tasks", self.file.name)?;
-            for name in owned.iter().filter(|name| !kept.contains(**name)) {
-                if !imported.tasks.iter().any(|(new, _)| new == *name) {
-                    drop(tasks.remove(name));
+            for name in self.owned.iter().filter(|name| !kept.contains(*name)) {
+                if !imported.tasks.iter().any(|(new, _)| new == name)
+                    && let Some(old) = tasks.remove(name)
+                {
+                    comments.push_str(&comments_of(&old));
                 }
             }
             for (name, task) in &imported.tasks {
@@ -118,12 +137,13 @@ impl Target {
                 }
                 let mut written = written(task)?;
                 if let Some(old) = tasks.get(name).and_then(Item::as_table) {
-                    *written.decor_mut() = old.decor().clone();
-                    written.set_position(old.position());
+                    keep_comments(old, &mut written);
                 }
                 drop(tasks.insert(name, Item::Table(written)));
             }
-            self.pipeline(document, imported, &owned)
+            self.pipeline(document, imported)?;
+            leave_at_end(document, &comments);
+            Ok(())
         })?;
         let config = change.config()?;
         for (name, task) in &imported.tasks {
@@ -137,17 +157,12 @@ impl Target {
         Ok(change)
     }
 
-    fn pipeline(
-        &self,
-        document: &mut DocumentMut,
-        imported: &Imported,
-        owned: &BTreeSet<&String>,
-    ) -> Result<()> {
+    fn pipeline(&self, document: &mut DocumentMut, imported: &Imported) -> Result<()> {
         let old = self.config.pipelines.get(DEFAULT_PIPELINE);
         let mut names: Vec<String> = old
             .map_or_default(|old| old.tasks.clone())
             .into_iter()
-            .filter(|name| !owned.contains(name))
+            .filter(|name| !self.owned.contains(name))
             .collect();
         for name in &imported.pipeline {
             if !names.contains(name) {
@@ -174,16 +189,133 @@ impl Target {
                 )
             })?;
         if old.is_none_or(|old| old.tasks != names) {
-            let mut listed = Value::from(Array::from_iter(names));
-            if let Some(old) = pipeline.get("tasks").and_then(Item::as_value) {
-                *listed.decor_mut() = old.decor().clone();
+            if let Some(listed) = pipeline.get_mut("tasks").and_then(Item::as_array_mut) {
+                relist(listed, &names);
+            } else {
+                drop(pipeline.insert("tasks", Item::Value(Value::from(Array::from_iter(names)))));
             }
-            drop(pipeline.insert("tasks", Item::Value(listed)));
         }
         if imported.one_at_a_time && old.is_none_or(|old| old.parallel.is_none()) {
             drop(pipeline.insert("parallel", toml_edit::value(1)));
         }
         Ok(())
+    }
+}
+
+fn relist(listed: &mut Array, names: &[String]) {
+    let before = std::mem::replace(listed, Array::new());
+    listed.set_trailing_comma(before.trailing_comma());
+    *listed.decor_mut() = before.decor().clone();
+    let trailing = before.trailing().as_str().unwrap_or_default().to_owned();
+    let mut carried = String::new();
+    for value in &before {
+        let prefix = value
+            .decor()
+            .prefix()
+            .and_then(|prefix| prefix.as_str())
+            .unwrap_or_default();
+        let is_kept = value
+            .as_str()
+            .is_some_and(|name| names.iter().any(|wanted| wanted == name));
+        if is_kept {
+            let mut value = value.clone();
+            if !carried.is_empty() {
+                value
+                    .decor_mut()
+                    .set_prefix(after_comments(&carried, prefix));
+                carried.clear();
+            }
+            listed.push_formatted(value);
+        } else if let Some((comments, _)) = prefix
+            .rsplit_once('\n')
+            .filter(|(comments, _)| comments.contains('#'))
+        {
+            carried.push_str(comments);
+        }
+    }
+    listed.set_trailing(if carried.is_empty() {
+        trailing
+    } else {
+        after_comments(&carried, &trailing)
+    });
+    let decor = listed
+        .get(listed.len().saturating_sub(1))
+        .and_then(|last| last.decor().prefix())
+        .and_then(|prefix| prefix.as_str())
+        .and_then(|prefix| prefix.rsplit_once('\n'))
+        .map(|(_, indent)| format!("\n{indent}"));
+    for name in names {
+        if listed.iter().any(|value| value.as_str() == Some(name)) {
+            continue;
+        }
+        if let Some(prefix) = &decor {
+            listed.push_formatted(Value::from(name.as_str()).decorated(prefix.as_str(), ""));
+        } else {
+            listed.push(name.as_str());
+        }
+    }
+}
+
+fn after_comments(comments: &str, text: &str) -> String {
+    let is_apart = text.starts_with('\n') || text.trim_start().starts_with('#');
+    let line = if is_apart { "" } else { "\n" };
+    format!("{comments}{line}{text}")
+}
+
+fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
+    text.and_then(|text| text.as_str())
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('#'))
+        .fold(String::new(), |all, line| all + line + "\n")
+}
+
+fn comments_of(item: &Item) -> String {
+    let Some(table) = item.as_table() else {
+        return String::new();
+    };
+    let mut found = comment_lines(table.decor().prefix());
+    for (key, item) in table {
+        let above = table.key(key).and_then(|key| key.leaf_decor().prefix());
+        found.push_str(&comment_lines(above));
+        let beside = item.as_value().and_then(|value| value.decor().suffix());
+        found.push_str(&comment_lines(beside));
+    }
+    found
+}
+
+fn keep_comments(old: &Table, written: &mut Table) {
+    *written.decor_mut() = old.decor().clone();
+    written.set_position(old.position());
+    let mut lost = String::new();
+    for (name, item) in old {
+        let above = old.key(name).map(|key| key.leaf_decor().clone());
+        let beside = item.as_value().map(|value| value.decor().clone());
+        if let Some((mut key, value)) = written.get_key_value_mut(name) {
+            if let Some(above) = above {
+                *key.leaf_decor_mut() = above;
+            }
+            if let (Some(beside), Some(value)) = (beside, value.as_value_mut()) {
+                *value.decor_mut() = beside;
+            }
+        } else {
+            lost.push_str(&comment_lines(
+                above.as_ref().and_then(|decor| decor.prefix()),
+            ));
+            lost.push_str(&comment_lines(
+                beside.as_ref().and_then(|decor| decor.suffix()),
+            ));
+        }
+    }
+    if !lost.is_empty() {
+        let before = written
+            .decor()
+            .prefix()
+            .and_then(|prefix| prefix.as_str())
+            .unwrap_or("\n")
+            .to_owned();
+        written.decor_mut().set_prefix(format!("{before}{lost}"));
     }
 }
 

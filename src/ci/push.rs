@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use super::tree;
 use crate::hooks::git;
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
@@ -46,18 +45,23 @@ fn parse(text: &str) -> Vec<Ref> {
         .collect()
 }
 
+fn commit(top: &Path, revision: &str) -> Option<String> {
+    let wanted = format!("{revision}^{{commit}}");
+    git::text(top, &["rev-parse", "--verify", "-q", &wanted]).ok()
+}
+
 fn refs(top: &Path, input: &str) -> Vec<Ref> {
     let pushed = parse(input);
     if !pushed.is_empty() {
         return pushed;
     }
-    let Some(head) = tree::commit(top, "HEAD") else {
+    let Some(head) = commit(top, "HEAD") else {
         return Vec::new();
     };
     vec![Ref {
         local: "HEAD".to_owned(),
         sha: head,
-        remote_sha: tree::commit(top, "@{upstream}").unwrap_or_else(|| "0".to_owned()),
+        remote_sha: commit(top, "@{upstream}").unwrap_or_else(|| "0".to_owned()),
     }]
 }
 
@@ -70,7 +74,7 @@ fn merge_base(top: &Path, commits: &[&str]) -> Option<String> {
 }
 
 fn base(top: &Path, pushed: &Ref) -> Option<String> {
-    if !is_zero(&pushed.remote_sha) && tree::commit(top, &pushed.remote_sha).is_some() {
+    if !is_zero(&pushed.remote_sha) && commit(top, &pushed.remote_sha).is_some() {
         return merge_base(top, &[&pushed.remote_sha, &pushed.sha]);
     }
     let listed = git::text(
@@ -115,8 +119,7 @@ fn base(top: &Path, pushed: &Ref) -> Option<String> {
 }
 
 fn is_dirty(top: &Path) -> bool {
-    let head = git::text(top, &["rev-parse", "HEAD^{tree}"]).ok();
-    tree::of(top).map_or(true, |tree| Some(tree.id) != head)
+    git::text(top, &["status", "--porcelain"]).is_ok_and(|changes| !changes.is_empty())
 }
 
 pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
@@ -132,8 +135,8 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     } else {
         FIRST_BYTE
     };
-    let input = crate::hooks::run::piped(patience).unwrap_or_default();
-    let head = tree::commit(&top, "HEAD");
+    let input = crate::hooks::run::piped(patience).data();
+    let head = commit(&top, "HEAD");
     let refs = refs(&top, &String::from_utf8_lossy(&input));
     if refs.is_empty() {
         writeln!(out, "there is no commit to push yet")?;
@@ -148,7 +151,7 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     let mut releases = false;
     let mut runs_here = false;
     for pushed in refs.iter().filter(|pushed| !is_zero(&pushed.sha)) {
-        if tree::commit(&top, &pushed.sha) != head {
+        if commit(&top, &pushed.sha) != head {
             writeln!(
                 out,
                 "{} is not checked out here, so its commits were not checked; check it out and run `rasp ci`",

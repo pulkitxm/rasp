@@ -306,7 +306,10 @@ fn lookup(name: &str, scope: &Scope) -> Value {
     let normal = name.replace("['", ".").replace("']", "");
     match normal.split_once('.') {
         Some(("matrix", key)) => known(&scope.matrix, key, Value::Null),
-        Some(("env", key)) => known(&scope.env, key, Value::Unknown),
+        Some(("env", key)) => scope
+            .env
+            .get(key)
+            .map_or(Value::Unknown, |text| Value::Text(text.clone())),
         Some(("inputs", key)) => known(&scope.inputs, key, Value::Unknown),
         Some(("steps", key)) if key.ends_with(".outputs.cache-hit") => Value::Null,
         Some(("steps", key)) => known(&scope.steps, key, Value::Unknown),

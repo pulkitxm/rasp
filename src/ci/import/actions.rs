@@ -196,10 +196,20 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "",
         ),
         "embarkstudios/cargo-deny-action" => in_dir(
-            format!("cargo deny check {}", given("command-arguments")),
+            format!(
+                "cargo deny {} {} {}",
+                given("arguments"),
+                with("command").unwrap_or_else(|| "check".to_owned()),
+                given("command-arguments")
+            ),
             "",
         ),
-        "crate-ci/typos" => in_dir("typos".to_owned(), ""),
+        "crate-ci/typos" => {
+            let config = with("config")
+                .filter(|file| !file.is_empty())
+                .map_or_default(|file| format!("--config {file}"));
+            in_dir(format!("typos {config} {}", given("files")), "")
+        }
         "psf/black" => in_dir(
             format!(
                 "black {} {}",
@@ -217,10 +227,25 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "",
         ),
         "biomejs/setup-biome" => Action::Tool("biome".to_owned(), with("version")),
-        "ludeeus/action-shellcheck" => in_dir(
-            "git ls-files -z '*.sh' | xargs -0 shellcheck".to_owned(),
-            "",
-        ),
+        "ludeeus/action-shellcheck" => {
+            let folder = given("scandir");
+            let folder = folder.trim_start_matches("./").trim_end_matches('/');
+            let files = if folder.is_empty() || folder == "." {
+                "*.sh".to_owned()
+            } else {
+                format!("{folder}/*.sh")
+            };
+            let severity = with("severity")
+                .filter(|level| !level.is_empty())
+                .map_or_default(|level| format!("--severity={level}"));
+            in_dir(
+                format!(
+                    "git ls-files -z {} | xargs -0 shellcheck {severity}",
+                    crate::hooks::run::quote(&files)
+                ),
+                "",
+            )
+        }
         "gradle/gradle-build-action" => with("arguments").map_or_else(
             || Action::Tool("gradle".to_owned(), with("gradle-version")),
             |args| in_dir(format!("./gradlew {args}"), "build-root-directory"),

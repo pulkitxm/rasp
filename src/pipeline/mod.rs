@@ -5,10 +5,12 @@ mod graph;
 pub(crate) mod init;
 mod report;
 mod setup;
+mod steady;
 
 pub(crate) use exec::{parse_lint, resolve_links};
+pub(crate) use steady::stdout;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -39,7 +41,7 @@ pub(crate) struct Selection {
     options: SelectionOptions,
 }
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Args)]
 pub(crate) struct SelectionOptions {
     #[arg(long, num_args = 0..=1, default_missing_value = "HEAD", value_name = "REF", help = "Only run workspace tasks for packages changed since REF (default HEAD) and their dependents, and limit the built-in steps to what changed")]
     pub(crate) affected: Option<String>,
@@ -191,32 +193,6 @@ impl RunOptions {
     }
 }
 
-pub(crate) fn digest(graph: &Graph, loaded: &Loaded, base: &str) -> Result<String> {
-    let mut nodes: Vec<String> = graph
-        .nodes
-        .iter()
-        .map(|node| {
-            let dir = relative_dir(&loaded.root, &node.dir);
-            Ok(format!(
-                "{}\0{dir}\0{}",
-                node.id,
-                serde_json::to_string(&node.spec)?
-            ))
-        })
-        .collect::<Result<_>>()?;
-    nodes.sort_unstable();
-    let mut hasher = Sha256::new();
-    let config = loaded.config_text.replace("\r\n", "\n");
-    for item in [base, &graph.name, &config]
-        .into_iter()
-        .chain(nodes.iter().map(String::as_str))
-    {
-        hasher.update(item.as_bytes());
-        hasher.update([0]);
-    }
-    Ok(crate::output::hex(&hasher.finalize()))
-}
-
 fn resolve_base(root: &Path, base: &str) -> String {
     std::process::Command::new("git")
         .args(["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")])
@@ -235,7 +211,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
         return None;
     }
     if node.spec.setup && node.spec.inputs.is_none() {
-        return Some(Vec::new());
+        return Some(vec!["**".to_owned()]);
     }
     match (&node.spec.inputs, node.spec.step, &node.spec.run) {
         (Some(inputs), _, _) => Some(inputs.clone()),
@@ -323,7 +299,29 @@ fn node_key(
     })?))
 }
 
-fn compute_keys(graph: &Graph, loaded: &Loaded) -> Result<Keys> {
+fn usable_key(
+    ring: Keyring<'_>,
+    index: usize,
+    keys: &[Option<String>],
+    hashes: &mut Hashes,
+    cache: &Cache,
+) -> Result<Option<String>> {
+    let is_limited = ring.base.is_some()
+        && ring
+            .graph
+            .nodes
+            .get(index)
+            .is_some_and(Node::follows_affected);
+    if is_limited {
+        let whole = node_key(Keyring { base: None, ..ring }, index, keys, hashes)?;
+        if whole.as_ref().is_some_and(|key| cache.load(key).is_some()) {
+            return Ok(whole);
+        }
+    }
+    node_key(ring, index, keys, hashes)
+}
+
+fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
     let base = affected_base(graph, loaded);
     let ring = Keyring {
         graph,
@@ -334,7 +332,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded) -> Result<Keys> {
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
     for level in &graph.levels {
         for index in level {
-            let key = node_key(ring, *index, &keys, &mut hashes)?;
+            let key = usable_key(ring, *index, &keys, &mut hashes, cache)?;
             if let Some(slot) = keys.get_mut(*index) {
                 *slot = key;
             }
@@ -353,21 +351,17 @@ fn relative_dir(root: &Path, dir: &Path) -> String {
 }
 
 fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static str {
-    let dependents: Vec<usize> = graph
-        .nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| node.deps.contains(&index))
-        .map(|(dependent, _)| dependent)
-        .collect();
-    let on_demand =
-        !dependents.is_empty() && graph.nodes.get(index).is_some_and(|node| node.spec.setup);
-    if on_demand
-        && dependents
+    if graph.nodes.get(index).is_some_and(|node| node.spec.setup) {
+        let mut users = graph
+            .nodes
             .iter()
-            .all(|dependent| planned(graph, keys, cache, *dependent) == "cached")
-    {
-        return "cached";
+            .enumerate()
+            .filter(|(_, node)| node.deps.contains(&index))
+            .map(|(user, _)| planned(graph, keys, cache, user) == "cached")
+            .peekable();
+        if users.peek().is_some() && users.all(|is_cached| is_cached) {
+            return "cached";
+        }
     }
     match keys.keys.get(index).cloned().flatten() {
         None => "uncached",
@@ -390,8 +384,8 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let options = &args.selection.options;
     let loaded = load(options.config.as_deref())?;
     let graph = build(&loaded, &args.selection.target, &[], options, None)?;
-    let keys = compute_keys(&graph, &loaded)?;
     let cache = Cache::new(&loaded.root);
+    let keys = compute_keys(&graph, &loaded, &cache)?;
     let status = |index: usize| planned(&graph, &keys, &cache, index);
     let mut out = std::io::stdout().lock();
     if args.json {
@@ -630,20 +624,52 @@ impl Scheduler<'_> {
         }
     }
 
-    fn prepare(&mut self) -> Result<()> {
+    fn prepare(&mut self) {
         for index in 0..self.graph.nodes.len() {
-            let is_dependency = self.graph.nodes.iter().any(|n| n.deps.contains(&index));
-            if !self.is_setup(index) || !is_dependency {
+            let is_on_demand =
+                self.is_setup(index) && self.graph.nodes.iter().any(|n| n.deps.contains(&index));
+            if !is_on_demand {
                 self.demand(&[index]);
             }
         }
-        if self.use_cache {
-            for index in self.graph.levels.iter().flatten().copied() {
-                if self.is_setup(index) {
-                    let key = self.key(index)?;
-                    self.remember(index, key);
+    }
+
+    fn waits_behind(&self, setups: &[usize]) -> bool {
+        let mut queue = setups.to_vec();
+        let mut seen = BTreeSet::new();
+        while let Some(index) = queue.pop() {
+            for dep in self
+                .graph
+                .nodes
+                .get(index)
+                .into_iter()
+                .flat_map(|n| &n.deps)
+            {
+                if self.is_setup(*dep) {
+                    if seen.insert(*dep) {
+                        queue.push(*dep);
+                    }
+                } else if self.outcomes.get(*dep).is_none_or(Option::is_none) {
+                    return true;
                 }
             }
+        }
+        false
+    }
+
+    fn refresh(&mut self, setups: &[usize]) -> Result<()> {
+        for index in setups {
+            let deps: Vec<usize> = self
+                .graph
+                .nodes
+                .get(*index)
+                .into_iter()
+                .flat_map(|node| node.deps.iter().copied())
+                .filter(|dep| self.is_setup(*dep) && !self.is_demanded(*dep))
+                .collect();
+            self.refresh(&deps)?;
+            let key = self.key(*index)?;
+            self.remember(*index, key);
         }
         Ok(())
     }
@@ -654,7 +680,7 @@ impl Scheduler<'_> {
             loaded: self.loaded,
             base: self.base.as_ref(),
         };
-        node_key(ring, index, &self.keys, &mut self.hashes)
+        usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache)
     }
 
     fn remember(&mut self, index: usize, key: Option<String>) {
@@ -795,6 +821,14 @@ impl Scheduler<'_> {
         {
             return Ok(Next::Wait);
         }
+        if !undemanded.is_empty() {
+            if self.waits_behind(&undemanded) {
+                return Ok(Next::Wait);
+            }
+            if self.use_cache {
+                self.refresh(&undemanded)?;
+            }
+        }
         if node.spec.setup {
             if !undemanded.is_empty() {
                 self.demand(&undemanded);
@@ -883,8 +917,16 @@ impl Scheduler<'_> {
                 )?;
             }
         }
-        if !finished.success && self.graph.fail_fast {
-            self.stopped = true;
+        if !finished.success {
+            let key = if self.use_cache {
+                self.keys.get(message.index).cloned().flatten()
+            } else {
+                self.key(message.index)?
+            };
+            if let Some(key) = key {
+                self.cache.forget(&key);
+            }
+            self.stopped |= self.graph.fail_fast;
         }
         let outcome = Outcome {
             id: node.id.clone(),
@@ -1012,27 +1054,6 @@ pub(crate) struct Done {
 }
 
 impl Done {
-    pub(crate) fn known(graph: &Graph) -> Self {
-        Self {
-            outcomes: graph
-                .nodes
-                .iter()
-                .map(|node| Outcome {
-                    id: node.id.clone(),
-                    command: node.spec.command_label(),
-                    status: Status::Cached,
-                    code: Some(0),
-                    log: String::new(),
-                    diagnostics: Vec::new(),
-                    failed: Vec::new(),
-                    duration: Duration::ZERO,
-                    reason: None,
-                })
-                .collect(),
-            elapsed: Duration::ZERO,
-        }
-    }
-
     fn count(&self, status: Status) -> usize {
         self.outcomes.iter().filter(|o| o.status == status).count()
     }
@@ -1064,13 +1085,7 @@ impl Done {
 
     pub(crate) fn report(&self, title: &str, graph: &Graph, options: &RunOptions) -> Result<()> {
         if std::env::var_os("GITHUB_ACTIONS").is_some() {
-            github_report(
-                &mut std::io::stdout().lock(),
-                title,
-                graph,
-                &self.outcomes,
-                self.elapsed,
-            )?;
+            github_report(&mut stdout(), title, graph, &self.outcomes, self.elapsed)?;
         }
         let reports = parse_reports(&options.reports)?;
         write_reports(&reports, graph, &self.outcomes, self.elapsed)
@@ -1078,13 +1093,13 @@ impl Done {
 }
 
 fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
-    let nodes: Vec<&str> = graph.nodes.iter().map(|node| node.id.as_str()).collect();
-    let own = [
-        &loaded.root.to_string_lossy(),
-        graph.name.as_str(),
-        &nodes.join(" "),
-    ]
-    .join("\t");
+    let mut hasher = Sha256::new();
+    hasher.update(loaded.root.to_string_lossy().as_bytes());
+    for part in std::iter::once(&graph.name).chain(graph.nodes.iter().map(|node| &node.id)) {
+        hasher.update([0]);
+        hasher.update(part.as_bytes());
+    }
+    let own = crate::output::hex(&hasher.finalize());
     let outer = std::env::var(exec::RUNNING).unwrap_or_default();
     if outer.lines().any(|line| line == own) {
         bail!(
@@ -1136,7 +1151,7 @@ pub(crate) fn execute(
         stopped: false,
         running: 0,
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = stdout();
     writeln!(
         out,
         "{} {}: {}, up to {} at once",
@@ -1145,7 +1160,7 @@ pub(crate) fn execute(
         plural(graph.nodes.len(), "task"),
         graph.parallel
     )?;
-    scheduler.prepare()?;
+    scheduler.prepare();
     std::thread::scope(|scope| -> Result<()> {
         let (sender, receiver) = mpsc::channel::<Message>();
         loop {

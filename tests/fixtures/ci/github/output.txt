@@ -13,6 +13,7 @@ imported 11 tasks from .github/workflows/ci.yml into rasp.toml
 left out, these stay on your hosted CI:
   test / Install system packages: `sudo apt-get install -y` changes the system, install what it needs yourself
   test / Upload coverage: reports to a service
+  test / Notify: runs only if `failure()`
   test / Sync the catalog: needs the secret CATALOG_KEY
   test / Only for releases: runs only if `startsWith(github.ref, 'refs/tags/')`
   test: its Windows and macOS runs need that system
@@ -23,8 +24,8 @@ left out, these stay on your hosted CI:
   deploy: deploys to production
   .github/workflows/nightly.yaml: runs on schedule, workflow_dispatch, not on a push or a pull request
   .github/workflows/release.yml: runs on a pushed tag, not on a push or a pull request
-note: uses the node on your machine; hosted CI sets up 22
-note: uses the rust on your machine; hosted CI sets up stable
+note: uses node from your machine; hosted CI sets up 22
+note: uses rust from your machine; hosted CI sets up stable
 note: nightly runs in the container rustlang/rust:nightly on hosted CI and directly on your machine here
 note: scripts looks for changes with git, so it fails while you have changes that are not staged
 next: read the tasks, then run `rasp ci`

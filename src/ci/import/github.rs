@@ -6,6 +6,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
+use super::risk::{self, Project};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
@@ -53,6 +54,14 @@ pub(super) fn find(root: &Path) -> Result<Found> {
             found: &mut found,
         };
         reader.jobs()?;
+    }
+    for (call, made) in std::mem::take(&mut found.calls).into_iter().rev() {
+        for job in &mut found.jobs {
+            if job.needs.contains(&call) {
+                job.needs.retain(|need| *need != call);
+                job.needs.extend(made.iter().cloned());
+            }
+        }
     }
     Ok(found)
 }
@@ -216,12 +225,7 @@ impl Reader<'_> {
                 .unwrap_or_else(|| "an environment".to_owned());
             return Some(format!("deploys to {name}"));
         }
-        let is_deploy = |text: &str| {
-            text.to_ascii_lowercase()
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .any(|word| matches!(word, "deploy" | "publish" | "deployment"))
-        };
-        is_deploy(id).then(|| "publishes or deploys, going by its name".to_owned())
+        risk::is_release(id).then(|| "publishes or deploys, going by its name".to_owned())
     }
 
     fn job(&mut self, id: &str, job: &Yaml) -> Result<()> {
@@ -252,13 +256,17 @@ impl Reader<'_> {
         };
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
+        let mut refused = None;
         for leg in &legs {
             let mut scope = self.scope();
             scope.matrix.clone_from(leg);
             if let Some(text) = job.get("if").and_then(yaml::scalar) {
                 match expr::condition(&text, &scope) {
                     Some(true) => {}
-                    Some(false) => continue,
+                    Some(false) => {
+                        refused = Some(text);
+                        continue;
+                    }
                     None => {
                         undecided = Some(text);
                         continue;
@@ -271,10 +279,8 @@ impl Reader<'_> {
             built.push((leg.clone(), system, leg_job));
         }
         if built.is_empty() {
-            if let Some(text) = undecided {
-                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                self.found
-                    .leave_out(&shown, "", format!("runs only if `{text}`"));
+            if let Some(text) = undecided.or(refused) {
+                self.found.leave_out(&shown, "", only_if(&text));
             }
             return Ok(());
         }
@@ -321,11 +327,18 @@ impl Reader<'_> {
                     .entry("RUSTUP_TOOLCHAIN".to_owned())
                     .or_insert(version);
             }
-            let is_new = !kept.iter().any(|(_, other)| {
+            let same = kept.iter_mut().find(|(_, other)| {
                 other.steps == candidate.steps
                     && other.env == candidate.env
                     && other.installs == candidate.installs
             });
+            let is_new = same.is_none();
+            if system == home
+                && candidate.outside.is_none()
+                && let Some((_, other)) = same
+            {
+                other.outside = None;
+            }
             if system == home && !candidate.steps.is_empty() && is_new {
                 kept.push((leg, candidate));
             }
@@ -392,6 +405,22 @@ impl Reader<'_> {
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
+        let unset: Vec<&str> = env
+            .missing
+            .iter()
+            .filter(|(_, why)| why.contains("secret"))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !unset.is_empty() && !built.steps.is_empty() {
+            self.found.note(format!(
+                "{shown} gets {} from a secret on hosted CI; here it is only set when your own environment sets it",
+                unset.join(", ")
+            ));
+        }
+        let settings = commands::settings(&env.known);
+        for install in &mut built.installs {
+            install.env.clone_from(&settings);
+        }
         let name = yaml::text(job, "name").and_then(|name| expr::fill(&name, scope).ok());
         Ok(Job {
             description: name
@@ -420,20 +449,22 @@ impl Reader<'_> {
             let mut only_on = None;
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
                 only_on = one_system(&text);
+                let is_quiet = uses.as_deref().is_some_and(actions::is_ready);
                 match expr::condition(&text, scope) {
                     Some(true) => {}
-                    Some(false) => continue,
+                    Some(false) if text.contains("matrix.") || is_quiet => continue,
                     None if only_on.is_some() => {}
-                    None if uses.as_deref().is_some_and(actions::is_ready) => continue,
-                    None => {
-                        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                        self.found
-                            .leave_out(place.job, label, format!("runs only if `{text}`"));
+                    None if is_quiet => continue,
+                    Some(false) | None => {
+                        self.found.leave_out(place.job, label, only_if(&text));
                         continue;
                     }
                 }
             }
             if let Some(uses) = uses {
+                if only_on.is_some_and(|(system, wanted)| (system == place.system) != wanted) {
+                    continue;
+                }
                 self.action(&uses, step, &label, place, built)?;
                 if let (Some(id), Some(version)) = (yaml::text(step, "id"), &built.toolchain) {
                     drop(
@@ -460,7 +491,7 @@ impl Reader<'_> {
     }
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
-        let (kept, dropped) = commands::without_installs(&step.run);
+        let (kept, dropped) = risk::without_installs(&step.run);
         for why in dropped {
             self.found.leave_out(place.job, label, why);
         }
@@ -468,7 +499,7 @@ impl Reader<'_> {
             return;
         }
         step.run = kept;
-        if let Some(why) = blocked(&step, place.env) {
+        if let Some(why) = blocked(&step, place.env, self.root) {
             self.found.leave_out(place.job, label, why);
             return;
         }
@@ -518,6 +549,15 @@ impl Reader<'_> {
             }
             built.loses_outputs |= loses;
         }
+        let is_checkout = uses.starts_with("actions/checkout@");
+        if is_checkout && (with("path").is_some() || with("repository").is_some()) {
+            self.found.leave_out(
+                place.job,
+                label,
+                "checks out another folder or repository; steps that use it need it in place",
+            );
+            return Ok(());
+        }
         match actions::of(uses, &with) {
             Action::Skip => {}
             Action::Tool(tool, version) => {
@@ -528,10 +568,18 @@ impl Reader<'_> {
                 self.found.tool(tool, version);
             }
             Action::Run(steps) => {
+                let (env, _) = match environment(step, scope) {
+                    Ok(found) => found,
+                    Err(why) => {
+                        self.found.leave_out(place.job, label, why);
+                        return Ok(());
+                    }
+                };
                 for found in steps {
                     let found = Step {
                         name: name(step, scope),
-                        dir: found.dir.or_else(|| place.dir.map(str::to_owned)),
+                        may_fail: may_fail(step, scope),
+                        env: env.clone(),
                         ..found
                     };
                     self.push(found, label, place, built);
@@ -593,6 +641,17 @@ impl Reader<'_> {
     }
 
     fn reusable(&mut self, shown: &str, uses: &str, job: &Yaml) -> Result<()> {
+        if let Some(text) = job.get("if").and_then(yaml::scalar)
+            && expr::condition(&text, &self.scope()) != Some(true)
+        {
+            self.found.leave_out(shown, "", only_if(&text));
+            return Ok(());
+        }
+        if job.get("strategy").is_some() {
+            self.found
+                .leave_out(shown, "", "runs a whole workflow for each matrix entry");
+            return Ok(());
+        }
         let file = uses.strip_prefix("./").filter(|_| self.depth < DEEPEST);
         let text = file
             .map(|file| yaml::read(self.root, file))
@@ -619,7 +678,21 @@ impl Reader<'_> {
             depth: self.depth + 1,
             found: &mut *self.found,
         };
-        reader.jobs()
+        let first = reader.found.jobs.len();
+        reader.jobs()?;
+        let needs: Vec<String> = yaml::strings(job.get("needs"))
+            .into_iter()
+            .map(|need| format!("{}#{}{need}", self.file, self.prefix))
+            .collect();
+        let mut made = Vec::new();
+        for called in self.found.jobs.iter_mut().skip(first) {
+            called.needs.extend(needs.iter().cloned());
+            made.push(called.source.clone());
+        }
+        self.found
+            .calls
+            .push((format!("{}#{shown}", self.file), made));
+        Ok(())
     }
 }
 
@@ -655,6 +728,11 @@ fn suffixes(legs: &[(Values, Job)]) -> Vec<String> {
         return (1..=legs.len()).map(|number| number.to_string()).collect();
     }
     names
+}
+
+fn only_if(condition: &str) -> String {
+    let condition = condition.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("runs only if `{condition}`")
 }
 
 fn one_line(text: &str) -> String {
@@ -722,7 +800,7 @@ fn one_system(text: &str) -> Option<(System, bool)> {
     Some((system, wanted))
 }
 
-fn blocked(step: &Step, env: &Environment) -> Option<String> {
+fn blocked(step: &Step, env: &Environment, root: &Path) -> Option<String> {
     if let Some((_, why)) = env
         .missing
         .iter()
@@ -730,31 +808,60 @@ fn blocked(step: &Step, env: &Environment) -> Option<String> {
     {
         return Some(why.clone());
     }
-    commands::risk(&step.run).or_else(|| {
+    risk::risk_in(&step.run, &Project::at(root, step.dir.as_deref())).or_else(|| {
         script::host_variable(step)
             .map(|name| format!("reads ${name}, which only the hosted runner sets"))
     })
 }
 
-fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
-    let mut found = Step {
-        run: String::new(),
-        may_fail: step
-            .get("continue-on-error")
-            .and_then(yaml::scalar)
-            .as_deref()
-            == Some("true"),
-        ..Step::default()
-    };
-    let mut scope = place.scope.clone();
+fn is_name(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn environment(step: &Yaml, scope: &Scope) -> Result<(Values, Scope), String> {
+    let mut scope = scope.clone();
+    let mut env = Values::new();
     for (name, value) in yaml::entries(step.get("env")) {
-        let Some(text) = yaml::scalar(value) else {
+        let Some(text) = yaml::scalar(value).filter(|_| is_name(&name)) else {
             continue;
         };
         let text = expr::fill(&text, &scope).map_err(|expression| unknown(&expression))?;
         drop(scope.env.insert(name.clone(), text.clone()));
-        drop(found.env.insert(name, text));
+        drop(env.insert(name, text));
     }
+    Ok((env, scope))
+}
+
+fn may_fail(step: &Yaml, scope: &Scope) -> bool {
+    step.get("continue-on-error")
+        .and_then(yaml::scalar)
+        .is_some_and(|text| expr::condition(&text, scope) == Some(true))
+}
+
+fn is_expanded(run: &str) -> bool {
+    let mut quote = None;
+    let mut chars = run.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), script::OPEN) => return false,
+            (Some(open), _) if c == open => quote = None,
+            (None, '\'' | '"') => quote = Some(c),
+            (None | Some('"'), '\\') => _ = chars.next(),
+            _ => {}
+        }
+    }
+    !run.contains("<<'") && !run.contains("<<\"") && !run.contains("<<-'")
+}
+
+fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
+    let (env, scope) = environment(step, place.scope)?;
+    let mut found = Step {
+        run: String::new(),
+        may_fail: may_fail(step, place.scope),
+        env,
+        ..Step::default()
+    };
     let run = expr::fill(run, &scope).map_err(|expression| unknown(&expression))?;
     found.run = script::in_script(&run);
     let shell = yaml::text(step, "shell").or_else(|| place.shell.map(str::to_owned));
@@ -769,6 +876,18 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
         Some("sh") | None => {}
         Some(other) => return Err(format!("runs in the shell {other}")),
     }
+    if let Some(shell) = shell.filter(|shell| shell.contains("{0}")) {
+        found.is_loose = !shell
+            .split_whitespace()
+            .any(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('e'));
+        if found.lang == Lang::Bash && !shell.contains("pipefail") {
+            found.lang = Lang::Shell;
+        }
+    }
+    let is_shell = matches!(found.lang, Lang::Shell | Lang::Bash);
+    if run.contains(script::OPEN) && !(is_shell && is_expanded(&run)) {
+        return Err("uses a path of the runner where the shell does not fill it in".to_owned());
+    }
     if found.lang == Lang::Pwsh && place.system != System::Windows {
         return Err("runs in PowerShell".to_owned());
     }
@@ -776,9 +895,10 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
     if let Some(dir) = dir {
         let dir = expr::fill(&dir, &scope).map_err(|expression| unknown(&expression))?;
         let root = script::live("$RASP_ROOT");
+        let is_absolute = dir.starts_with(['/', '~', '\\']);
         let dir = dir.strip_prefix(&root).unwrap_or(&dir);
         let dir = dir.trim_start_matches("./").trim_matches('/');
-        if dir.contains(script::OPEN) || dir.split('/').any(|part| part == "..") {
+        if is_absolute || dir.contains(script::OPEN) || dir.split('/').any(|part| part == "..") {
             return Err(format!(
                 "runs outside the project, in {}",
                 script::in_script(dir)
