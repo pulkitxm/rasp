@@ -47,6 +47,14 @@ impl Unparsed {
         self.line
     }
 
+    pub(super) const fn because(reason: String) -> Self {
+        Self {
+            reason,
+            line: None,
+            too_large: false,
+        }
+    }
+
     pub(super) fn later(mut self, lines: usize) -> Self {
         self.line = self.line.map(|line| line + lines);
         self

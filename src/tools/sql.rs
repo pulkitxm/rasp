@@ -7,7 +7,6 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
-use sqruff_lib_core::errors::SQLBaseError;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
@@ -118,6 +117,13 @@ fn read_in_a_dialect<T>(
         .take(MOST_OTHERS);
     let mut reasons = Vec::with_capacity(signs.choices.len());
     for choice in signs.choices.iter().cloned().chain(others) {
+        if lexer::has_strings_of_another_dialect(unmarked, choice.dialect) {
+            reasons.push(Unparsed::because(format!(
+                "could not be read with certainty: a string with `\\'` or `\\\"` in it ends elsewhere as {} SQL than in other dialects",
+                choice.dialect.as_ref()
+            )));
+            continue;
+        }
         let settings = config::choose_dialect(settings.clone(), choice.dialect);
         let Ok((result, failed)) = attempt(&settings) else {
             continue;
@@ -473,13 +479,9 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         path: rel.to_owned(),
         reason: format!("it {reason}"),
     }));
-    let is_set = config::sets_dialect(&settings) || config::names_dialect(&text);
-    let may_misfire = |violation: &SQLBaseError| config::may_misfire(violation.rule_code());
-    let sign = (!is_set && result.violations().iter().any(may_misfire))
-        .then(|| dialect::choices(file, &text).choices.into_iter().next())
-        .flatten()
-        .map(|sign| sign.dialect);
-    let misfires = |rule: &str| config::misfires(rule, chosen, sign, &settings, &text);
+    let misfires = |rule: &str| {
+        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
+    };
     linted.found.extend(
         result
             .violations()

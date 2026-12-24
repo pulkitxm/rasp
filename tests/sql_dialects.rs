@@ -2167,7 +2167,7 @@ fn the_types_of_clickhouse_keep_their_case_in_every_dialect_that_reads_them() {
         let dir = project(&[(path, text)]);
         let found = stdout(&rasp(dir.path(), &["lint", "."]));
         assert!(
-            !(path.starts_with("clickhouse") && found.contains("CP05")),
+            path != "clickhouse/b.sql" || !found.contains("CP05"),
             "{path}: {found}"
         );
         drop(rasp(dir.path(), &["lint", "--fix", "."]));
@@ -2179,16 +2179,72 @@ fn the_types_of_clickhouse_keep_their_case_in_every_dialect_that_reads_them() {
 }
 
 #[test]
-fn a_union_of_sqlite_that_ansi_reads_is_not_told_to_use_distinct() {
-    let text = "SELECT a FROM t UNION SELECT b FROM u;\n";
-    let dir = project(&[("sqlite/a.sql", text), ("other/a.sql", text)]);
+fn a_sign_alone_leaves_out_no_finding_of_sql_that_ansi_reads() {
+    let text = "CREATE TABLE t (id INT, s text);\n\nSELECT a FROM t UNION SELECT b FROM u;\n";
+    let dir = project(&[
+        ("migrations/1_add_clickhouse.sql", text),
+        ("migrations/2_from_sqlite.sql", text),
+    ]);
     let found = stdout(&rasp(dir.path(), &["lint", "."]));
-    let of = |path: &str| {
-        let part = found.split("\n\n").find(|part| part.starts_with(path));
-        part.unwrap_or_default().contains("sqruff/AM02")
-    };
-    assert!(of("other/a.sql"), "{found}");
-    assert!(!of("sqlite/a.sql"), "{found}");
+    assert_eq!(found.matches("sqruff/AM02").count(), 2, "{found}");
+    assert_eq!(found.matches("sqruff/CP05").count(), 2, "{found}");
+}
+
+#[test]
+fn a_string_with_escaped_quotes_is_never_changed() {
+    let strings = [
+        r"SELECT 'say \'hello\' now';",
+        r"SELECT 'x \' y', 'z \' w';",
+        r"SELECT 'x \' y -- b';",
+        r"SELECT 'it \' is \n ok';",
+        r"SELECT '\'', b, '\'c';",
+        r"SELECT 'a \'b\' c' = concat('d', 'e', 'f'), 'a long string to break the line \'g\' h';",
+        r#"SELECT "say \"hello\" now";"#,
+    ];
+    let starts = [
+        "SET time_zone = '+00:00';",
+        "SET a = 1;",
+        "SELECT a::int[] AS b FROM t;",
+        "CREATE TABLE u (id serial, b text[]);",
+        "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);",
+        "SELECT TOP 5 a FROM t;",
+    ];
+    let mut files = Vec::new();
+    for folder in ["", "mysql/", "clickhouse/", "postgres/"] {
+        for (one, start) in starts.iter().enumerate() {
+            for (other, string) in strings.iter().enumerate() {
+                let name = format!("{folder}{one}_{other}.sql");
+                files.push((name, format!("{start}\n{string}\n"), other));
+            }
+        }
+    }
+    let shown: Vec<_> = files
+        .iter()
+        .map(|(name, text, _)| (name.as_str(), text.as_str()))
+        .collect();
+    let quoted: Vec<_> = strings
+        .iter()
+        .map(|string| {
+            let start = string.find(['\'', '"']).unwrap();
+            let end = string.find("\\'").or_else(|| string.find("\\\"")).unwrap();
+            string.get(start..end + 3).unwrap()
+        })
+        .collect();
+    for command in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let dir = project(&shown);
+        drop(rasp(dir.path(), command));
+        for (name, _, other) in &files {
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            let kept = quoted.get(*other).unwrap();
+            assert!(after.contains(kept), "{command:?} {name}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_backslash_at_the_end_of_a_string_of_postgres_is_read() {
+    let text = "SELECT a::int[] AS b FROM t WHERE c LIKE 'a\\_' ESCAPE '\\';\n\nSELECT E'it\\'s' AS d;\n\nSELECT a FROM t WHERE c LIKE 'x' ESCAPE '\\';\n";
+    read_by("postgres", &[text]);
 }
 
 #[test]

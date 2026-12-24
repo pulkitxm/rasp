@@ -573,11 +573,13 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   group `references`.
 - `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
   its types, functions and engines have one valid case, such as `UInt64`,
-  `toDate` and `MergeTree`, and these rules ask for another. This also holds for
-  a file that `ansi` reads when the first of the signs above is `clickhouse`.
+  `toDate` and `MergeTree`, and these rules ask for another.
 - `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
-  which SQLite cannot read. This also holds for a file that `ansi` reads when the
-  first sign is `sqlite`.
+  which SQLite cannot read.
+- A string with `\'` in it, such as `'say \'hi\' now'`, ends at another place in
+  dialects without backslash escapes. When both readings of the file are possible,
+  rasp does not choose a dialect, because a wrong one would change the string. The
+  file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names. rasp does not choose them for such
   a file.

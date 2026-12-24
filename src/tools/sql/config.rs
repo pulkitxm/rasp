@@ -18,29 +18,24 @@ const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
 struct Misfire {
     dialect: DialectKind,
     names: [&'static str; 3],
-    only_when_parsed: bool,
 }
 
 const MISFIRES: &[Misfire] = &[
     Misfire {
         dialect: DialectKind::Oracle,
         names: ["RF01", "references.from", "references"],
-        only_when_parsed: true,
     },
     Misfire {
         dialect: DialectKind::Clickhouse,
         names: ["CP03", "capitalisation.functions", "capitalisation"],
-        only_when_parsed: false,
     },
     Misfire {
         dialect: DialectKind::Clickhouse,
         names: ["CP05", "capitalisation.types", "capitalisation"],
-        only_when_parsed: false,
     },
     Misfire {
         dialect: DialectKind::Sqlite,
         names: ["AM02", "ambiguous.union", "ambiguous"],
-        only_when_parsed: false,
     },
 ];
 
@@ -124,22 +119,8 @@ pub(super) fn is_guess(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).is_some()
 }
 
-pub(super) fn may_misfire(rule: &str) -> bool {
-    MISFIRES.iter().any(|misfire| misfire.names[0] == rule)
-}
-
-pub(super) fn misfires(
-    rule: &str,
-    chosen: Option<DialectKind>,
-    sign: Option<DialectKind>,
-    settings: &Settings,
-    text: &str,
-) -> bool {
-    let is_of = |misfire: &&Misfire| {
-        misfire.names[0] == rule
-            && (chosen == Some(misfire.dialect)
-                || (!misfire.only_when_parsed && sign == Some(misfire.dialect)))
-    };
+pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
+    let is_of = |misfire: &&Misfire| misfire.dialect == dialect && misfire.names[0] == rule;
     let Some(misfire) = MISFIRES.iter().find(is_of) else {
         return false;
     };
