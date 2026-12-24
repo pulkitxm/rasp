@@ -27,6 +27,10 @@ impl Span {
     }
 }
 
+fn without_ending(line: &str) -> &str {
+    line.trim_end_matches(['\r', '\n'])
+}
+
 fn essence(line: &str) -> String {
     line.trim_end()
         .trim_end_matches([';', ','])
@@ -61,7 +65,9 @@ impl<'t> Hunks<'t> {
                 let (first_old, first_new) = (old_range.start, new_range.start);
                 let (old, new) = (&old, &new);
                 old_range.map(move |line| {
-                    !is_paired || old.get(line) != new.get(first_new + line - first_old)
+                    let (old, new) = (old.get(line), new.get(first_new + line - first_old));
+                    !is_paired
+                        || old.copied().map(without_ending) != new.copied().map(without_ending)
                 })
             })
             .collect();

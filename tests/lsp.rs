@@ -1966,6 +1966,48 @@ fn a_file_that_ruff_excludes_shows_no_ruff_findings() {
 
 #[cfg(unix)]
 #[test]
+fn a_config_that_fixes_by_itself_moves_no_finding_and_no_fix() {
+    let text = "import os\nimport sys\nprint(f'a')\nif sys == None: pass\n";
+    let rules_only = "[lint]\nselect = ['E', 'F']\n";
+    let expected = {
+        let dir = project(&[("ruff.toml", rules_only), ("a.py", text)]);
+        from_cli(dir.path(), "a.py")
+    };
+    assert!(expected.len() > 3, "{expected:?}");
+    for setting in [
+        "fix = true",
+        "fix-only = true",
+        "fix = true\nunsafe-fixes = true",
+    ] {
+        let config = format!("{setting}\n{rules_only}");
+        let dir = project(&[("ruff.toml", &config), ("a.py", text)]);
+        let path = dir.path().join("a.py");
+        let mut client = Client::start(dir.path(), &json!({}));
+        client.open(&path, text);
+        assert_eq!(
+            from_server(&client.published(&path, 1)),
+            expected,
+            "{setting}"
+        );
+        let actions = client.actions(&path, &everywhere(), &["quickfix"]);
+        let fixed = actions
+            .iter()
+            .find(|action| action["title"].as_str().unwrap().contains("E711"));
+        let edits = &fixed.unwrap()["edit"]["changes"][uri(&path)];
+        assert_eq!(
+            apply(text, edits),
+            text.replace("sys == None", "sys is None")
+        );
+        assert!(
+            !client
+                .actions(&path, &everywhere(), &["source.fixAll"])
+                .is_empty()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
+#[test]
 fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
     let text = "#!/bin/sh\necho 1\n";
     let dir = project(&[("rasp.toml", "[x\n"), ("c.sh", text)]);
