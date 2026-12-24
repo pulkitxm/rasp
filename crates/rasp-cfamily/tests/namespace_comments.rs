@@ -132,3 +132,38 @@ fn a_comment_after_a_short_namespace_stays() {
         "namespace a {\nint b;\n} // namespace a\n"
     );
 }
+
+#[test]
+fn a_namespace_in_a_later_branch_gets_its_comment() {
+    assert_eq!(
+        settled(
+            LLVM,
+            "#if A\nint  one ;\n#else\nnamespace two {\nint  a;\nint  b;\n}\n#endif\n"
+        ),
+        "#if A\nint one;\n#else\nnamespace two {\nint a;\nint b;\n} // namespace two\n#endif\n"
+    );
+}
+
+#[test]
+fn a_brace_that_ends_a_block_in_one_branch_only_gets_no_comment() {
+    assert_eq!(
+        settled(
+            LLVM,
+            "#if A\nnamespace one { {\n#else\nnamespace two {\n#endif\nint  a;\nint  b;\n}\n"
+        ),
+        "#if A\nnamespace one {\n{\n#else\nnamespace two {\n#endif\n  int a;\n  int b;\n}\n"
+    );
+}
+
+#[test]
+fn using_declarations_in_a_later_branch_are_sorted() {
+    assert_eq!(
+        settled(
+            LLVM,
+            "#if A\nint  one ;\n#else\nusing b::z;\nusing b::y;\n#endif\nint  two;\n\
+             #if A\nusing d::z;\n#endif\nusing d::y;\nusing d::x;\n"
+        ),
+        "#if A\nint one;\n#else\nusing b::y;\nusing b::z;\n#endif\nint two;\n\
+         #if A\nusing d::z;\n#endif\nusing d::x;\nusing d::y;\n"
+    );
+}

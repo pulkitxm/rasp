@@ -28,12 +28,12 @@ use crate::style::{
     QualifierAlignmentStyle, ReferenceAlignmentStyle, RemoveParenthesesStyle,
     RequiresClausePositionStyle, SeparateDefinitionStyle, SortUsingDeclarationsOptions,
 };
-use crate::token::{FormatToken, OptTok, PackingKind};
+use crate::token::{FormatToken, OptTok, PackingKind, TokenSet};
 use crate::token_passes::{
     BracesInserter, BracesRemover, EnumTrailingCommaEditor, ObjCHeaderStyleGuesser, ParensRemover,
     SemiRemover,
 };
-use crate::using_sorter::UsingDeclarationsSorter;
+use crate::using_sorter::{UsingDeclarationsSorter, sort_using_declarations};
 use crate::whitespace::WhitespaceManager;
 use typed_arena::Arena;
 
@@ -183,6 +183,50 @@ impl Analyzer for Formatter {
             };
         }
         (whitespaces.generate_replacements(), penalty)
+    }
+}
+
+struct OnePass<'f> {
+    fixes_namespaces: bool,
+    sorts_using: bool,
+    namespaces: NamespaceEndCommentsFixer,
+    laid_out: TokenSet,
+    formatter: &'f mut Formatter,
+    has_fixes: bool,
+}
+
+impl Analyzer for OnePass<'_> {
+    fn kept_lines(&self) -> KeptLines {
+        self.formatter.kept_lines()
+    }
+
+    fn is_done(&self) -> bool {
+        self.has_fixes
+    }
+
+    fn analyze<'a>(
+        &mut self,
+        context: &Context<'a, '_>,
+        style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let code = context.env.code;
+        self.has_fixes = self.fixes_namespaces
+            && !self
+                .namespaces
+                .fixes(style, lines, &self.laid_out)
+                .is_empty()
+            || self.sorts_using
+                && !sort_using_declarations(code, style, lines, &self.laid_out).is_empty();
+        if self.has_fixes {
+            return (Replacements::default(), 0);
+        }
+        for line in lines {
+            if line.starts_with((Kind::RBrace,)) || line.starts_with((Kind::KwUsing,)) {
+                self.laid_out.insert_open(line.first);
+            }
+        }
+        self.formatter.analyze(context, style, lines)
     }
 }
 
@@ -386,24 +430,46 @@ pub fn internal_reformat(
     if style.is_cpp() {
         run_cpp_passes(style, &expanded, &mut runner);
     }
-
-    if style.separate_definition_blocks != SeparateDefinitionStyle::Leave {
-        runner.run(|env| process(env, &expanded, false, &mut DefinitionBlockSeparator));
-    }
-
-    if style.language == LanguageKind::ObjC && !style.objc_property_attribute_order.is_empty() {
-        runner.run(|env| {
-            process(
-                env,
-                &expanded,
-                false,
-                &mut ObjCPropertyAttributeOrderFixer::new(&expanded),
-            )
-        });
-    }
+    let fixes_namespaces = style.is_cpp() && may_fix_namespaces(style, &runner);
+    let sorts_using = style.is_cpp() && may_sort_using(style, &runner);
+    let separates_definitions = style.separate_definition_blocks != SeparateDefinitionStyle::Leave;
+    let orders_attributes =
+        style.language == LanguageKind::ObjC && !style.objc_property_attribute_order.is_empty();
 
     let mut formatter = Formatter::new(status.is_none());
-    runner.run_last(|env| process(env, &expanded, false, &mut formatter));
+    let mut pass = OnePass {
+        fixes_namespaces,
+        sorts_using,
+        namespaces: NamespaceEndCommentsFixer::default(),
+        laid_out: TokenSet::default(),
+        formatter: &mut formatter,
+        has_fixes: separates_definitions || orders_attributes,
+    };
+    let laid_out = if pass.has_fixes {
+        (Replacements::default(), 0)
+    } else {
+        process(&runner.current_env(), &expanded, false, &mut pass)
+    };
+    if pass.has_fixes {
+        if fixes_namespaces {
+            let mut fixer = NamespaceEndCommentsFixer::default();
+            runner.run(|env| process(env, &expanded, false, &mut fixer));
+        }
+        if sorts_using {
+            runner.run(|env| process(env, &expanded, false, &mut UsingDeclarationsSorter));
+        }
+        if separates_definitions {
+            runner.run(|env| process(env, &expanded, false, &mut DefinitionBlockSeparator));
+        }
+        if orders_attributes {
+            let mut fixer = ObjCPropertyAttributeOrderFixer::new(&expanded);
+            runner.run(|env| process(env, &expanded, false, &mut fixer));
+        }
+        formatter = Formatter::new(status.is_none());
+        runner.run_last(|env| process(env, &expanded, false, &mut formatter));
+    } else {
+        runner.run_last(|_| laid_out);
+    }
     if let Some(status) = status
         && !formatter.status.format_complete
     {
@@ -469,23 +535,21 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     if style.enum_trailing_comma != EnumTrailingCommaStyle::Leave {
         runner.run(|env| process(env, expanded, true, &mut EnumTrailingCommaEditor));
     }
+}
 
-    if style.fix_namespace_comments
+fn may_fix_namespaces(style: &FormatStyle, runner: &Runner<'_>) -> bool {
+    style.fix_namespace_comments
         && (runner.holds("namespace", 1)
             || expands_to(style, "namespace")
             || style
                 .namespace_macros
                 .iter()
                 .any(|name| runner.holds(name, 1) || expands_to(style, name)))
-    {
-        runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
-    }
+}
 
-    if style.sort_using_declarations != SortUsingDeclarationsOptions::Never
+fn may_sort_using(style: &FormatStyle, runner: &Runner<'_>) -> bool {
+    style.sort_using_declarations != SortUsingDeclarationsOptions::Never
         && (runner.holds("using", 2) || expands_to(style, "using"))
-    {
-        runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
-    }
 }
 
 fn expands_to(style: &FormatStyle, word: &str) -> bool {

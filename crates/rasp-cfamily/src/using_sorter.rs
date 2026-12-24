@@ -10,7 +10,7 @@ use crate::kinds::Kind;
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, SortUsingDeclarationsOptions};
-use crate::token::Tok;
+use crate::token::{Tok, TokenSet};
 
 fn compare_insensitive(left: &str, right: &str) -> Ordering {
     left.bytes()
@@ -161,36 +161,45 @@ impl Analyzer for UsingDeclarationsSorter {
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32) {
-        let code = context.env.code;
-        let options = style.sort_using_declarations;
-        let mut fixes = Replacements::default();
-        let mut declarations: Vec<UsingDeclaration<'a>> = Vec::new();
-        for &line in lines {
-            let first = line.first;
-            if line.in_pp_directive.get()
-                || !line.starts_with((Kind::KwUsing,))
-                || first.finalized.get()
-            {
-                end_block(&mut declarations, code, &mut fixes, options);
-                continue;
-            }
-            if first.newlines_before.get() > 1 {
-                end_block(&mut declarations, code, &mut fixes, options);
-            }
-            let using_tok = if first.is(Kind::Comment) {
-                first.next_non_comment()
-            } else {
-                Some(first)
-            };
-            let Some(label) = using_tok.and_then(using_declaration_label) else {
-                end_block(&mut declarations, code, &mut fixes, options);
-                continue;
-            };
-            declarations.push(UsingDeclaration { line, label });
-        }
-        end_block(&mut declarations, code, &mut fixes, options);
+        let fixes = sort_using_declarations(context.env.code, style, lines, &TokenSet::default());
         (fixes, 0)
     }
+}
+
+pub fn sort_using_declarations(
+    code: &str,
+    style: &FormatStyle,
+    lines: &[Line<'_>],
+    laid_out: &TokenSet,
+) -> Replacements {
+    let options = style.sort_using_declarations;
+    let mut fixes = Replacements::default();
+    let mut declarations: Vec<UsingDeclaration<'_>> = Vec::new();
+    for &line in lines {
+        let first = line.first;
+        if line.in_pp_directive.get()
+            || !line.starts_with((Kind::KwUsing,))
+            || laid_out.keeps(first)
+        {
+            end_block(&mut declarations, code, &mut fixes, options);
+            continue;
+        }
+        if first.newlines_before.get() > 1 {
+            end_block(&mut declarations, code, &mut fixes, options);
+        }
+        let using_tok = if first.is(Kind::Comment) {
+            first.next_non_comment()
+        } else {
+            Some(first)
+        };
+        let Some(label) = using_tok.and_then(using_declaration_label) else {
+            end_block(&mut declarations, code, &mut fixes, options);
+            continue;
+        };
+        declarations.push(UsingDeclaration { line, label });
+    }
+    end_block(&mut declarations, code, &mut fixes, options);
+    fixes
 }
 
 #[cfg(test)]

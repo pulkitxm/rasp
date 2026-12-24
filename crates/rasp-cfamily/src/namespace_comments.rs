@@ -12,7 +12,7 @@ use crate::line::Line;
 use crate::posix_regex::PosixRegex;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
-use crate::token::{FormatToken, OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok, TokenSet};
 use crate::verify::{labels_only_a_namespace, name_parts};
 
 static NAMESPACE_COMMENT: LazyLock<PosixRegex> = LazyLock::new(|| {
@@ -275,7 +275,9 @@ pub fn namespace_token_text<'a>(line: Line<'a>, lines: &[Line<'a>]) -> &'a str {
 }
 
 #[derive(Default)]
-pub struct NamespaceEndCommentsFixer;
+pub struct NamespaceEndCommentsFixer {
+    visited: TokenSet,
+}
 
 impl Analyzer for NamespaceEndCommentsFixer {
     fn kept_lines(&self) -> KeptLines {
@@ -288,6 +290,17 @@ impl Analyzer for NamespaceEndCommentsFixer {
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32) {
+        (self.fixes(style, lines, &TokenSet::default()), 0)
+    }
+}
+
+impl NamespaceEndCommentsFixer {
+    pub fn fixes(
+        &mut self,
+        style: &FormatStyle,
+        lines: &[Line<'_>],
+        laid_out: &TokenSet,
+    ) -> Replacements {
         let mut fixes = Replacements::default();
 
         let mut braces = 0;
@@ -303,7 +316,7 @@ impl Analyzer for NamespaceEndCommentsFixer {
             }
         }
         if braces != 0 {
-            return (fixes, 0);
+            return fixes;
         }
 
         let mut all_namespace_names = String::new();
@@ -318,10 +331,9 @@ impl Analyzer for NamespaceEndCommentsFixer {
                 continue;
             };
             let r_brace = end_line.first;
-            if r_brace.finalized.get() {
+            if laid_out.keeps(r_brace) || !self.visited.insert(r_brace) {
                 continue;
             }
-            r_brace.finalized.set(true);
             let mut before_comment = r_brace;
             if let Some(next) = r_brace.nxt()
                 && next.is(Kind::Semi)
@@ -343,7 +355,8 @@ impl Analyzer for NamespaceEndCommentsFixer {
                         .wrapping_sub(compacted_namespaces)
                         .wrapping_sub(1)
                         == opening_line_index(next_line)
-                    && !next_line.first.finalized.get()
+                    && !laid_out.keeps(next_line.first)
+                    && !self.visited.contains(next_line.first)
                 {
                     if let Some(comment) = end_comment(before_comment)
                         && may_change(comment, style, &namespace_name)
@@ -400,7 +413,7 @@ impl Analyzer for NamespaceEndCommentsFixer {
             }
             start_line_index = usize::MAX;
         }
-        (fixes, 0)
+        fixes
     }
 }
 

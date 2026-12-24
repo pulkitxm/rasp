@@ -6,6 +6,7 @@ Translated to Rust and changed for rasp. */
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use rustc_hash::FxHashSet;
 use typed_arena::Arena;
 
 use crate::budget;
@@ -1102,6 +1103,29 @@ pub trait OptTok<'a>: Copy {
 impl<'a> OptTok<'a> for Option<Tok<'a>> {
     fn get(self) -> Option<Tok<'a>> {
         self
+    }
+}
+
+#[derive(Default)]
+pub struct TokenSet(FxHashSet<usize>);
+
+impl TokenSet {
+    pub fn insert(&mut self, tok: Tok<'_>) -> bool {
+        self.0.insert(std::ptr::from_ref(tok).addr())
+    }
+
+    pub fn insert_open(&mut self, tok: Tok<'_>) {
+        if !tok.finalized.get() {
+            self.insert(tok);
+        }
+    }
+
+    pub fn contains(&self, tok: Tok<'_>) -> bool {
+        self.0.contains(&std::ptr::from_ref(tok).addr())
+    }
+
+    pub fn keeps(&self, tok: Tok<'_>) -> bool {
+        tok.finalized.get() && !self.contains(tok)
     }
 }
 

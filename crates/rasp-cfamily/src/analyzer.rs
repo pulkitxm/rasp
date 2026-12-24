@@ -63,6 +63,10 @@ pub trait Analyzer {
     fn kept_lines(&self) -> KeptLines {
         KeptLines::Finished
     }
+
+    fn is_done(&self) -> bool {
+        false
+    }
 }
 
 pub fn process(
@@ -181,6 +185,9 @@ fn process_in<'a>(
         let (replacements, run_penalty) = analyzer.analyze(&context, &mut style, &lines);
         for line in &lines {
             line.release();
+        }
+        if analyzer.is_done() {
+            return (Replacements::default(), 0);
         }
         penalty = penalty.wrapping_add(run_penalty);
         for replacement in replacements {
