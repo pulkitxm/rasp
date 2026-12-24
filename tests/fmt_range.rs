@@ -241,6 +241,87 @@ fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
 }
 
 #[test]
+fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
+    let dir = messy_repo();
+    for (name, text, reason) in [
+        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte"),
+        (
+            "b.js",
+            b"let a  = '\xe9'\n",
+            "could not be read as UTF-8 text",
+        ),
+    ] {
+        for flag in ["--check", "--diff", "-l"] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", flag, "--stdin-filepath", name])
+                .current_dir(dir.path())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(text).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+            let said = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(said.contains(&format!("{name} {reason}")), "{said}");
+        }
+    }
+}
+
+#[test]
+fn only_python_blocks_need_the_config_of_ruff() {
+    let dir = messy_repo();
+    std::fs::write(dir.path().join("ruff.toml"), "line-length = \"x\"\n").unwrap();
+    for (language, code) in [
+        ("copy", 0),
+        ("happy", 0),
+        ("js title=py", 0),
+        ("python", 2),
+        ("Python title=a", 2),
+        ("{py}", 2),
+        (" pycon", 2),
+    ] {
+        let text = format!("```{language}\nx\n```\n");
+        let args = ["fmt", "--check", "--stdin-filepath", "a.md"];
+        let output = rasp(dir.path(), &args, Some(&text));
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            said.contains("Python code was left"),
+            code == 2,
+            "{language}: {said}"
+        );
+        assert_eq!(output.status.code() == Some(2), code == 2, "{language}");
+    }
+}
+
+#[test]
+fn a_range_keeps_windows_line_endings() {
+    let dir = messy_repo();
+    for (name, text, range, expected) in [
+        (
+            "a.js",
+            "let a  =  1\r\nfunction f(){return 0}\r\nlet c  =  3\r\n",
+            "2-2",
+            "let a  =  1\r\nfunction f() {\r\n  return 0;\r\n}\r\nlet c  =  3\r\n",
+        ),
+        (
+            "a.css",
+            ".a{color:red}\r\n.b{color:red}",
+            "2-2",
+            ".a{color:red}\r\n.b {\r\n  color: red;\r\n}\r\n",
+        ),
+        ("a.yaml", "a: 1\r\nb:   2\r\n", "1-1", "a: 1\r\nb:   2\r\n"),
+    ] {
+        let args = ["fmt", "--stdin-filepath", name, "--range", range];
+        let output = rasp(dir.path(), &args, Some(text));
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        let updated = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(updated, expected, "{name}");
+    }
+}
+
+#[test]
 fn python_in_new_markdown_is_formatted_whatever_way_its_path_is_given() {
     let dir = messy_repo();
     let text = "# T\n\n```python\nf( 'a' )\n```\n";
@@ -293,5 +374,5 @@ fn one_line_of_yaml_with_windows_line_endings_leaves_the_other_lines_alone() {
         Some(&text),
     );
     let updated = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(updated, format!("{clean}- z: 1\n"));
+    assert_eq!(updated, format!("{clean}- z: 1\r\n"));
 }

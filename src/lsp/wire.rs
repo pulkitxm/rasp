@@ -3,7 +3,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded, unbounded};
-use lsp_server::{Connection, Message};
+use lsp_server::{Connection, Message, Notification};
+use serde_json::Value;
 
 const LISTENING: Duration = Duration::from_secs(10);
 
@@ -72,10 +73,23 @@ fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
     if arrived as u64 != size {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    if let Some(body) = frame.get_mut(head..) {
-        mend(body);
+    let was_mended = frame.get_mut(head..).is_some_and(mend);
+    let message = Message::read(&mut frame.as_slice())?;
+    Ok(message.map(|message| match message {
+        Message::Notification(note) if was_mended => Message::Notification(without_halves(note)),
+        other => other,
+    }))
+}
+
+fn without_halves(mut note: Notification) -> Notification {
+    if note.method == "textDocument/didChange"
+        && let Some(changes) = note.params.get_mut("contentChanges")
+        && let Some(list) = changes.as_array()
+        && list.iter().any(|change| change.get("range").is_some())
+    {
+        *changes = Value::from("half a character");
     }
-    Message::read(&mut frame.as_slice())
+    note
 }
 
 fn length(line: &[u8]) -> Option<u64> {
@@ -85,8 +99,9 @@ fn length(line: &[u8]) -> Option<u64> {
         .flatten()
 }
 
-fn mend(body: &mut [u8]) {
+fn mend(body: &mut [u8]) -> bool {
     let mut at = 0;
+    let mut was_mended = false;
     while let Some(found) = body
         .get(at..)
         .and_then(|rest| memchr::memchr(b'\\', rest))
@@ -100,12 +115,14 @@ fn mend(body: &mut [u8]) {
             Some(0xD800..=0xDFFF) => {
                 if let Some(digits) = body.get_mut(found + 2..found + 6) {
                     digits.copy_from_slice(b"fffd");
+                    was_mended = true;
                 }
                 found + 6
             }
             Some(_) => found + 6,
         };
     }
+    was_mended
 }
 
 fn unit(body: &[u8], at: usize) -> Option<u16> {
@@ -119,7 +136,8 @@ mod tests {
 
     fn mended(text: &str) -> String {
         let mut body = text.as_bytes().to_vec();
-        mend(&mut body);
+        let was_mended = mend(&mut body);
+        assert_eq!(was_mended, body != text.as_bytes(), "{text}");
         String::from_utf8(body).unwrap()
     }
 

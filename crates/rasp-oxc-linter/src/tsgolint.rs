@@ -1205,7 +1205,7 @@ impl DiagnosticHandler {
         if let Some(see) = crate::service::see_messages() {
             let source_text = self.source_text_cache.get_or_insert(&path);
             let message = Message::from_tsgo_lint_diagnostic(diagnostic.clone(), source_text);
-            see(&path, source_text, &[message]);
+            see(&[message]);
         }
         let has_fixes =
             self.should_fix && (!diagnostic.fixes.is_empty() || !diagnostic.suggestions.is_empty());

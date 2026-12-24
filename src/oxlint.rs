@@ -180,7 +180,7 @@ fn runner(command: LintCommand) -> CliRunner {
     CliRunner::new(command, None)
 }
 
-fn see(_: &Path, _: &str, messages: &[oxc_linter::Message]) {
+fn see(messages: &[oxc_linter::Message]) {
     details::see(messages.iter().map(|message| {
         let error = &message.error;
         let (offset, length) = error
