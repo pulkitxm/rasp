@@ -634,11 +634,11 @@ fn run_halves(
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
 ) -> Result<Linted> {
-    let stopped = match run(sources) {
+    let (reason, stopped) = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.to_string(),
-            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
+            Ok(crashed) => (crashed.to_string(), false),
+            Err(other) => (other.downcast::<crate::child::Stopped>()?.to_string(), true),
         },
     };
     let mut linted = Linted::default();
@@ -646,7 +646,8 @@ fn run_halves(
         linted.failed.push(FileFailure {
             tool,
             path: path.clone(),
-            reason: stopped,
+            reason,
+            stopped,
         });
         return Ok(linted);
     }
@@ -748,6 +749,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
+            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);

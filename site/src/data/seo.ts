@@ -6,6 +6,7 @@ export const pageTitles: Record<string, string> = {
     "Keep rasp.toml small and correct as your project grows",
   "/docs/raspignore/": ".raspignore: keep files out of every rasp command",
   "/docs/languages/": "Supported languages, formatters and linters",
+  "/docs/licenses/": "Licenses of rasp and of the code and data inside it",
   "/docs/hooks/": "Git hooks from rasp.toml, replacing husky and lefthook",
   "/docs/pipelines/": "Pipelines: cached, parallel tasks with rasp run",
   "/docs/ci/": "Run rasp in CI with GitHub Actions or GitLab",
@@ -52,6 +53,7 @@ export const commandTitles: Record<string, string> = {
   deadcode: "unused files, exports and dependencies",
   doctor: "a health score with strict rule packs",
   cache: "inspect and clear the caches",
+  licenses: "the notices of the code inside rasp",
 };
 
 export const commandDescriptions: Record<string, string> = {

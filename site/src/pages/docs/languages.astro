@@ -149,9 +149,9 @@ const overview: string[][] = [
   ],
   [
     "C, C++, CUDA, Objective-C++",
-    "clang-format 23.1.8",
+    "rasp's port of clang-format 23.1.8",
     "clang-tidy 23.1.7",
-    "managed",
+    "formatter built in, clang-tidy managed",
     "`.clang-format`, `.clang-tidy`, `compile_commands.json`, `[lint.cpp]`",
     "`clang-tidy/bugprone-branch-clone`",
   ],
@@ -225,7 +225,7 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -238,7 +238,7 @@ const sections: Section[] = [
       { h3: "Install tools ahead of time" },
       "`rasp init` with no flags lists the ecosystems it finds, downloads their managed tools, and names the toolchain each of the others needs. Run it in a CI setup step so the tools land in the cache before the real work:",
       {
-        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: terraform 1.17.3 at ~/.cache/rasp/tools/terraform-1.17.3/terraform\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-format 23.1.8 at ~/.cache/rasp/tools/clang-format-23.1.8/clang-format\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
+        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: terraform 1.17.3 at ~/.cache/rasp/tools/terraform-1.17.3/terraform\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
       },
       { h3: "Downloads and offline use" },
       "A managed tool is downloaded once and then read from the cache, so a machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
@@ -371,7 +371,8 @@ const sections: Section[] = [
   {
     title: "C and C++",
     blocks: [
-      "`rasp fmt` formats `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files with clang-format 23.1.8 and the nearest `.clang-format`.",
+      "`rasp fmt` formats `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files the way clang-format 23.1.8 does, with a Rust port compiled into rasp and the nearest `.clang-format`. Nothing is downloaded.",
+      "A file whose `__LINE__` would move to another line is reported and left as it is, because the program would change. Put `// clang-format off` before the first line that formatting would add or remove above it, or list the file in `.clang-format-ignore` to skip it.",
       "`rasp lint` runs clang-tidy 23.1.7 and reports checks as `clang-tidy/<check>`. A `.clang-tidy` file applies as usual. Without one, rasp enables `clang-diagnostic-*,bugprone-*`, since clang-tidy enables nothing by default; the static analyzer, `clang-analyzer-*`, is several times slower on large files, so it is opt-in through `checks`. rasp also leaves out `bugprone-easily-swappable-parameters`, which spent over nine minutes on one file of swift-nio's macro-heavy C atomics; `checks` or a `.clang-tidy` file can turn it back on. rasp runs one clang-tidy per file, one per core, fewer while the running tools fill `[limits] total_memory`. A file clang-tidy cannot process, such as an `.inl` file clang does not recognize or one that runs past `[limits] timeout`, is listed under `failed` and is linted again on the next run; the other files keep their findings. Compile flags come from `compile_commands.json` in the project root or a top-level folder such as `build/`, or the folder named in `[lint.cpp]`:",
       {
         code: '[lint.cpp]\ncompile_commands = "cmake-build-debug"\nchecks = "-*,bugprone-*,performance-*"',

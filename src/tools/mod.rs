@@ -118,6 +118,7 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) stopped: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -136,6 +137,7 @@ impl std::error::Error for FileFailure {}
 pub(crate) struct FixFailure {
     tool: &'static str,
     reason: String,
+    stopped: bool,
 }
 
 impl std::fmt::Display for FixFailure {
@@ -145,6 +147,16 @@ impl std::fmt::Display for FixFailure {
 }
 
 impl std::error::Error for FixFailure {}
+
+pub(crate) fn hit_a_limit(error: &anyhow::Error) -> bool {
+    error.is::<crate::child::Stopped>()
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|failure| failure.stopped)
+        || error
+            .downcast_ref::<FixFailure>()
+            .is_some_and(|failure| failure.stopped)
+}
 
 #[derive(Debug)]
 struct Crashed(String);
@@ -435,7 +447,6 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
-        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
@@ -743,14 +754,15 @@ fn lint_batches(
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
+        let (reason, stopped) = match error.downcast::<Crashed>() {
+            Ok(crashed) => (crashed.0, false),
+            Err(error) => (error.downcast::<crate::child::Stopped>()?.to_string(), true),
         };
         Ok(FileFailure {
             tool,
             path: rel.clone(),
             reason,
+            stopped,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -1049,7 +1061,7 @@ pub(crate) fn lint(
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) {
+        if broken.contains(&linter) && !hit_a_limit(&error) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1058,6 +1070,7 @@ pub(crate) fn lint(
             anyhow::Error::new(FixFailure {
                 tool: linter.tool(),
                 reason: format!("{error:#}"),
+                stopped: hit_a_limit(&error),
             })
         };
         failures.push((linter, error));
@@ -1137,7 +1150,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "c-family",
-        tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
+        tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
         name: "java",

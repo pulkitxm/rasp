@@ -2046,6 +2046,70 @@ Prettier prints the following, where the number is part of a paragraph:
 
 rasp prints the source.
 
+## C and C++: one run gives the settled layout
+
+clang-format 23.1.8 can change its own output when it runs again, for about 1 file in 140 of large open source projects. rasp repeats the formatting until nothing changes and writes that text, which is also what clang-format prints once it settles. Where clang-format switches between two layouts for ever, rasp always takes the same one of the two. In a few files it moves the text of a comment by some spaces on every run and never stops. rasp then writes the text at which only that movement is left.
+
+## C and C++: a comment after a namespace is kept
+
+With `FixNamespaceComments`, clang-format 23.1.8 replaces any comment after the closing brace of a namespace:
+
+```text
+} // TODO: remove this once the old API is gone
+```
+
+becomes
+
+```text
+} // namespace a
+```
+
+rasp changes only a comment that says nothing but which namespace ends, such as `// namespace old`. Every other comment stays as written.
+
+## C and C++: code that clang-format would change is left alone
+
+clang-format 23.1.8 can print other code than it read. Outside CUDA files it splits the CUDA operator `<<<`:
+
+```text
+int i = a <<< b;
+```
+
+becomes
+
+```text
+int i = a < < < b;
+```
+
+With `SpaceBeforeAssignmentOperators: false` it joins the `&` qualifier of a member function with the `=` after it:
+
+```text
+A &operator=(const A &) & = delete;
+```
+
+becomes
+
+```text
+A &operator=(const A &) &= delete;
+```
+
+With `RemoveParentheses`, `QualifierAlignment`, `EnumTrailingComma` and `NumericLiteralCase` it can write code that does not compile, and it can split a file path in a macro:
+
+```text
+#define FT_TYPES_H <freetype/fttypes.h> // types
+MOCK_METHOD(int, Foo, (int), (override));
+```
+
+becomes
+
+```text
+#define FT_TYPES_H <freetype / fttypes.h> // types
+MOCK_METHOD(int, Foo, int, override);
+```
+
+rasp keeps such code as it is. The [parity report](crates/rasp-cfamily/PARITY.md) lists every case.
+
+rasp also compares the tokens, comments and includes before and after. When the code would change, it reports the file and leaves it as it is.
+
 ## Markdown: content of a list item below a template tag stays there
 
 Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.

@@ -51,7 +51,7 @@ const guide: CommandGuide = {
         "Before rasp writes a SQL file, it reads the old and the new text with a second reader that sqruff has no part in, and compares them word by word: names, values, strings, operators and comments. White space and the case of keywords may differ, and a comma or an operator may move past a comment. When anything else differs, the file stays as it was, rasp names it with the line, and `rasp fmt` ends with exit code 2. A file that sqruff cannot parse also stays as it was and is named in a warning, so check that `dialect` in `.sqruff` is right when you see one. With `--range`, a SQL file stays as it was when formatting only those lines would change the code. In both cases `rasp fmt --check` ends with exit code 2, because it could not check the file.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
         { h3: "Official tools" },
-        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
+        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig` or `rustfmt.toml`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
@@ -66,12 +66,6 @@ const guide: CommandGuide = {
                 "Terraform",
                 "`.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl`, `.tfquery.hcl`",
                 "terraform fmt 1.17.3",
-                "managed",
-              ],
-              [
-                "C, C++, CUDA, Objective-C++",
-                "`.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.mm`, `.cu`, `.cuh` and more",
-                "clang-format 23.1.8",
                 "managed",
               ],
               [
@@ -383,6 +377,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
         "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -409,8 +404,9 @@ const guide: CommandGuide = {
         {
           list: [
             "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
-            "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
-            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or 48 for the C family, or whose formatted text its own formatter rejects, is left as it was and reported.",
+            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped. Its file is left as it was and reported as `failed`, the other files are formatted, and the run exits `2`, with `--check` too. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "C family files are formatted until the layout settles, so a second run changes nothing, also where clang-format needs several runs: about 1 file in 140 of the projects in the parity report. rasp runs up to 48 passes on them. A comment after the closing brace of a namespace is only corrected when it names a namespace, where clang-format also replaces a `TODO` or a link. Braces around the call of a macro and the text that a macro of the file quotes stay as they are. Before a file is written, rasp compares its code before and after. In the rare case that clang-format's layout would change the code, such as `a <<< b` becoming `a < < < b` or a `__LINE__` moving to another line, the file is reported with `formatting would change the code, the file is left as it is` and the run exits `2`.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
             "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page.",

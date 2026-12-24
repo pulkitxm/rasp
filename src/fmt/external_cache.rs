@@ -114,11 +114,10 @@ fn namespace(
         Formatter::Gofmt => return None,
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
-            key.tool(&tools::cfamily::CLANG_FORMAT)?;
-            key.ancestors(
-                files,
-                &[".clang-format", "_clang-format", ".clang-format-ignore"],
-            )?;
+            const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
+            key.ancestors(files, &CONFIGS)?;
+            key.ancestors(files, &[".clang-format-ignore"])?;
+            key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
         Formatter::Buf => {
             key.tool(&tools::proto::BUF)?;

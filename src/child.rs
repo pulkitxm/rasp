@@ -1,3 +1,4 @@
+use rasp_cfamily::budget::Spent;
 use std::collections::BTreeMap;
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -106,8 +107,8 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    time: Option<Duration>,
-    memory: Option<u64>,
+    pub(crate) time: Option<Duration>,
+    pub(crate) memory: Option<u64>,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -251,6 +252,18 @@ enum Reason {
 }
 
 impl Stopped {
+    pub(crate) fn new(tool: &str, spent: Spent) -> Option<Self> {
+        let reason = match spent {
+            Spent::Time(limit) => Reason::Time(limit),
+            Spent::Memory(limit) => Reason::Memory(limit),
+            Spent::Nesting => return None,
+        };
+        Some(Self {
+            tool: tool.to_owned(),
+            reason,
+        })
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_))
     }

@@ -374,6 +374,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
                 tool: TFLINT.name,
                 path: format!("{dir}/{CONFIG}"),
                 reason: format!("{error:#}"),
+                stopped: super::hit_a_limit(&error),
             }),
         }
     }
@@ -431,6 +432,7 @@ fn lint_modules(
                 tool: TFLINT.name,
                 path: module,
                 reason: error.unwrap_or(&problem).message.trim().to_owned(),
+                stopped: false,
             }),
         }
     }
@@ -447,6 +449,7 @@ fn lint_modules(
                     tool: TFLINT.name,
                     reason: format!("line {line}: {}", problem.text()),
                     path,
+                    stopped: false,
                 });
             }
             continue;

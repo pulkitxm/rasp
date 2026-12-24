@@ -544,7 +544,9 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -586,10 +588,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Left(format!("skipped: {rel} ({stopped})")),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 
@@ -774,7 +773,6 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
-    let (c_family, files) = split_small_c_family(files);
     let results = result_cache(request.root, mode);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
@@ -800,11 +798,6 @@ pub(crate) fn run(
                     }
                     uncached(resolver, mode, path, rel, *kind)
                 })
-                .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
-                    progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
-                    let tool = crate::tools::Formatter::ClangFormat;
-                    format_batch(tool, batch, mode, &caches, resolver.external())
-                }))
                 .collect()
         });
         let batched: Outcomes = handles
@@ -1151,22 +1144,6 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 }
 
 type Files = Vec<(PathBuf, String, Kind)>;
-
-const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
-
-fn split_small_c_family(files: Files) -> (Files, Files) {
-    files.into_iter().partition(|(path, _, kind)| {
-        *kind == Kind::External(crate::tools::Formatter::ClangFormat)
-            && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
-    })
-}
-
-fn clang_format_batches(
-    files: &[(PathBuf, String, Kind)],
-) -> rayon::slice::Chunks<'_, (PathBuf, String, Kind)> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
-}
 
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;

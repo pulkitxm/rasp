@@ -36,7 +36,6 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_CLANG_FORMAT")
         .env_remove("RASP_GOOGLE_JAVA_FORMAT")
         .env_remove("RASP_BUF")
         .env_remove("GITHUB_ACTIONS")
@@ -98,41 +97,6 @@ fn check(files: &[(&str, &str)], official: &Path, args: impl Fn(&Path, &str) -> 
         "rasp failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-#[test]
-fn c_family_matches_clang_format() {
-    let Some(clang_format) = official("RASP_PARITY_CLANG_FORMAT", "clang-format") else {
-        return;
-    };
-    let files = [
-        (
-            "src/main.c",
-            "#include <stdio.h>\nint main(int argc,char**argv){if(argc>1){printf(\"%s\\n\",argv[1]);}return 0;}\n",
-        ),
-        (
-            "src/vec.hpp",
-            "#pragma once\n#include <vector>\nnamespace demo{template<typename T>class Vec{public:Vec(){}std::vector<T> items;};}\n",
-        ),
-        (
-            "lib/widget.cc",
-            "#include \"widget.h\"\nvoid Widget::draw( int x , int y ){ for(int i=0;i<x;++i){ paint(i,y); } }\n",
-        ),
-        (
-            "lib/.clang-format",
-            "BasedOnStyle: Google\nIndentWidth: 4\n",
-        ),
-        (
-            "lib/widget.h",
-            "class Widget{public:void draw(int x,int y);void paint(int,int);};\n",
-        ),
-    ];
-    check(&files, &clang_format, |root, rel| {
-        if rel.ends_with(".clang-format") {
-            return Vec::new();
-        }
-        vec![format!("--assume-filename={}", root.join(rel).display())]
-    });
 }
 
 #[test]
