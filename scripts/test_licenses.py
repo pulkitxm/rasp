@@ -210,6 +210,14 @@ class Components(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("must not be part of rasp", result.stderr)
 
+    def test_a_component_for_a_crate_that_is_gone_is_refused(self):
+        manifest = PORTED + 'stands_for = ["gone"]\n'
+        with workspace("dependencies", "MIT", manifest=manifest) as root:
+            vendor(root, "MIT AND LicenseRef-Lab")
+            result = generate(root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("stands for gone, which is not linked", result.stderr)
+
     def test_a_component_needs_the_text_of_its_license(self):
         manifest = PORTED.replace("LicenseRef-Lab", "Apache-2.0")
         with workspace("dependencies", "MIT", manifest=manifest) as root:

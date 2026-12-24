@@ -285,13 +285,6 @@ license = "BSD-2-Clause"
 files = ["packaging/licenses/sljit.txt"]
 
 [[component]]
-name = "css_dataset"
-url = "https://github.com/g-plane/css_dataset"
-license = "MIT"
-stands_for = ["css_dataset"]
-files = ["packaging/licenses/css-dataset.txt"]
-
-[[component]]
 name = "difflib"
 url = "https://github.com/DimaKudosh/difflib"
 license = "MIT"
