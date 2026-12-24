@@ -1447,10 +1447,16 @@ impl Plan {
                 }
             }
             Err(error) if format!("{error:#}").contains("not a git repository") => {}
-            Err(error) => {
-                let reason = format!("git cannot tell whether it ignores this file: {error:#}");
-                for path in paths.values() {
-                    self.forget(path, &reason);
+            Err(_) => {
+                for (shown, path) in &paths {
+                    match git::ignored(root, &[shown]) {
+                        Ok(ignored) if ignored.is_empty() => {}
+                        Ok(_) => self.forget(path, "git ignores this file"),
+                        Err(error) => self.forget(
+                            path,
+                            &format!("git cannot tell whether it ignores this file: {error:#}"),
+                        ),
+                    }
                 }
             }
         }

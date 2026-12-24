@@ -432,14 +432,14 @@ fn stand_in(component: &str) -> Option<&'static str> {
     })
 }
 
-struct Projects {
+pub(crate) struct Projects {
     root: PathBuf,
     foreign: BTreeSet<PathBuf>,
     shared: BTreeSet<PathBuf>,
 }
 
 impl Projects {
-    fn of(root: &Path, folders: &[&Path], paths: &[PathBuf]) -> Self {
+    pub(crate) fn of(root: &Path, folders: &[&Path], paths: &[PathBuf]) -> Self {
         let mut packages: BTreeMap<&Path, (String, BTreeSet<String>)> = BTreeMap::new();
         let mut foreign: BTreeSet<PathBuf> = paths
             .iter()
@@ -530,7 +530,7 @@ impl Projects {
         path.ancestors().any(|dir| self.shared.contains(dir))
     }
 
-    fn has(&self, path: &Path) -> bool {
+    pub(crate) fn has(&self, path: &Path) -> bool {
         !path
             .ancestors()
             .skip(1)

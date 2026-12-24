@@ -52,10 +52,10 @@ pub(crate) struct Journal {
 type Write<'a> = &'a dyn Fn(&Path, Option<&[u8]>, &str) -> std::io::Result<()>;
 
 fn write(path: &Path, read: Option<&[u8]>, text: &str) -> std::io::Result<()> {
-    match read {
-        Some(read) => crate::write::update(path, read, text),
-        None => crate::write::replace(path, text),
-    }
+    read.map_or_else(
+        || crate::write::replace(path, text),
+        |read| crate::write::update(path, read, text),
+    )
 }
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -255,7 +255,6 @@ impl Record {
         let mut notes = Vec::new();
         let mut stuck = Entries::new();
         let mut why = Vec::new();
-        let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
         for (name, entry) in self.entries()? {
             let inside = Path::new(&name)
                 .components()
@@ -264,7 +263,6 @@ impl Record {
                 continue;
             }
             let (shown, path) = self.path_of(&name);
-            folders.extend(path.parent().map(Path::to_path_buf));
             let put_back = match std::fs::read(&path) {
                 Ok(found) if found == entry.before.as_bytes() => continue,
                 Ok(found) => {
@@ -297,9 +295,6 @@ impl Record {
                     drop(stuck.insert(name, entry));
                 }
             }
-        }
-        for folder in folders {
-            drop_unfinished(&folder);
         }
         if !stuck.is_empty() {
             self.save(&stuck, write)?;
@@ -387,26 +382,6 @@ fn tell(text: String) {
     _ = wait.recv_timeout(Duration::from_secs(1));
 }
 
-fn drop_unfinished(folder: &Path) {
-    const RANDOM: usize = 6;
-    let ours = |name: &str| {
-        name.strip_prefix(".rasp-")
-            .and_then(|name| name.strip_suffix(".tmp"))
-            .is_some_and(|name| {
-                name.len() == RANDOM && name.chars().all(|c| c.is_ascii_alphanumeric())
-            })
-    };
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        if entry.file_name().to_str().is_some_and(ours)
-            && entry
-                .file_type()
-                .is_ok_and(|kind| !kind.is_dir() && !kind.is_symlink())
-        {
-            drop(std::fs::remove_file(entry.path()));
-        }
-    }
-}
-
 pub(crate) fn below(folder: &Path, path: &str) -> PathBuf {
     path.split('/')
         .fold(folder.to_path_buf(), |folder, part| folder.join(part))
@@ -437,17 +412,14 @@ mod tests {
         assert!(unfinished(root));
         std::fs::write(&path, "two").unwrap();
         std::fs::write(&other, "someone else").unwrap();
-        let half = below(root, "src/.rasp-aB3dE6.tmp");
-        let own = below(root, "src/.rasp-notes.tmp");
-        std::fs::write(&half, "tw").unwrap();
-        std::fs::write(&own, "mine").unwrap();
+        let theirs = below(root, "src/.rasp-aB3dE6.tmp");
+        std::fs::write(&theirs, "tw").unwrap();
         assert!(Journal::open(root).is_err(), "one run at a time");
         let notes = journal.recover().unwrap();
         assert_eq!(notes.len(), 2, "{notes:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "one");
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "someone else");
-        assert!(!half.exists(), "a half written file goes");
-        assert!(own.exists(), "a file of someone else stays");
+        assert!(theirs.exists(), "another run of rasp may be writing it");
         assert!(!unfinished(root), "done");
         assert_eq!(journal.recover().unwrap().len(), 0, "nothing to say");
     }

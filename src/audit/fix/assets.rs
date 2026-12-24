@@ -10,7 +10,7 @@ use super::plan::{Cure, Fix, Kept, Plan, Planned};
 use super::remedies::Kind;
 use super::remedies::PINNED;
 use super::site::Site;
-use super::sources::{Place, generated};
+use super::sources::{Place, Projects, generated};
 use super::styles::string_end;
 use super::tags::front_matter_end;
 use crate::audit::discover::relative;
@@ -517,10 +517,17 @@ impl Assets<'_> {
     }
 
     fn written(&self) -> Vec<(PathBuf, String, Vec<Face>)> {
-        crate::engine::walk(&[self.root.to_path_buf()], false)
+        let paths: Vec<PathBuf> = crate::engine::walk(&[self.root.to_path_buf()], false)
             .into_iter()
-            .filter(|entry| !entry.is_dir && is_style_source(&entry.path))
+            .filter(|entry| !entry.is_dir)
             .map(|entry| entry.path)
+            .collect();
+        let homes = self.site.homes.iter();
+        let folders: Vec<&Path> = homes.map(|home| home.folder.dir.as_path()).collect();
+        let projects = Projects::of(self.root, &folders, &paths);
+        paths
+            .into_iter()
+            .filter(|path| is_style_source(path) && projects.has(path))
             .filter(|path| !matches!(self.nature(path), Some(Nature::Built | Nature::Untracked)))
             .filter_map(|path| {
                 let text = read(&path)?;

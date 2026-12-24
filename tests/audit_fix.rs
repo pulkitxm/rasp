@@ -448,18 +448,21 @@ fn words_stay_apart_and_hidden_ones_stay_out() {
 
 #[test]
 fn a_viewport_gets_its_width_and_its_zoom_in_one_run() {
-    let page = whole("", "x").replace("width=device-width", "initial-scale=1, maximum-scale=1");
-    let dir = project(&[("site/index.html", &page)]);
-    track(dir.path());
-    let args = ["site", "--static-only", "--fix", "--unsafe"];
-    drop(rasp(dir.path(), &args, &[]));
-    let fixed = read(dir.path(), "site/index.html");
-    assert!(
-        fixed.contains("content=\"width=device-width, initial-scale=1\""),
-        "{fixed}"
-    );
-    drop(rasp(dir.path(), &args, &[]));
-    assert_eq!(read(dir.path(), "site/index.html"), fixed, "a second run");
+    for mark in ['"', '\''] {
+        let page = whole("", "x").replace(
+            "\"width=device-width\"",
+            &format!("{mark}initial-scale=1, maximum-scale=1{mark}"),
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix", "--unsafe"];
+        drop(rasp(dir.path(), &args, &[]));
+        let fixed = read(dir.path(), "site/index.html");
+        let wanted = format!("content={mark}width=device-width, initial-scale=1{mark}");
+        assert!(fixed.contains(&wanted), "{fixed}");
+        drop(rasp(dir.path(), &args, &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), fixed, "a second run");
+    }
 }
 
 const GARDEN_LAYOUT: &str = "---\nconst x = 1;\n---\n<html class=\"garden\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n<meta property=\"og:locale\" content=\"en\">\n</head>\n<body><slot /></body>\n</html>\n";
@@ -1347,6 +1350,53 @@ fn a_build_that_changes_a_page_in_place_is_named() {
 }
 
 #[test]
+fn a_build_that_changes_a_source_is_named_before_the_second_audit() {
+    let dir = astro();
+    let output = fix(
+        &dir,
+        "dist",
+        &format!("{ASTRO} && echo '<!-- stamp -->' >> src/layouts/Layout.astro"),
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("the build changes sources itself"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_repository_inside_the_project_is_left_alone_and_costs_no_other_fix() {
+    let rule = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    for is_registered in [false, true] {
+        let link = "<link rel=\"stylesheet\" href=\"/pen.css\"></head>";
+        let page = BUILT.replace("</head>", link);
+        let source =
+            "<a class=\"help\" href=\"https://help.example/\" target=\"_blank\">Get help</a>\n";
+        let dir = built(&[("src/Help.astro", source), ("dist/pen.css", rule)], &page);
+        let theme = dir.path().join("themes/t");
+        write(&theme, "pen.css", rule);
+        git(&theme, &["init", "-q"]);
+        track(&theme);
+        git(
+            &theme,
+            &["-c", "commit.gpgsign=false", "commit", "-qm", "x"],
+        );
+        if is_registered {
+            git(dir.path(), &["add", "themes/t"]);
+        }
+        let output = proposed(&dir, "dist");
+        let changed = files(&output);
+        assert!(!changed.is_empty(), "{}", said(&output));
+        assert!(
+            changed.iter().all(|path| !path.starts_with("themes")),
+            "{changed:?}"
+        );
+        assert_ne!(left(&output, "font-display"), "", "{}", said(&output));
+    }
+}
+
+#[test]
 fn an_edit_of_a_stopped_run_is_named_even_when_the_build_fails() {
     let dir = astro();
     let page = "src/pages/index.astro";
@@ -2194,6 +2244,57 @@ fn a_header_value_that_the_build_prints_is_hidden() {
         );
         assert!(!said.contains("supersecretvalue"), "{said}");
     }
+}
+
+#[test]
+fn an_audit_waits_for_the_fixes_of_another_call() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[
+        ("site/index.html", &page),
+        (
+            "rasp.toml",
+            "[audit.web]\nbuilt = false\nbuild = \"touch started && sleep 2\"\n",
+        ),
+    ]);
+    track(dir.path());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let call = |id: u8, name: &str| {
+        let arguments = serde_json::json!({ "target": "site", "static_only": true });
+        serde_json::json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}})
+    };
+    for request in [
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        call(2, "audit_fix"),
+    ] {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    let asked = std::time::Instant::now();
+    while !dir.path().join("started").exists() {
+        assert!(asked.elapsed().as_secs() < 60, "the build never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    writeln!(stdin, "{}", call(3, "audit")).unwrap();
+    let lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let answers: Vec<Value> = lines
+        .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+        .filter(|answer| answer["id"] == 2 || answer["id"] == 3)
+        .take(2)
+        .collect();
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "clean exit");
+    assert_eq!(answers[0]["id"], 2, "{answers:?}");
+    assert_eq!(answers[1]["id"], 3, "{answers:?}");
 }
 
 fn mcp(dir: &Path, arguments: &Value) -> Value {

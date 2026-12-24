@@ -135,10 +135,14 @@ fn extended(source: &str, tag: &Tag, name: &str, more: &str) -> Option<Edit> {
 }
 
 fn only_the_difference(source: &str, span: &Range<usize>, value: &str) -> Option<Edit> {
+    let quote = ['"', '\''];
     let was = source.get(span.clone())?;
-    if !was.starts_with('"') || !was.ends_with('"') || was.contains('&') || value.contains('&') {
+    let mark = was.chars().next().filter(|mark| quote.contains(mark))?;
+    let inside = value.strip_prefix(quote)?.strip_suffix(quote)?;
+    if !was.ends_with(mark) || was.contains('&') || value.contains('&') || inside.contains(mark) {
         return None;
     }
+    let value = format!("{mark}{inside}{mark}");
     let alike = |old: &mut dyn Iterator<Item = char>, new: &mut dyn Iterator<Item = char>| {
         old.zip(new)
             .take_while(|(old, new)| old == new)
