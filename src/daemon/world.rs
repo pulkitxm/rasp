@@ -465,13 +465,13 @@ impl World {
         for path in &tree.dirs {
             let mut named = Vec::new();
             let mut git = false;
-            let mut probed = Vec::new();
-            let mut names: Vec<OsString> = Vec::new();
+            let mut watched = Vec::new();
+            let mut inside: Vec<OsString> = Vec::new();
             let dir = Dir::read(path, clock, &mut |name| {
-                names.push(name.to_owned());
+                inside.push(name.to_owned());
                 git |= name == ".git";
                 if PROBED_FILES.iter().any(|known| name == *known) {
-                    probed.push(path.join(name));
+                    watched.push(path.join(name));
                 }
                 if IGNORE_FILES.iter().any(|known| name == *known) {
                     named.push(path.join(name));
@@ -487,7 +487,7 @@ impl World {
                 )));
             }
             links.extend(
-                probed
+                watched
                     .iter()
                     .filter(|path| path.is_symlink())
                     .filter_map(|path| Link::read(path)),
@@ -497,7 +497,7 @@ impl World {
             }
             rules.extend(named.into_iter().map(|path| Rules::read(path, clock)));
             let whole = absolute(top, base, path);
-            if whole != top && Pruning::depends_on_content(&whole, &names) {
+            if whole != top && Pruning::depends_on_content(&whole, &inside) {
                 pruned.push(Pruned::read(top, whole));
             }
             dirs.push(dir);
