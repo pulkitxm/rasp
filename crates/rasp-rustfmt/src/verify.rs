@@ -219,7 +219,7 @@ impl<'a> Names<'a> {
                 ("use", None)
                     if !matches!(after, ["|" | "<", ..]) && !matches!(before, [.., "."]) =>
                 {
-                    tree = Some(Vec::new())
+                    tree = Some(Vec::new());
                 }
                 (";", _) => tree = None,
                 ("{", Some(paths)) => paths.push(match before {
