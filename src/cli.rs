@@ -2676,7 +2676,7 @@ fn format_stdin(
     let is_ignored = |text: Option<&str>| {
         anyhow::Ok(
             resolver.ignored(&absolute)
-                || tools::in_scope(root, vec![absolute.clone()], text)?.is_empty(),
+                || tools::in_scope(root, vec![absolute.clone()], true, text)?.is_empty(),
         )
     };
     let text = match String::from_utf8(bytes) {
