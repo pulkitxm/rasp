@@ -19,7 +19,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       Counts instructions under valgrind on a generated project. The count does
       not depend on the machine's load, so with --base it fails when a command
       needs more than --limit percent more instructions than before. A command
-      that the old rasp cannot run is reported and not compared.
+      that the old rasp cannot run is reported and not compared. The place of a
+      string literal in the binary changes the count of a search in it, so link
+      both with aligned literals, as the "No command gets slower" job does.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
