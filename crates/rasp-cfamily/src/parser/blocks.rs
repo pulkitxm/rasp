@@ -582,6 +582,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     fn belongs_to_its_braces(&self, body: usize) -> bool {
+        if self.is_at_an_attribute(body) {
+            return true;
+        }
         match self.attributes_before(body - 1) {
             Attributes::Others => true,
             Attributes::Hints => is_a_declaration_with_a_scope(self.codes_of_a_body(body)),

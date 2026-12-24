@@ -156,7 +156,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && !self.line.in_pp_directive
             && self.preprocessor_directives.is_empty()
             && self.format_tok.is_not(Kind::Semi)
-            && !self.is_at_an_attribute()
+            && !self.is_at_an_attribute(self.tokens.position())
             && let Some(last) = self.line.tokens.last()
         {
             tok = if self.style.brace_wrapping.after_control_statement
@@ -229,8 +229,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             .skip_while(|code| *code == "{")
     }
 
-    fn is_at_an_attribute(&self) -> bool {
-        let tokens = self.all_tokens.get(self.tokens.position()..);
+    pub(super) fn is_at_an_attribute(&self, at: usize) -> bool {
+        let tokens = self.all_tokens.get(at..);
         let mut tokens = tokens
             .unwrap_or_default()
             .iter()

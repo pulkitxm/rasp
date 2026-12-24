@@ -12,6 +12,7 @@ use crate::token::{
     is_a_hint, is_decltype, is_in_angles, may_name_a_macro, may_need_double_parentheses,
     names_a_macro, starts_a_declaration, takes_a_type,
 };
+use crate::using_sorter::{MOST_DEPENDENCIES, first_and_last_names};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
@@ -157,7 +158,7 @@ pub(super) fn normalized<'a>(
     names: &Names<'_>,
 ) -> Vec<Item<'a>> {
     if style.remove_semicolon {
-        items = without_empty_statements(items);
+        items = with_joined_comments(without_empty_statements(items));
     }
     if trailing_commas_may_change(style) {
         let keeps_lists = style.enum_trailing_comma != EnumTrailingCommaStyle::Remove;
@@ -180,7 +181,7 @@ pub(super) fn normalized<'a>(
         items = with_sorted_attributes(items);
     }
     if style.sort_using_declarations != SortUsingDeclarationsOptions::Never {
-        items = with_sorted_usings(&items);
+        items = with_sorted_usings(&items, &style.loop_macros().collect());
     }
     if style.sort_includes.enabled {
         for item in &mut items {
@@ -316,7 +317,10 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
             ")" | "]" | "}" if let Some(partner) = partner => {
                 index = partner;
                 if code == ")" && is_after_parameters {
-                    if !has_parameters && starts_with_a_macro(up_to(items, index)) {
+                    if !has_parameters
+                        && !is_an_initializer(items, index)
+                        && starts_with_a_macro(up_to(items, index))
+                    {
                         return false;
                     }
                     has_parameters = true;
@@ -337,6 +341,17 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
         is_empty = false;
     }
     is_empty || has_parameters
+}
+
+fn is_an_initializer(items: &[Item<'_>], parenthesis: usize) -> bool {
+    let Some(before) = parenthesis.checked_sub(2) else {
+        return false;
+    };
+    match code_at(items, before) {
+        Some(",") => true,
+        Some(":") => matches!(code_before(items, before), Some(")" | "noexcept")),
+        _ => false,
+    }
 }
 
 fn starts_with_a_macro(items: &[Item<'_>]) -> bool {
@@ -918,7 +933,72 @@ fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
     is_plain.then_some(end)
 }
 
-fn with_sorted_usings<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
+fn is_a_body(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+    loops: &FxHashSet<&str>,
+    start: usize,
+) -> bool {
+    let before = up_to(items, start)
+        .iter()
+        .rposition(|item| !matches!(item, Item::Comment(_)));
+    let Some(before) = before else {
+        return false;
+    };
+    match code_at(items, before) {
+        Some("else" | "do" | "]") => true,
+        Some(")") => partner(partners, before).is_some_and(|open| {
+            let mut words = up_to(items, open).iter().rev().filter_map(Item::code);
+            words.next().is_some_and(|word| {
+                matches!(word, "if" | "for" | "while" | "switch")
+                    || loops.contains(word)
+                    || matches!(word, "constexpr" | "co_await" | "consteval")
+            })
+        }),
+        _ => false,
+    }
+}
+
+fn dependencies(lines: &[String]) -> Vec<String> {
+    let names: Vec<Vec<(&str, &str)>> = lines
+        .iter()
+        .map(|line| first_and_last_names(line.split(' ')))
+        .collect();
+    let mut users: FxHashMap<&str, Vec<usize>> = FxHashMap::default();
+    for (at, names) in names.iter().enumerate() {
+        for &(first, _) in names {
+            users.entry(first).or_default().push(at);
+        }
+    }
+    let mut found = Vec::new();
+    for (at, (line, names)) in lines.iter().zip(&names).enumerate() {
+        for &(_, last) in names {
+            for &user in users.get(last).into_iter().flatten() {
+                let Some(other) = lines.get(user).filter(|other| *other != line) else {
+                    continue;
+                };
+                if found.len() > MOST_DEPENDENCIES {
+                    return lines.to_vec();
+                }
+                found.push(if at < user {
+                    format!("{line} before {other}")
+                } else {
+                    format!("{other} before {line}")
+                });
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+fn with_sorted_usings<'a>(items: &[Item<'a>], loops: &FxHashSet<&str>) -> Vec<Item<'a>> {
+    if !items.iter().any(|item| item.is("using")) {
+        return items.to_vec();
+    }
+    let partners = partners(items);
+    let mut ends_here = false;
     let mut out: Vec<Item<'_>> = vec_for(items.len());
     let mut index = 0;
     while let Some(rest) = items.get(index..)
@@ -932,7 +1012,12 @@ fn with_sorted_usings<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
                 .filter_map(Item::code)
                 .collect::<Vec<_>>()
                 .join(" ");
+            let was_a_body =
+                std::mem::replace(&mut ends_here, is_a_body(items, &partners, loops, index));
             match out.last_mut() {
+                Some(Item::Usings(..)) if was_a_body => {
+                    out.push(Item::Usings(vec![line], String::new()));
+                }
                 Some(Item::Usings(lines, _)) => lines.push(line),
                 Some(Item::Comment(comment)) => {
                     let comment = std::mem::take(comment);
@@ -960,8 +1045,10 @@ fn with_sorted_usings<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
     }
     for item in &mut out {
         if let Item::Usings(lines, comments) = item {
+            let kept_in_order = dependencies(lines);
             lines.sort_unstable();
             lines.dedup();
+            lines.extend(kept_in_order);
             *comments = sorted_words(comments);
         }
     }

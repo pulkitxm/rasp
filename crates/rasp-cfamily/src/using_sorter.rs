@@ -5,12 +5,16 @@ Translated to Rust and changed for rasp. */
 
 use std::cmp::Ordering;
 
+use rustc_hash::FxHashMap;
+
 use crate::analyzer::{Analyzer, Context, KeptLines};
 use crate::kinds::Kind;
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, SortUsingDeclarationsOptions};
 use crate::token::{Tok, TokenSet};
+
+pub const MOST_DEPENDENCIES: usize = 10_000;
 
 fn compare_insensitive(left: &str, right: &str) -> Ordering {
     left.bytes()
@@ -111,6 +115,68 @@ fn using_declaration_label(using_tok: Tok<'_>) -> Option<String> {
     .then_some(label)
 }
 
+pub fn first_and_last_names<'t>(
+    declaration: impl Iterator<Item = &'t str>,
+) -> Vec<(&'t str, &'t str)> {
+    let mut names = Vec::new();
+    let mut found: Option<(&str, &str)> = None;
+    for code in declaration {
+        match code {
+            "using" | "typename" => {}
+            "," | ";" => names.extend(found.take()),
+            _ => found = Some(found.map_or((code, code), |(first, _)| (first, code))),
+        }
+    }
+    names.extend(found);
+    names
+}
+
+fn names_of(line: Line<'_>) -> Vec<(&str, &str)> {
+    let tokens = std::iter::successors(Some(line.first), |tok| tok.nxt());
+    first_and_last_names(
+        tokens
+            .filter(|tok| tok.is_not(Kind::Comment))
+            .map(|tok| tok.text.get()),
+    )
+}
+
+fn breaks_a_dependency(
+    declarations: &[UsingDeclaration<'_>],
+    sorted: &[UsingDeclaration<'_>],
+) -> bool {
+    let places: FxHashMap<&str, usize> = sorted
+        .iter()
+        .enumerate()
+        .map(|(place, declaration)| (declaration.label.as_str(), place))
+        .collect();
+    let place = |declaration: &UsingDeclaration<'_>| places.get(declaration.label.as_str());
+    let names: Vec<_> = declarations
+        .iter()
+        .map(|declaration| names_of(declaration.line))
+        .collect();
+    let mut users: FxHashMap<&str, Vec<(usize, &UsingDeclaration<'_>)>> = FxHashMap::default();
+    for (at, (declaration, names)) in declarations.iter().zip(&names).enumerate() {
+        for &(first, _) in names {
+            users.entry(first).or_default().push((at, declaration));
+        }
+    }
+    let mut pairs = 0;
+    for (at, (declaration, names)) in declarations.iter().zip(&names).enumerate() {
+        for user in names.iter().filter_map(|(_, last)| users.get(last)) {
+            pairs += user.len();
+            if pairs > MOST_DEPENDENCIES
+                || user.iter().any(|&(other_at, other)| {
+                    other.label != declaration.label
+                        && at.cmp(&other_at) != place(declaration).cmp(&place(other))
+                })
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn end_block(
     declarations: &mut Vec<UsingDeclaration<'_>>,
     code: &str,
@@ -127,6 +193,10 @@ fn end_block(
     let mut sorted = declarations.clone();
     sorted.sort_by(|left, right| compare_labels(&left.label, &right.label, options));
     sorted.dedup_by(|current, kept| current.label == kept.label);
+    if breaks_a_dependency(declarations, &sorted) {
+        declarations.clear();
+        return;
+    }
     for (index, declaration) in declarations.iter().enumerate() {
         let line = declaration.line;
         let end = line.last().end_loc();
@@ -184,7 +254,10 @@ pub fn sort_using_declarations(
             end_block(&mut declarations, code, &mut fixes, options);
             continue;
         }
-        if first.newlines_before.get() > 1 {
+        let is_in_another_body = declarations
+            .last()
+            .is_some_and(|last| last.line.level.get() != line.level.get());
+        if first.newlines_before.get() > 1 || is_in_another_body {
             end_block(&mut declarations, code, &mut fixes, options);
         }
         let using_tok = if first.is(Kind::Comment) {

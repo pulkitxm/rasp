@@ -80,10 +80,11 @@ Two more, found by hand:
 - With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches. When an `else` follows a body and an `#if` splits an `if` in that body, the body gets no braces either, because the `else` could belong to another `if` in the other branch.
 - With `RemoveBracesLLVM`, braces stay when a directive such as `#endif` is on the line before the opening one. The `if` in front of it may be in one branch only.
 - With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
-- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. It also stays after a constructor whose name has only capitals. Without it the code does not compile.
+- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };` and `DECL(Foo) : Base { ... };`. Without it the code does not compile. It also stays after a constructor whose name has only capitals.
 - With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.
 - With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values, before an `#else` or `#elif`, or when a value in another `#if` follows.
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
+- A `using` that is the body of an `if` or a loop is never sorted together with the next one, and `using` declarations keep their order when one of them names what another one brings in, as in `using q::E;` and `using E::x;`. clang-format sorts both, and another function can be called.
 - A comment on the line of the `}` that ends a namespace stays apart, as in `/* end of a */ }`. clang-format writes a second `// namespace a` behind it.
 - With `NumericLiteralCase` and `IntegerLiteralSeparator`, numbers in directives without an expression stay, such as `#line 10000` and `#pragma warning(disable : 10000)`.
 - With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.

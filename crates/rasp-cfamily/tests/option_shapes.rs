@@ -721,3 +721,109 @@ fn a_declaration_behind_a_hint_keeps_its_braces() {
         );
     }
 }
+
+#[test]
+fn a_using_declaration_that_is_a_body_is_not_sorted() {
+    stays(
+        "",
+        "int f(int a) {\n  if (a)\n    using q::h;\n  using q::g;\n  return g(1);\n}\n",
+    );
+    stays(
+        "",
+        "int f(int a) {\n  if (a)\n    using q::g;\n  using q::g;\n  return g(1);\n}\n",
+    );
+    stays(
+        "",
+        "int f(int a) {\n  if (a)\n    k();\n  else\n    using q::h;\n  using q::g;\n  return g(1);\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "int f(int a) {\n  if (a) {\n    using q::h;\n  }\n  using q::g;\n  return g(1);\n}\n",
+        "int f(int a) {\n  if (a)\n    using q::h;\n  using q::g;\n  return g(1);\n}\n",
+    );
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "int f(int a) {\n  if (a)\n    using q::h;\n  using q::g;\n  return g(1);\n}\n",
+        "int f(int a) {\n  if (a) {\n    using q::h;\n  }\n  using q::g;\n  return g(1);\n}\n",
+    );
+}
+
+#[test]
+fn using_declarations_that_need_each_other_keep_their_order() {
+    stays("", "using q::E;\nusing E::x;\nE e = x;\n");
+    stays("", "using b::c;\nusing a::b;\n");
+    stays(
+        "",
+        "struct S : B {\n  using typename B::T;\n  using T::x;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "using q::E;\nusing ::E::x;\nusing z::b;\nusing a::b;\n",
+        "using a::b;\nusing ::E::x;\nusing q::E;\nusing z::b;\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "struct S : Base {\n  using Base::g;\n  using Base::f;\n};\n",
+        "struct S : Base {\n  using Base::f;\n  using Base::g;\n};\n",
+    );
+}
+
+#[test]
+fn an_initializer_in_capitals_is_no_macro() {
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "Foo::Foo(int a) : URL(a) { g(); };\nint x;\n",
+        "Foo::Foo(int a) : URL(a) { g(); }\nint x;\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "void f() {\n  g();\n}; // c\n; // d\n",
+        "void f() {\n  g();\n} // c\n  // d\n",
+    );
+}
+
+#[test]
+fn a_statement_that_starts_with_an_attribute_keeps_its_braces() {
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void f(int a) {\n  if (a) {\n    [[likely]] g(1);\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_backslash_does_not_join_an_else_to_its_body() {
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "int f(int a) {\n  if (a) return 1; else\\\n{return 3;}\n}\n",
+        "int f(int a) {\n  if (a)\n    return 1;\n  else\n    return 3;\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "int f(int a) {\n  if (a) return 1; else{\\\nreturn 3;}\n}\n",
+        "int f(int a) {\n  if (a)\n    return 1;\n  else\n    return 3;\n}\n",
+    );
+}
+
+#[test]
+fn an_attribute_behind_a_condition_keeps_both_parentheses() {
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.c",
+        "void f(int a) {\n  if (a) __attribute__((fallthrough));\n}\n",
+        "void f(int a) {\n  if (a) __attribute__\n    ((fallthrough));\n}\n",
+    );
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) __attribute__((fallthrough));\n}\n",
+        "void f(int a) {\n  if (a) __attribute__\n    ((fallthrough));\n}\n",
+    );
+}

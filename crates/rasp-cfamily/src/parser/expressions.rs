@@ -34,18 +34,20 @@ struct ParenContext<'a> {
     l_paren: Tok<'a>,
     r_paren: Tok<'a>,
     previous: Tok<'a>,
+    before_previous: Option<Tok<'a>>,
     is_kept: bool,
     seen_equal: bool,
 }
 
 impl<'a> UnwrappedLineParser<'a, '_> {
+    fn code_before(&self, at: usize) -> impl Iterator<Item = Tok<'a>> {
+        let before = self.all_tokens.get(..at).unwrap_or_default();
+        let before = before.iter().rev().copied();
+        before.filter(|tok| tok.is_not(Kind::Comment))
+    }
+
     fn names_a_variable(&self, opens_at: usize) -> bool {
-        let before = self.all_tokens.get(..opens_at).unwrap_or_default();
-        let codes = before
-            .iter()
-            .rev()
-            .filter(|tok| tok.is_not(Kind::Comment))
-            .map(|tok| tok.text.get());
+        let codes = self.code_before(opens_at).map(|tok| tok.text.get());
         starts_a_declaration(codes.map(|code| (!code.contains('"')).then_some(code)))
     }
 
@@ -349,6 +351,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                             l_paren,
                             r_paren,
                             previous,
+                            before_previous: self.code_before(opens_at).nth(1),
                             is_kept: might_be_stmt_expr
                                 || might_be_fold_expr
                                 || seen_comma
@@ -476,7 +479,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         let double_parens = previous.is(Kind::LParen) && self.format_tok.is(Kind::RParen);
         if double_parens {
-            let is_excluded = previous.previous_non_comment().is_some_and(|tok| {
+            let is_excluded = context.before_previous.is_some_and(|tok| {
                 takes_a_type(tok.text.get())
                     || (context.seen_equal
                         && (tok.is_one_of((Kind::KwIf, Kind::KwWhile))

@@ -220,10 +220,8 @@ fn remove_braces(lines: &[Line<'_>], result: &mut Replacements) {
                 continue;
             }
             let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
-            let joins_words = tok.is(Kind::LBrace)
-                && tok.ws_start.get() == tok.loc.get()
-                && next.is_some_and(|next| next.ws_start.get() == next.loc.get());
-            replace_token(tok, next, result, if joins_words { " " } else { "" });
+            let text = if tok.is(Kind::LBrace) { " " } else { "" };
+            replace_token(tok, next, result, text);
         }
     }
 }
