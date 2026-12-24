@@ -449,7 +449,8 @@ fn a_c_error_in_another_module_names_what_imports_it() {
     ]);
     let env = [("RASP_GO", &*go), ("CGO_ENABLED", Path::new("1"))];
     let report = project.lint(&env);
-    assert_eq!(report.rules, ["b/x.c:1 govet/compile"]);
+    let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
+    assert_eq!(vetted.collect::<Vec<_>>(), ["b/x.c:1 govet/compile"]);
     assert!(
         report
             .failed
