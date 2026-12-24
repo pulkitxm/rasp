@@ -1,12 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
+use super::checkstyle_quick::{GOOGLE_CHECKS, Quick, may_hold_a_text_block};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
@@ -553,7 +555,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let (candidates, fallback): (&[&str], &str) = match engine {
         Engine::Checkstyle => (
             &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
-            "/google_checks.xml",
+            GOOGLE_CHECKS,
         ),
         Engine::Pmd => (
             &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
@@ -585,10 +587,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;
-    let chunks = batches(root, files);
     match options.engine {
-        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
+        Engine::Checkstyle => checkstyle_all(root, files, rules),
+        Engine::Pmd => run_chunks(PMD.name, &batches(root, files), |sources| {
             pmd(root, sources, &rules.config).map(Linted::from)
         }),
     }
@@ -610,6 +611,15 @@ fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
                 .collect()
         })
         .collect()
+}
+
+fn limits(root: &Path, sources: &[String]) -> crate::child::Limits {
+    let [source] = sources else {
+        return crate::child::Limits::per_batch(sources.len());
+    };
+    let size = std::fs::metadata(root.join(source)).map_or(0, |file| file.len());
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    crate::child::Limits::per_file(size.div_ceil(super::LARGE_FILE))
 }
 
 const LARGEST_BATCH: usize = if cfg!(windows) { 256 } else { 1024 };
@@ -688,9 +698,33 @@ fn crashed(stderr: &str) -> Option<Crashed> {
         .map(Crashed)
 }
 
-fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
+fn checkstyle_google(root: &Path, files: &[PathBuf], rules: &Prepared) -> Option<Result<Linted>> {
+    let quick =
+        (rules.config == GOOGLE_CHECKS).then(|| Quick::from_jar(&CHECKSTYLE.binary().ok()?))??;
+    let (with_text_block, plain): (Vec<PathBuf>, Vec<PathBuf>) = files
+        .par_iter()
+        .cloned()
+        .partition(|file| may_hold_a_text_block(file));
+    let mut chunks = batches(root, &with_text_block);
+    let whole: HashSet<String> = chunks.iter().flatten().cloned().collect();
+    chunks.append(&mut batches(root, &plain));
+    Some(run_chunks(CHECKSTYLE.name, &chunks, |sources| {
+        let config = if sources.iter().any(|source| whole.contains(source)) {
+            Path::new(&rules.config)
+        } else {
+            &quick.config
+        };
+        checkstyle(root, sources, rules, config)
+    }))
+}
+
+fn checkstyle_all(root: &Path, files: &[PathBuf], mut rules: Prepared) -> Result<Linted> {
+    if let Some(linted) = checkstyle_google(root, files, &rules) {
+        return linted;
+    }
+    let chunks = &batches(root, files);
     let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, &rules, Path::new(&rules.config))
     }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
@@ -708,7 +742,7 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
     let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
-        checkstyle(root, sources, &rules)
+        checkstyle(root, sources, &rules, Path::new(&rules.config))
     })?;
     linted.found.extend(
         adapted
@@ -746,11 +780,11 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
-fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
+fn checkstyle(root: &Path, sources: &[String], rules: &Prepared, config: &Path) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
-        let (found, stopped) = checkstyle_until_stopped(root, rest, rules)?;
+        let (found, stopped) = checkstyle_until_stopped(root, rest, rules, config)?;
         linted.found.extend(found);
         let Some(Unparsable { index, reason }) = stopped else {
             return Ok(linted);
@@ -814,20 +848,16 @@ fn run_checkstyle(
         config.to_string_lossy().into_owned(),
     ]);
     args.extend(sources.iter().cloned());
-    run_java(
-        &args,
-        None,
-        root,
-        crate::child::Limits::per_batch(sources.len()),
-    )
+    run_java(&args, None, root, limits(root, sources))
 }
 
 fn checkstyle_until_stopped(
     root: &Path,
     sources: &[String],
     rules: &Prepared,
+    config: &Path,
 ) -> Result<(Vec<Found>, Option<Unparsable>)> {
-    let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
+    let output = run_checkstyle(root, sources, config, rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut found = Vec::new();
     let mut matched = false;
@@ -895,12 +925,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         "--".to_owned(),
     ];
     args.extend(sources.iter().cloned());
-    let output = run_java(
-        &args,
-        None,
-        root,
-        crate::child::Limits::per_batch(sources.len()),
-    )?;
+    let output = run_java(&args, None, root, limits(root, sources))?;
     let crash = crashed(&String::from_utf8_lossy(&output.stderr));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         if let Some(crash) = crash {
