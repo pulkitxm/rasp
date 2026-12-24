@@ -2796,6 +2796,36 @@ type A = ((B | C) /* one
 
 Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
+## TypeScript: a comment of several lines stays in front of the `.`
+
+With the source:
+
+```text
+type T = A // b
+ /* c
+ */ .B extends C ? 1 : 2;
+```
+
+Prettier 3.10.3 moves the comment behind the `.` and writes the line comment into it:
+
+```text
+type T = A./* c // b
+ */ B extends C
+  ? 1
+  : 2;
+```
+
+TypeScript ends the name at a `.` before a new line that goes on with a name and a keyword, so this is a syntax error. rasp keeps both comments in front of the `.`, also in an expression such as `a.b as C`:
+
+```text
+type T =
+  A // b
+  /* c
+   */ .B extends C
+    ? 1
+    : 2;
+```
+
 ## TypeScript: a comment inside a negative number type stays there
 
 With the source:
