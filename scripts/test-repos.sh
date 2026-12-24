@@ -9,7 +9,7 @@ limit="${RASP_REPO_TEST_TIMEOUT:-300}"
 keys="$(mktemp -d)"
 trap 'rm -rf "$keys"' EXIT
 fetch() {
-  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$keys/$2" "$base/$1"
+  curl -fsSL --retry 5 --retry-connrefused --connect-timeout 10 --max-time 60 -o "$keys/$2" "$base/$1"
 }
 fetch apt/rasp.asc rasp.asc
 fetch rpm/rasp.repo rasp.repo
