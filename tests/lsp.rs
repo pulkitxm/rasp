@@ -938,6 +938,33 @@ fn runs_that_make_no_lockfile_do_not_wait_for_each_other() {
 
 #[cfg(unix)]
 #[test]
+fn a_link_neither_hides_findings_nor_leads_formatting_into_a_skipped_folder() {
+    let text = "debugger  ;\n";
+    let dir = project(&[
+        (".eslintignore", "gen/\n"),
+        (".gitignore", "listed/\n"),
+        ("gen/a.ts", text),
+        ("listed/a.ts", text),
+    ]);
+    std::os::unix::fs::symlink("gen", dir.path().join("linked")).unwrap();
+    std::os::unix::fs::symlink("listed/a.ts", dir.path().join("b.ts")).unwrap();
+    let mut client = Client::start(dir.path(), &json!({}));
+    let path = dir.path().join("linked/a.ts");
+    client.open(&path, text);
+    let found = client.published(&path, 1);
+    assert!(
+        rules(&found).contains(&"oxlint/eslint/no-debugger"),
+        "{found:?}"
+    );
+    let path = dir.path().join("b.ts");
+    client.open(&path, text);
+    assert_eq!(client.format(&path).unwrap(), json!([]));
+    assert!(cli(dir.path(), &["fmt"]).status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_project_opened_through_a_link_keeps_its_excludes() {
     let dir = project(&[
         ("real/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),

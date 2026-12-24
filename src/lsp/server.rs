@@ -38,7 +38,7 @@ const CONFIG_FILES: &[&str] = &[
     "**/{pyproject.toml,ruff.toml,.ruff.toml,setup.cfg,tox.ini}",
     "**/{.oxlintrc.json,.oxlintrc.jsonc,oxlint.config.ts,tsconfig.json,jsconfig.json,package.json}",
     "**/{.prettierrc,.prettierrc.*,prettier.config.*,.prettierignore,biome.json,biome.jsonc,.oxfmtrc.json,.oxfmtrc.jsonc}",
-    "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
+    "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,Cargo.lock,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
     "**/{.sqlfluff,.sqlfluffignore,.sqruff,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
     "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop.yml,.rubocop_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
     "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",

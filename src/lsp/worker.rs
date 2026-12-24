@@ -103,10 +103,14 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
 pub(super) const ASIDE: &str = "note: ";
 
 pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
-    let place = Place::of(job);
+    let place = Place::real(job);
     std::env::set_current_dir(&place.folder)
         .with_context(|| format!("cannot open {}", place.folder.display()))?;
-    if place.is_unformatted() {
+    let target = real(&job.file);
+    let is_link = target != place.file;
+    if place.is_unformatted()
+        || is_link && Place::of(place.folder.clone(), target, job.inside).is_unformatted()
+    {
         _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::stdout().lock())?;
         writeln!(
             std::io::stderr().lock(),
@@ -288,7 +292,15 @@ fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
 }
 
 fn is_outside(kind: Kind, job: &Job) -> bool {
-    Place::of(job).is_outside(kind)
+    let real = Place::real(job);
+    let is_linked = real.file != job.file || real.folder != job.folder;
+    real.is_outside(kind)
+        && (!is_linked
+            || Place::of(job.folder.clone(), job.file.clone(), job.inside).is_outside(kind))
+}
+
+fn real(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 struct Place {
@@ -299,15 +311,17 @@ struct Place {
 }
 
 impl Place {
-    fn of(job: &Job) -> Self {
-        let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    fn real(job: &Job) -> Self {
         let file = match (job.file.parent(), job.file.file_name()) {
             (Some(above), Some(name)) => real(above).join(name),
             _ => job.file.clone(),
         };
-        let mut folder = real(&job.folder);
-        let is_inside = job.inside && file.starts_with(&folder);
-        if job.inside && !is_inside {
+        Self::of(real(&job.folder), file, job.inside)
+    }
+
+    fn of(mut folder: PathBuf, file: PathBuf, inside: bool) -> Self {
+        let is_inside = inside && file.starts_with(&folder);
+        if inside && !is_inside {
             folder = file.parent().unwrap_or(&folder).to_path_buf();
         }
         let loaded = crate::config::load(&folder, None).ok();
