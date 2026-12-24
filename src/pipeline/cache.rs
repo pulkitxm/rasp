@@ -311,8 +311,9 @@ impl Cache {
             crate::cache::RUFF_CACHE,
         ];
         let mut removed = false;
+        removal::finish(&self.dir);
         for path in paths {
-            if kept.iter().any(|kept| path.ends_with(kept)) {
+            if removal::is_aside(&path) || kept.iter().any(|kept| path.ends_with(kept)) {
                 continue;
             }
             if path.is_dir() {

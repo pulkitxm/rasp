@@ -87,6 +87,7 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
     };
+    removal::finish(base);
     _ = trim(base, keep, max);
 }
 
@@ -943,7 +944,7 @@ fn repo_dirs(base: &Path) -> Vec<PathBuf> {
         |dir| {
             dir.filter_map(Result::ok)
                 .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
+                .filter(|path| path.is_dir() && !removal::is_aside(path))
                 .collect()
         },
     )
@@ -1056,6 +1057,7 @@ fn clean_named(
     let Some(named) = base else {
         return Ok(None);
     };
+    removal::finish(&named);
     let target = if all {
         named.clone()
     } else {
@@ -1090,6 +1092,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     let Some(base) = base_dir(root) else {
         return Ok(cleaned);
     };
+    removal::finish(&base);
     let target = if all {
         base.clone()
     } else {
