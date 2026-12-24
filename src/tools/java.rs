@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::iter::Either;
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
@@ -586,13 +588,36 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;
-    let chunks = batches(root, files);
-    match options.engine {
+    let tool = match options.engine {
+        Engine::Checkstyle => CHECKSTYLE.name,
+        Engine::Pmd => PMD.name,
+    };
+    let (closed, open) = without_closed(root, files, tool);
+    let chunks = batches(root, &open);
+    let mut linted = match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
-            pmd(root, sources, &rules.config)
-        }),
-    }
+        Engine::Pmd => run_chunks(tool, &chunks, |sources| pmd(root, sources, &rules.config)),
+    }?;
+    linted.failed.extend(closed);
+    Ok(linted)
+}
+
+fn without_closed(
+    root: &Path,
+    files: &[PathBuf],
+    tool: &'static str,
+) -> (Vec<FileFailure>, Vec<PathBuf>) {
+    files.par_iter().partition_map(|file| {
+        let path = crate::engine::relative(root, file);
+        match std::fs::File::open(root.join(&path)) {
+            Ok(_) => Either::Right(file.clone()),
+            Err(error) => Either::Left(FileFailure {
+                tool,
+                path,
+                reason: format!("the file cannot be opened: {error}"),
+            }),
+        }
+    })
 }
 
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
@@ -866,7 +891,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut waiting = BTreeMap::new();
     match run_pmd(root, sources, ruleset, Level::Newest) {
-        Ok(report) => take(root, report, Level::Newest, &mut linted, &mut waiting),
+        Ok(report) => take(root, report, Level::Newest, &[], &mut linted, &mut waiting),
         Err(error) => {
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
@@ -890,7 +915,7 @@ fn run_again(
 ) {
     let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
     let error = match run_pmd(root, &sources, ruleset, level) {
-        Ok(report) => return take(root, report, level, linted, waiting),
+        Ok(report) => return take(root, report, level, &files, linted, waiting),
         Err(error) => error,
     };
     if files.len() > 1 {
@@ -899,7 +924,10 @@ fn run_again(
         return run_again(root, ruleset, level, rest, linted, waiting);
     }
     for (path, problem) in files {
-        let problem = gave_up(&error).map_or(problem, Problem::stopped);
+        let problem = match gave_up(&error) {
+            Some(reason) => Problem::stopped(reason),
+            None => problem.followed_by(&error),
+        };
         leave_unfinished(linted, path, &problem);
     }
 }
@@ -915,14 +943,31 @@ fn gave_up(error: &anyhow::Error) -> Option<String> {
 
 type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;
 
-fn take(root: &Path, report: PmdReport, level: Level, linted: &mut Linted, waiting: &mut Waiting) {
+fn take(
+    root: &Path,
+    report: PmdReport,
+    level: Level,
+    earlier: &[(String, Problem)],
+    linted: &mut Linted,
+    waiting: &mut Waiting,
+) {
     linted.found.extend(violations(root, report.files));
     for error in report.processing_errors {
         let path = crate::engine::relative(root, &root.join(&error.filename));
         let problem = Problem::read(&error.message, &error.filename);
-        match level.asked_for(&problem) {
+        let text = || std::fs::read(root.join(&path)).unwrap_or_default();
+        match level
+            .asked_for(&problem)
+            .or_else(|| level.before_keyword(&problem, &String::from_utf8_lossy(&text())))
+        {
             Some(level) => waiting.entry(level).or_default().push((path, problem)),
-            None => leave_unfinished(linted, path, &problem),
+            None => {
+                let first = earlier
+                    .iter()
+                    .find(|(known, _)| problem.only_needs_newer_java() && *known == path)
+                    .map_or(&problem, |(_, first)| first);
+                leave_unfinished(linted, path.clone(), first);
+            }
         }
     }
 }

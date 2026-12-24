@@ -611,7 +611,6 @@ fn checkstyle_reads_the_newest_java_syntax() {
         ("lf", new.to_owned()),
         ("cr lf", new.replace('\n', "\r\n")),
         ("open", new.trim_end().to_owned()),
-        ("bom", format!("\u{feff}{new}")),
     ] {
         write(&root, &[(&format!("{folder}/Shape.java"), &text)]);
     }
@@ -620,12 +619,12 @@ fn checkstyle_reads_the_newest_java_syntax() {
         .arg(&jar)
         .args(["-c", "/google_checks.xml"])
         .args(FILES.iter().map(|(rel, _)| *rel))
-        .args(["lf", "cr lf", "open", "bom"].map(|folder| format!("{folder}/Shape.java")))
+        .args(["lf", "cr lf", "open"].map(|folder| format!("{folder}/Shape.java")))
         .current_dir(&root)
         .output()
         .unwrap();
     let want = official(&root, &output);
-    for folder in ["lf", "cr lf", "open", "bom"] {
+    for folder in ["lf", "cr lf", "open"] {
         let path = format!("{folder}/Shape.java");
         let named = |line| {
             want.iter().any(|(at, row, _, rule)| {

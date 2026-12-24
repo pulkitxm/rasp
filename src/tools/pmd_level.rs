@@ -34,6 +34,24 @@ impl Level {
             .or_else(|| version(&PREVIEW).map(Self::Preview))
             .filter(|level| *level < self)
     }
+
+    pub(crate) fn before_keyword(self, problem: &Problem, text: &str) -> Option<Self> {
+        let (line, column) = problem
+            .place
+            .filter(|_| problem.reason.starts_with("Encountered "))?;
+        let line = text.lines().nth(line.checked_sub(1)?)?;
+        let before: String = line.chars().take(column.checked_sub(1)?).collect();
+        let word = before
+            .trim_end()
+            .rsplit(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
+            .next()?;
+        let level = match word {
+            "enum" => Self::Release(4),
+            "var" => Self::Release(9),
+            _ => return None,
+        };
+        (level < self).then_some(level)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +73,15 @@ impl Problem {
             place: number(1).zip(number(2)),
             reason: part(3).unwrap_or(first).to_owned(),
         }
+    }
+
+    pub(crate) fn only_needs_newer_java(&self) -> bool {
+        NEWER.is_match(&self.reason)
+    }
+
+    pub(crate) fn followed_by(mut self, error: &anyhow::Error) -> Self {
+        self.reason = format!("{}; the second run ended with {error:#}", self.reason);
+        self
     }
 
     pub(crate) const fn stopped(reason: String) -> Self {
@@ -88,8 +115,15 @@ static RESERVED: LazyLock<Regex> =
 static PREVIEW: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^[\w ,]+ is a preview feature of JDKs? (?:\d+ to )?(\d+)\b"));
 
-static PLACED: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^\w+Exception: .*?(?: at line |:)(\d+)(?:, column |:)(\d+): (.*)$"));
+static NEWER: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^[\w ,-]+ (?:are a feature of Java|is a preview feature of JDKs?) .*, you should select your language version accordingly$",
+    )
+});
+
+static PLACED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^(?:Parse|Lex|Semantic)Exception: .*?(?: at line |:)(\d+)(?:, column |:)(\d+): (.*)$")
+});
 
 static LOCATION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?m)^\s*\[\d+:Location=.*:(\d+):(\d+)\]$"));
@@ -143,6 +177,60 @@ mod tests {
         assert_eq!(Level::Release(9).asked_for(&preview), None);
         assert_eq!(Level::Release(9).asked_for(&var), None);
         assert_eq!(Level::Newest.asked_for(&missing), None);
+    }
+
+    #[test]
+    fn a_name_that_became_a_keyword_right_before_the_error_asks_for_an_older_level() {
+        let at = |line, column, reason: &str| Problem {
+            place: Some((line, column)),
+            reason: reason.to_owned(),
+        };
+        let dot = "Encountered \".\".";
+        let text = "class T {\r\n  é.f(); enum.next();\r\n  var [] a;\r\n  myenum.next();\r\n}\r\n";
+        for (level, problem, want) in [
+            (Level::Newest, at(2, 14, dot), Some(Level::Release(4))),
+            (Level::Release(9), at(2, 14, dot), Some(Level::Release(4))),
+            (Level::Release(4), at(2, 14, dot), None),
+            (Level::Newest, at(3, 7, dot), Some(Level::Release(9))),
+            (Level::Release(9), at(3, 7, dot), None),
+            (Level::Newest, at(4, 9, dot), None),
+            (Level::Newest, at(2, 4, dot), None),
+            (Level::Newest, at(9, 1, dot), None),
+            (Level::Newest, at(0, 0, dot), None),
+            (Level::Newest, at(2, 14, "\".\" (46), after : \"\""), None),
+        ] {
+            assert_eq!(level.before_keyword(&problem, text), want, "{problem}");
+        }
+    }
+
+    #[test]
+    fn the_error_of_a_rule_asks_for_no_level() {
+        let message =
+            "XPathException: Exception: at line 3, column 4: Since Java 10, 'var' is reserved";
+        let problem = Problem::read(message, "T.java");
+        assert_eq!(Level::Newest.asked_for(&problem), None);
+        assert_eq!(problem.reason, message);
+    }
+
+    #[test]
+    fn a_missing_feature_is_told_from_broken_code() {
+        let newer = |text: &str| {
+            Problem {
+                place: None,
+                reason: text.to_owned(),
+            }
+            .only_needs_newer_java()
+        };
+        assert!(newer(
+            "Foreach loops are a feature of Java 1.5, you should select your language version accordingly"
+        ));
+        assert!(newer(
+            "Primitive types in patterns instanceof and switch is a preview feature of JDK 27, you should select your language version accordingly"
+        ));
+        assert!(!newer("Encountered \";\"."));
+        assert!(!newer(
+            "Since Java 10, 'var' is reserved and cannot be used as a type name"
+        ));
     }
 
     #[test]

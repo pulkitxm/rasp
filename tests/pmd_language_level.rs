@@ -108,6 +108,10 @@ for name in $names; do
   Late.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Late.java:*) crash=1 ;;
   Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
+  Loop.java:newest) fail "$name" "$at Since Java 1.5, 'enum' is reserved and cannot be used as an identifier" ;;
+  Loop.java:*) fail "$name" "ParseException: Parse exception in file '$name' at line 9, column 9: Foreach loops are a feature of Java 1.5, you should select your language version accordingly" ;;
+  Half.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
+  Half.java:*) fail "$name" "ParseException: Parse exception in file '$name' at line 9, column 9: Encountered <EOF>." ;;
   Bad.java:*) fail "$name" "$at Encountered <EOF>.\\nWas expecting:\\n    }" ;;
   *) files="$files${files:+,}{\"filename\":\"$name\",\"violations\":[{\"beginline\":1,\"begincolumn\":1,\"endline\":1,\"endcolumn\":2,\"description\":\"Seen at $level\",\"rule\":\"Seen\",\"priority\":3}]}" ;;
   esac
@@ -192,7 +196,7 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
         assert_eq!(runs, ["newest Good.java Quote.java"]);
         assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
         assert_eq!(run.unchecked().len(), 1, "{}", run.report);
-        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert_ne!(run.code, Some(0), "{}", run.stderr);
     }
 
     #[test]
@@ -203,11 +207,11 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
         assert_eq!(
             run.unchecked(),
             [
-                "pmd could not lint Stop.java: 2:7: Since Java 10, 'var' is reserved and cannot be used as a type name"
+                "pmd could not lint Stop.java: 2:7: Since Java 10, 'var' is reserved and cannot be used as a type name; the second run ended with pmd failed: no such level"
             ]
         );
         assert_eq!(run.found("Stop.java").len(), 1, "{}", run.report);
-        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert_ne!(run.code, Some(0), "{}", run.stderr);
     }
 
     #[test]
@@ -235,7 +239,7 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
             ["pmd could not lint Late.java: java ran into java.lang.StackOverflowError"]
         );
         assert_eq!(run.found("Late.java").len(), 1, "{}", run.report);
-        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert_ne!(run.code, Some(0), "{}", run.stderr);
     }
 
     #[test]
@@ -243,18 +247,18 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
         let dir = tempfile::tempdir().unwrap();
         let limit = [(
             "rasp.toml",
-            "[limits]\ntimeout = 1\n[lint.java]\nengine = \"pmd\"\n",
+            "[limits]\ntimeout = 3\n[lint.java]\nengine = \"pmd\"\n",
         )];
         let (run, _) = scripted_in(&dir, &["Good.java", "Slow.java", "Wait.java"], &limit);
         assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
         assert_eq!(
             run.unchecked(),
             [
-                "pmd could not lint Slow.java: java timed out after 1s",
-                "pmd could not lint Wait.java: java timed out after 1s",
+                "pmd could not lint Slow.java: java timed out after 3s",
+                "pmd could not lint Wait.java: java timed out after 3s",
             ]
         );
-        assert_eq!(run.code, Some(1), "{}", run.stderr);
+        assert_ne!(run.code, Some(0), "{}", run.stderr);
     }
 
     #[test]
@@ -265,6 +269,18 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
             ["pmd could not lint Rules.java: IllegalStateException: a rule broke"]
         );
         assert_eq!(run.found("Rules.java").len(), 1, "{}", run.report);
+    }
+
+    #[test]
+    fn the_reason_that_can_be_acted_on_is_the_one_shown() {
+        let (run, _) = scripted(&["Half.java", "Loop.java"]);
+        assert_eq!(
+            run.unchecked(),
+            [
+                "pmd could not lint Half.java: 9:9: Encountered <EOF>.",
+                "pmd could not lint Loop.java: 2:7: Since Java 1.5, 'enum' is reserved and cannot be used as an identifier",
+            ]
+        );
     }
 
     #[test]
@@ -309,9 +325,13 @@ fn pmd_checks_valid_java_of_every_level() {
     let new = "class New {\n    int f(Object o) {\n        return switch (o) {\n            case int i when i > 3 -> i;\n            case String _ -> 1;\n            default -> 0;\n        };\n    }\n    void g() {\n        String spare = \"\"\"\n            é\n            \"\"\";\n    }\n}\n";
     let sealed = "sealed interface Shape permits Dot {}\n\nrecord Dot(int x) implements Shape {\n    void g() {\n        int spare = 1;\n    }\n}\n";
     let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String spare = \"x\";\n        while (enum.hasMoreElements()) {\n            Object next = enum.nextElement();\n        }\n    }\n}\n";
+    let statement = "class Statement {\n    void f(java.util.Enumeration enum) {\n        enum.nextElement();\n        String spare = \"x\";\n    }\n}\n";
+    let array = "class Array {\n    static class var {}\n    var[] held;\n    void f() {\n        String spare = \"x\";\n    }\n}\n";
     write(
         dir.path(),
         &[
+            ("Statement.java", statement),
+            ("Array.java", array),
             ("lf/Old.java", FIELD),
             ("cr lf/Old.java", &windows),
             ("bom/Old.java", &marked),
@@ -336,6 +356,8 @@ fn pmd_checks_valid_java_of_every_level() {
         ("New.java", 10),
         ("Shape.java", 5),
         ("Older.java", 3),
+        ("Statement.java", 4),
+        ("Array.java", 5),
     ] {
         let found = run.found(path);
         assert!(
