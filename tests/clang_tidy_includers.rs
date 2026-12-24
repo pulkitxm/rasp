@@ -1,7 +1,7 @@
 #[path = "support/clang_tidy.rs"]
 mod support;
 
-use support::{lint, lint_with, project};
+use support::{lint, project};
 
 const SLIP: &str = "int slip(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n";
 
@@ -44,8 +44,8 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
     let mut seen = Vec::new();
     for path in [&plain, &path, &plain, &path] {
         let env = [("PATH", path.as_os_str())];
-        let cached = lint_with(&root, &["."], Some(&cache), &env);
-        let fresh = lint_with(&root, &["."], None, &env);
+        let cached = support::lint_with(&root, &["."], Some(&cache), &env);
+        let fresh = support::lint_with(&root, &["."], None, &env);
         assert_eq!(cached.found, fresh.found);
         assert_eq!(cached.failed, fresh.failed);
         seen.push(cached.found);
