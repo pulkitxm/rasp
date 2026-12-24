@@ -522,6 +522,7 @@ struct Lexer<'a> {
     last_note: Option<usize>,
     in_page: bool,
     is_broken: bool,
+    open_regex: Option<usize>,
 }
 
 impl<'a> Lexer<'a> {
@@ -537,6 +538,7 @@ impl<'a> Lexer<'a> {
             last_note: None,
             in_page: false,
             is_broken: false,
+            open_regex: None,
         }
     }
 
@@ -680,15 +682,66 @@ impl<'a> Lexer<'a> {
         end
     }
 
-    fn literal(&self, i: usize) -> Option<usize> {
+    fn literal(&mut self, i: usize) -> Option<usize> {
         if self.rust {
             return rust_literal(self.bytes, i);
         }
         match self.syntax.literals {
             Literals::Plain => None,
             Literals::Python => triple_string(self.bytes, i),
-            literals => fenced_string(self.bytes, i, literals),
+            Literals::Swift if matches!(self.bytes.get(i), Some(b'/' | b'#')) => self
+                .swift_regex(i)
+                .or_else(|| fenced_string(self.bytes, i, self.syntax)),
+            _ => fenced_string(self.bytes, i, self.syntax),
         }
+    }
+
+    fn swift_regex(&mut self, start: usize) -> Option<usize> {
+        let bytes = self.bytes;
+        let rest = bytes.get(start..)?;
+        let hashes = rest
+            .iter()
+            .take(255)
+            .take_while(|&&byte| byte == b'#')
+            .count();
+        let body = start + hashes + 1;
+        let first = *bytes.get(body)?;
+        if bytes.get(body - 1) != Some(&b'/') {
+            return None;
+        }
+        let is_bare = hashes == 0;
+        if is_bare && (b" \t/*".contains(&first) || !starts_value(bytes, start, self.last)) {
+            return None;
+        }
+        let is_block = !is_bare && matches!(first, b'\r' | b'\n');
+        if is_block && self.open_regex.is_some() {
+            return None;
+        }
+        let (mut i, mut depth, mut in_class) = (body, 0_usize, false);
+        while let Some(&byte) = bytes.get(i) {
+            match byte {
+                b'\\' => i += 1,
+                b'\n' if !is_block => return None,
+                b'/' if is_bare => {
+                    let is_spaced = bytes.get(i - 1).is_some_and(|byte| b" \t".contains(byte));
+                    return (!is_spaced).then_some(i + 1);
+                }
+                b'/' => {
+                    let marks = bytes.get(i + 1..i + 1 + hashes);
+                    if marks.is_some_and(|marks| marks.iter().all(|&byte| byte == b'#')) {
+                        return Some(i + 1 + hashes);
+                    }
+                }
+                b'[' => in_class = true,
+                b']' => in_class = false,
+                b'(' if !in_class => depth += 1,
+                b')' if !in_class && is_bare => depth = depth.checked_sub(1)?,
+                _ => {}
+            }
+            i += 1;
+        }
+        self.open_regex = is_block.then_some(start).or(self.open_regex);
+        None
     }
 
     fn template(&mut self, segment: usize, from: usize) -> (usize, bool) {
@@ -713,11 +766,7 @@ impl<'a> Lexer<'a> {
         let rest = bytes.get(i..)?;
         let open = self.syntax.block_open.as_bytes();
         if !open.is_empty() && rest.starts_with(open) {
-            let mut end = block_end(bytes, i, self.syntax);
-            if end.is_none() && self.syntax.nested {
-                self.syntax.nested = false;
-                end = block_end(bytes, i, self.syntax);
-            }
+            let end = note_end(bytes, i, &mut self.syntax);
             return Some(end.unwrap_or(bytes.len()));
         }
         let syntax = self.syntax;
@@ -890,28 +939,40 @@ fn triple_string(bytes: &[u8], i: usize) -> Option<usize> {
 #[derive(Clone, Copy)]
 enum Open {
     Code { opener: u8, closer: u8 },
-    Text { is_block: bool, hashes: u8 },
+    Text { is_block: bool, marks: u8 },
 }
 
 fn text_opening(bytes: &[u8], i: usize, literals: Literals) -> Option<(Open, usize)> {
     let rest = bytes.get(i..)?;
-    let hashes = if literals == Literals::Swift {
-        let marks = rest.iter().take(256).take_while(|&&byte| byte == b'#');
-        u8::try_from(marks.count()).ok()?
-    } else {
-        0
+    let count = |mark: u8, found: &mut dyn Iterator<Item = &u8>| {
+        let found = found.take(255).take_while(|&&byte| byte == mark).count();
+        u8::try_from(found).unwrap_or(u8::MAX)
+    };
+    let hashes = match literals {
+        Literals::Swift => count(b'#', &mut rest.iter()),
+        _ => 0,
     };
     let quotes = rest.get(usize::from(hashes)..)?;
     let is_block = quotes.starts_with(b"\"\"\"");
     let opens = is_block || quotes.starts_with(b"\"") && literals != Literals::Java;
     let width = usize::from(hashes) + if is_block { 3 } else { 1 };
-    opens.then_some((Open::Text { is_block, hashes }, i + width))
+    if !opens {
+        return None;
+    }
+    let marks = match literals {
+        Literals::Kotlin => count(b'$', &mut bytes.get(..i)?.iter().rev()).max(1),
+        _ => hashes,
+    };
+    Some((Open::Text { is_block, marks }, i + width))
 }
 
-fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize> {
+fn fenced_string(bytes: &[u8], start: usize, mut syntax: Syntax) -> Option<usize> {
+    let literals = syntax.literals;
     let (opened, mut i) = text_opening(bytes, start, literals)?;
     let mut open = vec![opened];
+    let mut has_notes = true;
     while let (Some(&inside), Some(&byte)) = (open.last(), bytes.get(i)) {
+        let rest = bytes.get(i..).unwrap_or(&[]);
         match inside {
             Open::Code { opener, closer } => {
                 if let Some((text, behind)) = text_opening(bytes, i, literals) {
@@ -919,8 +980,18 @@ fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize
                     i = behind;
                     continue;
                 }
-                if byte == b'\'' && literals == Literals::Kotlin {
+                if byte == b'`' || byte == b'\'' && literals == Literals::Kotlin {
                     i = skip_quoted(bytes, i, byte, false);
+                    continue;
+                }
+                if rest.starts_with(b"//") {
+                    i = memchr::memchr(b'\n', rest).map_or(bytes.len(), |end| i + end);
+                    continue;
+                }
+                if has_notes && rest.starts_with(b"/*") {
+                    let end = note_end(bytes, i, &mut syntax);
+                    has_notes = end.is_some();
+                    i = end.unwrap_or(i + 2);
                     continue;
                 }
                 if byte == opener {
@@ -930,12 +1001,28 @@ fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize
                 }
                 i += 1;
             }
-            Open::Text { is_block, hashes } => {
-                let hashes = usize::from(hashes);
-                let rest = bytes.get(i..).unwrap_or(&[]);
+            Open::Text { is_block, marks } => {
+                let marks = usize::from(marks);
+                if literals == Literals::Kotlin && byte == b'$' {
+                    let run = rest.iter().take_while(|&&byte| byte == b'$').count();
+                    i += run;
+                    if run >= marks && bytes.get(i) == Some(&b'{') {
+                        open.push(Open::Code {
+                            opener: b'{',
+                            closer: b'}',
+                        });
+                        i += 1;
+                    }
+                    continue;
+                }
+                let hashes = if literals == Literals::Swift {
+                    marks
+                } else {
+                    0
+                };
                 let has_hashes = |from: usize| {
-                    let marks = rest.get(from..from + hashes);
-                    marks.is_some_and(|marks| marks.iter().all(|&byte| byte == b'#'))
+                    let found = rest.get(from..from + hashes);
+                    found.is_some_and(|found| found.iter().all(|&byte| byte == b'#'))
                 };
                 let is_raw = is_block && literals == Literals::Kotlin;
                 if byte == b'\\' && !is_raw && has_hashes(1) {
@@ -949,15 +1036,9 @@ fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize
                     i = behind + 1;
                     continue;
                 }
-                if literals == Literals::Kotlin && rest.starts_with(b"${") {
-                    open.push(Open::Code {
-                        opener: b'{',
-                        closer: b'}',
-                    });
-                    i += 2;
-                    continue;
-                }
-                let quotes = rest.iter().take_while(|&&byte| byte == b'"').count();
+                let most = if is_raw { usize::MAX } else { 3 };
+                let quotes = rest.iter().take(most).take_while(|&&byte| byte == b'"');
+                let quotes = quotes.count();
                 let width = match (is_block, is_raw) {
                     (false, _) => 1,
                     (true, true) => quotes.max(3),
@@ -975,6 +1056,15 @@ fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize
         }
     }
     Some(i.min(bytes.len()))
+}
+
+fn note_end(bytes: &[u8], start: usize, syntax: &mut Syntax) -> Option<usize> {
+    let end = block_end(bytes, start, *syntax);
+    if end.is_some() || !syntax.nested {
+        return end;
+    }
+    syntax.nested = false;
+    block_end(bytes, start, *syntax)
 }
 
 fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
@@ -1436,10 +1526,47 @@ mod tests {
                 vec!["// b"],
             ),
             ("a = \"/*\"; // b\n", Lang::Java, vec!["// b"]),
+            ("a($$\"\"\"${\"\"\") // c\n", Lang::Kotlin, vec!["// c"]),
+            (
+                "a($$\"\"\"it is ${it's} $$${b(\"/*\")}\"\"\") // c\n",
+                Lang::Kotlin,
+                vec!["// c"],
+            ),
+            ("a(\"$${b(\"/*\")}\") // c\n", Lang::Kotlin, vec!["// c"]),
+            (
+                "a(\"b ${ /* \" } */ c } d\") // e\n",
+                Lang::Kotlin,
+                vec!["// e"],
+            ),
+            (
+                "a(\"b ${ c // \" }\n } d\") // e\n",
+                Lang::Kotlin,
+                vec!["// e"],
+            ),
+            ("a(\"${`b\"c`}\") // d\n", Lang::Kotlin, vec!["// d"]),
+            ("let b = /\"/ // c\n", Lang::Swift, vec!["// c"]),
+            ("let b = #/a\"b/# // c\n", Lang::Swift, vec!["// c"]),
+            (
+                "let b = #/\n  a\" /* b\n/# // c\n",
+                Lang::Swift,
+                vec!["// c"],
+            ),
+            ("let b = c / d; e(\"/\") // f\n", Lang::Swift, vec!["// f"]),
+            ("a(1, /) + b(\"/*\", /) // c\n", Lang::Swift, vec!["// c"]),
             ("a(\"\"\"b ${", Lang::Kotlin, Vec::new()),
             ("a(\"\\", Lang::Swift, Vec::new()),
         ] {
             assert_eq!(bodies(code, lang), comments, "{code}");
+        }
+        for (piece, lang) in [
+            ("\"${/*", Lang::Kotlin),
+            ("$", Lang::Kotlin),
+            ("#/\n", Lang::Swift),
+            ("#", Lang::Swift),
+            ("= /a", Lang::Swift),
+            ("#\"\"\"\"", Lang::Swift),
+        ] {
+            assert!(bodies(&piece.repeat(50_000), lang).len() < 2, "{piece}");
         }
         let deep = "\"${".repeat(100_000);
         assert_eq!(bodies(&deep, Lang::Kotlin), Vec::<String>::new());
