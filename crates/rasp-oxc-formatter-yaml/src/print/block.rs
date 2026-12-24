@@ -72,6 +72,28 @@ pub fn write_block_source<'a>(
     }
 }
 
+pub fn write_counted_block_source(
+    start: u32,
+    column: usize,
+    block: &BlockScalar,
+    f: &mut YamlFormatter<'_, '_>,
+) {
+    let source = f.context().source_text().as_str();
+    let content = block.content_start as usize - 1;
+    write_moved_lines(&source[start as usize..content], Some(column), f);
+    let raw = &source[content..block.span.end as usize];
+    let lines = format_with(|f| {
+        write_block_source(raw, Some(block.content_indent as usize), block, f);
+    });
+    let width = block.indent.map_or(0, |indent| u8::try_from(indent).unwrap_or(u8::MAX));
+    let lines = align(width, &lines);
+    if f.context().collection_depth().get() == 0 {
+        write!(f, dedent_to_root(&lines));
+    } else {
+        write!(f, dedent(&lines));
+    }
+}
+
 /// How many of a block scalar's trailing source newlines its own OUTPUT consumes
 /// (the effect of [`remove_unnecessary_trailing_newlines`]):
 /// none as the stream's last descendant (the output is truncated right after the last content character),

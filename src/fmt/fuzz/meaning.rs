@@ -399,8 +399,15 @@ pub(super) fn sorted_words(before: &str, after: &str) -> Result<bool, String> {
 }
 
 pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
-    use serde::Deserialize as _;
     _ = sorted_words(before, after)?;
+    if libyaml(before, after)? || before.trim().is_empty() && after.is_empty() {
+        return Ok(true);
+    }
+    compare(before, after, super::yaml_tree::units)
+}
+
+fn libyaml(before: &str, after: &str) -> Result<bool, String> {
+    use serde::Deserialize as _;
     let empty_key = |text: &str| {
         ["{ :", "- :", "? \n", "\n:", "[:", "[ :", ", : "]
             .iter()
@@ -420,7 +427,7 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
     {
         return Ok(false);
     }
-    let colon_ends_anchor = |word: &str| word.starts_with('&') && word.ends_with(':');
+    let colon_ends_anchor = |word: &str| word.starts_with('&') && word.contains(':');
     if opens_with_a_hash(before) || before.split_whitespace().any(colon_ends_anchor) {
         return Ok(false);
     }

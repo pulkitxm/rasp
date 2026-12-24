@@ -27,4 +27,5 @@ pub use crate::{
     context::YamlFormatContext,
     format::{ParsedYaml, format, format_to_ir, parse_for_format},
     options::{BracketSpacing, ProseWrap, QuoteStyle, TrailingCommas, YamlFormatOptions},
+    yaml_parser::ast,
 };

@@ -2618,3 +2618,7 @@ When a line in the title of a link or a definition starts with `>`, `#` or anoth
 ## Markdown: an ignore comment in a list item keeps the empty line below it
 
 `<!-- prettier-ignore -->` and the block below it stay apart when the source has an empty line between them. Without it the item becomes a tight one.
+
+## YAML: a byte order mark that starts a later line of a text is refused
+
+Readers disagree whether a byte order mark at the start of a line belongs to the text. rasp refuses a plain text at the top of a document that has one at the start of a later line, and a file that starts with two of them and an indent.

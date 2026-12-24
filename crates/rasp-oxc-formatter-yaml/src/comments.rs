@@ -312,8 +312,8 @@ pub fn write_suppressed_node(
     let _ = f.context().comments().take_before(span.end);
 }
 
-fn own_line_column(source: &str, start: u32) -> Option<usize> {
-    let line = source[..start as usize].rsplit('\n').next()?;
+pub fn own_line_column(source: &str, start: u32) -> Option<usize> {
+    let line = source[..start as usize].rsplit('\n').next()?.trim_start_matches('\u{feff}');
     line.trim_start_matches(' ').is_empty().then_some(line.len())
 }
 

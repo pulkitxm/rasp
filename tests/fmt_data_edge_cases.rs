@@ -697,3 +697,24 @@ fn markdown_below_open_blocks_tags_and_ignore_comments_stays_in_its_block() {
         ],
     );
 }
+
+#[test]
+fn an_ignored_yaml_text_that_counts_its_indent_keeps_its_value() {
+    becomes(
+        "a.yaml",
+        &[
+            (
+                "d:\n#prettier-ignore\n >1\n v\n",
+                "d:\n  #prettier-ignore\n  >1\n v\n",
+            ),
+            (
+                "d:\n#prettier-ignore\n |1+\n  v\n\n\ne: f\n",
+                "d:\n  #prettier-ignore\n  |1+\n  v\n\n\ne: f\n",
+            ),
+            (
+                "#prettier-ignore\n\u{feff}  - 0:\n    b:\n",
+                "#prettier-ignore\n- 0:\n  b:\n",
+            ),
+        ],
+    );
+}

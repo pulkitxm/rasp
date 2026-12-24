@@ -80,6 +80,10 @@ pub fn parse_for_format<'a>(
         err
     })?;
     let bom = &source_text[..source_text.len() - stripped.len()];
+    if bom.chars().nth(1).is_some() && source.starts_with(' ') {
+        return Err(OxcDiagnostic::error("a byte order mark starts this text, remove it")
+            .with_label(oxc_span::Span::empty(0)));
+    }
     Ok(ParsedYaml { root, comments, source, bom })
 }
 
@@ -152,7 +156,20 @@ fn parse_root<'a>(
         let mut marks = source.match_indices('\u{feff}');
         marks.find_map(|(at, _)| u32::try_from(at).ok().filter(|&at| !in_comment(at)))
     };
-    if let Some(start) = moved.map(|node| node.span.start).or_else(alone) {
+    let on_line_below = || {
+        root.children.iter().filter_map(|document| document.body.content.as_ref()).find_map(
+            |node| {
+                let Content::Plain(_) = node.content else { return None };
+                let start = node.span.start as usize;
+                let text = &source[start..node.span.end as usize];
+                let at = text.match_indices('\u{feff}').map(|(at, _)| at).find(|&at| {
+                    text[..at].rsplit_once('\n').is_some_and(|(_, before)| before.trim().is_empty())
+                });
+                u32::try_from(start + at?).ok()
+            },
+        )
+    };
+    if let Some(start) = moved.map(|node| node.span.start).or_else(alone).or_else(on_line_below) {
         let mut err = OxcDiagnostic::error("a byte order mark starts this text, remove it")
             .with_label(oxc_span::Span::empty(start));
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);

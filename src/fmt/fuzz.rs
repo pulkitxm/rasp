@@ -5,6 +5,7 @@ mod mutate;
 mod parsers;
 mod styles;
 mod tags;
+mod yaml_tree;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

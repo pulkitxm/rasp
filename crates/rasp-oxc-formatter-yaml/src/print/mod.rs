@@ -7,8 +7,8 @@ use oxc_formatter_core::{
 
 use crate::{
     comments::{
-        flush_leading_comments, is_suppressed_last_before, suppression_flush_bound,
-        write_leading_comments, write_suppressed_node,
+        flush_leading_comments, is_suppressed_last_before, own_line_column,
+        suppression_flush_bound, write_leading_comments, write_suppressed_node,
     },
     context::YamlFormatContext,
 };
@@ -23,7 +23,7 @@ mod span;
 
 pub use block::{
     ends_in_unterminated_block, last_descendant_block_scalar, last_descendant_end,
-    write_block_source, write_moved_lines,
+    write_block_source, write_counted_block_source, write_moved_lines,
 };
 pub use document::{first_key_start, write_root};
 pub use span::to_span;
@@ -112,6 +112,21 @@ pub fn write_node_or_suppressed<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_
     let start = node.span.start;
     let is_block_collection = matches!(node.content, Content::Mapping(_) | Content::Sequence(_));
     if !is_block_collection && is_suppressed_last_before(f, start) {
+        let counted = match &node.content {
+            Content::BlockLiteral(block) | Content::BlockFolded(block) => {
+                Some(block).filter(|block| block.indent.is_some())
+            }
+            _ => None,
+        };
+        if let Some(block) = counted
+            && block.content_start < block.span.end
+            && let Some(column) = own_line_column(&f.context().source_text(), start)
+        {
+            flush_leading_comments(start, f);
+            write_counted_block_source(start, column, block, f);
+            _ = f.context().comments().take_before(node.span.end);
+            return true;
+        }
         write_suppressed_node(to_span(node.span), last_descendant_block_scalar(node), f);
         return true;
     }
