@@ -765,8 +765,8 @@ fn a_tab_in_the_code_of_a_doc_comment_stays() {
     }
     let config = Config::from_toml("hard_tabs = true\n", None, Channel::Stable).unwrap();
     assert_eq!(
-        format("/*!\n```\nfn f() {\n    g();\n}\n```\n*/\n", &config).unwrap(),
-        "/*!\n```\nfn f() {\n\tg();\n}\n```\n*/\n"
+        format("/*!\n```ignore\nfn f() {\n    g();\n}\n```\n*/\n", &config).unwrap(),
+        "/*!\n```ignore\nfn f() {\n\tg();\n}\n```\n*/\n"
     );
     assert_eq!(
         formatted("/**\n\ta\n\tb\n*/\nfn  f() {}\n"),

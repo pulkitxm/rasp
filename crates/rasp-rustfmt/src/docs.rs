@@ -88,7 +88,7 @@ fn lines_that_keep_tabs(lines: &[&str]) -> Vec<bool> {
             continue;
         }
         keep_tabs_in_strings(lines, &std::mem::take(&mut code), &mut kept);
-        fence = found.map(|(mark, info)| (mark, is_rust(info)));
+        fence = found.map(|(mark, info)| (mark, may_be_rust(info)));
         is_text_above = !is_blank && fence.is_none();
     }
     keep_tabs_in_strings(lines, &code, &mut kept);
@@ -782,6 +782,17 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
         push_code(&mut markdown.lines, &block.code, false);
     }
     markdown.lines.join("\n")
+}
+
+fn may_be_rust(info: &str) -> bool {
+    info.split([',', ' ']).all(|part| {
+        matches!(
+            part,
+            "" | "rust" | "should_panic" | "no_run" | "test_harness" | "standalone_crate"
+        ) || ["ignore", "compile_fail", "edition", "E0"]
+            .iter()
+            .any(|start| part.starts_with(start))
+    })
 }
 
 fn is_rust(info: &str) -> bool {

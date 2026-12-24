@@ -447,6 +447,39 @@ struct Found {
     wrong: Vec<String>,
 }
 
+impl Found {
+    fn add(
+        &mut self,
+        name: String,
+        case: &Case,
+        got: &str,
+        expected: Option<&str>,
+        refusal: Option<&str>,
+    ) {
+        let text = case.text.as_str();
+        match (refusal, expected) {
+            (Some(_), None) if got == text => {}
+            (None, Some(expected)) if got == expected => {}
+            (Some(reason), Some(expected))
+                if got == text
+                    && (rewrites_a_string(got, expected, reason)
+                        || loses_an_attribute(got, expected)) =>
+            {
+                self.refused.push(name);
+            }
+            (None, Some(expected)) if differs_only_in_kept_strings(text, got, expected) => {
+                self.strings.push(name);
+            }
+            (None, Some(expected)) if differs_only_in_kept_comments(text, got, expected) => {
+                self.comments.push(name);
+            }
+            _ => self
+                .wrong
+                .push(format!("{name} from {}", case.source.display())),
+        }
+    }
+}
+
 struct Limits {
     comments: usize,
     strings: usize,
@@ -454,7 +487,7 @@ struct Limits {
     wrong: usize,
 }
 
-fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: Limits) {
+fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let cases = lay_out(&root, configs, toolchain);
@@ -474,38 +507,10 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: Limits) {
                         let got = std::fs::read_to_string(&case.path).unwrap();
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
                         let refusal = refused.get(&*name.replace('\\', "/"));
+                        let refusal = refusal.map(String::as_str);
+                        let name = name.into_owned();
                         found.changed += usize::from(got != case.text);
-                        let agrees = match (refusal, &expected) {
-                            (Some(reason), Some(expected)) => {
-                                got == case.text
-                                    && (rewrites_a_string(&got, expected, reason)
-                                        || loses_an_attribute(&got, expected))
-                            }
-                            (None, Some(expected)) => {
-                                let keeps_string = got != *expected
-                                    && differs_only_in_kept_strings(&case.text, &got, expected);
-                                if keeps_string {
-                                    found.strings.push(name.to_string());
-                                }
-                                got == *expected || keeps_string
-                            }
-                            (refusal, None) => refusal.is_some() && got == case.text,
-                        };
-                        if agrees && refusal.is_some() && expected.is_some() {
-                            found.refused.push(name.to_string());
-                        }
-                        let keeps_comments = !agrees
-                            && refusal.is_none()
-                            && expected.is_some_and(|expected| {
-                                differs_only_in_kept_comments(&case.text, &got, &expected)
-                            });
-                        if keeps_comments {
-                            found.comments.push(name.into_owned());
-                        } else if !agrees {
-                            found
-                                .wrong
-                                .push(format!("{name} from {}", case.source.display()));
-                        }
+                        found.add(name, case, &got, expected.as_deref(), refusal);
                     }
                     found
                 })
@@ -557,7 +562,7 @@ fn rust_files_match_rustfmt() {
             refused: 0,
             wrong: 0,
         };
-        compare(&rustfmt, &STABLE, "stable\n", limits);
+        compare(&rustfmt, &STABLE, "stable\n", &limits);
     }
 }
 
@@ -571,6 +576,6 @@ fn unstable_options_match_nightly_rustfmt() {
             wrong: 6,
         };
         let toolchain = "[toolchain]\nchannel = \"nightly\"\n";
-        compare(&rustfmt, &NIGHTLY, toolchain, limits);
+        compare(&rustfmt, &NIGHTLY, toolchain, &limits);
     }
 }
