@@ -8,6 +8,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::proto::{CONFIGS, Module, is_proto};
 use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
+use super::tidy_sources::cleaned;
 
 const BUILT_IN: [&str; 20] = [
     "google/protobuf/any.proto",
@@ -358,20 +359,57 @@ impl Roots {
             .iter()
             .filter_map(|file| self.proven_source(file))
             .collect();
-        let named = |file: &PathBuf| self.read(file).package().map(str::to_owned);
-        let packages: BTreeSet<String> = if packages {
-            partners.iter().filter_map(named).collect()
+        let every = every(dir);
+        let packages = if packages {
+            self.packages_needed(dir, &partners, &every)
         } else {
             BTreeSet::new()
         };
-        partners.extend(every(dir).into_iter().filter(|file| {
+        partners.extend(every.into_iter().filter(|file| {
             file.parent().is_some_and(|folder| folders.contains(folder))
-                || named(file).is_some_and(|package| packages.contains(&package))
+                || self
+                    .read(file)
+                    .package()
+                    .is_some_and(|package| packages.contains(package))
                 || self
                     .proven_source(file)
                     .is_some_and(|source| sources.contains(&source))
         }));
         partners
+    }
+
+    fn packages_needed(
+        &self,
+        dir: &Path,
+        files: &BTreeSet<PathBuf>,
+        every: &BTreeSet<PathBuf>,
+    ) -> BTreeSet<String> {
+        let mut holding: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for file in every {
+            if let Some(package) = self.read(file).package() {
+                holding
+                    .entry(package.to_owned())
+                    .or_default()
+                    .push(file.clone());
+            }
+        }
+        let mut packages = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut queue: Vec<PathBuf> = files.iter().cloned().collect();
+        while let Some(file) = queue.pop() {
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            let source = self.read(&file);
+            let imports = source.imports.iter();
+            queue.extend(imports.filter_map(|import| self.imported(dir, &file, &import.name)));
+            if let Some(package) = source.package()
+                && packages.insert(package.to_owned())
+            {
+                queue.extend(holding.remove(package).into_iter().flatten());
+            }
+        }
+        packages
     }
 
     fn in_several_folders<'file>(&self, files: impl IntoIterator<Item = &'file PathBuf>) -> Copies {
@@ -623,24 +661,21 @@ fn source_root(file: &Path, import: &str) -> PathBuf {
         .to_path_buf()
 }
 
-fn texts(value: &Yaml, found: &mut Vec<String>) {
-    match value {
-        Yaml::String(text) => found.push(text.clone()),
-        Yaml::Sequence(items) => items.iter().for_each(|item| texts(item, found)),
-        Yaml::Mapping(map) => map.values().for_each(|item| texts(item, found)),
-        _ => {}
-    }
-}
-
 pub(super) fn named_folders(dir: &Path) -> Vec<PathBuf> {
-    let mut named = Vec::new();
-    for config in CONFIGS {
+    let [module, workspace] = CONFIGS.map(|config| {
         let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
-        texts(
-            &serde_yaml_ng::from_str(&text).unwrap_or_default(),
-            &mut named,
-        );
-    }
-    let folders = named.into_iter().map(|name| dir.join(name));
-    folders.filter(|folder| folder.is_dir()).collect()
+        serde_yaml_ng::from_str::<Yaml>(&text).unwrap_or_default()
+    });
+    let listed = |value: Option<&Yaml>| value.and_then(Yaml::as_sequence).cloned();
+    let build = module.get("build");
+    let modules = listed(module.get("modules")).unwrap_or_default();
+    let paths = modules.iter().filter_map(|module| module.get("path"));
+    let named = paths
+        .cloned()
+        .chain(listed(build.and_then(|build| build.get("roots"))).unwrap_or_default())
+        .chain(listed(workspace.get("directories")).unwrap_or_default());
+    named
+        .filter_map(|name| Some(cleaned(&dir.join(name.as_str()?))))
+        .filter(|folder| folder.is_dir())
+        .collect()
 }

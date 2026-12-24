@@ -1439,3 +1439,77 @@ fn an_import_that_is_found_is_not_called_missing_beside_one_that_is() {
         "{failed:?}"
     );
 }
+
+#[test]
+fn a_folder_that_a_buf_file_only_leaves_out_is_no_import_folder() {
+    for (config, settings) in [
+        (
+            "v2 ignore",
+            "version: v2\r\nlint:\r\n  ignore:\r\n    - legacy\r\n",
+        ),
+        (
+            "v2 ignore_only",
+            "version: v2\nlint:\n  ignore_only:\n    ENUM_PASCAL_CASE:\n      - legacy",
+        ),
+        (
+            "v1 excludes",
+            "version: v1\nbuild:\n  excludes:\n    - legacy\n",
+        ),
+    ] {
+        let (_dir, root) = project(&[
+            ("buf.yaml", settings),
+            (
+                "types.proto",
+                &proto("acme", "message T { string s = 1; }\n"),
+            ),
+            (
+                "use.proto",
+                &proto(
+                    "acme",
+                    "import \"types.proto\";\nmessage use_x { T x = 1; }\n",
+                ),
+            ),
+            ("legacy/types.proto", &proto("old", "message {\n")),
+        ]);
+        for args in [&["."][..], &["use.proto"]] {
+            let (_, found, failed) = lint(&root, args);
+            assert_eq!(failed, Vec::<String>::new(), "{config} {args:?}");
+            assert!(
+                named(&found, "MESSAGE_PASCAL_CASE").contains(&"use.proto:4"),
+                "{config} {args:?} {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn one_file_gets_the_circle_that_its_packages_form_when_another_file_is_broken() {
+    let (_dir, root) = project(&[
+        ("buf.yaml", "version: v2\n"),
+        (
+            "top.proto",
+            &proto(
+                "top.v1",
+                "import \"s.proto\";\nmessage Top { s.v1.S x = 1; }\n",
+            ),
+        ),
+        ("base.proto", &proto("top.v1", "message Base {}\n")),
+        ("s.proto", &proto("s.v1", "message S {}\n")),
+        (
+            "x/s2.proto",
+            &proto(
+                "s.v1",
+                "import \"base.proto\";\nmessage S2 { top.v1.Base x = 1; }\n",
+            ),
+        ),
+        ("z.proto", "syntax = \"proto3\";\nmessage {\n"),
+    ]);
+    for args in [&["."][..], &["top.proto"]] {
+        let (_, found, failed) = lint(&root, args);
+        assert_eq!(failed, Vec::<String>::new(), "{args:?}");
+        assert!(
+            named(&found, "PACKAGE_NO_IMPORT_CYCLE").contains(&"top.proto:3"),
+            "{args:?} {found:?}"
+        );
+    }
+}
