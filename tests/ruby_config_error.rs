@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -144,4 +146,54 @@ fn fails_once(rubocop: &Path, config: &str) {
         "loaded {} times",
         tries() - before
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_refused_in_one_folder_does_not_stop_the_files_of_another() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let tools = tempfile::tempdir().unwrap();
+    let wrapper = tools.path().join("rubocop");
+    let script = format!(
+        "#!/bin/sh\ncase \"$PWD/\" in */legacy/*) export OLD_GEMS=1 ;; *) sleep 1 ;; esac\nexec '{}' \"$@\"\n",
+        rubocop.display()
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = project.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(".rubocop.yml", "require:\n  - ./cops\n");
+    write(
+        "cops.rb",
+        "raise LoadError, 'no cops here' if ENV['OLD_GEMS']\n",
+    );
+    write(
+        "legacy/aa/.rubocop.yml",
+        "inherit_from: ../../.rubocop.yml\n",
+    );
+    write("legacy/Gemfile", "");
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    for part in 0..cores {
+        write(&format!("legacy/aa/a{part}.rb"), "long  = 'name'\n");
+        write(&format!("legacy/b{part}.rb"), "x  = 1\n");
+    }
+    let names: Vec<_> = (0..cores * 4).map(|n| format!("lib{n}/a.rb")).collect();
+    for name in &names {
+        write(&name.replace("a.rb", "Gemfile"), "");
+        write(name, "x  = 1\n");
+    }
+    let output = rasp(&wrapper, project.path(), &["fmt", "."]);
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(shown.contains("no cops here"), "{shown}");
+    assert!(shown.contains("failed legacy/aa/.rubocop.yml"), "{shown}");
+    for name in names {
+        let text = std::fs::read_to_string(project.path().join(&name)).unwrap();
+        assert_eq!(text, "x = 1\n", "{name}: {shown}");
+    }
 }

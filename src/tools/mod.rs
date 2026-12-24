@@ -1101,8 +1101,9 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let described = described(root, config, &plan, found);
-    outcome.diagnostics.extend(described);
+    outcome
+        .diagnostics
+        .extend(described(root, config, &plan, found));
     outcome.diagnostics.sort();
     outcome.files_checked = files
         .iter()
@@ -1130,7 +1131,7 @@ fn described(root: &Path, config: &Config, plan: &Plan, found: Vec<Found>) -> Ve
         .flat_map_iter(|(path, items)| {
             let text = std::fs::read_to_string(root.join(&path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            let described = |item: Found| {
+            let describe = |item: Found| {
                 let rule = reported_rule(config, item.rule);
                 let severity = if configured(config, &rule) {
                     plan.engine_level(&rule, &item.path)
@@ -1151,7 +1152,7 @@ fn described(root: &Path, config: &Config, plan: &Plan, found: Vec<Found>) -> Ve
                     fixable: !item.fixes.is_empty(),
                 })
             };
-            items.into_iter().filter_map(described).collect::<Vec<_>>()
+            items.into_iter().filter_map(describe).collect::<Vec<_>>()
         })
         .collect()
 }

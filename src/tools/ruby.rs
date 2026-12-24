@@ -332,10 +332,21 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
         .into_values()
         .flat_map(|group| shared_by_size(&group, rayon::current_num_threads(), size))
         .collect();
-    let refused = Mutex::new(Vec::new());
+    let mut folders = HashMap::new();
+    let runs: Vec<Option<ConfigRun>> = files
+        .iter()
+        .map(|(path, _)| {
+            let run = || ConfigRun::of(path);
+            if path.to_string_lossy().contains('*') {
+                return run();
+            }
+            folders.entry(path.parent()).or_insert_with(run).clone()
+        })
+        .collect();
+    let refused = Mutex::new(HashMap::new());
     let formatted: Vec<_> = chunks
         .into_par_iter()
-        .flat_map_iter(|chunk| format_unless_refused(files, chunk, &refused))
+        .flat_map_iter(|chunk| format_unless_refused(files, &runs, chunk, &refused))
         .collect();
     let mut results: Vec<_> = files
         .iter()
@@ -349,35 +360,54 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     results
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ConfigRun {
+    started_in: PathBuf,
+    config: PathBuf,
+}
+
+impl ConfigRun {
+    fn of(path: &Path) -> Option<Self> {
+        let started_in = run_folder(path).0;
+        let above = path.ancestors().skip(1).map(|dir| dir.join(CONFIG));
+        let beside = CONFIGS.iter().map(|name| started_in.join(name));
+        Some(Self {
+            started_in: started_in.to_path_buf(),
+            config: above.chain(beside).find(|config| config.is_file())?,
+        })
+    }
+}
+
 fn format_unless_refused(
     files: &[Source<'_>],
+    runs: &[Option<ConfigRun>],
     chunk: Vec<usize>,
-    refused: &Mutex<Vec<ConfigError>>,
+    refused: &Mutex<HashMap<ConfigRun, ConfigError>>,
 ) -> Vec<(usize, Result<Formatted>)> {
-    let lock = || refused.lock().unwrap_or_else(PoisonError::into_inner);
-    let known = lock().clone();
+    let known = |index: usize| {
+        let run = runs.get(index)?.as_ref()?;
+        let refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        refused.get(run).cloned()
+    };
+    let remember = |path: &Path, error: &ConfigError| {
+        let run = ConfigRun {
+            started_in: run_folder(path).0.to_path_buf(),
+            config: error.path.clone(),
+        };
+        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        _ = refused.entry(run).or_insert_with(|| error.clone());
+    };
     let mut results = Vec::with_capacity(chunk.len());
     let mut asked = Vec::with_capacity(chunk.len());
     for index in chunk {
-        let Some((path, text)) = files.get(index).copied() else {
-            continue;
-        };
-        match known.iter().find(|error| governs(&error.path, path)) {
-            Some(error) => results.push((index, Err(error.clone().into()))),
-            None => asked.push((index, (path, text))),
+        if let Some(error) = known(index) {
+            results.push((index, Err(error.into())));
+        } else if let Some(source) = files.get(index) {
+            asked.push((index, *source));
         }
     }
     let (indexes, sources): (Vec<usize>, Vec<Source<'_>>) = asked.into_iter().unzip();
-    let answered = format_chunk(&sources);
-    let errors = answered.iter().filter_map(|result| result.as_ref().err());
-    let mut known = lock();
-    for error in errors.filter_map(|error| error.downcast_ref::<ConfigError>()) {
-        if !known.iter().any(|known| known.path == error.path) {
-            known.push(error.clone());
-        }
-    }
-    drop(known);
-    results.extend(indexes.into_iter().zip(answered));
+    results.extend(indexes.into_iter().zip(format_chunk(&sources, &remember)));
     results
 }
 
@@ -403,13 +433,6 @@ fn shared_by_size(group: &[usize], parts: usize, size: impl Fn(usize) -> usize) 
     chunks.filter(|chunk| !chunk.is_empty()).collect()
 }
 
-fn governs(config: &Path, path: &Path) -> bool {
-    nearest_folder(path, |dir| holds(dir, &CONFIGS)).is_some_and(|dir| {
-        let mut found = CONFIGS.iter().map(|name| dir.join(name));
-        found.find(|found| found.is_file()).as_deref() == Some(config)
-    })
-}
-
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Answer {
@@ -419,10 +442,13 @@ enum Answer {
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
+fn format_chunk(
+    files: &[Source<'_>],
+    remember: &(dyn Fn(&Path, &ConfigError) + Sync),
+) -> Results<Formatted> {
     let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
-    while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
+    while let Some(rest @ [(first, _), ..]) = files.get(results.len()..) {
         let answers = together(rest);
         if answers.is_empty() {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
@@ -443,7 +469,11 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
                     }),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
-                    Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
+                    Answer::Refused { config, reason } => {
+                        let error = refusal(config, reason);
+                        remember(first, &error);
+                        Err(error.into())
+                    }
                 }),
         );
         if died && let Some((path, text)) = files.get(results.len()) {
@@ -790,7 +820,7 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, BATCH, argument, available, format, format_all, governs, other_encoding,
+        Answer, BATCH, CONFIGS, ConfigRun, argument, available, format, format_all, other_encoding,
         shared_by_size, together,
     };
 
@@ -824,25 +854,28 @@ mod tests {
     }
 
     #[test]
-    fn a_config_governs_the_files_that_find_it_first() {
+    fn a_refused_config_is_known_by_the_folder_that_starts_rubocop() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let shared = root.join(".config").join("rubocop").join("config.yml");
-        write(root, ".config/rubocop/config.yml", "");
+        let run = |name: &str| ConfigRun::of(&root.join(name));
+        let expected = |started_in: &str, config: &str| {
+            Some(ConfigRun {
+                started_in: root.join(started_in),
+                config: root.join(config),
+            })
+        };
+        assert_eq!(run("lib/a.rb"), None);
+        for config in CONFIGS.iter().rev() {
+            write(root, config, "");
+            assert_eq!(run("lib/a.rb"), expected("", config));
+        }
         write(root, "own/.rubocop.yml", "");
-        assert!(governs(
-            &root.join(".config/rubocop/config.yml"),
-            &root.join("lib/a.rb")
-        ));
-        assert!(!governs(&shared, &root.join("own/a.rb")));
-        assert!(governs(
-            &root.join("own/.rubocop.yml"),
-            &root.join("own/b/a.rb")
-        ));
-        assert!(!governs(
-            &root.join("own/.rubocop.yml"),
-            &root.join("lib/a.rb")
-        ));
+        assert_eq!(run("own/b/a.rb"), expected("own", "own/.rubocop.yml"));
+        write(root, "own/repo/.git/HEAD", "");
+        assert_eq!(
+            run("own/repo/a.rb"),
+            expected("own/repo", "own/.rubocop.yml")
+        );
     }
 
     #[test]

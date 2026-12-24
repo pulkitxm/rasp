@@ -92,7 +92,7 @@ fn a_batch_of_files_mago_excludes_does_not_hide_other_findings() {
 }
 
 #[test]
-fn files_linted_in_several_parts_have_the_findings_of_one_run() {
+fn many_files_have_the_findings_of_one_mago_run() {
     let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
         return;
     };
