@@ -1240,10 +1240,11 @@ fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
 }
 
 fn part(package: &str, imports: &[&str], rest: &str) -> String {
-    let imports: String = imports
+    let imports: Vec<String> = imports
         .iter()
         .map(|import| format!("import \"{import}\";\n"))
         .collect();
+    let imports = imports.concat();
     proto(package, &format!("{imports}{rest}\n"))
 }
 
@@ -1387,18 +1388,21 @@ fn a_circle_beside_many_errors_is_settled_quickly() {
         ("b.proto".to_owned(), part("p", &["a.proto"], "")),
     ];
     for at in 0..60 {
-        let messages: String = (0..60)
+        let messages: Vec<String> = (0..60)
             .map(|name| format!("message B{at}M{name} {{ string s = 1; string t = 2; }}\n"))
             .collect();
-        files.push((format!("base{at}.proto"), part("base", &[], &messages)));
+        files.push((
+            format!("base{at}.proto"),
+            part("base", &[], &messages.concat()),
+        ));
     }
     let bases: Vec<String> = (0..60).map(|at| format!("base{at}.proto")).collect();
     let imports: Vec<&str> = bases.iter().map(String::as_str).collect();
     for at in 0..150 {
-        let fields: String = (1..=40)
+        let fields: Vec<String> = (1..=40)
             .map(|number| format!("Nope{number} f{number} = {number}; "))
             .collect();
-        let message = format!("message U{at} {{ {fields}}}");
+        let message = format!("message U{at} {{ {}}}", fields.concat());
         files.push((format!("u{at}.proto"), part("p", &imports, &message)));
     }
     let (_dir, root) = written(&files);

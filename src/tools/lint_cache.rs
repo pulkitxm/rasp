@@ -392,6 +392,9 @@ mod tests {
             assert!(found.contains(&action), "{text}: {found:?}");
         }
         std::fs::write(&file, "- uses: actions/checkout@v5\n- run: ./act\n").unwrap();
-        assert!(local_references(dir.path(), &[file]).is_empty());
+        assert_eq!(
+            local_references(dir.path(), &[file]),
+            [""; 0].map(std::path::PathBuf::from)
+        );
     }
 }

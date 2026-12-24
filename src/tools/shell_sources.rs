@@ -106,7 +106,7 @@ mod tests {
         let libs = ["lib/four.sh", "lib/one.sh", "lib/three.sh", "lib/two.sh"];
         assert_eq!(all("a b.sh"), [&["a.sh"], &libs[..]].concat());
         assert_eq!(all("lib/four.sh"), [&["a.sh"], &libs[1..]].concat());
-        assert!(all("a.sh").is_empty());
-        assert!(all("empty.sh").is_empty());
+        assert_eq!(all("a.sh"), [""; 0]);
+        assert_eq!(all("empty.sh"), [""; 0]);
     }
 }
