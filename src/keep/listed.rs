@@ -12,6 +12,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::Keep;
+use crate::engine::absolute;
 
 const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
@@ -248,7 +249,7 @@ fn is_signature(path: &Path) -> bool {
 }
 
 fn plain(path: &Path) -> Option<PathBuf> {
-    let path = std::path::absolute(path).ok()?;
+    let path = absolute(path).ok()?;
     Some(dunce::simplified(&path).to_path_buf())
 }
 
@@ -801,7 +802,7 @@ fn folder(dir: &Path) -> (Folder, Option<PathBuf>) {
     if let Some(notable) = notable {
         let above = dir.parent().filter(|above| known().walked(above).is_some());
         let above = above.map(Path::to_path_buf).or_else(|| {
-            let dir = std::path::absolute(dir).ok()?;
+            let dir = absolute(dir).ok()?;
             dir.parent().map(Path::to_path_buf)
         });
         return (read(dir, notable.into_iter()), above);
@@ -970,7 +971,7 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     } else if known().walked(dir).is_some() {
         node(dir, DEPTH_WITHOUT_GIT)
     } else {
-        node(std::path::absolute(path).ok()?.parent()?, DEPTH_WITHOUT_GIT)
+        node(absolute(path).ok()?.parent()?, DEPTH_WITHOUT_GIT)
     };
     if start.own.signed.contains(name) {
         return Some(Keep::Signed);
@@ -996,8 +997,8 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
             let top = above.find(|node| node.own.top);
             let whole = top.unwrap_or(&start).project.get_or_init(|| {
                 let top = match top {
-                    Some(top) => std::path::absolute(&top.dir).ok(),
-                    None => root_above(&std::path::absolute(path).ok()?),
+                    Some(top) => absolute(&top.dir).ok().map(Cow::into_owned),
+                    None => root_above(&absolute(path).ok()?),
                 };
                 top.as_deref().map(project)
             });

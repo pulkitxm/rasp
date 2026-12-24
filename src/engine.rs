@@ -729,6 +729,19 @@ fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     str::from_utf8(rest).ok().filter(|_| is_plain)
 }
 
+pub(crate) fn absolute(path: &Path) -> std::io::Result<Cow<'_, Path>> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let is_plain = cfg!(unix)
+        && bytes.strip_prefix(b"/").is_some_and(|rest| {
+            rest.split(|byte| *byte == b'/')
+                .all(|part| !matches!(part, b"" | b"."))
+        });
+    if is_plain {
+        return Ok(Cow::Borrowed(path));
+    }
+    std::path::absolute(path).map(Cow::Owned)
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
     if std::path::MAIN_SEPARATOR == '/'
         && let Some(rel) = below(root, path)
@@ -753,17 +766,13 @@ pub(crate) fn skip_by_name(rel: &str) -> bool {
         return true;
     }
     let lower = name.to_ascii_lowercase();
-    if lower.contains(".min.")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext == "map" || ext == "snap")
-    {
-        return true;
-    }
-    is_encrypted(&lower)
-        || lower
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| BINARY_EXTENSIONS.contains(&ext))
+    let Some((stem, ext)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    stem.contains('.') && lower.contains(".min.")
+        || !stem.is_empty() && matches!(ext, "map" | "snap")
+        || is_encrypted(&lower)
+        || BINARY_EXTENSIONS.contains(&ext)
 }
 
 pub(crate) fn is_encrypted(rel: &str) -> bool {
@@ -1626,6 +1635,56 @@ mod tests {
     use std::path::Path;
 
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn an_absolute_path_is_the_one_of_the_standard_library() {
+        let paths = [
+            "/a", "/a/b.c", "/a/../b", "/..", "/a/.b", "/a/b/", "/a//b", "/a/./b", "/a/.", "//a",
+            "///a", "/", "/.", "/./a", "a", "./a", "a/", "..",
+        ];
+        for path in paths.map(Path::new) {
+            let found = super::absolute(path).unwrap();
+            let wanted = std::path::absolute(path).unwrap();
+            assert_eq!(found.as_os_str(), wanted.as_os_str(), "{path:?}");
+        }
+        assert!(super::absolute(Path::new("")).ok().is_none());
+    }
+
+    #[test]
+    fn files_are_skipped_by_the_end_of_their_name() {
+        let skipped = [
+            "a.map",
+            "a/b.SNAP",
+            "a.min.js",
+            "a.MIN.js.gz",
+            "a.min.",
+            ".min.",
+            "a.b.map",
+            ".snap",
+            "a.png",
+            ".png",
+            "a/b.c/x.PNG",
+        ];
+        for name in skipped {
+            assert!(super::skip_by_name(name), "{name}");
+        }
+        let read = [
+            ".map",
+            "map",
+            "a.min",
+            "min.js",
+            "a.minimal.js",
+            "a.min.d/b.js",
+            "a",
+            "",
+            ".",
+            "a.",
+            "a.js",
+        ];
+        for name in read {
+            assert!(!super::skip_by_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_path_below_a_folder_is_cut_as_the_standard_library_does() {

@@ -6,8 +6,6 @@ use regex::Regex;
 use sha1::Sha1;
 use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
 
-use super::holds;
-
 const SHORTEST: usize = 32;
 const SIGNED_SOURCE: &str = "SignedSource<<";
 const SIGNING_TOKEN: &str = "<<SignedSource::*O*zOeWoEQle#+L!plEphiEmie@IsG>>";
@@ -30,8 +28,8 @@ static COG_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 pub(super) fn holds_own(text: &str, head: &str) -> bool {
-    holds(text, SIGNED_SOURCE) && is_signed_source(text)
-        || holds(text, "end generated code: output=") && holds_a_clinic_block(text)
+    holds!(text, SIGNED_SOURCE) && is_signed_source(text)
+        || holds!(text, "end generated code: output=") && holds_a_clinic_block(text)
         || holds_long_hex(head) && names_own_hash(text, head)
 }
 
@@ -60,7 +58,7 @@ fn holds_a_clinic_block(text: &str) -> bool {
 pub(super) fn holds_a_cog_block(text: &str) -> bool {
     use base64::Engine as _;
 
-    if !holds(text, "[[[end]]]") {
+    if !holds!(text, "[[[end]]]") {
         return false;
     }
 

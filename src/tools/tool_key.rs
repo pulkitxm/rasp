@@ -55,14 +55,11 @@ impl Key {
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
         let mut dirs = BTreeSet::new();
         for file in files {
-            let absolute = std::path::absolute(file).ok()?;
-            let Some(parent) = absolute.parent() else {
-                continue;
-            };
-            if !dirs.insert(parent.to_path_buf()) {
-                continue;
-            }
-            for dir in parent.ancestors() {
+            let absolute = crate::engine::absolute(file).ok()?;
+            for dir in absolute.ancestors().skip(1) {
+                if !dirs.insert(dir.to_path_buf()) {
+                    break;
+                }
                 self.candidates
                     .extend(names.iter().map(|name| dir.join(name)));
             }

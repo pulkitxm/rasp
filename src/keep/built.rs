@@ -14,8 +14,7 @@ struct Code {
     marks: usize,
 }
 
-pub(super) fn by_content(rel: &str, text: &str) -> Option<Keep> {
-    let lang = Lang::detect(rel);
+pub(super) fn by_content(lang: Lang, text: &str) -> Option<Keep> {
     let is_script = lang == Lang::JavaScript;
     if is_script || lang == Lang::Css {
         if is_minified(text, is_script) {

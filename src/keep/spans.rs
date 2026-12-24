@@ -37,9 +37,7 @@ static UUENCODED: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^begin(?:-base64)? [0-7]{3,4} \S.*$").ok());
 
 const TRIGGERS: &[&str] = &[
-    "ENC[",
     "$ANSIBLE_VAULT;",
-    ".eyJ",
     "$2",
     "$argon2",
     "$scrypt$",
@@ -171,16 +169,21 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
     }
 }
 
+fn holds_a_dollar_mark(text: &str) -> bool {
+    memchr::memchr(b'$', text.as_bytes()).is_some()
+        && TRIGGER.as_ref().is_some_and(|re| re.is_match(text))
+}
+
 fn sealed(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = Vec::new();
     let mut signed = Vec::new();
-    if find_from(text, 0, "BEGIN ").is_some() {
+    if holds!(text, "BEGIN ") {
         armour(text, &mut found, &mut signed);
     }
-    if find_from(text, 0, "begin").is_some() {
+    if holds!(text, "begin") {
         uuencoded(text, &mut found);
     }
-    if TRIGGER.as_ref().is_some_and(|re| re.is_match(text)) {
+    if holds!(text, "ENC[") || holds!(text, ".eyJ") || holds_a_dollar_mark(text) {
         found.extend(
             SEALED
                 .iter()
@@ -384,7 +387,7 @@ pub(crate) fn damaged(before: &str, after: &str) -> Option<Keep> {
 }
 
 pub(super) fn holds_signed(text: &str) -> Option<Keep> {
-    (super::holds(text, SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
+    (holds!(text, SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
 }
 
 #[cfg(test)]
