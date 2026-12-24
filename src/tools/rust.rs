@@ -1009,9 +1009,12 @@ fn placed(root: &Path, workspace: &Path, name: &str) -> String {
 
 fn cargo_error(stderr: &str) -> Option<String> {
     let lines: Vec<&str> = stderr.lines().collect();
+    let compiled = lines
+        .iter()
+        .any(|line| line.starts_with("error: could not compile"));
     let mut errors = lines.iter().enumerate().filter_map(|(at, line)| {
         let text = line.strip_prefix("error: ")?;
-        let is_own = !text.starts_with("process didn't exit successfully")
+        let is_own = !(compiled && text.starts_with("process didn't exit successfully"))
             && !text.starts_with("could not compile");
         is_own.then_some((text, at))
     });
@@ -1259,6 +1262,30 @@ mod tests {
             None
         );
         assert_eq!(relative_inside(&plain, &plain), None);
+    }
+
+    #[test]
+    fn the_line_of_a_compiler_wrapper_is_not_an_error_of_cargo() {
+        let wrapper =
+            "error: process didn't exit successfully: `rustc --crate-name a` (exit status: 1)";
+        let compile = "error: could not compile `a` (lib) due to 1 previous error";
+        let build = "error: failed to run custom build command for `b v0.1.0`";
+        assert_eq!(cargo_error(&format!("{wrapper}\n{compile}\n")), None);
+        assert_eq!(
+            cargo_error(&format!("{wrapper}\n{compile}\n{build}\n")).as_deref(),
+            Some(build)
+        );
+        assert_eq!(cargo_error(wrapper).as_deref(), Some(wrapper));
+        for crash in ["signal: 9, SIGKILL: kill", "exit status: 101"] {
+            let text = format!(
+                "{wrapper}\n{compile}\nerror: process didn't exit successfully: `rustc` ({crash})\nerror: could not compile `b` (lib)\n"
+            );
+            assert_eq!(cargo_error(&text), None);
+            assert_eq!(
+                killed_targets(&text).as_deref(),
+                Some("error: could not compile `b` (lib)")
+            );
+        }
     }
 
     #[test]

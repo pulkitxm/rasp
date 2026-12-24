@@ -30,6 +30,7 @@ fn lint_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, 
         .envs(env.iter().copied())
         .current_dir(root)
         .env("NO_COLOR", "1")
+        .env("CARGO_TERM_COLOR", "always")
         .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap();
