@@ -374,6 +374,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportEqualsDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSExternalModuleReference<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["require(", group(&soft_block_indent(&self.expression())), ")"]);
+        let breaks =
+            f.comments().comments_in_range(self.span.start, self.span.end).iter().any(|comment| {
+                is_own_line_or_end_of_line_comment(comment) || comment.is_multiline_block()
+            });
+        if breaks {
+            write!(f, ["require(", group(&soft_block_indent(&self.expression())), ")"]);
+        } else {
+            write!(f, ["require(", self.expression(), ")"]);
+        }
     }
 }

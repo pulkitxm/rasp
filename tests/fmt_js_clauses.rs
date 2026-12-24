@@ -7,16 +7,16 @@ use std::path::Path;
 
 use prettier_options::{assert_formats_to, assert_matches_prettier, format_stdin, prettier};
 
-const NESTED_PATTERNS_IN_SIGNATURES: &str = r#"declare function f({ a, it: { b } }: T, c: number): void;
+const NESTED_PATTERNS_IN_SIGNATURES: &str = "declare function f({ a, it: { b } }: T, c: number): void;
 declare function f(c: number, { a, it: { b } }: T): void;
 class A { constructor({ a, it: { b } }: T, c); constructor(private x = { a: { b } }) {} set x({ a, it: { b } }) {} }
 declare function f(this: Z, { a, it: { b } }: T): void;
 declare function f(/* c */ { a, it: { b } }: T): void;
 declare function f({ a, it: { b } }: T, ...d): void;
 type A = { m: ({ a, it: { b } }: T, c) => void };
-"#;
+";
 
-const LINE_COMMENTS_BEHIND_THE_PARENTHESIS_OF_SIGNATURES: &str = r#"interface A { <B, D = E<B>>( // é
+const LINE_COMMENTS_BEHIND_THE_PARENTHESIS_OF_SIGNATURES: &str = "interface A { <B, D = E<B>>( // é
  a?: B, b: D): D }
 interface A { <B>( // c
  a?: B): D }
@@ -41,9 +41,9 @@ interface A { <B>( // c
 
  // d
  a: B): D }
-"#;
+";
 
-const LINE_COMMENTS_IN_PARENTHESES_OF_OPERANDS: &str = r#"type A = | (// é
+const LINE_COMMENTS_IN_PARENTHESES_OF_OPERANDS: &str = "type A = | (// é
  B | C) | D;
 interface F { a: (// c
  | {
@@ -62,7 +62,7 @@ function f(a: (// c
 type A = F<(// c
  | {
  a: 1} | {b: 1}) & D>;
-"#;
+";
 
 const OPERATORS_IN_CASTS: &str = r#"x = foo ? c.d.update(sourceMapString).digest("hex", /** @type {T} */ (compilation.outputOptions.hashFunction), 1,2) : null;
 {const h = /** @type {string} */ (u && createHash(/** @type {Algorithm} */ (compilation.outputOptions.hashFunction)).update(sourceMapString).digest("heaccountIsActive"));}
@@ -101,7 +101,7 @@ do {} while (/** @type {string} */ (requestCarriesTheTokenOfTheSession && sessio
 x = /** @type {string} */ (requestCarriesTheTokenOfTheSession % sessionIsNotOlderThanTheLimit * 3 == 4);
 "#;
 
-const COMMENTS_BEHIND_KEYWORDS: &str = r#"do {} // é
+const COMMENTS_BEHIND_KEYWORDS: &str = "do {} // é
  while (a);
 do {} while // c
  (a);
@@ -186,7 +186,7 @@ do {} while // c
  (a); b;
 do {} while // c
  (/* d */ a);
-"#;
+";
 
 const COMMENTS_AROUND_TYPES_AND_HERITAGE: &str = r#"class A extends // é
  B {}
@@ -710,6 +710,7 @@ export { type
 b as c2 };
 export { type // c
 b };
+import someLongName = require("some-long-module-name/with/a/path");
 "#;
 
 const COMMENTS_INSIDE_SPECIFIERS_THAT_PRETTIER_MOVES_AGAIN: &str = r#"import { a, b as
