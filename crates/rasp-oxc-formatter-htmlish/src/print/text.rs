@@ -35,7 +35,13 @@ pub fn write_text<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'_, 
     }
     if parent.script_like {
         write!(f, prefix);
-        write_dedented_lines(trim_preserving_indentation(value), f);
+        match value.trim_ascii_end().split_once('\n') {
+            Some((first, rest)) if !first.trim_ascii().is_empty() => {
+                write!(f, [text(first.trim_ascii()), hard_line_break()]);
+                write_dedented_lines(rest, f);
+            }
+            _ => write_dedented_lines(trim_preserving_indentation(value), f),
+        }
         write!(f, suffix);
         return;
     }

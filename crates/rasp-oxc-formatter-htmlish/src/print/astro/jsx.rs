@@ -116,14 +116,18 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             // A name JSX cannot read, or with type arguments (`C<T>`): as written;
             // the host's children element's name too, which JS would print without its tags.
             // Not laid out then (the plugin formats it): JS telling the children element by its offset would lay it out
-            if source[t[id].span.start as usize..].starts_with("</")
+            let before_name = Span::new(t[id].span.start, el.name.start).slice(source);
+            let closes_oddly = el.end_tag.is_some_and(|tag| {
+                let tag = tag.span.slice(source);
+                tag.strip_prefix("</")
+                    .and_then(|tag| tag.trim_start().strip_prefix(name))
+                    .is_none_or(|after| after.trim() != ">")
+            });
+            if closes_oddly
+                || before_name.contains('/')
                 || name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
-                || el.end_tag.is_some_and(|tag| {
-                    let tag = &tag.span.slice(source)[1..];
-                    tag.contains("/*") || tag.contains("//")
-                })
             {
                 as_written(t, id, s, f);
                 return;

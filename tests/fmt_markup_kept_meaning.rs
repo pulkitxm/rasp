@@ -99,6 +99,8 @@ fn words_around_a_comment_and_a_style_stay_apart() {
 fn an_astro_end_tag_keeps_its_comment() {
     assert_formats("a.astro", "<p>a</* c *//p>\n", "<p>a</* c *//p>\n");
     assert_formats("a.astro", "<p>a</* c */ /p>\n", "<p>a</* c */ /p>\n");
+    assert_formats("a.astro", "<p>a</p b>\n", "<p>a</p b>\n");
+    assert_formats("a.astro", "<p>a</p\n>\n", "<p>a</p>\n");
 }
 
 #[test]
@@ -169,5 +171,14 @@ fn a_comment_in_an_attribute_of_an_astro_component_stays_there() {
         "a.astro",
         "<C a // x\n b>c <b>d</b></C>\n",
         "<C\n  a // x\n  b\n>c <b>d</b>\n</C>\n",
+    );
+}
+
+#[test]
+fn text_after_a_comment_in_a_vue_svg_style_does_not_move_right_each_time() {
+    assert_formats(
+        "a.vue",
+        "<template><svg><style><!-- c -->a\n  b\n    c</style></svg></template>\n",
+        "<template>\n  <svg>\n    <style>\n      <!-- c -->a\n      b\n        c\n    </style>\n  </svg>\n</template>\n",
     );
 }
