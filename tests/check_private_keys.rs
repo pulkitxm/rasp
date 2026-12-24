@@ -885,16 +885,23 @@ fn an_encrypted_key_in_lines_with_long_prefixes_is_found() {
         (
             "sys.log",
             key.lines()
-                .map(|line| format!("{long}{long}{line}\r\n"))
-                .collect::<String>(),
+                .map(|line| [long, long, line, "\r\n"].concat())
+                .collect::<Vec<_>>()
+                .concat(),
         ),
         (
             "docker.json.log",
             key.lines()
                 .map(|line| {
-                    format!("{{\"log\":\"{line}\\n\",\"stream\":\"stdout\",\"time\":\"2026-01-02T03:04:05.678901234Z\"}}\n")
+                    [
+                        "{\"log\":\"",
+                        line,
+                        "\\n\",\"stream\":\"stdout\",\"time\":\"2026-01-02T03:04:05.678901234Z\"}\n",
+                    ]
+                    .concat()
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .concat(),
         ),
     ];
     for (file, text) in &files {
