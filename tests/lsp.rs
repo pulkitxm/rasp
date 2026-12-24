@@ -647,7 +647,7 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
     for finding in from_project_runs(dir.path(), "back.py") {
         assert!(back.contains(&finding), "{finding:?}");
     }
-    assert!(!back.is_empty());
+    assert_ne!(back, []);
 }
 
 #[test]
