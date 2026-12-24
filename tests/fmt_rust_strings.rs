@@ -129,6 +129,14 @@ fn a_visible_type_and_a_single_colon_stay() {
         ("s!(const _//\n:u;);\n", "would add a `:`"),
         ("s!(const _:/**/u;);\n", "would add a `:`"),
         ("const D:/* e */ ::f::G = 1;\n", "would add a `:`"),
+        (
+            "fn a() -> u8 {\n    (#[allow(arithmetic_overflow)] (1u8 + 255u8))\n}\n",
+            "drops an attribute",
+        ),
+        (
+            "fn a() {\r\n    b((# [cfg(c)]\r\n    (|| 3)))\r\n}",
+            "drops an attribute",
+        ),
     ] {
         let (code, printed, text) = fmt(project.path(), source);
         assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");

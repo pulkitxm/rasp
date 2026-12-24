@@ -830,15 +830,19 @@ fn with_joined_fields(text: &str) -> String {
 }
 
 fn with_one_derive(text: &str) -> String {
+    let text = text.replace("derive (", "derive(");
     let mut parts = text.split("#[derive(");
     let mut merged = parts.next().unwrap_or_default().to_owned();
+    let mut is_behind_derive = false;
     for part in parts {
-        if let Some(before) = merged.trim_end().strip_suffix(")]") {
+        let before = merged.trim_end().strip_suffix(")]");
+        if let Some(before) = before.filter(|_| is_behind_derive) {
             merged = format!("{before}, ");
         } else {
             merged.push_str("#[derive(");
         }
         merged.push_str(part);
+        is_behind_derive = part.matches(")]").count() == 1;
     }
     merged
 }
@@ -852,7 +856,7 @@ fn drop_empty_parts(tokens: &mut Vec<Token>) {
             .iter()
             .find(|token| !matches!(token, Token::Comment(_)));
         let is_empty = is(here, &["where"]) && is(next, &["{", ";"])
-            || is(here, &[":"]) && is(next, &["{"])
+            || is(here, &[":"]) && is(next, &["{", ",", ">", "="])
             || is(here, &["in"]) && is(next, &["self", "super", "crate"]);
         let derives_nothing = derive
             .iter()
@@ -921,8 +925,15 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         units.sort_unstable();
         units.retain(|unit| unit != "\"C\"" && unit != "use");
         let mut comments = comment_words(&tokens);
-        comments.sort_unstable();
-        units.extend(comments);
+        for comment in &mut comments {
+            *comment = comment.replace("/*", " ").replace("*/", " ");
+        }
+        let mut words: Vec<String> = comments
+            .iter()
+            .flat_map(|comment| comment.split_whitespace().map(str::to_owned))
+            .collect();
+        words.sort_unstable();
+        units.extend(words);
         let marks = [",", "{", "}", ";", "use"];
         imported.retain(|unit| !marks.contains(&unit.as_str()));
         units.extend(imported);
@@ -2536,6 +2547,18 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (rust, "fn i() where {}", "fn i() {}\n"),
     (rust, "pub(in self)struct F{}", "pub(self) struct F {}\n"),
     (rust, "trait S:\n{\n}", "trait S {}\n"),
+    (
+        rust,
+        "trait r<>where J:{}",
+        "trait r where\n    J:,\n{\n}\n",
+    ),
+    (rust, "struct S<T: /* */> {\n}", "struct S<T /* */> {}\n"),
+    (rust, "fn n(){//4\n;/*k*/}", "fn n() { //4 /*k*/\n}\n"),
+    (
+        rust,
+        "#[e()\t]#[derive (g)]mod o{}",
+        "#[e()]\n#[derive(g)]\nmod o {}\n",
+    ),
     (
         rust,
         "#[e()]# [derive()]enum o{}",

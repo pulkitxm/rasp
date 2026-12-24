@@ -326,6 +326,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if loose_paths(text) < loose_paths(&formatted) {
         bail!("rustfmt would add a `:` to this file, so it was left as it was");
     }
+    if attributes(text) > attributes(&formatted) {
+        bail!("rustfmt drops an attribute from this file, so it was left as it was");
+    }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if formatted != text
         && formatted == body.replace("\r\n", "\n")
@@ -367,6 +370,17 @@ fn loose_paths(text: &str) -> usize {
         before.ends_with(':') && after.starts_with(':') && !after.starts_with("::")
     });
     paths.count() + parted.count()
+}
+
+fn attributes(text: &str) -> usize {
+    let opened = text.match_indices('#').filter_map(|(at, sign)| {
+        let rest = text.get(at + sign.len()..)?.trim_start();
+        let rest = rest.strip_prefix('!').unwrap_or(rest).trim_start();
+        Some(rest.strip_prefix('[')?.trim_start())
+    });
+    opened
+        .filter(|name| !name.starts_with("derive") && !name.starts_with("doc"))
+        .count()
 }
 
 fn visible_types(text: &str) -> usize {
