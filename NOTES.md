@@ -5,3 +5,5 @@
 - The parser alone never decides for a database that a setting or a name contradicts. A broken file of a MySQL project stays unread instead of passing as `clickhouse`.
 - The three lints that clippy gained in Rust 1.101 are allowed in the vendored oxc crates, which keep the code of their upstream.
 - `rasp fmt --check` ends with 0 for a file that is not UTF-8, and `rasp lint` ends with 0 for a SQL file over `large_file_skip_byte_limit`. Both name the file. This was so before.
+- A file that both Postgres and MySQL can read, with a `#>` or `#-` in a statement, stays unread when nothing in the project says which one it is. A guess would either miss code or change a comment.
+- `SELECT a # b` counts as an operator only where a setting or a name shows Postgres. Comments with `#` are far more common, so a driver alone is not enough. In that case no fix moves text over the `#`.
