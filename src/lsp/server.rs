@@ -608,9 +608,13 @@ impl Server {
 
     fn saved(&mut self, params: &DidSaveTextDocumentParams) {
         let uri = &params.text_document.uri;
-        let is_config = file_path(uri).is_some_and(|path| is_config(&path) || is_settings(&path));
+        let is_config = file_path(uri).is_some_and(|path| is_config(&path));
         if is_config {
             self.refresh();
+        } else if file_path(uri).is_some_and(|path| is_settings(&path)) {
+            for document in self.documents.values_mut() {
+                document.look_again();
+            }
         }
         let folder = file_path(uri).map(|path| self.folder_of(&path));
         if let Some(document) = self.documents.get_mut(uri) {
@@ -809,7 +813,7 @@ impl Server {
         }
         let was_doubtful = slot == Slot::Disk && document.doubted.take().is_some();
         if was_doubtful && is_unsaved {
-            document.forget_failures();
+            document.put_off_failures();
         } else if !is_unsaved {
             drop(document.results.insert(slot, analysis));
         }

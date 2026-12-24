@@ -596,6 +596,13 @@ fn settings_of(
     }
 }
 
+pub(crate) fn reads_ignore_files(file: &Path) -> bool {
+    discover(&[file.into()], &[], |_, resolver| {
+        resolver.root_settings().file_resolver.respect_gitignore
+    })
+    .unwrap_or_default()
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Discovered {
     pub(crate) blocks: Blocks,

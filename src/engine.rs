@@ -550,27 +550,17 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
         })
 }
 
-const IGNORE_FILES: [&str; 3] = [".raspignore", ".ignore", ".gitignore"];
-
 pub(crate) fn is_left_out(
     start: &Path,
     file: &Path,
-    reads: impl Fn(&str, &Path) -> bool + Copy,
+    configure: impl FnOnce(&mut ignore::WalkBuilder),
 ) -> bool {
-    file.ancestors()
-        .take_while(|path| *path != start)
-        .any(|path| {
-            IGNORE_FILES
-                .into_iter()
-                .flat_map(|name| path.ancestors().skip(1).map(move |dir| (name, dir)))
-                .filter(|(name, dir)| reads(name, dir))
-                .find_map(|(name, dir)| {
-                    let (rules, _) = ignore::gitignore::Gitignore::new(dir.join(name));
-                    let matched = rules.matched(path, path != file);
-                    (!matched.is_none()).then_some(matched.is_ignore())
-                })
-                .unwrap_or_default()
-        })
+    let mut builder = ignore::WalkBuilder::new(start);
+    configure(&mut builder);
+    let matcher = builder.build_matchers().pop();
+    matcher
+        .zip(file.strip_prefix(start).ok())
+        .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
 }
 
 pub(crate) fn is_excluded(root: &Path, file: &Path, config: &Config) -> bool {

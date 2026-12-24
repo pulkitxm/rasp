@@ -606,6 +606,7 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
     let dir = project(&[
         ("rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
         (".ignore", "back.py\nleft.py\nleft.ts\n"),
+        (".eslintignore", "old.js\n"),
         (".raspignore", "!back.py\nown/\n"),
         (".gitignore", "node_modules/\n"),
         ("back.py", python),
@@ -614,6 +615,9 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
         ("own/a.js", script),
         ("own/a.py", python),
         ("gen/a.js", script),
+        ("gen/a.py", python),
+        ("dist/a.py", python),
+        ("old.js", script),
         ("build/a.js", script),
         ("coverage/a.ts", script),
         ("vendor/a.js", script),
@@ -633,7 +637,11 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
         ("left.ts", 1),
         ("own/a.js", 1),
         ("own/a.py", 0),
+        ("back.py", 1),
         ("gen/a.js", 1),
+        ("gen/a.py", 0),
+        ("dist/a.py", 0),
+        ("old.js", 2),
         ("build/a.js", 1),
         ("coverage/a.ts", 1),
         ("vendor/a.js", 0),
@@ -645,11 +653,53 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
         assert_eq!(found, from_project_runs(dir.path(), name), "{name}");
         assert_eq!(found.len(), count, "{name}");
     }
-    let back = open("back.py");
-    for finding in from_project_runs(dir.path(), "back.py") {
-        assert!(back.contains(&finding), "{finding:?}");
+}
+
+#[test]
+fn an_ignore_file_that_a_linter_does_not_read_hides_nothing() {
+    let python = "import os\n";
+    let script = "debugger;\n";
+    let home = project(&[
+        (".gitignore", "*\n"),
+        ("work/.git/HEAD", ""),
+        ("work/ruff.toml", "respect-gitignore = false\n"),
+        ("work/.ignore", "/a.py\n"),
+        ("work/a.py", python),
+        ("work/build/a.js", script),
+        ("work/coverage/a.py", python),
+        ("work/a.js", script),
+    ]);
+    let dir = home.path().join("work");
+    let mut client = Client::start(&dir, &json!({}));
+    for (name, rule) in [
+        ("a.py", "ruff/F401"),
+        ("coverage/a.py", "ruff/F401"),
+        ("a.js", "oxlint/eslint/no-debugger"),
+        ("build/a.js", "oxlint/eslint/no-debugger"),
+    ] {
+        let path = dir.join(name);
+        client.open(&path, &std::fs::read_to_string(&path).unwrap());
+        assert!(rules(&client.published(&path, 1)).contains(&rule), "{name}");
+        let whole = from_project_runs(&dir, name);
+        assert!(whole.iter().any(|found| found.0 == rule), "{name}");
     }
-    assert_ne!(back, []);
+}
+
+#[test]
+fn a_config_that_cannot_be_read_is_said_in_a_skipped_folder_too() {
+    let dir = project(&[
+        ("rasp.toml", "[files]\nvendored = true\nbroken\n"),
+        ("vendor/a.py", "import os\n"),
+        ("node_modules/a.js", "debugger;\n"),
+    ]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in ["vendor/a.py", "node_modules/a.js"] {
+        let path = dir.path().join(name);
+        client.open(&path, &std::fs::read_to_string(&path).unwrap());
+        let found = client.published(&path, 1);
+        assert!(!found.is_empty(), "{name}");
+        assert!(rules(&found).iter().all(|rule| *rule == "rasp/unchecked"));
+    }
 }
 
 #[test]
@@ -709,6 +759,8 @@ fn an_image_file_that_was_empty_is_linted_after_its_first_save() {
     });
     let found = found["params"]["diagnostics"].as_array().unwrap();
     assert_eq!(rules(found), ["hadolint/DL3006"]);
+    client.replace(&path, 3, "F\n");
+    assert_eq!(rules(&client.published(&path, 3)), ["hadolint/DL3006"]);
 }
 
 #[test]
@@ -1736,7 +1788,9 @@ fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
         "workspace/didChangeWatchedFiles",
         &json!({ "changes": [{ "uri": client::uri(&config), "type": 2 }] }),
     );
-    drop(client.wait(|message| is_broken(message, 0)));
+    drop(client.wait(|message| {
+        is_broken(message, 1) && message["params"]["diagnostics"][0]["severity"] == 3
+    }));
 }
 
 #[test]
@@ -1757,6 +1811,68 @@ fn a_saved_config_that_another_config_extends_takes_effect() {
     let after = client.published(&path, 1);
     assert!(rules(&after).contains(&"ruff/W291"), "{after:?}");
     assert!(!rules(&after).contains(&"ruff/F401"), "{after:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_data_file_keeps_what_a_linter_said_and_lets_it_finish() {
+    let dir = project(&[("a.sh", "echo 1\n"), ("data.json", "{}\n")]);
+    let missing = dir.path().join("nowhere");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &missing)]);
+    let path = dir.path().join("a.sh");
+    let uri = uri(&path);
+    client.open(&path, "echo 1\n");
+    drop(client.wait(|message| {
+        let found = message["params"]["diagnostics"].as_array();
+        message["params"]["uri"] == uri.as_str() && found.is_some_and(|found| !found.is_empty())
+    }));
+    client.replace(&path, 2, "echo 2\n");
+    assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
+    client.save(&dir.path().join("data.json"));
+    assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
+}
+
+#[test]
+fn python_goes_by_the_excludes_of_ruff() {
+    let python = "import os\nx = {  }\n";
+    let script = "#!/usr/bin/env python3\nimport os\nx = {  }\n";
+    let notes = "# Notes\n\n```python\nf( 1 )\n```\n";
+    let dir = project(&[
+        ("ruff.toml", "extend-exclude = [\"sk\"]\n"),
+        ("sk/x.pyw", python),
+        ("sk/tool", script),
+        ("sk/x.md", notes),
+        ("build/x.py", python),
+        ("x.md", notes),
+    ]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let output = cli(dir.path(), &["fmt", "--list-different"]);
+    let changed = String::from_utf8(output.stdout).unwrap();
+    for (name, is_covered) in [
+        ("sk/x.pyw", false),
+        ("sk/tool", false),
+        ("sk/x.md", false),
+        ("build/x.py", true),
+        ("x.md", true),
+    ] {
+        let path = dir.path().join(name);
+        client.open(&path, &std::fs::read_to_string(&path).unwrap());
+        let found = client.published(&path, 1);
+        let is_found = rules(&found).contains(&"ruff/F401");
+        assert_eq!(is_found, name == "build/x.py", "{name}");
+        let is_formatted = client.format(&path).unwrap() != json!([]);
+        assert_eq!(is_formatted, is_covered, "{name}");
+        assert_eq!(
+            changed.lines().any(|line| line == name),
+            is_covered,
+            "{name}"
+        );
+    }
+    let said = client.wait(|message| {
+        let said = message["params"]["message"].as_str();
+        said.is_some_and(|said| said.contains("rasp lint"))
+    });
+    assert_eq!(said["method"], "window/logMessage");
 }
 
 #[test]

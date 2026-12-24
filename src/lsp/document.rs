@@ -94,6 +94,13 @@ impl Document {
         }
     }
 
+    pub(super) fn look_again(&mut self) {
+        if self.is_file && !self.is_lost {
+            let soon = Instant::now() + GATHERING;
+            self.due = self.due.or(Some(soon));
+        }
+    }
+
     pub(super) fn lose(&mut self, generation: u64) {
         self.generation = generation;
         self.is_lost = true;
@@ -119,9 +126,13 @@ impl Document {
         }
     }
 
-    pub(super) fn forget_failures(&mut self) {
-        if let Some(disk) = self.results.get_mut(&Slot::Disk) {
+    pub(super) fn put_off_failures(&mut self) {
+        let disk = self.results.get_mut(&Slot::Disk);
+        if let Some(disk) = disk.filter(|disk| disk.is_broken()) {
             disk.found.retain(|found| found.rule != UNCHECKED);
+            disk.found.push(Found::waiting(
+                "rasp lints this file again once it is saved to disk",
+            ));
         }
     }
 

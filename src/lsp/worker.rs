@@ -101,7 +101,7 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
 pub(super) const ASIDE: &str = "note: ";
 
 pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
-    if is_outside(Kind::Check, job) {
+    if is_unformatted(job) {
         _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::stdout().lock())?;
         writeln!(
             std::io::stderr().lock(),
@@ -110,20 +110,43 @@ pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
         )?;
         return Ok(ExitCode::SUCCESS);
     }
+    let has_blocks = job.file.extension().is_some_and(|ext| ext == "md");
     let args = ["rasp", "fmt", "--stdin-filepath"]
         .into_iter()
         .map(OsString::from)
         .chain([job.file.as_os_str().to_owned()])
-        .chain(only_python(&job.file))
+        .chain(only_python(&job.file).or_else(|| has_blocks.then(|| "--force-exclude".into())))
         .chain(rest);
     crate::cli::run_with(args)
 }
 
 fn only_python(file: &Path) -> Option<OsString> {
-    crate::python::is_python(file).then(|| "--force-exclude".into())
+    crate::cli::formats_as_python(file).then(|| "--force-exclude".into())
 }
 
-fn state(kind: Kind, job: &Job) -> State {
+fn is_unformatted(job: &Job) -> bool {
+    if !crate::cli::formats_as_python(&job.file) {
+        return is_outside(Kind::Check, job);
+    }
+    is_outside(Kind::Lint, job)
+        || crate::config::load(&job.folder, None).is_ok_and(|loaded| {
+            crate::engine::is_excluded(&loaded.root, &job.file, &loaded.config)
+                || crate::engine::is_left_out(base(job), &job.file, |builder| {
+                    _ = builder
+                        .standard_filters(false)
+                        .parents(true)
+                        .add_custom_ignore_filename(".raspignore");
+                })
+        })
+}
+
+fn base(job: &Job) -> &Path {
+    let mut above = job.file.ancestors().skip(1);
+    let top = above.find(|dir| !job.inside && dir.join(".git").exists());
+    top.unwrap_or(&job.folder)
+}
+
+fn state(kind: Kind, job: &Job, was_external: bool) -> State {
     if !job.file.is_file() {
         return State::Missing;
     }
@@ -135,7 +158,7 @@ fn state(kind: Kind, job: &Job) -> State {
     if kinds.iter().all(|kind| is_outside(*kind, job)) {
         return State::Outside;
     }
-    let external = kind == Kind::Lint && is_external(&job.file);
+    let external = kind == Kind::Lint && (was_external || is_external(&job.file));
     match job.source {
         Source::Buffer if external && job.fix.is_empty() => State::External,
         Source::Disk if !external => State::NotExternal,
@@ -191,12 +214,13 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
     let marked = job.marked || is_marked(&job.file);
+    let was_external = is_external(&job.file);
     if job.source == Source::Buffer {
         let mark = if marked { MARK_BYTES } else { &[] };
         let text = [mark, job.text.as_bytes()].concat();
         rasp_write::hold(rasp_write::names_of(&job.file), text);
     }
-    let state = state(kind, job);
+    let state = state(kind, job, was_external);
     if state != State::Done {
         return Trailer {
             state,
@@ -287,36 +311,47 @@ fn command(kind: Kind, file: &Path, fix: bool) -> Option<String> {
 fn is_outside(kind: Kind, job: &Job) -> bool {
     let folder = job.folder.as_path();
     let file = job.file.as_path();
-    let loaded = crate::config::load(folder, None).ok();
-    let vendored = loaded
-        .as_ref()
-        .is_some_and(|loaded| loaded.config.files.vendored);
-    let top = file
-        .ancestors()
-        .skip(1)
-        .find(|dir| dir.join(".git").exists())
-        .unwrap_or(folder);
-    let base = if job.inside { folder } else { top };
-    let is_lint = kind == Kind::Lint;
-    let is_python = crate::python::is_python(file);
-    let reads = |name: &str| match name {
-        ".raspignore" => !is_lint || is_python,
-        ".ignore" => !is_lint || is_python || crate::tools::linter(file).is_some(),
-        _ => true,
+    let Ok(loaded) = crate::config::load(folder, None) else {
+        return false;
     };
-    if crate::engine::is_left_out(base, file, |name, dir| {
-        reads(name) && (name != ".gitignore" || (dir != top && top.starts_with(dir)))
-    }) {
+    let vendored = loaded.config.files.vendored;
+    let base = base(job);
+    if kind != Kind::Lint {
+        return crate::engine::is_in_pruned_dir(base, file, vendored)
+            || crate::engine::is_excluded(&loaded.root, file, &loaded.config)
+            || crate::engine::is_left_out(base, file, |builder| {
+                _ = builder
+                    .standard_filters(false)
+                    .ignore(true)
+                    .parents(true)
+                    .add_custom_ignore_filename(".raspignore");
+            });
+    }
+    if is_vendored(base, file, vendored) {
         return true;
     }
-    if is_lint {
-        return is_vendored(base, file, vendored)
-            || crate::engine::is_in_pruned_dir(base, file, vendored)
-                && crate::engine::is_left_out(base, file, |name, _| reads(name));
+    let by_git = crate::engine::is_in_pruned_dir(base, file, vendored);
+    if crate::oxlint::is_lintable(file) {
+        let is_in_repository = base
+            .ancestors()
+            .any(|dir| dir.join(".git").exists() || dir.join(".jj").exists());
+        return crate::engine::is_left_out(base, file, |builder| {
+            _ = builder
+                .standard_filters(false)
+                .parents(true)
+                .git_ignore(by_git)
+                .git_exclude(by_git)
+                .require_git(is_in_repository)
+                .add_custom_ignore_filename(".eslintignore");
+        });
     }
-    crate::engine::is_in_pruned_dir(base, file, vendored)
-        || loaded
-            .is_some_and(|loaded| crate::engine::is_excluded(&loaded.root, file, &loaded.config))
+    crate::engine::is_left_out(base, file, |builder| {
+        _ = builder
+            .hidden(false)
+            .git_ignore(by_git)
+            .git_exclude(by_git)
+            .git_global(by_git);
+    }) && (!crate::cli::formats_as_python(file) || crate::python::reads_ignore_files(file))
 }
 
 fn is_vendored(base: &Path, file: &Path, vendored: bool) -> bool {

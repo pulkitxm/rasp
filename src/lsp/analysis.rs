@@ -15,6 +15,8 @@ use crate::engine::ToolFailure;
 
 pub(super) const UNCHECKED: &str = "rasp/unchecked";
 
+const LEFT_OUT_BY_RUFF: &str = "No Python files found under the given path(s)";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Found {
     pub(super) span: Range<usize>,
@@ -54,6 +56,15 @@ fn unchecked(message: impl Into<String>) -> Found {
         message: message.into(),
         repairs: Vec::new(),
         fixable: false,
+    }
+}
+
+impl Found {
+    pub(super) fn waiting(reason: &str) -> Self {
+        Self {
+            severity: DiagnosticSeverity::INFORMATION,
+            ..unchecked(reason)
+        }
     }
 }
 
@@ -130,11 +141,9 @@ impl Analysis {
         if trailer.state != State::Done {
             let mut found = Vec::new();
             if trailer.state == State::Missing && kind == Kind::Check {
-                let reason = "rasp checks this file once it is saved to disk";
-                found.push(Found {
-                    severity: DiagnosticSeverity::INFORMATION,
-                    ..unchecked(reason)
-                });
+                found.push(Found::waiting(
+                    "rasp checks this file once it is saved to disk",
+                ));
             }
             return Self {
                 found,
@@ -186,6 +195,17 @@ impl Analysis {
         }
         let mut notes = said(stderr, "warning: ");
         notes.retain(|note| trailer.unchecked.iter().all(|item| item.reason != *note));
+        if kind == Kind::Lint
+            && reasons.is_empty()
+            && document.diagnostics.is_empty()
+            && notes.iter().any(|note| note == LEFT_OUT_BY_RUFF)
+        {
+            return Self {
+                notes: skipped(kind, State::Outside, names),
+                state: State::Outside,
+                ..Self::default()
+            };
+        }
         let mut found: Vec<Found> = reasons
             .into_iter()
             .map(|reason| (reason, true))
