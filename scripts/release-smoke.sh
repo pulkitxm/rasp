@@ -18,17 +18,6 @@ version=$(awk -F'"' '/^version = / { print $2; exit }' "$root/Cargo.toml")
 fixture="$root/tests/fixtures/release-smoke"
 started=$SECONDS
 
-wrap=()
-if [[ "$archive" == *x86_64-apple-darwin* && "$(uname -m)" == arm64 ]]; then
-  if arch -x86_64 /usr/bin/true 2>/dev/null; then
-    wrap=(arch -x86_64)
-    echo "running the x86_64 binary under Rosetta on $(uname -m)"
-  else
-    echo "skipped: x86_64-apple-darwin needs Rosetta on this arm64 runner and arch -x86_64 /usr/bin/true failed"
-    exit 0
-  fi
-fi
-
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/project"
@@ -54,10 +43,24 @@ esac
   echo "release-smoke: $archive does not contain $(basename "$binary")" >&2
   exit 1
 }
-[ -s "$work/bin/THIRD-PARTY-NOTICES.txt" ] || {
-  echo "release-smoke: $archive does not contain THIRD-PARTY-NOTICES.txt" >&2
-  exit 1
-}
+
+for file in LICENSE THIRD-PARTY-LICENSES.txt; do
+  cmp -s "$root/$file" "$work/bin/$file" || {
+    echo "release-smoke: $archive does not contain $file as in this commit" >&2
+    exit 1
+  }
+done
+
+wrap=()
+if [[ "$archive" == *x86_64-apple-darwin* && "$(uname -m)" == arm64 ]]; then
+  if arch -x86_64 /usr/bin/true 2>/dev/null; then
+    wrap=(arch -x86_64)
+    echo "running the x86_64 binary under Rosetta on $(uname -m)"
+  else
+    echo "skipped: x86_64-apple-darwin needs Rosetta on this arm64 runner and arch -x86_64 /usr/bin/true failed"
+    exit 0
+  fi
+fi
 
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2
@@ -115,7 +118,10 @@ expect "files lists the project" 0 $? "README.md" "app.js" "notes.txt" "package.
 run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
-checks=8
+run licenses
+expect "licenses prints the notices" 0 $? "Copyright (c) 2026 Pulkit" "Third-party software in rasp" "The Go Authors"
+
+checks=9
 if [[ "$archive" == *-linux-musl.* ]]; then
   checks=$((checks + 1))
   readelf -h -r "$binary" >"$out" 2>&1

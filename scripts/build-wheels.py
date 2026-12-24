@@ -6,7 +6,6 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NOTICES = "THIRD-PARTY-NOTICES.txt"
 
 PLATFORMS = {
     "aarch64-apple-darwin/rasp": "macosx_11_0_arm64",
@@ -59,11 +58,9 @@ def build(version: str, binary: Path, tag: str, out: Path) -> Path:
             f"Wheel-Version: 1.0\nGenerator: rasp build-wheels\nRoot-Is-Purelib: false\nTag: py3-none-{tag}\n".encode(),
             0o644,
         ),
-        (f"{info}/licenses/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644),
-        (
-            f"{info}/licenses/{NOTICES}",
-            binary.with_name(NOTICES).read_bytes(),
-            0o644,
+        *(
+            (f"{info}/licenses/{file}", (ROOT / file).read_bytes(), 0o644)
+            for file in ("LICENSE", "THIRD-PARTY-LICENSES.txt")
         ),
     ]
     record = "".join(
@@ -95,9 +92,6 @@ def main() -> int:
         binary = args.binaries / asset
         if asset not in PLATFORMS or not binary.is_file():
             print(f"build-wheels: no {asset} in {args.binaries}", file=sys.stderr)
-            return 1
-        if not binary.with_name(NOTICES).is_file():
-            print(f"build-wheels: no {NOTICES} next to {asset}", file=sys.stderr)
             return 1
         print(build(version, binary, PLATFORMS[asset], args.out))
     return 0

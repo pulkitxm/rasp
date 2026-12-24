@@ -36,7 +36,7 @@ class Rasp < Formula
 
   def install
     bin.install "rasp"
-    pkgshare.install "THIRD-PARTY-NOTICES.txt"
+    prefix.install "LICENSE", "THIRD-PARTY-LICENSES.txt"
   end
 
   test do

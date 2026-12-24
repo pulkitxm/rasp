@@ -18,12 +18,4 @@ for archive in "$out"/archives/rasp-*; do
     *.zip) unzip -qo "$archive" -d "$out/$target" ;;
     *) tar -xJf "$archive" -C "$out/$target" ;;
   esac
-  notices="$out/$target/THIRD-PARTY-NOTICES.txt"
-  if [ ! -f "$notices" ] && [ -n "${RASP_NOTICES:-}" ]; then
-    cp "$RASP_NOTICES" "$notices"
-  fi
-  if [ ! -f "$notices" ]; then
-    echo "fetch-binaries: $name of $tag has no THIRD-PARTY-NOTICES.txt" >&2
-    exit 1
-  fi
 done

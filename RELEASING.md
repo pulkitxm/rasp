@@ -47,8 +47,6 @@ The tag starts the Release workflow (`.github/workflows/release.yml`).
 | AUR                       | Pushes `rasp-bin`                                                                                                                                                                                                       |
 | Launchpad PPA             | Uploads signed source packages to `ppa:pulkitxm/rasp`                                                                                                                                                                   |
 
-The build job writes `THIRD-PARTY-NOTICES.txt` once with `scripts/third-party-notices.py` and puts it into every archive. Every package takes the file from there, and `scripts/fetch-binaries.sh` stops when an archive has none. To package a release older than that file, run the script on its tag and set `RASP_NOTICES` to the result.
-
 The gate runs every read-only command and `rasp fmt` twice on about 40 small public repositories, then compares the findings of `rasp check`, `rasp lint` and `rasp spell` with the last release. A panic, timeout, leftover process, tool failure, output that changes between runs, file that a second `rasp fmt` changes or finding the last release had fails it. If the change is intended or already has an issue, add a `[[known]]` entry with the issue or pull request number to `eval/gate.toml` on `main` (without `repo` it covers every repo), then move the tag to that commit: nothing is published before the gate passes. The Stability gate workflow (`.github/workflows/gate.yml`) runs the same check on `main` every week and can be started by hand, so run it before tagging:
 
 ```sh
