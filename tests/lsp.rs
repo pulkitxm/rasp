@@ -2323,7 +2323,7 @@ fn python_goes_by_the_excludes_of_ruff() {
     ]);
     let mut client = Client::start(dir.path(), &json!({}));
     let output = cli(dir.path(), &["fmt", "--list-different"]);
-    let changed = String::from_utf8(output.stdout).unwrap();
+    let changed = String::from_utf8(output.stdout).unwrap().replace('\\', "/");
     for (name, is_covered) in [
         ("sk/x.pyw", false),
         ("sk/tool", false),
