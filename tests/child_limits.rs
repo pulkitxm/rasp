@@ -193,6 +193,66 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_terminated_rasp_starts_no_formatter_for_the_files_that_are_left() {
+    use nix::sys::signal::{Signal, kill, killpg};
+    use nix::unistd::Pid;
+
+    let runs: Vec<_> = (0..12)
+        .map(|_| {
+            let dir = project("");
+            for index in 0..24 {
+                let script = dir.path().join(format!("step{index}.sh"));
+                std::fs::write(script, "echo hi\n").unwrap_or_else(|error| panic!("{error}"));
+            }
+            let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+            let marker = tools.path().join("groups");
+            let body = format!("echo $$ >> '{}'\nsleep 60", marker.display());
+            let slow = fake(tools.path(), "slow", &body);
+            let mut child = rasp(dir.path(), &slow)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap_or_else(|error| panic!("{error}"));
+            let started = Instant::now();
+            while std::fs::metadata(&marker).map_or(0, |file| file.len()) == 0 {
+                assert!(
+                    started.elapsed() < Duration::from_secs(30),
+                    "the fake formatter never started"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let pid = i32::try_from(child.id()).unwrap_or_else(|error| panic!("{error}"));
+            kill(Pid::from_raw(pid), Signal::SIGTERM).unwrap_or_else(|error| panic!("{error}"));
+            _ = child.wait().unwrap_or_else(|error| panic!("{error}"));
+            (dir, tools, marker)
+        })
+        .collect();
+    let groups = || -> Vec<Pid> {
+        runs.iter()
+            .flat_map(|(_, _, marker)| {
+                let text = std::fs::read_to_string(marker).unwrap_or_default();
+                text.lines()
+                    .filter_map(|line| line.parse().ok())
+                    .map(Pid::from_raw)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|group| killpg(*group, None).is_ok())
+            .collect()
+    };
+    let ended = Instant::now();
+    std::thread::sleep(Duration::from_secs(1));
+    while !groups().is_empty() && ended.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let left = groups();
+    for group in &left {
+        _ = killpg(*group, Signal::SIGKILL);
+    }
+    assert!(left.is_empty(), "{} formatters outlived rasp", left.len());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_killed_rasp_takes_its_formatter_down() {
