@@ -109,6 +109,11 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(repo["name"] for repo in repos))
         self.assertEqual(len(set(names)), len(names))
 
+    def test_a_shard_that_does_not_exist_is_refused(self):
+        for index in (0, 5):
+            with self.assertRaisesRegex(SystemExit, f"no shard {index} of 4"):
+                gate.shard(gate.load()[0], index, 4)
+
     def test_two_slow_repos_do_not_share_a_shard(self):
         repos = [{"name": name, "seconds": seconds} for name, seconds in SLOW]
         for index in (1, 2):

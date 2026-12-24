@@ -30,6 +30,8 @@ def load(path=GATE):
 
 
 def shard(repos, index, count):
+    if not 1 <= index <= count:
+        raise SystemExit(f"there is no shard {index} of {count}")
     return shards.pack(repos, count)[0][index - 1]
 
 

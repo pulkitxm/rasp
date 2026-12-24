@@ -328,6 +328,10 @@ class GroupTest(unittest.TestCase):
         self.assertEqual(sum(sizes), 2 * size + 1)
         self.assertLessEqual(max(sizes) - min(sizes), 1)
 
+    def test_a_name_outside_the_basic_plane_is_read_back(self):
+        repo = {**select_repos.entry(found("a/\U0001f600")), "commit": "a", "group": 1}
+        self.assertEqual(tomllib.loads(select_repos.render([repo]))["repo"], [repo])
+
     def test_a_repo_without_a_commit_is_not_written(self):
         with self.assertRaises(KeyError):
             select_repos.render([{**select_repos.entry(found("a/a")), "group": 1}])

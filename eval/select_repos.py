@@ -225,7 +225,9 @@ def get(path, params, partial=False):
         data = fetch(url)
         if not data["incomplete_results"]:
             if cached:
-                cached.write_text(json.dumps(data))
+                part = cached.with_suffix(".part")
+                part.write_text(json.dumps(data))
+                part.replace(cached)
             return data
     if not partial:
         raise RuntimeError(f"incomplete answer: {url}")
@@ -452,7 +454,7 @@ def render(repos):
             lines.append(
                 f"{key} = {value}"
                 if isinstance(value, int)
-                else f"{key} = {json.dumps(value)}"
+                else f"{key} = {json.dumps(value, ensure_ascii=False)}"
             )
         lines.append("")
     return "\n".join(lines)
@@ -490,7 +492,9 @@ def refresh(current, log):
                     f"{repo['name']} is not a public repo any more, or the search was cut short: "
                     "run again, or take it out of eval/repos.toml"
                 )
-            log.append(f"moved {repo['name']}: {data['full_name']}")
+            moved = f"moved {repo['name']}: {data['full_name']}"
+            log.append(moved)
+            print(moved, file=sys.stderr, flush=True)
             names.add(data["full_name"].lower())
         fresh = entry(data)
         kept.append({**repo, **{key: fresh[key] for key in REFRESHED}})
