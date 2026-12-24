@@ -327,7 +327,7 @@ fn a_header_that_only_c_includes_is_read_as_cpp_only_when_that_compiles() {
     let rule = "clang-tidy/clang-diagnostic-error";
     let lines = || {
         let linted = lint(&root, &["."], Some(&cache));
-        assert_eq!(linted.lines(rule, "c/clean.h"), [] as [u64; 0]);
+        assert_eq!(linted.lines(rule, "c/clean.h"), Vec::<u64>::new());
         linted.lines(rule, "c/wide.h")
     };
     let as_c = [1, 1, 2, 3];
