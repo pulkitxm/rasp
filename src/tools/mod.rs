@@ -26,6 +26,7 @@ pub(crate) mod rustfmt;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
@@ -35,6 +36,7 @@ pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -121,6 +123,12 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+}
+
+impl FileFailure {
+    pub(crate) fn leaves_sql_unread(&self) -> bool {
+        self.tool == "sqruff"
+    }
 }
 
 impl std::fmt::Display for FileFailure {

@@ -786,24 +786,38 @@ fn piped(root: &Path, args: &[&str], text: &str) -> (Option<i32>, String, String
 
 #[test]
 fn a_range_never_deletes_or_repeats_a_line() {
-    let reason = "needs more than the chosen lines to be formatted";
-    for (text, range) in [
-        ("mod z;\nmod a;\nmod b;\n", "1-1"),
-        ("use z::b;\nuse a::c;\n", "2-2"),
-        ("mod a;\nmod b;\nuse z::c;\nuse a::b;\n", "3-3"),
+    for (text, range, sorted) in [
+        (
+            "mod z;\nmod a;\nmod b;\n",
+            "1-1",
+            "mod a;\nmod b;\nmod z;\n",
+        ),
+        ("use z::b;\nuse a::c;\n", "2-2", "use a::c;\nuse z::b;\n"),
+        (
+            "mod a;\nmod b;\nuse z::c;\nuse a::b;\n",
+            "3-3",
+            "mod a;\nmod b;\nuse a::b;\nuse z::c;\n",
+        ),
     ] {
         let (_dir, root) = project(&[("a.rs", text)]);
-        let (code, printed) = fmt(&root, &["--range", range, "a.rs"]);
-        assert_eq!(read(&root, "a.rs"), text, "{range}");
-        assert_eq!(code, Some(0), "{printed}");
-        assert!(printed.contains(reason), "{printed}");
         let (code, printed) = fmt(&root, &["--check", "--range", range, "a.rs"]);
-        assert_eq!(code, Some(2), "{printed}");
-        assert!(printed.contains(reason), "{printed}");
+        assert_eq!(code, Some(1), "{printed}");
+        assert_eq!(read(&root, "a.rs"), text, "{range}");
+        let (code, printed) = fmt(&root, &["--range", range, "a.rs"]);
+        assert_eq!(read(&root, "a.rs"), sorted, "{range}");
+        assert_eq!(code, Some(0), "{printed}");
         let (code, out, err) = piped(&root, &["--stdin-filepath", "a.rs", "--range", range], text);
-        assert_eq!((code, out.as_str()), (Some(0), text), "{err}");
-        assert!(err.contains(reason), "{err}");
+        assert_eq!((code, out.as_str()), (Some(0), sorted), "{err}");
     }
+    let far = "\nfn a() {}\n".repeat(20);
+    let text = format!("mod z;\nmod a;\n{far}\nfn  b() {{}}\n");
+    let (_dir, root) = project(&[("a.rs", &text)]);
+    let (code, printed) = fmt(&root, &["--range", "1-1", "a.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(
+        read(&root, "a.rs"),
+        format!("mod a;\nmod z;\n{far}\nfn  b() {{}}\n")
+    );
 }
 
 #[test]
