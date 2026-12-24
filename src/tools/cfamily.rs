@@ -545,11 +545,16 @@ impl Tidy<'_> {
         Some(self.listing.get_or_init(|| listing(database)))
     }
 
-    fn folders(&self, rel: &str) -> Vec<PathBuf> {
+    fn folders(&self, rel: &str, stderr: &str) -> Vec<PathBuf> {
         let listing = self.listing();
         let own = listing.and_then(|listing| listing.files.get(&self.root.join(rel)));
+        let ran_in = COMPILATION_DIR
+            .captures_iter(stderr)
+            .filter_map(|found| Some(PathBuf::from(unescaped(found.get(1)?.as_str()))));
+        let ran_in: Vec<PathBuf> = ran_in.filter(|_| listing.is_some()).collect();
         let others = listing.into_iter().flat_map(|listing| &listing.folders);
-        let folders = own.into_iter().chain(others).map(PathBuf::as_path);
+        let folders = own.into_iter().chain(&ran_in).chain(others);
+        let folders = folders.map(PathBuf::as_path);
         folders.chain([self.root]).map(Path::to_path_buf).collect()
     }
 
@@ -685,7 +690,8 @@ impl Tidy<'_> {
                 other.then_some(part),
                 &extra.map(str::to_owned),
             )?;
-            let files = included(self.root, &self.folders(source), &run.stderr).collect();
+            let files =
+                included(self.root, &self.folders(source, &run.stderr), &run.stderr).collect();
             drop(slot.whole.set(Whole { run, files }));
         }
         drop(running);
@@ -757,6 +763,9 @@ impl Tidy<'_> {
             }
         }
         args.extend_from_slice(extra);
+        if self.database.is_some() && !self.listed(rel) {
+            args.push("--extra-arg=-v".to_owned());
+        }
         args.push(rel.to_owned());
         if self.database.is_none() {
             args.push("--".to_owned());
@@ -783,7 +792,6 @@ impl Tidy<'_> {
     ) -> Result<Run> {
         let config = config_of.map(|part| self.config_of(part)).transpose()?;
         let config = config.as_ref().map(tempfile::NamedTempFile::path);
-        let folders = self.folders(rel);
         let mut unread = BTreeSet::new();
         let mut crashed = BTreeSet::new();
         loop {
@@ -810,6 +818,7 @@ impl Tidy<'_> {
             };
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
+            let folders = self.folders(rel, &stderr);
             if !no_cuda
                 && self.database.is_none()
                 && [&stdout, &stderr]

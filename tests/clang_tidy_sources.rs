@@ -588,3 +588,51 @@ fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_p
         linted.found
     );
 }
+
+#[test]
+fn a_finding_of_a_source_that_the_compile_database_lacks_stays_in_its_own_header() {
+    let includes = "#include \"common.h\"\nint use() { return f(1); }\n";
+    let (_dir, root) = project(&[
+        (
+            "liba/inc/common.h",
+            b"#pragma once\ninline int f(int a) { return a; }\n",
+        ),
+        (
+            "libb/inc/common.h",
+            b"#pragma once\ninline int f(int a) { if (a = 1) { return 2; } return a; }\n",
+        ),
+        ("liba/x.cpp", includes.as_bytes()),
+        ("libb/y.cpp", includes.as_bytes()),
+        ("libb/y_new.cpp", includes.as_bytes()),
+    ]);
+    let entry = |folder: &str, file: &str| {
+        serde_json::json!({
+            "directory": root.join(folder),
+            "file": file,
+            "arguments": ["clang++", "-Iinc", "-c", file],
+        })
+    };
+    let database = serde_json::json!([entry("liba", "x.cpp"), entry("libb", "y.cpp")]);
+    std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    for (args, cache) in [
+        (&["libb/y_new.cpp"][..], None),
+        (&["."][..], None),
+        (&["libb/y_new.cpp"][..], Some(cache.path())),
+        (&["libb/y_new.cpp"][..], Some(cache.path())),
+    ] {
+        let linted = lint(&root, args, cache);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        let paths: Vec<&str> = linted.found.iter().map(|found| &*found.1).collect();
+        assert!(
+            paths.contains(&"libb/inc/common.h"),
+            "{args:?} {:?}",
+            linted.found
+        );
+        assert!(
+            !paths.contains(&"liba/inc/common.h"),
+            "{args:?} {:?}",
+            linted.found
+        );
+    }
+}
