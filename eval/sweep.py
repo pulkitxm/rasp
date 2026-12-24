@@ -627,7 +627,6 @@ def outcome(name, result, root=None):
     }
     if failures:
         record["tool_failures"] = failures
-        record["failed_tools"] = failed_tools(result)
     if classes and result.get("heaviest"):
         record["heaviest"] = result["heaviest"]
     if result.get("memory_killed"):
@@ -644,25 +643,18 @@ def outcome(name, result, root=None):
     return record
 
 
-def failed_entries(result):
+def tool_failures(result):
     report = parse_json(result["stdout"]) if '"failed"' in result["stdout"] else None
     if not isinstance(report, dict):
         return []
-    return [entry for entry in report.get("failed") or [] if isinstance(entry, dict)]
-
-
-def failed_tools(result):
-    return sorted({str(entry.get("tool")) for entry in failed_entries(result)})
-
-
-def tool_failures(result):
     return [
         {
             "tool": entry.get("tool"),
             "problem": entry.get("problem"),
             "message": run.ANSI.sub("", str(entry.get("message", "")))[:TAIL],
         }
-        for entry in failed_entries(result)[:20]
+        for entry in report.get("failed") or []
+        if isinstance(entry, dict)
     ]
 
 

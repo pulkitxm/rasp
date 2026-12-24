@@ -4,6 +4,7 @@ use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::withheld::folds_names;
 use super::{Allowed, Case, compare, keeps_operators};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
@@ -25,6 +26,7 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
     let config = config(dialect);
     let allowed = Allowed {
         dialect: config.get_dialect(),
+        counts_case: !folds_names(&config),
         case,
         placeholders: false,
         keywords: Some(&HashSet::new()),
@@ -33,6 +35,11 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
 }
 
 const SAME: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Mysql,
+        "delimiter $$\nselect 1 $$\nselect 2$$",
+        "DELIMITER $$\nSELECT 1$$\nSELECT 2 $$",
+    ),
     (
         DialectKind::Ansi,
         "SELECT 'it\\'s' AS a,  'b\\'s' AS b",
@@ -346,6 +353,11 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
         "select q'[it's  a]' from t",
         "select q'[it's a]' from t",
     ),
+    (
+        DialectKind::Mysql,
+        "delimiter end\nselect 1",
+        "delimiter END\nselect 1",
+    ),
     (DialectKind::Mysql, "select count(*)", "select count (*)"),
     (
         DialectKind::Mysql,
@@ -502,6 +514,7 @@ fn a_rule_changes_only_its_own_operators() {
     let config = config(DialectKind::Postgres);
     let allowed = Allowed {
         dialect: config.get_dialect(),
+        counts_case: !folds_names(&config),
         case: Case::Keywords,
         placeholders: false,
         keywords: None,

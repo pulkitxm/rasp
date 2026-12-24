@@ -217,6 +217,23 @@ pub(crate) fn missing_headers(
     ))
 }
 
+fn unreadable_config(root: &Path, stderr: &str) -> Option<String> {
+    let (config, cause) = stderr
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("Error parsing ")
+                .or_else(|| line.strip_prefix("Can't read "))
+        })?
+        .rsplit_once(": ")?;
+    let detail = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(config))
+        .find_map(|rest| rest.split_once("error: "))
+        .map_or(cause, |(_, message)| message.trim());
+    let shown = crate::engine::relative(root, Path::new(config));
+    Some(format!("{shown} could not be read: {detail}"))
+}
+
 fn config_folder(folder: &Path) -> Option<&Path> {
     folder
         .ancestors()
@@ -1203,6 +1220,9 @@ impl Tidy<'_> {
             };
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
+            if let Some(reason) = unreadable_config(self.root, &stderr) {
+                return Ok(Run::stopped(reason));
+            }
             if request.flags == Flags::Listed
                 && let Some(refusal) = Refusal::read(&stderr)
             {
@@ -1290,7 +1310,6 @@ impl Tidy<'_> {
                     Some((text, tag)) => tag.starts_with("error").then(|| text.to_owned()),
                     None => Some(error.to_owned()),
                 })
-                .or_else(|| unread_config(self.root, &stderr))
         };
         let only_warned = || {
             stdout
@@ -1316,7 +1335,7 @@ impl Tidy<'_> {
         } else if failed && placed.is_none() {
             unplaced().or_else(crashed)
         } else {
-            unread_config(self.root, &stderr)
+            None
         };
         if request.reach.is_some() {
             found.retain(|item| item.rule == COMPILE_ERROR || Path::new(&item.path).is_relative());
@@ -1354,18 +1373,6 @@ impl Tidy<'_> {
             found,
         }
     }
-}
-
-fn unread_config(root: &Path, stderr: &str) -> Option<String> {
-    let line = stderr.lines().find_map(|line| {
-        line.strip_prefix("Error parsing ")
-            .or_else(|| line.strip_prefix("Can't read "))
-    })?;
-    let (path, _) = line.rsplit_once(": ")?;
-    let path = Path::new(path);
-    let shown = crate::engine::relative(root, path);
-    (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} cannot be read, so its settings were not used"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";

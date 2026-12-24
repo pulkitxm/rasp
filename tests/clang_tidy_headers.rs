@@ -171,11 +171,10 @@ fn a_c_error_in_a_header_is_kept_when_the_project_has_no_cpp() {
 fn a_config_that_cannot_be_read_is_named() {
     let (_dir, root) = project(&[(".clang-tidy", b"Checks: [\n"), ("a.c", BUG)]);
     let linted = lint(&root, &["."], None);
+    assert!(linted.found.is_empty(), "{:?}", linted.found);
     assert_eq!(
         linted.failed,
-        [
-            "clang-tidy could not lint a.c: .clang-tidy cannot be read, so its settings were not used"
-        ]
+        ["clang-tidy could not lint a.c: .clang-tidy could not be read: Could not find closing ]!"]
     );
 }
 
