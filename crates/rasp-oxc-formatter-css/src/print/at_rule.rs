@@ -1515,15 +1515,18 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
 /// (Prettier value-parses it as a token stream; the two differ only on edge cases absent
 /// from real CSS, inherited from `write_supports_condition`).
 fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let close = supports.span().end - 1;
     write!(f, "supports(");
     match &supports.kind {
         // `supports(not (display: inline-grid))`, `supports(font-format(woff2))`
         ImportPreludeSupportsKind::SupportsCondition(condition) => {
             write_supports_condition(condition, f);
+            if !f.context().comments().iter_before(close).any(|c| c.inline) {
+                value::flush_trailing_value_comments(close, f);
+            }
         }
         // `supports(display: flex)`: a bare declaration (no inner parens)
         ImportPreludeSupportsKind::Declaration(decl) => {
-            let close = supports.span().end - 1;
             write!(f, group(&format_with(|f| write_supports_declaration(decl, close, f))));
         }
     }

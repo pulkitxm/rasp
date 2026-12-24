@@ -1538,6 +1538,10 @@ rasp applies only the fixes on a tested list, so a fix of a new or rarely used r
 
 In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
 
+## CSS: a dot with a minus behind it stays in a number
+
+No CSS value holds `.-` outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps such a word as written and does not break a list for it. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
+
 ## Svelte: a comment after an expression is kept
 
 prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.

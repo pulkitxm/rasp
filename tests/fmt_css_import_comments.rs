@@ -20,6 +20,8 @@ const IMPORTS: &str = "@import /* a */ url() '';
 @import /* a */ url(one-long-path/another-long-path/style.css) 'c', 'another-long-name' e(f);
 ";
 
+const SUPPORTS: &str = include_str!("fixtures/fuzz/comment-in-import-supports.scss");
+
 const TAILS: &str = "@import 'x' foo(1), /* b */ bar(2);
 @import /* a */ 'x' foo(1), /* b */ bar(2) /* c */;
 @import /* a
@@ -132,4 +134,11 @@ fn comments_around_urls_in_values_stay_in_place() {
 fn windows_line_endings_and_a_byte_order_mark_change_nothing() {
     assert_matches_prettier("crlf.scss", &IMPORTS.replace('\n', "\r\n"));
     assert_matches_prettier("bom.scss", &format!("\u{feff}{IMPORTS}"));
+}
+
+#[test]
+fn a_comment_at_the_end_of_an_import_condition_stays_in_its_parentheses() {
+    for extension in ["css", "scss", "less"] {
+        assert_matches_prettier(&format!("supports.{extension}"), SUPPORTS);
+    }
 }
