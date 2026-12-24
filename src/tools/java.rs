@@ -865,20 +865,53 @@ fn checkstyle_until_stopped(
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut waiting = BTreeMap::new();
-    let first = run_pmd(root, sources, ruleset, Level::Newest)?;
-    take(root, first, Level::Newest, &mut linted, &mut waiting);
-    while let Some((level, files)) = waiting.pop_last() {
-        let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
-        match run_pmd(root, &sources, ruleset, level) {
-            Ok(report) => take(root, report, level, &mut linted, &mut waiting),
-            Err(_) => {
-                for (path, problem) in files {
-                    leave_unfinished(&mut linted, path, problem);
-                }
-            }
+    match (run_pmd(root, sources, ruleset, Level::Newest), sources) {
+        (Ok(report), _) => take(root, report, Level::Newest, &mut linted, &mut waiting),
+        (Err(error), [path]) if gave_up(&error) => {
+            leave_unfinished(
+                &mut linted,
+                path.clone(),
+                Problem::stopped(error.to_string()),
+            );
         }
+        (Err(error), _) => return Err(error),
+    }
+    while let Some((level, files)) = waiting.pop_last() {
+        run_again(root, ruleset, level, files, &mut linted, &mut waiting);
     }
     Ok(linted)
+}
+
+fn run_again(
+    root: &Path,
+    ruleset: &str,
+    level: Level,
+    mut files: Vec<(String, Problem)>,
+    linted: &mut Linted,
+    waiting: &mut Waiting,
+) {
+    let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
+    let error = match run_pmd(root, &sources, ruleset, level) {
+        Ok(report) => return take(root, report, level, linted, waiting),
+        Err(error) => error,
+    };
+    if files.len() > 1 {
+        let rest = files.split_off(files.len().div_ceil(2));
+        run_again(root, ruleset, level, files, linted, waiting);
+        return run_again(root, ruleset, level, rest, linted, waiting);
+    }
+    for (path, problem) in files {
+        let problem = if gave_up(&error) {
+            Problem::stopped(error.to_string())
+        } else {
+            problem
+        };
+        leave_unfinished(linted, path, problem);
+    }
+}
+
+fn gave_up(error: &anyhow::Error) -> bool {
+    error.is::<Crashed>() || error.is::<crate::child::Stopped>()
 }
 
 type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;
@@ -896,7 +929,7 @@ fn take(root: &Path, report: PmdReport, level: Level, linted: &mut Linted, waiti
 }
 
 fn leave_unfinished(linted: &mut Linted, path: String, problem: Problem) {
-    let reason = format!("{}:{}: {}", problem.line, problem.column, problem.reason);
+    let reason = problem.to_string();
     if linted
         .failed
         .iter()
@@ -909,14 +942,15 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: Problem) {
         path: path.clone(),
         reason,
     });
+    let (line, column) = problem.place.unwrap_or((1, 1));
     linted.found.push(Found {
         rule: "pmd/processing-error".to_owned(),
         severity: Severity::Error,
         path,
-        line: problem.line,
-        column: problem.column,
-        end_line: problem.line,
-        end_column: problem.column,
+        line,
+        column,
+        end_line: line,
+        end_column: column,
         message: format!("PMD could not finish this file: {}", problem.reason),
         fixes: Vec::new(),
     });
@@ -982,7 +1016,7 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
-    if report.processing_errors.is_empty()
+    if (sources.len() > 1 || report.processing_errors.is_empty())
         && let Some(crash) = crash
     {
         return Err(crash.into());

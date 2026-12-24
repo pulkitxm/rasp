@@ -38,8 +38,7 @@ impl Level {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Problem {
-    pub(crate) line: usize,
-    pub(crate) column: usize,
+    pub(crate) place: Option<(usize, usize)>,
     pub(crate) reason: String,
 }
 
@@ -51,12 +50,27 @@ impl Problem {
             .captures(first)
             .or_else(|| LOCATION.captures(&message));
         let part = |at: usize| Some(place.as_ref()?.get(at)?.as_str());
-        let number = |at: usize| part(at).and_then(|text| text.parse().ok()).unwrap_or(1);
+        let number = |at: usize| part(at)?.parse().ok();
         Self {
-            line: number(1),
-            column: number(2),
+            place: number(1).zip(number(2)),
             reason: part(3).unwrap_or(first).to_owned(),
         }
+    }
+
+    pub(crate) fn stopped(reason: String) -> Self {
+        Self {
+            place: None,
+            reason,
+        }
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some((line, column)) = self.place {
+            write!(f, "{line}:{column}: ")?;
+        }
+        f.write_str(&self.reason)
     }
 }
 
@@ -118,8 +132,7 @@ mod tests {
     #[test]
     fn a_level_never_goes_back_up() {
         let reason = |text: &str| Problem {
-            line: 1,
-            column: 1,
+            place: None,
             reason: text.to_owned(),
         };
         let var = reason("Since Java 10, 'var' is reserved and cannot be used as a type name");
@@ -145,60 +158,53 @@ mod tests {
         ] {
             let problem = Problem::read(&message, path);
             assert_eq!(Level::Newest.asked_for(&problem), None, "{message}");
-            assert_eq!((problem.line, problem.column), (1, 60), "{message}");
+            assert_eq!(problem.place, Some((1, 60)), "{message}");
         }
     }
 
     #[test]
     fn a_problem_carries_its_place_and_reason() {
-        for (file, message, line, column, reason) in [
+        for (file, message, place, reason) in [
             (
                 "a b/T.java",
                 "ParseException: Parse exception in file 'a b/T.java' at line 60, column 14: Encountered <IDENTIFIER: \"BoolValue\">.\nWas expecting:\n    \")\" ...",
-                60,
-                14,
+                Some((60, 14)),
                 "Encountered <IDENTIFIER: \"BoolValue\">.",
             ),
             (
                 "T.java",
                 "LexException: Lexical error in file 'T.java' at line 5, column 1: \"\\n\" (10), after : \"x\" (in lexical state DEFAULT)",
-                5,
-                1,
+                Some((5, 1)),
                 "\"\\n\" (10), after : \"x\" (in lexical state DEFAULT)",
             ),
             (
                 r"C:\a\T.java",
                 "SemanticException: Error in file 'C:\\a\\T.java': at C:\\a\\T.java:293:9: Mismatched generic count on unresolved type \"ParamMap\" (missing aux-classpath?)",
-                293,
-                9,
+                Some((293, 9)),
                 "Mismatched generic count on unresolved type \"ParamMap\" (missing aux-classpath?)",
             ),
             (
                 "a/T.java",
                 "SemanticException: Error: at a/T.java:36:68: Cannot parameterize java/lang/Record with [K, V], expecting  0 type arguments\nException Context:\n\t[1:Resolving type of=!debug only! [ClassType:36:68]Record<K, V>]",
-                36,
-                68,
+                Some((36, 68)),
                 "Cannot parameterize java/lang/Record with [K, V], expecting  0 type arguments",
             ),
             (
                 "a/T.java",
                 "ContextedRuntimeException: java.lang.NullPointerException: \"info\" is null\nException Context:\n\t[1:Resolving type of=!debug only! [MethodCall:402:91]Single.just(true)]\n\t[2:Location=!debug only! a/T.java:402:91]\n----",
-                402,
-                91,
+                Some((402, 91)),
                 "ContextedRuntimeException: java.lang.NullPointerException: \"info\" is null",
             ),
             (
                 "T.java",
                 "StackOverflowError: null",
-                1,
-                1,
+                None,
                 "StackOverflowError: null",
             ),
-            ("T.java", "", 1, 1, ""),
+            ("T.java", "", None, ""),
         ] {
             let want = Problem {
-                line,
-                column,
+                place,
                 reason: reason.to_owned(),
             };
             assert_eq!(Problem::read(message, file), want);

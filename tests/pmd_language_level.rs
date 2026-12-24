@@ -86,7 +86,7 @@ for arg in "$@"; do
   esac
 done
 echo "$level$names" >> "$LOG"
-files= errors=
+files= errors= crash=
 fail() {
   errors="$errors${errors:+,}{\"filename\":\"$1\",\"message\":\"$2\"}"
 }
@@ -101,11 +101,18 @@ for name in $names; do
   Quote.java:*) fail "$name" "LexException: Lexical error in file '$name' at line 2, column 7: 10, after : is a preview feature of JDK 21, you" ;;
   Stop.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Stop.java:*) echo "no such level" >&2; exit 1 ;;
+  Deep.java:*) crash=1 ;;
+  Late.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
+  Late.java:*) crash=1 ;;
   Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
   Bad.java:*) fail "$name" "$at Encountered <EOF>.\\nWas expecting:\\n    }" ;;
   *) files="$files${files:+,}{\"filename\":\"$name\",\"violations\":[{\"beginline\":1,\"begincolumn\":1,\"endline\":1,\"endcolumn\":2,\"description\":\"Seen at $level\",\"rule\":\"Seen\",\"priority\":3}]}" ;;
   esac
 done
+if [ -n "$crash" ]; then
+  files=
+  echo "Exception in thread main java.lang.StackOverflowError" >&2
+fi
 printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files" "$errors"
 "#;
 
@@ -192,11 +199,39 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
     }
 
     #[test]
+    fn a_crash_beside_a_broken_file_hides_no_other_file() {
+        let (run, _) = scripted(&["Bad.java", "Deep.java", "Good.java", "Var.java"]);
+        assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
+        assert_eq!(seen(&run, "Var.java"), ["Seen at java-9"]);
+        assert_eq!(
+            run.unchecked(),
+            [
+                "pmd could not lint Bad.java: 2:7: Encountered <EOF>.",
+                "pmd could not lint Deep.java: java ran into java.lang.StackOverflowError",
+            ]
+        );
+        assert_eq!(run.found("Deep.java").len(), 1, "{}", run.report);
+    }
+
+    #[test]
+    fn a_crash_in_a_second_run_leaves_out_only_its_own_file() {
+        let (run, _) = scripted(&["Good.java", "Late.java", "Var.java"]);
+        assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
+        assert_eq!(seen(&run, "Var.java"), ["Seen at java-9"]);
+        assert_eq!(
+            run.unchecked(),
+            ["pmd could not lint Late.java: java ran into java.lang.StackOverflowError"]
+        );
+        assert_eq!(run.found("Late.java").len(), 1, "{}", run.report);
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+    }
+
+    #[test]
     fn a_file_that_fails_twice_for_one_reason_is_named_once() {
         let (run, _) = scripted(&["Rules.java"]);
         assert_eq!(
             run.unchecked(),
-            ["pmd could not lint Rules.java: 1:1: IllegalStateException: a rule broke"]
+            ["pmd could not lint Rules.java: IllegalStateException: a rule broke"]
         );
         assert_eq!(run.found("Rules.java").len(), 1, "{}", run.report);
     }
