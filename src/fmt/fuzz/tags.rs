@@ -819,11 +819,17 @@ fn unescaped(text: &str) -> String {
 }
 
 fn code(dialect: Dialect, text: &str) -> String {
-    let text = comments_last(&unescaped(text)).replace('_', " ");
-    if dialect == Dialect::Astro {
-        return markup_words(&text.replace("< /", "</")).join(" ");
+    let has_comment = text.contains("/*") || text.contains("//");
+    let text = unescaped(text).replace('_', " ");
+    let mut words = if dialect == Dialect::Astro {
+        markup_words(&text.replace("< /", "</"))
+    } else {
+        code_words_with_sorted_flags(&text)
+    };
+    if has_comment {
+        words.sort_unstable();
     }
-    code_words_with_sorted_flags(&text).join(" ")
+    words.join(" ")
 }
 
 fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
@@ -997,8 +1003,8 @@ impl Walk {
             }
             Piece::Text(text) => {
                 let before = match previous {
-                    Some(_) if is_last && self.open.is_empty() => Before::LastText,
                     Some(Piece::Comment(_)) => Before::Comment,
+                    Some(_) if is_last && self.open.is_empty() => Before::LastText,
                     _ => Before::Tag,
                 };
                 self.text(text, before);
@@ -1039,10 +1045,9 @@ impl Walk {
 
     fn text(&mut self, text: &str, before: Before) {
         let raw = !text.trim().is_empty()
-            && self
-                .open
-                .last()
-                .is_some_and(|name| name.starts_with(char::is_uppercase) || name.contains('.'));
+            && self.open.last().is_some_and(|name| {
+                name.starts_with(char::is_uppercase) || name.contains(['.', '-'])
+            });
         let astro = self.dialect == Dialect::Astro && !raw;
         let edge = |text: &str| !(text.is_empty() || astro && text.contains('\n'));
         let body = text.trim_start_matches(is_space);
@@ -1060,9 +1065,13 @@ impl Walk {
         let bracket = trimmed.find('<').filter(|_| astro);
         for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
             let at = word.as_ptr() as usize - trimmed.as_ptr() as usize;
-            if bracket == Some(at) && at > 0 {
-                let before = &trimmed[trimmed[..at].trim_end_matches(is_space).len()..at];
-                if before.contains('\n') {
+            if bracket == Some(at) {
+                let before = if at > 0 {
+                    &trimmed[trimmed[..at].trim_end_matches(is_space).len()..at]
+                } else {
+                    start
+                };
+                if before.contains('\n') && (at > 0 || self.gap) {
                     self.units.push("(line)".to_owned());
                 }
             }
@@ -1086,7 +1095,12 @@ impl Walk {
         }
         let outside = self.dialect == Dialect::Vue && self.open.is_empty();
         let (ends, starts) = (block(&['/', ':']), block(&['#', ':']));
-        let unit = format!("{{{}}}", code(self.dialect, text));
+        let is_shown = |(_, tail): (&str, &str)| !tail.trim().is_empty();
+        let has_text = self.dialect == Dialect::Astro
+            && text.starts_with('<')
+            && text.rsplit_once('>').is_some_and(is_shown);
+        let mark = if has_text { " and text" } else { "" };
+        let unit = format!("{{{}{mark}}}", code(self.dialect, text));
         self.visible(ends || outside, unit, starts || outside);
     }
 
@@ -1540,4 +1554,16 @@ fn a_lost_gap_beside_an_inline_element_of_astro_is_found() {
     );
     assert_eq!(astro(page, page), Ok(true));
     assert_eq!(astro("<a>x</a><a>y</a>", "<a>x</a>\n<a>y</a>\n"), Ok(true));
+}
+
+#[test]
+fn code_that_becomes_text_behind_the_markup_of_astro_is_found() {
+    for (page, changed) in [
+        ("{(<b>x</b>) || a}", "{<b>x</b> || a}"),
+        ("{(<b>x</b>) /* c */}", "{<b>x</b> /* c */}"),
+    ] {
+        assert!(astro(page, changed).is_err(), "{page}");
+        assert_eq!(astro(page, page), Ok(true));
+    }
+    assert_eq!(astro("{(<b>x</b>)}", "{<b>x</b>}"), Ok(true));
 }

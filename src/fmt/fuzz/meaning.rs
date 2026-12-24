@@ -294,8 +294,10 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         let is_opened = text
             .to_ascii_lowercase()
             .split('<')
-            .any(|tag| tag.trim_start().starts_with(&closed));
-        let ends = [' ', '\t', '\n', '\r', '\u{c}', '/', '>', '"', '\''];
+            .skip(1)
+            .filter_map(|tag| tag.trim_start().strip_prefix(&closed))
+            .any(|rest| !rest.starts_with(name));
+        let ends = [' ', '\t', '\n', '\r', '\u{c}', '/', '>', '<', '"', '\''];
         if !is_opened || !after[end..].is_empty() && !after[end..].starts_with(ends) {
             at = start + 2;
             continue;

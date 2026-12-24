@@ -876,6 +876,15 @@ Astro 7 drops a line break between a tag and a text, but not before the last tex
 
 prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About</a>`, as Prettier does in JSX for a text of one character. Astro 7 shows the two alike, but Astro 3 to 6, and `compressHTML: true` or `false` in any version, show a space for each line break, and the words then touch. rasp keeps the line breaks, as it does beside a longer text.
 
+## Astro: markup in parentheses keeps them before other code
+
+```astro
+{(<b>x</b>) || fallback}
+{(<b>y</b>) /* note */}
+```
+
+When markup comes first in the braces, Astro 7 reads everything behind it as text. prettier-plugin-astro 1.1.2 removes the parentheses, and the page then shows `x || fallback` and `y /* note */`. rasp keeps the parentheses. It removes them where nothing follows, as in `{(<b>x</b>)}`.
+
 ## Astro: a comment before the name of an end tag is refused
 
 ```astro

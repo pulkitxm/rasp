@@ -405,3 +405,42 @@ fn a_page_with_only_a_byte_order_mark_keeps_it() {
         assert_formats(name, "\u{feff}", "\u{feff}");
     }
 }
+
+#[test]
+fn markup_in_parentheses_keeps_them_before_other_code_in_astro() {
+    let pages = [
+        "{(<b>x</b>) || a}\n",
+        "{(<b>x</b>) ? a : b}\n",
+        "{(<b>x</b>) + a}\n",
+        "{(<b>x</b> /* c */)}\n",
+        "{\n  (<b>x</b>) // c\n}\n",
+    ];
+    for page in pages {
+        assert_formats("a.astro", page, page);
+    }
+    assert_formats("a.astro", "{(<b>x</b>) /* c */}\n", pages[3]);
+    assert_formats("a.astro", "{(<b>x</b>)}\n", "{<b>x</b>}\n");
+    assert_formats(
+        "a.astro",
+        "<A a={(<b>x</b>) || a} />\n",
+        "<A a={<b>x</b> || a} />\n",
+    );
+    for version in ["^6.0.0", "^7.0.0"] {
+        let dir = tempfile::tempdir().unwrap();
+        let package = format!("{{ \"dependencies\": {{ \"astro\": \"{version}\" }} }}\n");
+        std::fs::write(dir.path().join("package.json"), package).unwrap();
+        let path = dir.path().join("a.astro");
+        std::fs::write(&path, pages[0]).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "a.astro"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{version}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            pages[0],
+            "{version}"
+        );
+    }
+}

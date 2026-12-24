@@ -405,7 +405,7 @@ fn list<'a>(
             let ends_page = prev.is_some()
                 && t.is_text(child)
                 && std::iter::successors(t[child].next, |&next| t[next].next)
-                    .all(|next| t.tag(next) == "style")
+                    .all(|next| t.tag(next) == "style" || t.is_text(next) || is_space(t, next))
                 && t[child].parent == Some(NodeId::DOCUMENT);
             if ends_page {
                 s.glue();
@@ -432,6 +432,11 @@ fn list<'a>(
             gap(t, at, to, t[last].trailing_sensitive, s);
         }
     }
+}
+
+fn is_space(t: &Tree<'_>, id: NodeId) -> bool {
+    matches!(t.kind(id), NodeKind::AstroExpression(_))
+        && matches!(t[id].span.slice(t.source()), "{\" \"}" | "{' '}")
 }
 
 fn renders_a_space(t: &Tree<'_>, from: u32, to: u32, sensitive: bool) -> bool {
