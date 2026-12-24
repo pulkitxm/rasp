@@ -20,3 +20,5 @@ These notes are kept here and not on train-05, so that they do not reach main.
 - `cargo fmt --all --check` and the CI clippy command for the main crates pass on 4b13897.
 - `python3 -m unittest discover -s eval` passes (133 tests).
 - The whole Rust test suite is running, the test files these pull requests touch first; one expectation in `tests/lint_mixed.rs` was corrected.
+- The whole suite ran once on 4b13897: 501 of 505 test programs passed. The four others: an expectation in `lint_mixed` and the meaning of an empty `rustfmt.toml` (rustfmt itself ends its search there, as #883 says) were fixed and pass; `ruby_batch` had only run out of time under load and passes; `hostile_trees` needs a user who is not root.
+- The site builds, `rasp --deny-warnings` and `rasp fmt --check` pass on this repository.
