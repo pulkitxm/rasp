@@ -26,6 +26,7 @@ pub(super) use self::hash::hides_an_operator;
 pub(super) use self::misread::{Guess, Hash, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
+const ENOUGH_TO_SPEAK_AGAINST_A_NAME: usize = 5;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
 const MOST_FOLDERS_BESIDE: usize = 1000;
@@ -345,7 +346,7 @@ fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
 fn neighbours(
     votes: &BTreeMap<DialectKind, usize>,
     own: Option<DialectKind>,
-) -> Option<DialectKind> {
+) -> Option<(DialectKind, usize)> {
     let of_others = votes.iter().map(|(dialect, files)| {
         let own = usize::from(own == Some(*dialect));
         (*dialect, files.saturating_sub(own))
@@ -353,7 +354,7 @@ fn neighbours(
     let of_others: Vec<_> = of_others.filter(|(_, files)| *files > 0).collect();
     let all: usize = of_others.iter().map(|(_, files)| files).sum();
     let (dialect, most) = of_others.into_iter().max_by_key(|(_, files)| *files)?;
-    (most * 4 > all * 3).then_some(dialect)
+    (most * 4 > all * 3).then_some((dialect, most))
 }
 
 struct Project {
@@ -682,8 +683,15 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| neighbours(&folder.votes, clear));
     let (around, around_a_name) = match (around, named) {
-        (Some(around), Some(named)) if !are_kin(named, around) => (None, Some(around)),
-        _ => (around, None),
+        (Some((around, files)), Some(named)) if !are_kin(named, around) => {
+            let sign = if files < ENOUGH_TO_SPEAK_AGAINST_A_NAME {
+                Sign::Parser
+            } else {
+                Sign::Syntax
+            };
+            (None, Some(of(around, sign, AROUND)))
+        }
+        _ => (around.map(|(around, _)| around), None),
     };
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
@@ -707,7 +715,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     };
     choices.extend(clear.map(syntax));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
-    choices.extend(around_a_name.map(|dialect| of(dialect, Sign::Parser, AROUND)));
+    choices.extend(around_a_name);
     choices.extend(nearest);
     let of_known = all
         .iter()

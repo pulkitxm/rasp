@@ -3060,20 +3060,30 @@ fn a_table_named_settings_is_no_sign_of_clickhouse() {
 }
 
 #[test]
-fn the_files_around_a_file_speak_against_a_driver_but_not_against_a_name() {
-    let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
-    let dir = project(&[
-        ("mysql/b.sql", mergetree),
-        ("mysql/a.sql", "DELETE FROM t WHERE a = 1 1;\n"),
-    ]);
-    assert_eq!(unread(dir.path()).len(), 1);
-    let trigger = "DROP TRIGGER a;\nCREATE TRIGGER a AFTER UPDATE OF b, c ON t\nWHEN NEW.b = OLD.b\nBEGIN\n  UPDATE t SET b = OLD.b + 1 WHERE c = NEW.c;\nEND;\n";
-    let dir = project(&[
-        ("api/package.json", PG),
-        ("cache/migrations/1.sql", SQLITE),
-        ("cache/migrations/2.sql", trigger),
-    ]);
-    assert_eq!(unread(dir.path()), Vec::<String>::new());
+fn the_files_around_a_file_speak_against_the_name_of_a_folder_with_proof_or_together() {
+    let around = "CREATE TABLE t (a int) USING PARQUET;\n";
+    let view = "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1 AS a;\n";
+    let quoted = "SELECT 1 AS `not null`;\n";
+    let broken = "SELECT a FROM t WHERE x = = 1;\n";
+    for (count, unclear) in [(2, 2), (5, 1)] {
+        let around: Vec<_> = (0..count)
+            .map(|at| (format!("postgres/{at}.sql"), around))
+            .collect();
+        let mut files: Vec<_> = around
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
+        files.push(("postgres/view.sql", view));
+        files.push(("postgres/quoted.sql", quoted));
+        files.push(("postgres/broken.sql", broken));
+        let dir = project(&files);
+        let found = unread(dir.path());
+        assert_eq!(found.len(), unclear, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("view.sql")),
+            "{found:?}"
+        );
+    }
 }
 
 #[test]
@@ -3161,12 +3171,14 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
     let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
     let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    let insert = "INSERT INTO `t` VALUES (1, 'it\\'s');\n\n-- don't remove\nSELECT 1;\n";
     for files in [
         &[
             ("prisma/schema.prisma", schema),
             ("prisma/migrations/1_a/migration.sql", mysql),
         ][..],
         &[("db/a.sql", mysql)],
+        &[("db/a.sql", insert)],
         &[("package.json", MYSQL2), ("db/a.sql", mysql)],
         &[("db/a.sql", &dump)],
         &[("postgres/a.sql", postgres)],

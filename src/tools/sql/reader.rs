@@ -76,6 +76,7 @@ impl<T> Attempts<'_, T> {
 
     fn can_be_read_as(&self, dialect: DialectKind, text: &str) -> bool {
         let choice = Choice::plain(dialect, false);
+        let text = &lexer::with_plain_strings(text, dialect);
         let parses = |setup: &Setup| setup.parses(self.reader.path, text);
         if Setup::plain(&choice).is_some_and(|setup| parses(&setup)) {
             return true;

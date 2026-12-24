@@ -350,6 +350,32 @@ pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
     is_whole(text, Syntax::new(dialect, false))
 }
 
+pub(super) fn with_plain_strings(text: &str, dialect: DialectKind) -> String {
+    let syntax = Syntax::new(dialect, false);
+    let mut plain = String::with_capacity(text.len());
+    let mut at = 0;
+    for token in Lexer::new(text, syntax) {
+        if token.kind != Kind::Quoted || !token.text.contains('\\') {
+            continue;
+        }
+        plain.push_str(text.get(at..token.start).unwrap_or_default());
+        let mut letters = token.text.chars();
+        while let Some(letter) = letters.next() {
+            if letter != '\\' {
+                plain.push(letter);
+                continue;
+            }
+            plain.push('_');
+            if syntax.escapes {
+                plain.extend(letters.next().map(|_| '_'));
+            }
+        }
+        at = token.start + token.text.len();
+    }
+    plain.push_str(text.get(at..).unwrap_or_default());
+    plain
+}
+
 pub(super) fn has_a_stray_backslash(text: &str, dialect: DialectKind) -> bool {
     Lexer::new(text, Syntax::new(dialect, false)).any(|token| token.text.starts_with('\\'))
 }
