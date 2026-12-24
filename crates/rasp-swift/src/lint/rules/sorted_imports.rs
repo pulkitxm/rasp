@@ -49,8 +49,8 @@ fn check_group(
         .map(|import| key(*import, by_attributes))
         .collect();
     let mut first = None;
-    for (pair, import) in keys.windows(2).zip(imports.iter().skip(1)) {
-        if pair[0] > pair[1] {
+    for ([previous, key], import) in keys.array_windows().zip(imports.iter().skip(1)) {
+        if previous > key {
             let position = import.path().start_position();
             report.at(position, REASON);
             first.get_or_insert(position);
@@ -61,8 +61,9 @@ fn check_group(
     };
     if let Some(segments) = segments(file, group)
         && !names_tools_version(file, &segments)
+        && let (Some((start, _)), Some((_, end))) = (segments.first(), segments.last())
     {
-        let range = segments[0].0..segments[segments.len() - 1].1;
+        let range = *start..*end;
         let mut texts: Vec<_> = segments
             .iter()
             .filter_map(|(start, end)| file.source.get(*start..*end))

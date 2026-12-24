@@ -124,8 +124,8 @@ fn report_rule(
     let location = Location {
         line: command.line,
         character: text
-            .find(rule)
-            .map(|index| character_count(&text[..index]) + 1),
+            .split_once(rule)
+            .map(|(before, _)| character_count(before) + 1),
     };
     report.location(location, report.severity, reason);
 }

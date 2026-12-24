@@ -20,11 +20,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let is_pattern = call
             .parent()
             .is_some_and(|parent| parent.kind() == SyntaxKind::ExpressionPattern);
-        if arguments.len() < 2 || is_pattern {
+        let [first, second, ..] = arguments.as_slice() else {
+            continue;
+        };
+        if is_pattern {
             continue;
         }
         let line = |argument: &LabeledExprSyntax<'_>| file.line_number(argument.start_position());
-        let first_line = line(&arguments[0]);
+        let first_line = line(first);
         if arguments
             .iter()
             .any(|argument| line(argument) != first_line)
@@ -33,7 +36,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                 report.at(argument.start_position(), reason);
             }
         } else if !allows_single_line {
-            report.at(arguments[1].start_position(), SINGLE_LINE_REASON);
+            report.at(second.start_position(), SINGLE_LINE_REASON);
         } else if let Some(most) = most
             && let Some(argument) = arguments.get(most)
         {
@@ -50,19 +53,19 @@ fn multiline_violation<'a>(
     arguments: &[LabeledExprSyntax<'a>],
 ) -> Option<(LabeledExprSyntax<'a>, &'static str)> {
     let line = |argument: &LabeledExprSyntax<'_>| file.line_number(argument.start_position());
-    let mut pairs = arguments.windows(2);
-    if let Some(pair) = pairs.find(|pair| line(&pair[0]) == line(&pair[1])) {
-        return Some((pair[1], LINE_REASON));
+    let mut pairs = arguments.array_windows();
+    if let Some([_, next]) = pairs.find(|[argument, next]| line(argument) == line(next)) {
+        return Some((*next, LINE_REASON));
     }
     arguments
-        .windows(2)
-        .find(|pair| {
-            let is_followed = pair[0]
+        .array_windows()
+        .find(|[argument, next]| {
+            let is_followed = argument
                 .trailing_comma()
-                .is_some_and(|comma| file.line_number(comma.start_position()) == line(&pair[1]));
-            is_followed && !ends_in_block(pair[0])
+                .is_some_and(|comma| file.line_number(comma.start_position()) == line(next));
+            is_followed && !ends_in_block(*argument)
         })
-        .map(|pair| (pair[1], COMMA_REASON))
+        .map(|[_, next]| (*next, COMMA_REASON))
 }
 
 fn ends_in_block(argument: LabeledExprSyntax<'_>) -> bool {

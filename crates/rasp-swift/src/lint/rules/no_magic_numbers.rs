@@ -262,7 +262,7 @@ fn hexadecimal(text: &str) -> Option<f64> {
     let shift = i32::try_from(fraction.len()).ok()?.checked_mul(4)?;
     let exponent: i32 = exponent.parse().ok()?;
     let exponent = exponent.checked_sub(shift)?;
-    let half = exponent / 2;
+    let half = exponent.checked_div(2)?;
     Some(value * 2.0_f64.powi(half) * 2.0_f64.powi(exponent - half))
 }
 

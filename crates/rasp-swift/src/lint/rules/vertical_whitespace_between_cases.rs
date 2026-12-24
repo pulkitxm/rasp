@@ -3,8 +3,9 @@ use crate::lint::file::File;
 use crate::lint::layout::newlines;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::length_through;
 use crate::syntax::{
-    SwitchCaseListSyntax, SwitchCaseSyntax, Syntax, SyntaxNode, Trivia, TriviaPiece, trivia_len,
+    SwitchCaseListSyntax, SwitchCaseSyntax, Syntax, SyntaxNode, Trivia, TriviaPiece,
 };
 
 pub const RULE: Rule = Rule::warning("vertical_whitespace_between_cases", check).opt_in();
@@ -21,12 +22,12 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let is_separated = options.choice("separation", &["always", "never"]) != Some("never");
     for list in file.nodes::<SwitchCaseListSyntax<'_>>() {
         let cases: Vec<_> = list.syntax().children().collect();
-        for pair in cases.windows(2) {
-            let gap = Gap::before(pair[1]);
+        for [previous, case] in cases.array_windows() {
+            let gap = Gap::before(*case);
             if is_separated {
-                check_blank_line(file, pair[0], pair[1], &gap, report);
+                check_blank_line(file, *previous, *case, &gap, report);
             } else {
-                check_no_blank_line(pair[1].start_position(), &gap, report);
+                check_no_blank_line(case.start_position(), &gap, report);
             }
         }
     }
@@ -55,7 +56,7 @@ fn check_no_blank_line(position: usize, gap: &Gap<'_>, report: &mut Report<'_, '
         .filter(|(_, blanks)| newlines(blanks) > 1)
         .filter_map(|(start, blanks)| {
             let last = blanks.iter().rposition(|piece| piece.is_newline())?;
-            Some(start..start + trivia_len(&blanks[..=last]))
+            Some(start..start + length_through(blanks, last))
         })
         .collect();
     if !blank_lines.is_empty() {
@@ -99,10 +100,11 @@ impl<'a> Gap<'a> {
 
     fn blanks(&self) -> impl Iterator<Item = (usize, Trivia<'a>)> {
         let (before, after) = match self.comments {
-            Some((first, last)) => (
-                &self.trivia[..first],
-                Some((self.position_after(last), &self.trivia[last + 1..])),
-            ),
+            Some((first, last)) => {
+                let (before, _) = self.trivia.split_at(first);
+                let (_, after) = self.trivia.split_at(last + 1);
+                (before, Some((self.position_after(last), after)))
+            }
             None => (self.trivia, None),
         };
         std::iter::once((self.start, before)).chain(after)
@@ -118,7 +120,7 @@ impl<'a> Gap<'a> {
     }
 
     fn position_after(&self, index: usize) -> usize {
-        self.start + trivia_len(&self.trivia[..=index])
+        self.start + length_through(self.trivia, index)
     }
 
     fn blank_before(&self, index: usize) -> Option<&'a TriviaPiece<'a>> {

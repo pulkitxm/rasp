@@ -57,7 +57,7 @@ fn has_duplicates(modifiers: DeclModifierListSyntax<'_>) -> bool {
         .map(|modifier| modifier.name().text())
         .collect();
     names.sort_unstable();
-    names.windows(2).any(|pair| pair[0] == pair[1])
+    names.array_windows().any(|[name, next]| name == next)
 }
 
 fn is_implied_by_parent(variable: Syntax<'_>, setter: Keyword) -> bool {

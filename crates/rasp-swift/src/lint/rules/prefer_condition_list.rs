@@ -99,9 +99,12 @@ fn remove_parentheses(
         opening = start..start + 1;
         closing = end - 1..end;
     }
-    let follows_keyword = file.source[..start].ends_with(|last: char| last.is_alphanumeric());
-    let precedes_body =
-        file.source[end..].starts_with(|next: char| next.is_alphanumeric() || next == '{');
+    let follows_keyword = file
+        .part(..start)
+        .ends_with(|last: char| last.is_alphanumeric());
+    let precedes_body = file
+        .part(end..)
+        .starts_with(|next: char| next.is_alphanumeric() || next == '{');
     report.edit(position, opening, if follows_keyword { " " } else { "" });
     report.edit(position, closing, if precedes_body { " " } else { "" });
 }

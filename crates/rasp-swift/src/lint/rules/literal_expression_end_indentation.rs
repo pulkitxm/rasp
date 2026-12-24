@@ -55,7 +55,7 @@ fn check_literal(file: &File<'_>, literal: &Literal, report: &mut Report<'_, '_>
     if expected.len() == literal.close - start {
         return;
     }
-    let actual = file.source[start..literal.close].chars().count();
+    let actual = file.part(start..literal.close).chars().count();
     report.at(
         literal.close,
         format!(

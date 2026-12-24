@@ -2,10 +2,11 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::length_through;
 use crate::syntax::{
     AvailabilityConditionSyntax, CodeBlockItemListSyntax, CodeBlockItemSyntax, CodeBlockSyntax,
     DeclSyntax, ExpressionStmtSyntax, IfExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
-    TokenKind, TokenSyntax, TriviaPiece, trivia_len,
+    TokenKind, TokenSyntax, TriviaPiece,
 };
 
 pub const RULE: Rule = Rule::warning("superfluous_else", check).opt_in();
@@ -190,7 +191,7 @@ fn unwrap_block(
     let kept = trivia
         .iter()
         .rposition(|piece| piece.is_comment())
-        .map_or(0, |index| trivia_len(&trivia[..=index]));
+        .map_or(0, |index| length_through(trivia, index));
     if kept > 0 {
         remove_indentation(
             file,
@@ -223,18 +224,18 @@ fn remove_indentation(
     let first = file
         .tokens
         .partition_point(|token| token.position() < range.start);
-    for token in &file.tokens[first..] {
+    for token in file.tokens.iter().skip(first) {
         if token.position() >= range.end {
             break;
         }
         let trivia = token.leading_trivia();
         let mut position = token.position();
-        for pair in trivia.windows(2) {
-            position += pair[0].byte_len();
-            let TriviaPiece::Spaces(spaces) = pair[1] else {
+        for [piece, next] in trivia.array_windows() {
+            position += piece.byte_len();
+            let TriviaPiece::Spaces(spaces) = *next else {
                 continue;
             };
-            if pair[0].is_newline() && spaces >= INDENTATION {
+            if piece.is_newline() && spaces >= INDENTATION {
                 report.edit(violation, position..position + INDENTATION, "");
             }
         }

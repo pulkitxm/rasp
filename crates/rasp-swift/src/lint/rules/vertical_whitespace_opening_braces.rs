@@ -17,13 +17,15 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         if !is_opening(file, *opening) {
             continue;
         }
-        let trivia = [opening.trailing_trivia(), next.leading_trivia()].concat();
-        let end = trivia
+        let blanks: Vec<_> = opening
+            .trailing_trivia()
             .iter()
-            .position(|piece| !piece.is_whitespace())
-            .unwrap_or(trivia.len());
+            .chain(next.leading_trivia())
+            .take_while(|piece| piece.is_whitespace())
+            .copied()
+            .collect();
         let start = opening.end_position_before_trailing_trivia();
-        if let Some(range) = blank_lines(&trivia[..end], start) {
+        if let Some(range) = blank_lines(&blanks, start) {
             report.at(range.start, REASON);
             report.edit(range.start, range, "");
         }

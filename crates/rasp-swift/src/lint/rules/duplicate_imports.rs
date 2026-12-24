@@ -103,7 +103,8 @@ fn removal(file: &File<'_>, node: ImportDeclSyntax<'_>) -> Range<usize> {
     }
     if rest.starts_with('\n') {
         let next = file.source.len() - rest.trim_start().len();
-        let next_line = file.source[..next]
+        let next_line = file
+            .part(..next)
             .rfind('\n')
             .map_or(next, |index| index + 1);
         let is_followed_by_code = file.comments_between(next, next + 1).is_empty();

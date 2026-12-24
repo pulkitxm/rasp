@@ -9,7 +9,7 @@ pub trait Ordered: Copy + PartialEq + 'static {
 }
 
 pub struct Misplaced<T> {
-    pub index: usize,
+    pub position: usize,
     pub kind: T,
     pub expected: Vec<T>,
 }
@@ -28,18 +28,20 @@ impl<T: Ordered> Misplaced<T> {
     }
 }
 
-pub fn misplaced<T: Ordered>(kinds: &[T], order: &[Vec<T>]) -> Vec<Misplaced<T>> {
+pub fn misplaced<T: Ordered>(members: &[(T, usize)], order: &[Vec<T>]) -> Vec<Misplaced<T>> {
     let mut found = Vec::new();
     let mut start = 0;
     for expected in order {
-        let last = kinds.iter().rposition(|kind| expected.contains(kind));
+        let last = members
+            .iter()
+            .rposition(|(kind, _)| expected.contains(kind));
         let Some(last) = last.filter(|last| *last >= start) else {
             continue;
         };
-        for (index, kind) in kinds.iter().enumerate().take(last).skip(start) {
+        for (kind, position) in members.iter().take(last).skip(start) {
             if !expected.contains(kind) {
                 found.push(Misplaced {
-                    index,
+                    position: *position,
                     kind: *kind,
                     expected: expected.clone(),
                 });
@@ -90,19 +92,19 @@ mod tests {
         }
     }
 
-    fn indices(kinds: &str) -> Vec<usize> {
-        let kinds: Vec<_> = kinds.chars().collect();
+    fn positions(kinds: &str) -> Vec<usize> {
+        let kinds: Vec<_> = kinds.chars().zip(0..).collect();
         misplaced(&kinds, &[vec!['a'], vec!['b'], vec!['c']])
             .iter()
-            .map(|misplaced| misplaced.index)
+            .map(|misplaced| misplaced.position)
             .collect()
     }
 
     #[test]
     fn kinds_before_the_last_of_an_earlier_group_are_misplaced() {
-        assert!(indices("aabbcc").is_empty());
-        assert_eq!(indices("bacb"), [0, 2]);
-        assert_eq!(indices("cab"), [0]);
-        assert_eq!(indices("cbb"), [0]);
+        assert!(positions("aabbcc").is_empty());
+        assert_eq!(positions("bacb"), [0, 2]);
+        assert_eq!(positions("cab"), [0]);
+        assert_eq!(positions("cbb"), [0]);
     }
 }

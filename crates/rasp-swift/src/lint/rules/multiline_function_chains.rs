@@ -29,8 +29,8 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let links = links(file, node);
         let line = |link: &Link| file.line_number(link.period);
         let is_multiline = links
-            .windows(2)
-            .any(|pair| line(&pair[0]) != line(&pair[1]));
+            .array_windows()
+            .any(|[link, next]| line(link) != line(next));
         let Some((_, followers)) = links.split_last().filter(|_| is_multiline) else {
             continue;
         };
@@ -86,7 +86,7 @@ fn links(file: &File<'_>, call: Syntax<'_>) -> Vec<Link> {
             called.start_position()
         };
         let range = start..called.end_position_before_trailing_trivia();
-        links.extend(Link::last_in(&file.source[range], start));
+        links.extend(Link::last_in(file.part(range), start));
         if !is_call(inner) {
             break;
         }
@@ -107,8 +107,13 @@ fn holds_a_call(node: Syntax<'_>) -> bool {
 impl Link {
     fn last_in(name: &str, start: usize) -> Option<Self> {
         let starts_line = name.match_indices('.').any(|(index, _)| {
-            let before = &name[..index];
-            before[before.trim_end().len()..].contains('\n')
+            name.get(..index).is_some_and(|before| {
+                before
+                    .chars()
+                    .rev()
+                    .take_while(|character| character.is_whitespace())
+                    .any(|character| character == '\n')
+            })
         });
         Some(Self {
             period: start + name.rfind('.')?,

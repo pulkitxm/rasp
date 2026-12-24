@@ -42,7 +42,7 @@ fn is_in_function(list: FunctionParameterListSyntax<'_>) -> bool {
 fn place(file: &File<'_>, position: usize) -> (usize, usize) {
     let line = file.line_number(position);
     let start = file.lines.get(line - 1).map_or(position, |line| line.start);
-    (line, character_count(&file.source[start..position]))
+    (line, character_count(file.part(start..position)))
 }
 
 #[cfg(test)]

@@ -2,12 +2,12 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::lint::trivia::{has_block_comment, has_comment};
+use crate::lint::trivia::{has_block_comment, has_comment, length_through};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
     FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax,
     MultipleTrailingClosureElementSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax, SyntaxKind,
-    TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax, trivia_len, trivia_text,
+    TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax, trivia_text,
 };
 
 pub const RULE: Rule = Rule::warning("opening_brace", check);
@@ -163,7 +163,7 @@ fn comments_before(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<
     let Some(last) = trivia.iter().rposition(|piece| piece.is_comment()) else {
         return Some(0);
     };
-    (trivia.last() != Some(&TriviaPiece::Spaces(1))).then(|| trivia_len(&trivia[..=last]))
+    (trivia.last() != Some(&TriviaPiece::Spaces(1))).then(|| length_through(&trivia, last))
 }
 
 #[cfg(test)]

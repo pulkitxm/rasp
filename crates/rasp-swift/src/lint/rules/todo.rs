@@ -27,7 +27,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             } else {
                 "TODOs"
             };
-            let rest = &comment.text[found.end()..];
+            let rest = comment.text.get(found.end()..).unwrap_or_default();
             let message = message(rest.lines().next().unwrap_or_default().trim());
             report.at(
                 comment.start + found.start(),
@@ -41,12 +41,13 @@ fn message(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let length = characters(text)
-        .take(MAX_MESSAGE_LENGTH)
-        .map(str::len)
-        .sum();
-    let ellipsis = if length < text.len() { "..." } else { "" };
-    format!(" ({}{ellipsis})", &text[..length])
+    let message: String = characters(text).take(MAX_MESSAGE_LENGTH).collect();
+    let ellipsis = if message.len() < text.len() {
+        "..."
+    } else {
+        ""
+    };
+    format!(" ({message}{ellipsis})")
 }
 
 #[cfg(test)]

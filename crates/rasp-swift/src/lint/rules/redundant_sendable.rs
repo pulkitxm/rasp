@@ -94,19 +94,20 @@ fn edits(
     clause: InheritanceClauseSyntax<'_>,
     inherited: &[InheritedTypeSyntax<'_>],
 ) -> Vec<(Range<usize>, String)> {
-    let Some(last_kept) = inherited.iter().rposition(|type_| !is_sendable(*type_)) else {
+    let mut kept = inherited.iter().enumerate();
+    let Some((last_kept, kept)) = kept.rfind(|(_, type_)| !is_sendable(**type_)) else {
         let start = clause.previous_token().map_or(clause.position(), |token| {
             token.end_position_before_trailing_trivia()
         });
         let end = clause.end_position_before_trailing_trivia();
         return vec![(start..end, String::new())];
     };
-    let mut edits: Vec<_> = inherited[..last_kept]
+    let mut edits: Vec<_> = inherited
         .iter()
+        .take(last_kept)
         .filter(|type_| is_sendable(**type_))
         .map(|type_| (type_.position()..type_.end_position(), String::new()))
         .collect();
-    let kept = inherited[last_kept];
     if last_kept + 1 < inherited.len() {
         let start = kept.type_().end_position_before_trailing_trivia();
         let space = trivia_text(kept.trailing_trivia());

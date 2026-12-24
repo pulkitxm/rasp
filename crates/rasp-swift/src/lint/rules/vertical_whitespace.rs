@@ -60,7 +60,7 @@ impl Gap {
     }
 
     fn push(&mut self, range: Range<usize>, count: usize, limit: usize) {
-        let width = range.len() / count.max(1);
+        let width = range.len().checked_div(count).unwrap_or(range.len());
         let newline = |index: usize| {
             (self.newlines <= index && index < self.newlines + count)
                 .then(|| range.start + (index - self.newlines) * width)

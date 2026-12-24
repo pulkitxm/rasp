@@ -18,19 +18,19 @@ use crate::syntax::{
 
 pub const RULE: Rule = Rule::warning("line_length", check);
 
-static URL: LazyLock<Regex> = LazyLock::new(|| {
+static URL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let start = r"(?:[a-z][\w-]+:(?:/{1,3}|[a-z0-9%])|www\d{0,3}\.|[a-z0-9.\-]+\.[a-z]{2,4}/)";
     let parentheses = r"\((?:[^\s()<>]+|\([^\s()<>]+\))*\)";
     let last = r#"[^\s`!()\[\]{};:'".,<>?«»“”‘’]"#;
     Regex::new(&format!(
         r"(?i)\b{start}(?:[^\s()<>]+|{parentheses})+(?:{parentheses}|{last})"
     ))
-    .expect("the pattern is valid")
+    .ok()
 });
-static COLOR_LITERAL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"#colorLiteral\([^)]*\)").expect("the pattern is valid"));
-static IMAGE_LITERAL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"#imageLiteral\([^)]*\)").expect("the pattern is valid"));
+static COLOR_LITERAL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"#colorLiteral\([^)]*\)").ok());
+static IMAGE_LITERAL: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"#imageLiteral\([^)]*\)").ok());
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let levels = options.levels(120, Some(200));
@@ -47,7 +47,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             continue;
         };
         let ignored = ignored.get_or_insert_with(|| ignored_lines(file, &kinds));
-        if ignored[line.number] || excluded.iter().any(|regex| regex.is_match(line.text)) {
+        if ignored.get(line.number) == Some(&true)
+            || excluded.iter().any(|regex| regex.is_match(line.text))
+        {
             continue;
         }
         report.at_with(
@@ -96,17 +98,16 @@ fn excluded_patterns(options: &Options) -> Vec<Pattern> {
 fn stripped(line: &str, ignores_urls: bool) -> Cow<'_, str> {
     let mut line = Cow::Borrowed(line);
     if ignores_urls {
-        line = replaced(line, &URL, "");
+        line = replaced(line, URL.as_ref(), "");
     }
-    line = replaced(line, &COLOR_LITERAL, "#");
-    replaced(line, &IMAGE_LITERAL, "#")
+    line = replaced(line, COLOR_LITERAL.as_ref(), "#");
+    replaced(line, IMAGE_LITERAL.as_ref(), "#")
 }
 
-fn replaced<'a>(line: Cow<'a, str>, regex: &Regex, replacement: &str) -> Cow<'a, str> {
-    if regex.is_match(&line) {
-        Cow::Owned(regex.replace_all(&line, replacement).into_owned())
-    } else {
-        line
+fn replaced<'a>(line: Cow<'a, str>, regex: Option<&Regex>, replacement: &str) -> Cow<'a, str> {
+    match regex.filter(|regex| regex.is_match(&line)) {
+        Some(regex) => Cow::Owned(regex.replace_all(&line, replacement).into_owned()),
+        None => line,
     }
 }
 
@@ -154,7 +155,10 @@ impl<'f, 'a> IgnoredLines<'f, 'a> {
     fn add(&mut self, start: usize, end: usize) {
         let first = self.file.line_number(start);
         let last = self.file.line_number(end);
-        self.lines[first..=last].fill(true);
+        match self.lines.get_mut(first..=last) {
+            Some(lines) => lines.fill(true),
+            None => self.file.root.arena().report_broken_tree(),
+        }
     }
 
     fn add_node(&mut self, node: Syntax<'a>) {

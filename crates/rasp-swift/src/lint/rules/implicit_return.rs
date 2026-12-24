@@ -115,8 +115,7 @@ fn check_only(
         return;
     }
     let end = keyword.end_position_before_trailing_trivia();
-    let blank =
-        returned.expression().is_some() && file.source[end..].starts_with([' ', '\n', '\t']);
+    let blank = returned.expression().is_some() && file.part(end..).starts_with([' ', '\n', '\t']);
     report.edit(start, start..end + usize::from(blank), "");
 }
 

@@ -56,19 +56,17 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         .into_iter()
         .filter_map(|statement| declaration(file, statement))
         .collect();
-    let Some(main) = main_type(file.path, &declarations) else {
+    let main = main_type(file.path, &declarations);
+    let Some(main) = main.and_then(|index| declarations.get_mut(index)) else {
         return;
     };
-    declarations[main].file_type = FileType::MainType;
+    main.file_type = FileType::MainType;
     let types: Vec<_> = declarations
         .iter()
-        .map(|declaration| declaration.file_type)
+        .map(|declaration| (declaration.file_type, declaration.keyword))
         .collect();
     for misplaced in misplaced(&types, &order) {
-        report.at(
-            declarations[misplaced.index].keyword,
-            misplaced.reason("file type(s)"),
-        );
+        report.at(misplaced.position, misplaced.reason("file type(s)"));
     }
 }
 
@@ -106,10 +104,10 @@ fn main_type(path: &Path, declarations: &[Declaration<'_>]) -> Option<usize> {
     let file_name = path.file_name()?.to_str()?.replace(".swift", "");
     let named = declarations
         .iter()
-        .position(|declaration| declaration.name == file_name);
-    if let Some(named) = named {
-        let is_extension = declarations[named].file_type == FileType::Extension;
-        return (!is_extension).then_some(named);
+        .enumerate()
+        .find(|(_, declaration)| declaration.name == file_name);
+    if let Some((index, named)) = named {
+        return (named.file_type != FileType::Extension).then_some(index);
     }
     declarations
         .iter()

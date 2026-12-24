@@ -54,13 +54,13 @@ fn report_lines(lines: Option<Range<usize>>, report: &mut Report<'_, '_>) {
 }
 
 fn blank_lines(file: &File<'_>, gap: Range<usize>) -> Option<Range<usize>> {
-    let text = &file.source[gap.clone()];
+    let text = file.part(gap.clone());
     let (first, last) = (text.find('\n')?, text.rfind('\n')?);
     (first < last).then(|| gap.start + first + 1..gap.start + last + 1)
 }
 
 fn repeated_blank_lines(file: &File<'_>, gap: Range<usize>) -> Option<Range<usize>> {
-    let last = file.source[gap.clone()].rfind('\n')?;
+    let last = file.part(gap.clone()).rfind('\n')?;
     blank_lines(file, gap.start..gap.start + last)
 }
 

@@ -9,7 +9,7 @@ const REASON: &str = "Files should have a single trailing newline";
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     let end = file.source.trim_end_matches(is_newline).len();
-    let mut newlines = file.source[end..].char_indices().skip(1);
+    let mut newlines = file.part(end..).char_indices().skip(1);
     let extra = newlines.next().map(|(index, _)| end + index);
     if extra.is_none() && end < file.source.len() {
         return;

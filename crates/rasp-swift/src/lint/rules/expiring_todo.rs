@@ -124,7 +124,7 @@ fn today() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
-        .and_then(|time| i64::try_from(time.as_secs() / SECONDS_PER_DAY).ok())
+        .and_then(|time| i64::try_from(time.as_secs().div_euclid(SECONDS_PER_DAY)).ok())
         .unwrap_or_default()
 }
 
@@ -241,7 +241,7 @@ const fn days_in_month(year: i64, month: i64) -> i64 {
 const fn days_since_epoch(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let month_from_march = (month + 9) % 12;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_year = (153 * month_from_march + 2).div_euclid(5) + day - 1;
     year * 365 + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + day_of_year
         - 719_468
 }

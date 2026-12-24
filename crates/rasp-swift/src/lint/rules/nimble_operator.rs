@@ -134,7 +134,7 @@ impl<'a> Expectation<'a> {
         } else {
             ("", "")
         };
-        let blanks = &file.source[operand.position()..operand.start_position()];
+        let blanks = file.part(operand.position()..operand.start_position());
         report.edit(
             position,
             start..operand.start_position(),

@@ -109,7 +109,7 @@ impl<'a> Value<'a> {
             .iter()
             .map(|comment| comment.text)
             .collect();
-        let rest = file.source[end..].lines().next().unwrap_or_default();
+        let rest = file.part(end..).lines().next().unwrap_or_default();
         let rest = rest.trim_start_matches([' ', '\t', ';']);
         let hides_code = comments.iter().any(|comment| comment.starts_with("//"))
             && !rest.is_empty()
@@ -117,15 +117,18 @@ impl<'a> Value<'a> {
         if hides_code {
             return;
         }
-        let indent = file.source[..variable.start_position()].trim_end_matches([' ', '\t']);
-        let leading = file.source[statement.position()..statement.start_position()]
+        let indent = file
+            .part(..variable.start_position())
+            .trim_end_matches([' ', '\t']);
+        let leading = file
+            .part(statement.position()..statement.start_position())
             .trim_start_matches(['\r', '\n']);
         let start = if leading.is_empty() {
             variable.start_position()
         } else {
             variable.position().max(indent.len())
         };
-        let keyword = &file.source[statement.start_position()..returned.start_position()];
+        let keyword = file.part(statement.start_position()..returned.start_position());
         let opening = format!("{leading}{keyword}");
         report.edit(self.position(), start..self.start, opening);
         let mut closing = String::new();
@@ -145,7 +148,9 @@ impl<'a> Value<'a> {
     ) {
         let end = statement.end_position();
         if let Some(semicolon) = statement.next_token().filter(|token| token.text() == ";")
-            && file.source[semicolon.end_position()..].starts_with(['\r', '\n'])
+            && file
+                .part(semicolon.end_position()..)
+                .starts_with(['\r', '\n'])
             && file
                 .comments_between(end, semicolon.end_position())
                 .is_empty()

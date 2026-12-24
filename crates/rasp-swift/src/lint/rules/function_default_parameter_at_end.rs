@@ -45,9 +45,9 @@ fn check_signature(
         .map(|(_, parameter)| parameter)
         .filter(|parameter| !takes_closure(*parameter))
         .collect();
-    for pair in parameters.windows(2) {
-        if pair[0].default_value().is_some() && pair[1].default_value().is_none() {
-            report.at(pair[0].start_position(), REASON);
+    for [parameter, next] in parameters.array_windows() {
+        if parameter.default_value().is_some() && next.default_value().is_none() {
+            report.at(parameter.start_position(), REASON);
         }
     }
 }

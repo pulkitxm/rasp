@@ -105,7 +105,7 @@ impl Limits {
 }
 
 fn group(digits: &str, first: usize) -> String {
-    let mut grouped = String::with_capacity(digits.len() * 4 / 3 + 1);
+    let mut grouped = String::with_capacity(digits.len() + digits.len().div_euclid(3) + 1);
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && index % 3 == first {
             grouped.push('_');

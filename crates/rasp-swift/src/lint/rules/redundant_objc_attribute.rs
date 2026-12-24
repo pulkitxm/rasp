@@ -27,7 +27,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         };
         let start = attribute.start_position();
         let end = attribute.end_position_before_trailing_trivia();
-        let rest = &file.source[end..];
+        let rest = file.part(end..);
         let blanks = rest.len() - rest.trim_start().len();
         report.at(start, REASON);
         report.edit(start, start..end + blanks, "");

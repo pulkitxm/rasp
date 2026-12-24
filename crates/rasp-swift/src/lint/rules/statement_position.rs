@@ -49,7 +49,7 @@ fn check_cuddled(
 ) {
     let start = previous.end_position_before_trailing_trivia();
     let end = keyword.start_position();
-    let gap = &file.source[start..end];
+    let gap = file.part(start..end);
     let position = if previous.token_kind() == TokenKind::RightBrace {
         previous.start_position()
     } else if gap.is_empty() {
@@ -73,14 +73,14 @@ fn check_uncuddled(
         return;
     }
     let end = keyword.start_position();
-    let gap = &file.source[brace.end_position_before_trailing_trivia()..end];
+    let gap = file.part(brace.end_position_before_trailing_trivia()..end);
     let indentation = gap.trim_start_matches('\n');
     if !indentation.trim_matches(BLANKS).is_empty() {
         return;
     }
-    let before = &file.source[..brace.start_position()];
+    let before = file.part(..brace.start_position());
     let position = before.trim_end_matches(BLANKS).len();
-    let expected = &before[position..];
+    let (_, expected) = before.split_at(position);
     let is_on_same_line = indentation.len() == gap.len();
     if is_on_same_line || indentation != expected {
         let line_break = if is_on_same_line { "\n" } else { "" };

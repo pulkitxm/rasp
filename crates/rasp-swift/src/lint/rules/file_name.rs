@@ -60,9 +60,10 @@ fn is_path_excluded(file: &File<'_>, options: &Options) -> bool {
 
 fn type_name(file_name: &str, options: &Options) -> String {
     let stem = file_name
-        .rfind('.')
-        .filter(|index| *index > 0)
-        .map_or(file_name, |index| &file_name[..index]);
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or(file_name);
     let prefix = options.string("prefix_pattern").unwrap_or_default();
     let suffix = options.string("suffix_pattern").unwrap_or(r"\+.*");
     let without_prefix = without_match(stem, &format!(r"\A(?:{prefix})"));
@@ -72,11 +73,11 @@ fn type_name(file_name: &str, options: &Options) -> String {
 fn without_match(text: &str, pattern: &str) -> String {
     let found = Regex::new(pattern).ok().and_then(|pattern| {
         let found = pattern.find(text).ok()??;
-        Some((found.start(), found.end()))
+        Some((text.get(..found.start())?, text.get(found.end()..)?))
     });
     found.map_or_else(
         || text.to_owned(),
-        |(start, end)| format!("{}{}", &text[..start], &text[end..]),
+        |(before, after)| format!("{before}{after}"),
     )
 }
 

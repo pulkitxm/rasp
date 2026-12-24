@@ -124,18 +124,15 @@ fn check_type(
     order: &[Vec<TypeContent>],
     report: &mut Report<'_, '_>,
 ) {
-    let (contents, positions): (Vec<_>, Vec<_>) = members_with_conditional(declaration.members)
+    let contents: Vec<_> = members_with_conditional(declaration.members)
         .into_iter()
         .filter_map(|member| {
             let content = content(member)?;
             Some((content, position(member, content)?))
         })
-        .unzip();
+        .collect();
     for misplaced in misplaced(&contents, order) {
-        report.at(
-            positions[misplaced.index],
-            misplaced.reason("type content(s)"),
-        );
+        report.at(misplaced.position, misplaced.reason("type content(s)"));
     }
 }
 

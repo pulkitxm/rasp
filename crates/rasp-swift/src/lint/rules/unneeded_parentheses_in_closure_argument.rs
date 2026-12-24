@@ -78,12 +78,12 @@ fn remove_parentheses(
         let comma_end = parameter.end_position_before_trailing_trivia();
         if parameter.trailing_comma().is_some()
             && comma_end < closing.start
-            && !file.source[comma_end..].starts_with(char::is_whitespace)
+            && !file.part(comma_end..).starts_with(char::is_whitespace)
         {
             report.edit(start, comma_end..comma_end, " ");
         }
     }
-    let is_spaced = file.source[end..].starts_with(char::is_whitespace);
+    let is_spaced = file.part(end..).starts_with(char::is_whitespace);
     report.edit(start, closing, if is_spaced { "" } else { " " });
 }
 
@@ -99,7 +99,7 @@ fn joined_names(file: &File<'_>, clause: ClosureParameterClauseSyntax<'_>) -> St
         } else {
             name.end_position_before_trailing_trivia()
         };
-        text.push_str(&file.source[name.position()..end]);
+        text.push_str(file.part(name.position()..end));
     }
     text.push(' ');
     text

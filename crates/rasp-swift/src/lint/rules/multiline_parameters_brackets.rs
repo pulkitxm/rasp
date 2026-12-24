@@ -24,7 +24,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             clause.left_paren().end_position_before_trailing_trivia(),
             clause.right_paren().start_position(),
         );
-        let newlines = |start: usize, end: usize| file.source[start..end].matches('\n').count();
+        let newlines = |start: usize, end: usize| file.part(start..end).matches('\n').count();
         let inside = parameters
             .iter()
             .map(|parameter| newlines(start_after_attributes(parameter), end(parameter)))
@@ -33,7 +33,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         let is_blank = |start: usize, end: usize| {
-            file.source[start..end]
+            file.part(start..end)
                 .chars()
                 .all(|character| matches!(character, ' ' | '\t'))
         };

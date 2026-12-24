@@ -10,7 +10,7 @@ const REASON: &str = "Periods should not be followed by more than one space";
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for comment in &file.comments {
         for (index, _) in comment.text.match_indices('.') {
-            let after = &comment.text[index + 1..];
+            let after = comment.text.get(index + 1..).unwrap_or_default();
             let blanks = after.len() - after.trim_start_matches([' ', '\t']).len();
             if blanks > 1 {
                 let start = comment.start + index + 2;

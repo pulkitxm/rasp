@@ -24,7 +24,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let mut arguments = ShorthandArguments(Vec::new());
         walk(&mut arguments, *closure.statements());
         let names = arguments.0;
-        let has_many = names.iter().any(|name| name.text() != names[0].text());
+        let has_many = names
+            .array_windows()
+            .any(|[name, next]| name.text() != next.text());
         let last_line = file.line_number(closure.left_brace().start_position()) + allowed_lines;
         for name in names {
             let start = name.start_position();

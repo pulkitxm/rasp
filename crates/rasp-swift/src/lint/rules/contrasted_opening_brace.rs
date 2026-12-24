@@ -4,7 +4,8 @@ use crate::lint::file::File;
 use crate::lint::layout::newlines;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{Syntax, SyntaxKind, TokenKind, TokenSyntax, VariableDeclSyntax, trivia_len};
+use crate::lint::trivia::length_through;
+use crate::syntax::{Syntax, SyntaxKind, TokenKind, TokenSyntax, VariableDeclSyntax};
 
 pub const RULE: Rule = Rule::warning("contrasted_opening_brace", check).opt_in();
 
@@ -56,7 +57,7 @@ fn length_through_last_comment(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>
     trivia
         .iter()
         .rposition(|piece| !piece.is_whitespace())
-        .map_or(0, |last| trivia_len(&trivia[..=last]))
+        .map_or(0, |last| length_through(&trivia, last))
 }
 
 fn start_of_owner(file: &File<'_>, previous: TokenSyntax<'_>, block: Syntax<'_>) -> usize {
