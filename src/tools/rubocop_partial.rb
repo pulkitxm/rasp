@@ -112,6 +112,7 @@ module Partial
 
     def note_unlisted(name)
       return if missing.any? { |known| own_path?(name, known) }
+
       along = BROUGHT_ALONG[name]
       return if along && (required & missing).any? { |known| own_path?(along, known) }
 
