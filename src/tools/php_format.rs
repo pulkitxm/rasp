@@ -1,8 +1,11 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Error, Result, anyhow, bail};
 use mago_allocator::LocalArena;
 use mago_database::exclusion::Exclusion;
 use mago_database::file::File;
@@ -12,24 +15,154 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_syntax::cst::{Argument, Expression, Node, Program};
-use mago_syntax::lexer::Lexer;
+use mago_syntax::cst::Program;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
-use mago_syntax::token::TokenKind;
-use mago_syntax_core::input::Input;
-use serde::Deserialize;
+use rayon::prelude::*;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::Crashed;
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::tool_key::Key;
-use crate::fmt::depth::MAX_NESTING;
+use crate::child::Stopped;
 
-const MAX_TREE_DEPTH: usize = 5_000;
-const MAX_TYPE_MEMBERS: usize = 8_000;
-const COPIES_OF_AN_ARGUMENT: u64 = 3;
-const MAX_COPIED_NODES: u64 = 1_500_000;
+const CHILD: &str = "RASP_PHP_CHILD";
+const STACK: usize = 256 * 1024 * 1024;
+const FILES_AT_ONCE: usize = 128;
+
+#[derive(Serialize, Deserialize)]
+enum Progress {
+    Started(usize),
+    Finished(usize, Result<String, String>),
+}
+
+pub(crate) fn child_log() -> Option<OsString> {
+    std::env::var_os(CHILD)
+}
+
+pub(crate) fn serve(log: &Path) -> Result<()> {
+    let sources: Vec<(OsString, String)> = serde_json::from_reader(std::io::stdin().lock())?;
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(sources.len().max(1));
+    let log = Mutex::new(std::fs::OpenOptions::new().append(true).open(log)?);
+    let note = |progress: &Progress| -> Result<()> {
+        let mut line = serde_json::to_vec(progress)?;
+        line.push(b'\n');
+        log.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write_all(&line)?;
+        Ok(())
+    };
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(STACK)
+        .build()?
+        .install(|| {
+            sources
+                .par_iter()
+                .with_max_len(1)
+                .enumerate()
+                .try_for_each(|(at, (path, text))| {
+                    note(&Progress::Started(at))?;
+                    let formatted =
+                        format_here(Path::new(path), text).map_err(|error| format!("{error:#}"));
+                    note(&Progress::Finished(at, formatted))
+                })
+        })
+}
+
+struct Attempt {
+    started: BTreeSet<usize>,
+    finished: BTreeMap<usize, Result<String, String>>,
+    problem: Option<Error>,
+}
+
+fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
+    let log = tempfile::NamedTempFile::new()?;
+    let sources: Vec<(&OsStr, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_os_str(), *text))
+        .collect();
+    let ended = crate::child::output(
+        crate::child::rasp()?.env(CHILD, log.path()),
+        Some(&serde_json::to_string(&sources)?),
+        crate::child::Limits::per_batch(files.len()),
+    );
+    let problem = match ended {
+        Ok(output) if output.status.success() => None,
+        Ok(output) => Some(
+            Crashed(format!(
+                "mago's formatter crashed: {}",
+                super::reason(&output)
+            ))
+            .into(),
+        ),
+        Err(error) => Some(error.downcast::<Stopped>()?.into()),
+    };
+    let mut attempt = Attempt {
+        started: BTreeSet::new(),
+        finished: BTreeMap::new(),
+        problem,
+    };
+    for line in std::fs::read(log.path())?.split(|byte| *byte == b'\n') {
+        match serde_json::from_slice(line) {
+            Ok(Progress::Started(at)) => _ = attempt.started.insert(at),
+            Ok(Progress::Finished(at, result)) => drop(attempt.finished.insert(at, result)),
+            Err(_) => {}
+        }
+    }
+    Ok(attempt)
+}
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+    let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
+    let mut waiting: Vec<usize> = (0..files.len()).collect();
+    let mut alone: VecDeque<usize> = VecDeque::new();
+    loop {
+        let batch = match alone.pop_front() {
+            Some(at) => vec![at],
+            None if waiting.is_empty() => break,
+            None => waiting.drain(..waiting.len().min(FILES_AT_ONCE)).collect(),
+        };
+        let chosen: Vec<(&Path, &str)> = batch
+            .iter()
+            .filter_map(|at| files.get(*at).copied())
+            .collect();
+        let Attempt {
+            started,
+            mut finished,
+            problem,
+        } = attempt(&chosen)?;
+        let nothing_known = started.is_empty();
+        let said = problem.as_ref().map_or_else(
+            || "the formatter returned no result".to_owned(),
+            ToString::to_string,
+        );
+        let mut problem = problem;
+        for (place, at) in batch.iter().copied().enumerate() {
+            if let Some(result) = finished.remove(&place) {
+                drop(results.insert(at, result.map_err(Error::msg)));
+            } else if batch.len() == 1 || nothing_known {
+                let error = problem.take().unwrap_or_else(|| anyhow!("{said}"));
+                drop(results.insert(at, Err(error)));
+            } else if started.contains(&place) {
+                alone.push_back(at);
+            } else {
+                waiting.push(at);
+            }
+        }
+    }
+    Ok(results.into_values().collect())
+}
+
+pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    format_all(&[(path, text)])?
+        .pop()
+        .unwrap_or_else(|| bail!("the formatter returned no result"))
+}
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
     CONFIG_NAMES
@@ -385,96 +518,6 @@ fn merge(target: &mut Value, source: Value) {
     }
 }
 
-fn parser_overflows(file: &File, settings: LexerSettings) -> Option<String> {
-    let mut lexer = Lexer::new(Input::from_file(file), settings);
-    let mut parens = 0_usize;
-    let mut members = 0_usize;
-    while let Some(Ok(token)) = lexer.advance() {
-        match token.kind {
-            TokenKind::LeftParenthesis => parens += 1,
-            TokenKind::RightParenthesis => parens = parens.saturating_sub(1),
-            TokenKind::Pipe | TokenKind::Ampersand | TokenKind::Question => members += 1,
-            TokenKind::QualifiedIdentifier | TokenKind::FullyQualifiedIdentifier => {}
-            kind if kind.is_trivia() || kind.is_identifier_maybe_reserved() => {}
-            _ => members = 0,
-        }
-        if parens > MAX_NESTING {
-            return Some(format!(
-                "nested more than {MAX_NESTING} levels deep, too deep to format"
-            ));
-        }
-        if members > MAX_TYPE_MEMBERS {
-            return Some(format!(
-                "a type with more than {MAX_TYPE_MEMBERS} members, too long to format"
-            ));
-        }
-    }
-    None
-}
-
-fn too_deep(program: &Program<'_>) -> Option<String> {
-    let mut copied = 0_u64;
-    let mut pending = vec![(Node::Program(program), 0_usize, 1_u64)];
-    while let Some((node, depth, copies)) = pending.pop() {
-        copied = copied.saturating_add(copies - 1);
-        if depth > MAX_TREE_DEPTH {
-            return Some(format!(
-                "nested more than {MAX_TREE_DEPTH} levels deep, too deep to format"
-            ));
-        }
-        if copied > MAX_COPIED_NODES {
-            return Some(
-                "too many calls inside closures and arrays of other calls to format".to_owned(),
-            );
-        }
-        let repeated = repeated_argument(&node);
-        node.visit_children(|child| {
-            let again = matches!((child, repeated), (Node::Argument(child), Some(argument)) if std::ptr::eq(child, argument));
-            let times = if again {
-                copies.saturating_mul(COPIES_OF_AN_ARGUMENT)
-            } else {
-                copies
-            };
-            pending.push((child, depth + 1, times));
-        });
-    }
-    None
-}
-
-fn repeated_argument<'ast, 'arena>(node: &Node<'ast, 'arena>) -> Option<&'ast Argument<'arena>> {
-    let Node::ArgumentList(list) = node else {
-        return None;
-    };
-    let [first, _] = list.arguments.as_slice() else {
-        return None;
-    };
-    may_break(first.value()).then_some(first)
-}
-
-fn may_break(value: &Expression<'_>) -> bool {
-    let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        match value {
-            Expression::Closure(_)
-            | Expression::ArrowFunction(_)
-            | Expression::Array(_)
-            | Expression::LegacyArray(_)
-            | Expression::List(_)
-            | Expression::Match(_)
-            | Expression::AnonymousClass(_) => return true,
-            Expression::Binary(operation) => pending.push(operation.lhs),
-            Expression::Instantiation(new) => pending.extend(
-                new.argument_list
-                    .iter()
-                    .flat_map(|list| &list.arguments)
-                    .map(Argument::value),
-            ),
-            _ => {}
-        }
-    }
-    false
-}
-
 fn parse<'arena>(
     arena: &'arena LocalArena,
     file: &File,
@@ -510,7 +553,10 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     key.part(Some(MAGO.version.to_owned()))
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+fn format_here(path: &Path, text: &str) -> Result<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
     let path = std::path::absolute(path)?;
     let dir = path.parent().unwrap_or(&path);
     let root = dir
@@ -522,19 +568,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Ok(text.to_owned());
     };
     let short_tags = settings.parser.enable_short_tags;
-    let lexer = LexerSettings {
-        enable_short_tags: short_tags,
-    };
-    if let Some(problem) = parser_overflows(&file, lexer) {
-        bail!("{problem}");
-    }
     let arena = LocalArena::new();
     let program = parse(&arena, &file, short_tags);
     if let Some(error) = program.errors.first() {
         bail!("{error}");
-    }
-    if let Some(problem) = too_deep(program) {
-        bail!("{problem}");
     }
     let base = settings
         .formatter

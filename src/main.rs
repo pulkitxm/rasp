@@ -83,6 +83,16 @@ fn main() -> ExitCode {
     if args.nth(1).is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
     }
+    #[cfg(feature = "php")]
+    if let Some(log) = tools::php_format::child_log() {
+        return match tools::php_format::serve(log.as_ref()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
+                ExitCode::from(2)
+            }
+        };
+    }
     if cfg!(windows) {
         enter_real_folder();
     }

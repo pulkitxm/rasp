@@ -89,10 +89,6 @@ fn deep_php_fails_alone() {
             ),
         ),
         (
-            "chain.php",
-            format!("<?php\n$a{};\n", "->b()".repeat(50_000)),
-        ),
-        (
             "concat.php",
             format!("<?php\n$a = 1{};\n", " . 1".repeat(50_000)),
         ),
@@ -199,14 +195,12 @@ fn many_symbols_in_text_are_not_nesting() {
 }
 
 #[test]
-fn arguments_that_mago_copies_without_end_fail_alone() {
+fn code_that_mago_needs_too_much_memory_for_is_left_alone() {
     let shapes = [
         ("closure", "array_map(fn($x) => ", ", $b)"),
         ("array", "array_merge(['a' => ", "], $b)"),
-        ("match", "f(match ($a) { 1 => ", " }, $b)"),
-        ("class", "f(new class { public $a = ", "; }, $b)"),
-        ("sum", "f([", "] + $c, $b)"),
-        ("object", "f(new A([", "]), $b)"),
+        ("last", "f($a, $b, function () { return ", "; })"),
+        ("chain", "$a->b(", ")->c()"),
     ];
     let nested = |(_, open, close): (&str, &str, &str), depth: usize| {
         format!(
@@ -216,29 +210,69 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         )
     };
     let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), "a.php", MESSY);
+    write(dir.path(), "rasp.toml", "[limits]\nmemory = 400\n");
+    for name in ["a.php", "with space/b.php", "z.php"] {
+        write(dir.path(), name, MESSY);
+    }
+    write(dir.path(), "few.php", &nested(shapes[0], 5));
     for shape in shapes {
-        write(
-            dir.path(),
-            &format!("few-{}.php", shape.0),
-            &nested(shape, 5),
-        );
-        write(
-            dir.path(),
-            &format!("many-{}.php", shape.0),
-            &nested(shape, 24),
-        );
+        let name = format!("many-{}.php", shape.0);
+        write(dir.path(), &name, &nested(shape, 40));
     }
     let output = rasp(dir.path(), &["fmt", "."]);
     let shown = text(&output);
-    assert_eq!(output.status.code(), Some(2), "{shown}");
-    let refused = "too many calls inside closures and arrays of other calls to format";
-    assert_eq!(shown.matches(refused).count(), shapes.len(), "{shown}");
-    assert_eq!(read(dir.path(), "a.php"), TIDY);
-    for shape in shapes {
-        let few = read(dir.path(), &format!("few-{}.php", shape.0));
-        assert_ne!(few, nested(shape, 5), "{shown}");
-        let many = read(dir.path(), &format!("many-{}.php", shape.0));
-        assert_eq!(many, nested(shape, 24));
+    for name in ["a.php", "with space/b.php", "z.php"] {
+        assert_eq!(read(dir.path(), name), TIDY, "{shown}");
+    }
+    assert_ne!(read(dir.path(), "few.php"), nested(shapes[0], 5), "{shown}");
+    for shape in &shapes[..3] {
+        let name = format!("many-{}.php", shape.0);
+        assert_eq!(read(dir.path(), &name), nested(*shape, 40), "{name}");
+        assert!(shown.contains(&name), "{name} is reported: {shown}");
+        assert!(shown.contains("400 MiB"), "{shown}");
+    }
+}
+
+#[test]
+fn unusual_files_match_what_mago_makes_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "crlf.php", &MESSY.replace('\n', "\r\n"));
+    write(dir.path(), "bom.php", &format!("\u{feff}{MESSY}"));
+    write(dir.path(), "empty.php", "");
+    write(
+        dir.path(),
+        "text.php",
+        "<?php\n$a  =  'h\u{e9}llo \u{1f600}';\n",
+    );
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(0), "{shown}");
+    assert_eq!(read(dir.path(), "empty.php"), "");
+    assert_eq!(
+        read(dir.path(), "text.php"),
+        "<?php\n\n$a = 'h\u{e9}llo \u{1f600}';\n"
+    );
+    let again = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again));
+    let Some(mago) = std::env::var_os("RASP_PARITY_MAGO") else {
+        return;
+    };
+    for (name, source) in [
+        ("crlf.php", MESSY.replace('\n', "\r\n")),
+        ("bom.php", format!("\u{feff}{MESSY}")),
+    ] {
+        let official = tempfile::tempdir().unwrap();
+        write(official.path(), name, &source);
+        let ran = Command::new(&mago)
+            .args(["fmt", name])
+            .current_dir(official.path())
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(
+            read(dir.path(), name),
+            read(official.path(), name),
+            "{name}"
+        );
     }
 }

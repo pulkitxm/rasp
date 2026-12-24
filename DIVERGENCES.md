@@ -398,9 +398,9 @@ EOF;
 
 `mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
 
-## PHP: code nested too deep to format safely is left as it is
+## PHP: a file mago cannot finish is left as it is
 
-mago 1.66.3 copies a closure, array, `match` or anonymous class several times when it is the first of two arguments, so a dozen of such calls inside each other need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and about ten such calls inside each other, which take about 600 MB.
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is and formats the rest.
 
 ## PHP: the project's oldest PHP version decides the syntax
 

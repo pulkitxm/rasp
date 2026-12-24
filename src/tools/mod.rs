@@ -331,9 +331,6 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    if formatter == Formatter::Mago && text.is_empty() {
-        return Ok(String::new());
-    }
     if docker::is_image(path, text) {
         return Ok(text.to_owned());
     }
@@ -423,12 +420,14 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 5] = [
+pub(crate) const BATCHED: &[Formatter] = &[
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    #[cfg(feature = "php")]
+    Formatter::Mago,
 ];
 
 pub(crate) fn format_all(
@@ -443,6 +442,8 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
