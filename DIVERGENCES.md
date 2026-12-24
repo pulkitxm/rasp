@@ -2566,7 +2566,7 @@ rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `f
 
 ## Kotlin: code never moves into a comment
 
-ktlint 1.8.0 prints `fun a(): B // c` with `= d()` on the next line as `fun a(): B // c = d()`, so the function loses its body. When a formatter for Kotlin, Java, Swift, Dart, PHP, Ruby or shell would make code a part of a comment, rasp names the comment, reports an error and leaves the file as it is.
+ktlint 2.0.0 prints `fun a(): B // c` with `= d()` on the next line as `fun a(): B // c = d()`, so the function loses its body. When a formatter for Kotlin, Java, Swift, Dart, PHP, Ruby or shell would make code a part of a comment, rasp names the comment, reports an error and leaves the file as it is.
 
 ## Markdown: text below a template tag never swallows the next list item
 

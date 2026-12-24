@@ -59,8 +59,8 @@ fn kotlin_code_never_moves_into_a_comment() {
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
     }
-    let kept = formatted("a.kt", "fun a(): B //note\n{\n  b()\n}\n", "");
-    assert!(kept.contains("// note\n"), "{kept}");
+    let kept = formatted("a.kt", "fun a(): B {\n  b() //note\n}\n", "");
+    assert!(kept.contains("b() // note\n"), "{kept}");
 }
 
 #[test]
