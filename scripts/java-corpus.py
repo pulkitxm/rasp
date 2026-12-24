@@ -57,15 +57,23 @@ def fetch(line, folder):
 def main():
     parser = argparse.ArgumentParser(description="Download the pinned Java source jars")
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--list", type=Path, default=Path("crates/rasp-java/tests/corpus.txt"))
+    parser.add_argument(
+        "--list", type=Path, default=Path("crates/rasp-java/tests/corpus.txt")
+    )
     parser.add_argument("--every", type=int, default=1, help="take every nth jar")
-    parser.add_argument("--offset", type=int, default=0, help="first jar taken by --every")
+    parser.add_argument(
+        "--offset", type=int, default=0, help="first jar taken by --every"
+    )
     args = parser.parse_args()
-    lines = [line for line in args.list.read_text().splitlines() if line and line[0] != "#"]
+    lines = [
+        line for line in args.list.read_text().splitlines() if line and line[0] != "#"
+    ]
     chosen = lines[args.offset :: args.every]
     total = 0
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for coordinate, files in pool.map(lambda line: fetch(line, args.folder), chosen):
+        for coordinate, files in pool.map(
+            lambda line: fetch(line, args.folder), chosen
+        ):
             total += files
             print(f"{coordinate} {files}", flush=True)
     print(f"{len(chosen)} jars, {total} java files")
