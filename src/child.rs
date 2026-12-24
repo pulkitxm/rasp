@@ -622,9 +622,10 @@ fn supervise(
     let mut silent = None;
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
-    let mut clock = limits.time.map(Clock::new);
+    let mut turn = limits
+        .time
+        .map(|limit| Turn::new(limit, watch.since(started)));
     let mut spent = Spent::default();
-    let mut origin = (watch.since(started), Duration::ZERO);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
@@ -636,17 +637,12 @@ fn supervise(
         {
             child.kill();
         }
-        if (watched || clock.is_some()) && measured.elapsed() >= MEMORY_EVERY {
+        if (watched || turn.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            let (rss, times) = group_usage(child.id());
+            let Usage { at, rss, times } = group_usage(child.id());
             let busy = spent.add(times);
             let since = watch.since(started);
-            if since != origin.0 {
-                origin = (since, busy);
-                clock = limits.time.map(Clock::new);
-            }
-            let (wall, busy) = (since.elapsed(), busy.saturating_sub(origin.1));
-            if let Some(reason) = clock.as_mut().and_then(|clock| clock.ran_out(wall, busy)) {
+            if let Some(reason) = turn.as_mut().and_then(|turn| turn.ran_out(since, at, busy)) {
                 return Ok(Err(End::Stopped(reason)));
             }
             record(slot, tool, rss);
@@ -717,6 +713,39 @@ impl Clock {
     }
 }
 
+struct Turn {
+    since: Instant,
+    before: Duration,
+    clock: Clock,
+}
+
+impl Turn {
+    const fn new(limit: Duration, since: Instant) -> Self {
+        Self {
+            since,
+            before: Duration::ZERO,
+            clock: Clock::new(limit),
+        }
+    }
+
+    fn ran_out(&mut self, since: Instant, at: Instant, busy: Duration) -> Option<Reason> {
+        let wall = at.checked_duration_since(since)?;
+        if since != self.since {
+            *self = Self {
+                before: busy,
+                ..Self::new(self.clock.limit, since)
+            };
+        }
+        self.clock.ran_out(wall, busy.saturating_sub(self.before))
+    }
+}
+
+struct Usage {
+    at: Instant,
+    rss: u64,
+    times: Vec<(u32, Duration)>,
+}
+
 fn memory_and_time() -> sysinfo::ProcessRefreshKind {
     sysinfo::ProcessRefreshKind::nothing()
         .without_tasks()
@@ -737,7 +766,7 @@ fn process_ids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
+fn group_usage(leader: u32) -> Usage {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
@@ -753,12 +782,14 @@ fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
     *listed = Some(fresh);
     drop(listed);
     let mut system = sysinfo::System::new();
+    let at = Instant::now();
     _ = system.refresh_processes_specifics(
         sysinfo::ProcessesToUpdate::Some(&members),
         true,
         memory_and_time(),
     );
-    total(members.iter().filter_map(|pid| system.process(*pid)))
+    let (rss, times) = total(members.iter().filter_map(|pid| system.process(*pid)));
+    Usage { at, rss, times }
 }
 
 fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec<(u32, Duration)>) {
@@ -772,15 +803,17 @@ fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec
 }
 
 #[cfg(not(target_os = "linux"))]
-fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
+fn group_usage(leader: u32) -> Usage {
     struct Sample {
         system: sysinfo::System,
+        at: Instant,
         stale_at: Instant,
     }
     static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
     let mut slot = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
     let sample = slot.get_or_insert_with(|| Sample {
         system: sysinfo::System::new(),
+        at: Instant::now(),
         stale_at: Instant::now(),
     });
     let started = Instant::now();
@@ -791,11 +824,13 @@ fn group_usage(leader: u32) -> (u64, Vec<(u32, Duration)>) {
             memory_and_time(),
         );
         let spent = started.elapsed();
+        sample.at = started;
         sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
     }
-    let total = group_total(&sample.system, leader);
+    let (rss, times) = group_total(&sample.system, leader);
+    let at = sample.at;
     drop(slot);
-    total
+    Usage { at, rss, times }
 }
 
 #[cfg(unix)]
@@ -1149,9 +1184,9 @@ pub(crate) fn watch_signals() {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::{Clock, LEAST_JAVA, MIB, Reason, Spent, fits, half_available, pause};
+    use super::{Clock, LEAST_JAVA, MIB, Reason, Spent, Turn, fits, half_available, pause};
 
     fn stopped(looks: &[(u64, u64)]) -> Vec<&'static str> {
         let mut clock = Clock::new(Duration::from_secs(100));
@@ -1204,6 +1239,28 @@ mod tests {
             stopped(&[(100, 1), (200, 2), (2999, 30), (3000, 31)]),
             ["runs", "runs", "runs", "stands still"]
         );
+    }
+
+    #[test]
+    fn an_old_look_at_a_child_does_not_make_it_stand_still() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut turn = Turn::new(Duration::from_secs(3), start);
+        let mut look = |since, at, busy| turn.ran_out(since, at, Duration::from_secs(busy));
+        assert!(look(start, start, 0).is_none());
+        assert!(look(after(4), after(3), 2).is_none());
+        assert!(look(after(4), after(5), 4).is_none());
+        assert!(look(after(4), after(5), 4).is_none());
+        assert!(look(after(4), after(7), 6).is_none());
+        assert!(matches!(
+            look(after(4), after(8), 7),
+            Some(Reason::Cpu(limit)) if limit == Duration::from_secs(3)
+        ));
+        assert!(look(after(9), after(9), 7).is_none());
+        assert!(matches!(
+            look(after(9), after(12), 7),
+            Some(Reason::Time(limit)) if limit == Duration::from_secs(3)
+        ));
     }
 
     #[test]
