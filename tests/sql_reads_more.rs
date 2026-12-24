@@ -197,6 +197,13 @@ fn statements_without_a_separator_stay_unread() {
 }
 
 #[test]
+fn a_name_does_not_hide_the_statement_on_the_next_line() {
+    let text = "delete from \"t\" where a = $1 returning \"id\"\n\n-- two\ndelete from \"t\" where a = $1\n";
+    let dir = project(&[("queries/a.sql", text)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+}
+
+#[test]
 fn a_dialect_that_is_set_is_the_only_one_that_is_tried() {
     let text = "SELECT a FROM t LATERAL VIEW explode(b) x AS c;\n";
     let dir = project(&[(".sqruff", "[sqruff]\ndialect = sqlite\n"), ("a.sql", text)]);
@@ -793,6 +800,7 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "SELECT a FROM t WHERE a =! 1;\n",
         "ALTER TABLE t DROP CONSTRAINT c;\nGRANT lookup ON a TO b;\n",
         "ALTER TABLE t DROP CONSTRAINT c\nSELECT b FROM u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nDROP TABLE u;\n",
         "CREATE TABLE t (a int DEFAULT (1))\nCREATE INDEX i ON t (a);\n",
     ];
     let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();

@@ -70,20 +70,29 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
 fn starts_another_statement(words: &[ErasedSegment]) -> bool {
     let mut is_inside = false;
     let mut starts_a_line = false;
-    words.iter().any(|word| {
-        let raw = word.raw();
+    words.iter().enumerate().any(|(at, word)| {
+        let raw = word.raw().as_str();
         if !word.is_code() {
             starts_a_line |= raw.contains('\n');
             return false;
         }
-        let starts = ["CREATE", "INSERT", "UPDATE", "GRANT"]
-            .iter()
-            .any(|start| raw.eq_ignore_ascii_case(start));
-        let starts_another = is_inside && starts_a_line && starts;
+        let starts_another = is_inside && starts_a_line && {
+            let next = words.iter().skip(at + 1).find(|word| word.is_code());
+            starts_a_statement(raw, next.map_or("", |next| next.raw().as_str()))
+        };
         starts_a_line = false;
         is_inside = raw != ";" && raw != "/";
         starts_another
     })
+}
+
+fn starts_a_statement(word: &str, next: &str) -> bool {
+    let is_one_of = |word: &str, known: &[&str]| {
+        let mut known = known.iter();
+        known.any(|known| word.eq_ignore_ascii_case(known))
+    };
+    is_one_of(word, &["CREATE", "INSERT", "UPDATE", "DELETE", "GRANT"])
+        || is_one_of(word, &["ALTER", "DROP"]) && is_one_of(next, &["TABLE", "INDEX", "VIEW"])
 }
 
 fn is_a_slip(pair: &[ErasedSegment]) -> bool {
