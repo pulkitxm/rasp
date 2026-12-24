@@ -7,7 +7,7 @@
 #898 IN
 #899 IN
 
-All six are merged and pushed. fmt, clippy, the eval unit tests and the site build pass. The whole test suite passes with the parity tools of CI, apart from 4 tests of swift_parity that need a Swift toolchain. The speed job of CI and the check of rasp on itself are running.
+All six are merged and pushed, with the last steps of #903 and #899 and with main at 93ea6f24c. Before those merges, fmt, clippy, the eval unit tests, the site build, the check of rasp on itself and the whole test suite with the parity tools of CI passed, apart from 4 tests of swift_parity that need a Swift toolchain. The checks run again on what changed, and the speed job of CI follows.
 
 ## How the pull requests were combined
 
