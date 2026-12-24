@@ -434,6 +434,10 @@ pub fn see_messages_with(see: SeeMessages) {
     _ = SEE_MESSAGES.set(see);
 }
 
+pub(crate) fn see_messages() -> Option<SeeMessages> {
+    SEE_MESSAGES.get().copied()
+}
+
 pub fn messages_are_seen() -> bool {
     SEE_MESSAGES.get().is_some()
 }

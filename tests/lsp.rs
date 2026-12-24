@@ -1367,6 +1367,6 @@ fn type_aware_rules_read_and_fix_the_unsaved_text() {
     let overrides = asked["source_overrides"].as_object().unwrap();
     assert_eq!(overrides.values().collect::<Vec<_>>(), [&json!(typed)]);
     let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
-    let edits = edits_of(&actions[0], &path);
-    assert_eq!(apply(typed, &edits), typed.replace("await 1", "1"));
+    let edits = &actions[0]["edit"]["changes"][uri(&path)];
+    assert_eq!(apply(typed, edits), typed.replace("await 1", "1"));
 }

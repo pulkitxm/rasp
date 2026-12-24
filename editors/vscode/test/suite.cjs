@@ -39,14 +39,21 @@ async function replace(document, text) {
   assert.ok(await vscode.workspace.applyEdit(edit));
 }
 
-function actions(document, kind) {
-  return vscode.commands.executeCommand(
-    "vscode.executeCodeActionProvider",
-    document.uri,
-    new vscode.Range(0, 0, document.lineCount, 0),
-    kind,
-    10,
-  );
+async function actions(document, kind) {
+  try {
+    return await vscode.commands.executeCommand(
+      "vscode.executeCodeActionProvider",
+      document.uri,
+      new vscode.Range(0, 0, document.lineCount, 0),
+      kind,
+      10,
+    );
+  } catch (error) {
+    if (error.message === "Canceled") {
+      return [];
+    }
+    throw error;
+  }
 }
 
 const steps = {
