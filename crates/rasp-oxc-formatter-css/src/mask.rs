@@ -76,52 +76,83 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
 /// `font: {} %name {}`: the parser reads a remainder there, unless a `;` ends the properties.
 pub fn end_nested_properties(source: &str) -> Option<String> {
     let bytes = source.as_bytes();
-    let mut ended: Option<String> = None;
-    for percent in memchr::memchr_iter(b'%', bytes) {
-        let names_rule = bytes
-            .get(percent + 1)
-            .is_some_and(|&next| next.is_ascii_alphabetic() || b"-_#\\".contains(&next));
-        if !names_rule || !bytes[..percent].last().is_some_and(u8::is_ascii_whitespace) {
+    let names_rule = |at: usize| {
+        let is_apart = at.checked_sub(1).is_some_and(|before| bytes[before].is_ascii_whitespace());
+        is_apart
+            && bytes
+                .get(at + 1)
+                .is_some_and(|&next| next.is_ascii_alphabetic() || b"-_#\\".contains(&next))
+    };
+    if !memchr::memchr_iter(b'%', bytes).any(names_rule) {
+        return None;
+    }
+    let mut ends = Vec::new();
+    let mut follow_colon = Vec::new();
+    let mut last = b' ';
+    let mut properties_end = None;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let rest = &bytes[at..];
+        if let Some(length) = comment_length(rest) {
+            at += length;
             continue;
         }
-        let block = before_comments(&bytes[..percent]);
-        if bytes[block.len()].is_ascii_whitespace()
-            && block.ends_with(b"}")
-            && opens_after_colon(&block[..block.len() - 1])
+        if byte.is_ascii_whitespace() {
+            at += 1;
+            continue;
+        }
+        if byte == b'%'
+            && names_rule(at)
+            && let Some(end) = properties_end
         {
-            ended
-                .get_or_insert_with(|| source.to_owned())
-                .replace_range(block.len()..=block.len(), ";");
+            ends.push(end);
         }
-    }
-    ended
-}
-
-fn before_comments(text: &[u8]) -> &[u8] {
-    let mut before = text.trim_ascii_end();
-    loop {
-        let line = memchr::memrchr(b'\n', before).map_or(0, |end| end + 1);
-        let comment = if before.ends_with(b"*/") {
-            memchr::memmem::rfind(before, b"/*")
-        } else {
-            memchr::memmem::find(&before[line..], b"//").map(|at| line + at)
+        properties_end = None;
+        at += match byte {
+            b'{' => {
+                follow_colon.push(last == b':');
+                1
+            }
+            b'}' => {
+                let is_blank = rest.get(1).is_some_and(u8::is_ascii_whitespace);
+                properties_end = (follow_colon.pop() == Some(true) && is_blank).then_some(at + 1);
+                1
+            }
+            b'(' if opens_plain_url(bytes, at) => find(rest, b")").unwrap_or(1),
+            b'"' | b'\'' => string_length(rest),
+            b'\\' => 2,
+            _ => 1,
         };
-        let Some(comment) = comment else { return before };
-        before = before[..comment].trim_ascii_end();
+        last = byte;
+    }
+    if ends.is_empty() {
+        return None;
+    }
+    let mut ended = source.to_owned();
+    for end in ends {
+        ended.replace_range(end..=end, ";");
+    }
+    Some(ended)
+}
+
+fn comment_length(rest: &[u8]) -> Option<usize> {
+    let after = |found: Option<usize>, close: usize| found.map_or(rest.len(), |end| end + close);
+    match rest {
+        [b'/', b'*', body @ ..] => Some(after(memchr::memmem::find(body, b"*/"), 4)),
+        [b'/', b'/', ..] => Some(after(memchr::memchr(b'\n', rest), 0)),
+        _ => None,
     }
 }
 
-fn opens_after_colon(block: &[u8]) -> bool {
-    let mut depth = 0_usize;
-    for (at, byte) in block.iter().enumerate().rev() {
-        match byte {
-            b'}' => depth += 1,
-            b'{' if depth == 0 => return block[..at].trim_ascii_end().ends_with(b":"),
-            b'{' => depth -= 1,
-            _ => {}
-        }
+fn string_length(rest: &[u8]) -> usize {
+    let mut at = 1;
+    while let Some(&byte) = rest.get(at)
+        && byte != rest[0]
+        && byte != b'\n'
+    {
+        at += if byte == b'\\' { 2 } else { 1 };
     }
-    false
+    at + 1
 }
 
 fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {

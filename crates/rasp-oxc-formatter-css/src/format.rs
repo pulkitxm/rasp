@@ -1006,6 +1006,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let mut depth = 0_usize;
     let mut call = 0;
     let mut open_calls = 0_usize;
+    let mut closed_call = None;
+    let mut address_call = None;
+    let mut holds_comment = false;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
@@ -1015,7 +1018,10 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
         match byte {
             b'\\' => at += if starts_with(at + 1, b"url(") { 1 } else { 2 },
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
-            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
+            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => {
+                holds_comment = true;
+                at = end_of(2, b"\n");
+            }
             b'"' | b'\'' => {
                 has_address = true;
                 let start = at + 1;
@@ -1040,9 +1046,6 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 let opens_comment = [&b"/*"[..], b"//"]
                     .iter()
                     .any(|opener| memmem::find(address, opener).is_some());
-                if open_calls == 0 {
-                    call = at;
-                }
                 let is_plain = source[end - 1] == b')'
                     && !address.iter().any(|byte| b"\"'(".contains(byte))
                     && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
@@ -1058,11 +1061,34 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     });
                 if less
                     && is_plain
-                    && is_read_again(&source[..at], call, &source[end..])
                     && let Some(dot) = memmem::find_iter(address, b".-").find(|&dot| {
                         address.get(dot + 2).is_none_or(|next| !next.is_ascii_alphabetic())
                     })
                 {
+                    let is_argument = source[..at]
+                        .last()
+                        .is_none_or(|byte| b"(,;:".contains(byte) || byte.is_ascii_whitespace());
+                    let next = source.get(after_blanks(source, end, variant));
+                    let continues = open_calls == 0
+                        || next.is_some_and(|byte| {
+                            byte.is_ascii_alphanumeric() || b",;)@#\"'!-_".contains(byte)
+                        });
+                    let may_close = open_calls == 0
+                        || closed_call == Some(call)
+                        || !never_closes(&source[call..]);
+                    closed_call = Some(call);
+                    let is_read_once = is_argument
+                        && continues
+                        && may_close
+                        && address_call.is_none()
+                        && !(open_calls > 0 && holds_comment)
+                        && !names_class(&source[end..]);
+                    if is_read_once {
+                        has_call = true;
+                        has_address = true;
+                        at = end;
+                        continue;
+                    }
                     let blanks =
                         source[at + 4..].iter().take_while(|byte| byte.is_ascii_whitespace());
                     let dot = at + 4 + blanks.count() + dot;
@@ -1116,6 +1142,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 in_value = false;
                 in_query = false;
                 open_calls = 0;
+                address_call = None;
                 depth += 1;
                 at += 1;
                 (statement, has_call, has_address) = (at, false, false);
@@ -1124,6 +1151,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b';' | b'}' => {
                 if byte == b'}' {
                     open_calls = 0;
+                    address_call = None;
                     depth = depth.saturating_sub(1);
                 }
                 candidate = None;
@@ -1144,6 +1172,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 has_call = true;
                 if open_calls == 0 {
                     call = at;
+                    holds_comment = false;
+                }
+                let opens_address =
+                    at.checked_sub(3).is_some_and(|start| starts_with(start, b"url"));
+                if opens_address && address_call.is_none() {
+                    address_call = Some(open_calls);
                 }
                 open_calls += 1;
                 let name = name_before(&source[..at]);
@@ -1164,6 +1198,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b')' => {
                 arguments = arguments.saturating_sub(1);
                 open_calls = open_calls.saturating_sub(1);
+                address_call = address_call.filter(|&outer| open_calls > outer);
                 at += 1;
             }
             _ => at += 1,
@@ -1224,35 +1259,17 @@ fn offsets((start, end): (usize, usize)) -> (u32, u32) {
     (u32::try_from(start).unwrap_or_default(), u32::try_from(end).unwrap_or_default())
 }
 
-/// Whether the parser may give up on `call` and read the address in it once more, as a selector.
-fn is_read_again(before: &[u8], call: usize, after: &[u8]) -> bool {
-    let is_argument =
-        before.last().is_none_or(|byte| b"(,;:".contains(byte) || byte.is_ascii_whitespace());
-    let opened = &before[call..];
-    let holds_comment = memmem::find(opened, b"//").is_some();
-    let is_in_address =
-        memmem::rfind(opened, b"url(").is_some_and(|outer| never_closes(&opened[outer..], b""));
-    !is_argument
-        || holds_comment
-        || is_in_address
-        || never_closes(opened, after)
-        || names_class(after)
-}
-
-fn never_closes(opened: &[u8], after: &[u8]) -> bool {
-    if opened.is_empty() {
-        return false;
-    }
+fn never_closes(call: &[u8]) -> bool {
     let mut depth = 0_usize;
     let mut quote = None;
-    for &byte in opened.iter().chain(after) {
+    for &byte in call {
         match byte {
             _ if quote == Some(byte) => quote = None,
             _ if quote.is_some() => {}
             b'"' | b'\'' => quote = Some(byte),
             b'(' => depth += 1,
             b')' if depth <= 1 => return false,
-            b')' => depth = depth.saturating_sub(1),
+            b')' => depth -= 1,
             _ => {}
         }
     }

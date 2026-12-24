@@ -356,13 +356,40 @@ fn an_address_keeps_every_blank_and_comment_sign() {
 }
 
 #[test]
-fn a_page_whose_style_block_would_lose_a_sign_is_refused_by_name() {
-    let reason = "in a style sheet: formatting would change how often `>` stands here";
+fn a_page_whose_styles_would_lose_a_sign_is_refused_by_line() {
+    let lost = "formatting would change how often `>` stands here";
     let page = "<style>\na{b:(;>>>{});c:\"x\\\n    y\"}\n</style>\n";
     for name in ["a.vue", "a.html", "a.svelte", "a.astro"] {
-        assert_refused(name, page, reason);
+        assert_refused(name, page, &format!("in the styles on line 2: {lost}"));
+        let later = format!("<style>\na{{b:c}}\n</style>\n\n{page}");
+        if name != "a.svelte" {
+            assert_refused(name, &later, &format!("in the styles on line 6: {lost}"));
+        }
     }
-    assert_refused("a.md", "```css\na{b:(;>>>{})}\n```\n", reason);
+    let attribute = "<p>a</p>\r\n<p style=\"b: (;>>>{})\">x</p>\r\n";
+    assert_refused(
+        "a.html",
+        attribute,
+        &format!("in the styles on line 2: {lost}"),
+    );
+    let code = "# a\n\n```css\na{b:c}\n```\n\n```css\na{b:(;>>>{})}\n```\n";
+    assert_refused("a.md", code, &format!("in the styles on line 8: {lost}"));
+    let code = "# a\n\n```html\n<style>a{b: (;>>>{})}</style>\n```\n";
+    assert_refused("a.md", code, &format!("in the styles on line 4: {lost}"));
+}
+
+#[test]
+fn a_template_whose_styles_would_lose_a_sign_stays_in_its_script() {
+    let html = "html`<style>a{b: (;>>>{})}</style><p>x</p>`";
+    let source = format!("const   a = {html}\nconst b = html`<p >c</p>`\n");
+    let expected = format!("const a = {html};\nconst b = html`<p>c</p>`;\n");
+    assert_formats("a.js", &source, &expected);
+    let source = format!("<script>\nconst   a = {html}\n</script>\n");
+    let expected = format!("<script>\nconst a = {html};\n</script>\n");
+    assert_formats("a.vue", &source, &expected);
+    let markdown = "markdown`\n  ~~~css\n  a{b: (;>>>{})}\n  ~~~\n`";
+    let source = format!("const   a = {markdown}\n");
+    assert_formats("a.js", &source, &format!("const a = {markdown};\n"));
 }
 
 #[test]
@@ -442,4 +469,10 @@ fn a_mixin_call_in_a_value_keeps_the_semicolon_that_makes_one_list() {
         "a{b:.c(1, 2;)[d];e:.c(1,2);f:.c(1;2;)[]}",
         expected,
     );
+}
+
+#[test]
+fn a_percent_sign_in_a_comment_or_string_ends_no_properties() {
+    let source = "a{b:{c:d} /* } %e */ // } %f\n g:\" } %h\"}\ni{j:{k:l}\n// it's\n%m {n:o}}\n";
+    assert_matches_prettier("a.scss", source);
 }

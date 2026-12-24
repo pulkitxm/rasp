@@ -53,7 +53,7 @@ pub(super) fn format_svelte(
             },
             &embed::always_plain,
         );
-        embedder.refuse_lost_sign()?;
+        embedder.refuse_lost_sign(text)?;
         result
     };
     #[cfg(not(feature = "js"))]
@@ -164,8 +164,8 @@ mod embed {
             Self { settings, session }
         }
 
-        pub(super) fn refuse_lost_sign(&self) -> anyhow::Result<()> {
-            self.settings.refuse_lost_sign()
+        pub(super) fn refuse_lost_sign(&self, text: &str) -> anyhow::Result<()> {
+            self.settings.refuse_lost_sign(text)
         }
 
         pub(super) fn format(
@@ -200,7 +200,7 @@ mod embed {
                     };
                     let options = self.settings.css_options(variant);
                     oxc_formatter_css::format_to_ir(&self.session, text, options, None)
-                        .inspect_err(|error| self.settings.note_lost_sign(error))
+                        .inspect_err(|error| self.settings.note_lost_sign(error, text))
                         .ok()?
                 }
             };

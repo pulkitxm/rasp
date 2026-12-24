@@ -137,8 +137,10 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     // String params with a comment: as written (Prettier's raw `node.params`).
     // A `//` right before the `;` would swallow it, the structured printers below place it.
     let is_open = || {
+        let mut start = name_span.end;
         let in_address = |comment: &comments::CssComment| {
-            let before = source.slice_range(name_span.end, comment.span.start);
+            let before = source.slice_range(start, comment.span.start.max(start));
+            start = comment.span.end;
             let last = before.rsplit(')').next().unwrap_or(before);
             let last = last.cow_to_ascii_lowercase();
             last.split_once("url(")

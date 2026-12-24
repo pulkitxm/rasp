@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -131,7 +131,13 @@ pub(crate) struct Settings {
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
     embedded: bool,
-    lost_sign: OnceLock<String>,
+    lost_sign: Mutex<Option<LostSign>>,
+}
+
+#[derive(Debug)]
+struct LostSign {
+    error: String,
+    styles: String,
 }
 
 impl Settings {
@@ -156,20 +162,40 @@ impl Settings {
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
-            lost_sign: OnceLock::new(),
+            lost_sign: Mutex::default(),
         }
     }
 
-    pub(super) fn note_lost_sign(&self, error: &OxcDiagnostic) {
+    fn swap_lost_sign(&self, lost: Option<LostSign>) -> Option<LostSign> {
+        let mut noted = self
+            .lost_sign
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut noted, lost)
+    }
+
+    pub(super) fn note_lost_sign(&self, error: &OxcDiagnostic, styles: &str) {
         if oxc_formatter_css::is_lost_sign(error) {
-            drop(self.lost_sign.set(error.to_string()));
+            let lost = LostSign {
+                error: error.to_string(),
+                styles: styles.trim().to_owned(),
+            };
+            let first = self.swap_lost_sign(None).unwrap_or(lost);
+            drop(self.swap_lost_sign(Some(first)));
         }
     }
 
-    pub(super) fn refuse_lost_sign(&self) -> Result<()> {
-        self.lost_sign
-            .get()
-            .map_or(Ok(()), |error| Err(anyhow!("in a style sheet: {error}")))
+    pub(super) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
+        let Some(LostSign { error, styles }) = self.swap_lost_sign(None) else {
+            return Ok(());
+        };
+        let text = text.replace("\r\n", "\n");
+        let line = text
+            .split_once(&styles)
+            .map_or_else(String::new, |(before, _)| {
+                format!(" on line {}", before.matches('\n').count() + 1)
+            });
+        Err(anyhow!("in the styles{line}: {error}"))
     }
 
     pub(super) const fn css_options(&self, variant: CssVariant) -> CssFormatOptions {
@@ -210,7 +236,7 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
     let settings = Arc::new(settings);
     let formatted = format_with(&settings, language, text)?;
-    settings.refuse_lost_sign()?;
+    settings.refuse_lost_sign(text)?;
     Ok(formatted)
 }
 
@@ -416,6 +442,28 @@ fn dispatch<'a>(
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
+    let in_script = request.parent_context_as::<HtmlInJsTemplate>().is_some()
+        || request
+            .parent_context_as::<MarkdownInJsTemplate>()
+            .is_some();
+    if !in_script {
+        return dispatch_part(settings, session, request);
+    }
+    let noted = settings.swap_lost_sign(None);
+    let response = dispatch_part(settings, session, request);
+    let lost = settings.swap_lost_sign(noted);
+    if lost.is_some() {
+        DispatchResponse::PreserveOriginal
+    } else {
+        response
+    }
+}
+
+fn dispatch_part<'a>(
+    settings: &Arc<Settings>,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+) -> DispatchResponse<'a> {
     let Some(language) = Language::embedded(request.language).filter(|language| {
         !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
     }) else {
@@ -456,7 +504,7 @@ fn dispatch<'a>(
                 settings.css_options(variant),
                 embedded_in,
             )
-            .inspect_err(|error| settings.note_lost_sign(error))
+            .inspect_err(|error| settings.note_lost_sign(error, text))
             .map_err(Into::into)
         }
         Language::Yaml => {

@@ -111,6 +111,22 @@ fn long_style_statements_with_odd_names_format_in_linear_time() {
 }
 
 #[test]
+fn many_percent_signs_and_comments_in_styles_format_in_linear_time() {
+    let lines = "// 50 %foo\n".repeat(120_000);
+    assert_formats_in_time("lines.scss", &format!("{lines}a{{b:c}}\n"));
+    let ends = "// x */ %a\n".repeat(120_000);
+    assert_formats_in_time("ends.scss", &format!("{ends}a{{b:c}}\n"));
+    let rules = repeated(40_000, |at| format!("b:{{c:d}}\n%e{at}{{f:g}}\n"));
+    assert_formats_in_time("rules.scss", &format!("a{{{rules}}}\n"));
+    let addresses = "url(a.-1.png),".repeat(60_000);
+    assert_formats_in_time("addresses.less", &format!(".m({addresses}2);\n"));
+    let addresses = "url(a.-1.png),".repeat(60_000);
+    assert_formats_in_time("addresses.less", &format!(".m({addresses}2);\n"));
+    let comments = "/* a */ ".repeat(20_000);
+    assert_formats_in_time("import.css", &format!("@import {comments} \"b.css\";\n"));
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(
