@@ -317,7 +317,8 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         .replace("&apos;", " ")
         .replace("&#39;", " ")
         .replace('_', " ");
-    if let Some(kind) = text.to_ascii_lowercase().find("<!doctype") {
+    let kinds = text.to_ascii_lowercase();
+    for (kind, _) in kinds.rmatch_indices("<!doctype") {
         text.insert(kind + "<!doctype".len(), ' ');
     }
     let mut at = 0;
@@ -333,10 +334,19 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
             .to_ascii_lowercase()
             .split('<')
             .skip(1)
-            .filter_map(|tag| tag.trim_start().strip_prefix(&closed))
-            .any(|rest| !rest.starts_with(name));
-        let ends = [' ', '\t', '\n', '\r', '\u{c}', '/', '>', '<', '"', '\''];
-        if !is_opened || !after[end..].is_empty() && !after[end..].starts_with(ends) {
+            .filter_map(|tag| {
+                tag.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+                    .strip_prefix(&closed)
+            })
+            .any(|rest| rest.starts_with(':') || !rest.starts_with(name));
+        let ends =
+            |c: char| c.is_whitespace() || matches!(c, '>' | '<' | '"' | '\'' | '=' | '+' | ')');
+        let rest = &after[end..];
+        let is_end = rest.is_empty()
+            || rest.starts_with(ends) && !(blank > 0 && rest.starts_with('<'))
+            || rest.starts_with('/') && (rest.len() == 1 || rest[1..].starts_with(ends));
+        let is_code = closed.is_empty() && !rest.starts_with('>');
+        if is_code || !is_opened || !is_end {
             at = start + 2;
             continue;
         }
@@ -352,7 +362,31 @@ pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {
         words.sort_unstable();
         words
     };
-    first_difference(&read(before), &read(after))
+    let names = tag_names(before) + &tag_names(after);
+    let (mut before, mut after) = (read(before), read(after));
+    let count = |words: &[String], name: &str| words.iter().filter(|word| *word == name).count();
+    for name in names.split(' ').filter(|name| !name.is_empty()) {
+        let (left, right) = (count(&before, name), count(&after, name));
+        let longer = match left.abs_diff(right) {
+            1 if left > right => &mut before,
+            1 => &mut after,
+            _ => continue,
+        };
+        if let Some(at) = longer.iter().position(|word| word == name) {
+            drop(longer.remove(at));
+        }
+    }
+    first_difference(&before, &after)
+}
+
+fn tag_names(text: &str) -> String {
+    let text = text.to_ascii_lowercase();
+    let names = text.split('<').skip(1).flat_map(|tag| {
+        let tag = tag.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        let end = tag.find(|c: char| !c.is_alphanumeric());
+        [" ", &tag[..end.unwrap_or(tag.len())]]
+    });
+    names.collect()
 }
 
 pub(super) fn sorted_words(before: &str, after: &str) -> Result<bool, String> {

@@ -1,0 +1,1 @@
+{#await d}{:catch}{/await}
