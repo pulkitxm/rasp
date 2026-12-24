@@ -436,6 +436,7 @@ fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
     }
     if lang == Lang::Rust
+        && !before.contains("[doc")
         && let Some(word) = crossed_word(before, after, &written, &left)
     {
         bail!(

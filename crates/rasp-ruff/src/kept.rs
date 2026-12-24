@@ -184,7 +184,7 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     }
     if opens_a_with_twice(source) && statements(source) != statements(&output) {
         return Err(
-            "a tuple as the only context manager would become several context managers, remove the outer brackets",
+            "a tuple as the only context manager would become several context managers, remove the outer brackets if that is what you mean",
         );
     }
     let commented = Commented::find(&output);

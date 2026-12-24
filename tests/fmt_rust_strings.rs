@@ -140,3 +140,34 @@ fn a_visible_type_and_a_single_colon_stay() {
         "{printed}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn split_imports_and_plain_doc_attributes_are_no_damage() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let rustfmt = project.path().join("rustfmt");
+    for (source, wanted) in [
+        ("use a::{b::c, d::e};\n", "use a::b::c;\nuse a::d::e;\n"),
+        (
+            "#[doc = \"Example\"]\nfn a() {}\n",
+            "/// Example\nfn a() {}\n",
+        ),
+    ] {
+        let script = format!("#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{wanted}END\n");
+        std::fs::write(&rustfmt, script).unwrap();
+        std::fs::set_permissions(&rustfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(project.path().join("a.rs"), source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "a.rs"])
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env("RASP_RUSTFMT", &rustfmt)
+            .output()
+            .unwrap();
+        let text = std::fs::read_to_string(project.path().join("a.rs")).unwrap();
+        assert_eq!(text, wanted, "{output:?}");
+    }
+}

@@ -667,10 +667,11 @@ fn empty_brackets(text: &str) -> Option<(usize, usize)> {
 
 fn without_empty_imports(text: &str) -> String {
     let mut statements: Vec<String> = text.split_inclusive(';').map(str::to_owned).collect();
-    for statement in statements
-        .iter_mut()
-        .filter(|statement| statement.contains("use"))
-    {
+    for statement in statements.iter_mut().filter(|statement| {
+        let words = without_comments(statement, crate::lang::Lang::Rust).0;
+        let mut words = split_words(&words);
+        words.any(|word| word == "use")
+    }) {
         while let Some((end, open)) = statement.match_indices('}').find_map(|(end, _)| {
             let inside = statement[..end].trim_end_matches(|c: char| c.is_whitespace() || c == ',');
             inside.strip_suffix('{').map(|before| (end, before.len()))
@@ -728,6 +729,10 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         .split("vec!")
         .skip(1)
         .any(|rest| rest.trim_start().starts_with(['{', '(']));
+    let brackets = |text: &str| text.matches('[').count();
+    if brackets(after) + before.matches("#[derive").count() < brackets(before) {
+        return Err("fewer square brackets".to_owned());
+    }
     compare(before, after, |text| {
         let text = with_joined_fields(&without_empty_imports(text));
         let mut text = with_one_derive(&text.replace("#[derive()]", ""))

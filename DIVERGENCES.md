@@ -2504,3 +2504,11 @@ YAML 1.2 reads `*a:` as an alias with the name `a:`, and PyYAML reads it as the 
 ## TOML: a carriage return without a line feed in a string is refused
 
 TOML allows no such character in a string, and Python's `tomllib` rejects it. As a line break it would change the value. rasp reports an error and leaves the file as it is.
+
+## Rust: two inputs are refused because rustfmt would break them
+
+rustfmt 1.11.0 prints `impl A { pub type B = impl C; }` without the `pub`. In a macro call it prints `const _` with a comment and `: u` below as `:: u`, which is a path. rasp reports these files and leaves them as they are.
+
+## Protocol Buffers: a broken file that buf would grow is refused
+
+buf 1.76.0 prints `option (a) = <` with an open comment behind it with a second bracket and the comment twice, and every further run adds another one. When the formatted text holds more brackets or repeats a word, rasp reports an error and leaves the file as it is.

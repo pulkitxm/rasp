@@ -323,7 +323,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if visible_types(text) > visible_types(&formatted) {
         bail!("rustfmt drops a `pub` from this file, so it was left as it was");
     }
-    if text.matches(':').count() < formatted.matches(':').count() {
+    if loose_paths(text) < loose_paths(&formatted) {
         bail!("rustfmt would add a `:` to this file, so it was left as it was");
     }
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -353,6 +353,15 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
                     String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
                 })
         })
+}
+
+fn loose_paths(text: &str) -> usize {
+    text.match_indices("::")
+        .filter(|(at, colons)| {
+            text.get(at + colons.len()..)
+                .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        })
+        .count()
 }
 
 fn visible_types(text: &str) -> usize {

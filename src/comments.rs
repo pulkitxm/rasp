@@ -192,25 +192,39 @@ fn markup_comment(text: &str, start: usize) -> Comment {
 }
 
 fn tag_end(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut lexer = Lexer::new(text, SCRIPT, false);
     let mut quote = None;
-    let mut depth = 0_usize;
     let mut before = b'<';
-    for (at, byte) in text.bytes().enumerate().skip(start + 1) {
-        let opens_text = depth > 0 || before == b'=';
+    let mut at = start + 1;
+    while let Some(&byte) = bytes.get(at) {
         match (quote, byte) {
             (Some(open), _) if open == byte => quote = None,
-            (None, b'"' | b'\'' | b'`') if opens_text => quote = Some(byte),
-            (None, b'{') => depth += 1,
-            (None, b'}') => depth = depth.saturating_sub(1),
-            (None, b'>') if depth == 0 => return Some(at),
-            (None, b'<') if depth == 0 => return Some(at - 1),
+            (None, b'"' | b'\'') if before == b'=' => quote = Some(byte),
+            (None, b'{') => {
+                lexer.last = Some(at);
+                lexer.code(at + 1, true);
+                at = lexer.end;
+                before = b'}';
+                continue;
+            }
+            (None, b'>') => return Some(at),
+            (None, b'<') => return Some(at - 1),
             _ => {}
         }
         if !byte.is_ascii_whitespace() {
             before = byte;
         }
+        at += 1;
     }
     None
+}
+
+fn trusted_tag_end(text: &str, start: usize) -> Option<usize> {
+    let end = tag_end(text, start)?;
+    let inside = text.get(start + 1..end)?;
+    let hides = inside.contains("<!--") || inside.contains("<script");
+    (!hides || !inside.contains('\n')).then_some(end)
 }
 
 fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
@@ -241,7 +255,7 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
         if !is_tag || !(all_tags_end || is_script && start < last_tag_end) {
             continue;
         }
-        let careful = all_tags_end.then(|| tag_end(text, start)).flatten();
+        let careful = all_tags_end.then(|| trusted_tag_end(text, start)).flatten();
         all_tags_end &= careful.is_some();
         let end = careful.or_else(|| is_script.then(|| find_from(text, start, ">")).flatten());
         let Some(end) = end else { continue };
@@ -264,15 +278,7 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
 }
 
 fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
-    let mut lexer = Lexer {
-        text,
-        bytes: text.as_bytes(),
-        syntax,
-        rust,
-        found: Lexed::default(),
-        end: 0,
-        last: None,
-    };
+    let mut lexer = Lexer::new(text, syntax, rust);
     lexer.code(0, false);
     lexer.found
 }
@@ -287,7 +293,19 @@ struct Lexer<'a> {
     last: Option<usize>,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
+    fn new(text: &'a str, syntax: Syntax, rust: bool) -> Self {
+        Self {
+            text,
+            bytes: text.as_bytes(),
+            syntax,
+            rust,
+            found: Lexed::default(),
+            end: 0,
+            last: None,
+        }
+    }
+
     fn code(&mut self, from: usize, until_brace: bool) {
         let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
         let mut depth = 0_usize;
@@ -684,6 +702,26 @@ mod tests {
             (
                 "<script generic=\"T extends A<B>\">// a\n</script>",
                 vec!["// a"],
+            ),
+            (
+                "<p title={t('it\\'s')}>x</p>\n<!-- a -->\n<script>\n  // b\n</script>\n<p title={t('it\\'s')}>y</p>\n",
+                vec!["<!-- a -->", "// b"],
+            ),
+            (
+                "<b on:click={() => a.replace(/\"/g, '')}/>\n<!-- a -->\n<b on:click={() => a.replace(/\"/g, '')}/>",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<A {/* don't track */ ...props} /> <!-- a --> <A {/* don't track */ ...props} />",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<A b={<i>don't</i>}/>\n<!-- a -->\n<A b={<i>don't</i>}/>",
+                vec!["<!-- a -->"],
+            ),
+            (
+                "<A b={`}${c('`')}>`} d='>' />\n<!-- a -->\n",
+                vec!["<!-- a -->"],
             ),
             ("a <b don't <!-- a --> don't", vec!["<!-- a -->"]),
             ("<a b=\"<!-- a -->", vec!["<!-- a -->"]),
