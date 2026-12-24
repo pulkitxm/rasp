@@ -187,11 +187,6 @@ fn signs(text: &str, kept: &str) -> Vec<String> {
         .collect()
 }
 
-fn words_and_signs(before: &str, after: &str, kept: &str) -> Result<bool, String> {
-    _ = words(before, after)?;
-    first_difference(&signs(before, kept), &signs(after, kept))
-}
-
 fn sorted_signs(before: &str, after: &str, kept: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut signs = signs(text, kept);
@@ -209,8 +204,30 @@ pub(super) fn sql(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
+fn without_comments(text: &str, lang: crate::lang::Lang) -> (String, String) {
+    let mut code = text.to_owned();
+    let mut comments = String::new();
+    for comment in crate::comments::find(text, lang).iter().rev() {
+        code.replace_range(comment.start..comment.end, " ");
+        comments.insert_str(0, &format!("{}\n", comment.body));
+    }
+    (code, comments)
+}
+
 pub(super) fn ruby(before: &str, after: &str) -> Result<bool, String> {
-    words_and_signs(before, after, "<>=!&|+-*/%^~?@$.:\"'`")
+    let read = |text: &str| {
+        let text = text.replace("#{' '}", " ").replace("# ", " # ");
+        let (code, comments) = without_comments(&text, crate::lang::Lang::Ruby);
+        let mut comments = wordy(&comments);
+        comments.sort_unstable();
+        let mut words = wordy(&code);
+        words.push("and the comments".to_owned());
+        words.extend(comments);
+        (words, signs(&code, "<>=!&|+-*/%^~?@$.:\"'`"))
+    };
+    let (before, after) = (read(before), read(after));
+    _ = first_difference(&before.0, &after.0)?;
+    first_difference(&before.1, &after.1)
 }
 
 pub(super) fn markup_words(text: &str) -> Vec<String> {
@@ -631,7 +648,11 @@ fn with_sorted_imports(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     let is_import = |line: &&str| line.starts_with("import ");
     let imports: Vec<&str> = text.lines().filter(is_import).collect();
-    let mut imports: Vec<&str> = imports.iter().map(|line| line.trim_end()).collect();
+    let mut imports: Vec<String> = imports
+        .iter()
+        .map(|line| line.split_whitespace().collect::<String>())
+        .map(|line| line.replacen("import", "import ", 1))
+        .collect();
     imports.sort_unstable();
     imports.dedup();
     let rest: Vec<&str> = text.lines().filter(|line| !is_import(line)).collect();
@@ -639,6 +660,9 @@ fn with_sorted_imports(text: &str) -> String {
 }
 
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
+    let comments_an_import = before
+        .lines()
+        .any(|line| line.starts_with("import") && line.contains('/'));
     compare(before, after, |text| {
         let mut tokens = lex(&with_sorted_imports(text), &KOTLIN)?;
         for at in 0..tokens.len() {
@@ -653,6 +677,10 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
         }
         let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
         units.extend(comment_words(&tokens));
+        if comments_an_import {
+            units.sort_unstable();
+            units.dedup();
+        }
         Some(units)
     })
 }
@@ -745,15 +773,7 @@ fn shell_commands(text: &str) -> Vec<String> {
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
     let before = &with_end_marks(before, after);
     let read = |text: &str| {
-        let mut code = text.to_owned();
-        let mut comments = String::new();
-        for comment in crate::comments::find(text, crate::lang::Lang::Shell)
-            .iter()
-            .rev()
-        {
-            code.replace_range(comment.start..comment.end, " ");
-            comments.insert_str(0, &format!("{}\n", comment.body));
-        }
+        let (code, comments) = without_comments(text, crate::lang::Lang::Shell);
         wordy(&format!("{code}\n{comments}"))
     };
     let mut found = read(after);
@@ -1365,7 +1385,14 @@ fn the_php_check_finds_what_changes_the_code() {
 
 #[test]
 fn the_other_tool_checks_find_what_changes_the_code() {
-    let kept: [(Check, &str, &str); 9] = [
+    let kept: [(Check, &str, &str); 12] = [
+        (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
+        (
+            kotlin,
+            "import a// b\n.c\nimport a.b",
+            "import a.b\nimport a // b\n    .c\n",
+        ),
+        (ruby, "unless# a\nb(c\n)\nend", "unless b(c) # a\nend\n"),
         (
             rust,
             "fn f(){match[.. 4]{}}",
@@ -1403,7 +1430,10 @@ fn the_other_tool_checks_find_what_changes_the_code() {
     for (check, before, after) in kept {
         assert_eq!(check(before, after), Ok(true), "{before:?}");
     }
-    let changed: [(Check, &str, &str); 9] = [
+    let changed: [(Check, &str, &str); 12] = [
+        (kotlin, "import a.b\nimport a.c", "import a.b\n"),
+        (ruby, "a { | # b\nc| d }", "a { |c| d }"),
+        (ruby, "a - b # c", "a + b # c"),
         (rust, "fn f(){ a..4 }", "fn f() { a.4 }"),
         (rust, "use a::{b, c};", "use a::{b};"),
         (rust, "fn f() { a + b }", "fn f() { a b }"),

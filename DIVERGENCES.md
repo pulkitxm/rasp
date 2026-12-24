@@ -2283,6 +2283,10 @@ buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp wr
 
 rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
 
+## Ruby: a file that would lose a comment stays as written
+
+RuboCop's layout rules delete a comment between the block arguments, as in `{ | # why` with `line|` below it. rasp reports the file and leaves it as it is.
+
 ## Rust: a macro call with empty angle brackets stays as written
 
 rustfmt drops `<>` from the arguments of a macro, so `m!(F<>)` becomes `m!(F)` and the macro receives other tokens. rasp reports the file and leaves it as it is.

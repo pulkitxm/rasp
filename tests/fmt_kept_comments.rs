@@ -119,3 +119,21 @@ fn a_here_document_keeps_its_end_mark() {
         "cat <<-E\n\tfoo\nE\necho done # <<-\n"
     );
 }
+
+#[test]
+fn a_ruby_comment_among_the_block_arguments_is_never_deleted() {
+    if !official("RASP_PARITY_RUBOCOP") {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let path = project.path().join("a.rb");
+    let source = "a.map { | # why\nline| line[0] }\n";
+    std::fs::write(&path, source).unwrap();
+    let (code, printed) = fmt(project.path());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert_eq!(code, Some(2), "{printed}");
+    assert!(printed.contains("comment with `why`"), "{printed}");
+    let kept = formatted("a.rb", "a.map {  |line| line[0] } # why\n", "");
+    assert_eq!(kept, "a.map { |line| line[0] } # why\n");
+}

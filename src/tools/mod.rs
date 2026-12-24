@@ -331,6 +331,7 @@ const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -
         Formatter::Dart => Some(Lang::Java),
         Formatter::Rustfmt => Some(Lang::Rust),
         Formatter::Mago => Some(Lang::Php),
+        Formatter::Rubocop => Some(Lang::Ruby),
         _ => None,
     }
 }
