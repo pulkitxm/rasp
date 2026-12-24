@@ -756,6 +756,14 @@ result.should
 - `Style/RedundantRegexpEscape` turns `/[^#\{b}]/` into `/[^#{b}]/`, where `#{` starts an interpolation. rasp keeps that backslash.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 
+## HTML: a script whose end tag is cut short is refused
+
+```html
+<script></script</script>
+```
+
+To a browser the first `</script` is a part of the script, since no space, `/` or `>` follows it. Prettier 3.10.3 starts a new line behind it, and then it ends the script. rasp names the file and leaves it as it is.
+
 ## HTML: the ends of a conditional comment stay in one piece
 
 Outlook and old versions of Internet Explorer read the text between `<!--[if gte mso 9]>` and `<![endif]-->`. When no space stands next to these marks, Prettier 3.10.3 breaks the lines inside them, so `<!` and `[endif]-->` land on two lines and Outlook does not find the end. rasp breaks the line on the inner side of the mark, or not at all when the comment holds an unfinished tag. Browsers read the whole text as a comment, so nothing changes for them.
