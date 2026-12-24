@@ -178,8 +178,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        GRACE, Heard, LARGEST_PIPE, LOOKS, MOST_LEFT_BEHIND, MOST_WAITING, PIECE, first_pieces,
-        last_words, pieces_as_they_are_read, rest,
+        GRACE, Heard, LARGEST_PIPE, LOOKS, MOST_COMPLAINTS, MOST_LEFT_BEHIND, MOST_WAITING, PIECE,
+        first_pieces, last_words, pieces_as_they_are_read, rest,
     };
 
     struct Program {
@@ -251,5 +251,17 @@ mod tests {
             assert_ne!(waiting.recv().unwrap(), b"");
         }
         _ = waiting.recv().unwrap_err();
+    }
+
+    #[test]
+    fn complaints_nobody_takes_do_not_pile_up() {
+        let pieces = MOST_COMPLAINTS + 100;
+        let (program, said) = program(pieces, b"end", Duration::ZERO);
+        let complained = first_pieces(Some(program));
+        while said.load(Ordering::SeqCst) <= pieces {
+            thread::yield_now();
+        }
+        let kept = complained.iter().count();
+        assert!(kept <= MOST_COMPLAINTS + 1, "{kept} pieces kept");
     }
 }

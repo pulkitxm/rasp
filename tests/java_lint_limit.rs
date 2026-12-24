@@ -10,7 +10,7 @@ mod time_limit;
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
-case "$*" in *Slow.java*) sleep 600 ;; esac
+case "$*" in *Slow.java*) sleep 3600 ;; esac
 for file in "$@"; do
   case "$file" in
   *Deep.java)

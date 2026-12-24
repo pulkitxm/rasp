@@ -116,3 +116,44 @@ fn what_a_stopped_clean_left_is_gone_after_the_next() {
         assert!(!left.exists(), "{}", left.display());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn what_cannot_be_removed_is_named_after_all_else_is_gone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    let stuck = cache.join("cargo-target/.rasp-removed-stopped");
+    let locked = stuck.join("folder/locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("leaf"), "stored").unwrap();
+    let gone = cache.join("results/0000000000000001");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::write(
+        gone.join("root"),
+        home.path().join("gone").to_str().unwrap(),
+    )
+    .unwrap();
+    let task = cache.join("task.json");
+    std::fs::write(&task, "{}").unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o500);
+    if std::fs::write(locked.join("probe"), "").is_ok() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let output = clean(project.path(), &cache).wait_with_output().unwrap();
+    allow(0o700);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains(stuck.to_str().unwrap()), "{said}");
+    let told = String::from_utf8_lossy(&output.stdout);
+    assert!(told.contains("removed results of"), "{told}");
+    assert!(!gone.exists());
+    assert!(!task.exists());
+    assert!(locked.join("leaf").exists());
+}

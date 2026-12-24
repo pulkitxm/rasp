@@ -444,7 +444,9 @@ fn verdict(
         Some(effort::Endless::Works) => {
             problems.push(format!("endless, it worked for over {MOST_WORK:?}"));
         }
-        Some(effort::Endless::Waits) => problems.push("stuck, it did no work at all".to_owned()),
+        Some(effort::Endless::Waits) => {
+            problems.push("stuck, it hardly worked for minutes".to_owned());
+        }
         None => {}
     }
     if run.code == Some(101) || run.output.contains("panicked at") {

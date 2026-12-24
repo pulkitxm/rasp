@@ -35,7 +35,7 @@ os.setpgid(0, 0)
 open(sys.argv[2] + ".away", "w").close()
 time.sleep(60)
 '
-[ "$1" = stand-in-for-chrome ] && { sleep 600; exit; }
+[ "$1" = stand-in-for-chrome ] && { sleep 3600; exit; }
 while IFS= read -r line; do
 url=$(printf '%s' "$line" | sed 's/.*"url":"\([^"]*\)".*/\1/')
 ff=mobile

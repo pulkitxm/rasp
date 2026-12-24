@@ -10,7 +10,7 @@ mod time_limit;
 const FORMATTER: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
-case "$*" in *Slow.*) sleep 600 ;; esac
+case "$*" in *Slow.*) sleep 3600 ;; esac
 for file in "$@"; do
   case "$file" in *.kt|*.java) echo formatted > "$file" ;; esac
 done

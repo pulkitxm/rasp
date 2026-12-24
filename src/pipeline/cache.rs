@@ -302,7 +302,6 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
-        let finished = removal::finish(&self.dir, removal::PATIENTLY);
         let paths = entries
             .map(|entry| Ok(entry?.path()))
             .collect::<Result<Vec<_>>>()?;
@@ -327,7 +326,6 @@ impl Cache {
             removed = true;
         }
         drop(std::fs::remove_dir(&self.dir));
-        finished?;
         Ok(removed)
     }
 }

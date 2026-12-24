@@ -1084,11 +1084,18 @@ fn clean_named(
     Ok(removed)
 }
 
+pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<()> {
+    let results = base_dir(root);
+    let caches = [Some(tasks), results.as_deref().and_then(Path::parent)];
+    let mut finished = Ok(());
+    for cache in caches.into_iter().flatten() {
+        let removed = removal::finish(cache, removal::PATIENTLY);
+        finished = finished.and(removed);
+    }
+    finished
+}
+
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
-    let finished = base_dir(root)
-        .as_deref()
-        .and_then(Path::parent)
-        .map_or(Ok(()), |cache| removal::finish(cache, removal::PATIENTLY));
     let stale = stale_keys(&bases(root));
     let mut cleaned = Cleaned {
         removed: None,
@@ -1124,7 +1131,6 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if let Some(configured) = configured_dir(root) {
         drop(std::fs::remove_dir(configured));
     }
-    finished?;
     Ok(cleaned)
 }
 
