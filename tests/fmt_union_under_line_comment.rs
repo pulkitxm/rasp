@@ -348,6 +348,14 @@ fn comments_left_in_the_parentheses_of_an_earlier_member_print_once_and_in_order
 }
 
 #[test]
+fn a_union_after_an_ignored_cast_keeps_its_comment() {
+    assert_matches_prettier(
+        "input.ts",
+        "let a = b as /* prettier-ignore */ any as /* k */ C   |   D;\n",
+    );
+}
+
+#[test]
 fn it_does_with_windows_line_endings() {
     let endings = SOURCE.trim_end().replace('\n', "\r\n");
     assert_matches_prettier("input.ts", &endings);
