@@ -590,7 +590,7 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        if self.col.cast_signed() < self.indent && !self.closes_at_the_indent_of_its_key() {
+        if self.col.cast_signed() < self.indent && !self.closes_flow_at_parent_indent() {
             return Err(self.error(ErrorKind::UnexpectedIndicator, self.pos));
         }
 
@@ -1513,13 +1513,11 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn closes_at_the_indent_of_its_key(&self) -> bool {
+    fn closes_flow_at_parent_indent(&self) -> bool {
         self.flow_level == 1
             && matches!(self.peek(), b']' | b'}')
-            && self
-                .indents
-                .last()
-                .is_some_and(|x| !x.needs_block_end && self.col.cast_signed() >= x.indent)
+            && self.col.cast_signed() + 1 == self.indent
+            && self.indents.last().is_some_and(|indent| !indent.needs_block_end)
     }
 
     /// Unroll all indents created with [`Self::roll_one_col_indent`].
