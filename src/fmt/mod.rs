@@ -828,7 +828,7 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
-    let results = result_cache(request.root, mode);
+    let results = result_cache(request.root, view);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -856,7 +856,7 @@ pub(crate) fn run(
                 .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
                     progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
                     let tool = crate::tools::Formatter::ClangFormat;
-                    format_batch(tool, batch, mode, &caches, resolver.external())
+                    format_batch(tool, batch, view, &caches, resolver.external())
                 }))
                 .collect()
         });
