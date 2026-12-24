@@ -93,6 +93,9 @@ pub(crate) const fn forget_sql_folders() {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
+    if !files.iter().any(|file| super::sql::is_sql(file)) {
+        return None;
+    }
     let settings = crate::config::sql_settings(folder);
     super::sql::signs_of(folder, files, settings.dialect.as_deref())
 }

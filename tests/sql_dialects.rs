@@ -3656,3 +3656,64 @@ fn a_kept_result_of_a_pipeline_is_dropped_when_a_vote_of_a_neighbour_changes() {
     write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
     assert!(!run().status.success());
 }
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_evidence_that_the_files_around_hide() {
+    let postgres = "SELECT a::text, '{}'::jsonb FROM t;\n";
+    let around: Vec<_> = (0..7)
+        .map(|at| (format!("packages/db/m/p{at}.sql"), postgres))
+        .collect();
+    let mut files: Vec<_> = around
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    files.extend([
+        (
+            "rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+        ("config/database.yml", "default:\n  adapter: mysql2\n"),
+        ("packages/db/m/x.sql", "SET GLOBAL max_connections = 100;\n"),
+    ]);
+    let dir = project(&files);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    assert!(run().status.success());
+    assert!(stdout(&run()).contains("sql#db cached"));
+    write(
+        dir.path(),
+        "drizzle.config.ts",
+        "export default { dialect: \"postgresql\", out: \"./elsewhere\" };\n",
+    );
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
+
+#[test]
+fn a_check_that_reads_no_sql_stays_kept_when_the_sql_beside_it_changes() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.c]\nstep = \"check\"\ninputs = [\"a/**\"]\n",
+        ),
+        ("a/a.sql", "CREATE EXTENSION a;\n"),
+        ("b/p.sql", "SELECT a::text FROM t;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "c"]);
+    assert!(run().status.success());
+    write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
+    let second = run();
+    assert!(stdout(&second).contains("cached"), "{second:?}");
+}
+
+#[test]
+fn a_section_of_sqruff_counts_in_no_file_of_other_tools() {
+    for name in ["setup.cfg", "tox.ini", "pep8.ini"] {
+        let dir = project(&[
+            (name, "[sqruff]\ndialect = mysql\n"),
+            ("postgres/a.sql", "CREATE EXTENSION x;\n"),
+        ]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{name}");
+    }
+}

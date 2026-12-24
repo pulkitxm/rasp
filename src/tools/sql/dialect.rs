@@ -144,7 +144,7 @@ fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let known = DialectKind::from_str(&name).map(Some);
     known.map_err(|_| {
         let path = crate::skipped::shown(&path);
-        format!("{path} names the unknown dialect {name:?} under [sqlfluff]")
+        format!("{path} names the unknown dialect {name:?}")
     })
 }
 
@@ -489,6 +489,7 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     }
     run().configured = known(dialect);
     let (_, project) = place(&folder.join("a.sql"));
+    let top = project.top.to_string_lossy().escape_debug().to_string();
     let folders: BTreeSet<_> = files
         .iter()
         .flat_map(|(_, file)| dunce::simplified(file).ancestors().skip(1))
@@ -520,11 +521,20 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
         format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
     });
     let signs: String = signs.collect();
+    let mut seen = BTreeSet::new();
+    let evidence: Vec<_> = parents
+        .values()
+        .filter(|(settings, _)| !settings.as_ref().is_none_or(config::sets_dialect))
+        .flat_map(|(_, project)| &project.folders)
+        .filter(|folder| seen.insert(Arc::as_ptr(folder)))
+        .map(|folder| (&folder.evidence, &*folder.beside))
+        .collect();
+    let evidence = format!("{evidence:?}").replace(&top, "");
     let settings: Vec<_> = parents
         .values()
         .map(|(settings, _)| settings.as_ref().map(config::sorted))
         .collect();
-    Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
+    Some(format!("{ignored:?}\n{settings:?}\n{evidence}\n{signs}"))
 }
 
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {

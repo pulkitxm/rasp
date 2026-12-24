@@ -215,7 +215,7 @@ fn node_key(
     } else {
         cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?
     };
-    let reads_sql = matches!(node.spec.step, Some(Step::Check | Step::Lint | Step::Fmt));
+    let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &files))
         .flatten();

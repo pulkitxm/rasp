@@ -5,9 +5,7 @@
 - When the SQL points to another database than the name or the drivers of the project, rasp asks for more: signs that cannot be names of tables or columns with 4 points together, or the proof that the parser needs. `N'x'`, `engine = 'v8'` or a table named `codec` is not enough, because a broken file would pass.
 - A header of a MySQL dump, clear signs of MySQL in the file, or a MySQL driver as the only one let `#` start a comment, also in a folder with the name of a database without such comments.
 - `CP03` and `CP05` still run in a file that only the parser takes for `clickhouse`. A TPC-DS query of Spark with `INTERVAL 60 days` is read that way.
-- Two sessions worked on this lane at the same time, on `sql-dialects-g4` and on this branch. This branch holds the behaviour of both and all tests of both. Where they solved the same thing in two ways, the code of this branch stays.
 - The parser alone never decides for a database that a setting, a name or the driver of the project contradicts. A sign in the SQL does so only when the SQL points there more than to that database. A broken file of a MySQL project stays unread instead of passing as `clickhouse`.
-- The three lints that clippy gained in Rust 1.101 are allowed in the vendored oxc crates, which keep the code of their upstream.
 - `rasp fmt --check` ends with 0 for a file that is not UTF-8, and `rasp lint` ends with 0 for a SQL file over `large_file_skip_byte_limit`. Both name the file. This was so before.
 - Main got the second reading and the stand-ins for templates first (#886). This branch keeps their order and adds the care for `#`, for strings with escaped quotes, for drivers and for comments that do not nest. In `src/tools/sql/reader.rs` each reading, also the second one and the one with stand-ins, follows the same signs of the project.
 - When a sign points to `clickhouse`, `rasp lint --fix` changes the case of no type and no function, whichever dialect reads the file in the end.
