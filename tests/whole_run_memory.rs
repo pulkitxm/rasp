@@ -454,6 +454,46 @@ fn a_workflow_that_git_ignores_is_noticed() {
 }
 
 #[test]
+fn a_project_without_python_is_only_remembered_once_python_appears() {
+    let place = Place::new();
+    let sizes = || -> Vec<u64> {
+        let records = place.records().into_iter();
+        records
+            .map(|(path, _)| std::fs::metadata(path).unwrap().len())
+            .collect()
+    };
+    for (rel, _) in TREE
+        .iter()
+        .filter(|(rel, _)| rel.split('.').next_back() == Some("py"))
+    {
+        std::fs::remove_file(place.at(rel)).unwrap();
+    }
+    std::fs::remove_file(place.at("work/linked.py")).unwrap();
+    std::thread::sleep(SETTLED);
+    let fresh = every_answer(&place, false);
+    assert_eq!(every_answer(&place, true), fresh);
+    assert_eq!(sizes(), [0; COMMANDS.len()]);
+    let records = place.records();
+    assert_eq!(every_answer(&place, true), fresh);
+    assert_eq!(place.records(), records);
+
+    place.write("work/app/unused.py", "import os\n");
+    std::thread::sleep(SETTLED);
+    let found = every_answer(&place, false);
+    assert_ne!(found, fresh);
+    assert_eq!(every_answer(&place, true), found);
+    assert_eq!(place.records().len(), 0);
+    assert_eq!(every_answer(&place, true), found);
+    assert_eq!(sizes().len(), COMMANDS.len());
+    assert!(sizes().iter().all(|size| *size > 0));
+    assert_eq!(every_answer(&place, true), found);
+
+    std::fs::remove_file(place.at("work/app/unused.py")).unwrap();
+    assert_eq!(every_answer(&place, true), fresh);
+    assert_eq!(sizes(), [0; COMMANDS.len()]);
+}
+
+#[test]
 fn what_does_not_matter_changes_nothing() {
     after_each(
         &[

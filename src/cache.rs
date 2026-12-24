@@ -887,7 +887,7 @@ fn remove_other_stores(dir: &Path) {
     }
 }
 
-fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+pub(crate) fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)
         .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;

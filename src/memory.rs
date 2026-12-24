@@ -220,6 +220,39 @@ impl Memory {
         })
     }
 
+    fn record(&self) -> Option<PathBuf> {
+        Some(
+            cache::ruff_folder(&self.root)?
+                .join(FOLDER)
+                .join(&self.name),
+        )
+    }
+
+    pub(crate) fn rests(&self) -> bool {
+        self.record()
+            .and_then(|record| std::fs::metadata(record).ok())
+            .is_some_and(|meta| meta.len() == 0)
+    }
+
+    pub(crate) fn rest(&self) -> Option<()> {
+        let folder = self.folder()?;
+        _ = cache::write_atomic(&folder, &folder.join(&self.name), &[]).ok()?;
+        forget_oldest(&folder);
+        Some(())
+    }
+
+    pub(crate) fn wake(&self) {
+        if let Some(record) = self.record() {
+            drop(std::fs::remove_file(record));
+        }
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        let folder = cache::ruff_cache(&self.root)?.join(FOLDER);
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    }
+
     pub(crate) const fn follows(&self) -> Follow {
         match self.command {
             Command::Lint if !self.excludes => Follow::LikeGit,
@@ -228,10 +261,7 @@ impl Memory {
     }
 
     pub(crate) fn recall<T: DeserializeOwned>(&self) -> Option<T> {
-        let file = cache::ruff_folder(&self.root)?
-            .join(FOLDER)
-            .join(&self.name);
-        let bytes = cache::read_checked(&file)?;
+        let bytes = cache::read_checked(&self.record()?)?;
         let (seen, answer): (Evidence, &[u8]) = postcard::take_from_bytes(&bytes).ok()?;
         if !seen.hold() {
             return None;
@@ -350,8 +380,7 @@ impl Memory {
         })
         .ok()?;
         bytes.extend(postcard::to_stdvec(answer).ok()?);
-        let folder = cache::ruff_cache(&self.root)?.join(FOLDER);
-        std::fs::create_dir_all(&folder).ok()?;
+        let folder = self.folder()?;
         _ = cache::write_checked(&folder, &folder.join(&self.name), bytes).ok()?;
         forget_oldest(&folder);
         Some(())
