@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -9,6 +11,7 @@ use serde::Deserialize;
 
 use super::Found;
 use super::tool_key::Key;
+use crate::child::Made;
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -493,6 +496,43 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+#[cfg(unix)]
+const LONGEST_WAIT: Duration = Duration::from_mins(1);
+
+#[cfg(unix)]
+fn alone(workspace: &Path) -> Option<std::fs::File> {
+    let folder = std::fs::File::open(workspace).ok()?;
+    let asked = Instant::now();
+    while asked.elapsed() < LONGEST_WAIT {
+        match folder.try_lock() {
+            Ok(()) => return Some(folder),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
+    None
+}
+
+#[cfg(not(unix))]
+const fn alone(_: &Path) -> Option<std::fs::File> {
+    None
+}
+
+fn make_lock(cargo: &Path, workspace: &Path, online: bool, lock: &Path) {
+    let mut command = Command::new(cargo);
+    _ = command
+        .args(["metadata", "--format-version", "1"])
+        .current_dir(workspace);
+    if !online {
+        _ = command.arg("--offline");
+    }
+    Made::expect(lock.to_path_buf());
+    drop(crate::child::whole_project(&mut command));
+    Made::arrived();
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
@@ -500,9 +540,12 @@ fn clippy(
     online: bool,
     fixes: &mut Fixes,
 ) -> Result<Vec<Found>> {
+    let _alone = alone(workspace);
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
-    let locked = had_lock && !ignored(root, &lock);
+    let is_absent = std::fs::symlink_metadata(&lock).is_err();
+    let is_kept = !ignored(root, &lock);
+    let locked = had_lock && is_kept;
     let mut command = Command::new(cargo);
     _ = command
         .arg("clippy")
@@ -522,12 +565,18 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    let output = command
-        .output()
-        .with_context(|| format!("cannot run {}", cargo.display()))?;
-    if !had_lock && lock.is_file() && !ignored(root, &lock) {
+    let is_new = is_kept && is_absent;
+    let may_stop = crate::child::stops_whole_projects();
+    if is_new && may_stop {
+        make_lock(cargo, workspace, online, &lock);
+    }
+    let output = crate::child::whole_project(&mut command);
+    if may_stop {
+        Made::take_away();
+    } else if is_new && lock.is_file() {
         drop(std::fs::remove_file(&lock));
     }
+    let output = output.with_context(|| format!("cannot run {}", cargo.display()))?;
     if locked
         && !output.status.success()
         && lockfile_refused(&String::from_utf8_lossy(&output.stderr))

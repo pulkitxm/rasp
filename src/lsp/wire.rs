@@ -1,12 +1,15 @@
 use std::io::{self, BufRead, BufReader, BufWriter};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-use crossbeam_channel::{bounded, unbounded};
+use crossbeam_channel::{Receiver, bounded, unbounded};
 use lsp_server::{Connection, Message};
+
+const LISTENING: Duration = Duration::from_secs(10);
 
 pub(super) struct Wires {
     reader: JoinHandle<io::Result<()>>,
-    writer: JoinHandle<io::Result<()>>,
+    written: Receiver<io::Result<()>>,
 }
 
 pub(super) fn connect() -> (Connection, Wires) {
@@ -22,25 +25,29 @@ pub(super) fn connect() -> (Connection, Wires) {
         }
         Ok(())
     });
-    let writer = thread::spawn(move || {
+    let (ended, written) = bounded(1);
+    drop(thread::spawn(move || {
         let mut output = BufWriter::new(io::stdout());
-        leaving
+        let result = leaving
             .into_iter()
-            .try_for_each(|message| message.write(&mut output))
-    });
-    (Connection { sender, receiver }, Wires { reader, writer })
+            .try_for_each(|message| message.write(&mut output));
+        drop(ended.send(result));
+    }));
+    (Connection { sender, receiver }, Wires { reader, written })
 }
 
 impl Wires {
     pub(super) fn join(self) -> io::Result<()> {
-        let broken = |_| io::Error::other("a thread ended early");
-        self.writer.join().map_err(broken)?.or_else(|error| {
+        let written = self.written.recv_timeout(LISTENING);
+        let unread = |_| io::Error::other("the editor does not read the last messages");
+        written.map_err(unread)?.or_else(|error| {
             if error.kind() == io::ErrorKind::BrokenPipe {
                 Ok(())
             } else {
                 Err(error)
             }
         })?;
+        let broken = |_| io::Error::other("a thread ended early");
         self.reader.join().map_err(broken)?
     }
 }

@@ -7,6 +7,8 @@ use client::{Client, apply, apply_as, cli, everywhere, modern, project, slice, u
 use serde_json::{Value, json};
 
 const MARK: char = '\u{feff}';
+#[cfg(unix)]
+const FAKE_CARGO: &str = "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit ;;\nmetadata) case \"$*\" in *--no-deps*) exit 1 ;; esac; : > Cargo.lock; exit ;;\nesac\n";
 const NOISY_PYTHON: &str = "import os\nx = 1 \nprint(f\"a teh word\")\n";
 
 fn rules(diagnostics: &[Value]) -> Vec<&str> {
@@ -576,7 +578,9 @@ fn a_new_file_is_checked_once_it_is_saved() {
     let path = dir.path().join("new.py");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "import os\n");
-    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let found = client.published(&path, 1);
+    assert_eq!(rules(&found), ["rasp/unchecked"]);
+    assert_eq!(found[0]["severity"], 3);
     std::fs::write(&path, "import os\n").unwrap();
     client.save(&path);
     assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
@@ -604,15 +608,168 @@ fn malformed_messages_end_the_server_with_an_error() {
     let mut client = Client::start(dir.path(), &json!({}));
     client.raw(b"Content-Length: 5\r\n\r\n{{{{{");
     assert_eq!(client.code(), Some(2));
-    let mut client = Client::spawn(dir.path());
-    let refused = client
-        .ask("initialize", &json!({ "capabilities": 3 }))
-        .unwrap_err();
-    assert_eq!(refused["code"], -32602);
-    let taken = client.ask("initialize", &json!({ "capabilities": {} }));
-    assert_eq!(taken.unwrap()["serverInfo"]["name"], "rasp");
-    client.tell("initialized", &json!({}));
+}
+
+#[test]
+fn an_editor_that_says_something_unknown_is_still_served() {
+    let dir = project(&[("a.py", "import os\n")]);
+    let path = dir.path().join("a.py");
+    let html =
+        json!({ "textDocument": { "hover": { "contentFormat": ["html"] }, "codeAction": 3 } });
+    for params in [
+        json!(null),
+        json!({ "capabilities": 3 }),
+        json!({ "capabilities": html, "trace": "compact", "rootUri": "", "workspaceFolders": [{ "uri": 7 }, null] }),
+    ] {
+        let mut client = Client::spawn(dir.path());
+        let taken = client.ask("initialize", &params).unwrap();
+        assert_eq!(taken["serverInfo"]["name"], "rasp", "{params}");
+        client.tell("initialized", &json!({}));
+        client.open(&path, "import os\n");
+        assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+        assert_eq!(client.stop(), Some(0), "{params}");
+    }
+}
+
+#[test]
+fn findings_carry_the_name_the_editor_gave_the_file() {
+    let dir = project(&[("sp ace.py", "import os\n")]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let name = uri(&dir.path().join("sp ace.py")).replace("%20", " ");
+    client.tell(
+        "textDocument/didOpen",
+        &json!({ "textDocument": { "uri": name, "languageId": "python", "version": 1, "text": "import os\n" } }),
+    );
+    let is_named = |message: &Value| message["params"]["uri"] == name.as_str();
+    let found = client.wait(is_named);
+    assert_eq!(found["params"]["diagnostics"][0]["code"], "ruff/F401");
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": name } }),
+    );
+    assert_eq!(client.wait(is_named)["params"]["diagnostics"], json!([]));
+}
+
+#[test]
+fn a_mark_that_no_edit_reaches_is_not_offered_as_a_fix() {
+    let config = r#"{ "rules": { "unicode-bom": "error" } }"#;
+    let saved = format!("{MARK}export const a = 1;\n");
+    let dir = project(&[(".oxlintrc.json", config), ("a.ts", &saved)]);
+    let path = dir.path().join("a.ts");
+    for text in [saved.trim_start_matches(MARK), &saved] {
+        let mut client = Client::start(dir.path(), &modern());
+        client.open(&path, text);
+        let found = client.published(&path, 1);
+        assert_eq!(rules(&found), ["oxlint/eslint/unicode-bom"]);
+        assert_eq!(
+            client.actions(&path, &everywhere(), &[]),
+            Vec::<Value>::new()
+        );
+    }
+}
+
+#[cfg(unix)]
+fn is_running(pid: &str) -> bool {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .unwrap();
+    let state = String::from_utf8(output.stdout).unwrap();
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
+}
+
+#[cfg(unix)]
+fn until(what: &str, is_so: impl Fn() -> bool) {
+    for _ in 0..6000 {
+        if is_so() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("{what}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lockfile_is_removed_only_by_the_run_that_made_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[("src/a.rs", ""), ("src/b.rs", ""), ("Cargo.toml", "")]);
+    let (first, second) = (dir.path().join("src/a.rs"), dir.path().join("src/b.rs"));
+    let lock = dir.path().join("Cargo.lock");
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("cargo");
+    let log = tools.path().join("log");
+    let shown = log.display();
+    let script = format!("#!/bin/sh\n{FAKE_CARGO}echo \"$@\" >> '{shown}'\nexec sleep 600\n");
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runs = || std::fs::read_to_string(&log).unwrap_or_default();
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_CARGO", &tool)]);
+    client.open(&first, "");
+    until("clippy never started", || runs().lines().count() == 1);
+    let manifest = dir.path().join("Cargo.toml");
+    std::fs::write(tools.path().join("new"), "").unwrap();
+    std::fs::rename(tools.path().join("new"), &manifest).unwrap();
+    client.open(&second, "");
+    assert_eq!(client.published(&second, 1), Vec::<Value>::new());
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": uri(&first) } }),
+    );
+    until("clippy never started again", || runs().lines().count() == 2);
+    assert!(!runs().contains("--locked"), "{}", runs());
+    std::fs::write(&lock, "version = 4\n").unwrap();
     assert_eq!(client.stop(), Some(0));
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), "version = 4\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let slow_to_lock = FAKE_CARGO.replace("> Cargo.lock; exit ;;", "> Cargo.lock ;;");
+    assert_ne!(slow_to_lock, FAKE_CARGO);
+    for (env, name, manifest, script) in [
+        ("RASP_GO", "a.go", "go.mod", ""),
+        ("RASP_CARGO", "src/lib.rs", "Cargo.toml", FAKE_CARGO),
+        ("RASP_CARGO", "src/lib.rs", "Cargo.toml", &slow_to_lock),
+    ] {
+        let dir = project(&[(name, ""), (manifest, "")]);
+        let path = dir.path().join(name);
+        let tools = tempfile::tempdir().unwrap();
+        let tool = tools.path().join("tool");
+        let log = tools.path().join("log");
+        let shown = log.display();
+        let script = format!("#!/bin/sh\n{script}sleep 600 &\necho $$ $! >> '{shown}'\nwait\n");
+        std::fs::write(&tool, script).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = || std::fs::read_to_string(&log).unwrap_or_default();
+        let running = || {
+            let pids = started();
+            let pids = pids.split_whitespace();
+            pids.filter(|pid| is_running(pid)).count()
+        };
+        let cache = tools.path().join("cache");
+        let mut client = Client::start_with(
+            dir.path(),
+            &json!({}),
+            &[(env, &tool), ("RASP_CACHE_DIR", &cache)],
+        );
+        client.open(&path, "");
+        for run in 1..=3 {
+            until("the tool never started", || {
+                started().matches('\n').count() == run
+            });
+            until("an earlier run was left behind", || running() == 2);
+            client.save(&path);
+        }
+        until("the tool never started", || {
+            started().matches('\n').count() == 4
+        });
+        assert_eq!(client.stop(), Some(0));
+        until("a run outlived the server", || running() == 0);
+        assert!(!dir.path().join("Cargo.lock").exists());
+    }
 }
 
 #[cfg(unix)]
@@ -728,21 +885,7 @@ fn cancelling_a_format_ends_the_tool_it_started() {
     assert!(pid.ends_with('\n'), "the formatter never started");
     client.tell("$/cancelRequest", &json!({ "id": id }));
     assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
-    let is_running = || {
-        let output = std::process::Command::new("ps")
-            .args(["-o", "stat=", "-p", pid.trim()])
-            .output()
-            .unwrap();
-        let state = String::from_utf8(output.stdout).unwrap();
-        !state.trim().is_empty() && !state.trim().starts_with('Z')
-    };
-    for _ in 0..1000 {
-        if !is_running() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("the formatter still runs");
+    until("the formatter still runs", || !is_running(&pid));
 }
 
 #[test]
@@ -1188,7 +1331,7 @@ fn a_file_in_a_folder_that_does_not_exist_yet_is_formatted() {
     let path = elsewhere.path().join("new/deep/a.js");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "let a  = 1;\n");
-    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    assert_eq!(rules(&client.published(&path, 1)), ["rasp/unchecked"]);
     let edits = client.format(&path).unwrap();
     assert_eq!(edits[0]["newText"], "let a = 1;\n");
 }

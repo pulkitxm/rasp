@@ -65,7 +65,6 @@ fn skipped(state: State, names: &[PathBuf]) -> Vec<String> {
         State::Outside => vec![format!(
             "{shown} is in a folder that project runs skip, so its findings are not shown"
         )],
-        State::Missing => vec![format!("{shown} is checked once it is saved to disk")],
         State::Unsaved => vec![format!(
             "{shown} is checked by its linter, a separate program, once it is saved"
         )],
@@ -128,10 +127,18 @@ impl Analysis {
             return Self::broken(format!("rasp could not {} this file: {reason}", verb(kind)));
         };
         if trailer.state != State::Done {
+            let mut found = Vec::new();
+            if trailer.state == State::Missing && kind == Kind::Check {
+                let reason = "rasp checks this file once it is saved to disk";
+                found.push(Found {
+                    severity: DiagnosticSeverity::INFORMATION,
+                    ..unchecked(reason)
+                });
+            }
             return Self {
+                found,
                 notes: skipped(trailer.state, names),
                 state: trailer.state,
-                ..Self::default()
             };
         }
         Self::merge(kind, document, trailer, &output.stderr, text, names)
@@ -334,8 +341,15 @@ impl Page<'_> {
                 },
                 |range| range.start + base..range.end + base,
             );
-        let repairs = detail
-            .repairs
+        let out_of_reach = |repair: &Repair| {
+            let of_mark = |edit: &Fix| edit.replacement.is_empty() && edit.end <= self.mark;
+            self.mark > 0 && repair.edits.iter().all(of_mark)
+        };
+        let offered = detail.repairs.len();
+        let mut reachable = detail.repairs;
+        reachable.retain(|repair| !out_of_reach(repair));
+        let is_fixable = offered == 0 || !reachable.is_empty();
+        let repairs = reachable
             .into_iter()
             .map(|mut repair| {
                 for edit in &mut repair.edits {
@@ -362,7 +376,7 @@ impl Page<'_> {
             rule: diagnostic.rule,
             message: diagnostic.message,
             repairs,
-            fixable: diagnostic.fixable || is_sql,
+            fixable: (diagnostic.fixable || is_sql) && is_fixable,
         }
     }
 }

@@ -7,16 +7,15 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result};
 use crossbeam_channel::{Sender, after, never, select, unbounded};
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
+use lsp_server::{ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
-    CancelParams, ClientCapabilities, CodeAction, CodeActionOptions, CodeActionOrCommand,
-    CodeActionProviderCapability, DidChangeWatchedFilesParams,
-    DidChangeWatchedFilesRegistrationOptions, DidChangeWorkspaceFoldersParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
-    DocumentFormattingParams, DocumentRangeFormattingParams, FileSystemWatcher, GlobPattern,
-    InitializeParams, InitializeResult, MessageType, NumberOrString, OneOf,
-    PublishDiagnosticsParams, Registration, RegistrationParams, SaveOptions, ServerCapabilities,
-    ServerInfo, ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentSyncCapability,
+    CancelParams, CodeAction, CodeActionOptions, CodeActionOrCommand, CodeActionProviderCapability,
+    DidChangeWatchedFilesParams, DidChangeWatchedFilesRegistrationOptions,
+    DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DidSaveTextDocumentParams, DocumentFormattingParams, DocumentRangeFormattingParams,
+    FileSystemWatcher, GlobPattern, InitializeResult, MessageType, NumberOrString, OneOf,
+    Registration, RegistrationParams, SaveOptions, ServerCapabilities, ServerInfo,
+    ShowMessageParams, TextDocumentContentChangeEvent, TextDocumentSyncCapability,
     TextDocumentSyncKind, TextDocumentSyncOptions, TextDocumentSyncSaveOptions, Url,
     WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
@@ -86,6 +85,14 @@ struct Changed {
     version: Option<i32>,
 }
 
+#[derive(Debug, Serialize)]
+struct Published<'d> {
+    uri: &'d str,
+    diagnostics: Vec<lsp_types::Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<i32>,
+}
+
 type Digest = Box<dyn FnOnce(Ended) -> Event + Send>;
 type Reader = fn(Ended, &Text, Encoding) -> Result<Reply, Refusal>;
 type Answer = Result<Option<Value>, Refusal>;
@@ -107,16 +114,10 @@ struct Server {
 
 pub(super) fn serve() -> Result<ExitCode> {
     let (connection, wires) = wire::connect();
-    let Some((id, params)) = introduced(&connection) else {
+    let Ok((id, params)) = connection.initialize_start() else {
         return Ok(ExitCode::FAILURE);
     };
-    let capabilities = &params.capabilities;
-    let encoding = Encoding::negotiate(
-        capabilities
-            .general
-            .as_ref()
-            .and_then(|general| general.position_encodings.as_deref()),
-    );
+    let encoding = Encoding::negotiate(&names(&params, "/capabilities/general/positionEncodings"));
     let result = InitializeResult {
         capabilities: offered(encoding),
         server_info: Some(ServerInfo {
@@ -131,10 +132,21 @@ pub(super) fn serve() -> Result<ExitCode> {
         pool: Pool::new(done),
         shape: Shape {
             encoding,
-            versioned: takes_versions(capabilities),
+            versioned: says(
+                &params,
+                "/capabilities/workspace/workspaceEdit/documentChanges",
+            ),
         },
-        resolves: resolves_edits(capabilities),
-        watches: watches_files(capabilities),
+        resolves: says(&params, "/capabilities/textDocument/codeAction/dataSupport")
+            && names(
+                &params,
+                "/capabilities/textDocument/codeAction/resolveSupport/properties",
+            )
+            .contains(&"edit"),
+        watches: says(
+            &params,
+            "/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration",
+        ),
         folders: folders(&params),
         documents: BTreeMap::new(),
         asks: BTreeMap::new(),
@@ -172,19 +184,6 @@ pub(super) fn serve() -> Result<ExitCode> {
     Ok(code)
 }
 
-fn introduced(connection: &Connection) -> Option<(RequestId, InitializeParams)> {
-    loop {
-        let (id, params) = connection.initialize_start().ok()?;
-        match read(params) {
-            Ok(params) => return Some((id, params)),
-            Err(refusal) => {
-                let refusal = Response::new_err(id, refusal.code, refusal.message);
-                connection.sender.send(refusal.into()).ok()?;
-            }
-        }
-    }
-}
-
 fn offered(encoding: Encoding) -> ServerCapabilities {
     ServerCapabilities {
         position_encoding: Some(encoding.kind()),
@@ -220,51 +219,36 @@ fn offered(encoding: Encoding) -> ServerCapabilities {
     }
 }
 
-fn takes_versions(capabilities: &ClientCapabilities) -> bool {
-    capabilities
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.workspace_edit.as_ref())
-        .and_then(|edit| edit.document_changes)
+fn says(params: &Value, pointer: &str) -> bool {
+    params
+        .pointer(pointer)
+        .and_then(Value::as_bool)
         .unwrap_or_default()
 }
 
-fn resolves_edits(capabilities: &ClientCapabilities) -> bool {
-    capabilities
-        .text_document
-        .as_ref()
-        .and_then(|document| document.code_action.as_ref())
-        .filter(|action| action.data_support == Some(true))
-        .and_then(|action| action.resolve_support.as_ref())
-        .is_some_and(|support| support.properties.iter().any(|name| name == "edit"))
-}
-
-fn watches_files(capabilities: &ClientCapabilities) -> bool {
-    capabilities
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.did_change_watched_files.as_ref())
-        .and_then(|watched| watched.dynamic_registration)
-        .unwrap_or_default()
-}
-
-#[expect(deprecated, reason = "older editors send only a root")]
-fn folders(params: &InitializeParams) -> Vec<PathBuf> {
-    let named: Vec<PathBuf> = params
-        .workspace_folders
-        .iter()
+fn names<'v>(params: &'v Value, pointer: &str) -> Vec<&'v str> {
+    params
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .into_iter()
         .flatten()
-        .filter_map(|folder| file_path(&folder.uri))
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+fn folders(params: &Value) -> Vec<PathBuf> {
+    let folder = |uri: &Value| file_path(&Url::parse(uri.as_str()?).ok()?);
+    let named: Vec<PathBuf> = params
+        .get("workspaceFolders")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|named| folder(named.get("uri")?))
         .collect();
     if !named.is_empty() {
         return named;
     }
-    params
-        .root_uri
-        .as_ref()
-        .and_then(file_path)
-        .into_iter()
-        .collect()
+    params.get("rootUri").and_then(folder).into_iter().collect()
 }
 
 fn read<P: DeserializeOwned>(params: Value) -> Result<P, Refusal> {
@@ -450,7 +434,11 @@ impl Server {
             "initialized" if self.watches => self
                 .watch()
                 .map_err(|error| Refusal::new(ErrorCode::InternalError, error.to_string()))?,
-            "textDocument/didOpen" => self.open(read(params)?),
+            "textDocument/didOpen" => {
+                let name = params.pointer("/textDocument/uri").and_then(Value::as_str);
+                let name = name.unwrap_or_default().to_owned();
+                self.open(read(params)?, name);
+            }
             "textDocument/didChange" => {
                 let uri = params.pointer("/textDocument/uri").cloned();
                 match read(params) {
@@ -472,7 +460,7 @@ impl Server {
         Ok(())
     }
 
-    fn open(&mut self, params: DidOpenTextDocumentParams) {
+    fn open(&mut self, params: DidOpenTextDocumentParams, name: String) {
         let item = params.text_document;
         self.give_up(&item.uri);
         let generation = self.next();
@@ -504,6 +492,7 @@ impl Server {
             cost: std::time::Duration::ZERO,
             waiting: Vec::new(),
             uri: item.uri.clone(),
+            name,
         };
         let replaced = self.documents.insert(item.uri, document);
         for (id, _) in replaced.into_iter().flat_map(|old| old.waiting) {
@@ -630,7 +619,11 @@ impl Server {
             }
             self.tell(
                 "textDocument/publishDiagnostics",
-                PublishDiagnosticsParams::new(uri.clone(), Vec::new(), None),
+                Published {
+                    uri: &document.name,
+                    diagnostics: Vec::new(),
+                    version: None,
+                },
             );
         }
     }
@@ -841,7 +834,11 @@ impl Server {
         diagnostics.sort_by_key(|item| (item.range.start, item.range.end));
         self.tell(
             "textDocument/publishDiagnostics",
-            PublishDiagnosticsParams::new(uri.clone(), diagnostics, Some(document.version)),
+            Published {
+                uri: &document.name,
+                diagnostics,
+                version: Some(document.version),
+            },
         );
     }
 
