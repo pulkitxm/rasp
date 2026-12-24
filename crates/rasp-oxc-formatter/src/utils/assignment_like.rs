@@ -17,7 +17,8 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
-        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
+        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, union_prints_itself,
+        write_static,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,

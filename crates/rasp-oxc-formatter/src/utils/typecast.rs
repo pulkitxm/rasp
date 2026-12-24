@@ -374,7 +374,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments, even from inside the source parentheses
+/// - own-line comments up to the last one that ends its line, even from inside the source parentheses
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -415,7 +415,7 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them.
+/// up to the last one with a `(` after it, then, when the next one starts its line, up to the last one that ends its line.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     start: u32,
@@ -428,8 +428,9 @@ pub fn outer_leading_comments_len(
             outside_len = index + 1;
         }
     }
-    while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
-        outside_len += 1;
+    let rest = &leading[outside_len..];
+    if rest.first().is_some_and(Comment::preceded_by_newline) {
+        outside_len += rest.iter().rposition(Comment::followed_by_newline).map_or(0, |last| last + 1);
     }
     outside_len
 }
