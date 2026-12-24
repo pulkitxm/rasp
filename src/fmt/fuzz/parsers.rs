@@ -77,7 +77,7 @@ fn comments(path: &Path, text: &str) {
 fn lines_of_code(path: &Path, text: &str) {
     use crate::loc::{language, syntax};
     let options = syntax::Options {
-        doc_strings_as_comments: text.len() % 2 == 0,
+        doc_strings_as_comments: text.len().is_multiple_of(2),
     };
     let count = language::Lang::all().count();
     let any = language::Lang::all().nth(text.len() % count);

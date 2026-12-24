@@ -193,14 +193,12 @@ fn markup_comment(text: &str, start: usize) -> Comment {
 
 fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
     let mut comments = Vec::new();
-    let mut blocks = Vec::new();
-    let mut from = 0;
-    if text.starts_with("---")
-        && let Some(close) = find_from(text, 3, "\n---")
-    {
-        blocks.push((3, close));
-        from = close;
-    }
+    let frontmatter = text
+        .starts_with("---")
+        .then(|| find_from(text, 3, "\n---"))
+        .flatten();
+    let mut blocks: Vec<(usize, usize)> = frontmatter.map(|close| (3, close)).into_iter().collect();
+    let mut from = frontmatter.unwrap_or(0);
     let mut comment = find_from(text, from, "<!--");
     let mut script = find_from(text, from, "<script");
     loop {
