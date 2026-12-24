@@ -38,6 +38,14 @@ fn an_address_in_a_page_is_no_comment() {
 }
 
 #[test]
+fn a_comment_mark_in_a_heredoc_is_no_comment() {
+    let script = "<?php\n\n$a = <<<EOT\nimage/*\nEOT;\n$f = NULL;\n";
+    let after = formatted("a.php", script, "");
+    assert!(after.contains("image/*"), "{after}");
+    assert!(after.contains("$f = null;"), "{after}");
+}
+
+#[test]
 fn a_minified_script_may_lose_its_comments() {
     let config = "[fmt.shell]\nminify = true\n";
     let after = formatted(

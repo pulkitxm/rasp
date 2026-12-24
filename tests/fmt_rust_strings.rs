@@ -4,10 +4,15 @@ use std::process::Command;
 const CHANGED: &[&str] = &[
     "fn f() {\n    html! {\n        <p>\"one\ntwo\"</p>\n    }\n}\n",
     "fn f() {\n    html! {\n        <p>r\"one\ntwo\"</p>\n    }\n}\n",
+    "fn f() {\n    let x = html! { <p>\"one\\\\\n   two\"</p> };\n}\n",
     "fn f() {\r\n    html! {\r\n        <p>\"one\r\ntwo\"</p>\r\n    }\r\n}\r\n",
 ];
 
 const KEPT: &[(&str, &str)] = &[
+    (
+        "fn g() {\n    let a = ['\\'','\"'];\n}\n\nfn h() {}\n",
+        "fn g() {\n    let a = ['\\'', '\"'];\n}\n\nfn h() {}\n",
+    ),
     (
         "fn f() {\n    let  a = \"one\n  two\";\n}\n",
         "fn f() {\n    let a = \"one\n  two\";\n}\n",

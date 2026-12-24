@@ -22,7 +22,21 @@ const KEPT: &[(&str, &str)] = &[
         "#!/usr/bin/swift\r\nlet a=1 // a\r\nlet b = 2\r\n",
         "#!/usr/bin/swift\nlet a = 1 // a\nlet b = 2\n",
     ),
+    (
+        "let a = 1\rlet  b = 2 // x\r",
+        "let a = 1\nlet b = 2 // x\n",
+    ),
+    (
+        "let s = \"\\(kind ?? \"image/*\")\"\nlet xs: Array<Int> = []\n",
+        "let s = \"\\(kind ?? \"image/*\")\"\nlet xs: [Int] = []\n",
+    ),
+    (
+        "let r = \"\"\"\n  a 5\" disk\n  \"\"\"\nlet m = \"image/*\"\nlet x: Array<Int> = []\n",
+        "let r = \"\"\"\n  a 5\" disk\n  \"\"\"\nlet m = \"image/*\"\nlet x: [Int] = []\n",
+    ),
 ];
+
+const LOST: &str = "func f() {\n  if (a /* == */) { return }\n}\n";
 
 fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
     let path = root.join("a.swift");
@@ -71,4 +85,11 @@ fn comments_stay_once_and_in_place() {
             assert_eq!(code, Some(0), "{printed}");
         }
     }
+    let (code, printed, text) = fmt(project.path(), LOST);
+    assert_eq!(text, LOST, "{printed}");
+    assert!(
+        printed.contains("would drop the comment with `==`"),
+        "{printed}"
+    );
+    assert_eq!(code, Some(2), "{printed}");
 }

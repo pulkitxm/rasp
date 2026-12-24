@@ -127,7 +127,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             ));
         return Ok(text.to_owned());
     }
-    let lines = text.replace("\r\n", "\n");
+    let lines = text.replace("\r\n", "\n").replace('\r', "\n");
     let formatted = format_script(path, &lines)?;
     Ok(if formatted == lines {
         text.to_owned()

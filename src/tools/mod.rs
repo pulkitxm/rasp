@@ -330,18 +330,35 @@ const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -
     }
 }
 
-fn lost_comment<'text>(lang: Lang, before: &'text str, after: &str) -> Option<&'text str> {
-    let missing = missing_words(before, after);
-    if missing.is_empty() {
-        return None;
+fn lost_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
+    let mut missing: HashMap<&str, usize> = HashMap::new();
+    for word in missing_words(before, after) {
+        *missing.entry(word).or_default() += 1;
     }
-    let comments = |text: &str| {
-        let bodies = crate::comments::find(text, lang).into_iter();
-        bodies.map(|comment| comment.body + " ").collect::<String>()
+    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
+    let signs = |text: &str| {
+        let comments = crate::comments::find(text, lang).into_iter();
+        comments
+            .map(|comment| comment.body.trim().to_owned())
+            .filter(|body| !body.is_empty() && body.chars().all(is_joint))
+            .collect::<Vec<_>>()
     };
-    let (before, after) = (comments(before), comments(after));
-    let lost = missing_words(&before, &after);
-    missing.into_iter().find(|word| lost.contains(word))
+    let mut comments = crate::comments::find(before, lang).into_iter();
+    let words = comments.find_map(|comment| {
+        let mut words = comment.body.split(is_joint).filter(|word| !word.is_empty());
+        let first = words.clone().next()?.to_owned();
+        words
+            .all(|word| missing.contains_key(word))
+            .then_some(first)
+    });
+    words.or_else(|| {
+        let mut kept = signs(after);
+        signs(before).into_iter().find(|body| {
+            let found = kept.iter().position(|other| other == body);
+            found.map(|at| kept.swap_remove(at)).is_none()
+                && before.matches(body.as_str()).count() > after.matches(body.as_str()).count()
+        })
+    })
 }
 
 fn complete(

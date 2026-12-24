@@ -348,7 +348,7 @@ fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
 
 fn changes_a_string(before: &str, after: &str) -> bool {
     let strings = |text: &str| -> Vec<String> {
-        crate::comments::lex(text, crate::lang::Lang::Rust)
+        let mut strings: Vec<String> = crate::comments::lex(text, crate::lang::Lang::Rust)
             .strings
             .iter()
             .filter_map(|&(start, end)| text.get(start..end))
@@ -359,8 +359,9 @@ fn changes_a_string(before: &str, after: &str) -> bool {
                 let mut lines = string.split('\n');
                 let mut joined = lines.next().unwrap_or_default().to_owned();
                 for line in lines {
-                    if let Some(continued) = joined.strip_suffix('\\') {
-                        joined.truncate(continued.len());
+                    let kept = joined.trim_end_matches('\\').len();
+                    if (joined.len() - kept) % 2 == 1 {
+                        _ = joined.pop();
                         joined.push_str(line.trim_start());
                     } else {
                         joined.push('\n');
@@ -370,7 +371,9 @@ fn changes_a_string(before: &str, after: &str) -> bool {
                 joined
             })
             .filter(|string| string.contains('\n'))
-            .collect()
+            .collect();
+        strings.sort_unstable();
+        strings
     };
     let (before, after) = (before.replace("\r\n", "\n"), after.replace("\r\n", "\n"));
     before.contains('"') && strings(&before) != strings(&after)
@@ -769,6 +772,10 @@ mod tests {
         assert!(!changes_a_string(&two.replace('\n', "\r\n"), two));
         let three = "let a = \"one\n  two\";\n";
         assert!(changes_a_string(three, "let a = \"one\n two\";\n"));
+        let four = "let a = \"one\\\\\n   two\";\n";
+        assert!(changes_a_string(four, "let a = \"one\\\\\n  two\";\n"));
+        let five = "match c { '\\''|'\"' => 1, _ => 2 }\nlet b = '\"';\n";
+        assert!(!changes_a_string(five, &five.replace('|', " | ")));
         assert!(changes_a_string(
             three,
             "let a = \"one\n  two\";\nlet b = \"\n\";\n"

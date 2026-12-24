@@ -6,6 +6,8 @@ const PAGES: &[&str] = &[
     "<?phpdeclare(strict_types=1);\n",
     "<p>one</p>\n<?PHPecho 1;\r\n",
     "\u{feff}<?phpé();",
+    "<?php\u{c}echo 1;\n",
+    "<?php echo 1; ?>\nInstall <?phpunit ?> now\n",
     "<?= 1 ?>\n<?php/** a */ echo 1;\n",
     "<?php\n/*/ ' ?> */\n$a = <<<'X'\n?> '\n  X;\n// it's ?>\n<?php/**/echo 1;\n",
 ];

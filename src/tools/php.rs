@@ -139,7 +139,7 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
 fn glued_open_tag(text: &str) -> Option<&str> {
     let is_glued = |tag: &str| {
         let after = tag.as_bytes().get("<?php".len());
-        after.is_some_and(|byte| !byte.is_ascii_whitespace())
+        after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
     };
     let mut page = text;
     while let Some(tag) = page.find("<?").and_then(|at| page.get(at..)) {
@@ -167,12 +167,8 @@ fn after_code(code: &str) -> &str {
             let body = rest.get(2..).unwrap_or_default();
             at + 2 + body.find("*/").map_or(body.len(), |end| end + 2)
         } else if rest.starts_with("//") || rest.starts_with('#') && !rest.starts_with("#[") {
-            at + rest
-                .find('\n')
-                .into_iter()
-                .chain(rest.find("?>"))
-                .min()
-                .unwrap_or(rest.len())
+            let line = rest.split(['\n', '\r']).next().unwrap_or_default();
+            at + line.find("?>").unwrap_or(line.len())
         } else if rest.starts_with("<<<") {
             let label = |c: char| c.is_alphanumeric() || c == '_';
             let name = rest.trim_start_matches(['<', ' ', '\t', '\'', '"']);

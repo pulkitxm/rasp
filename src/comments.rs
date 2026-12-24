@@ -482,8 +482,8 @@ fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
     }
     if first == b'\'' {
         if rest.get(1) == Some(&b'\\') {
-            let close = memchr::memchr(b'\'', rest.get(2..)?)?;
-            return Some(i + 2 + close + 1);
+            let close = memchr::memchr(b'\'', rest.get(3..)?)?;
+            return Some(i + 3 + close + 1);
         }
         let width = std::str::from_utf8(rest.get(1..rest.len().min(6))?)
             .ok()
