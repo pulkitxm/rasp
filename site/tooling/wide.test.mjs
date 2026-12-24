@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import {
   commands,
   describeCase,
-  fewestRepos,
-  leftOut,
   measured,
-  missingSystems,
   paired,
+  unmeasured,
   runners,
   slower,
   speed,
@@ -48,7 +46,7 @@ describe("wide benchmark data", () => {
       expect(speeds).toEqual(speeds.toSorted((a, b) => a - b));
       expect(rows.length).toBe(
         runner.comparisons.filter(
-          (row) => row.repos >= fewestRepos && speed(row.speedup) < "1",
+          (row) => row.repos > 0 && speed(row.speedup) < "1",
         ).length,
       );
     }
@@ -85,9 +83,18 @@ describe("wide benchmark data", () => {
         "deadcode",
       ])
         expect(names).toContain(name);
-      expect(Object.values(leftOut(runner)).every((count) => count > 0)).toBe(
-        true,
+    }
+  });
+
+  test("shows or names every comparison, however few repositories it has", () => {
+    for (const runner of runners) {
+      const cold = runner.comparisons.filter((row) => row.cache !== "warm");
+      const shown = ["repo", "package", "file"].flatMap((scope) =>
+        paired(runner, scope),
       );
+      expect(shown.length + unmeasured(runner).length).toBe(cold.length);
+      for (const row of unmeasured(runner))
+        expect(Object.keys(row.left_out).length).toBeGreaterThan(0);
     }
   });
 
@@ -99,12 +106,5 @@ describe("wide benchmark data", () => {
       });
       expect(new Set(names).size).toBe(names.length);
     }
-  });
-
-  test("names the systems no recorded run covers", () => {
-    for (const system of missingSystems)
-      expect(runners.some((entry) => entry.runner.startsWith(system))).toBe(
-        false,
-      );
   });
 });

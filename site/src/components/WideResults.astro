@@ -5,10 +5,9 @@ import {
   describeCase,
   duration,
   filesUsed,
-  fewestRepos,
-  leftOut,
   missingSystems,
   paired,
+  reasonsOf,
   runners,
   scopeNames,
   share,
@@ -16,6 +15,7 @@ import {
   speed,
   systemOf,
   toolName,
+  unmeasured,
 } from "../data/wide";
 
 const repo = "https://github.com/pulkitxm/rasp";
@@ -25,7 +25,8 @@ const systems: Record<string, string> = {
   windows: "Windows",
 };
 const missing = missingSystems.map((name) => systems[name]).join(" and ");
-const local = `python3 eval/wide.py tools
+const local = `cargo build --release --locked
+python3 eval/wide.py tools
 python3 eval/wide.py bench --only junegunn/fzf --rasp-commit "$(git rev-parse HEAD)" --out local/results/mine
 python3 eval/wide.py report --results local/results --summary local/wide.json --markdown local/WIDE.md`;
 const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=300/20,macos=60/5,windows=60/6`;
@@ -35,9 +36,7 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
   <h2 id="wide">Every command, language and scope</h2>
   {runners.map((runner) => {
     const behind = slower(runner);
-    const reasons = Object.entries(leftOut(runner)).toSorted(
-      (a, b) => b[1] - a[1],
-    );
+    const none = unmeasured(runner);
     return (
       <>
         <p>
@@ -45,13 +44,19 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
           pinned public repositories in{" "}
           {new Set(runner.repos.map((entry) => entry.language)).size} languages,
           on a {runner.cores.join(" or ")}-core machine (
-          {Object.keys(runner.cpus).join(", ")}). Every number is the median of{" "}
-          {runner.runs} timed runs, {runner.timed_runs.toLocaleString("en-US")}{" "}
-          runs in all, and the tools of a comparison take turns so a slow minute
-          hits them alike. A row needs at least {fewestRepos} repositories.
+          {Object.keys(runner.cpus).join(", ")}). Every command is timed{" "}
+          {runner.runs}
+          times in each repository, {runner.timed_runs.toLocaleString(
+            "en-US",
+          )}{" "}
+          timed runs in all, and the median of those is kept. The tables show
+          the median of these across the repositories. The tools of a comparison
+          take turns, so a slow minute hits them alike. Look at the number of
+          repositories before trusting a row: one or two say little.
         </p>
         <h3 id={`${runner.runner}-slower`}>
-          Where rasp is slower than the tool it replaces
+          Where rasp is slower than the tool it replaces on{" "}
+          {systems[systemOf(runner)]}
         </h3>
         <table data-kind="data">
           <thead>
@@ -86,6 +91,18 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
             })}
           </tbody>
         </table>
+        {none.length > 0 && (
+          <p>
+            No repository gave a fair comparison yet for{" "}
+            {none
+              .map((row) => {
+                const { command, subject } = describeCase(row.case);
+                return `${command} ${subject ?? ""} against ${toolName(row.tool)}, ${scopeNames[row.scope]} (${reasonsOf(row)})`;
+              })
+              .join("; ")}
+            .
+          </p>
+        )}
         {["repo", "package", "file"].map((scope) => (
           <details class="repos" open={scope === "repo"}>
             <summary>All comparisons, {scopeNames[scope]}</summary>
@@ -93,9 +110,11 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
               <caption>
                 Speedup is the tool's time over rasp's in each repository, then
                 the median and quartiles across repositories, so the two median
-                times do not divide to it. Faster, same, slower and run spread
-                are of the cold runs; faster and slower count only repositories
-                where the middle half of the runs of both do not overlap.
+                times do not divide to it. Where a cache exists, everything but
+                the warm speedup is of the cold runs. Faster and slower count
+                only repositories where the middle half of the runs of both do
+                not overlap. Run spread is the width of that middle half divided
+                by the median.
               </caption>
               <thead>
                 <tr>
@@ -110,6 +129,7 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
                   <th scope="col">Warm speedup</th>
                   <th scope="col">Faster / same / slower</th>
                   <th scope="col">Run spread, rasp / tool</th>
+                  <th scope="col">Repos left out</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,6 +156,7 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
                       <td>
                         {share(row.rasp_spread)} / {share(row.tool_spread)}
                       </td>
+                      <td>{reasonsOf(row)}</td>
                     </tr>
                   );
                 })}
@@ -143,7 +164,16 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
             </table>
           </details>
         ))}
-        <h3 id={`${runner.runner}-commands`}>rasp on the whole repository</h3>
+        <h3 id={`${runner.runner}-commands`}>
+          rasp on the whole repository on {systems[systemOf(runner)]}
+        </h3>
+        <p>
+          Repos counts the runs that finished. It includes the incomplete ones,
+          where rasp exited with 2 because it could not handle some file. Runs
+          that failed or took over {runner.limit_s} s have no time, so they are
+          in no median here, and the real medians and slowest runs are higher
+          where the last number is not 0.
+        </p>
         <table data-kind="data">
           <thead>
             <tr>
@@ -181,7 +211,9 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
             ))}
           </tbody>
         </table>
-        <h3 id={`${runner.runner}-method`}>How the wide run is measured</h3>
+        <h3 id={`${runner.runner}-method`}>
+          How the wide run on {systems[systemOf(runner)]} is measured
+        </h3>
         <ul>
           <li>
             For fmt and lint of one language both tools get the same list of
@@ -200,20 +232,26 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
             typos more than 2% apart is left out.
           </li>
           <li>
-            One file is the file of median size, one package the workspace
-            package of median size.
+            One file is the file of median size in bytes, one package the
+            workspace package with the median number of files.
           </li>
           <li>
-            Cold runs start with an empty user cache folder. Warm runs repeat
-            the command on an unchanged tree with the cache of an earlier run; a
-            tool that keeps no cache is compared as it is.
+            Cold runs of rasp get <code>RASP_NO_CACHE=1</code> and an empty user
+            cache folder. The other tools run cold with their cache turned off.
+            Warm runs repeat the command on an unchanged tree with the cache of
+            an earlier run; a tool that keeps no cache is compared as it is.
           </li>
           <li>
-            A whole-repository run over {runner.limit_s} s is stopped and
-            counted, not timed, so "Slowest" cannot exceed it. Incomplete means
-            rasp exited with 2 because it could not handle some file. Cargo and
-            Go are not on the path, so <code>rasp lint</code> runs neither
-            clippy nor go vet: both would build the measured repositories.
+            Linters get the same files but do not run the same rules. rasp runs
+            its oxlint rules where ESLint runs the recommended rules of
+            typescript-eslint, so their findings differ, and the times compare
+            two ways to lint a file, not the same work.
+          </li>
+          <li>
+            A run over {runner.limit_s} s is stopped and counted, not timed.
+            Cargo and Go are not on the path, so <code>rasp lint</code> runs
+            neither clippy nor go vet: both would build the measured
+            repositories.
           </li>
           <li>
             <code>rasp check</code> runs the native checks of rasp on every
@@ -225,10 +263,18 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
             that npm adds.
           </li>
           <li>
-            Left out of a comparison, summed over all of them:{" "}
-            {reasons
-              .map(([reason, count]) => `${count} for "${reason}"`)
-              .join(", ") || "nothing"}
+            Measured{" "}
+            {runner.dates[0] === runner.dates[1]
+              ? `on ${runner.dates[0]}`
+              : `from ${runner.dates[0]} to ${runner.dates[1]}`}{" "}
+            with rasp built from{" "}
+            <a href={`${repo}/commit/${runner.rasp_commit}`}>
+              {runner.rasp_commit.slice(0, 9)}
+            </a>{" "}
+            and{" "}
+            {Object.entries(runner.tools)
+              .map(([tool, version]) => `${toolName(tool)} ${version}`)
+              .join(", ")}
             .
           </li>
           {runner.changed_files > 0 && (

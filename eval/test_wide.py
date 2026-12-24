@@ -138,6 +138,10 @@ class HandledFilesTest(unittest.TestCase):
         text = "✗ 20 files need formatting, 13 files could not be formatted\nScanned 133 files in 4.77s"
         self.assertEqual(wide.handled_files(text), 120)
 
+    def test_files_rasp_left_to_another_formatter_are_not_handled(self):
+        text = "warning: left the Kotlin files that build.gradle formats with ktfmt as they are; set `ktlint_code_style` in .editorconfig to format them with ktlint\n✓ 0 files need formatting\nScanned 9 files in 21ms"
+        self.assertEqual(wide.handled_files(text), 0)
+
 
 class MeasureTest(unittest.TestCase):
     def setUp(self):

@@ -161,8 +161,6 @@ def compare(repos):
                 "speedup": rounded(mid),
                 "speedup_q1": rounded(low),
                 "speedup_q3": rounded(high),
-                "speedup_min": rounded(min(speedups, default=None)),
-                "speedup_max": rounded(max(speedups, default=None)),
                 "faster": len(row["faster"]),
                 "same": len(row["same"]),
                 "slower": len(row["slower"]),

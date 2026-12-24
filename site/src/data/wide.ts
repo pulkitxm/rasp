@@ -115,8 +115,6 @@ const toolNames: Record<string, string> = {
 
 const flags: Record<string, string> = { fmt: "fmt --check" };
 
-export const fewestRepos = 5;
-
 export function describeCase(name: string) {
   const [command, ...rest] = name.split("-");
   const subject = rest.join("-");
@@ -136,7 +134,7 @@ export const scopeNames: Record<string, string> = {
 
 export const measured = (runner: Runner) =>
   runner.comparisons.filter(
-    (row): row is Measured => row.repos >= fewestRepos && row.speedup != null,
+    (row): row is Measured => row.repos > 0 && row.speedup != null,
   );
 
 export const isSlower = (row: Row) =>
@@ -175,13 +173,13 @@ export function commands(runner: Runner) {
     }));
 }
 
-export function leftOut(runner: Runner) {
-  const total: Record<string, number> = {};
-  for (const row of runner.comparisons)
-    for (const [reason, count] of Object.entries(row.left_out))
-      total[reason] = (total[reason] ?? 0) + count;
-  return total;
-}
+export const unmeasured = (runner: Runner) =>
+  runner.comparisons.filter((row) => row.repos === 0 && row.cache !== "warm");
+
+export const reasonsOf = (row: Row) =>
+  Object.entries(row.left_out)
+    .map(([reason, count]) => `${count} ${reason}`)
+    .join(", ") || "none";
 
 export const systemOf = (runner: Runner) => runner.runner.split("-")[0];
 

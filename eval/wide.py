@@ -50,6 +50,7 @@ HANDLED = re.compile(
 SPELLING = re.compile(r"([\d,]+) errors? and ([\d,]+) warnings?")
 TYPO = re.compile(r"^error: ", re.MULTILINE)
 UNFORMATTED = re.compile(r"([\d,]+) files? could not be formatted")
+LEFT_ALONE = re.compile(r"\bleft the \w+ files that .+ formats with .+ as they are\b")
 PATTERN = "TODO|FIXME"
 KEPT_ENV = (
     "HOME",
@@ -600,6 +601,8 @@ def read_output(output):
 
 
 def handled_files(text):
+    if LEFT_ALONE.search(text):
+        return 0
     failed = sum(int(count.replace(",", "")) for count in UNFORMATTED.findall(text))
     counted = counted_files(text)
     return None if counted is None else counted - failed
