@@ -1155,7 +1155,9 @@ fn without_end_tag(text: &str) -> &str {
 pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
     let (before, after) = (without_end_tag(before), without_end_tag(after));
     let read = |text: &str| {
-        let text = php_uses_apart(text).replace('#', " #").replace(" #[", "#[");
+        let text = php_uses_apart(text)
+            .replace('#', " //")
+            .replace(" //[", "#[");
         let (code, comments) = without_comments(&text, crate::lang::Lang::Php);
         let mut words = code_words_of(&format!("{code}\n{comments}"));
         let mut modifiers = Vec::new();
