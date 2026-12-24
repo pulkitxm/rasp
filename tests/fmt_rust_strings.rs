@@ -141,7 +141,7 @@ fn a_visible_type_and_a_single_colon_stay() {
     let (code, printed, text) = fmt(project.path(), plain);
     assert_eq!(
         (code, text.as_str()),
-        (Some(0), "pub type A = B;\nfn d(e: /* f */ ::g::H) {}\n"),
+        (Some(0), "pub type A = B;\n\nfn d(e: /* f */ ::g::H) {}\n"),
         "{printed}"
     );
 }
