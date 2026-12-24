@@ -864,19 +864,6 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
-pub(crate) fn overwrite(
-    path: &Path,
-    read: impl AsRef<[u8]>,
-    updated: impl AsRef<[u8]>,
-) -> std::io::Result<()> {
-    if std::fs::read(path)? != read.as_ref() {
-        return Err(std::io::Error::other(
-            "the file changed while rasp was running, so it was left alone; run rasp again",
-        ));
-    }
-    crate::write::replace(path, updated)
-}
-
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     if skip_by_name(rel) {
         return None;
@@ -1139,7 +1126,7 @@ impl FilePlan<'_> {
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match overwrite(path, &text, &updated) {
+            match crate::write::update(path, &text, &updated) {
                 Ok(()) => {
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),

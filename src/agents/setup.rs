@@ -77,6 +77,7 @@ pub(crate) fn resolve(root: &Path, requested: &[Target]) -> Vec<Target> {
 
 struct Edit {
     file: String,
+    before: Option<String>,
     text: Option<String>,
     executable: bool,
 }
@@ -118,7 +119,7 @@ impl Plan {
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
-                self.push(root, file, Some(content), executable)
+                self.push(root, file, None, Some(content), executable)
             }
         }
     }
@@ -148,14 +149,15 @@ impl Plan {
                 if !root.join(&file).exists() {
                     return Ok(());
                 }
-                if read_text(root, &file)?.replace("\r\n", "\n") != content {
+                let text = read_text(root, &file)?;
+                if text.replace("\r\n", "\n") != content {
                     self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
                     ));
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: removed"));
-                self.push(root, file, None, false)
+                self.push(root, file, Some(text), None, false)
             }
         }
     }
@@ -167,19 +169,22 @@ impl Plan {
             Edited::Empty(_) => None,
             Edited::Text(text) => Some(keep_formatted(root, file, before, text)),
         };
-        self.push(root, file.to_owned(), text, false)
+        let before = root.join(file).exists().then(|| before.to_owned());
+        self.push(root, file.to_owned(), before, text, false)
     }
 
     fn push(
         &mut self,
         root: &Path,
         file: String,
+        before: Option<String>,
         text: Option<String>,
         executable: bool,
     ) -> Result<()> {
         stays_inside(root, &file)?;
         self.edits.push(Edit {
             file,
+            before,
             text,
             executable,
         });
@@ -190,12 +195,14 @@ impl Plan {
         for edit in &self.edits {
             let path = root.join(&edit.file);
             let Some(text) = &edit.text else {
-                std::fs::remove_file(&path)
+                edit.before
+                    .as_ref()
+                    .map_or(Ok(()), |before| crate::write::remove(&path, before))
                     .with_context(|| format!("cannot remove {}", path.display()))?;
                 remove_empty_parents(root, &path);
                 continue;
             };
-            write_file(&path, text)?;
+            write_file(&path, edit.before.as_deref(), text)?;
             if edit.executable {
                 make_executable(&path)?;
             }
@@ -333,12 +340,13 @@ fn read_text(root: &Path, file: &str) -> Result<String> {
     }
 }
 
-fn write_file(path: &Path, text: &str) -> Result<()> {
+fn write_file(path: &Path, before: Option<&str>, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    crate::write::replace(path, text).with_context(|| format!("cannot write {}", path.display()))
+    crate::write::amend(path, before, text)
+        .with_context(|| format!("cannot write {}", path.display()))
 }
 
 fn keep_formatted(root: &Path, file: &str, before: &str, text: String) -> String {
