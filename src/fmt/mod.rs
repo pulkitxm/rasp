@@ -862,7 +862,7 @@ fn unread_folders(request: &Request<'_>, resolver: &Resolver) -> Result<Vec<Fail
 }
 
 fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Outcomes> {
-    Ok(crate::tools::in_scope(root, large, None)?
+    Ok(crate::tools::in_scope(root, large, true, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(root, &path);
@@ -906,7 +906,7 @@ pub(crate) fn run(
         .partition(|path| {
             std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         });
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
+    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
