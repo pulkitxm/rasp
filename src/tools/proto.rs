@@ -92,11 +92,13 @@ fn settings(binary: &Path) -> Vec<(&'static str, PathBuf)> {
         path.push(folder);
         settings.extend(std::env::join_paths(path).map(|path| ("PATH", path.into())));
     }
-    let user = etcetera::choose_base_strategy().map(|base| base.cache_dir().join("buf"));
-    if std::env::var_os("BUF_CACHE_DIR").is_none()
-        && !user.is_ok_and(|dir| dir.is_dir() || writable(&dir))
-    {
-        settings.extend(own().map(|own| ("BUF_CACHE_DIR", own.join("cache"))));
+    if std::env::var_os("BUF_CACHE_DIR").is_none_or(|dir| dir.is_empty()) {
+        let cache = etcetera::choose_base_strategy()
+            .ok()
+            .map(|base| base.cache_dir().join("buf"))
+            .filter(|dir| dir.join("v3").is_dir() || writable(dir))
+            .or_else(|| own().map(|own| own.join("cache")));
+        settings.extend(cache.map(|cache| ("BUF_CACHE_DIR", cache)));
     }
     settings
 }

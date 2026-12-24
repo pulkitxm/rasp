@@ -12,7 +12,11 @@ esac
 case "$1 $2" in
   "format --write") for file in *.proto; do printf 'syntax = "proto3";\n' > "$file"; done ;;
   format*) printf 'syntax = "proto3";\n' ;;
-  lint*) [ -z "$KEEPS_CACHE" ] || [ -z "$BUF_CACHE_DIR" ] || { echo moved >&2; exit 1; }; [ -n "$KEEPS_CACHE" ] || mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
+  lint*)
+    [ -n "$HOME$BUF_CACHE_DIR" ] || { echo the cache would be in the project >&2; exit 1; }
+    [ -n "$HOME" ] || exit 0
+    [ -z "$KEEPS_CACHE" ] || [ "${BUF_CACHE_DIR:-$KEEPS_CACHE}" = "$KEEPS_CACHE" ] || { echo moved >&2; exit 1; }
+    [ -n "$KEEPS_CACHE" ] || mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
 esac
 "#;
 
@@ -94,28 +98,66 @@ fn proto_files_are_linted_without_a_writable_home() {
     assert!(output.status.success(), "{}", text(&output));
 }
 
-#[test]
-fn a_cache_of_buf_that_is_there_is_kept() {
-    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let root = dir.path();
+fn lint(root: &Path, change: impl FnOnce(&mut Command)) -> Output {
     drop(rasp(root, "/usr/bin:/bin", TOOLS, 1, &["--version"]));
-    let caches = root.join("caches");
-    std::fs::create_dir_all(caches.join("buf"))
-        .and_then(|()| {
-            std::fs::set_permissions(caches.join("buf"), std::fs::Permissions::from_mode(0o555))
-        })
-        .unwrap_or_else(|error| panic!("{error}"));
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .args(["lint", "0.proto"])
         .current_dir(root.join("project"))
-        .env("KEEPS_CACHE", "1")
-        .env("XDG_CACHE_HOME", &caches)
         .env("RASP_BUF", root.join("buf"))
         .env("RASP_TOOLS_DIR", TOOLS)
         .env("RASP_CACHE_DIR", root.join("cache"))
+        .env_remove("XDG_CACHE_HOME")
         .env_remove("BUF_CACHE_DIR")
-        .env_remove("GITHUB_ACTIONS")
-        .output()
+        .env_remove("GITHUB_ACTIONS");
+    change(&mut command);
+    command.output().unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
         .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn a_cache_of_buf_that_is_there_is_kept() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let caches = dir.path().join("caches");
+    let cache = caches.join("buf");
+    std::fs::create_dir_all(cache.join("v3")).unwrap_or_else(|error| panic!("{error}"));
+    set_mode(&cache, 0o555);
+    let output = lint(dir.path(), |command| {
+        _ = command
+            .env("KEEPS_CACHE", &cache)
+            .env("XDG_CACHE_HOME", &caches);
+    });
+    set_mode(&cache, 0o755);
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
+fn an_empty_cache_of_buf_that_cannot_be_written_is_replaced() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let caches = dir.path().join("caches");
+    let cache = caches.join("buf");
+    std::fs::create_dir_all(&cache).unwrap_or_else(|error| panic!("{error}"));
+    set_mode(&cache, 0o555);
+    for set in [None, Some("")] {
+        let output = lint(dir.path(), |command| {
+            _ = command.env("XDG_CACHE_HOME", &caches);
+            if let Some(value) = set {
+                _ = command.env("BUF_CACHE_DIR", value);
+            }
+        });
+        assert!(output.status.success(), "{set:?}: {}", text(&output));
+    }
+}
+
+#[test]
+fn buf_keeps_its_cache_out_of_the_project_when_home_is_not_set() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let output = lint(dir.path(), |command| {
+        _ = command.env_remove("HOME");
+    });
     assert!(output.status.success(), "{}", text(&output));
 }
