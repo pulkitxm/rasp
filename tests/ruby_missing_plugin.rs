@@ -508,8 +508,16 @@ fn new_syntax_is_no_error_when_the_missing_style_may_set_the_ruby_version() {
         let of = |name: &str| shown.text.contains(&format!("\"{name}\""));
         assert_eq!(of("new.rb"), wanted, "{version:?} {}", shown.text);
         assert!(of("broken.rb") && !of("old.rb"), "{}", shown.text);
-        assert!(shown.text.contains("\"warning\""), "{}", shown.text);
-        assert!(!shown.text.contains("\"error\""), "{}", shown.text);
+        assert!(
+            shown.text.contains("\"severity\": \"warn\""),
+            "{}",
+            shown.text
+        );
+        assert!(
+            !shown.text.contains("\"severity\": \"error\""),
+            "{}",
+            shown.text
+        );
         assert!(
             shown
                 .text
