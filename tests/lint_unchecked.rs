@@ -422,6 +422,73 @@ fn settings_that_go_env_wrote_choose_the_files() {
     );
 }
 
+#[test]
+fn a_c_error_in_another_module_names_what_imports_it() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let healthy = "int f(void) { return 1; }\n";
+    let project = Project::new(&[
+        (
+            "go.mod",
+            "module (\n\texample.com/app\n)\n\ngo 1.21\n\nrequire example.com/apptools v1.0.0\n\nreplace example.com/apptools => ./b\n",
+        ),
+        ("x.c", healthy),
+        ("tools/x.c", healthy),
+        (
+            "tools/a.go",
+            "package tools\n\n// int f(void);\nimport \"C\"\n\nvar A = C.f()\n",
+        ),
+        (
+            "use/a.go",
+            "package use\n\nimport _ \"example.com/apptools\"\n",
+        ),
+        ("b/go.mod", "module example.com/apptools\n\ngo 1.21\n"),
+        ("b/a.go", "package apptools\n\nimport \"C\"\n"),
+        ("b/x.c", "#include \"no_such_file.h\"\n"),
+    ]);
+    let env = [("RASP_GO", &*go), ("CGO_ENABLED", Path::new("1"))];
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["b/x.c:1 govet/compile"]);
+    assert!(
+        report
+            .failed
+            .iter()
+            .any(|failure| failure.contains("go.mod") && failure.ends_with(": use")),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn an_error_in_a_module_cache_inside_the_project_names_what_imports_it() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        (".gitignore", "cache/\n"),
+        (
+            "go.mod",
+            "module example.com/app\n\ngo 1.21\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./cache/dep@v1.0.0\n",
+        ),
+        ("use/a.go", "package use\n\nimport _ \"example.com/dep\"\n"),
+        (
+            "cache/dep@v1.0.0/go.mod",
+            "module example.com/dep\n\ngo 1.21\n",
+        ),
+        ("cache/dep@v1.0.0/a.go", "package dep\n\nvar A = gone\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert!(
+        report.failed[0].contains("undefined: gone") && report.failed[0].ends_with(": use"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
 fn loose_files() -> Vec<(&'static str, String)> {
     let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
     vec![
@@ -514,6 +581,14 @@ fn a_loose_folder_that_is_not_whole_invents_no_missing_method() {
             "package p\n\nfunc (T) M() {}\n\nfunc F() {}\n",
         ),
         ("twice/c.go", "package p\n\nfunc F() {}\n"),
+        (
+            "own/a.go",
+            "package p\n\nfunc append(a []int) int { return len(a) }\n",
+        ),
+        (
+            "own/a_plan9.go",
+            "package p\n\nfunc F() int {\n\treturn append([]int{})\n}\n",
+        ),
     ]);
     let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
     let report = project.lint(&env);

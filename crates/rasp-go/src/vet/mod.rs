@@ -10,6 +10,7 @@ mod structtag;
 mod tests;
 mod unreachable;
 
+use std::collections::HashSet;
 use std::thread;
 
 use bumpalo::Bump;
@@ -90,8 +91,12 @@ fn check_comments(source: &Parsed<'_>, findings: &mut Vec<Finding>) {
     directive::check(&mut report);
 }
 
-fn check_package(files: &[Parsed<'_>], is_whole: bool, findings: &mut Vec<Finding>) {
-    let package = Package::new(files, is_whole);
+fn check_package<'s>(
+    files: &[Parsed<'s>],
+    elsewhere: Option<&HashSet<&'s str>>,
+    findings: &mut Vec<Finding>,
+) {
+    let package = Package::new(files, elsewhere);
     for (index, source) in files.iter().enumerate() {
         check_comments(source, findings);
         let names = Names::new(&source.file, &package);
@@ -158,8 +163,8 @@ fn check_directory(
     for source in &ignored {
         check_comments(source, findings);
     }
-    check_package(&package, true, findings);
-    check_package(&external_test, true, findings);
+    check_package(&package, None, findings);
+    check_package(&external_test, None, findings);
     true
 }
 

@@ -46,7 +46,7 @@ pub(super) struct Package<'p, 's> {
     hidden_types: HashSet<&'s str>,
     error_receivers: Vec<Receiver<'s>>,
     methods: HashSet<(&'s str, &'s str)>,
-    is_whole: bool,
+    elsewhere: Option<&'p HashSet<&'s str>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -134,7 +134,7 @@ fn method<'s>(decl: &FuncDecl<'s>) -> Option<(&'s str, &'s str)> {
 }
 
 impl<'p, 's> Package<'p, 's> {
-    pub(super) fn new(files: &'p [Parsed<'s>], is_whole: bool) -> Self {
+    pub(super) fn new(files: &'p [Parsed<'s>], elsewhere: Option<&'p HashSet<&'s str>>) -> Self {
         let mut declared = HashMap::new();
         let mut hidden_types = HashSet::new();
         let mut error_receivers = Vec::new();
@@ -165,12 +165,12 @@ impl<'p, 's> Package<'p, 's> {
             hidden_types,
             error_receivers,
             methods,
-            is_whole,
+            elsewhere,
         }
     }
 
     pub(super) fn lacks_member(&self, name: &str, member: &str) -> bool {
-        let Some(declared) = self.declared.get(name).filter(|_| self.is_whole) else {
+        let Some(declared) = self.declared.get(name).filter(|_| self.elsewhere.is_none()) else {
             return false;
         };
         let fields = match (declared.kind, declared.typ) {
@@ -462,6 +462,10 @@ impl<'a, 'p, 's> Names<'a, 'p, 's> {
             && !self.has_dot_import
             && !self.imports.contains_key(ident.name)
             && !self.package.declared.contains_key(ident.name)
+            && !self
+                .package
+                .elsewhere
+                .is_some_and(|names| names.contains(ident.name))
     }
 
     pub(super) fn kind(&self, ident: &Ident<'s>) -> Option<Kind> {

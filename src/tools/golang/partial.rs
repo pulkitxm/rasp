@@ -5,7 +5,7 @@ use anyhow::{Error, Result, anyhow};
 use serde::Deserialize;
 
 use super::{
-    COMPILE, Found, Module, Vetted, is_inside, is_test, package_dirs, vet_with, vet_without_go,
+    COMPILE, Found, Module, Vetted, is_ours, is_test, package_dirs, vet_with, vet_without_go,
 };
 
 const ARGUMENTS: usize = 24_000;
@@ -390,7 +390,9 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     let refused: BTreeSet<PathBuf> = vetted
         .found
         .iter()
-        .filter(|found| found.rule == COMPILE && is_inside(&found.path) && !is_test(&found.path))
+        .filter(|found| {
+            found.rule == COMPILE && is_ours(target, &found.path) && !is_test(&found.path)
+        })
         .filter_map(|found| Some(root.join(&found.path).parent()?.to_path_buf()))
         .collect();
     let importers: BTreeSet<PathBuf> = package_dirs(files)
@@ -430,7 +432,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     let Vetted { mut found, broken } = vetted;
     let outside = found
         .iter()
-        .find(|found| found.rule == COMPILE && !is_inside(&found.path))
+        .find(|found| found.rule == COMPILE && !is_ours(target, &found.path))
         .map(|found| {
             let Found {
                 path,

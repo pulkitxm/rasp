@@ -43,15 +43,20 @@ fn names<'a, 's>(decl: &'a Decl<'s>) -> Vec<&'a Expr<'s>> {
     }
 }
 
-fn is_declared_once(files: &[Parsed<'_>]) -> bool {
-    let mut seen = HashSet::new();
+fn declared<'s>(files: &[Parsed<'s>]) -> Vec<&'s str> {
     files
         .iter()
         .flat_map(|source| &source.file.decls)
         .flat_map(names)
         .filter_map(Expr::as_ident)
-        .filter(|name| !matches!(name.name, "_" | "init"))
-        .all(|name| seen.insert(name.name))
+        .map(|name| name.name)
+        .filter(|name| !matches!(*name, "_" | "init"))
+        .collect()
+}
+
+fn is_declared_once(files: &[Parsed<'_>]) -> bool {
+    let mut seen = HashSet::new();
+    declared(files).into_iter().all(|name| seen.insert(name))
 }
 
 pub(super) fn check(
@@ -76,14 +81,19 @@ pub(super) fn check(
             }
         }
     }
+    let elsewhere: HashSet<&str> = packages
+        .values()
+        .chain([&alone])
+        .flat_map(|files| declared(files))
+        .collect();
     for files in packages.into_values() {
         if is_declared_once(&files) {
-            check_package(&files, is_whole, findings);
+            check_package(&files, (!is_whole).then_some(&elsewhere), findings);
         } else {
             alone.extend(files);
         }
     }
     for file in &alone {
-        check_package(slice::from_ref(file), false, findings);
+        check_package(slice::from_ref(file), Some(&elsewhere), findings);
     }
 }
