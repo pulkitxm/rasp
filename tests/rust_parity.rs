@@ -1883,3 +1883,84 @@ fn lint_says_when_a_crate_waits_for_one_that_does_not_compile() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("could not lint"), "{stderr}");
 }
+
+#[test]
+fn lint_shows_a_finding_in_a_macro_from_elsewhere_where_the_macro_is_used() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let user = manifest(
+        "user",
+        "\n[dependencies]\nnear = { path = \"near\" }\nother = { path = \"../other\" }\n\n[workspace]\nmembers = [\"near\"]\n",
+    );
+    let near = manifest("near", "");
+    let other = manifest("other", "\n[workspace]\n");
+    let code = "#[macro_export]\nmacro_rules! same {\n    ($left:expr, $right:expr) => {\n        match (&$left, &$right) {\n            (left, right) => **left == **right,\n        }\n    };\n}\n";
+    let (_dir, root) = project_with(
+        "macros from elsewhere",
+        &[
+            ("user/Cargo.toml", &user),
+            (
+                "user/src/lib.rs",
+                "pub fn check(name: &str) {\n    assert_eq!(format!(\"{name}!\"), format!(\"one\"));\n}\n\npub fn é(name: &str) -> bool {\n    /* é */ other::same!(name, format!(\"two\"))\n}\n\npub fn near(name: &str) -> bool {\n    near::same!(name, format!(\"three\"))\n}\n",
+            ),
+            ("other/Cargo.toml", &other),
+            ("other/src/lib.rs", code),
+            ("user/near/Cargo.toml", &near),
+            ("user/near/src/lib.rs", code),
+        ],
+    );
+    let user = root.join("user");
+    let shown = official(&cargo, &user, &["clippy", "--quiet"]);
+    let shown = String::from_utf8_lossy(&shown.stderr).replace('\\', "/");
+    let places: BTreeSet<String> = shown
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("--> "))
+        .map(|place| format!("user/{place}"))
+        .collect();
+    let expected = [
+        "user/src/lib.rs:10:5",
+        "user/src/lib.rs:2:5",
+        "user/src/lib.rs:6:13",
+    ];
+    assert_eq!(places, expected.map(str::to_owned).into(), "{shown}");
+    let found: BTreeSet<String> = rasp_findings(&user)
+        .into_iter()
+        .map(|(path, line, column, _)| format!("{path}:{line}:{column}"))
+        .collect();
+    assert_eq!(found, places, "{shown}");
+}
+
+#[test]
+fn lint_reports_an_error_in_a_macro_from_elsewhere_whose_text_holds_an_arrow() {
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "arrow",
+        &[
+            (
+                "user/Cargo.toml",
+                "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nother = { path = \"../other\" }\n\n[workspace]\n",
+            ),
+            ("user/src/lib.rs", "other::page!();\n"),
+            (
+                "other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+            ),
+            (
+                "other/src/lib.rs",
+                "#[macro_export]\nmacro_rules! page {\n    () => {\n        compile_error!(\"bad template\\n --> page.html:3:1\");\n    };\n}\n",
+            ),
+        ],
+    );
+    let output = rasp(&root.join("user"), &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["path"], "user/src/lib.rs", "{report}");
+    assert_eq!(output.status.code(), Some(1), "{report}");
+}
