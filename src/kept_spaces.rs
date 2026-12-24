@@ -599,7 +599,8 @@ fn yaml_blocks(text: &str) -> Vec<YamlBlock<'_>> {
 fn parent_of(content: &str, code: &str) -> Option<usize> {
     let mut rest = code;
     while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
-        && !item.starts_with(['|', '>', '&', '!'])
+        && !item.is_empty()
+        && !item.starts_with(['#', '|', '>', '&', '!'])
     {
         rest = item;
     }
