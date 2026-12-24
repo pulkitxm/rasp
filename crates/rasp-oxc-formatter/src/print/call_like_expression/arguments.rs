@@ -453,16 +453,14 @@ fn should_group_last_argument_impl(
 
     // Don't group if there are comments around the last argument
     let has_comment_before_last = if let Some(penultimate) = penultimate {
-        // Check for comments between the penultimate and last argument
-        f.comments().comments_in_range(penultimate.span().end, last_span.start).last().is_some_and(
-            |c| {
-                // Exclude end-of-line comments (treated as previous node's comment)
-                // and comments followed by a comma, but for one on a line of its own
-                c.preceded_by_newline()
-                    || !c.followed_by_newline()
-                        && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
-            },
-        )
+        // Those between the penultimate and the last argument that do not trail the former:
+        // from the first one on a line of its own, else one that neither ends its line nor has a comma behind it
+        let between = f.comments().comments_in_range(penultimate.span().end, last_span.start);
+        between.iter().any(Comment::preceded_by_newline)
+            || between.last().is_some_and(|last| {
+                !last.followed_by_newline()
+                    && !f.source_text().next_non_whitespace_byte_is(last.span.end, b',')
+            })
     } else {
         f.comments().has_comment_before(last_span.start)
     };
