@@ -196,7 +196,8 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     let text = rasp(&root, &rubocop, &["fmt"]);
     let took = started.elapsed();
     assert!(
-        text.contains("lib/m/m.rb (rubocop") && text.contains("timed out after 8s)"),
+        text.contains("lib/m/m.rb (rubocop")
+            && text.contains("used more than 8s of processor time)"),
         "{text}"
     );
     assert!(took >= Duration::from_secs(8), "{took:?}\n{text}");
@@ -238,4 +239,47 @@ fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
     let names = ["gems/a/lib/a.rb", "gems/b/lib/b.rb", "gems/b/lib/c.rb"];
     assert_like_alone(&root, &rubocop, &names);
     assert_ne!(read(&root, "gems/b/lib/b.rb"), short_hash);
+}
+
+#[test]
+fn check_names_an_unreadable_file_only_when_rubocop_looks_at_it() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[(
+        ".rubocop.yml",
+        "AllCops:\n  Exclude:\n    - 'old code/**/*'\n",
+    )]);
+    let latin = b"# encoding: iso-8859-1\nx = '\xe9'\n";
+    for name in ["old code/a.rb", "lib/a.rb"] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, latin).unwrap();
+    }
+    let text = rasp(&root, &rubocop, &["fmt", "--check"]);
+    assert!(text.contains("failed lib/a.rb  "), "{text}");
+    assert!(!text.contains("old code"), "{text}");
+}
+
+#[test]
+fn a_file_that_waits_is_stopped_and_named() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("rasp.toml", "[limits]\ntimeout = 4\n"),
+        (".rubocop.yml", "require: ./wait.rb\n"),
+        (
+            "wait.rb",
+            "module Wait\n  def run(paths)\n    sleep if paths.first.end_with?('m.rb')\n    super\n  end\nend\nRuboCop::Runner.prepend(Wait)\n",
+        ),
+        ("a.rb", UGLY),
+        ("m.rb", UGLY),
+        ("z.rb", UGLY),
+    ]);
+    let text = rasp(&root, &rubocop, &["fmt"]);
+    assert!(text.contains("m.rb (rubocop timed out after 4s)"), "{text}");
+    assert_eq!(read(&root, "a.rb"), NEAT, "{text}");
+    assert_eq!(read(&root, "m.rb"), UGLY, "{text}");
+    assert_eq!(read(&root, "z.rb"), NEAT, "{text}");
 }

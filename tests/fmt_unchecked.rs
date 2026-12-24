@@ -414,3 +414,28 @@ fn a_formatter_that_needs_long_because_it_waits_is_not_stopped() {
     assert!(started.elapsed().as_secs() >= 3, "{text}");
     assert_eq!(code, Some(0), "{text}");
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
+    let latin = b"const a = '\xe9';\n";
+    for (config, text) in [
+        ("biome.json", r#"{"files": {"includes": ["src/**"]}}"#),
+        (".prettierignore", "old code/\n"),
+    ] {
+        let dir = project();
+        write(dir.path(), config, format!("{text}\n").as_bytes());
+        write(dir.path(), "old code/a.js", latin);
+        let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+        assert_eq!(code, Some(0), "{config}: {text}");
+        let (code, text) = piped(dir.path(), "old code/a.js", latin);
+        assert_eq!(code, Some(0), "{config}: {text}");
+        write(dir.path(), "src/a.js", latin);
+        let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+        assert_eq!(code, Some(2), "{config}: {text}");
+        assert!(text.contains("failed src/a.js  "), "{config}: {text}");
+        assert!(!text.contains("old code/a.js"), "{config}: {text}");
+        let (code, text) = piped(dir.path(), "src/a.js", latin);
+        assert_eq!(code, Some(2), "{config}: {text}");
+    }
+}

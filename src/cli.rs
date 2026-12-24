@@ -2672,9 +2672,21 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let absolute = std::env::current_dir()?.join(path);
+    let rel = engine::relative(root, &absolute);
+    let ignored = |text: &str| -> Result<bool> {
+        let files = vec![absolute.clone()];
+        Ok(resolver.ignored(&absolute)
+            || tools::in_scope(root, files, true, Some(text))?.is_empty())
+    };
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
-        Err(_) if flags.dry() => {
+        Err(error) if flags.dry() => {
+            if ignored(&String::from_utf8_lossy(error.as_bytes()))?
+                || fmt::left_out(root, &rel, resolver)
+            {
+                return Ok(0);
+            }
             if level >= LogLevel::Error {
                 writeln!(
                     std::io::stderr().lock(),
@@ -2697,11 +2709,7 @@ fn format_stdin(
             return Ok(0);
         }
     };
-    let absolute = std::env::current_dir()?.join(path);
-    let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
-    let formatted = if ignored {
+    let formatted = if ignored(&text)? {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {

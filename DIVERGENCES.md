@@ -2144,3 +2144,11 @@ clang-format writes a different file every time. rasp runs it up to 16 times,
 and when the text still changes it leaves the file as written, so a second
 `rasp fmt` changes nothing. It says so, and `rasp fmt --check` fails and names
 the file.
+
+## Svelte: a script or a style that does not parse fails `rasp fmt --check`
+
+prettier-plugin-svelte 4.2.0 prints the syntax error of a `<script>` or a
+`<style>`, keeps its code, and `prettier --check` passes once the rest of the
+component is formatted. rasp also keeps the code, but `rasp fmt --check` fails
+and names the file, as it does for every file it could not check. List the file
+in `.prettierignore` to skip it.

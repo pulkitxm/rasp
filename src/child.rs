@@ -230,6 +230,14 @@ impl Limits {
         }
         .into()
     }
+
+    pub(crate) fn overspent(self, program: &Path) -> anyhow::Error {
+        Stopped {
+            tool: tool_name(program),
+            reason: Reason::Cpu(self.time.unwrap_or_default()),
+        }
+        .into()
+    }
 }
 
 fn tool_name(program: &Path) -> String {

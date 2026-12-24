@@ -789,18 +789,14 @@ fn unsupported(parser: Parser) -> String {
     )
 }
 
-fn unchecked_failure(
-    root: &Path,
-    outcome: FileOutcome,
-    config: &crate::config::FmtConfig,
-) -> FileOutcome {
+fn unchecked_failure(root: &Path, outcome: FileOutcome, resolver: &Resolver) -> FileOutcome {
     let failed = match outcome {
         FileOutcome::Stopped(path, reason) => Failed {
             path,
             message: format!("{reason}, so the file was not checked"),
             missing: None,
         },
-        FileOutcome::NotText(path) if left_out(root, &path, config) => {
+        FileOutcome::NotText(path) if left_out(root, &path, resolver) => {
             return FileOutcome::Skipped;
         }
         FileOutcome::NotText(path) => match not_text_reason(root, &path) {
@@ -835,13 +831,24 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
     Some([untidy, BROKEN])
 }
 
-fn left_out(root: &Path, rel: &str, config: &crate::config::FmtConfig) -> bool {
-    let Some(Kind::External(tool)) = Kind::detect(rel) else {
-        return false;
+pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
+    let path = root.join(rel);
+    let tool = match Kind::detect(rel) {
+        Some(Kind::External(tool)) => tool,
+        Some(kind) => {
+            return resolver
+                .resolve(&path, kind.group())
+                .is_ok_and(|settings| settings.skip);
+        }
+        None => return false,
     };
+    if tool == crate::tools::Formatter::Rubocop {
+        return crate::tools::ruby_leaves_out(&path);
+    }
+    let config = resolver.external();
     probes(tool).is_some_and(|probes| {
         probes.into_iter().all(|probe| {
-            crate::tools::format(tool, &root.join(rel), probe, config)
+            crate::tools::format(tool, &path, probe, config)
                 .is_ok_and(|formatted| formatted == probe)
         })
     })
@@ -872,18 +879,8 @@ fn oversized(root: &Path, resolver: &Resolver, large: Vec<PathBuf>) -> Result<Ou
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(root, &path);
-            let kind = Kind::detect(&rel).filter(|kind| kind.native())?;
-            if engine::skip_by_name(&rel) {
-                return None;
-            }
-            let skipped = if matches!(kind, Kind::External(_)) {
-                left_out(root, &rel, resolver.external())
-            } else {
-                resolver
-                    .resolve(&path, kind.group())
-                    .is_ok_and(|settings| settings.skip)
-            };
-            if skipped {
+            let native = Kind::detect(&rel).is_some_and(Kind::native);
+            if !native || engine::skip_by_name(&rel) || left_out(root, &rel, resolver) {
                 return None;
             }
             let mut head = Vec::new();
@@ -1002,7 +999,7 @@ fn tally(root: &Path, resolver: &Resolver, mode: &Mode, outcomes: Outcomes) -> R
     } else {
         outcomes
             .into_par_iter()
-            .map(|(outcome, trace)| (unchecked_failure(root, outcome, resolver.external()), trace))
+            .map(|(outcome, trace)| (unchecked_failure(root, outcome, resolver), trace))
             .collect()
     };
     for (outcome, trace) in outcomes {

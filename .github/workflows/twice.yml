@@ -15,7 +15,7 @@ on:
       - "src/python.rs"
       - "src/tools/**"
       - "crates/rasp-go/**"
-      - "crates/rasp-markup-fmt/**"
+      - "crates/rasp-svelte-fmt/**"
       - "crates/rasp-oxc-formatter*/**"
       - "crates/rasp-ruff/**"
       - "Cargo.lock"
