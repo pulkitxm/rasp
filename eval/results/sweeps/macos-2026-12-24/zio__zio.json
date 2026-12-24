@@ -1,0 +1,188 @@
+{
+ "category": "scala",
+ "language": "Scala",
+ "stars": 4448,
+ "url": "https://github.com/zio/zio",
+ "commit": "86c9919665c0b4b1c14c54e5bf573d6d63508658",
+ "group": 2,
+ "name": "zio/zio",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "prettier": [
+    "website/.prettierrc"
+   ],
+   "scalafmt": [
+    ".scalafmt.conf"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [
+    "prettier",
+    "prettier-plugin-tailwindcss"
+   ],
+   "py": []
+  },
+  "ci": {
+   "workflows": 8,
+   "jobs": 20,
+   "steps": 103,
+   "quality_steps": 0,
+   "setup_steps": 11,
+   "install_steps": 2,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "no-em-dash": 2192,
+   "final-newline": 96,
+   "trailing-whitespace": 86,
+   "debug-leftovers": 19,
+   "max-file-size": 10,
+   "invisible-unicode": 1
+  },
+  "lint": {
+   "links/missing-file": 32,
+   "oxlint/eslint/no-unused-vars": 26,
+   "oxlint/eslint/no-unused-expressions": 4,
+   "ruff/C408": 3,
+   "oxlint/eslint/no-constant-binary-expression": 2,
+   "hadolint/DL3006": 1,
+   "hadolint/DL4006": 1,
+   "hadolint/SC2016": 1,
+   "oxlint/eslint/no-sparse-arrays": 1,
+   "oxlint/unicorn/no-useless-fallback-in-spread": 1,
+   "oxlint/unicorn/prefer-string-starts-ends-with": 1,
+   "ruff/I001": 1,
+   "ruff/SIM115": 1,
+   "shellcheck/SC2086": 1,
+   "shellcheck/SC2124": 1,
+   "sqruff/CP05": 1,
+   "sqruff/LT01": 1,
+   "sqruff/LT12": 1
+  },
+  "deadcode": {
+   "js:dependencies": 41,
+   "js:devDependencies": 3,
+   "js:exports": 15,
+   "js:files": 15,
+   "js:unlisted": 7,
+   "js:unresolved": 2
+  },
+  "fmt": {
+   "files": 674,
+   "rewritten": 486
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.071,
+    "peak_rss_mb": 28.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.499,
+    "peak_rss_mb": 65.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.39,
+    "peak_rss_mb": 64.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.497,
+    "peak_rss_mb": 65.8,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.532,
+    "peak_rss_mb": 63.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.347,
+    "peak_rss_mb": 53.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.083,
+    "peak_rss_mb": 24.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.075,
+    "peak_rss_mb": 17.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.047,
+    "peak_rss_mb": 18.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.103,
+    "peak_rss_mb": 27.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 1.05,
+    "peak_rss_mb": 60.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.237,
+    "peak_rss_mb": 54.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.207,
+    "peak_rss_mb": 39.9,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 674,
+   "rewritten": 486,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
