@@ -1482,17 +1482,13 @@ fn the_sql_dialect_follows_the_config_of_each_file() {
         ("free/rasp.toml", "root = true\n"),
         ("free/a.sql", MYSQL),
     ]);
-    for dir in ["", "db", "old"] {
+    for (dir, target) in [("", "."), ("db", ".."), ("old", "..")] {
         for args in [
-            &["lint", "../shop"][..],
-            &["fmt", "--check", "../shop"],
-            &["check", "../shop"],
+            &["lint", target][..],
+            &["fmt", "--check", target],
+            &["check", target],
         ] {
-            let mut args = args.to_vec();
-            if !dir.is_empty() {
-                *args.last_mut().unwrap() = "..";
-            }
-            let run = repo.rasp(dir, &args);
+            let run = repo.rasp(dir, args);
             let said = run.both();
             assert!(!said.contains("could not"), "{dir} {args:?}: {said}");
             assert!(!said.contains("old/"), "{dir} {args:?}: {said}");
@@ -1505,8 +1501,9 @@ fn the_sql_dialect_follows_the_config_of_each_file() {
         "[sql]\ndialect = \"postgres\"\n",
     )
     .unwrap();
-    let wrong = repo.rasp("", &["lint", "old"]);
-    assert_eq!(wrong.code, Some(2), "{}", wrong.both());
+    let wrong = repo.rasp("", &["lint", "old"]).both().replace('\\', "/");
+    let said = "could not lint old/a.sql: it could not be parsed as postgres SQL";
+    assert!(wrong.contains(said), "{wrong}");
     let only = repo.rasp("", &["--config", "rasp.toml", "lint", "free"]);
     assert!(!only.both().contains("mysql for"), "{}", only.both());
 }
