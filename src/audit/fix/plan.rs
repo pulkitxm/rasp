@@ -758,7 +758,11 @@ impl<'a> Planner<'a> {
         match self.site.home(step.page).map(|home| &home.nature) {
             Some(Nature::Itself(tracked)) => self.on_page(step, tracked),
             Some(Nature::Built) => self.in_source(step, self.sources).map_err(|blocked| {
-                let exported = self.sources.app_router
+                let exported = self
+                    .site
+                    .pages
+                    .get(step.page)
+                    .is_some_and(|entry| entry.page.source.contains("self.__next_f"))
                     && blocked.reason == NOT_FOUND
                     && matches!(
                         step.fix,

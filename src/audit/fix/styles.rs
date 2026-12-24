@@ -7,7 +7,7 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 
-const TRACKED: [&str; 44] = [
+const TRACKED: [&str; 47] = [
     "align-items",
     "align-self",
     "all",
@@ -18,12 +18,15 @@ const TRACKED: [&str; 44] = [
     "border",
     "box-sizing",
     "contain",
+    "container",
+    "container-type",
     "content",
     "content-visibility",
     "display",
     "flex",
     "flex-basis",
     "flex-grow",
+    "flex-shrink",
     "grid-template",
     "grid-template-columns",
     "height",
@@ -54,13 +57,14 @@ const TRACKED: [&str; 44] = [
     "zoom",
 ];
 
-pub(crate) const ALIGNS: [&str; 13] = [
+pub(crate) const ALIGNS: [&str; 14] = [
     "align-items",
     "align-self",
     "all",
     "flex",
     "flex-basis",
     "flex-grow",
+    "flex-shrink",
     "justify-items",
     "justify-self",
     "overflow",
@@ -144,6 +148,8 @@ pub(crate) struct Sheet {
     boxing: Vec<String>,
     shifting: bool,
     pub(crate) partly: bool,
+    blocks: usize,
+    pub(crate) cased: usize,
     moving: Vec<String>,
     depth: usize,
     fluid: bool,
@@ -310,13 +316,60 @@ fn is_length(value: &str) -> bool {
         "stretch",
         "unset",
     ];
-    if WORDS.contains(&value) || (value.ends_with(')') && value.contains('(')) {
+    if WORDS.contains(&value) {
         return true;
     }
+    if let Some((name, inside)) = value.split_once('(') {
+        let known = matches!(
+            name,
+            "calc" | "clamp" | "env" | "fit-content" | "max" | "min" | "var"
+        );
+        return known && inside.ends_with(')') && is_a_sum(inside);
+    }
     let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
-    number
-        .parse::<f64>()
-        .is_ok_and(|size| size >= 0.0 && (number.len() < value.len() || size < f64::EPSILON))
+    let unit = value.get(number.len()..).unwrap_or_default();
+    number.parse::<f64>().is_ok_and(|size| {
+        size >= 0.0 && (is_unit(unit) || (unit.is_empty() && size < f64::EPSILON))
+    })
+}
+
+fn is_unit(unit: &str) -> bool {
+    const FIXED: [&str; 24] = [
+        "%", "cap", "ch", "cm", "cqb", "cqh", "cqi", "cqmax", "cqmin", "cqw", "em", "ex", "ic",
+        "in", "lh", "mm", "pc", "pt", "px", "q", "rcap", "rch", "rem", "rlh",
+    ];
+    const OF_SCREEN: [&str; 6] = ["vb", "vh", "vi", "vmax", "vmin", "vw"];
+    FIXED.contains(&unit)
+        || OF_SCREEN.contains(&unit)
+        || unit
+            .strip_prefix(['d', 'l', 's'])
+            .is_some_and(|unit| OF_SCREEN.contains(&unit))
+}
+
+fn is_a_sum(text: &str) -> bool {
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some((before, name)) = rest.split_once("var(") {
+        plain.push_str(before);
+        plain.push('0');
+        rest = name.split_once(')').map_or("", |(_, after)| after);
+    }
+    plain.push_str(rest);
+    let mut operand = false;
+    let mut spaced = true;
+    let mut letters = plain.chars().peekable();
+    while let Some(c) = letters.next() {
+        if matches!(c, '+' | '-') && operand {
+            if !spaced || !letters.peek().is_some_and(|next| next.is_whitespace()) {
+                return false;
+            }
+            operand = false;
+        } else if !c.is_whitespace() {
+            operand = !matches!(c, '(' | ',' | '*' | '/' | '+' | '-');
+        }
+        spaced = c.is_whitespace();
+    }
+    true
 }
 
 fn without_blocks(body: &str) -> String {
@@ -582,6 +635,7 @@ impl Sheet {
         let mut sheet = Self::default();
         let clean = without_comments(css.trim_start_matches('\u{feff}'));
         sheet.block(&clean, Screens::ALL, None);
+        sheet.partly |= !is_balanced(&clean);
         sheet.text = clean;
         sheet
     }
@@ -599,13 +653,17 @@ impl Sheet {
                     if let Some(import) = after_name(line, "@import") {
                         self.import(import);
                     }
+                    self.partly |= after_name(line, "@namespace").is_some();
                     at += 1;
-                    from = at;
+                    if parent.is_some() || line.starts_with('@') {
+                        from = at;
+                    }
                 }
                 b'{' => {
                     let end = block_end(bytes, at);
                     let prelude = css.get(from..at).unwrap_or_default().trim();
                     let body = css.get(at + 1..end).unwrap_or_default();
+                    self.blocks += 1;
                     self.rule(prelude, body, screens, parent);
                     at = end + 1;
                     from = at;
@@ -627,11 +685,14 @@ impl Sheet {
             .split(['"', '\''])
             .next()
             .unwrap_or_default();
-        self.partly |= !self.rules.is_empty() || !is_plain_import(text);
+        self.partly |= self.blocks > 0 || !is_plain_import(text);
         self.imports.push(target.to_owned());
     }
 
     fn rule(&mut self, prelude: &str, body: &str, screens: Screens, parent: Option<&str>) {
+        if parent.is_none() && split_top(prelude, b';').len() > 1 {
+            return;
+        }
         if let Some(query) = after_name(prelude, "@media") {
             if !only_print(query) {
                 self.fluid |= query.to_ascii_lowercase().contains("width");
@@ -646,7 +707,10 @@ impl Sheet {
                 .unwrap_or_default()
                 .to_ascii_lowercase();
             match name.as_str() {
-                "layer" => self.inside(body, screens, parent),
+                "layer" => {
+                    self.partly |= prelude.contains(',');
+                    self.inside(body, screens, parent);
+                }
                 "supports" | "container" | "scope" | "document" | "-moz-document"
                 | "starting-style" => {
                     self.inside(body, screens.and(Screens::SOMETIMES), parent);
@@ -711,7 +775,7 @@ impl Sheet {
         if found.is_empty() {
             return;
         }
-        let screens = if needs_a_vendor(selector) {
+        let screens = if may_be_dropped(selector) {
             screens.and(Screens::SOMETIMES)
         } else {
             screens
@@ -733,6 +797,14 @@ impl Sheet {
             self.unclear.extend(found.iter().cloned());
             return;
         };
+        self.cased += usize::from(names_in_capitals(&plain));
+        if plain.contains("[open")
+            && found
+                .iter()
+                .any(|found| sizes_or_auto(found) || aligns(found) || makes_a_box(found))
+        {
+            self.unclear.extend(found.iter().cloned());
+        }
         let by_name = plain.contains(['.', '[']);
         if by_name && found.iter().any(makes_a_box) {
             self.boxing.push(plain.clone());
@@ -817,8 +889,71 @@ fn makes_a_box(found: &Declaration) -> bool {
             .any(|kind| found.value.contains(kind))
 }
 
-fn needs_a_vendor(selector: &str) -> bool {
-    selector.replace("::", ":").contains(":-")
+fn names_in_capitals(selector: &str) -> bool {
+    selector.split(['.', '#']).skip(1).any(|name| {
+        name.chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .any(char::is_uppercase)
+    })
+}
+
+fn may_be_dropped(selector: &str) -> bool {
+    const PARTS: [&str; 14] = [
+        "after",
+        "backdrop",
+        "before",
+        "cue",
+        "details-content",
+        "file-selector-button",
+        "first-letter",
+        "first-line",
+        "highlight",
+        "marker",
+        "part",
+        "placeholder",
+        "selection",
+        "slotted",
+    ];
+    selector.contains(">>>")
+        || selector.contains("/deep/")
+        || selector.replace("::", ":").contains(":-")
+        || selector.split("::").skip(1).any(|part| {
+            let name = part
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .next()
+                .unwrap_or_default();
+            !PARTS.contains(&name.to_ascii_lowercase().as_str())
+        })
+}
+
+fn is_balanced(css: &str) -> bool {
+    let bytes = css.as_bytes();
+    let mut open = Vec::new();
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'"' | b'\'' => {
+                at = string_end(bytes, at);
+                continue;
+            }
+            b'\\' => at += 1,
+            b'(' | b'[' | b'{' => open.push(*byte),
+            b')' | b']' | b'}' => {
+                let fits = match open.pop() {
+                    Some(b'(') => *byte == b')',
+                    Some(b'[') => *byte == b']',
+                    Some(_) => *byte == b'}',
+                    None => false,
+                };
+                if !fits {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    open.is_empty()
 }
 
 fn after_name<'a>(text: &'a str, name: &str) -> Option<&'a str> {
@@ -1122,23 +1257,29 @@ pub(crate) fn reads_attribute(script: &str, attribute: &str) -> bool {
         })
 }
 
+fn after_attribute<'a>(rest: &'a str, attribute: &str) -> Option<&'a str> {
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix('*').unwrap_or(rest);
+    let rest = rest.strip_prefix('|').unwrap_or(rest);
+    after_name(rest, attribute)
+}
+
 pub(crate) fn selects_attribute(script: &str, attribute: &str) -> bool {
     script.split('[').skip(1).any(|rest| {
-        rest.trim_start()
-            .strip_prefix(attribute)
-            .is_some_and(|after| {
-                after
-                    .trim_start_matches(['~', '|', '^', '$', '*'])
-                    .starts_with('=')
-                    || ["]\"", "]'", "]`"].iter().any(|end| after.starts_with(end))
-            })
+        after_attribute(rest, attribute).is_some_and(|after| {
+            after
+                .trim_start_matches(['~', '|', '^', '$', '*'])
+                .starts_with('=')
+                || after.strip_prefix(']').is_some_and(|end| {
+                    end.starts_with(['"', '\'', '`', ')', ',', ':', '[', '.', ' ', '>'])
+                })
+        })
     })
 }
 
 pub(crate) fn mentions_attribute(text: &str, attribute: &str) -> bool {
     text.split('[').skip(1).any(|rest| {
-        rest.trim_start()
-            .strip_prefix(attribute)
+        after_attribute(rest, attribute)
             .map(str::trim_start)
             .is_some_and(|after| {
                 after.starts_with([']', '='])
@@ -1155,7 +1296,91 @@ mod tests {
 
     use scraper::{ElementRef, Html, Selector};
 
-    use super::{Key, Sheet, Styles, key_of, mentions_attribute, relaxed, without_states};
+    use super::{
+        Key, Sheet, Styles, is_balanced, is_length, key_of, may_be_dropped, mentions_attribute,
+        relaxed, selects_attribute, without_states,
+    };
+
+    #[test]
+    fn a_value_that_browsers_drop_is_no_length() {
+        for value in [
+            "auto",
+            "0",
+            "10.5px",
+            "50dvh",
+            "calc(100% - 2rem)",
+            "calc((1px + 2px) * -1)",
+            "calc(var(--a-b) + 1px)",
+            "min(100%, 20rem)",
+            "var(--h)",
+        ] {
+            assert!(is_length(value), "{value}");
+        }
+        for value in [
+            "10",
+            "-1px",
+            "10rm",
+            "100pxx",
+            "calc(100%-2rem)",
+            "calc(10px -2rem)",
+            "calc(10px- 2rem)",
+            "theme(spacing.4)",
+            "calc(1px",
+        ] {
+            assert!(!is_length(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn css_that_browsers_read_in_another_way_is_not_trusted() {
+        for css in [
+            "p{color:red}@import 'a.css';",
+            "@font-face{font-family:x}@import 'a.css';",
+            "@import 'a.css' print;",
+            "@namespace url(x);img{height:auto}",
+            "@layer a,b{img{height:auto}}",
+            "p{background:url(x.png}img{height:auto}",
+            "p[a{}img{height:auto}",
+        ] {
+            assert!(Sheet::parse(css).partly, "{css}");
+        }
+        for css in [
+            "@charset 'utf-8';@layer a,b;@import 'a.css';@import url(b.css) layer(x);p{color:red}",
+            "p{background:url(x.png);content:')'}@media print{a{b:c}}",
+        ] {
+            assert!(!Sheet::parse(css).partly, "{css}");
+        }
+        assert!(Sheet::parse(".a{width:1px};img{height:auto}").rules.len() == 1);
+        assert!(Sheet::parse(".a{width:1px;;height:auto}").rules.len() == 1);
+        assert!(is_balanced("a{b:c('(')}") && !is_balanced("a}"));
+    }
+
+    #[test]
+    fn a_list_with_an_unknown_part_may_be_dropped() {
+        for selector in [".r::befor,.r", ".r,a::-ms-x", ".r>>>p,.r", ".r /deep/ p,.r"] {
+            assert!(may_be_dropped(selector), "{selector}");
+        }
+        for selector in [".r::before,.r", ".r::part(x)", "a:hover,.r"] {
+            assert!(!may_be_dropped(selector), "{selector}");
+        }
+    }
+
+    #[test]
+    fn attributes_are_found_in_every_way_to_select_them() {
+        for script in [
+            "$('img:not([width])')",
+            "q('[width],b')",
+            "q(\"img[width]\")",
+            "q('img[WIDTH=\"1\"]')",
+        ] {
+            assert!(selects_attribute(script, "width"), "{script}");
+        }
+        assert!(!selects_attribute("size[width]=1", "width"));
+        for css in ["img[*|width]", "img[|width]", "img[WIDTH]"] {
+            assert!(mentions_attribute(css, "width"), "{css}");
+        }
+        assert!(!mentions_attribute("img[data-width]", "width"));
+    }
 
     fn styles(css: &str) -> Styles {
         Styles::new(vec![Arc::new(Sheet::parse(css))], true)

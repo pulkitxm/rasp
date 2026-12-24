@@ -4,7 +4,7 @@ use oxc_ast::ast::{
     JSXElementName, JSXExpression, JSXOpeningElement, Program, Statement,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_parser::Parser;
+use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan as _, SourceType, Span};
 
 use crate::fmt::depth::{Syntax, is_too_deep};
@@ -91,7 +91,13 @@ pub(crate) fn with_program<T: Send>(
     }
     crate::fmt::on_large_stack(|| {
         let allocator = Allocator::default();
-        let parsed = Parser::new(&allocator, source, source_type(path)).parse();
+        let options = ParseOptions {
+            allow_return_outside_function: true,
+            ..ParseOptions::default()
+        };
+        let parsed = Parser::new(&allocator, source, source_type(path))
+            .with_options(options)
+            .parse();
         parsed.diagnostics.is_empty().then(|| read(&parsed.program))
     })
     .ok()

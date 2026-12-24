@@ -359,11 +359,20 @@ fn telling(said: &str) -> String {
         .filter(|line| !line.trim().is_empty())
         .collect();
     let of_npm = |line: &str| line.trim_start().to_ascii_lowercase().starts_with("npm ");
+    let tells = |line: &str| {
+        let line = line.to_ascii_lowercase();
+        line.match_indices("error").any(|(at, word)| {
+            let after = line.get(at + word.len()..).unwrap_or_default();
+            let before = line.get(..at).unwrap_or_default();
+            !before.ends_with(['/', '\\', '-', '_', '.'])
+                && !after.starts_with(['/', '\\', '-', '_', '.'])
+        })
+    };
     let last = lines.len().saturating_sub(SAID);
     let first = lines
         .iter()
         .take(last)
-        .position(|line| !of_npm(line) && line.to_ascii_lowercase().contains("error"));
+        .position(|line| !of_npm(line) && tells(line));
     let Some(first) = first else {
         return lines.get(last..).unwrap_or_default().join("\n");
     };

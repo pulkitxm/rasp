@@ -10,7 +10,7 @@ use scraper::{ElementRef, Selector};
 use super::image_size::{ImageSize, image_size};
 use super::journal::below;
 use super::origin::{Facts, Nature, as_told, classify};
-use super::page::{Page, Sheets, runs_as_script};
+use super::page::{Page, Sheets, has_scheme, runs_as_script};
 use super::remedies::spoken;
 use super::scripts::{Script, Scripts, may_switch, takes_classes};
 use super::sources::{SIZE_LIMIT, may_hold_text, squeeze};
@@ -306,8 +306,9 @@ impl Site {
     }
 
     pub(crate) fn is_missing(&self, page: &SitePage, reference: &str) -> bool {
-        self.local(page, reference)
-            .is_some_and(|path| !path.exists())
+        !has_scheme(reference)
+            && !reference.trim().starts_with("//")
+            && self.local(page, reference).is_none()
     }
 
     pub(crate) fn sheets_of(&self, only: &BTreeSet<String>) -> BTreeSet<PathBuf> {
@@ -428,19 +429,23 @@ impl SitePage {
     pub(crate) fn scripts_select(&self, attribute: &str) -> bool {
         self.recall(&format!("scripts select {attribute}"), || {
             self.scripts.iter().any(|text| {
-                if attribute == "rel" {
-                    watches_links(text)
-                } else {
-                    selects_attribute(text, attribute) || uses(text, attribute)
-                }
+                text.recall(&format!("selects {attribute}"), || {
+                    if attribute == "rel" {
+                        watches_links(text)
+                    } else {
+                        selects_attribute(text, attribute) || uses(text, attribute)
+                    }
+                })
             })
         })
     }
 
     fn takes_classes(&self) -> bool {
-        *self
-            .takes_classes
-            .get_or_init(|| self.scripts.iter().any(|script| takes_classes(script)))
+        *self.takes_classes.get_or_init(|| {
+            self.scripts
+                .iter()
+                .any(|script| script.recall("takes classes", || takes_classes(script)))
+        })
     }
 
     fn may_switch(&self, name: &str) -> bool {

@@ -4264,7 +4264,7 @@ fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
 fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
     let runtime = "function f(e){e.setAttribute('width','1');document.querySelector('a[rel]')}";
     let framework = format!(
-        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime};setAttributesFromProps}}}}]);"
+        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime};c(\"next-route-announcer\").attachShadow({{}})}}}}]);"
     );
     let body = "<main><img src=\"/a.png\" alt=\"Fox\"><a href=\"https://x.example/\" target=\"_blank\">X</a></main>";
     let page = |file: &str| {
@@ -4274,9 +4274,11 @@ fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
         )
     };
     let source = "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /><a href=\"https://x.example/\" target=\"_blank\">X</a></main>;\n}\n";
+    let named = framework.replace(".attachShadow({})", "");
     for (file, text, safe) in [
         ("chunk-1.js", framework.as_str(), true),
         ("webpack-1.js", framework.as_str(), true),
+        ("chunk-2.js", named.as_str(), false),
         ("app.js", runtime, false),
     ] {
         let dir = built(&[("app/page.jsx", source)], &page(file));
@@ -4315,7 +4317,7 @@ fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
 
 #[test]
 fn a_next_project_is_told_where_its_description_belongs() {
-    let page = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>x</title><meta property=\"og:description\" content=\"All about foxes\"></head><body><p>All about foxes</p></body></html>";
+    let page = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>x</title><meta property=\"og:description\" content=\"All about foxes\"></head><body><p>All about foxes</p><script>self.__next_f.push([0])</script></body></html>";
     let dir = built(
         &[
             (
@@ -4337,7 +4339,7 @@ fn a_next_project_is_told_where_its_description_belongs() {
             "pages/index.jsx",
             "export default function P() { return <p>All about foxes</p>; }\n",
         )],
-        page,
+        &page.replace("<script>self.__next_f.push([0])</script>", ""),
     );
     let why = left(&proposed(&dir, "dist"), "meta-description");
     assert!(!why.is_empty() && !why.contains("`metadata`"), "{why}");
@@ -4466,6 +4468,9 @@ fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
             "",
         ),
         ("", "<script>console.log(1)</script>"),
+        (".r img{flex-shrink:0;}", ""),
+        ("details[open] .r{align-items:stretch;}", ""),
+        (".r{align-items:normal;};\n.r{align-items:center;}", ""),
         (
             ".r{display:grid;grid-template-columns:minmax(auto,100px) 1fr;}\n.r img{max-width:none;}",
             "",
@@ -4517,6 +4522,173 @@ fn a_style_for_some_screens_is_no_promise() {
             said(&output)
         );
     }
+}
+
+#[test]
+fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
+    let image = "<img class=\"p\" src=\"a.png\" alt=\"x\">";
+    let auto = "<style>img{height:auto;}</style>\n";
+    let small = "<style>.p{width:200px;}</style>\n";
+    let script = |code: &str| format!("{small}{auto}<script>{code}</script>\n");
+    for (head, safe) in [
+        (format!("{small}{auto}"), true),
+        (script("console.log(1)"), true),
+        (
+            script("const s=document.createElement('script');s.src='/r.js'"),
+            false,
+        ),
+        (script("const u='/r.js';import(u)"), false),
+        (script("document.write('<script src=/r.js>')"), false),
+        (
+            "<style>.p{width:200px;};\nimg{height:auto;}</style>\n".to_owned(),
+            false,
+        ),
+        (
+            "<style>.p{width:200px;height:calc(100%-2rem);}</style>\n".to_owned(),
+            false,
+        ),
+        (
+            format!(
+                "{small}{}",
+                auto.replace("<style", "<style media=\"PRINT\"")
+            ),
+            false,
+        ),
+        (
+            format!(
+                "{small}{}",
+                auto.replace("<style", "<style media=\"print \"")
+            ),
+            false,
+        ),
+        (
+            format!(
+                "{small}{}",
+                auto.replace("<style", "<style type=\"text/less\"")
+            ),
+            false,
+        ),
+        (
+            format!("{small}{}", auto.replace("<style", "<style title=\"b\"")),
+            false,
+        ),
+        (
+            format!(
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"style-src 'self'\">\n{small}{auto}"
+            ),
+            false,
+        ),
+        (
+            format!("{small}{auto}<style>img{{container-type:size;}}</style>\n"),
+            false,
+        ),
+        (
+            format!("{small}{auto}<style>img{{justify-self:stretch;}}</style>\n"),
+            false,
+        ),
+        (
+            format!("{small}{auto}<style>body{{justify-items:stretch;}}</style>\n"),
+            false,
+        ),
+        (
+            format!("<style>html{{display:flex;}}body{{display:inherit;}}</style>\n{auto}"),
+            false,
+        ),
+    ] {
+        let page = whole(&head, image);
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{head}: {}",
+            said(&output)
+        );
+    }
+    for (class, safe) in [("p", true), ("P", false)] {
+        let page = whole(&format!("{small}{auto}"), image)
+            .replace("<!doctype html>\n", "")
+            .replace("class=\"p\"", &format!("class=\"{class}\""));
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{class}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn an_unused_vertical_style_only_asks_for_unsafe() {
+    let head = "<style>.z{writing-mode:vertical-rl;}</style>\n<script>console.log(1)</script>\n";
+    for (body, flags, sized) in [
+        ("<img src=\"a.png\" alt=\"x\">", &[][..], false),
+        ("<img src=\"a.png\" alt=\"x\">", &["--unsafe"], true),
+        (
+            "<img src=\"a.png\" alt=\"x\" style=\"width:50px;height:50px\">",
+            &[],
+            true,
+        ),
+        (
+            "<p class=\"z\"><img src=\"a.png\" alt=\"x\"></p>",
+            &["--unsafe"],
+            false,
+        ),
+    ] {
+        let dir = project(&[("site/index.html", &whole(head, body))]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let args = [&["site", "--static-only", "--fix"][..], flags].concat();
+        let output = rasp(dir.path(), &args, &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            sized,
+            "{body} {flags:?}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn an_image_that_is_not_there_is_named_so() {
+    for (address, reason) in [
+        ("gone.png", "its image file is not in the folder"),
+        (
+            "https://x.example/a.png",
+            "rasp cannot read the size of the image file",
+        ),
+    ] {
+        let page = whole("", &format!("<img src=\"{address}\" alt=\"x\">"));
+        let dir = project(&[("site/index.html", &page)]);
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert!(said(&output).contains(reason), "{}", said(&output));
+    }
+}
+
+#[test]
+fn a_tag_in_a_comment_after_a_return_does_not_count() {
+    let page =
+        format!("---\n// {LINK}\nif (Astro.url) return Astro.redirect('/');\n---\n<p>Hi</p>\n");
+    let dir = built(
+        &[
+            ("src/pages/old.astro", &page),
+            ("src/pages/index.astro", &whole("", LINK)),
+        ],
+        &whole("", LINK),
+    );
+    let output = proposed(&dir, "dist");
+    assert_eq!(
+        files(&output),
+        ["src/pages/index.astro"],
+        "{}",
+        said(&output)
+    );
 }
 
 #[test]
@@ -4778,29 +4950,21 @@ fn code_that_next_loads_in_other_ways_counts() {
 
 #[test]
 fn only_the_app_router_of_next_is_named_for_the_head() {
-    let next = r#"{"scripts":{"build":"make-site"},"dependencies":{"next":"16.0.0"}}"#;
-    let other = r#"{"scripts":{"build":"make-site"}}"#;
     let page = "export default function P() {\n  return <p>Hi</p>;\n}\n";
-    for (package, extra, named) in [
-        (next, "app/about/page.jsx", true),
-        (next, "src/app/page.jsx", true),
-        (next, "pages/old.jsx", false),
-        (other, "src/app/page.jsx", false),
-        (other, "app/components/layout.jsx", false),
+    for (script, named) in [
+        ("<script>self.__next_f.push([0])</script>\n", true),
+        (
+            "<script id=\"__NEXT_DATA__\" type=\"application/json\">{}</script>\n",
+            false,
+        ),
+        ("", false),
     ] {
-        let dir = built(
-            &[
-                ("package.json", package),
-                (extra, page),
-                ("app/page.jsx", page),
-            ][..if extra.starts_with("src") { 2 } else { 3 }],
-            &whole("", "<p>Hi</p>"),
-        );
+        let dir = built(&[("app/page.jsx", page)], &whole(script, "<p>Hi</p>"));
         let output = proposed(&dir, "dist");
         assert_eq!(
             said(&output).contains("Next.js writes it"),
             named,
-            "{extra}: {}",
+            "{script}: {}",
             said(&output)
         );
     }
@@ -4848,6 +5012,29 @@ fn a_failed_build_keeps_its_last_lines() {
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
         said(&output).contains("\nCould not resolve ./gone.css"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_file_named_error_is_not_the_error_of_a_build() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    let noise = |word: &str| format!("echo {word}; ").repeat(20);
+    let command = format!(
+        "echo 'src/error.tsx compiled'; {} echo 'TypeError: boom'; {} exit 3",
+        noise("early"),
+        noise("late")
+    );
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", &command],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains(": TypeError: boom\nlate") && !said(&output).contains("\nearly"),
         "{}",
         said(&output)
     );

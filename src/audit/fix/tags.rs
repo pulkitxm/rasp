@@ -20,7 +20,8 @@ impl Dialect {
         }
         Some(match name.rsplit_once('.')?.1 {
             "html" | "htm" | "njk" | "jinja" | "jinja2" | "j2" | "twig" | "liquid" | "hbs"
-            | "handlebars" | "mustache" | "vto" | "ejs" | "erb" => Self::Template,
+            | "handlebars" | "mustache" | "vto" | "ejs" | "erb" | "gohtml" | "gotmpl" | "tmpl"
+            | "templ" | "tera" | "eta" | "tpl" => Self::Template,
             "vue" => Self::Vue,
             "svelte" => Self::Svelte,
             "astro" => Self::Astro,

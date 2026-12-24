@@ -14,7 +14,7 @@ use super::page::{Page, attributes, blocks_parsing, in_svg, is_stylesheet};
 use super::scripts::data_key;
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
-use super::styles::{ALIGNS, length};
+use super::styles::{ALIGNS, Styles, length};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
 use crate::audit::static_audit::{blocks_zoom, exempt_from_alt};
@@ -610,23 +610,12 @@ impl<'a> Doctor<'a> {
         let scripted = entry.scripts_select("width")
             || entry.scripts_select("height")
             || entry.recall("resizes", || {
-                entry
-                    .scripts
-                    .iter()
-                    .any(|script| script.contains("stylesheet") || resizes(script))
+                entry.scripts.iter().any(|script| {
+                    script.recall("resizes", || {
+                        script.contains("stylesheet") || resizes(script)
+                    })
+                })
             });
-        let unclear = || {
-            styles.unclear(&WIDTHS)
-                || styles.unclear(&HEIGHTS)
-                || styles.unclear(&[
-                    "display",
-                    "all",
-                    "aspect-ratio",
-                    "box-sizing",
-                    "content",
-                    "zoom",
-                ])
-        };
         let risky = if scripted {
             Some("a script of the page sets sizes or adds styles")
         } else if swaps_source(entry, image) {
@@ -643,9 +632,14 @@ impl<'a> Doctor<'a> {
             && is_an_item(entry, image)
         {
             Some("it is a flex or grid item, and a script of the page may align it in another way")
+        } else if entry.code != Code::Nothing
+            && !(width_fixed && height_fixed)
+            && names_vertical(entry)
+        {
+            Some("a script of the page may turn the text around it")
         } else if styles.animates_size(image) {
             Some("an animation sizes the image")
-        } else if unclear() {
+        } else if is_unclear(styles) {
             Some("rasp cannot read every style that may size the image")
         } else {
             None
@@ -662,27 +656,31 @@ impl<'a> Doctor<'a> {
                 .iter()
                 .any(|value| !plain.contains(&value.as_str()))
         };
-        let turned = || {
-            image
-                .ancestors()
-                .filter_map(ElementRef::wrap)
-                .any(|parent| {
-                    styles
-                        .values(&parent, "writing-mode")
-                        .iter()
-                        .any(|value| value != "horizontal-tb")
-                })
+        if any("writing-mode", &["horizontal-tb"]) || is_turned(entry, image) {
+            return Err("the text around it is vertical".to_owned());
+        }
+        if any("container-type", &["normal"])
+            || any("container", &["none"])
+            || any("content-visibility", &["visible"])
+        {
+            return Err("the CSS hides its size".to_owned());
+        }
+        let floats = any("position", &["relative", "static", "sticky"])
+            && ["align-self", "justify-self", "place-self"]
+                .iter()
+                .any(|property| any(property, &["auto", "center", "end", "start"]));
+        let stretches = |element: &ElementRef<'_>, properties: [&str; 2]| {
+            properties
+                .iter()
+                .flat_map(|property| styles.values(element, property))
+                .any(|value| value.contains("stretch") || value.contains("var("))
         };
-        let named = || {
-            entry.recall("vertical", || {
-                entry.page.source.contains("writing-mode") || styles.mentions("writing-mode")
-            })
-        };
-        let vertical = any("writing-mode", &["horizontal-tb"])
-            || (named()
-                && (entry.code != Code::Nothing || styles.unclear(&["writing-mode"]) || turned()));
-        if vertical {
-            return Err("the page may write the text around it vertically".to_owned());
+        let around = image.ancestors().find_map(ElementRef::wrap);
+        if floats
+            || stretches(image, ["justify-self", "place-self"])
+            || around.is_some_and(|parent| stretches(&parent, ["justify-items", "place-items"]))
+        {
+            return Err("the CSS stretches it over the box around it".to_owned());
         }
         if any("content", &["normal", "none", "initial", "unset"]) {
             return Err("the CSS shows another picture in its place".to_owned());
@@ -1623,13 +1621,13 @@ fn is_an_item(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     let sets_boxes = || {
         entry.recall("sets boxes", || {
             let mut scripts = entry.scripts.iter();
-            scripts.any(|script| names_a_box(script))
+            scripts.any(|script| script.recall("names a box", || names_a_box(script)))
         })
     };
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
         let displays = entry.page.styles.values(&parent, "display");
         let has = |part: &str| displays.iter().any(|value| value.contains(part));
-        if has("flex") || has("grid") || has("var(") || entry.may_be_a_box(&parent) {
+        if ["flex", "grid", "inherit", "var("].into_iter().any(has) || entry.may_be_a_box(&parent) {
             return true;
         }
         if !has("contents") {
@@ -1644,7 +1642,7 @@ fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool 
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
         let displays = styles.values(&parent, "display");
         let has = |part: &str| displays.iter().any(|value| value.contains(part));
-        if has("var(") {
+        if has("var(") || has("inherit") {
             return true;
         }
         if has("flex") || has("grid") {
@@ -1700,7 +1698,13 @@ fn keeps_its_size(
     let in_a_row = || {
         styles.sets_everywhere(parent, "align-items")
             && styles.values(parent, "place-items").is_empty()
-            && unset(&["place-self", "flex", "flex-grow", "flex-basis"])
+            && unset(&[
+                "place-self",
+                "flex",
+                "flex-basis",
+                "flex-grow",
+                "flex-shrink",
+            ])
     };
     let in_a_grid = || {
         let widest = styles.values(image, "max-width");
@@ -1713,6 +1717,43 @@ fn keeps_its_size(
                 .all(|property| loose(image, property))
     };
     aligned && (!flex || in_a_row()) && (!grid || in_a_grid())
+}
+
+fn is_unclear(styles: &Styles) -> bool {
+    [&WIDTHS[..], &HEIGHTS]
+        .iter()
+        .any(|properties| styles.unclear(properties))
+        || styles.unclear(&[
+            "display",
+            "all",
+            "aspect-ratio",
+            "box-sizing",
+            "content",
+            "writing-mode",
+            "zoom",
+        ])
+}
+
+fn is_turned(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+    names_vertical(entry)
+        && image
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|parent| {
+                let modes = entry.page.styles.values(&parent, "writing-mode");
+                modes.iter().any(|value| value != "horizontal-tb")
+            })
+}
+
+fn names_vertical(entry: &SitePage) -> bool {
+    entry.recall("vertical", || {
+        entry.page.styles.mentions("writing-mode")
+            || entry.page.source.contains("writing-mode")
+            || entry
+                .scripts
+                .iter()
+                .any(|script| script.contains("writingMode") || script.contains("writing-mode"))
+    })
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {

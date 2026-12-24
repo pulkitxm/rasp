@@ -33,6 +33,7 @@ pub(crate) struct Script {
     words: OnceCell<HashSet<String>>,
     imports: OnceCell<Vec<Import>>,
     parts: RefCell<HashMap<String, bool>>,
+    known: RefCell<HashMap<String, bool>>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +77,7 @@ impl Script {
             words: OnceCell::new(),
             imports: OnceCell::new(),
             parts: RefCell::new(HashMap::new()),
+            known: RefCell::new(HashMap::new()),
         }
     }
 
@@ -98,23 +100,46 @@ impl Script {
         })
     }
 
+    pub(crate) fn recall(&self, question: &str, answer: impl FnOnce() -> bool) -> bool {
+        if let Some(known) = self.known.borrow().get(question) {
+            return *known;
+        }
+        let found = answer();
+        _ = self.known.borrow_mut().insert(question.to_owned(), found);
+        found
+    }
+
     fn loads_from_elsewhere(&self) -> bool {
+        static ANY: OnceLock<Option<Regex>> = OnceLock::new();
         static SOURCES: OnceLock<Option<Regex>> = OnceLock::new();
-        static OWN: OnceLock<Option<Regex>> = OnceLock::new();
-        self.text.contains("getScript(")
-            || pattern(&OWN, r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]"#)
-                .is_none_or(|own| own.is_match(&self.text))
-            || (["\"script\"", "'script'", "`script`"]
-                .iter()
-                .any(|name| self.text.contains(name))
-                && pattern(
-                    &SOURCES,
-                    r#"\bsrc\b["'`]?\s*[:=,]\s*[^;,\n]{0,80}?["'`]((?:https?:)?//[^"'`\s]*)"#,
-                )
-                .into_iter()
-                .flat_map(|sources| sources.captures_iter(&self.text))
-                .filter_map(|found| found.get(1))
-                .any(|url| !only_measures(url.as_str())))
+        static SETS: OnceLock<Option<Regex>> = OnceLock::new();
+        let text = self.text.as_str();
+        let any = pattern(
+            &ANY,
+            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|\bimport\(\s*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
+        );
+        if any.is_none_or(|any| any.is_match(text)) {
+            return true;
+        }
+        if !["\"script\"", "'script'", "`script`"]
+            .iter()
+            .any(|name| text.contains(name))
+        {
+            return false;
+        }
+        let mut urls = pattern(
+            &SOURCES,
+            r#"\bsrc\b["'`]?\s*[:=,]\s*[^;,\n]{0,80}?["'`]((?:(?:https?:)?//|/|\.{1,2}/)[^"'`\s]*)"#,
+        )
+        .into_iter()
+        .flat_map(|sources| sources.captures_iter(text))
+        .filter_map(|found| found.get(1))
+        .map(|url| url.as_str())
+        .peekable();
+        if urls.peek().is_some() {
+            return urls.any(|url| !only_measures(url));
+        }
+        pattern(&SETS, r#"\.src\s*=[^=]|["'`]src["'`]\s*,"#).is_none_or(|sets| sets.is_match(text))
     }
 
     fn puts_together(&self, name: &str) -> bool {
@@ -350,7 +375,9 @@ impl Scripts {
             }
         }
         found.unseen |= found.scripts.iter().any(|script| {
-            loads_more(script) || script.contains("__next_s") && script.contains("push([\"")
+            script.recall("loads more", || {
+                loads_more(script) || script.contains("__next_s") && script.contains("push([\"")
+            })
         });
     }
 
@@ -426,7 +453,7 @@ impl Scripts {
         found.unseen |= found
             .scripts
             .iter()
-            .any(|script| script.loads_from_elsewhere());
+            .any(|script| script.recall("loads from elsewhere", || script.loads_from_elsewhere()));
         found
     }
 }
@@ -505,7 +532,7 @@ mod tests {
             of(&tag("https://www.googletagmanager.com/gtag/js")),
             (1, false)
         );
-        assert_eq!(of(&tag("/own.js")), (1, false));
+        assert_eq!(of(&tag("/own.js")), (1, true));
         assert_eq!(
             of("<script type=text/x-data src=gone.js></script>"),
             (0, false)

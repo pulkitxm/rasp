@@ -245,23 +245,22 @@ impl Sheets {
 
     pub(crate) fn of(&self, folder: &Folder, path: &Path, page: &Page) -> Styles {
         let mut found = Vec::new();
-        let mut complete = !(page.has_templates && page.source.contains("shadowroot"));
+        let mut complete =
+            !(limits_styles(page) || page.has_templates && page.source.contains("shadowroot"));
         for element in page.elements() {
             let value = element.value();
             match value.name() {
-                "style" if value.attr("media") != Some("print") => {
-                    let kind = value.attr("type").unwrap_or_default().trim();
-                    if !matches!(kind.to_ascii_lowercase().as_str(), "" | "text/css") {
-                        complete = false;
-                        continue;
-                    }
+                "style" if !only_for_print(value.attr("media")) => {
+                    complete &= is_plain_css(&element);
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
                     let sheet = Arc::new(Sheet::parse(&css));
                     complete &= self.follow(folder, path, sheet, 0, &mut found);
                 }
                 "link" if loads_styles(&element) => {
-                    complete &= for_every_screen(value.attr("media")) && is_always_on(&element);
+                    complete &= for_every_screen(value.attr("media"))
+                        && is_always_on(&element)
+                        && is_plain_css(&element);
                     let sheet = value
                         .attr("href")
                         .and_then(|href| page.local(folder, path, href))
@@ -274,15 +273,48 @@ impl Sheets {
                 _ => {}
             }
         }
+        let quirks = page.document.quirks_mode != Html::new_document().quirks_mode;
+        let names_differ = || {
+            found.iter().any(|sheet| sheet.cased > 0)
+                || page.elements().any(|element| {
+                    element
+                        .value()
+                        .classes()
+                        .chain(element.value().id())
+                        .any(|name| name.contains(char::is_uppercase))
+                })
+        };
+        complete &= !quirks || !names_differ();
         Styles::new(found, complete)
     }
+}
+
+fn only_for_print(media: Option<&str>) -> bool {
+    media.is_some_and(|media| media.trim().eq_ignore_ascii_case("print"))
+}
+
+fn is_plain_css(element: &ElementRef<'_>) -> bool {
+    let kind = element.attr("type").unwrap_or_default().trim();
+    (kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
+        && element.attr("title").is_none_or(str::is_empty)
+}
+
+fn limits_styles(page: &Page) -> bool {
+    page.named("meta").any(|meta| {
+        meta.attr("http-equiv")
+            .is_some_and(|name| name.eq_ignore_ascii_case("content-security-policy"))
+            && meta.attr("content").is_some_and(|policy| {
+                let policy = policy.to_ascii_lowercase();
+                policy.contains("style-src") || policy.contains("default-src")
+            })
+    })
 }
 
 fn for_every_screen(media: Option<&str>) -> bool {
     media.is_none_or(|media| {
         matches!(
             media.trim().to_ascii_lowercase().as_str(),
-            "" | "all" | "screen" | "print"
+            "" | "all" | "screen"
         )
     })
 }
@@ -298,7 +330,7 @@ fn is_always_on(link: &ElementRef<'_>) -> bool {
 fn loads_styles(link: &ElementRef<'_>) -> bool {
     let swapped = link.attr("onload").is_some();
     let preloaded = link.attr("as") == Some("style") && swapped;
-    preloaded || (is_stylesheet(link) && (link.attr("media") != Some("print") || swapped))
+    preloaded || (is_stylesheet(link) && (!only_for_print(link.attr("media")) || swapped))
 }
 
 pub(crate) fn is_stylesheet(link: &ElementRef<'_>) -> bool {

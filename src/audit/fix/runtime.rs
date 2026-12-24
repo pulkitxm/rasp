@@ -3,15 +3,22 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-const OF_NEXT: [&str; 7] = [
-    "Minified React error #",
-    "docs/error-decoder.html?invariant=",
-    "\"next-route-announcer\"",
-    "__NEXT_IMAGE_IMPORTED",
-    "__next_error__",
-    "next={version:",
-    "setAttributesFromProps",
+const OF_NEXT: [(&str, &str); 8] = [
+    ("Minified React error #", "; visit "),
+    ("error-decoder.html?invariant=\"+", "Minified"),
+    ("\"next-route-announcer\"", "attachShadow"),
+    ("__NEXT_IMAGE_IMPORTED=", "globalThis"),
+    ("id:\"__next_error__\"", "children:"),
+    ("next={version:", "appDir:"),
+    (".setAttributesFromProps)(", "createElement(\"script\")"),
+    ("\"setAttributesFromProps\",{", "enumerable"),
 ];
+
+fn is_of_next(text: &str) -> bool {
+    OF_NEXT
+        .iter()
+        .any(|(mark, near)| text.contains(mark) && text.contains(near))
+}
 
 const STATIC: &str = "/_next/static/";
 
@@ -38,7 +45,7 @@ pub(crate) fn own_code(path: &Path, text: String) -> String {
     if is_runtime(path, &text) {
         return String::new();
     }
-    if !OF_NEXT.iter().any(|mark| text.contains(mark)) {
+    if !is_of_next(&text) {
         return text;
     }
     without_framework(&text).unwrap_or(text)
@@ -46,9 +53,7 @@ pub(crate) fn own_code(path: &Path, text: String) -> String {
 
 #[cfg(feature = "js")]
 fn without_framework(text: &str) -> Option<String> {
-    super::bundle::without_modules(text, |module| {
-        OF_NEXT.iter().any(|mark| module.contains(mark))
-    })
+    super::bundle::without_modules(text, is_of_next)
 }
 
 #[cfg(not(feature = "js"))]
@@ -58,7 +63,7 @@ const fn without_framework(_: &str) -> Option<String> {
 
 pub(crate) fn loads_more(text: &str) -> bool {
     static LAZY: OnceLock<Option<Regex>> = OnceLock::new();
-    LAZY.get_or_init(|| Regex::new(r#"\.(?:e|A)\(["\d]"#).ok())
+    LAZY.get_or_init(|| Regex::new(r#"\.(?:e|A)\((?:["\d]|[\w$]+\[\d+\]\))|\.map\((?:[\w$]+\.e\)|\(?[\w$]+\)?=>[\w$]+\.l\()"#).ok())
         .as_ref()
         .is_none_or(|lazy| lazy.is_match(text))
 }
@@ -165,7 +170,7 @@ mod tests {
     #[cfg(feature = "js")]
     #[test]
     fn only_the_modules_of_the_framework_are_left_out() {
-        let framework = "77:(e,t)=>{o.rel=\"stylesheet\";setAttributesFromProps()}";
+        let framework = "77:(e,t)=>{o.rel=\"stylesheet\";(0,d.setAttributesFromProps)(createElement(\"script\"))}";
         let path = Path::new("a/_next/static/chunks/a.js");
         for own in [
             "4711(e,t,r){own()}",
@@ -174,6 +179,7 @@ mod tests {
             "aB3x:(e,t)=>{own()}",
             "88:(e,{a:b}=f())=>{own()}",
             "\"./app/x.js\":function(e){own()}",
+            "88:e=>{own();q(\"next-route-announcer\",\"Minified React error #1\",\"__next_error__\")}",
             "88:e=>{own();href=\"https://nextjs.org/docs/messages/x\"}",
         ] {
             for chunk in [
@@ -184,7 +190,8 @@ mod tests {
                 assert!(text.contains(own) && !text.contains("Props"), "{text}");
             }
         }
-        let list = "96517,(e,t)=>{x(\"Minified React error #\"+n)},22737,(e,t)=>{own()}";
+        let list =
+            "96517,(e,t)=>{x(\"Minified React error #\"+n+\"; visit \")},22737,(e,t)=>{own()}";
         for chunk in [
             format!("(globalThis.T||=[]).push([1,{list}])"),
             format!("T.push([1,(()=>{{\"use strict\";return[{list}]}})()])"),
@@ -204,6 +211,13 @@ mod tests {
         let elsewhere = format!("(self.w=[]).push([[1],{{{framework}}}])");
         let kept = own_code(Path::new("a/assets/a.js"), elsewhere.clone());
         assert_eq!(kept, elsewhere);
+        for lazy in [
+            "n.e(t[1]).then(()=>n(t[0]))",
+            "Promise.all(t.slice(1).map(n.e))",
+            "Promise.all(t.map(t=>e.l(t)))",
+        ] {
+            assert!(loads_more(lazy), "{lazy}");
+        }
         assert!(loads_more("n.e(123)") && loads_more("e.A(9)") && !loads_more("a.e(b)"));
     }
 }
