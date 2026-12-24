@@ -66,7 +66,9 @@ enum Token {
     Symbol(&'static str),
 }
 
-const SYMBOLS: &[&str] = &["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "(", ")", ","];
+const SYMBOLS: &[&str] = &[
+    "==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "(", ")", ",",
+];
 
 fn tokens(text: &str) -> Option<Vec<Token>> {
     let mut found = Vec::new();
@@ -93,7 +95,9 @@ fn tokens(text: &str) -> Option<Vec<Token>> {
         } else {
             let is_part = |c: char| c.is_alphanumeric() || "_-.*[]'\"/".contains(c);
             let end = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
-            let (name, after) = rest.split_at_checked(end).filter(|(name, _)| !name.is_empty())?;
+            let (name, after) = rest
+                .split_at_checked(end)
+                .filter(|(name, _)| !name.is_empty())?;
             found.push(Token::Name(name.to_owned()));
             rest = after;
         }
@@ -152,7 +156,14 @@ impl Parser<'_> {
 
     fn compared(&mut self) -> Option<Value> {
         let left = self.single()?;
-        for (symbol, wanted) in [("==", Some(true)), ("!=", Some(false)), ("<=", None), (">=", None), ("<", None), (">", None)] {
+        for (symbol, wanted) in [
+            ("==", Some(true)),
+            ("!=", Some(false)),
+            ("<=", None),
+            (">=", None),
+            ("<", None),
+            (">", None),
+        ] {
             if self.take(symbol) {
                 let right = self.single()?;
                 let equal = left.equals(&right);
@@ -171,7 +182,9 @@ impl Parser<'_> {
             return None;
         }
         let value = if self.take("!") {
-            self.single()?.truth().map_or(Value::Unknown, |truth| Value::Bool(!truth))
+            self.single()?
+                .truth()
+                .map_or(Value::Unknown, |truth| Value::Bool(!truth))
         } else if self.take("(") {
             let inner = self.either()?;
             if !self.take(")") {
@@ -201,21 +214,29 @@ impl Parser<'_> {
             }
         }
         let texts: Option<Vec<String>> = args.iter().map(Value::text).collect();
-        Some(match (name.to_ascii_lowercase().as_str(), texts.as_deref()) {
-            ("always" | "success", _) => Value::Bool(true),
-            ("failure" | "cancelled", _) => Value::Bool(false),
-            ("contains", Some([whole, part])) => Value::Bool(lower(whole).contains(&lower(part))),
-            ("startswith", Some([whole, part])) => Value::Bool(lower(whole).starts_with(&lower(part))),
-            ("endswith", Some([whole, part])) => Value::Bool(lower(whole).ends_with(&lower(part))),
-            ("format", Some([pattern, values @ ..])) => {
-                let mut text = pattern.clone();
-                for (index, value) in values.iter().enumerate() {
-                    text = text.replace(&format!("{{{index}}}"), value);
+        Some(
+            match (name.to_ascii_lowercase().as_str(), texts.as_deref()) {
+                ("always" | "success", _) => Value::Bool(true),
+                ("failure" | "cancelled", _) => Value::Bool(false),
+                ("contains", Some([whole, part])) => {
+                    Value::Bool(lower(whole).contains(&lower(part)))
                 }
-                Value::Text(text)
-            }
-            _ => Value::Unknown,
-        })
+                ("startswith", Some([whole, part])) => {
+                    Value::Bool(lower(whole).starts_with(&lower(part)))
+                }
+                ("endswith", Some([whole, part])) => {
+                    Value::Bool(lower(whole).ends_with(&lower(part)))
+                }
+                ("format", Some([pattern, values @ ..])) => {
+                    let mut text = pattern.clone();
+                    for (index, value) in values.iter().enumerate() {
+                        text = text.replace(&format!("{{{index}}}"), value);
+                    }
+                    Value::Text(text)
+                }
+                _ => Value::Unknown,
+            },
+        )
     }
 }
 
@@ -226,14 +247,13 @@ fn lower(text: &str) -> String {
 fn lookup(name: &str, scope: &Scope) -> Value {
     match name {
         "true" => return Value::Bool(true),
-        "false" => return Value::Bool(false),
+        "false" | "github.event.pull_request.draft" => return Value::Bool(false),
         "null" => return Value::Null,
         "github.repository" => {
             return scope.repository.clone().map_or(Value::Unknown, Value::Text);
         }
         "github.event_name" => return Value::Event,
         "github.actor" | "github.event.pull_request.user.login" => return Value::Person,
-        "github.event.pull_request.draft" => return Value::Bool(false),
         "github.workspace" => return Value::Text(live("$RASP_ROOT")),
         "github.sha" => return Value::Text(live("$(git rev-parse HEAD)")),
         "runner.temp" => return Value::Text(live("${TMPDIR:-/tmp}")),
@@ -243,11 +263,13 @@ fn lookup(name: &str, scope: &Scope) -> Value {
         return Value::Text(name.to_owned());
     }
     let known = |values: &Values, key: &str, otherwise: Value| {
-        values.get(key).map_or(otherwise, |text| match text.as_str() {
-            "true" => Value::Bool(true),
-            "false" => Value::Bool(false),
-            _ => Value::Text(text.clone()),
-        })
+        values
+            .get(key)
+            .map_or(otherwise, |text| match text.as_str() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => Value::Text(text.clone()),
+            })
     };
     let normal = name.replace("['", ".").replace("']", "");
     match normal.split_once('.') {
@@ -326,10 +348,19 @@ mod tests {
             ("failure()", Some(false)),
             ("!cancelled()", Some(true)),
             ("github.ref == 'refs/heads/main'", None),
-            ("github.ref == 'refs/heads/main' && matrix.node == '18'", Some(false)),
-            ("github.repository == 'acme/shop' && !matrix.missing", Some(true)),
+            (
+                "github.ref == 'refs/heads/main' && matrix.node == '18'",
+                Some(false),
+            ),
+            (
+                "github.repository == 'acme/shop' && !matrix.missing",
+                Some(true),
+            ),
             ("startsWith(matrix.os, 'ubuntu')", Some(true)),
-            ("contains(matrix.os, 'win') || github.event_name == 'push'", None),
+            (
+                "contains(matrix.os, 'win') || github.event_name == 'push'",
+                None,
+            ),
             ("matrix['node'] == '20'", Some(true)),
             ("(matrix.node == '20'", None),
             ("steps.changes.outputs.web == 'true'", None),

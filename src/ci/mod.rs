@@ -30,7 +30,10 @@ pub(crate) struct CiArgs {
     selection: SelectionOptions,
     #[command(flatten)]
     options: RunOptions,
-    #[arg(long, help = "Print the output of every task, not only of those that fail")]
+    #[arg(
+        long,
+        help = "Print the output of every task, not only of those that fail"
+    )]
     verbose: bool,
 }
 
@@ -69,7 +72,8 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for job in jobs {
         let tasks = &loaded.config.tasks;
-        let from_source = |source: &String| source.split_once('#').is_some_and(|(_, name)| name == job);
+        let from_source =
+            |source: &String| source.split_once('#').is_some_and(|(_, name)| name == job);
         let found: Vec<String> = if tasks.contains_key(job) {
             vec![job.clone()]
         } else {
@@ -82,9 +86,16 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
         let is_listed = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE).contains(job);
         if found.is_empty() && !is_listed {
             let known: Vec<String> = pipeline::pipeline_tasks(&loaded.config, DEFAULT_PIPELINE);
-            bail!("no job named `{job}`; the ci pipeline has {}", known.join(", "));
+            bail!(
+                "no job named `{job}`; the ci pipeline has {}",
+                known.join(", ")
+            );
         }
-        for name in if found.is_empty() { vec![job.clone()] } else { found } {
+        for name in if found.is_empty() {
+            vec![job.clone()]
+        } else {
+            found
+        } {
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -169,7 +180,10 @@ fn hint(loaded: &Loaded) -> Result<()> {
         return Ok(());
     }
     let has = |path: &str| Path::new(&loaded.root).join(path).exists();
-    let Some(found) = [".github/workflows", ".gitlab-ci.yml"].into_iter().find(|path| has(path)) else {
+    let Some(found) = [".github/workflows", ".gitlab-ci.yml"]
+        .into_iter()
+        .find(|path| has(path))
+    else {
         return Ok(());
     };
     writeln!(
@@ -182,7 +196,12 @@ fn hint(loaded: &Loaded) -> Result<()> {
 fn summary(graph: &Graph, done: &Done) -> Result<()> {
     let style = Style::stdout();
     let mut out = std::io::stdout().lock();
-    let width = done.outcomes.iter().map(|o| o.id.chars().count()).max().unwrap_or(0);
+    let width = done
+        .outcomes
+        .iter()
+        .map(|o| o.id.chars().count())
+        .max()
+        .unwrap_or(0);
     writeln!(out, "\n{}", style.bold("summary"))?;
     for index in graph.levels.iter().flatten() {
         let Some(outcome) = graph
@@ -205,7 +224,11 @@ fn summary(graph: &Graph, done: &Done) -> Result<()> {
         };
         writeln!(out, "  {:width$}  {label}  {time}", outcome.id)?;
     }
-    let mark = if done.passed() { style.green("✓") } else { style.red("✗") };
+    let mark = if done.passed() {
+        style.green("✓")
+    } else {
+        style.red("✗")
+    };
     writeln!(out, "{mark} {}", done.summary(graph))?;
     let failed: Vec<&str> = done
         .outcomes
@@ -229,7 +252,10 @@ mod tests {
             ("https://github.com/acme/shop.git", "github.com"),
             ("https://user:pass@github.com/acme/shop", "github.com"),
             ("git@github.com:acme/shop.git", "github.com"),
-            ("ssh://git@git.example.com:2222/acme/shop.git", "git.example.com"),
+            (
+                "ssh://git@git.example.com:2222/acme/shop.git",
+                "git.example.com",
+            ),
         ] {
             assert_eq!(
                 repository_of(url),

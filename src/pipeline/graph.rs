@@ -105,11 +105,13 @@ fn validate(config: &Config) -> Result<()> {
         if task.run.is_none() && (task.shell.is_some() || task.setup) {
             bail!("task `{name}` sets `shell` or `setup` without a `run`");
         }
-        if !task.creates.is_empty() && !(task.setup && task.inputs.is_some()) {
+        if !(task.creates.is_empty() || task.setup && task.inputs.is_some()) {
             bail!("task `{name}` sets `creates`, which needs `setup = true` and `inputs`");
         }
         if task.setup && !task.outputs.is_empty() {
-            bail!("task `{name}` sets both `setup` and `outputs`; a setup task is never restored from the cache");
+            bail!(
+                "task `{name}` sets both `setup` and `outputs`; a setup task is never restored from the cache"
+            );
         }
         if task.step.is_none() && !task.args.is_empty() {
             bail!("task `{name}` sets `args` without a `step`");

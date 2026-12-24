@@ -738,6 +738,7 @@ pub(crate) fn piped(patience: Duration) -> Option<Vec<u8>> {
         if read > 0 {
             drop(stdin.read_to_end(&mut data));
         }
+        drop(stdin);
         drop(sender.send(data));
     }));
     drop(receiver.recv_timeout(patience).ok()?);

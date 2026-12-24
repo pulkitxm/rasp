@@ -32,16 +32,36 @@ const NOT_NEEDED: &[&str] = &[
 ];
 
 const TOOLS: &[(&str, &str, &[&str])] = &[
-    ("actions/setup-node", "node", &["node-version", "node-version-file"]),
-    ("actions/setup-python", "python", &["python-version", "python-version-file"]),
+    (
+        "actions/setup-node",
+        "node",
+        &["node-version", "node-version-file"],
+    ),
+    (
+        "actions/setup-python",
+        "python",
+        &["python-version", "python-version-file"],
+    ),
     ("actions/setup-go", "go", &["go-version", "go-version-file"]),
-    ("actions/setup-java", "java", &["java-version", "java-version-file"]),
+    (
+        "actions/setup-java",
+        "java",
+        &["java-version", "java-version-file"],
+    ),
     ("actions/setup-dotnet", "dotnet", &["dotnet-version"]),
     ("dtolnay/rust-toolchain", "rust", &["toolchain"]),
     ("actions-rs/toolchain", "rust", &["toolchain"]),
-    ("actions-rust-lang/setup-rust-toolchain", "rust", &["toolchain"]),
+    (
+        "actions-rust-lang/setup-rust-toolchain",
+        "rust",
+        &["toolchain"],
+    ),
     ("moonrepo/setup-rust", "rust", &["channel"]),
-    ("taiki-e/install-action", "the cargo tools it installs", &["tool"]),
+    (
+        "taiki-e/install-action",
+        "the cargo tools it installs",
+        &["tool"],
+    ),
     ("pnpm/action-setup", "pnpm", &["version"]),
     ("oven-sh/setup-bun", "bun", &["bun-version"]),
     ("denoland/setup-deno", "deno", &["deno-version"]),
@@ -53,7 +73,11 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ("dart-lang/setup-dart", "dart", &["sdk"]),
     ("subosito/flutter-action", "flutter", &["flutter-version"]),
     ("swift-actions/setup-swift", "swift", &["swift-version"]),
-    ("hashicorp/setup-terraform", "terraform", &["terraform_version"]),
+    (
+        "hashicorp/setup-terraform",
+        "terraform",
+        &["terraform_version"],
+    ),
     ("opentofu/setup-opentofu", "tofu", &["tofu_version"]),
     ("gradle/actions/setup-gradle", "gradle", &["gradle-version"]),
     ("arduino/setup-protoc", "protoc", &["version"]),
@@ -67,15 +91,30 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
 ];
 
 const PUBLISHING: &[&str] = &[
-    "deploy", "publish", "release", "pages", "login-action", "build-push", "configure-aws", "/auth", "upload-assets",
+    "deploy",
+    "publish",
+    "release",
+    "pages",
+    "login-action",
+    "build-push",
+    "configure-aws",
+    "/auth",
+    "upload-assets",
 ];
 
-const REPORTING: &[&str] = &["codecov", "coveralls", "sonar", "codeql", "upload-sarif", "test-reporter", "comment", "labeler", "github-script", "slack", "stale"];
-
-pub(super) fn is_toolchain(uses: &str) -> bool {
-    let name = uses.split('@').next().unwrap_or_default();
-    TOOLS.iter().any(|(known, ..)| known.eq_ignore_ascii_case(name))
-}
+const REPORTING: &[&str] = &[
+    "codecov",
+    "coveralls",
+    "sonar",
+    "codeql",
+    "upload-sarif",
+    "test-reporter",
+    "comment",
+    "labeler",
+    "github-script",
+    "slack",
+    "stale",
+];
 
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let (name, version) = uses.split_once('@').unwrap_or((uses, ""));
@@ -83,10 +122,15 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     if NOT_NEEDED.iter().any(|known| is(&known)) {
         return Action::Skip;
     }
-    if name.eq_ignore_ascii_case("ruby/setup-ruby") && with("bundler-cache").as_deref() == Some("true") {
+    if name.eq_ignore_ascii_case("ruby/setup-ruby")
+        && with("bundler-cache").as_deref() == Some("true")
+    {
         return Action::Run(vec![Step::plain("bundle install")]);
     }
-    if let Some((_, tool, keys)) = TOOLS.iter().find(|(known, ..)| known.eq_ignore_ascii_case(name)) {
+    if let Some((_, tool, keys)) = TOOLS
+        .iter()
+        .find(|(known, ..)| known.eq_ignore_ascii_case(name))
+    {
         let pinned = keys.iter().find_map(|key| with(key));
         let from_ref = (*tool == "rust" && !version.is_empty() && version != "master")
             .then(|| version.to_owned())
@@ -118,9 +162,15 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
         "pulkitxm/rasp" => Action::Refuse("already runs a rasp pipeline"),
         "actions-rs/cargo" => in_dir(format!("cargo {} {}", given("command"), given("args")), ""),
         "actions-rs/clippy-check" => in_dir(format!("cargo clippy {}", given("args")), ""),
-        "golangci/golangci-lint-action" => in_dir(format!("golangci-lint run {}", given("args")), "working-directory"),
+        "golangci/golangci-lint-action" => in_dir(
+            format!("golangci-lint run {}", given("args")),
+            "working-directory",
+        ),
         "pre-commit/action" => in_dir(
-            format!("pre-commit run --all-files {}", given("extra_args").replace("--all-files", "")),
+            format!(
+                "pre-commit run --all-files {}",
+                given("extra_args").replace("--all-files", "")
+            ),
             "",
         ),
         "embarkstudios/cargo-deny-action" => in_dir(
@@ -145,11 +195,14 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             "",
         ),
         "biomejs/setup-biome" => Action::Tool("biome", with("version")),
-        "ludeeus/action-shellcheck" => in_dir("git ls-files -z '*.sh' | xargs -0 shellcheck".to_owned(), ""),
-        "gradle/gradle-build-action" => match with("arguments") {
-            Some(args) => in_dir(format!("./gradlew {args}"), "build-root-directory"),
-            None => Action::Tool("gradle", with("gradle-version")),
-        },
+        "ludeeus/action-shellcheck" => in_dir(
+            "git ls-files -z '*.sh' | xargs -0 shellcheck".to_owned(),
+            "",
+        ),
+        "gradle/gradle-build-action" => with("arguments").map_or_else(
+            || Action::Tool("gradle", with("gradle-version")),
+            |args| in_dir(format!("./gradlew {args}"), "build-root-directory"),
+        ),
         "bahmutov/npm-install" => in_dir("npm ci".to_owned(), "working-directory"),
         _ => return None,
     })

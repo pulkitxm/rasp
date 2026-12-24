@@ -16,15 +16,30 @@ struct Target {
 }
 
 const CHECKS: &[&str] = &[
-    "ci", "check", "checks", "lint", "linter", "test", "tests", "typecheck", "tsc", "types", "vet", "verify",
-    "validate", "clippy", "fmtcheck", "build", "compile",
+    "ci",
+    "check",
+    "checks",
+    "lint",
+    "linter",
+    "test",
+    "tests",
+    "typecheck",
+    "tsc",
+    "types",
+    "vet",
+    "verify",
+    "validate",
+    "clippy",
+    "fmtcheck",
+    "build",
+    "compile",
 ];
 
 const QUALIFIERS: &[&str] = &["check", "verify", "lint", "test", "diff", "ci"];
 
 const CHANGES: &[&str] = &[
-    "fix", "write", "watch", "update", "dev", "serve", "start", "publish", "deploy", "release", "clean", "install",
-    "push", "e2e", "bench", "docker", "image", "debug", "ui", "open",
+    "fix", "write", "watch", "update", "dev", "serve", "start", "publish", "deploy", "release",
+    "clean", "install", "push", "e2e", "bench", "docker", "image", "debug", "ui", "open",
 ];
 
 fn words(name: &str) -> Vec<String> {
@@ -38,7 +53,9 @@ fn words(name: &str) -> Vec<String> {
 fn is_check(name: &str) -> bool {
     let words = words(name);
     let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
-    let is_named = words.first().is_some_and(|word| CHECKS.contains(&word.as_str()));
+    let is_named = words
+        .first()
+        .is_some_and(|word| CHECKS.contains(&word.as_str()));
     let is_format_check = words
         .iter()
         .any(|word| matches!(word.as_str(), "fmt" | "format" | "style" | "prettier"))
@@ -47,7 +64,10 @@ fn is_check(name: &str) -> bool {
 }
 
 fn is_aggregate(name: &str) -> bool {
-    matches!(name, "ci" | "check" | "checks" | "verify" | "validate" | "test")
+    matches!(
+        name,
+        "ci" | "check" | "checks" | "verify" | "validate" | "test"
+    )
 }
 
 fn chosen(targets: &[Target]) -> Vec<&Target> {
@@ -91,9 +111,12 @@ struct Runner<'a> {
 }
 
 fn is_uncached(target: &Target) -> bool {
-    words(&target.name)
-        .iter()
-        .any(|word| matches!(word.as_str(), "build" | "compile" | "generate" | "gen" | "docs"))
+    words(&target.name).iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "build" | "compile" | "generate" | "gen" | "docs"
+        )
+    })
 }
 
 fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
@@ -107,7 +130,9 @@ fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
             continue;
         }
         let uses = |name: &String| target.deps.contains(name);
-        let writes = targets.iter().any(|other| uses(&other.name) && is_uncached(other));
+        let writes = targets
+            .iter()
+            .any(|other| uses(&other.name) && is_uncached(other));
         found.jobs.push(Job {
             source: format!("{}#{}", runner.file, target.name),
             name: slug(&target.name),
@@ -132,7 +157,11 @@ fn risk(target: &Target, targets: &[Target]) -> Option<String> {
         if let Some(why) = commands::risk(&next.body.join("\n")) {
             return Some(why);
         }
-        queue.extend(targets.iter().filter(|other| next.deps.contains(&other.name)));
+        queue.extend(
+            targets
+                .iter()
+                .filter(|other| next.deps.contains(&other.name)),
+        );
     }
     None
 }
@@ -171,7 +200,11 @@ fn quote_word(name: &str) -> String {
     let is_plain = name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c));
-    if is_plain { name.to_owned() } else { quote(name) }
+    if is_plain {
+        name.to_owned()
+    } else {
+        quote(name)
+    }
 }
 
 fn make_targets(text: &str) -> Vec<Target> {
@@ -183,7 +216,9 @@ fn make_targets(text: &str) -> Vec<Target> {
             for index in &open {
                 if let Some(target) = targets.get_mut(*index) {
                     let recipe = recipe.trim_start_matches(['@', '-', '+', ' ']);
-                    target.body.push(recipe.replace("$(MAKE)", "make").replace("$$", "$"));
+                    target
+                        .body
+                        .push(recipe.replace("$(MAKE)", "make").replace("$$", "$"));
                 }
             }
             continue;
@@ -206,7 +241,9 @@ fn make_targets(text: &str) -> Vec<Target> {
         if rest.starts_with('=') || names.contains(['=', '$', '%', '(']) || rest.contains('=') {
             continue;
         }
-        let (deps, inline) = rest.split_once(';').map_or((rest, None), |(deps, body)| (deps, Some(body)));
+        let (deps, inline) = rest
+            .split_once(';')
+            .map_or((rest, None), |(deps, body)| (deps, Some(body)));
         let deps: Vec<String> = deps
             .split('|')
             .next()
@@ -215,16 +252,21 @@ fn make_targets(text: &str) -> Vec<Target> {
             .map(str::to_owned)
             .collect();
         for name in names.split_whitespace() {
-            let index = targets.iter().position(|target| target.name == name).unwrap_or_else(|| {
-                targets.push(Target {
-                    name: name.to_owned(),
-                    ..Target::default()
+            let index = targets
+                .iter()
+                .position(|target| target.name == name)
+                .unwrap_or_else(|| {
+                    targets.push(Target {
+                        name: name.to_owned(),
+                        ..Target::default()
+                    });
+                    targets.len() - 1
                 });
-                targets.len() - 1
-            });
             if let Some(target) = targets.get_mut(index) {
                 target.deps.extend(deps.iter().cloned());
-                target.body.extend(inline.map(|body| body.trim().to_owned()));
+                target
+                    .body
+                    .extend(inline.map(|body| body.trim().to_owned()));
             }
             open.push(index);
         }
@@ -253,7 +295,9 @@ fn just_targets(text: &str) -> Vec<Target> {
     for line in text.replace("\\\n", " ").lines() {
         if line.starts_with([' ', '\t']) {
             if in_recipe && let Some(target) = targets.last_mut() {
-                target.body.push(line.trim().trim_start_matches(['@', '-']).to_owned());
+                target
+                    .body
+                    .push(line.trim().trim_start_matches(['@', '-']).to_owned());
             }
             continue;
         }
@@ -272,7 +316,9 @@ fn just_targets(text: &str) -> Vec<Target> {
         }
         let mut words = head.trim_start_matches('@').split_whitespace();
         let Some(name) = words.next() else { continue };
-        if matches!(name, "set" | "alias" | "import" | "mod" | "export") && words.clone().next().is_some() {
+        if matches!(name, "set" | "alias" | "import" | "mod" | "export")
+            && words.clone().next().is_some()
+        {
             continue;
         }
         let needs_arguments = words.any(|word| !word.contains('=') && !word.starts_with('*'));
@@ -299,8 +345,14 @@ fn just_targets(text: &str) -> Vec<Target> {
 
 pub(super) fn taskfile(root: &Path) -> Result<Found> {
     let names = [
-        "Taskfile.yml", "taskfile.yml", "Taskfile.yaml", "taskfile.yaml", "Taskfile.dist.yml", "taskfile.dist.yml",
-        "Taskfile.dist.yaml", "taskfile.dist.yaml",
+        "Taskfile.yml",
+        "taskfile.yml",
+        "Taskfile.yaml",
+        "taskfile.yaml",
+        "Taskfile.dist.yml",
+        "taskfile.dist.yml",
+        "Taskfile.dist.yaml",
+        "taskfile.dist.yaml",
     ];
     let Some((file, text)) = first_file(root, &names)? else {
         return Ok(Found::default());
@@ -329,7 +381,9 @@ fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
     };
     let deps = task.get("deps").and_then(serde_yaml_ng::Value::as_sequence);
     for dep in deps.into_iter().flatten() {
-        target.deps.extend(yaml::scalar(dep).or_else(|| yaml::text(dep, "task")));
+        target
+            .deps
+            .extend(yaml::scalar(dep).or_else(|| yaml::text(dep, "task")));
     }
     let listed = task.get("cmds").or_else(|| task.get("cmd")).unwrap_or(task);
     let commands = match listed {
@@ -376,8 +430,8 @@ pub(super) fn npm(root: &Path) -> Result<Found> {
     let Some(text) = yaml::read(root, "package.json")? else {
         return Ok(Found::default());
     };
-    let package: serde_json::Value =
-        serde_json::from_str(&text).context("package.json is not valid JSON; nothing was written")?;
+    let package: serde_json::Value = serde_json::from_str(&text)
+        .context("package.json is not valid JSON; nothing was written")?;
     let manager = package_manager(root, &package);
     let targets: Vec<Target> = package
         .get("scripts")
@@ -396,16 +450,26 @@ pub(super) fn npm(root: &Path) -> Result<Found> {
             why: &|target| risk(target, &targets),
         },
     );
-    let has_dependencies = ["dependencies", "devDependencies"]
-        .iter()
-        .any(|key| package.get(key).is_some_and(|value| value.as_object().is_some_and(|map| !map.is_empty())));
+    let has_dependencies = ["dependencies", "devDependencies"].iter().any(|key| {
+        package
+            .get(key)
+            .is_some_and(|value| value.as_object().is_some_and(|map| !map.is_empty()))
+    });
     let lock = [
-        "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "bun.lock",
+        "bun.lockb",
     ]
     .iter()
     .any(|lock| root.join(lock).exists());
     if has_dependencies && lock {
-        let install = if manager == "npm" { "npm ci" } else { &format!("{manager} install --frozen-lockfile") };
+        let install = if manager == "npm" {
+            "npm ci"
+        } else {
+            &format!("{manager} install --frozen-lockfile")
+        };
         if let Some(install) = commands::install(install) {
             for job in &mut found.jobs {
                 job.installs.push(install.clone());
@@ -431,7 +495,10 @@ fn script_target(name: String, run: &str) -> Target {
             }
         })
         .collect();
-    let (deps, body) = calls.map_or_else(|| (Vec::new(), vec![run.to_owned()]), |calls| (calls, Vec::new()));
+    let (deps, body) = calls.map_or_else(
+        || (Vec::new(), vec![run.to_owned()]),
+        |calls| (calls, Vec::new()),
+    );
     Target {
         name,
         deps,

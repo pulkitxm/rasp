@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
-use super::script::{self, Step, System};
+use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
 const FILE: &str = ".gitlab-ci.yml";
@@ -12,11 +12,28 @@ const DEEPEST: usize = 11;
 const MOST_LEGS: usize = 8;
 
 const KEYWORDS: &[&str] = &[
-    "stages", "variables", "default", "include", "image", "services", "before_script", "after_script", "cache",
-    "workflow", "spec", "types",
+    "stages",
+    "variables",
+    "default",
+    "include",
+    "image",
+    "services",
+    "before_script",
+    "after_script",
+    "cache",
+    "workflow",
+    "spec",
+    "types",
 ];
 
-const SECRETS: &[&str] = &["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIALS", "KEY"];
+const SECRETS: &[&str] = &[
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "CREDENTIALS",
+    "KEY",
+];
 
 pub(super) fn find(root: &Path) -> Result<Found> {
     let mut found = Found::default();
@@ -42,7 +59,10 @@ pub(super) fn find(root: &Path) -> Result<Found> {
             continue;
         }
         let stage = yaml::text(&job, "stage").unwrap_or_else(|| "test".to_owned());
-        let stage = stages.iter().position(|known| *known == stage).unwrap_or(stages.len());
+        let stage = stages
+            .iter()
+            .position(|known| *known == stage)
+            .unwrap_or(stages.len());
         let needs = job.get("needs").and_then(Yaml::as_sequence).map(|needs| {
             needs
                 .iter()
@@ -50,7 +70,9 @@ pub(super) fn find(root: &Path) -> Result<Found> {
                 .map(|need| format!("{FILE}#{need}"))
                 .collect()
         });
-        let has_artifacts = job.get("artifacts").is_some_and(|artifacts| artifacts.get("paths").is_some());
+        let has_artifacts = job
+            .get("artifacts")
+            .is_some_and(|artifacts| artifacts.get("paths").is_some());
         for built in reader.legs(&name, &job, &mut found) {
             made.push((stage, needs.clone(), has_artifacts, built));
         }
@@ -160,7 +182,10 @@ fn holds(condition: &str) -> Holds {
     if condition.contains("CI_COMMIT_TAG") || names_other_event {
         return if is_negated { Holds::Yes } else { Holds::No };
     }
-    let foreign = condition.split('$').skip(1).any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
+    let foreign = condition
+        .split('$')
+        .skip(1)
+        .any(|rest| !rest.trim_start_matches('{').starts_with("CI_"));
     if foreign { Holds::Unknown } else { Holds::Yes }
 }
 
@@ -171,7 +196,10 @@ fn rules(job: &Yaml) -> Option<String> {
     for rule in rules {
         let condition = yaml::text(rule, "if");
         let when = yaml::text(rule, "when").unwrap_or_else(|| "on_success".to_owned());
-        match (condition.as_deref().map_or(Holds::Yes, holds), when.as_str()) {
+        match (
+            condition.as_deref().map_or(Holds::Yes, holds),
+            when.as_str(),
+        ) {
             (Holds::Yes, "never") if condition.is_none() => break,
             (Holds::No, _) | (_, "never") => {}
             (_, "manual") => manual = true,
@@ -192,7 +220,15 @@ fn only(job: &Yaml) -> Option<String> {
         Yaml::Mapping(_) => yaml::strings(only.get("refs")),
         other => yaml::strings(Some(other)),
     };
-    let elsewhere = ["tags", "schedules", "web", "api", "triggers", "pipelines", "chat"];
+    let elsewhere = [
+        "tags",
+        "schedules",
+        "web",
+        "api",
+        "triggers",
+        "pipelines",
+        "chat",
+    ];
     (!refs.is_empty() && refs.iter().all(|name| elsewhere.contains(&name.as_str())))
         .then(|| format!("runs only on {}", refs.join(", ")))
 }
@@ -247,7 +283,11 @@ impl Reader<'_> {
 
     fn inherited<'a>(&'a self, job: &'a Yaml, key: &str) -> Option<&'a Yaml> {
         job.get(key)
-            .or_else(|| self.config.get("default").and_then(|default| default.get(key)))
+            .or_else(|| {
+                self.config
+                    .get("default")
+                    .and_then(|default| default.get(key))
+            })
             .or_else(|| self.config.get(key))
     }
 
@@ -256,12 +296,14 @@ impl Reader<'_> {
         for owner in [self.config, job] {
             for (name, value) in yaml::entries(owner.get("variables")) {
                 if let Some(text) = yaml::scalar(value).or_else(|| yaml::text(value, "value")) {
-                    _ = variables.insert(name, text);
+                    drop(variables.insert(name, text));
                 }
             }
         }
         variables.extend(leg.clone());
-        variables.retain(|name, _| !name.starts_with("GIT_") && !name.starts_with("FF_") && !name.starts_with("DOCKER_"));
+        variables.retain(|name, _| {
+            !name.starts_with("GIT_") && !name.starts_with("FF_") && !name.starts_with("DOCKER_")
+        });
         for _ in 0..DEEPEST {
             let known = variables.clone();
             for value in variables.values_mut() {
@@ -278,19 +320,23 @@ impl Reader<'_> {
     }
 
     fn legs(&self, name: &str, job: &Yaml, found: &mut Found) -> Vec<Job> {
-        let mut legs = vec![BTreeMap::new()];
-        if let Some(matrix) = job
+        let mut legs: Vec<BTreeMap<String, String>> = job
             .get("parallel")
             .and_then(|parallel| parallel.get("matrix"))
             .and_then(Yaml::as_sequence)
-        {
-            legs = matrix.iter().flat_map(crossed).collect();
-        }
+            .map_or_else(
+                || vec![BTreeMap::new()],
+                |matrix| matrix.iter().flat_map(crossed).collect(),
+            );
         if legs.len() > MOST_LEGS {
             found.leave_out(
                 name,
                 "",
-                format!("{} of its {} matrix runs, only the first is imported", legs.len() - 1, legs.len()),
+                format!(
+                    "{} of its {} matrix runs, only the first is imported",
+                    legs.len() - 1,
+                    legs.len()
+                ),
             );
             legs.truncate(1);
         }
@@ -325,7 +371,13 @@ impl Reader<'_> {
         jobs
     }
 
-    fn job(&self, name: &str, job: &Yaml, leg: &BTreeMap<String, String>, found: &mut Found) -> Option<Job> {
+    fn job(
+        &self,
+        name: &str,
+        job: &Yaml,
+        leg: &BTreeMap<String, String>,
+        found: &mut Found,
+    ) -> Option<Job> {
         let variables = self.variables(job, leg);
         let mut lines = self.lines(self.inherited(job, "before_script"), 0);
         lines.extend(self.lines(job.get("script"), 0));
@@ -333,9 +385,9 @@ impl Reader<'_> {
         let mut live = BTreeMap::new();
         for (name, value) in variables {
             if value.contains('$') {
-                _ = live.insert(name, lively(&value));
+                drop(live.insert(name, lively(&value)));
             } else {
-                _ = env.insert(name, value);
+                drop(env.insert(name, value));
             }
         }
         let mut kept: Vec<String> = Vec::new();
@@ -345,10 +397,15 @@ impl Reader<'_> {
                 ..Step::plain(line.trim_end())
             };
             let why = commands::risk(&step.run)
-                .or_else(|| script::host_variable(&step).map(|name| format!("reads ${name}, which only the hosted runner sets")))
                 .or_else(|| {
-                    secret(&step.run, |name| env.contains_key(name) || live.contains_key(name))
-                        .map(|name| format!("needs the secret {name}"))
+                    script::host_variable(&step)
+                        .map(|name| format!("reads ${name}, which only the hosted runner sets"))
+                })
+                .or_else(|| {
+                    secret(&step.run, |name| {
+                        env.contains_key(name) || live.contains_key(name)
+                    })
+                    .map(|name| format!("needs the secret {name}"))
                 });
             if let Some(why) = why {
                 found.leave_out(name, step.label(), why);
@@ -356,7 +413,10 @@ impl Reader<'_> {
                 kept.push(step.run);
             }
         }
-        if !self.lines(self.inherited(job, "after_script"), 0).is_empty() {
+        if !self
+            .lines(self.inherited(job, "after_script"), 0)
+            .is_empty()
+        {
             found.leave_out(name, "after_script", "cleans up after the hosted run");
         }
         let (installs, step) = commands::split_installs(Step::plain(kept.join("\n")));
@@ -371,7 +431,7 @@ impl Reader<'_> {
             installs,
             steps: vec![Step {
                 name: Some(name.to_owned()),
-                pipefail: true,
+                lang: Lang::Bash,
                 env: live,
                 ..step
             }],
@@ -383,7 +443,10 @@ impl Reader<'_> {
     }
 
     fn artifacts(&self, job: &Yaml) -> (Vec<String>, bool) {
-        let paths = yaml::strings(job.get("artifacts").and_then(|artifacts| artifacts.get("paths")));
+        let paths = yaml::strings(
+            job.get("artifacts")
+                .and_then(|artifacts| artifacts.get("paths")),
+        );
         super::outputs(self.root, paths.iter().map(String::as_str))
     }
 }
@@ -394,7 +457,10 @@ fn outside(job: &Yaml, services: &[String], tags: &[String]) -> Option<String> {
     }
     for system in [System::Windows, System::Macos] {
         let wanted = system.name().to_ascii_lowercase();
-        if tags.iter().any(|tag| tag.to_ascii_lowercase().contains(&wanted)) {
+        if tags
+            .iter()
+            .any(|tag| tag.to_ascii_lowercase().contains(&wanted))
+        {
             return Some(format!("needs {}", system.name()));
         }
     }
@@ -410,7 +476,7 @@ fn crossed(group: &Yaml) -> Vec<BTreeMap<String, String>> {
             .flat_map(|leg: &BTreeMap<String, String>| {
                 yaml::strings(Some(values)).into_iter().map(|value| {
                     let mut leg = leg.clone();
-                    _ = leg.insert(key.clone(), value);
+                    drop(leg.insert(key.clone(), value));
                     leg
                 })
             })

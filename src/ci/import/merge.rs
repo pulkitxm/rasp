@@ -40,8 +40,14 @@ impl Target {
             String::new()
         };
         let config = Config::parse(before.trim_start_matches(BOM), &path)?;
-        if config.tasks.get(DEFAULT_PIPELINE).is_some_and(|task| task.source.is_none()) {
-            bail!("{name} has a task named `{DEFAULT_PIPELINE}`, the name of the pipeline to import into; rename the task first");
+        if config
+            .tasks
+            .get(DEFAULT_PIPELINE)
+            .is_some_and(|task| task.source.is_none())
+        {
+            bail!(
+                "{name} has a task named `{DEFAULT_PIPELINE}`, the name of the pipeline to import into; rename the task first"
+            );
         }
         let taken = config
             .tasks
@@ -79,11 +85,23 @@ impl Target {
                     .filter(|(name, _)| *name != DEFAULT_PIPELINE)
                     .flat_map(|(_, pipeline)| pipeline.tasks.iter()),
             )
-            .map(|name| name.trim_start_matches('^').split('#').next().unwrap_or_default().to_owned())
+            .map(|name| {
+                name.trim_start_matches('^')
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
             .collect();
         let mut queue: Vec<String> = used.iter().cloned().collect();
         while let Some(name) = queue.pop() {
-            for dep in self.config.tasks.get(&name).into_iter().flat_map(|task| &task.deps) {
+            for dep in self
+                .config
+                .tasks
+                .get(&name)
+                .into_iter()
+                .flat_map(|task| &task.deps)
+            {
                 if used.insert(dep.clone()) {
                     queue.push(dep.clone());
                 }
@@ -136,17 +154,30 @@ impl Target {
         if !after.ends_with('\n') {
             after.push('\n');
         }
-        if text.is_empty() {
-            after = after.trim_start_matches('\n').to_owned();
-        }
+        let after = if text.is_empty() {
+            after.trim_start_matches('\n').to_owned()
+        } else {
+            after
+        };
         let after = crate::agents::setup::keep_formatted(&self.root, self.name, &text, after);
-        let after = if has_crlf { after.replace('\n', "\r\n") } else { after };
-        let after = if has_bom { format!("{BOM}{after}") } else { after };
+        let after = if has_crlf {
+            after.replace('\n', "\r\n")
+        } else {
+            after
+        };
+        let after = if has_bom {
+            format!("{BOM}{after}")
+        } else {
+            after
+        };
         let config = Config::parse(after.trim_start_matches(BOM), &self.root.join(self.name))
             .context("the imported tasks do not make a valid rasp.toml; nothing was written")?;
         for (name, task) in &imported.tasks {
             if config.tasks.get(name) != Some(task) {
-                bail!("the task {name} does not survive a round trip through {}; nothing was written", self.name);
+                bail!(
+                    "the task {name} does not survive a round trip through {}; nothing was written",
+                    self.name
+                );
             }
         }
         Ok(Change {
@@ -187,7 +218,12 @@ impl Target {
         let pipeline = pipelines
             .get_mut(DEFAULT_PIPELINE)
             .and_then(Item::as_table_like_mut)
-            .with_context(|| format!("pipelines.{DEFAULT_PIPELINE} in {} is not a table", self.name))?;
+            .with_context(|| {
+                format!(
+                    "pipelines.{DEFAULT_PIPELINE} in {} is not a table",
+                    self.name
+                )
+            })?;
         if old.is_none_or(|old| old.tasks != names) {
             drop(pipeline.insert("tasks", toml_edit::value(Array::from_iter(names))));
         }
@@ -215,7 +251,9 @@ fn script(text: &str) -> Result<Item> {
     let is_plain = text.contains('\n')
         && !text.contains("'''")
         && !text.ends_with('\'')
-        && !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t');
+        && !text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t');
     if !is_plain {
         return Ok(toml_edit::value(text));
     }
@@ -256,7 +294,7 @@ fn written(task: &Task) -> Result<Table> {
     if !task.env.is_empty() {
         let mut env = InlineTable::new();
         for (name, value) in &task.env {
-            _ = env.insert(name, value.into());
+            drop(env.insert(name, value.into()));
         }
         put("env", toml_edit::value(env));
     }

@@ -5,11 +5,11 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::tree::Tree;
+use super::tree::{self, Tree};
 use crate::output::hex;
 use crate::pipeline::{self, Graph, Loaded, cache::Cache};
 
-const TRUSTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+const TRUSTED_FOR: Duration = Duration::from_hours(24);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Receipt {
@@ -49,15 +49,20 @@ impl Slot {
     pub(super) fn new(graph: &Graph, loaded: &Loaded, tree: &Tree) -> Result<Self> {
         let digest = digest(graph, loaded, tree)?;
         let mut hasher = Sha256::new();
-        let base = graph.affected.as_ref().map_or("", |scope| scope.base.as_str());
+        let base = graph.affected.as_ref().map_or_default(|scope| {
+            tree::commit(&tree.top, &scope.base).unwrap_or_else(|| scope.base.clone())
+        });
         let mut parts = vec![
             env!("CARGO_PKG_VERSION").to_owned(),
             tree.id.clone(),
             digest.clone(),
-            base.to_owned(),
+            base,
         ];
         for name in graph.nodes.iter().flat_map(|node| &node.spec.pass_env) {
-            parts.push(format!("{name}={}", std::env::var(name).unwrap_or_default()));
+            parts.push(format!(
+                "{name}={}",
+                std::env::var(name).unwrap_or_default()
+            ));
         }
         for part in &parts {
             hasher.update(part.as_bytes());
@@ -65,7 +70,9 @@ impl Slot {
         }
         let dir = Cache::new(&loaded.root).dir;
         Ok(Self {
-            path: dir.join("ci").join(format!("{}.json", hex(&hasher.finalize()))),
+            path: dir
+                .join("ci")
+                .join(format!("{}.json", hex(&hasher.finalize()))),
             dir,
             tree: tree.id.clone(),
             digest,
@@ -73,8 +80,7 @@ impl Slot {
     }
 
     pub(super) fn load(&self) -> Option<Receipt> {
-        let receipt: Receipt =
-            serde_json::from_slice(&std::fs::read(&self.path).ok()?).ok()?;
+        let receipt: Receipt = serde_json::from_slice(&std::fs::read(&self.path).ok()?).ok()?;
         let age = now().checked_sub(receipt.finished)?;
         (receipt.tree == self.tree
             && receipt.digest == self.digest
@@ -84,7 +90,7 @@ impl Slot {
     }
 
     pub(super) fn store(&self, tasks: usize, took: Duration) -> Result<()> {
-        crate::pipeline::cache::Cache {
+        Cache {
             dir: self.dir.clone(),
         }
         .prepare()?;

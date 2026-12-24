@@ -23,9 +23,11 @@ pub(super) fn of(root: &Path) -> Result<Tree> {
     if index.is_file() {
         _ = std::fs::copy(&index, &copy).context("cannot copy the git index")?;
     }
-    let objects = objects.canonicalize().context("cannot find the git objects")?;
+    let objects = objects
+        .canonicalize()
+        .context("cannot find the git objects")?;
     let own_objects = scratch.path().join("objects");
-    std::fs::create_dir(&own_objects)?;
+    std::fs::create_dir_all(&own_objects)?;
     let run = |args: &[&str]| -> Result<String> {
         let out = git::git(&top)
             .env("GIT_INDEX_FILE", &copy)
@@ -66,11 +68,16 @@ fn alternates(objects: &Path) -> Result<std::ffi::OsString> {
 fn refuse_hidden_changes(top: &Path) -> Result<()> {
     let listed = git::output(top, &["ls-files", "-z", "-v", "-s"])?;
     let mut has_links = false;
-    for line in listed.split(|byte| *byte == 0).filter(|line| !line.is_empty()) {
+    for line in listed
+        .split(|byte| *byte == 0)
+        .filter(|line| !line.is_empty())
+    {
         if !matches!(line.first(), Some(b'H' | b'M')) {
             bail!("{HIDDEN}");
         }
-        has_links |= line.get(2..).is_some_and(|mode| mode.starts_with(b"160000"));
+        has_links |= line
+            .get(2..)
+            .is_some_and(|mode| mode.starts_with(b"160000"));
     }
     if has_links {
         let status = git::text(
@@ -89,10 +96,15 @@ fn refuse_hidden_changes(top: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn of_commit(top: &Path, revision: &str) -> Option<String> {
-    git::text(top, &["rev-parse", "--verify", "-q", &format!("{revision}^{{tree}}")]).ok()
-}
-
 pub(super) fn commit(top: &Path, revision: &str) -> Option<String> {
-    git::text(top, &["rev-parse", "--verify", "-q", &format!("{revision}^{{commit}}")]).ok()
+    git::text(
+        top,
+        &[
+            "rev-parse",
+            "--verify",
+            "-q",
+            &format!("{revision}^{{commit}}"),
+        ],
+    )
+    .ok()
 }

@@ -29,15 +29,22 @@ impl System {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Lang {
+    #[default]
+    Shell,
+    Bash,
+    Python,
+    Pwsh,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Step {
     pub(super) name: Option<String>,
     pub(super) run: String,
     pub(super) dir: Option<String>,
     pub(super) env: BTreeMap<String, String>,
-    pub(super) python: bool,
-    pub(super) pwsh: bool,
-    pub(super) pipefail: bool,
+    pub(super) lang: Lang,
     pub(super) may_fail: bool,
     pub(super) only_on: Option<(System, bool)>,
 }
@@ -64,9 +71,7 @@ impl Step {
     fn is_bare(&self) -> bool {
         self.dir.is_none()
             && self.env.is_empty()
-            && !self.python
-            && !self.pwsh
-            && !self.pipefail
+            && self.lang == Lang::Shell
             && !self.may_fail
             && self.only_on.is_none()
     }
@@ -125,9 +130,9 @@ pub(super) fn host_variable(step: &Step) -> Option<String> {
 
 fn assigns(script: &str, name: &str) -> bool {
     let assignment = format!("{name}=");
-    script.split([' ', '\t', '\n', ';']).any(|word| {
-        word.starts_with(&assignment)
-    })
+    script
+        .split([' ', '\t', '\n', ';'])
+        .any(|word| word.starts_with(&assignment))
 }
 
 fn heredoc_mark(body: &str) -> String {
@@ -143,9 +148,11 @@ fn body(step: &Step) -> String {
     if run.ends_with('\\') {
         run.push('\n');
     }
-    if step.python {
+    if step.lang == Lang::Python {
         let mark = heredoc_mark(&run);
-        return format!("\"$(command -v python3 || command -v python)\" - <<'{mark}'\n{run}\n{mark}");
+        return format!(
+            "\"$(command -v python3 || command -v python)\" - <<'{mark}'\n{run}\n{mark}"
+        );
     }
     run
 }
@@ -163,7 +170,7 @@ fn block(step: &Step) -> String {
     if step.may_fail {
         text.push_str("set -e\n");
     }
-    if step.pipefail {
+    if step.lang == Lang::Bash {
         text.push_str("set -o pipefail\n");
     }
     for (name, value) in &step.env {
@@ -230,7 +237,7 @@ pub(super) fn compose(steps: &[Step]) -> Task {
             };
         }
     }
-    if !steps.is_empty() && steps.iter().all(|step| step.pwsh) {
+    if !steps.is_empty() && steps.iter().all(|step| step.lang == Lang::Pwsh) {
         return pwsh(steps);
     }
     let mut text = String::from("set -e\n");
@@ -254,7 +261,9 @@ fn prelude(steps: &[Step]) -> String {
         }
     }
     if steps.iter().any(|step| step.uses("GITHUB_ENV")) {
-        text.push_str("GITHUB_ENV=$(mktemp)\nexport GITHUB_ENV\ntrap 'rm -f \"$GITHUB_ENV\"' EXIT\n");
+        text.push_str(
+            "GITHUB_ENV=$(mktemp)\nexport GITHUB_ENV\ntrap 'rm -f \"$GITHUB_ENV\"' EXIT\n",
+        );
     }
     text
 }
@@ -263,7 +272,11 @@ fn pwsh(steps: &[Step]) -> Task {
     let mut text = String::from("$ErrorActionPreference = 'Stop'\n");
     for step in steps {
         let literal = |value: &str| format!("'{}'", value.replace('\'', "''"));
-        _ = writeln!(text, "Write-Output {}", literal(&format!("== {}", step.label())));
+        _ = writeln!(
+            text,
+            "Write-Output {}",
+            literal(&format!("== {}", step.label()))
+        );
         for (name, value) in &step.env {
             _ = writeln!(text, "$env:{name} = {}", literal(value));
         }

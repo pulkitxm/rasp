@@ -545,13 +545,10 @@ impl Printer {
         };
         let wanted = match self.detail {
             Detail::Everything => outcome.status != Status::Skipped,
-            Detail::Failures => {
-                outcome.status == Status::Failed || !outcome.diagnostics.is_empty()
-            }
+            Detail::Failures => outcome.status == Status::Failed || !outcome.diagnostics.is_empty(),
             Detail::Nothing => false,
         };
-        let body = wanted
-            && (!outcome.log.trim().is_empty() || !outcome.diagnostics.is_empty());
+        let body = wanted && (!outcome.log.trim().is_empty() || !outcome.diagnostics.is_empty());
         if self.grouped && body {
             writeln!(out, "::group::{} {}", outcome.id, outcome.status.label())?;
         }
@@ -792,8 +789,7 @@ impl Scheduler<'_> {
             .copied()
             .filter(|dep| !self.is_demanded(*dep))
             .collect();
-        if missing.len() > undemanded.len()
-            || missing.is_empty() && self.running >= graph.parallel
+        if missing.len() > undemanded.len() || missing.is_empty() && self.running >= graph.parallel
         {
             return Ok(Next::Wait);
         }
@@ -820,7 +816,11 @@ impl Scheduler<'_> {
             }
             setup::forget(&self.cache, node);
         } else {
-            let key = if self.use_cache { self.key(index)? } else { None };
+            let key = if self.use_cache {
+                self.key(index)?
+            } else {
+                None
+            };
             self.remember(index, key.clone());
             if let Some(key) = &key
                 && let Some(outcome) = self.cached(node, key, out)?

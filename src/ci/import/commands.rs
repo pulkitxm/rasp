@@ -1,4 +1,4 @@
-use super::script::Step;
+use super::script::{Lang, Step};
 
 type Words = Vec<String>;
 
@@ -23,7 +23,6 @@ fn commands(script: &str) -> Vec<Words> {
         }
         match (quote, c) {
             (Some(open), _) if c == open => quote = None,
-            (Some(_), _) => word.push(c),
             (None, '\'' | '"') => quote = Some(c),
             (None, '#') if word.is_empty() => comment = true,
             (None, '$') if chars.peek() == Some(&'(') => {
@@ -34,7 +33,7 @@ fn commands(script: &str) -> Vec<Words> {
                 end_command(&mut found, &mut words, &mut word);
             }
             (None, _) if c.is_whitespace() => end_word(&mut words, &mut word),
-            (None, _) => word.push(c),
+            _ => word.push(c),
         }
     }
     end_command(&mut found, &mut words, &mut word);
@@ -48,8 +47,8 @@ fn end_word(words: &mut Words, word: &mut String) {
 }
 
 const PREFIXES: &[&str] = &[
-    "if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "exec", "command", "env", "nohup",
-    "xvfb-run", "npx", "bunx", "uvx", "pnpx",
+    "if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "exec", "command",
+    "env", "nohup", "xvfb-run", "npx", "bunx", "uvx", "pnpx",
 ];
 
 fn end_command(found: &mut Vec<Words>, words: &mut Words, word: &mut String) {
@@ -81,13 +80,48 @@ const WORK_TREE: &str = "changes the git repository or its settings";
 const RISKS: &[Risk] = &[
     Risk {
         programs: &[
-            "npm", "pnpm", "yarn", "bun", "lerna", "changeset", "cargo", "poetry", "uv", "flit", "hatch", "pdm",
-            "gem", "mvn", "mvnw", "gradle", "gradlew", "dotnet", "nuget", "dart", "flutter", "nx", "turbo", "rush",
-            "vsce", "ovsx", "make", "just", "task", "mix",
+            "npm",
+            "pnpm",
+            "yarn",
+            "bun",
+            "lerna",
+            "changeset",
+            "cargo",
+            "poetry",
+            "uv",
+            "flit",
+            "hatch",
+            "pdm",
+            "gem",
+            "mvn",
+            "mvnw",
+            "gradle",
+            "gradlew",
+            "dotnet",
+            "nuget",
+            "dart",
+            "flutter",
+            "nx",
+            "turbo",
+            "rush",
+            "vsce",
+            "ovsx",
+            "make",
+            "just",
+            "task",
+            "mix",
         ],
         any: &[
-            "publish", "unpublish", "deploy", "push", "release", "dist-tag", "publishToMavenCentral",
-            "publishPlugins", "hex.publish", "nuget",
+            "publish",
+            "unpublish",
+            "deploy",
+            "push",
+            "release",
+            "dist-tag",
+            "publishToMavenCentral",
+            "publishPlugins",
+            "hex.publish",
+            "nuget",
         ],
         why: PUBLISHES,
     },
@@ -98,7 +132,15 @@ const RISKS: &[Risk] = &[
     },
     Risk {
         programs: &["helm", "crane", "cosign", "skopeo"],
-        any: &["push", "login", "copy", "sign", "install", "upgrade", "uninstall"],
+        any: &[
+            "push",
+            "login",
+            "copy",
+            "sign",
+            "install",
+            "upgrade",
+            "uninstall",
+        ],
         why: PUBLISHES,
     },
     Risk {
@@ -107,15 +149,49 @@ const RISKS: &[Risk] = &[
         why: PUBLISHES,
     },
     Risk {
-        programs: &["terraform", "tofu", "terragrunt", "pulumi", "cdk", "serverless", "sls", "sst"],
+        programs: &[
+            "terraform",
+            "tofu",
+            "terragrunt",
+            "pulumi",
+            "cdk",
+            "serverless",
+            "sls",
+            "sst",
+        ],
         any: &["apply", "destroy", "up", "deploy", "import", "remove"],
         why: PUBLISHES,
     },
     Risk {
         programs: &[
-            "semantic-release", "release-it", "kubectl", "aws", "gcloud", "gsutil", "az", "fly", "flyctl", "vercel",
-            "netlify", "wrangler", "firebase", "heroku", "gh", "glab", "hub", "ssh", "scp", "sftp", "rsync", "ansible-playbook",
-            "eas", "fastlane", "gh-pages", "surge", "railway", "sentry-cli",
+            "semantic-release",
+            "release-it",
+            "kubectl",
+            "aws",
+            "gcloud",
+            "gsutil",
+            "az",
+            "fly",
+            "flyctl",
+            "vercel",
+            "netlify",
+            "wrangler",
+            "firebase",
+            "heroku",
+            "gh",
+            "glab",
+            "hub",
+            "ssh",
+            "scp",
+            "sftp",
+            "rsync",
+            "ansible-playbook",
+            "eas",
+            "fastlane",
+            "gh-pages",
+            "surge",
+            "railway",
+            "sentry-cli",
         ],
         any: &[],
         why: PUBLISHES,
@@ -126,15 +202,45 @@ const RISKS: &[Risk] = &[
         why: PUBLISHES,
     },
     Risk {
-        programs: &["codecov", "coveralls", "codacy-coverage-reporter", "sonar-scanner", "percy"],
+        programs: &[
+            "codecov",
+            "coveralls",
+            "codacy-coverage-reporter",
+            "sonar-scanner",
+            "percy",
+        ],
         any: &[],
         why: "uploads results to a service",
     },
     Risk {
         programs: &[
-            "sudo", "doas", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "zypper", "brew", "port", "choco",
-            "winget", "scoop", "snap", "systemctl", "service", "launchctl", "chown", "mount", "useradd", "xcode-select",
-            "corepack", "shutdown", "reboot", "security", "defaults",
+            "sudo",
+            "doas",
+            "apt",
+            "apt-get",
+            "yum",
+            "dnf",
+            "apk",
+            "pacman",
+            "zypper",
+            "brew",
+            "port",
+            "choco",
+            "winget",
+            "scoop",
+            "snap",
+            "systemctl",
+            "service",
+            "launchctl",
+            "chown",
+            "mount",
+            "useradd",
+            "xcode-select",
+            "corepack",
+            "shutdown",
+            "reboot",
+            "security",
+            "defaults",
         ],
         any: &[],
         why: SYSTEM,
@@ -145,12 +251,16 @@ const RISKS: &[Risk] = &[
         why: SYSTEM,
     },
     Risk {
-        programs: &["npm", "pnpm", "yarn", "bun", "pip", "pip3", "poetry", "bundle"],
+        programs: &[
+            "npm", "pnpm", "yarn", "bun", "pip", "pip3", "poetry", "bundle",
+        ],
         any: &["config", "set-version"],
         why: "changes the settings of a tool",
     },
     Risk {
-        programs: &["rustup", "nvm", "fnm", "pyenv", "rbenv", "asdf", "mise", "sdk", "volta"],
+        programs: &[
+            "rustup", "nvm", "fnm", "pyenv", "rbenv", "asdf", "mise", "sdk", "volta",
+        ],
         any: &[],
         why: "changes which toolchain is installed",
     },
@@ -164,14 +274,18 @@ const RISKS: &[Risk] = &[
 const RUNS_RASP: &str = "already runs a rasp pipeline";
 
 fn removes_too_much(words: &[String]) -> bool {
-    words.iter().skip(1).filter(|word| !word.starts_with('-')).any(|target| {
-        let target = target.trim_end_matches('/');
-        target.is_empty()
-            || matches!(target, "." | "*" | "./*" | ".git" | "~")
-            || target.starts_with(['/', '~', '$', '%', '\\'])
-            || target.contains("..")
-            || target.get(1..2) == Some(":")
-    })
+    words
+        .iter()
+        .skip(1)
+        .filter(|word| !word.starts_with('-'))
+        .any(|target| {
+            let target = target.trim_end_matches('/');
+            target.is_empty()
+                || matches!(target, "." | "*" | "./*" | ".git" | "~")
+                || target.starts_with(['/', '~', '$', '%', '\\'])
+                || target.contains("..")
+                || target.get(1..2) == Some(":")
+        })
 }
 
 fn program(word: &str) -> &str {
@@ -195,14 +309,19 @@ fn risk_of(words: &[String]) -> Option<&'static str> {
     if matches!(name, "rm" | "rmdir" | "del" | "Remove-Item") && removes_too_much(words) {
         return Some("deletes files outside a named folder of the project");
     }
-    if rest.iter().any(|word| matches!(word.as_str(), "--dry-run" | "--snapshot")) {
+    if rest
+        .iter()
+        .any(|word| matches!(word.as_str(), "--dry-run" | "--snapshot"))
+    {
         return None;
     }
     let is_risky = |risk: &&Risk| {
         let hits = |word: &String| {
             risk.any.iter().any(|wanted| {
                 word == wanted
-                    || word.split([':', '-', '_']).any(|part| part == *wanted) && !word.starts_with('-') && !word.contains(['/', '.', '='])
+                    || word.split([':', '-', '_']).any(|part| part == *wanted)
+                        && !word.starts_with('-')
+                        && !word.contains(['/', '.', '='])
             })
         };
         risk.programs.contains(&name) && (risk.any.is_empty() || rest.iter().any(hits))
@@ -211,8 +330,21 @@ fn risk_of(words: &[String]) -> Option<&'static str> {
 }
 
 const READS_GIT: &[&str] = &[
-    "diff", "status", "log", "rev-parse", "ls-files", "show", "describe", "grep", "submodule",
-    "merge-base", "cat-file", "rev-list", "shortlog", "version", "--version",
+    "diff",
+    "status",
+    "log",
+    "rev-parse",
+    "ls-files",
+    "show",
+    "describe",
+    "grep",
+    "submodule",
+    "merge-base",
+    "cat-file",
+    "rev-list",
+    "shortlog",
+    "version",
+    "--version",
 ];
 
 fn changes_git(words: &[String]) -> bool {
@@ -237,7 +369,10 @@ pub(super) fn risk(script: &str) -> Option<String> {
         downloads
             && parts.any(|part| {
                 let first = part.split_whitespace().find(|word| *word != "sudo");
-                matches!(first.map(program), Some("sh" | "bash" | "zsh" | "python" | "python3" | "node"))
+                matches!(
+                    first.map(program),
+                    Some("sh" | "bash" | "zsh" | "python" | "python3" | "node")
+                )
             })
     });
     if pipes_download_to_shell {
@@ -301,7 +436,10 @@ pub(super) fn install(line: &str) -> Option<Install> {
         "go" if rest != ["mod", "download"] => return None,
         "dart" | "flutter" if rest != ["pub", "get"] => return None,
         "npm" | "pnpm" | "yarn" | "bun"
-            if rest.iter().skip(1).any(|word| !word.starts_with('-') || matches!(*word, "-g" | "--global")) =>
+            if rest
+                .iter()
+                .skip(1)
+                .any(|word| !word.starts_with('-') || matches!(*word, "-g" | "--global")) =>
         {
             return None;
         }
@@ -317,8 +455,7 @@ pub(super) fn install(line: &str) -> Option<Install> {
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     let mut installs = Vec::new();
     let is_plain = step.env.is_empty()
-        && !step.python
-        && !step.pwsh
+        && matches!(step.lang, Lang::Shell | Lang::Bash)
         && !step.may_fail
         && step.only_on.is_none();
     if !is_plain {
@@ -327,13 +464,13 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     let mut rest: Vec<&str> = step.run.lines().collect();
     while let Some(first) = rest.first() {
         if first.trim().is_empty() {
-            rest.remove(0);
+            _ = rest.remove(0);
         } else if let Some(found) = install(first) {
             installs.push(Install {
                 dir: step.dir.clone(),
                 ..found
             });
-            rest.remove(0);
+            _ = rest.remove(0);
         } else {
             break;
         }
@@ -351,11 +488,23 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
 }
 
 const WRITES: &[&str] = &[
-    "build", "bundle", "compile", "generate", "gen", "codegen", "install", "package", "pack", "assemble", "prepare", "docs", "ci",
+    "build", "bundle", "compile", "generate", "gen", "codegen", "install", "package", "pack",
+    "assemble", "prepare", "docs", "ci",
 ];
 
 const ALWAYS_WRITE: &[&str] = &[
-    "make", "just", "task", "mvn", "mvnw", "gradle", "gradlew", "dotnet", "cmake", "ninja", "msbuild", "xcodebuild",
+    "make",
+    "just",
+    "task",
+    "mvn",
+    "mvnw",
+    "gradle",
+    "gradlew",
+    "dotnet",
+    "cmake",
+    "ninja",
+    "msbuild",
+    "xcodebuild",
 ];
 
 const LOCKED: &[&str] = &["echo", "cargo", "go", "bazel", "cd", "mkdir", "test", "["];
@@ -366,17 +515,28 @@ pub(super) fn writes(script: &str) -> bool {
         !LOCKED.contains(&name)
             && (ALWAYS_WRITE.contains(&name)
                 || words.iter().any(|word| {
-                    word.split([':', '-', '_', '.', '/']).any(|part| WRITES.contains(&part))
+                    word.split([':', '-', '_', '.', '/'])
+                        .any(|part| WRITES.contains(&part))
                 }))
     })
 }
 
 pub(super) fn depends_on_the_day(script: &str) -> bool {
-    const FRESH: &[&str] = &["audit", "outdated", "deny", "advisories", "lychee", "snyk", "safety", "osv-scanner", "trivy", "grype"];
-    commands(script)
-        .iter()
-        .flatten()
-        .any(|word| word.split([':', '-']).any(|part| FRESH.contains(&part)) || FRESH.contains(&word.as_str()))
+    const FRESH: &[&str] = &[
+        "audit",
+        "outdated",
+        "deny",
+        "advisories",
+        "lychee",
+        "snyk",
+        "safety",
+        "osv-scanner",
+        "trivy",
+        "grype",
+    ];
+    commands(script).iter().flatten().any(|word| {
+        word.split([':', '-']).any(|part| FRESH.contains(&part)) || FRESH.contains(&word.as_str())
+    })
 }
 
 #[cfg(test)]
@@ -448,10 +608,26 @@ mod tests {
 
     #[test]
     fn installs_are_whole_lines_without_packages() {
-        for line in ["npm ci", "yarn", "yarn install --immutable", "pip install -r requirements.txt", "python -m pip install -e .", "go mod download", "npm ci --ignore-scripts"] {
+        for line in [
+            "npm ci",
+            "yarn",
+            "yarn install --immutable",
+            "pip install -r requirements.txt",
+            "python -m pip install -e .",
+            "go mod download",
+            "npm ci --ignore-scripts",
+        ] {
             assert!(install(line).is_some(), "{line}");
         }
-        for line in ["npm install left-pad", "npm test", "cd web && npm ci", "yarn build", "FOO=1 npm ci", "go mod tidy", "npm run ci"] {
+        for line in [
+            "npm install left-pad",
+            "npm test",
+            "cd web && npm ci",
+            "yarn build",
+            "FOO=1 npm ci",
+            "go mod tidy",
+            "npm run ci",
+        ] {
             assert!(install(line).is_none(), "{line}");
         }
     }

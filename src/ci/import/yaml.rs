@@ -6,9 +6,9 @@ use serde_yaml_ng::Value as Yaml;
 pub(super) fn parse(text: &str, shown: &str) -> Result<Yaml> {
     let mut value: Yaml = serde_yaml_ng::from_str(text)
         .with_context(|| format!("{shown} is not valid YAML; nothing was written"))?;
-    value
-        .apply_merge()
-        .with_context(|| format!("{shown} has a merge key rasp cannot read; nothing was written"))?;
+    value.apply_merge().with_context(|| {
+        format!("{shown} has a merge key rasp cannot read; nothing was written")
+    })?;
     Ok(value)
 }
 
