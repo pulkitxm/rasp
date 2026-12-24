@@ -552,7 +552,7 @@ fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_p
         ("src/whole.cpp", whole("src").as_bytes()),
         ("src/slip.cpp", SLIP.as_bytes()),
     ]);
-    std::fs::create_dir(root.join("build")).unwrap();
+    std::fs::create_dir_all(root.join("build")).unwrap();
     let entry = |file: &str| {
         serde_json::json!({
             "directory": root.join("build"),
