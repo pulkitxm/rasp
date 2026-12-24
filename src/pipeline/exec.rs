@@ -260,14 +260,14 @@ fn quiet_stderr(stderr: &str) -> String {
         })
 }
 
-struct Rebase {
+pub(crate) struct Rebase {
     root: PathBuf,
     files: HashMap<PathBuf, PathBuf>,
     canonical: Canonical,
 }
 
 impl Rebase {
-    fn new(root: &Path) -> Self {
+    pub(crate) fn new(root: &Path) -> Self {
         Self {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
             files: HashMap::new(),
@@ -275,7 +275,7 @@ impl Rebase {
         }
     }
 
-    fn path(&mut self, path: &str, child_root: &Path) -> String {
+    pub(crate) fn path(&mut self, path: &str, child_root: &Path) -> String {
         let candidate = Path::new(path);
         let absolute = if candidate.is_absolute() {
             candidate.to_path_buf()

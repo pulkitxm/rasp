@@ -36,6 +36,7 @@ mod i18n;
 mod jvm_package;
 mod lang;
 mod loc;
+mod memory;
 mod migrate;
 mod output;
 #[cfg(feature = "js")]
@@ -61,6 +62,7 @@ mod skipped;
 mod slash;
 mod spell;
 mod style;
+mod survey;
 mod tools;
 mod workspaces;
 mod write;

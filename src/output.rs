@@ -607,7 +607,7 @@ pub(crate) fn sarif_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
     serde_json::from_slice(&buffer).unwrap_or(serde_json::Value::Null)
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Others {
     pub(crate) changed: usize,
     pub(crate) failed: usize,

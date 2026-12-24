@@ -1,3 +1,4 @@
+mod entered;
 mod path_order;
 mod tracked;
 mod walk;
@@ -18,7 +19,7 @@ use regex::Regex;
 use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
-use crate::jvm_package::is_jvm_package;
+pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
@@ -149,6 +150,8 @@ impl std::fmt::Display for Unsaved {
 }
 
 impl std::error::Error for Unsaved {}
+
+pub(crate) type Found = (Vec<Diagnostic>, Vec<ToolFailure>);
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
@@ -497,11 +500,22 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
     is_pruned_dir(start, dir, false)
 }
 
-fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
-    is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
+pub(crate) use entered::{entered, note_entered};
+pub(crate) use path_order::sort as sort_by_path;
+pub(crate) use tracked::index_asked_for;
+pub(crate) use walk::{VIRTUALENV, is_virtualenv};
+
+pub(crate) fn asks_git(folder: &Path) -> bool {
+    folder
+        .file_name()
+        .is_some_and(|name| OUTPUT_DIRS.iter().any(|output| name == *output))
 }
 
-fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
+fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+    is_pruned_name(start, dir, vendored) || is_virtualenv(dir)
+}
+
+pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
@@ -544,9 +558,12 @@ pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {
+    has_vendored_name(dir) && !is_jvm_package(dir)
+}
+
+pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
-        && !is_jvm_package(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -661,7 +678,9 @@ pub(crate) fn walk_by(
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };
-        found.append(&mut walk.run());
+        let mut inside = walk.run();
+        entered::enter(start, &inside);
+        found.append(&mut inside);
     }
     found
 }
@@ -693,7 +712,7 @@ impl<'a> Scope<'a> {
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
 )]
-fn is_regular_file(file_type: std::fs::FileType) -> bool {
+pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 

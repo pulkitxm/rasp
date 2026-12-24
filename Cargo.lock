@@ -4466,7 +4466,6 @@ dependencies = [
  "etcetera",
  "faccess",
  "fancy-regex 0.21.0",
- "filedescriptor",
  "flate2",
  "globset",
  "grep-searcher",
@@ -4497,6 +4496,7 @@ dependencies = [
  "oxc_str",
  "percent-encoding",
  "portable-pty",
+ "postcard",
  "process-wrap",
  "proptest",
  "quick-xml",
@@ -4863,6 +4863,7 @@ dependencies = [
  "clap_complete_command",
  "clearscreen",
  "colored",
+ "fern",
  "filetime",
  "globwalk",
  "ignore",
@@ -4905,6 +4906,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "twox-hash",
  "walkdir",
 ]
 

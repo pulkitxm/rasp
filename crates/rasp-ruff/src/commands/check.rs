@@ -28,6 +28,7 @@ use ruff_workspace::resolver::{
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::reach::Reach;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -38,6 +39,7 @@ pub(crate) fn check(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     // Collect all the Python files to check.
     let start = Instant::now();
@@ -73,7 +75,11 @@ pub(crate) fn check(
 
     // Load the caches.
     let caches = if cache.is_enabled() {
-        Some(PackageCacheMap::init(&package_roots, &resolver))
+        Some(PackageCacheMap::init(
+            &package_roots,
+            &resolver,
+            root_project.project.settings.linter.preview,
+        ))
     } else {
         None
     };
@@ -116,6 +122,7 @@ pub(crate) fn check(
                     noqa,
                     fix_mode,
                     unsafe_fixes,
+                    recalls,
                 )
                 .map_err(|e| {
                     (Some(path.to_path_buf()), {
@@ -185,6 +192,16 @@ pub(crate) fn check(
             .cmp(&b.rendering_sort_key(&context))
     });
 
+    if recalls && noqa.is_enabled() && fix_mode.is_generate() {
+        all_diagnostics.reach = caches.as_ref().and_then(|caches| {
+            Some(Reach {
+                modules: caches.modules()?,
+                links: caches.links(),
+                ..Reach::of(&paths, &resolver)
+            })
+        });
+    }
+
     // Store the caches.
     caches.persist()?;
 
@@ -207,6 +224,7 @@ fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     let result = catch_unwind(|| {
         crate::diagnostics::lint_path(
@@ -219,6 +237,7 @@ fn lint_path(
             noqa,
             fix_mode,
             unsafe_fixes,
+            recalls,
         )
     });
 
