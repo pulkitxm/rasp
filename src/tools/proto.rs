@@ -5,14 +5,14 @@ use std::process::Output;
 use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use etcetera::BaseStrategy as _;
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found};
-use crate::child::Limits;
+use super::{FileFailure, Found, run_tool_with};
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -62,45 +62,78 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
-fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, limits: Limits) -> Result<Output> {
-    static PATH: OnceLock<Option<OsString>> = OnceLock::new();
+fn run(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: Option<&Path>,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    static SETTINGS: OnceLock<Vec<(&str, PathBuf)>> = OnceLock::new();
     let binary = BUF.binary()?;
-    let path = PATH
-        .get_or_init(|| path_with_diff(&binary))
+    let settings: Vec<(&str, &Path)> = SETTINGS
+        .get_or_init(|| settings(&binary))
         .iter()
-        .map(|path| ("PATH", path.as_ref()))
-        .collect::<Vec<_>>();
-    super::run_tool_with(&BUF, args, &path, stdin, dir, limits)
+        .map(|(name, value)| (*name, value.as_path()))
+        .collect();
+    run_tool_with(&BUF, args, &settings, stdin, dir, limits)
 }
 
-fn path_with_diff(binary: &Path) -> Option<OsString> {
-    if crate::child::on_path("diff").is_some() {
-        return None;
+fn settings(binary: &Path) -> Vec<(&'static str, PathBuf)> {
+    let own = || own_folder().and_then(|folder| std::path::absolute(folder).ok());
+    let mut settings = Vec::new();
+    let mut path: Vec<PathBuf> = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    let diff = format!("diff{}", std::env::consts::EXE_SUFFIX);
+    if !path.iter().any(|dir| dir.join(&diff).is_file())
+        && let Some(folder) = own().map(|own| own.join("path"))
+        && stand_in(binary, &folder, &diff).is_ok()
+    {
+        path.push(folder);
+        settings.extend(std::env::join_paths(path).map(|path| ("PATH", path.into())));
     }
-    let beside = BUF.installed_path().ok();
-    let folder = beside
-        .as_deref()
-        .and_then(Path::parent)
-        .into_iter()
-        .chain(super::cache_home::dir())
-        .map(|dir| dir.join("buf-diff"))
-        .find(|dir| stand_in(binary, dir).is_ok())?;
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::join_paths(std::env::split_paths(&path).chain([folder])).ok()
+    if std::env::var_os("BUF_CACHE_DIR").is_none_or(|dir| dir.is_empty()) {
+        let cache = etcetera::choose_base_strategy()
+            .ok()
+            .map(|base| base.cache_dir().join("buf"))
+            .filter(|dir| dir.join("v3").is_dir() || writable(dir))
+            .or_else(|| own().map(|own| own.join("cache")));
+        settings.extend(cache.map(|cache| ("BUF_CACHE_DIR", cache)));
+    }
+    settings
 }
 
-fn stand_in(binary: &Path, folder: &Path) -> std::io::Result<()> {
-    let diff = folder.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
-    if diff.is_file() {
+fn own_folder() -> Option<PathBuf> {
+    let installed = BUF.installed_path().ok();
+    let beside = installed.as_deref().and_then(Path::parent);
+    let cached = crate::cache::base_dir(Path::new("."))
+        .and_then(|results| Some(results.parent()?.join(format!("buf-{}", BUF.version))));
+    beside
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(cached)
+        .find(|dir| writable(dir))
+}
+
+fn stand_in(binary: &Path, folder: &Path, name: &str) -> std::io::Result<()> {
+    let target = folder.join(name);
+    if target.is_file() {
         return Ok(());
     }
     std::fs::create_dir_all(folder)?;
-    drop(std::fs::remove_file(&diff));
-    #[cfg(unix)]
-    let linked = std::os::unix::fs::symlink(std::path::absolute(binary)?, &diff);
-    #[cfg(not(unix))]
-    let linked = std::fs::hard_link(binary, &diff);
-    linked.or_else(|error| if diff.is_file() { Ok(()) } else { Err(error) })
+    let binary = binary.canonicalize()?;
+    if std::fs::hard_link(&binary, &target).is_ok() || target.is_file() {
+        return Ok(());
+    }
+    let staging = tempfile::tempdir_in(folder)?;
+    let copy = staging.path().join(name);
+    _ = std::fs::copy(binary, &copy)?;
+    std::fs::rename(copy, target)
+}
+
+fn writable(dir: &Path) -> bool {
+    std::fs::create_dir_all(dir).is_ok() && tempfile::tempfile_in(dir).is_ok()
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -109,7 +142,12 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         "format".to_owned(),
         format!("--stdin-filepath={}", name.to_string_lossy()),
     ];
-    let output = run(&args, Some(text), path.parent(), Limits::per_file(1))?;
+    let output = run(
+        &args,
+        Some(text),
+        path.parent(),
+        crate::child::Limits::per_file(1),
+    )?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
     }
@@ -299,7 +337,13 @@ type Outcome<T> = std::result::Result<T, String>;
 fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Annotation>>> {
     let mut args = vec!["lint".to_owned(), "--error-format=json".to_owned()];
     args.extend(only.iter().map(|file| format!("--path={file}")));
-    let output = match run(&args, None, Some(dir), Limits::per_file(files)) {
+    let run = run(
+        &args,
+        None,
+        Some(dir),
+        crate::child::Limits::per_file(files),
+    );
+    let output = match run {
         Ok(output) => output,
         Err(error) => return Ok(Err(error.downcast::<crate::child::Stopped>()?.to_string())),
     };
