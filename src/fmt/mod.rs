@@ -747,7 +747,9 @@ impl FileOutcome {
         match std::fs::read(path) {
             Ok(bytes) => Self::Skipped(Skipped::new(
                 rel,
-                not_text(rel, &bytes).unwrap_or("changed while rasp was running"),
+                not_text(rel, &bytes)
+                    .or_else(|| engine::is_binary(&bytes).then_some("contains a NUL byte"))
+                    .unwrap_or("changed while rasp was running"),
             )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
                 Skipped::by_design(rel, "was removed while rasp was running"),

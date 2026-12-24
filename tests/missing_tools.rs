@@ -35,7 +35,8 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 30] = [
+const OVERRIDES: [&str; 31] = [
+    "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
     "RASP_CARGO",
@@ -1500,4 +1501,51 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
             ran.both()
         );
     }
+}
+
+#[test]
+fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
+    let project = Bare::new(&[
+        ("bin.rs", "\0\u{1}"),
+        ("README.ru", "text\n"),
+        ("good.json", "{}\n"),
+    ]);
+    std::fs::write(project.root.join("latin.dart"), b"\xff\xfex = 1\n").unwrap();
+    for args in [&["fmt", "--check"][..], &["fmt"]] {
+        let ran = project.rasp(args);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(0), "{args:?}: {both}");
+        assert!(!both.contains("is not installed"), "{args:?}: {both}");
+        assert!(both.contains("bin.rs contains a NUL byte"), "{both}");
+        assert!(both.contains("latin.dart could not be read"), "{both}");
+    }
+}
+
+#[test]
+fn ruby_that_only_looks_left_out_needs_rubocop() {
+    let config = "AllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/schema.rb\n    - \"one/**\"\n    - \"two.rb/**/*\"\n";
+    let named = [
+        "config.ru",
+        "db/other.rb",
+        "ex/.hidden/a.rb",
+        "one/deep/a.rb",
+        "two.rb",
+    ];
+    let project = Bare::new(&[
+        (".rubocop.yml", config),
+        ("ex/deep/a.rb", "x  =  1\n"),
+        ("db/schema.rb", "x  =  1\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    for name in named {
+        project.write(name, "x  =  1\n");
+    }
+    let ran = project.rasp(&["fmt", "--check"]);
+    let both = ran.both();
+    assert_eq!(ran.code, Some(2), "{both}");
+    for name in named {
+        assert!(both.contains(&format!("failed {name}  ")), "{name}: {both}");
+    }
+    assert_eq!(both.matches("failed ").count(), named.len(), "{both}");
 }

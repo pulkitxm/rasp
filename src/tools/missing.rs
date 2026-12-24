@@ -116,6 +116,9 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
     let name = path.file_name()?.to_string_lossy();
     let name = name.as_ref();
     let (formatter, program) = if ruby::is_ruby(name) {
+        if is_russian_document(name) {
+            return None;
+        }
         (Formatter::Rubocop, &RUBOCOP)
     } else if rust::is_rust(name) {
         (Formatter::Rustfmt, &RUSTFMT)
@@ -143,6 +146,11 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
             install: program.install,
         })
     })
+}
+
+fn is_russian_document(name: &str) -> bool {
+    name.starts_with(char::is_uppercase)
+        && Path::new(name).extension().is_some_and(|ext| ext == "ru")
 }
 
 pub(super) fn skipped_as(program: &str) -> String {
