@@ -10,6 +10,7 @@ mod erb;
 mod external_cache;
 #[cfg(feature = "js")]
 mod liquid_code;
+#[cfg(feature = "js")]
 mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;

@@ -16,9 +16,8 @@ struct Block {
 
 struct Kept<'a> {
     code: &'a str,
-    line: &'a str,
+    moves_from: Option<&'a str>,
     placeholder: String,
-    moves: bool,
 }
 
 static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -49,9 +48,8 @@ pub(super) fn format_markdown<E>(
         hidden.push_str(&placeholder);
         kept.push(Kept {
             code,
-            line: last_line(text.get(..range.start).unwrap_or_default()),
+            moves_from: moves.then(|| last_line(text.get(..range.start).unwrap_or_default())),
             placeholder,
-            moves,
         });
         at = range.end;
     }
@@ -62,7 +60,7 @@ pub(super) fn format_markdown<E>(
 
 fn blocks(text: &str) -> Vec<Block> {
     let code = code_blocks(text);
-    let shortcodes = shortcodes::blocks(text);
+    let shortcodes = shortcodes::blocks(text, &code);
     let mut blocks: Vec<Block> = [(code, false), (shortcodes, true)]
         .into_iter()
         .flat_map(|(ranges, moves)| ranges.into_iter().map(move |range| Block { range, moves }))
@@ -102,7 +100,10 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
         let block = open
             .captures(line)
             .and_then(|tag| Some((tag.get(0)?.start(), tag.get(1)?)))
-            .filter(|(at, _)| !code_spans(line).iter().any(|span| span.contains(at)))
+            .filter(|(at, _)| {
+                !line.get(..*at).unwrap_or_default().contains('`')
+                    || !code_spans(line).iter().any(|span| span.contains(at))
+            })
             .and_then(|(at, name)| {
                 let after = start + name.end();
                 close
@@ -139,20 +140,36 @@ fn placeholder(code: &str, mark: char) -> String {
 }
 
 fn last_line(text: &str) -> &str {
-    text.rsplit('\n').next().unwrap_or_default()
+    text.rsplit(['\n', '\r']).next().unwrap_or_default()
+}
+
+fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") {
+        "\r\n"
+    } else if text.contains('\r') && !text.contains('\n') {
+        "\r"
+    } else {
+        "\n"
+    }
 }
 
 fn restore(formatted: &str, kept: &[Kept<'_>], mark: char) -> Option<String> {
     let mut out = String::with_capacity(formatted.len());
     let mut rest = formatted;
+    let ending = line_ending(formatted);
     for block in kept {
         let (before, after) = rest.split_once(block.placeholder.as_str())?;
         out.push_str(before);
-        let moved = block
-            .moves
-            .then(|| shortcodes::moved(block.code, block.line, last_line(&out)))
-            .flatten();
-        out.push_str(moved.as_deref().unwrap_or(block.code));
+        let mut code = block.code.replace("\r\n", "\n");
+        if let Some(from) = block.moves_from
+            && let Some(moved) = shortcodes::moved(&code, from, last_line(&out))
+        {
+            code = moved;
+        }
+        if ending != "\n" {
+            code = code.replace('\n', ending);
+        }
+        out.push_str(&code);
         rest = after;
     }
     out.push_str(rest);
