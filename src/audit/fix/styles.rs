@@ -436,7 +436,7 @@ fn nested(parent: &str, prelude: &str) -> Option<String> {
     Some(whole)
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, PartialEq, Eq)]
 enum Key {
     Id(String),
     Class(String),

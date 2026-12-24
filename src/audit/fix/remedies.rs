@@ -1644,6 +1644,10 @@ fn is_unclear(styles: &Styles) -> bool {
         .iter()
         .any(|properties| styles.unclear(properties))
         || styles.unclear(&[
+            "contain",
+            "container-type",
+            "content-visibility",
+            "object-view-box",
             "display",
             "all",
             "aspect-ratio",
@@ -1761,7 +1765,11 @@ fn points_at_any(script: &Script) -> bool {
             r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|originalTarget|currentNode|(?:next|anchor|focus)Node|addedNodes|singleNodeValue|snapshotItem|iterateNext)\b",
             r"|\bdocument\.all\b|\.(?:(?:next|prev)(?:All|Until)?|siblings|parent|children|contents)\(|\.path\[",
             r#"|\[["'`](?:(?:currentT|t)arget|images|children|(?:first|last)(?:Element)?Child)["'`]\]"#,
-            r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*(?:[,}]|:\s*[\w${\[])",
+            r#"|\b(?:getElement\w+|querySelector(?:All)?|\$)\(\s*(?:["'][^"'\n]*["']\s*\+|`[^`\n]*\$\{|[\w$.\[\]]+\s*(?:\+|\)\??\.(?:src|setAttribute)))"#,
+            r"|\{[^{}]*\b(?:images|children|(?:first|last)(?:Element)?Child)\b[^{}]*\}\s*=[^=]",
+            r#"|\.(?:currentT|t)arget\b\s*(?:[^\s=.]|\.(?:[^c]|c[^l]|cl[^o])|={2,3}\s*[^"'`\s=]|$)"#,
+            r#"|["'`][^"'`\n]*(?:>\s*\*|:(?:first|last|only)-child|:nth-[\w-]+\([^"'`\n]*\))\s*["'`]|\bbody\.innerHTML\b"#,
+            r"|[(,{]\s*(?:currentT|t)arget\s*(?:[,}]|:\s*[\w${\[])",
         ),
     ) || reaches_inside(script)
         || selects_tag(script, "img")
@@ -1787,7 +1795,7 @@ fn selects_tag(script: &str, name: &str) -> bool {
                     let tag = part.split(['.', '#', ':', '[']).next().unwrap_or_default();
                     tag == "*"
                         || tag.eq_ignore_ascii_case(name)
-                        || part.starts_with(':') && part != ":root"
+                        || part.starts_with(':') && ![":checked", ":focus", ":root", ":scope"].contains(&part)
                 })
         })
 }
@@ -1816,13 +1824,14 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    acts_on(entry, image, "swaps", swaps)
-        || entry.recall("swaps beside", || {
-            entry
-                .scripts
-                .iter()
-                .any(|script| swaps(script) && points_at_any(script))
-        })
+    acts_on(entry, image, "swaps", |script| {
+        swaps(script) || may_swap(script)
+    }) || entry.recall("swaps beside", || {
+        entry
+            .scripts
+            .iter()
+            .any(|script| swaps(script) && points_at_any(script))
+    })
 }
 
 fn swaps(script: &Script) -> bool {
@@ -1830,10 +1839,23 @@ fn swaps(script: &Script) -> bool {
     script.matches(
         &SWAPS,
         concat!(
-            r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
-            r#"|\b(?:set|setAttributeNS|attr|prop)\([^()]*,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b"#,
+            r#"(?:\[|(?:setAttribute|[^e])\()\s*["'`](?i:src(?:set)?)["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||&&|\?\?|\+)=)"#,
+            r"|\bbody\.innerHTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
+            r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
+        ),
+    )
+}
+
+fn may_swap(script: &Script) -> bool {
+    static MAY: Shape = OnceLock::new();
+    script.matches(
+        &MAY,
+        concat!(
+            r#"\bsetAttribute\(\s*(?:[\w$.]+\s*[,?(\[]|[^"'`\w$\s])"#,
+            r#"|(?s)\bsrc(?:set)?["'`]?\s*:.*\bassign\(|(?-s)\?\s*["'`]src(?:set)?["'`]"#,
+            r"|\b(?:inner|outer)HTML\s*=[^=;\n]*\.(?:replace(?:All)?|split)\(",
         ),
     )
 }

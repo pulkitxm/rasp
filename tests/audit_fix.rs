@@ -4819,6 +4819,24 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         ("onclick=\"swap(this)\"", "function swap(i){i.src=u}", false),
         ("id=\"big\"", "big.srcset=\"b.png 1x\"", false),
         ("id=\"big\"", "big.setAttribute(\"srcset\",u)", false),
+        ("id=\"big\"", "big.setAttribute(\"SRC\",u)", false),
+        ("id=\"big\"", "big.setAttribute(name,u)", false),
+        (
+            "id=\"big\"",
+            "big.setAttribute(far?\"data-src\":\"src\",u)",
+            false,
+        ),
+        (
+            "id=\"big\"",
+            "const s=[{ src:u }];Object.assign(big,s[0])",
+            false,
+        ),
+        (
+            "id=\"big\"",
+            "big.outerHTML=big.outerHTML.replace(\"a\",\"b\")",
+            false,
+        ),
+        ("id=\"big\"", "open(big.getAttribute(\"src\"))", true),
         (
             "data-main",
             "document.querySelector(\"[data-other]\").src=u",
@@ -4859,6 +4877,26 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
 }
 
 #[test]
+fn a_script_that_plays_a_film_and_reads_a_link_keeps_a_size_safe() {
+    let load = "const s=document.createElement(\"video\");s.src=u;";
+    for script in [
+        "a.target=\"_blank\"",
+        "if(a.target===\"_blank\")go()",
+        "open({ target:\"_blank\" })",
+        "document.querySelector(\":root\").lang=l",
+        "document.querySelector(\":scope > a\").focus()",
+        "go(a.targetUrl)",
+        "on(\"click\",e=>{if(!e.target.closest(\".menu\"))shut()})",
+        "document.querySelector(\"input:checked\").value",
+        "document.querySelector(\":focus\").blur()",
+        "document.getElementById(\"menu\").focus()",
+    ] {
+        let (sized, output) = sizes_beside("", &format!("{load}{script}"));
+        assert!(sized, "{script}: {output}");
+    }
+}
+
+#[test]
 fn a_script_that_may_reach_any_image_needs_a_yes() {
     for script in [
         "document.querySelector(\"h1\").nextElementSibling.src=u",
@@ -4874,6 +4912,18 @@ fn a_script_that_may_reach_any_image_needs_a_yes() {
         "$(\"h1\").nextAll().attr(\"src\",u)",
         "const w=document.createTreeWalker(document.body,1);w.nextNode().src=u",
         "document[\"images\"][0].src=u",
+        "const one=s=>document.querySelector(s);one(\"main > *\").src=u",
+        "document.body.innerHTML=document.body.innerHTML.replace(\"a\",\"b\")",
+        "document.getElementById(\"slide\"+n).src=u",
+        "document.getElementById(`slide${n}`).src=u",
+        "document.querySelector(name).src=u",
+        "const { images }=document;images[0].src=u",
+        "const { children:[i] }=document.querySelector(\"p\");i.src=u",
+        "on(\"click\",e=>{Reflect.set(near(e.target),\"src\",u)})",
+        "const k=\"src\";document.querySelector(\"h1\").nextElementSibling[k]=u",
+        "document.activeElement.src=u",
+        "on(\"click\",e=>{e.composedPath()[0].src=u})",
+        "document.all[9].src=u",
         "getSelection().anchorNode.src=u",
         "on(\"click\",e=>{Reflect.set(e.target,\"src\",u)})",
         "on(\"click\",e=>{e.target.setAttributeNS(null,\"src\",u)})",
