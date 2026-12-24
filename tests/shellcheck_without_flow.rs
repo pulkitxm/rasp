@@ -243,3 +243,51 @@ exec "{}" "$@"
     assert_eq!((again, runs), (found, first));
     assert!(renamed[0].contains("201 MiB"), "{renamed:?}");
 }
+
+#[test]
+fn a_script_that_crashes_shellcheck_is_named_wherever_it_stands() {
+    let tools = tempfile::tempdir().unwrap();
+    let shellcheck = tools.path().join("shellcheck");
+    let script = r#"#!/bin/sh
+echo run >> "$RUNS"
+case "$*" in *zz*) echo broken >&2; exit 9 ;; esac
+case "$*" in *aa.sh*) echo '{"comments":[{"file":"aa.sh","line":2,"endLine":2,"column":1,"endColumn":2,"level":"info","code":2046,"message":"found","fix":null}]}'; exit 1 ;; esac
+echo '{"comments":[]}'
+"#;
+    std::fs::write(&shellcheck, script).unwrap();
+    std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (scripts, starts) in [(256, 259), (257, 3)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for at in 0..scripts - 2 {
+            std::fs::write(root.join(format!("b{at:03}.sh")), "#!/bin/sh\necho 1\n").unwrap();
+        }
+        for name in ["aa.sh", "zz.sh"] {
+            std::fs::write(root.join(name), "#!/bin/sh\necho 1\n").unwrap();
+        }
+        let runs = tools.path().join(format!("runs{scripts}"));
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_SHELLCHECK", &shellcheck)
+            .env("RUNS", &runs)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let failed = report["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{scripts}: {failed:?}");
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("could not lint zz.sh: shellcheck failed: broken"),
+            "{scripts}: {message}"
+        );
+        let found = report["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{scripts}: {found:?}");
+        assert_eq!(output.status.code(), Some(1));
+        let started = std::fs::read_to_string(&runs).unwrap();
+        assert!(started.lines().count() <= starts, "{scripts}");
+    }
+}

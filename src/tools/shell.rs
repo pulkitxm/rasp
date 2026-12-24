@@ -313,11 +313,30 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         drop(SHELLCHECK.binary()?);
     }
     let mut linted = Linted::default();
+    let mut crashed = Vec::new();
+    let mut ran = false;
     for chunk in rels.chunks(256) {
         match check(root, chunk, &BTreeSet::new(), Flow::Followed) {
-            Ok(found) => linted.found.extend(found),
-            Err(_) => lint_apart(root, chunk, &rels, &mut linted)?,
+            Ok(found) => {
+                linted.found.extend(found);
+                ran = true;
+            }
+            Err(error) => {
+                let failed = lint_apart(root, chunk, &rels, error, &mut linted)?;
+                ran |= failed.is_empty();
+                crashed.extend(failed);
+            }
         }
+    }
+    if !ran && let Some((_, error)) = crashed.pop() {
+        return Err(error);
+    }
+    for (script, error) in crashed {
+        linted.failed.push(FileFailure {
+            tool: SHELLCHECK.name,
+            path: script.clone(),
+            reason: Cause::from(&error).reason,
+        });
     }
     Ok(linted)
 }
@@ -375,19 +394,27 @@ fn together<'a>(
         .collect())
 }
 
-fn lint_apart(
+fn lint_apart<'a>(
     root: &Path,
-    scripts: &[String],
+    scripts: &'a [String],
     every: &[String],
+    error: anyhow::Error,
     linted: &mut Linted,
-) -> Result<()> {
-    let alone = scripts.iter().map(|script| (script, BTreeSet::new()));
-    let mut alone = each(root, alone.collect(), Flow::Followed)?;
+) -> Result<Vec<(&'a String, anyhow::Error)>> {
+    let alone = if let [script] = scripts {
+        vec![(script, Err(error))]
+    } else {
+        let alone = scripts.iter().map(|script| (script, BTreeSet::new()));
+        each(root, alone.collect(), Flow::Followed)?
+    };
     if alone.iter().all(|(_, run)| {
         run.as_ref()
             .is_err_and(|error| !error.is::<crate::child::Stopped>())
     }) {
-        return alone.pop().map_or(Ok(()), |(_, run)| run.map(drop));
+        let crashed = alone.into_iter();
+        return Ok(crashed
+            .filter_map(|(script, run)| Some((script, run.err()?)))
+            .collect());
     }
     let sources = Sources::read(root, every);
     let mut causes: BTreeMap<&String, Cause> = BTreeMap::new();
@@ -445,7 +472,7 @@ fn lint_apart(
             reason: cause.reason,
         });
     }
-    Ok(())
+    Ok(Vec::new())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

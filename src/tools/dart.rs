@@ -183,6 +183,11 @@ fn parsed(file: &Path) -> Option<Options> {
     serde_yaml_ng::from_str(&text).ok()
 }
 
+fn is_unreadable(file: &Path) -> bool {
+    crate::engine::read_text(file)
+        .is_ok_and(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).is_err())
+}
+
 fn excluded(options: Options) -> Option<globset::GlobSet> {
     let mut set = globset::GlobSetBuilder::new();
     for pattern in options.analyzer?.exclude? {
@@ -437,13 +442,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .into_iter()
         .map(|dir| crate::engine::relative(root, &dir.join(OPTIONS)))
         .collect();
-    let analyzed = dart_runs::analyze(runs, |run| {
+    let analyze = |run: &[Target]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(run.iter().map(|target| target.path.display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let limits = crate::child::Limits::per_file(dart_runs::size(run));
         analyzed(&self::run(&args, None, root, limits)?)
-    })?;
+    };
+    let mut analyzed = dart_runs::analyze(runs, analyze)?;
+    let lines = analyzed.texts.iter().flat_map(|text| text.lines());
+    let reported: BTreeSet<String> = lines
+        .filter(|line| line.starts_with("ERROR|") && line.contains(OPTIONS))
+        .filter_map(|line| Some(finding(root, line)?.path))
+        .collect();
+    let unread: Vec<Target> = options
+        .difference(&reported)
+        .map(|rel| root.join(rel))
+        .filter(|file| is_unreadable(file))
+        .map(|file| Target {
+            files: vec![file.clone()],
+            ..Target::new(file, false)
+        })
+        .collect();
+    if !unread.is_empty() {
+        let more = dart_runs::analyze(vec![unread], analyze)?;
+        analyzed.texts.extend(more.texts);
+        analyzed.stopped.extend(more.stopped);
+    }
     let mut seen = BTreeSet::new();
     let found: Vec<Found> = analyzed
         .texts

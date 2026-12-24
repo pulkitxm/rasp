@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use super::tidy_sources::cleaned;
@@ -10,12 +10,16 @@ pub(super) struct Sources {
 impl Sources {
     pub(super) fn read(root: &Path, scripts: &[String]) -> Self {
         let known: BTreeSet<&str> = scripts.iter().map(String::as_str).collect();
+        let mut named: HashMap<&str, Vec<&str>> = HashMap::new();
+        for script in &known {
+            named.entry(file_name(script)).or_default().push(script);
+        }
         let direct = scripts
             .iter()
             .map(|script| {
                 let bytes = std::fs::read(root.join(script)).unwrap_or_default();
                 let text = String::from_utf8_lossy(&bytes);
-                (script.clone(), sourced(script, &text, &known))
+                (script.clone(), sourced(script, &text, &known, &named))
             })
             .collect();
         Self { direct }
@@ -35,15 +39,33 @@ impl Sources {
     }
 }
 
-fn sourced(script: &str, text: &str, known: &BTreeSet<&str>) -> Vec<String> {
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn sourced(
+    script: &str,
+    text: &str,
+    known: &BTreeSet<&str>,
+    named: &HashMap<&str, Vec<&str>>,
+) -> Vec<String> {
     let folder = Path::new(script).parent().unwrap_or_else(|| Path::new(""));
     text.lines()
         .filter_map(named_after_source)
         .flat_map(str::split_whitespace)
         .map(constant_part)
-        .flat_map(|path| [cleaned(Path::new(path)), cleaned(&folder.join(path))])
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
-        .filter(|path| known.contains(path.as_str()))
+        .flat_map(|path| {
+            let near: Vec<String> = [cleaned(Path::new(path)), cleaned(&folder.join(path))]
+                .iter()
+                .map(|path| path.to_string_lossy().replace('\\', "/"))
+                .filter(|path| known.contains(path.as_str()))
+                .collect();
+            if near.is_empty() {
+                let others = named.get(file_name(path)).into_iter().flatten();
+                return others.map(|path| (*path).to_owned()).collect();
+            }
+            near
+        })
         .collect()
 }
 
@@ -94,6 +116,12 @@ mod tests {
             ("lib/four.sh", "\u{feff}. ${HERE}/../a.sh\n. lib/one.sh\n"),
             ("a.sh", "echo a. lib/one.sh\necho ./lib/two.sh\n"),
             ("empty.sh", ""),
+            ("conf/other/vars.sh", ""),
+            ("conf/vars.sh", ""),
+            (
+                "elsewhere.sh",
+                "# shellcheck source-path=conf\n. vars.sh; . no/where.sh\n",
+            ),
         ];
         for (name, text) in scripts {
             let path = dir.path().join(name);
@@ -108,5 +136,7 @@ mod tests {
         assert_eq!(all("lib/four.sh"), [&["a.sh"], &libs[1..]].concat());
         assert_eq!(all("a.sh"), [""; 0]);
         assert_eq!(all("empty.sh"), [""; 0]);
+        let vars = ["conf/other/vars.sh", "conf/vars.sh"];
+        assert_eq!(all("elsewhere.sh"), vars);
     }
 }

@@ -19,6 +19,9 @@ if [ -n "$greedy" ]; then
   exec python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)'
 fi
 for target; do
+  case "$target" in
+  *analysis_options.yaml) echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
+  esac
   for options in $(cd "$target" && find . -name analysis_options.yaml); do
     if grep -q broken "$target/$options"; then
       echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target/${options#./}|2|1|0|Expected a key."
@@ -260,6 +263,18 @@ fn options_that_dart_cannot_read_are_an_error() {
         ("app/fixture/analysis_options.yaml", "broken:\n"),
     ]);
     assert!(failed.is_empty(), "{failed:?}");
-    let dart: Vec<&String> = found.iter().collect();
-    assert_eq!(dart, ["app/analysis_options.yaml", "app/lib/a.dart"]);
+    assert_eq!(found, ["app/analysis_options.yaml", "app/lib/a.dart"]);
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/analysis_options.yaml", "broken: [\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    let expected = [
+        "app/.tool/b.dart",
+        "app/analysis_options.yaml",
+        "app/lib/a.dart",
+    ];
+    assert_eq!(found, expected, "{runs}");
 }

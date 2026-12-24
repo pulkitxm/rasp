@@ -78,6 +78,7 @@ fn rules_without_types_run_when_the_type_aware_linter_is_not_installed() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("eqeqeq"), "{text}");
     assert!(text.contains(LEFT_OUT), "{text}");
+    assert!(!text.contains("could not run"), "{text}");
     assert_ne!(output.status.code(), Some(0), "{text}");
 }
 
