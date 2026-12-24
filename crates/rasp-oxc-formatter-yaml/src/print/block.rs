@@ -98,6 +98,13 @@ pub fn write_block_scalar<'a>(
 
     // Blank runs are the scalar's VALUE
     let chomping_keep = block.chomping == Chomping::Keep;
+    if let ([words], true) = (line_groups.as_slice(), chomping_keep)
+        && words.is_empty()
+        && let Some(spaces) = lone_unterminated_blank_line(block, f)
+    {
+        write!(f, dedent_to_root(&text(spaces)));
+        return;
+    }
     let unterminated = ends_at_file_end(block, f);
     let contents = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
         let mut blanks = 0usize;
@@ -316,6 +323,15 @@ pub fn ends_in_unterminated_block(root: &Root<'_>, f: &YamlFormatter<'_, '_>) ->
         .and_then(|document| document.body.content.as_deref())
         .and_then(last_descendant_block_scalar)
         .is_some_and(|block| block.chomping == Chomping::Clip && ends_at_file_end(block, f))
+}
+
+fn lone_unterminated_blank_line<'a>(
+    block: &BlockScalar,
+    f: &YamlFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text();
+    let line = source.slice_range(block.content_start.checked_sub(1)?, block.span.end);
+    (block.span.end as usize == source.len() && line.rfind('\n') == Some(0)).then_some(line)
 }
 
 fn ends_at_file_end(block: &BlockScalar, f: &YamlFormatter<'_, '_>) -> bool {

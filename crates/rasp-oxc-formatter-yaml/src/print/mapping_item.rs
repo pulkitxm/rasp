@@ -46,18 +46,20 @@ pub fn write_mapping_item<'a>(
 
     let is_empty_key = key_content.is_none();
     let is_empty_value = value_content.is_none();
+    let follows_open_key = f.context().open_key().replace(false) && in_flow == FlowParent::No;
 
     if is_empty_key && is_empty_value {
         // The `: `'s own space is the separation for what follows:
         // a same-line comment (`: # c`, Prettier suppresses the line-suffix space for an empty mappingValue)
         // or the rest of a flow collection (`{ : }`).
         // In a block mapping with no comment nothing follows, don't leave it at the line end.
-        let same_line_comment = pending_same_line_comment(item.span.end, f);
-        if in_flow != FlowParent::No || same_line_comment.is_some() {
+        if in_flow != FlowParent::No {
             write!(f, ": ");
-        } else {
-            write!(f, ":");
+            return;
         }
+        let same_line_comment = pending_same_line_comment(item.span.end, f);
+        write!(f, if follows_open_key { "?" } else { ":" });
+        write!(f, same_line_comment.is_some().then_some(space()));
         if let Some(comment) = same_line_comment {
             f.context().comments().take_before(comment.span.end);
             write!(f, FormatLineCommentSuffix::new(comment.span).with_expand_parent());
@@ -99,10 +101,14 @@ pub fn write_mapping_item<'a>(
         }
         write!(f, "? ");
         write!(f, align(2, &format_with(|f| write_key(item, f))));
+        f.context().open_key().set(in_flow == FlowParent::No);
         return;
     }
 
     if is_empty_key {
+        if follows_open_key {
+            write!(f, ["?", hard_line_break()]);
+        }
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
         return;

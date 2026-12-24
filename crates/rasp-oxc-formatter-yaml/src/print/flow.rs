@@ -63,9 +63,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
         write_trailing_comma_and_end_comments(!flow.children.is_empty(), flow.span.end, f);
     });
     write!(f, align(f.options().indent_width.value(), &inner));
-    if !is_empty_last_item {
-        write_bracket_spacing(spaced, f);
-    }
+    write_bracket_spacing(spaced && !is_empty_last_item, f);
     write!(f, "}");
 }
 

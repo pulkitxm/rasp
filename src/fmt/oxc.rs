@@ -210,7 +210,11 @@ pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) ->
 }
 
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
-    if text.trim().is_empty() {
+    let is_blank = match language {
+        Language::Js(_) => text.trim().is_empty(),
+        _ => text.trim_ascii().is_empty(),
+    };
+    if is_blank {
         return Ok(String::new());
     }
     let allocator = Allocator::default();

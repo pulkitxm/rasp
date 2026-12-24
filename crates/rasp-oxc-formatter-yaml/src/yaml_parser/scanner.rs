@@ -462,7 +462,7 @@ impl<'a> Scanner<'a> {
                 b'\t' => self.bump_blank(),
                 b'\n' | b'\r' => self.bump_break_in_stream(),
                 b'#' => self.eat_comment(),
-                0xEF if !self.in_document && self.next_is_bom() => self.bump_bom(),
+                0xEF if !self.in_document && self.col == 0 && self.next_is_bom() => self.bump_bom(),
                 _ => break,
             }
         }
@@ -1387,7 +1387,11 @@ impl<'a> Scanner<'a> {
                 break;
             }
 
-            if self.flow_level > 0 && self.peek() == b'-' && is_flow(self.peek_nth(1)) {
+            if !consumed_content
+                && self.flow_level > 0
+                && self.peek() == b'-'
+                && is_flow(self.peek_nth(1))
+            {
                 return Err(self.error(ErrorKind::UnexpectedIndicator, self.pos));
             }
 

@@ -80,6 +80,7 @@ pub fn write_mapping<'a>(
     depth.set(depth.get() + 1);
     let item_column = column_of(&f.context().source_text(), mapping.span.start);
     let align_width = f.options().indent_width.value();
+    f.context().open_key().set(false);
     let mut prev_end: Option<u32> = None;
     let mut prev_tail = ItemTail::Plain;
     for item in &mapping.children {
@@ -100,6 +101,7 @@ pub fn write_mapping<'a>(
 
         if is_suppressed_last_before(f, start) {
             write_suppressed_node(to_span(item.span), f);
+            f.context().open_key().set(item.value.is_none());
             continue;
         }
         flush_leading_comments(start, f);
@@ -116,6 +118,7 @@ pub fn write_mapping<'a>(
     if let Some(prev_end) = prev_end {
         finish_previous_item(item_column, align_width, prev_end, prev_tail, None, f);
     }
+    f.context().open_key().set(false);
     let depth = f.context().collection_depth();
     depth.set(depth.get() - 1);
 }

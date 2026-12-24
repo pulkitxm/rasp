@@ -166,6 +166,13 @@ pub fn write_node<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_, 'a>) {
         }
         let pending = f.context().comments().peek().map_or(content_start, |c| c.span.start);
         write_leading_comments(middles, pending.min(content_start), f);
+        if !middles.is_empty()
+            && f.context().collection_depth().get() == 0
+            && matches!(content, Content::Plain(_))
+            && source_starts_with_document_marker(content_start, f)
+        {
+            write!(f, text(" "));
+        }
     }
 
     match content {
