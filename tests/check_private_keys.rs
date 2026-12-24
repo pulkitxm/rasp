@@ -1062,7 +1062,7 @@ fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
         ),
         (
             "short.js",
-            format!("key('MCUCAQEEI{}==');\n", pieces(&short_key(), 41)[0]),
+            format!("key('MCUCAQEEI{}');\n", pieces(&short_key(), 43)[0]),
         ),
         (
             "slash.url",
