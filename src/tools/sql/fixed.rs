@@ -256,7 +256,9 @@ impl Setup {
         let dialect = if reads_more {
             grammar::extended(&config)
         } else {
-            Arc::new(engine::completed(config.get_dialect().clone()))
+            let has_at_parameters = config::has_at_parameters(&config);
+            let dialect = config.get_dialect().clone();
+            Arc::new(engine::completed(dialect, has_at_parameters))
         };
         Ok(Self {
             shapes: Shapes::new(
@@ -314,8 +316,13 @@ impl Setup {
         Syntax::new(self.config.dialect_kind(), self.placeholders())
     }
 
+    fn leaves_commands_out(&self, text: &str) -> bool {
+        (self.reads_more || client::chooses_a_sign(text, self.config.dialect_kind()))
+            && !self.placeholders()
+    }
+
     pub(super) fn formats_by_piece(&self, text: &str) -> bool {
-        !self.reads_more
+        !self.leaves_commands_out(text)
             && self.layout.by_statement
             && self.has_raw_text(text)
             && memchr::memmem::find(text.as_bytes(), b"noqa").is_none()
@@ -480,7 +487,7 @@ impl Setup {
             .linter
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
-        let mut script = if self.reads_more && !self.placeholders() {
+        let mut script = if self.leaves_commands_out(&rendered.source_str) {
             client::without_commands(&rendered.source_str, self.config.dialect_kind())
         } else {
             Script::default()

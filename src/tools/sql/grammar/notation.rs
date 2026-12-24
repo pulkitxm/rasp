@@ -179,7 +179,15 @@ impl Reader {
     fn joined(&mut self) -> Option<Matchable> {
         let mut parts = Vec::new();
         while !self.eat(")") {
-            parts.push(self.part()?);
+            let part = self.part()?;
+            parts.push(if self.eat("...") {
+                let mut many = AnyNumberOf::new(vec![part]);
+                many.min_times(1);
+                many.disallow_gaps();
+                many.to_matchable()
+            } else {
+                part
+            });
         }
         let mut found = Sequence::new(parts);
         found.disallow_gaps();

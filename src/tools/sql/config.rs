@@ -13,11 +13,12 @@ pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
 const MORE: &str = "rasp_reads_more";
+const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
     let mut settings = ConfigLoader
-        .try_load_config_up_to_path(path, None, false)
+        .try_load_config_up_to_path(dunce::simplified(path), None, false)
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     if !sets_dialect(&settings) {
@@ -37,6 +38,22 @@ pub(super) fn sets_dialect(settings: &Settings) -> bool {
 
 pub(super) fn sets_templater(settings: &Settings) -> bool {
     core(settings, "templater").is_some_and(|templater| !templater.is_none())
+}
+
+pub(super) fn reads_postgres(settings: &Settings) -> bool {
+    let dialect = core(settings, "dialect").and_then(Value::as_string);
+    dialect == Some(DialectKind::Postgres.as_ref())
+}
+
+pub(super) fn with_at_parameters(mut settings: Settings) -> Settings {
+    if let Some(Value::Map(core)) = settings.get_mut("core") {
+        drop(core.insert(AT_PARAMETERS.to_owned(), Value::Bool(true)));
+    }
+    settings
+}
+
+pub(super) fn has_at_parameters(config: &FluffConfig) -> bool {
+    core(&config.raw, AT_PARAMETERS).is_some()
 }
 
 pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {

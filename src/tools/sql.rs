@@ -11,7 +11,7 @@ use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
-use self::reader::Reader;
+use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
 use crate::diagnostic::Severity;
@@ -23,6 +23,7 @@ mod config;
 mod dialect;
 mod engine;
 mod fixed;
+mod forms;
 mod grammar;
 mod guard;
 mod indents;
@@ -81,6 +82,7 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
     {
         settings = config::choose_dialect(settings, dialect);
     }
+    settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
         let setup = Setup::of(settings, before, Use::Format)?;
         if same_code(&setup, before, after).is_ok() {

@@ -1,5 +1,7 @@
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::forms::is_delimiter;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Word,
@@ -348,7 +350,7 @@ impl<'a> Lexer<'a> {
     fn word_end(&self, mut at: usize) -> usize {
         loop {
             let byte = self.byte(at);
-            if !(is_word(byte) || self.syntax.word_sign(byte)) {
+            if !(is_word(byte) || self.syntax.word_sign(byte)) || self.is_delimiter(at) {
                 return at;
             }
             at += 1;
@@ -451,6 +453,14 @@ impl<'a> Lexer<'a> {
             }
         }
         usize::MAX
+    }
+
+    fn is_delimiter(&self, at: usize) -> bool {
+        let has_delimiters = matches!(
+            self.syntax.dialect,
+            DialectKind::Mysql | DialectKind::Mariadb
+        );
+        has_delimiters && self.byte(at) == b'$' && is_delimiter(self.rest(at))
     }
 
     fn dollar_end(&self, open: usize) -> Option<usize> {
@@ -1012,6 +1022,10 @@ impl<'a> Lexer<'a> {
         let at = self.at;
         let byte = self.byte(at);
         let opening = self.place.statement;
+        if self.is_delimiter(at) {
+            self.previous = Previous::Other;
+            return self.token(Kind::Symbol, at + 2);
+        }
         if byte == b'$'
             && let Some(end) = self.dollar_end(at)
         {

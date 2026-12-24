@@ -13,6 +13,7 @@ use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, Matchab
 use sqruff_lib_core::parser::node_matcher::NodeMatcher;
 
 use self::notation::Notation;
+use super::config::has_at_parameters;
 use super::engine::completed;
 
 mod ansi;
@@ -56,6 +57,7 @@ const fn rules(kind: DialectKind) -> Rules {
 struct Known {
     kind: DialectKind,
     section: Option<Value>,
+    has_at_parameters: bool,
     dialect: Arc<OnceLock<Arc<Dialect>>>,
 }
 
@@ -70,9 +72,11 @@ pub(super) fn extended(config: &FluffConfig) -> Arc<Dialect> {
 fn known(config: &FluffConfig) -> Arc<OnceLock<Arc<Dialect>>> {
     let kind = config.dialect_kind();
     let section = config.dialect_section(kind);
+    let has_at_parameters = has_at_parameters(config);
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let found = known
         .iter()
+        .filter(|known| known.has_at_parameters == has_at_parameters)
         .find(|known| known.kind == kind && known.section.as_ref() == section);
     if let Some(found) = found {
         return Arc::clone(&found.dialect);
@@ -84,6 +88,7 @@ fn known(config: &FluffConfig) -> Arc<OnceLock<Arc<Dialect>>> {
     known.push(Known {
         kind,
         section: section.cloned(),
+        has_at_parameters,
         dialect: Arc::clone(&dialect),
     });
     dialect
@@ -94,7 +99,7 @@ fn fresh(config: &FluffConfig) -> (Dialect, Vec<&'static str>) {
     drop(own.override_dialect(config.dialect_kind()));
     let mut dialect = own.get_dialect().clone();
     let broken = broken(&mut dialect);
-    (completed(dialect), broken)
+    (completed(dialect, has_at_parameters(config)), broken)
 }
 
 fn broken(dialect: &mut Dialect) -> Vec<&'static str> {

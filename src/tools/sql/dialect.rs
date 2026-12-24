@@ -416,6 +416,20 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Trino,
 ];
 
+pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
+    let (file, project) = place(file);
+    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
+    let found = project.nearest(covers);
+    found.is_some_and(|known| known.dialect == DialectKind::Postgres)
+}
+
+fn place(file: &Path) -> (PathBuf, Project) {
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let file = project::normal(dunce::simplified(&absolute));
+    let project = Project::of(&file);
+    (file, project)
+}
+
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
@@ -461,7 +475,7 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
     if has_slash_comments(text) {
         _ = seen.insert(DialectKind::Duckdb);
     }
-    let project = Project::of(&place(file));
+    let (_, project) = place(file);
     if project.evidence().any(|found| !found.is_empty()) {
         return Vec::new();
     }
@@ -480,14 +494,8 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
         .collect()
 }
 
-fn place(file: &Path) -> PathBuf {
-    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    project::normal(dunce::simplified(&absolute))
-}
-
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
-    let file = place(file);
-    let project = Project::of(&file);
+    let (file, project) = place(file);
     let of = |dialect, sign, why: &str| Choice {
         dialect,
         sign,

@@ -615,6 +615,29 @@ In some dialects, such as `bigquery`, a few statements need a keyword that
 sqruff never defined, and sqruff ends there with a crash. rasp defines the
 missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
 
+## SQL: the parameters of sqlc are read
+
+sqlc writes the parameters of its queries as `@name`, which is no Postgres, so
+sqruff 0.44.0 cannot parse the query unless a config sets its `placeholder`
+templater. When `sqlc.yaml` gives a file the engine `postgresql` and no config sets
+a templater, rasp reads `@name` as a parameter and keeps it as it is.
+
+## SQL: statements that the parser of sqruff misses
+
+sqruff 0.44.0 cannot parse some valid statements, so it checks nothing around
+them. rasp adds the common forms of these to its grammar:
+
+- Postgres: `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `ALTER TYPE ... SET (...)`,
+  `SET STATISTICS -1`, `ADD GENERATED ... AS IDENTITY` without options, a `NOT NULL`
+  table constraint, `FROM ONLY`, `OFFSET` before `LIMIT` and with `ROWS`, event triggers,
+  access methods, operator classes and families, `DROP OPERATOR` and rules.
+- MySQL and MariaDB: `LOCK TABLES`, `UNLOCK TABLES`, `ALTER USER`, `SHOW`, `DESCRIBE`,
+  `GRANT ... ON *.*` and `a.*`, `?` as a parameter, `MATCH ... AGAINST`, `CASE` and
+  `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
+- MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
+  statement, also without a `DELIMITER` line. A space before one of them is not reported.
+- SQLite: `INDEXED BY` and `NOT INDEXED`.
+
 ## SQL: a file that sqruff cannot parse gets a second reading
 
 One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
@@ -638,7 +661,7 @@ those of sqruff.
   bracket, outside its quotes, or a line of a PL/SQL block before its `/`.
 
 In a script with a `DELIMITER` other than `;` the second reading does two more
-things. sqruff takes `BEGIN` for a statement of its own and accepts a routine
+things. For the delimiters `//` and `$$` the first reading does them too. sqruff takes `BEGIN` for a statement of its own and accepts a routine
 without its `END`, so rasp matches the blocks itself. When they do not match, or
 when a routine is in a `/*!50003 ... */` comment that sqruff would skip, the file
 counts as unread and the message gives the line. sqruff also has no indentation for these blocks and

@@ -35,19 +35,23 @@ struct Furthest {
     dialect: Option<DialectKind>,
 }
 
+pub(super) fn with_parameters(path: &Path, text: &str, settings: &Settings) -> Option<Settings> {
+    let may_have_parameters = (config::reads_postgres(settings) || config::names_dialect(text))
+        && !config::sets_templater(settings)
+        && memchr::memchr(b'@', text.as_bytes()).is_some();
+    (may_have_parameters && dialect::is_postgres_of_sqlc(path))
+        .then(|| config::with_at_parameters(settings.clone()))
+}
+
 type Attempt<T> = std::result::Result<T, Unparsed>;
 
 type Found<T> = Option<(T, Option<Choice>)>;
 
 impl<T> Attempts<'_, T> {
     fn read(&self, settings: &Settings) -> Result<Attempt<T>> {
-        let Reader { text, used_for, .. } = *self.reader;
-        let setup = Setup::of(settings.clone(), text, used_for)?;
-        Ok(match (self.read)(&setup, settings) {
-            Ok(result) => {
-                let failed = (self.failure)(&setup, &result);
-                failed.map_or(Ok(result), Err)
-            }
+        Ok(match self.reader.once(settings, self.read, self.failure) {
+            Ok((result, None)) => Ok(result),
+            Ok((_, Some(reason))) => Err(reason),
             Err(error) => Err(error.downcast::<Left>()?.0.into()),
         })
     }
@@ -63,6 +67,7 @@ impl<T> Attempts<'_, T> {
             return Ok(None);
         }
         let settings = config::read_more(self.reader.settings_for(choice));
+        let settings = with_parameters(path, text, &settings).unwrap_or(settings);
         let setup = Setup::of(settings.clone(), text, used_for)?;
         let Some(line) = setup.unread_line(path, text)? else {
             return Ok(self.read(&settings)?.ok());
@@ -164,12 +169,11 @@ impl Reader<'_> {
             path,
             text,
             settings,
-            used_for,
+            ..
         } = self;
         dialect::forget(path);
-        let setup = Setup::of(settings.clone(), text, *used_for)?;
-        let result = read(&setup, settings)?;
-        let Some(failed) = failure(&setup, &result) else {
+        let (result, failed) = self.once(settings, &read, &failure)?;
+        let Some(failed) = failed else {
             return Ok((result, None));
         };
         let is_set = config::sets_dialect(settings) || config::names_dialect(text);
@@ -206,6 +210,31 @@ impl Reader<'_> {
             None => reason,
         };
         Ok((result, Some(reason)))
+    }
+
+    fn once<T>(
+        &self,
+        settings: &Settings,
+        read: &dyn Fn(&Setup, &Settings) -> Result<T>,
+        failure: &dyn Fn(&Setup, &T) -> Option<Unparsed>,
+    ) -> Result<(T, Option<Unparsed>)> {
+        let read = |settings: &Settings| -> Result<(T, Option<Unparsed>)> {
+            let setup = Setup::of(settings.clone(), self.text, self.used_for)?;
+            let result = read(&setup, settings)?;
+            let failed = failure(&setup, &result);
+            Ok((result, failed))
+        };
+        let Some(with_them) = with_parameters(self.path, self.text, settings) else {
+            return read(settings);
+        };
+        let (result, failed) = read(&with_them)?;
+        if failed.as_ref().is_some_and(|failed| !failed.too_large) {
+            let without_them = read(settings)?;
+            if without_them.1.is_none() {
+                return Ok(without_them);
+            }
+        }
+        Ok((result, failed))
     }
 
     fn settings_for(&self, choice: Option<&Choice>) -> Settings {

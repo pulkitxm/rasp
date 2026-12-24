@@ -141,6 +141,7 @@ const SIGNS: &[Sign] = &[
     ("CREATE VIRTUAL TABLE", &[(Sqlite, 6)]),
     ("SQLITE_MASTER", &[(Sqlite, 6)]),
     ("SQLITE_SEQUENCE", &[(Sqlite, 6)]),
+    ("DEFAULT ( DATETIME (", &[(Sqlite, 4)]),
     ("STRFTIME (", &[(Sqlite, 3), (Duckdb, 1)]),
     ("RAISE (", &[(Sqlite, 4)]),
     ("GO", &[(Tsql, 5)]),

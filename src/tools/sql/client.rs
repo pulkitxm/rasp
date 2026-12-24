@@ -359,6 +359,14 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
         .then_some(Command::Local)
 }
 
+pub(super) fn chooses_a_sign(text: &str, dialect: DialectKind) -> bool {
+    matches!(dialect, DialectKind::Mysql | DialectKind::Mariadb)
+        && text.lines().any(|line| {
+            let separator = chosen_separator(line);
+            separator.is_some_and(|separator| matches!(separator, "//" | "$$"))
+        })
+}
+
 pub(super) fn owner(line: &str) -> Option<DialectKind> {
     if let Some(rest) = line.strip_prefix('\\') {
         return psql(rest).map(|_| DialectKind::Postgres);
