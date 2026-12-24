@@ -592,6 +592,29 @@ fn a_plugin_that_is_there_but_does_not_load_gives_no_install_command() {
 }
 
 #[test]
+fn a_file_of_a_plugin_is_not_taken_for_a_gem() {
+    let config = format!("require:\n  - rubocop-rails/extra\n  - rubocop-graphql\n{QUIET}");
+    let Some(project) = with(&config) else {
+        return;
+    };
+    for args in [["lint", "."], ["fmt", "."]] {
+        let shown = project.rasp(&args);
+        assert!(shown.text.contains("rubocop-rails/extra"), "{}", shown.text);
+        assert!(
+            !shown.text.contains("rubocop-rails-extra"),
+            "{}",
+            shown.text
+        );
+        assert_eq!(
+            shown.code,
+            Some(if args[0] == "fmt" { 2 } else { 1 }),
+            "{}",
+            shown.text
+        );
+    }
+}
+
+#[test]
 fn under_bundler_the_gem_belongs_in_the_gemfile() {
     let config = format!("plugins: rubocop-no-such-style\n{QUIET}");
     let Some(project) = with(&config) else {

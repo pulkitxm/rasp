@@ -104,7 +104,7 @@ module Partial
       return if missing.include?(name)
 
       missing << name
-      gems << name if name.match?(/\Arubocop-\S+\z/) || own_cops(name)
+      gems << name if name.match?(%r{\Arubocop-[^\s/]+\z}) || own_cops(name)
       like_rails if name.tr('/', '-') == 'rubocop-rails' && !unlisted.include?(name)
       save
     end
