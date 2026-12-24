@@ -144,7 +144,7 @@ fn around(target: Target) -> Vec<Target> {
 pub(super) fn merged(
     targets: BTreeMap<PathBuf, Target>,
     most: usize,
-    mut hidden: impl FnMut(&Target) -> bool,
+    mut hidden: impl FnMut(&Path, &Target) -> bool,
 ) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
     for (path, target) in targets {
@@ -153,7 +153,9 @@ pub(super) fn merged(
             || holder
                 .as_ref()
                 .is_some_and(|holder| dot_folder(&holder.path, &path.join("a")).is_some())
-            || hidden(&target);
+            || holder
+                .as_ref()
+                .is_some_and(|holder| hidden(&holder.path, &target));
         match holder {
             Some(holder) if !apart => {
                 holder.files.extend(target.files);
@@ -365,7 +367,7 @@ mod tests {
             .into()
         };
         let sizes = |most| {
-            super::merged(targets(), most, |target| target.path.ends_with("hidden"))
+            super::merged(targets(), most, |_, target| target.path.ends_with("hidden"))
                 .iter()
                 .map(|target| {
                     let path = target.path.to_string_lossy().replace('\\', "/");
@@ -403,7 +405,7 @@ mod tests {
             target("app/packages/hidden", &["1"], false),
         ]
         .map(|target| (target.path.clone(), target));
-        let merged = super::merged(targets.into(), 2000, |target| {
+        let merged = super::merged(targets.into(), 2000, |_, target| {
             target.path.ends_with("hidden")
         });
         let paths: Vec<PathBuf> = merged.into_iter().map(|target| target.path).collect();

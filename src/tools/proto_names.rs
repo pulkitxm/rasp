@@ -244,6 +244,14 @@ impl Source {
         own.any(|name| is_named(name, named))
     }
 
+    pub(super) fn shares(&self, other: &Self, named: &str) -> bool {
+        let both = |one: &BTreeSet<String>, two: &BTreeSet<String>| {
+            let mut shared = one.intersection(two);
+            shared.any(|name| is_named(name, named))
+        };
+        both(&self.names, &other.names) || both(&self.numbers, &other.numbers)
+    }
+
     pub(super) fn imports_itself_as(&self, import: &str) -> bool {
         self.imports.iter().any(|own| own.name == import)
     }

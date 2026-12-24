@@ -1871,3 +1871,47 @@ fn a_file_that_clashes_with_its_import_is_named_with_the_clash() {
     );
     assert_eq!(code, Some(1));
 }
+
+#[test]
+fn a_name_of_another_package_is_not_called_a_clash() {
+    let (_dir, root) = project(&[
+        (
+            "b/v1/b.proto",
+            &proto("b.v1", "message Foo {}\nmessage Foo {}\n"),
+        ),
+        (
+            "a/v1/a.proto",
+            &part("a.v1", &["b/v1/b.proto"], "message Foo { b.v1.Foo x = 1; }"),
+        ),
+    ]);
+    let (code, _, failed) = lint(&root, &["."]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("a/v1/a.proto: it needs b/v1/b.proto, which has an error"),
+        "{failed:?}"
+    );
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn a_file_imported_under_two_paths_gives_the_same_reason_each_time() {
+    let (_dir, root) = project(&[
+        ("x/v1/c.proto", &proto("x.v1", "message C {}\n")),
+        (
+            "p/y/v1/d.proto",
+            &part("y.v1", &["x/v1/c.proto"], "message D { x.v1.C c = 1; }"),
+        ),
+        (
+            "p/z/v1/e.proto",
+            &part(
+                "z.v1",
+                &["y/v1/d.proto", "v1/c.proto"],
+                "message E { y.v1.D d = 1; x.v1.C c = 2; }",
+            ),
+        ),
+    ]);
+    let first = lint(&root, &["."]);
+    for _ in 0..5 {
+        assert_eq!(lint(&root, &["."]), first);
+    }
+}

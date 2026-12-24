@@ -522,6 +522,11 @@ fn clash(roots: &Roots, file: PathBuf, copy: &Annotation) -> Clash {
     }
 }
 
+static DISPUTE: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"file "([^"\n]+)" has a (?:package )?name conflict over (\S+)"#));
+
+const CLASHES: &str = "buf finds a name declared twice in the files that it imports, as for a file that is imported under two paths";
+
 fn dispute(
     roots: &Roots,
     original: impl Fn(&str) -> PathBuf,
@@ -529,9 +534,6 @@ fn dispute(
     wanted: &[String],
     reason: &str,
 ) -> Option<(String, String)> {
-    static DISPUTE: LazyLock<Regex> = LazyLock::new(|| {
-        compile(r#"file "([^"\n]+)" has a (?:package )?name conflict over (\S+)"#)
-    });
     let caught = DISPUTE.captures(reason)?;
     let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
     let named = original(file);
@@ -922,11 +924,8 @@ impl Checked<'_> {
     }
 
     fn needs(&mut self, path: String, needed: &str, error: &Annotation) {
-        let declares = |file: &str, name: &str| {
-            let source = self.roots.read(&self.root.join(file));
-            source.declares_named(name)
-        };
-        if quoted(error).is_some_and(|name| declares(&path, name) && declares(needed, name)) {
+        let read = |file: &str| self.roots.read(&self.root.join(file));
+        if quoted(error).is_some_and(|name| read(&path).shares(&read(needed), name)) {
             let reason = format!(
                 "it clashes with {needed}, which it needs: {}",
                 error.message
@@ -1002,7 +1001,8 @@ impl Checked<'_> {
                 }
                 Ok(found) => found,
                 Err(reason) => {
-                    let sets = reason.contains(MESSAGE_SET);
+                    let clashes = DISPUTE.is_match(&reason);
+                    let sets = clashes || reason.contains(MESSAGE_SET);
                     let sets = sets.then(|| message_sets(self.roots, stage.path(), &targets));
                     let mut rest = targets;
                     for (file, cause) in sets.into_iter().flatten() {
@@ -1010,6 +1010,7 @@ impl Checked<'_> {
                         let reason = message_set_reason(&file, &cause, real);
                         self.failed(real(&file), reason);
                     }
+                    let reason = if clashes { CLASHES.to_owned() } else { reason };
                     for target in &rest {
                         self.failed(real(target), reason.clone());
                     }
