@@ -669,10 +669,11 @@ impl Resolver {
         let mut skip = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
-        let editorconfig = external.as_ref().map_or_else(
-            || !matches!(self.discovery, Discovery::Off),
-            |external| external.editorconfig,
-        );
+        let editorconfig = external
+            .as_ref()
+            .map_or(!matches!(self.discovery, Discovery::Off), |external| {
+                external.editorconfig
+            });
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             origin = external.origin;
             source = Some(external.path.clone());
