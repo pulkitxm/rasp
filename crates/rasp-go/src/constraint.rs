@@ -135,6 +135,42 @@ pub(crate) fn is_plus_build(line: &str) -> bool {
     split_plus_build(line).is_some()
 }
 
+pub(crate) fn limits_builds(source: &str) -> bool {
+    let mut in_comment = false;
+    let mut only_line_comments = true;
+    let mut pending = false;
+    let mut limits = false;
+    for line in source.trim_start_matches('\u{feff}').lines() {
+        let mut rest = line.trim();
+        if rest.is_empty() && only_line_comments {
+            limits |= pending;
+            continue;
+        }
+        only_line_comments &= rest.starts_with("//");
+        if !in_comment && is_go_build(rest) {
+            return true;
+        }
+        pending |= only_line_comments && is_plus_build(rest);
+        while !rest.is_empty() {
+            if in_comment {
+                let Some((_, after)) = rest.split_once("*/") else {
+                    break;
+                };
+                in_comment = false;
+                rest = after.trim();
+            } else if rest.starts_with("//") {
+                break;
+            } else if let Some(after) = rest.strip_prefix("/*") {
+                in_comment = true;
+                rest = after;
+            } else {
+                return limits;
+            }
+        }
+    }
+    limits
+}
+
 pub(crate) fn parse(line: &str) -> Result<Expr, String> {
     if let Some(text) = split_go_build(line) {
         return Parser::new(text).parse();
@@ -458,10 +494,28 @@ pub(crate) fn plus_build_lines(expr: &Expr) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Expr, is_go_build, is_plus_build, parse, plus_build_lines};
+    use super::{Expr, is_go_build, is_plus_build, limits_builds, parse, plus_build_lines};
 
     fn rendered(line: &str) -> Result<String, String> {
         parse(line).map(|expr| expr.to_string())
+    }
+
+    #[test]
+    fn a_constraint_counts_only_above_the_package_clause() {
+        for (source, limits) in [
+            ("//go:build a\npackage p\n", true),
+            ("// +build a\n\npackage p\n", true),
+            ("\u{feff}//go:build a\r\n\r\npackage p\r\n", true),
+            ("/* b\n*/\n//go:build a\n\npackage p\n", true),
+            ("/* b */\n\n// +build a\n\npackage p\n", false),
+            ("// +build a\npackage p\n", false),
+            ("/*\n//go:build a\n*/\npackage p\n", false),
+            ("package p\n\n// +build a\n\nvar a int\n", false),
+            ("package p //go:build a\n", false),
+            ("package p\n", false),
+        ] {
+            assert_eq!(limits_builds(source), limits, "{source:?}");
+        }
     }
 
     #[test]

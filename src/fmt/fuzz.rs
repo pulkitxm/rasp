@@ -223,7 +223,8 @@ fn step(
             ]
             .iter()
             .any(|sign| reason.contains(sign));
-            let finding = crashed.then(|| Finding::new("crash", reason));
+            let quoted = running.text.contains("internal error");
+            let finding = (crashed && !quoted).then(|| Finding::new("crash", reason));
             return end(finding, true, runs);
         }
         Ok(Err(error)) if error.is::<Left>() => return end(None, true, runs),

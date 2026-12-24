@@ -289,7 +289,9 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
         let line = line.trim_start();
         line.starts_with(": ,") || line.starts_with(':') && !line.starts_with(": ")
     };
-    let question_beside_comment = before.contains("?#");
+    let question_beside_comment = before.match_indices("?#").any(|(at, _)| {
+        before[..at].ends_with(|c: char| c.is_whitespace() || "{[,".contains(c)) || at == 0
+    });
     if question_beside_comment
         || empty_key(after)
         || after.starts_with(':')
@@ -568,14 +570,29 @@ pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
                     .iter()
                     .rposition(is_path)
                     .map_or(0, |path| path + 1);
+            for path in units[first..end].iter_mut().filter(|unit| is_path(unit)) {
+                *path = path.replace('`', "\"");
+            }
             units[first..end].sort_unstable();
             units.dedup();
+        }
+        let is_constraint = |text: &str| {
+            let line = text.trim_start_matches('/').trim_start();
+            text.starts_with("//go:build") || line.starts_with("+build")
+        };
+        if tokens
+            .iter()
+            .any(|token| matches!(token, Token::Comment(text) if is_constraint(text)))
+        {
+            units.push("limits builds".to_owned());
         }
         let mut comments: Vec<String> = tokens
             .iter()
             .filter_map(|token| match token {
-                Token::Comment(text) => Some(wordy(text)),
-                Token::Code(_) | Token::Number(_) | Token::Text(_) => None,
+                Token::Comment(text) if !is_constraint(text) => {
+                    Some(wordy(&text.replace('\r', "")))
+                }
+                _ => None,
             })
             .flatten()
             .collect();
@@ -593,13 +610,30 @@ fn empty_brackets(text: &str) -> Option<(usize, usize)> {
     })
 }
 
+fn without_empty_imports(text: &str) -> String {
+    let mut statements: Vec<String> = text.split_inclusive(';').map(str::to_owned).collect();
+    for statement in statements
+        .iter_mut()
+        .filter(|statement| statement.contains("use"))
+    {
+        while let Some((end, open)) = statement.match_indices('}').find_map(|(end, _)| {
+            let inside = statement[..end].trim_end_matches(|c: char| c.is_whitespace() || c == ',');
+            inside.strip_suffix('{').map(|before| (end, before.len()))
+        }) {
+            let path = |c: char| c.is_alphanumeric() || c.is_whitespace() || "_:#".contains(c);
+            let start = statement[..open].trim_end_matches(path).len();
+            let start = statement[start..open]
+                .rfind("use")
+                .map_or(start, |at| start + at + 3);
+            statement.replace_range(start..=end, " ");
+        }
+    }
+    statements.concat()
+}
+
 pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
-    let drops_an_import = before
-        .split("use")
-        .skip(1)
-        .any(|rest| squeezed(rest.split(';').next().unwrap_or_default()).contains("{}"));
     compare(before, after, |text| {
-        let mut text = text
+        let mut text = without_empty_imports(text)
             .replace("\r\n", "\n")
             .replace("::", " ")
             .replace("..", " .. ");
@@ -634,9 +668,6 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
         let mut comments = comment_words(&tokens);
         comments.sort_unstable();
         units.extend(comments);
-        if drops_an_import {
-            imported.clear();
-        }
         let marks = [",", "{", "}", ";", "use"];
         imported.retain(|unit| !marks.contains(&unit.as_str()));
         units.extend(imported);
@@ -645,6 +676,15 @@ pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
 }
 
 pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
+    let count = |text: &str, wanted: &str| {
+        let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        words.filter(|word| *word == wanted).count()
+    };
+    for word in ["private", "public", "static"] {
+        if count(after, word) < count(before, word) {
+            return Err(format!("`{word}` is gone"));
+        }
+    }
     compare(before, after, |text| {
         let tokens = lex(&with_sorted_imports(text), &SWIFT)?;
         let mut units = code(&tokens, |token| {
@@ -677,15 +717,31 @@ fn dedented(text: &str) -> String {
 fn with_sorted_imports(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     let is_import = |line: &&str| line.starts_with("import ");
+    let comment = |line: &str| {
+        [line.find("//"), line.find("/*")]
+            .into_iter()
+            .flatten()
+            .min()
+    };
     let imports: Vec<&str> = text.lines().filter(is_import).collect();
     let mut imports: Vec<String> = imports
         .iter()
+        .map(|line| &line[..comment(line).unwrap_or(line.len())])
         .map(|line| line.split_whitespace().collect::<String>())
         .map(|line| line.replacen("import", "import ", 1))
         .collect();
     imports.sort_unstable();
     imports.dedup();
-    let rest: Vec<&str> = text.lines().filter(|line| !is_import(line)).collect();
+    let rest: Vec<&str> = text
+        .lines()
+        .filter_map(|line| {
+            if is_import(&line) {
+                comment(line).map(|at| &line[at..])
+            } else {
+                Some(line)
+            }
+        })
+        .collect();
     format!("{}\n{}", imports.join("\n"), rest.join("\n"))
 }
 
@@ -706,11 +762,11 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
             }
         }
         let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
-        units.extend(comment_words(&tokens));
+        let mut comments = comment_words(&tokens);
         if comments_an_import {
-            units.sort_unstable();
-            units.dedup();
+            comments.sort_unstable();
         }
+        units.extend(comments);
         Some(units)
     })
 }
@@ -1477,6 +1533,19 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         (java, "class a { b c; }", "class a { c; }"),
         (swift, "import A\nimport B", "import A\n"),
         (swift, "e /*k\n*/ ()", "e /*k\n*/\n() /*k\n*/"),
+        (
+            swift,
+            "private var a\nprivate var b",
+            "private var a\nvar b",
+        ),
+        (rust, "use s::{};use b;", ""),
+        (rust, "use s::{a::{}, c};", "use s::{};"),
+        (
+            kotlin,
+            "import a // b\nval c = 1\nval d = c",
+            "import a // b\nval d = c\nval c = 1",
+        ),
+        (go, "package p\n\n// +build a\n", "package p\n"),
     ];
     for (check, before, after) in changed {
         assert!(check(before, after).is_err(), "{before:?}");

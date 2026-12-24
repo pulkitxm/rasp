@@ -220,6 +220,10 @@ fn markup_with_scripts(text: &str) -> (Vec<Comment>, Vec<(usize, usize)>) {
                     script = None;
                     continue;
                 };
+                if text.get(..open).is_some_and(|tag| tag.ends_with('/')) {
+                    from = open + 1;
+                    continue;
+                }
                 let end = find_from(text, open, "</script").unwrap_or(text.len());
                 blocks.push((open + 1, end));
                 end.max(open + 1)
@@ -622,6 +626,10 @@ mod tests {
             ),
             ("<script>/*<!--", vec!["/*<!--"]),
             ("<script", vec![]),
+            (
+                "<script src=\"/a.js\" />\n<!-- a -->\n<script>// b\n</script>",
+                vec!["<!-- a -->", "// b"],
+            ),
             ("<!-- a", vec!["<!-- a"]),
         ] {
             assert_eq!(bodies(page, Lang::Vue), comments, "{page}");

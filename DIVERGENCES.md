@@ -2238,11 +2238,11 @@ This mapping has two entries without a value: `a` and an empty key. Prettier 3.1
 
 ## YAML: a second byte order mark stays
 
-Prettier 3.10.3 drops every byte order mark at the start of a file but one. For the parser of Python the second one belongs to the first key, so the key gets another name. rasp prints as many as the file has. A text with a byte order mark that is indented, or stands behind `---`, would move to the start of a line, where libyaml skips the mark; rasp reports such a file and leaves it as it is.
+Prettier 3.10.3 drops every byte order mark at the start of a file but one. For the parser of Python the second one belongs to the first key, so the key gets another name. rasp prints as many as the file has. libyaml also skips a byte order mark at the start of any line. A text that starts with an indented mark therefore goes on the `---` line, and rasp reports a file whose first key starts with one and leaves it as it is.
 
-## YAML: a key over several lines that starts with a question mark stays as written
+## YAML: a key over several lines that starts with a question mark gets no other
 
-In `{ ?a` and `b: 1 }` on two lines, Prettier 3.10.3 prints the key as `? ?a` over two lines, which the YAML parser of Python rejects. It prints a key whose second line is only a `:` in a form it cannot read any more itself. rasp prints both keys as written.
+In `{ ?a` and `b: 1 }` on two lines, Prettier 3.10.3 prints the key as `? ?a` over two lines, which the YAML parser of Python rejects. It prints a key whose second line is only a `:` in a form it cannot read any more itself. rasp prints both without the `?`, on as many lines as the source has.
 
 ## YAML: a text that looks like a document marker never starts a line
 
@@ -2338,9 +2338,19 @@ GitHub reads `- [ ] text` as a task and `- [  ] text`, with two spaces, as text.
 
 Ruff 0.17.7 adds blank lines above the `# fmt: on` of such a block at the end of the code, and more with every run. rasp keeps the number of blank lines of the source.
 
-## Python: five inputs are refused because Ruff would break them
+## Go: a build constraint without effect never takes effect
 
-Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. rasp reports these files and leaves them as they are.
+```go
+package p
+
+// +build linux
+```
+
+Go ignores a build constraint below the package clause, and a `// +build` line without an empty line below it. `gofmt` moves both to the top of the file, where they take effect, so the file is no longer part of the build on other systems. rasp reports such a file and leaves it as it is.
+
+## Python: six inputs are refused because Ruff would break them
+
+Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`, also when another one stands in front of the `!`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. The same happens behind `yield`: `x = (yield  # comment` with `(a, b))` below becomes two statements. rasp reports these files and leaves them as they are.
 
 ## Markdown: three empty lists in each other do not become a rule
 

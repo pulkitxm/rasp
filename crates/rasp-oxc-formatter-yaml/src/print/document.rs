@@ -147,7 +147,18 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             && document.directives_end_marker.is_some_and(|marker| {
                 source.all_bytes_match(marker.end, node.span.start, |b| matches!(b, b' ' | b'\t'))
             });
-        if on_marker_line {
+        let keeps_mark = matches!(node.content, Content::Plain(_))
+            && source.as_str()[node.span.start as usize..].starts_with('\u{FEFF}')
+            && node.span.start > 0
+            && !source.as_str()[..node.span.start as usize].ends_with('\n');
+        if keeps_mark {
+            // At the start of a line, libyaml would skip the U+FEFF
+            if document.directives_end_marker.is_none() {
+                write!(f, "---");
+            }
+            needs_line = false;
+            write!(f, space());
+        } else if on_marker_line {
             // On the `---` line, it stays there
             needs_line = false;
             write!(f, space());

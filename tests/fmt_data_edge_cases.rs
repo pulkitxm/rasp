@@ -44,7 +44,8 @@ fn a_yaml_scalar_of_unusual_spaces_stays() {
             ("\u{2028}\n", "\u{2028}\n"),
             ("\u{85}\n", "\u{85}\n"),
             ("\u{a0}\n", "\u{a0}\n"),
-            (" \u{feff}a", "---\n\u{feff}a\n"),
+            (" \u{feff}a", "--- \u{feff}a\n"),
+            ("---\n\u{feff}a", "---\n\u{feff}a\n"),
         ],
     );
 }
@@ -120,7 +121,7 @@ fn an_empty_yaml_key_after_an_open_key_keeps_its_question_mark() {
             ("? - a\n?\n", "? - a\n?\n"),
             ("? a # c\n? # d\n", "? a # c\n? # d\n"),
             ("# prettier-ignore\n? a\n?\n", "# prettier-ignore\n? a\n?\n"),
-            ("x:\n  ? c # d\n? \n", "x:\n  ? c # d\n:\n"),
+            ("x:\n  ? c # d\n? \n", "x:\n  ? c # d\n?\n"),
         ],
     );
 }

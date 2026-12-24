@@ -48,7 +48,7 @@ struct Commented {
     star: bool,
     conversion: bool,
     loop_target: bool,
-    awaited: bool,
+    waits: bool,
     switched: bool,
 }
 
@@ -67,10 +67,14 @@ impl Commented {
                 found.conversion |= below.trim_ascii_start().starts_with(b"!");
             }
             match without_line_ends(code.get(..at).unwrap_or_default()) {
-                [before @ .., b'*'] => found.star |= follows_an_opener(before),
+                [before @ .., b'*'] => {
+                    found.star |= follows_an_opener(before) || starts_a_line(before);
+                }
                 [.., b'!', b'r' | b's' | b'a'] => found.conversion = true,
                 [before @ .., b'f', b'o', b'r'] => found.loop_target |= starts_a_loop(before),
-                [.., b'a', b'w', b'a', b'i', b't'] => found.awaited = true,
+                [.., b'a', b'w', b'a', b'i', b't'] | [.., b'y', b'i', b'e', b'l', b'd'] => {
+                    found.waits = true;
+                }
                 _ => {}
             }
         }
@@ -89,6 +93,14 @@ fn without_line_ends(mut code: &[u8]) -> &[u8] {
 
 fn follows_an_opener(before: &[u8]) -> bool {
     matches!(before.trim_ascii_end().last(), Some(b'[' | b',' | b'*'))
+}
+
+fn starts_a_line(before: &[u8]) -> bool {
+    let blanks = before
+        .iter()
+        .rev()
+        .find(|byte| !matches!(byte, b' ' | b'\t'));
+    matches!(blanks, Some(b'\n' | b'\r'))
 }
 
 fn starts_a_loop(before: &[u8]) -> bool {
@@ -145,15 +157,20 @@ fn comments_a_conversion(source: &str) -> bool {
             .map(|token| token.kind())
             .filter(|kind| *kind != TokenKind::NonLogicalNewline)
             .collect();
-        kinds.windows(4).any(|kinds| {
-            use TokenKind::{Colon, Comment, Equal, Exclamation};
-            matches!(
-                kinds,
-                [Comment, Exclamation, _, Colon]
-                    | [Exclamation, _, Comment, Colon]
-                    | [Equal, Exclamation, _, Comment]
-            )
-        })
+        let between = kinds.windows(5).any(|kinds| {
+            use TokenKind::{Comment, Equal, Exclamation};
+            matches!(kinds, [Equal, Comment, Exclamation, _, Comment])
+        });
+        between
+            || kinds.windows(4).any(|kinds| {
+                use TokenKind::{Colon, Comment, Equal, Exclamation};
+                matches!(
+                    kinds,
+                    [Comment, Exclamation, _, Colon]
+                        | [Exclamation, _, Comment, Colon]
+                        | [Equal, Exclamation, _, Comment]
+                )
+            })
     })
 }
 
@@ -167,8 +184,8 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
             "a comment behind the opening bracket of a loop target, move it above the loop",
         );
     }
-    if commented.awaited && statements(&output).is_none() {
-        return Err("a comment between await and its value, move it above the statement");
+    if commented.waits && statements(source) != statements(&output) {
+        return Err("a comment between await or yield and its value, move it above the statement");
     }
     let output = if commented.switched {
         with_source_gaps(source, output)

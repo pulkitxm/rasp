@@ -1,4 +1,7 @@
-use crate::yaml_parser::{Parser, ast::Root};
+use crate::yaml_parser::{
+    Parser,
+    ast::{Content, Root},
+};
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
@@ -127,11 +130,17 @@ fn parse_root<'a>(
         err
     })?;
 
-    // libyaml skips a U+FEFF at the start of a line, so a text that starts with one cannot move there
+    // libyaml skips a U+FEFF at the start of a line, so a text that starts with one cannot move there:
+    // a scalar goes on the `---` line (`print/document.rs`), a key cannot
     let moved =
         root.children.iter().filter_map(|document| document.body.content.as_ref()).find(|node| {
             let start = print::first_key_start(node) as usize;
-            source[start..].starts_with('\u{feff}') && !source[..start].ends_with('\n') && start > 0
+            let on_marker_line = matches!(node.content, Content::Plain(_))
+                && !root.comments.iter().any(|comment| comment.span.end as usize <= start);
+            source[start..].starts_with('\u{feff}')
+                && !source[..start].ends_with('\n')
+                && start > 0
+                && !on_marker_line
         });
     if let Some(node) = moved {
         let mut err = OxcDiagnostic::error("a byte order mark starts this text, remove it")

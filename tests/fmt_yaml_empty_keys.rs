@@ -56,7 +56,15 @@ fn a_key_over_several_lines_never_turns_into_another_one() {
         "a.yaml",
         &[
             ("{?C\n  t: 1}\n", "{\n  ?C\n  t: 1,\n}\n"),
-            ("{x\n:: []}\n", "{\n  x\n:: [],\n}\n"),
+            ("{x\n:: []}\n", "{\n  x\n  :: [],\n}\n"),
+            (
+                "a:\n - {?x\n  y: 1}\n",
+                "a:\n  - {\n      ?x\n      y: 1,\n    }\n",
+            ),
+            (
+                "a:\n b:\n  - {?x\n\n   y: 1, c: d}\n",
+                "a:\n  b:\n    - {\n        ?x\n\n        y: 1,\n        c: d,\n      }\n",
+            ),
             ("{?C\n  t: # c\n  1}\n", "{\n  ?C\n  t: # c\n    1,\n}\n"),
             ("{?C\n  t # c\n  :  1}\n", "{\n  ?C\n  t: # c\n    1,\n}\n"),
             ("{C\n  t: 1}\n", "{\n  ? C\n    t\n  : 1,\n}\n"),
@@ -88,12 +96,18 @@ fn a_second_byte_order_mark_stays() {
         &[
             ("\u{feff}\u{feff}a:   b\n", "\u{feff}\u{feff}a: b\n"),
             ("\u{feff}a:   b\n", "\u{feff}a: b\n"),
+            (" \u{feff}-\n b\n", "--- \u{feff}-\nb\n"),
+            ("---  \u{feff}\n", "--- \u{feff}\n"),
             ("a: |\n    \u{feff}b\n", "a: |\n  \u{feff}b\n"),
             ("a:  b\n---\n\u{feff}c: d\n", "a: b\n---\n\u{feff}c: d\n"),
         ],
     );
     let folder = tempfile::tempdir().unwrap();
-    for source in [" \u{feff}-\n b\n", " \u{feff}a:  b\n", "---  \u{feff}\n"] {
+    for source in [
+        " \u{feff}a:  b\n",
+        "---\n \u{feff}a:  b\n",
+        "# c\n \u{feff}-\n b\n",
+    ] {
         let (output, written) = fmt(folder.path(), "a.yaml", source);
         assert!(!output.status.success(), "{source:?}\n{output:?}");
         assert_eq!(written, source);

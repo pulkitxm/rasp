@@ -250,10 +250,9 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
-    if in_flow == FlowParent::Mapping
-        && let Some(key) = key_bound_to_its_lines(key_node, f)
-    {
-        write!(f, [text(key), ":"]);
+    if in_flow == FlowParent::Mapping && is_bound_to_its_lines(key_node, f) {
+        write_key(item, f);
+        write!(f, ":");
         if has_pending_comment_before(value_body_start, f) {
             write_trailing_same_line_comment(key_span_end, b":", f);
             let value = format_with(|f| {
@@ -468,21 +467,15 @@ fn write_value<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
     }
 }
 
-/// The source text of a plain key over several lines that reads as something else in the explicit form:
+/// Whether a plain key over several lines reads as something else in the explicit form:
 /// a `?` before it doubles the one it starts with for YAML 1.1 parsers, and a `:` at the end of a line starts the value.
-fn key_bound_to_its_lines<'a>(key: &Node<'_>, f: &YamlFormatter<'_, 'a>) -> Option<&'a str> {
-    if !matches!(key.content, Content::Plain(_))
-        || key.props.tag.is_some()
-        || key.props.anchor.is_some()
-    {
-        return None;
+fn is_bound_to_its_lines(key: &Node<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    if !matches!(key.content, Content::Plain(_)) {
+        return false;
     }
     let text = f.context().source_text().text_for(&to_span(key.content.span()));
-    let mut lines = text.lines();
-    let first = lines.next()?;
-    let mut rest = lines.peekable();
-    rest.peek()?;
-    (first.starts_with('?') || rest.any(|line| line.trim_end().ends_with(':'))).then_some(text)
+    let Some((first, rest)) = text.split_once('\n') else { return false };
+    first.starts_with('?') || rest.lines().any(|line| line.trim_end().ends_with(':'))
 }
 
 /// The source text of `key: value` when both sides print as written

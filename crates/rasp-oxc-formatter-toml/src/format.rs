@@ -93,7 +93,9 @@ fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
             errors = parse.errors;
             continue;
         }
-        if let Some(value) = padded.iter().find(|start| !is_in_key(&parse.root, **start)) {
+        let mut keys = Vec::new();
+        collect_keys(&parse.root, &mut keys);
+        if let Some(value) = padded.iter().find(|start| !is_in_key(&keys, **start)) {
             return Err(OxcDiagnostic::error(format!("Syntax error: {ZERO_PADDED}"))
                 .with_label(Span::empty(*value)));
         }
@@ -104,11 +106,20 @@ fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
         .with_label(Span::new(error.range.start, error.range.end)))
 }
 
-fn is_in_key(node: &SyntaxNode, offset: u32) -> bool {
-    node.children().iter().filter_map(SyntaxElement::as_node).any(|child| {
-        (child.span.start..child.span.end).contains(&offset)
-            && (child.kind() == SyntaxKind::KEY || is_in_key(child, offset))
-    })
+fn collect_keys(node: &SyntaxNode, keys: &mut Vec<Span>) {
+    for child in node.children().iter().filter_map(SyntaxElement::as_node) {
+        if child.kind() == SyntaxKind::KEY {
+            keys.push(Span::new(child.span.start, child.span.end));
+        } else {
+            collect_keys(child, keys);
+        }
+    }
+}
+
+/// `keys` stand in source order.
+fn is_in_key(keys: &[Span], offset: u32) -> bool {
+    let after = keys.partition_point(|key| key.start <= offset);
+    after > 0 && offset < keys[after - 1].end
 }
 
 fn closed(root: SyntaxNode) -> Result<SyntaxNode, OxcDiagnostic> {
