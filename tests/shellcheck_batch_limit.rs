@@ -12,7 +12,7 @@ const SMALL: &str = r#"{"comments":[{"file":"small.sh","line":2,"endLine":2,"col
 fn fake_shellcheck(dir: &Path, log: &Path) -> PathBuf {
     let path = dir.join("shellcheck");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *big.sh*) sleep 3600 ;; esac\ncase \"$*\" in *small.sh*) echo '{SMALL}' ;; *) echo '{{\"comments\":[]}}' ;; esac\nexit 1\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *big.sh*) sleep 600 ;; esac\ncase \"$*\" in *small.sh*) echo '{SMALL}' ;; *) echo '{{\"comments\":[]}}' ;; esac\nexit 1\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));

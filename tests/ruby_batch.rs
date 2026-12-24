@@ -158,7 +158,7 @@ const STUCK: &str = "module Stuck
   def run(paths)
     if File.exist?(File.join(File.dirname(paths.first), 'stuck'))
       File.write(File.join(__dir__, 'stuck.log'), \"stuck\\n\", mode: 'a')
-      sleep 3600
+      sleep 600
     end
     abort if File.exist?(File.join(File.dirname(paths.first), 'crash'))
     super

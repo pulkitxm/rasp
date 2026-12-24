@@ -9,7 +9,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let path = dir.join("clang-tidy");
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 3600 ;; esac\nexit 0\n",
+        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 600 ;; esac\nexit 0\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -22,7 +22,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
 fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     let path = dir.join("clang-tidy.cmd");
     let script = format!(
-        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul || exit /b 0\r\necho slow>> \"{}\"\r\nping -n 3601 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul || exit /b 0\r\necho slow>> \"{}\"\r\nping -n 601 127.0.0.1 >nul\r\nexit /b 0\r\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
