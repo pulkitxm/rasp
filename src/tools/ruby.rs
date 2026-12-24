@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -327,40 +327,15 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
             .or_default()
             .push(index);
     }
-    let groups: Vec<(Vec<usize>, OnceLock<ConfigError>)> = groups
-        .into_values()
-        .map(|group| (group, OnceLock::new()))
-        .collect();
     let size = |index: usize| files.get(index).map_or(0, |(_, text)| text.len());
-    let chunks: Vec<(Vec<usize>, &OnceLock<ConfigError>)> = groups
-        .iter()
-        .flat_map(|(group, refused)| {
-            let parts = rayon::current_num_threads();
-            let chunks = shared_by_size(group, parts, size);
-            chunks.into_iter().map(move |chunk| (chunk, refused))
-        })
+    let chunks: Vec<Vec<usize>> = groups
+        .into_values()
+        .flat_map(|group| shared_by_size(&group, rayon::current_num_threads(), size))
         .collect();
+    let refused = Mutex::new(Vec::new());
     let formatted: Vec<_> = chunks
         .into_par_iter()
-        .flat_map_iter(|(chunk, refused)| {
-            let sources: Vec<Source<'_>> = chunk
-                .iter()
-                .filter_map(|index| files.get(*index).copied())
-                .collect();
-            let known = refused
-                .get()
-                .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
-            let results = known.map_or_else(
-                || format_chunk(&sources),
-                |error| sources.iter().map(|_| Err(error.clone().into())).collect(),
-            );
-            if let Some(Err(error)) = results.first()
-                && let Some(error) = error.downcast_ref::<ConfigError>()
-            {
-                drop(refused.set(error.clone()));
-            }
-            chunk.into_iter().zip(results)
-        })
+        .flat_map_iter(|chunk| format_unless_refused(files, chunk, &refused))
         .collect();
     let mut results: Vec<_> = files
         .iter()
@@ -371,6 +346,37 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
             *slot = result;
         }
     }
+    results
+}
+
+fn format_unless_refused(
+    files: &[Source<'_>],
+    chunk: Vec<usize>,
+    refused: &Mutex<Vec<ConfigError>>,
+) -> Vec<(usize, Result<Formatted>)> {
+    let lock = || refused.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = lock().clone();
+    let mut results = Vec::with_capacity(chunk.len());
+    let mut asked = Vec::with_capacity(chunk.len());
+    for index in chunk {
+        let Some((path, text)) = files.get(index).copied() else {
+            continue;
+        };
+        match known.iter().find(|error| governs(&error.path, path)) {
+            Some(error) => results.push((index, Err(error.clone().into()))),
+            None => asked.push((index, (path, text))),
+        }
+    }
+    let (indexes, sources): (Vec<usize>, Vec<Source<'_>>) = asked.into_iter().unzip();
+    let answered = format_chunk(&sources);
+    for error in answered.iter().filter_map(|result| result.as_ref().err()) {
+        if let Some(error) = error.downcast_ref::<ConfigError>()
+            && !lock().iter().any(|known| known.path == error.path)
+        {
+            lock().push(error.clone());
+        }
+    }
+    results.extend(indexes.into_iter().zip(answered));
     results
 }
 
@@ -397,19 +403,10 @@ fn shared_by_size(group: &[usize], parts: usize, size: impl Fn(usize) -> usize) 
 }
 
 fn governs(config: &Path, path: &Path) -> bool {
-    let nearest = path
-        .ancestors()
-        .skip(1)
-        .map(|dir| dir.join(CONFIG))
-        .find(|found| found.is_file());
-    nearest.map_or_else(
-        || {
-            path.ancestors()
-                .skip(1)
-                .any(|dir| CONFIGS.iter().skip(1).any(|name| dir.join(name) == *config))
-        },
-        |found| found == config,
-    )
+    nearest_folder(path, |dir| holds(dir, &CONFIGS)).is_some_and(|dir| {
+        let mut found = CONFIGS.iter().map(|name| dir.join(name));
+        found.find(|found| found.is_file()).as_deref() == Some(config)
+    })
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

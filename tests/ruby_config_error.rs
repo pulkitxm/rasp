@@ -106,8 +106,11 @@ fn fails_once(rubocop: &Path, config: &str) {
         "broken.rb",
         "File.write(File.join(__dir__, 'tries'), \"tried\\n\", mode: 'a')\nrequire 'rubocop-no-such-plugin'\n",
     );
-    for index in 0..300 {
-        write(&format!("f{index}.rb"), "x  = 1\n");
+    for index in 0..60 {
+        let folder = project.path().join(format!("p{index}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Gemfile"), "").unwrap();
+        write(&format!("p{index}/f{index}.rb"), "x  = 1\n");
     }
     let tries = || {
         let text = std::fs::read_to_string(project.path().join("tries")).unwrap_or_default();
