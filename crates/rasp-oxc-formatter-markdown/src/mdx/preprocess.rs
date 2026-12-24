@@ -105,7 +105,11 @@ fn prepare_node(node: &mut Node, source: &str) -> Prepared<()> {
 }
 
 fn holds_indented_code(node: &Node) -> bool {
-    node.is_indented_code() || node.children.iter().any(holds_indented_code)
+    match node.kind {
+        Kind::List { indented_code, .. } => indented_code,
+        Kind::Code { indented, .. } => indented,
+        _ => node.children.iter().any(holds_indented_code),
+    }
 }
 
 pub struct ItemMarker {
