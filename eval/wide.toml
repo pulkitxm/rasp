@@ -694,6 +694,27 @@ issue = 794
 
 [[known]]
 repo = "flutter/flutter"
+class = "nondeterministic"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB, so one run can report it and the next can name it as unchecked"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "high memory"
+command = "lint"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
+class = "high memory"
+command = "lint (second run)"
+reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about the limit of 4096 MiB"
+issue = 794
+
+[[known]]
+repo = "flutter/flutter"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
