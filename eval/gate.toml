@@ -430,21 +430,9 @@ command = "lint"
 issue = 788
 
 [[known]]
-repo = "justjavac/wechat-miniapp-radar"
-class = "tool failure"
-command = "lint (second run)"
-issue = 788
-
-[[known]]
 repo = "codicocodes/dotfyle"
 class = "tool failure"
 command = "lint"
-issue = 788
-
-[[known]]
-repo = "codicocodes/dotfyle"
-class = "tool failure"
-command = "lint (second run)"
 issue = 788
 
 [[known]]
@@ -454,21 +442,9 @@ command = "lint"
 issue = 788
 
 [[known]]
-repo = "pgvector/pgvector"
-class = "tool failure"
-command = "lint (second run)"
-issue = 788
-
-[[known]]
 repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "tool failure"
 command = "lint"
-issue = 788
-
-[[known]]
-repo = "chinnonsantos/sql-paises-estados-cidades"
-class = "tool failure"
-command = "lint (second run)"
 issue = 788
 
 [[known]]
@@ -478,21 +454,9 @@ command = "lint"
 issue = 888
 
 [[known]]
-repo = "justjavac/wechat-miniapp-radar"
-class = "error exit"
-command = "lint (second run)"
-issue = 888
-
-[[known]]
 repo = "codicocodes/dotfyle"
 class = "error exit"
 command = "lint"
-issue = 888
-
-[[known]]
-repo = "codicocodes/dotfyle"
-class = "error exit"
-command = "lint (second run)"
 issue = 888
 
 [[known]]
@@ -502,19 +466,39 @@ command = "lint"
 issue = 888
 
 [[known]]
-repo = "pgvector/pgvector"
-class = "error exit"
-command = "lint (second run)"
-issue = 888
-
-[[known]]
 repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "error exit"
 command = "lint"
 issue = 888
 
 [[known]]
+repo = "codicocodes/dotfyle"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+issue = 886
+reason = "False findings of 0.1.6, which read the migrations as ansi and took the indented columns of CREATE TABLE for a mistake"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+issue = 886
+reason = "False findings of 0.1.6, which read `real[]` as ansi and asked for a space before the bracket"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `ARRAY` as the name of a column and asked for every other name in upper case"
+
+[[known]]
 repo = "chinnonsantos/sql-paises-estados-cidades"
-class = "error exit"
-command = "lint (second run)"
-issue = 888
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `OWNER` and `TO` as names and asked for `postgres` in upper case"

@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 pub(crate) mod batches;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -33,6 +34,7 @@ mod shell_sources;
 mod shell_stage;
 #[cfg(feature = "sql")]
 mod sql;
+mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
@@ -43,6 +45,7 @@ pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -482,7 +485,7 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 9] = [
+pub(crate) const BATCHED: [Formatter; 10] = [
     Formatter::Shfmt,
     Formatter::Mago,
     Formatter::Ktlint,
@@ -492,6 +495,7 @@ pub(crate) const BATCHED: [Formatter; 9] = [
     Formatter::Buf,
     Formatter::Dart,
     Formatter::Rustfmt,
+    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -516,6 +520,7 @@ pub(crate) fn format_all(
         Formatter::Buf => unsettled(proto::format_all(files)),
         Formatter::Dart => unsettled(dart::format_all(files)),
         Formatter::Rustfmt => unsettled(rust_format::format_all(files)),
+        Formatter::SwiftFormat => unsettled(swift::format_all(files)?),
         _ => files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config).map(Formatted::from))

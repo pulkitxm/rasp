@@ -49,6 +49,9 @@
     "lint": {
       "$ref": "#/$defs/LintConfig"
     },
+    "sql": {
+      "$ref": "#/$defs/SqlConfig"
+    },
     "hooks": {
       "type": "object",
       "additionalProperties": {
@@ -1723,6 +1726,49 @@
         }
       ]
     },
+    "SqlConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dialect": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "enum": [
+            "ansi",
+            "athena",
+            "bigquery",
+            "clickhouse",
+            "databricks",
+            "db2",
+            "doris",
+            "duckdb",
+            "exasol",
+            "flink",
+            "greenplum",
+            "hive",
+            "impala",
+            "mariadb",
+            "materialize",
+            "mysql",
+            "oracle",
+            "postgres",
+            "redshift",
+            "snowflake",
+            "sparksql",
+            "sqlite",
+            "starrocks",
+            "teradata",
+            "trino",
+            "tsql",
+            "vertica",
+            null
+          ]
+        }
+      }
+    },
     "HookConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -1847,6 +1893,9 @@
         "glob": {
           "$ref": "#/$defs/OneOrMany"
         },
+        "shebang": {
+          "$ref": "#/$defs/OneOrMany"
+        },
         "exclude": {
           "$ref": "#/$defs/OneOrMany"
         },
@@ -1861,6 +1910,9 @@
             "string",
             "null"
           ]
+        },
+        "always_run": {
+          "type": "boolean"
         },
         "root": {
           "type": [

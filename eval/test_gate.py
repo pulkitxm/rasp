@@ -121,6 +121,17 @@ class JudgeTest(unittest.TestCase):
             verdict = gate.judge(list(results), known, planned)
             self.assertEqual(len(verdict["gone"]), gone)
 
+    def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
+        known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
+        swept = [result("a/a", LOST), result("c/c", LOST)]
+        verdict = gate.judge(swept, known, ["a/a", "c/c"])
+        self.assertEqual([row["repo"] for row in verdict["new"]], ["c/c"])
+        self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a"])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(gate.judge([result("c/c")], known, ["c/c"])["gone"], [])
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(
@@ -141,8 +152,87 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("| a/a | lost finding | `lint` | F401 1 lost |", text)
         self.assertIn("| b/b: panic | `fmt` | #8 |", text)
 
+    def test_a_known_failure_can_give_a_reason_in_place_of_an_issue(self):
+        known = [{"repo": "a/a", **PANIC, "reason": "a repo | of its own"}]
+        verdict = gate.judge([result("a/a", PANIC)], known, ["a/a", "b/b"])
+        self.assertIn(
+            "| a/a: panic | `fmt` | a repo \\| of its own |", gate.markdown(verdict)
+        )
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn(
+            "- a/a: panic in `fmt`, a repo | of its own", gate.markdown(verdict)
+        )
+
+    def test_a_known_failure_of_files_covers_no_other_file(self):
+        failure = {"class": "tool failure", "command": "lint"}
+        known = [{**failure, "files": ["db/a.sql", "b c.sql"], "reason": "templates"}]
+
+        def new(*messages):
+            found = result("a/a", {**failure, "messages": list(messages)})
+            return len(gate.judge([found], known, ["a/a"])["new"])
+
+        first = "sqruff could not lint db/a.sql: it could not be parsed"
+        second = "sqruff could not lint b c.sql: it could not be parsed"
+        self.assertEqual(new(first, second), 0)
+        self.assertEqual(new(first), 0)
+        again = {**failure, "command": "lint (second run)", "messages": [first]}
+        both = gate.judge([result("a/a", again)], known, ["a/a"])
+        self.assertEqual(both["new"], [])
+        self.assertEqual(new(first, first.replace("db/a", "db/b")), 1)
+        self.assertEqual(new(first.replace("db/", "old/db/")), 1)
+        self.assertEqual(new(), 1)
+
+    def test_a_known_failure_covers_only_its_message_and_names_files_that_work_again(
+        self,
+    ):
+        failure = {"class": "tool failure", "command": "lint"}
+        entry = {
+            **failure,
+            "repo": "a/a",
+            "files": ["a.sql", "b.sql"],
+            "message": "could not be parsed",
+            "reason": "templates",
+        }
+
+        def judged(message):
+            found = result("a/a", {**failure, "messages": [message]})
+            return gate.judge([found], [entry], ["a/a"])
+
+        crash = judged("sqruff could not lint a.sql: the fix loop failed")
+        self.assertEqual(len(crash["new"]), 1)
+        parse = judged("sqruff could not lint a.sql: it could not be parsed")
+        self.assertEqual(parse["new"], [])
+        self.assertEqual([known["files"] for known in parse["gone"]], [["b.sql"]])
+        self.assertIn("  - b.sql", gate.markdown(parse))
+
+    def test_a_known_failure_leaves_the_messages_of_other_tools_as_new(self):
+        failure = {"class": "tool failure", "command": "lint", "detail": "both"}
+        entry = {**failure, "files": ["a.sql"], "reason": "templates"}
+        parse = "sqruff could not lint a.sql: it could not be parsed"
+        clippy = "cargo clippy failed in core: no network"
+        found = result("a/a", {**failure, "messages": [clippy, parse]})
+        verdict = gate.judge([found], [entry], ["a/a"])
+        self.assertEqual([row["messages"] for row in verdict["new"]], [[clippy]])
+        self.assertEqual([row["detail"] for row in verdict["new"]], [clippy])
+        self.assertEqual([row["messages"] for row in verdict["known"]], [[parse]])
+        self.assertEqual(verdict["gone"], [])
+
 
 class ManifestTest(unittest.TestCase):
+    def test_the_known_list_of_the_wide_manifest_is_in_its_own_file(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "repos.toml"
+            manifest.write_text('[[repo]]\nname = "a/a"\n')
+            (Path(folder) / "wide.toml").write_text(
+                '[[known]]\nrepo = "a/a"\nclass = "panic"\nreason = "r"\n'
+            )
+            repos, known = gate.load(manifest)
+        self.assertEqual([repo["name"] for repo in repos], ["a/a"])
+        self.assertEqual([entry["reason"] for entry in known], ["r"])
+
     def test_shards_cover_every_repo_once(self):
         repos, _ = gate.load()
         names = [repo["name"] for n in range(1, 5) for repo in gate.shard(repos, n, 4)]
@@ -236,8 +326,12 @@ class RunTest(unittest.TestCase):
         self.assertGreater(len(repos), 1000)
         names = {repo["name"] for repo in repos}
         for entry in known:
-            self.assertIn(entry["repo"], names)
-            self.assertIsInstance(entry["issue"], int)
+            self.assertLessEqual(
+                {entry.get("repo"), *entry.get("repos", [])}, {None, *names}
+            )
+            self.assertTrue(entry.get("reason") or entry.get("issue"))
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry["files"] and entry["message"])
             if entry["class"] == "lost finding":
                 self.assertIsInstance(entry["count"], int)
         keys = [

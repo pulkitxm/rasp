@@ -125,6 +125,10 @@ impl Mirror {
         Ok(true)
     }
 
+    pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
+        write(&self.dir.path().join(target), text.as_bytes())
+    }
+
     pub(crate) fn append(&self, target: &Path, text: &str) -> Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .create(true)

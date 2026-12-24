@@ -169,6 +169,8 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) lint: LintConfig,
     #[serde(default)]
+    pub(crate) sql: crate::tools::SqlConfig,
+    #[serde(default)]
     #[schemars(extend("propertyNames" = { "enum": crate::hooks::config::GIT_HOOKS }))]
     pub(crate) hooks: crate::hooks::config::Hooks,
     #[serde(default)]
@@ -402,6 +404,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         crate::skipped::exclude(&root, GlobSet::empty());
+        crate::tools::configure_sql(&crate::tools::SqlConfig::default());
         return Ok(Loaded {
             config: Config::default(),
             root,
@@ -416,6 +419,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     if let Ok(globs) = globset(&config.files.exclude) {
         crate::skipped::exclude(&root, globs);
     }
+    crate::tools::configure_sql(&config.sql);
     Ok(Loaded { config, root })
 }
 

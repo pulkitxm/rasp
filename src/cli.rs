@@ -1992,6 +1992,8 @@ fn external_into(
     Ok((code.max(unread).max(strict), incomplete))
 }
 
+const SHORT_FLAGS: &str = "ehnqsvw";
+
 struct External {
     outcome: engine::Outcome,
     failures: Vec<tools::EngineFailure>,
@@ -2016,6 +2018,9 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
+        if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
+            tools::say_sql_dialects();
+        }
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
@@ -2041,6 +2046,15 @@ impl External {
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }
+}
+
+fn is_quiet(arg: &OsStr) -> bool {
+    let Some(arg) = arg.to_str() else {
+        return false;
+    };
+    let flags = arg.strip_prefix('-').unwrap_or_default();
+    matches!(arg, "--quiet" | "--silent")
+        || (flags.contains(['q', 's']) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag)))
 }
 
 fn without_colors(text: &str) -> String {
@@ -2176,11 +2190,7 @@ fn lint_with(
     } else {
         lint_external(&setup)?
     };
-    let quiet = setup
-        .extras
-        .rest
-        .iter()
-        .any(|arg| arg == "-q" || arg == "--quiet" || arg == "--silent");
+    let quiet = setup.extras.rest.iter().any(|arg| is_quiet(arg));
     let linted = (!quiet
         && std::io::stderr().is_terminal()
         && matches!(
@@ -2706,6 +2716,9 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
                 )?;
             }
         }
+    }
+    if level >= LogLevel::Log {
+        tools::say_sql_dialects();
     }
     Ok(())
 }
