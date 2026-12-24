@@ -946,8 +946,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
-        targets: _,
-        trees: _,
+        ..
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -1127,12 +1126,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         script = None;
     }
-    if ruff.as_ref().is_none_or(|python| !python.stdin) {
-        if setup.trees.languages(&setup.targets) == Languages::default()
-            && !external_files(&setup)?.is_empty()
-        {
-            return finish_lint(setup, None, None, to_file);
-        }
+    if ruff.as_ref().is_none_or(|python| !python.stdin)
+        && setup.trees.languages(&setup.targets) == Languages::default()
+        && !external_files(&setup)?.is_empty()
+    {
+        return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {

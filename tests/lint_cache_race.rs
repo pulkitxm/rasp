@@ -61,7 +61,7 @@ fn a_link_target_that_changed_while_lychee_ran_is_looked_at_again() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        std::fs::create_dir(root.join("project")).unwrap();
+        std::fs::create_dir_all(root.join("project")).unwrap();
         std::fs::write(root.join("project/a.md"), "[x](x.md#there)\n").unwrap();
         if let Some(text) = before {
             std::fs::write(root.join("project/x.md"), text).unwrap();
@@ -98,7 +98,7 @@ fn a_file_or_config_edited_while_a_linter_runs_is_linted_again() {
     for edited in ["Dockerfile", ".hadolint.yaml"] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        std::fs::create_dir(root.join("project")).unwrap();
+        std::fs::create_dir_all(root.join("project")).unwrap();
         std::fs::write(root.join("project/Dockerfile"), "FROM a\n").unwrap();
         std::fs::write(root.join("project/.hadolint.yaml"), "ignored: []\n").unwrap();
         std::fs::write(root.join("hadolint"), HADOLINT).unwrap();

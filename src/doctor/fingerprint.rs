@@ -25,12 +25,10 @@ impl Lines {
                 *known.entry(normalize(line)).or_insert(next)
             })
             .collect();
-        let mut texts = vec![String::new(); known.len()];
-        for (text, at) in known {
-            if let Some(slot) = texts.get_mut(at) {
-                *slot = text;
-            }
-        }
+        let mut numbered: Vec<(usize, String)> =
+            known.into_iter().map(|(text, at)| (at, text)).collect();
+        numbered.sort_unstable_by_key(|(at, _)| *at);
+        let texts = numbered.into_iter().map(|(_, text)| text).collect();
         Self { of_line, texts }
     }
 
@@ -163,7 +161,10 @@ mod tests {
                 let repeat = seen.iter().filter(|other| **other == key).count();
                 let whole = format!("{}\0{}\0{}\0\0{repeat}", key.0, key.1, key.2);
                 seen.push(key);
-                crate::output::hex(&Sha256::digest(whole.as_bytes()))[..16].to_owned()
+                crate::output::hex(&Sha256::digest(whole.as_bytes()))
+                    .chars()
+                    .take(16)
+                    .collect()
             })
             .collect();
         assert_eq!(fingerprints(dir.path(), &found), expected);

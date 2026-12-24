@@ -174,7 +174,7 @@ impl Key {
                 prefixes
                     .iter()
                     .any(|prefix| key.starts_with(prefix))
-                    .then(|| format!("{key}={value:?}"))
+                    .then(|| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
             })
             .collect();
         env.sort();

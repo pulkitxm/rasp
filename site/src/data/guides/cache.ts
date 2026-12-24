@@ -59,7 +59,18 @@ const guide: CommandGuide = {
           ],
         },
         "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. Checkstyle does the same when its config has `JavadocPackage`, as `sun_checks.xml` does, because that rule reports once per folder. actionlint's key also covers the local actions a workflow names in `uses:`.",
-        "Three cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see. Checkstyle and PMD are not cached when a finding may depend on something rasp cannot follow: when `CLASSPATH` is set, or one of those Java option variables holds more than memory, proxy, encoding and language settings, when the Checkstyle config has a `cacheFile`, a file named by a URL or an unknown property, or a file in a property that is not known to name one, when a PMD ruleset refers to a ruleset outside PMD or the project has a `category` or `rulesets` folder that PMD could read instead of its own, when a rule reads other files through an XPath function or an XML entity, or when rasp had to leave out a rule the config names.",
+        "Some results are never cached:",
+        {
+          list: [
+            "web links checked with `rasp lint --online` or `online = true` in `[lint.links]`, which can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`;",
+            "shellcheck, while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see;",
+            "Checkstyle and PMD, while `CLASSPATH` is set or one of those Java option variables holds more than memory, proxy, encoding and language settings;",
+            "Checkstyle, while its config has a `cacheFile`, a file named by a URL, an unknown property, or a file in a property that is not known to name one;",
+            "PMD, while a ruleset refers to one outside PMD, or the project has a `category` or `rulesets` folder that PMD could read instead of its own;",
+            "Checkstyle and PMD, while a rule reads other files through an XPath function or an XML entity, or rasp had to leave out a rule the config names;",
+            "any linter's findings for a file that changed while it ran.",
+          ],
+        },
         "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",

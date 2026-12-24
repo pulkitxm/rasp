@@ -39,12 +39,12 @@ struct Escaped<'a>(&'a str);
 impl fmt::Display for Escaped<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut rest = self.0;
-        while let Some(at) =
-            rest.bytes().position(|byte| byte < b' ' || byte == b'"' || byte == b'\\')
+        while let Some((at, byte)) =
+            rest.bytes().enumerate().find(|&(_, byte)| byte < b' ' || byte == b'"' || byte == b'\\')
         {
             let (plain, special) = rest.split_at(at);
             f.write_str(plain)?;
-            match special.as_bytes()[0] {
+            match byte {
                 b'"' => f.write_str("\\\"")?,
                 b'\\' => f.write_str("\\\\")?,
                 b'\r' => f.write_str("\\r")?,
@@ -54,7 +54,7 @@ impl fmt::Display for Escaped<'_> {
                 0x0c => f.write_str("\\f")?,
                 byte => write!(f, "\\u{byte:04x}")?,
             }
-            rest = &special[1..];
+            rest = special.split_at(1).1;
         }
         f.write_str(rest)
     }

@@ -30,9 +30,14 @@ fn assert_same(errors: &[Error]) {
 fn every_position_is_the_one_oxc_reports() {
     let parts = ["a", "\n", "\r", "\r\n", "\u{e9}"];
     for number in 0..5_usize.pow(5) {
-        let text: String = (0..5)
-            .map(|at| parts[number / 5_usize.pow(at) % 5])
-            .collect();
+        let mut rest = number;
+        let text: String = std::iter::repeat_with(|| {
+            let part = parts[rest % 5];
+            rest = rest.div_euclid(5);
+            part
+        })
+        .take(5)
+        .collect();
         let size = u32::try_from(text.len()).unwrap();
         let source = Arc::new(NamedSource::new("a.js", text));
         let errors: Vec<Error> = (0..=size + 2)

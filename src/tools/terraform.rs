@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -259,7 +259,7 @@ fn is_recursed(root: &Path, dir: &str) -> bool {
     })
 }
 
-fn place(dir: &str) -> &str {
+const fn place(dir: &str) -> &str {
     if dir.is_empty() { "." } else { dir }
 }
 
@@ -365,13 +365,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let modules: BTreeSet<&str> = selected.iter().map(|file| dir_of(file)).collect();
-    let (own, shared): (Vec<&str>, Vec<&str>) = modules.into_iter().partition(|dir| {
+    let modules = selected.iter().fold(BTreeMap::new(), |mut counts, path| {
+        *counts.entry(dir_of(path)).or_default() += 1;
+        counts
+    });
+    let (own, shared): (Vec<&str>, Vec<&str>) = modules.keys().copied().partition(|dir| {
         options.config.is_none() && !dir.is_empty() && root.join(dir).join(CONFIG).is_file()
     });
     let mut linted = if shared.is_empty() {
         Linted::default()
     } else {
+        drop(TFLINT.binary()?);
         let config = config_file(root, options)?;
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
@@ -380,7 +384,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             .into_iter()
             .filter(|dir| is_recursed(root, dir))
             .collect();
-        lint_modules(root, config.as_deref(), false, &selected, &seen)?
+        lint_modules(root, config.as_deref(), false, &selected, &modules, &seen)?
     };
     let ready: Vec<Result<PathBuf>> = own
         .iter()
@@ -393,7 +397,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let results: Vec<Result<Linted>> = own
         .par_iter()
         .zip(ready)
-        .map(|(dir, config)| lint_modules(root, Some(&config?), true, &selected, &[dir]))
+        .map(|(dir, config)| lint_modules(root, Some(&config?), true, &selected, &modules, &[dir]))
         .collect();
     for (dir, result) in own.into_iter().zip(results) {
         match result {
@@ -416,12 +420,9 @@ fn lint_modules(
     config: Option<&Path>,
     own_config: bool,
     selected: &HashSet<String>,
+    files: &BTreeMap<&str, usize>,
     modules: &[&str],
 ) -> Result<Linted> {
-    let mut files: HashMap<&str, usize> = HashMap::new();
-    for path in selected {
-        *files.entry(dir_of(path)).or_default() += 1;
-    }
     let hung = OnceLock::new();
     let answered = AtomicBool::new(false);
     let reports: Vec<Option<Result<Report>>> = modules
@@ -446,13 +447,12 @@ fn lint_modules(
         })
         .collect();
     if !reports.iter().flatten().any(Result::is_ok) {
-        return match reports.into_iter().flatten().find_map(Result::err) {
-            Some(error) => Err(error),
-            None => Ok(Linted::default()),
-        };
+        let error = reports.into_iter().flatten().find_map(Result::err);
+        return error.map_or_else(|| Ok(Linted::default()), Err);
     }
+    let linted_here: HashSet<&str> = modules.iter().copied().collect();
     let wanted = |path: &str| {
-        modules.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
+        linted_here.contains(dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
     };
     let mut linted = Linted::default();
     let mut problems = Vec::new();

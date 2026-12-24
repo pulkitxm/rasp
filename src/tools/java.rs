@@ -594,12 +594,11 @@ pub(super) fn lint(
         return Ok(Linted::default());
     }
     let found;
-    let rules = match known {
-        Some(rules) => rules,
-        None => {
-            found = rules(root, options)?;
-            &found
-        }
+    let rules = if let Some(rules) = known {
+        rules
+    } else {
+        found = rules(root, options)?;
+        &found
     };
     let chunks = batches(root, files);
     match options.engine {

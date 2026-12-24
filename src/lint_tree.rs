@@ -92,29 +92,40 @@ pub(crate) struct Tree {
     is_certain: bool,
 }
 
+enum What {
+    LeftOut,
+    Folder,
+    File(Kind),
+}
+
 struct Seen {
     path: PathBuf,
     is_root: bool,
     is_hidden: bool,
-    is_dir: bool,
-    is_left_out: bool,
-    kind: Kind,
+    what: What,
 }
 
 impl Seen {
-    fn of(entry: &DirEntry, is_left_out: bool) -> Self {
+    fn of(entry: &DirEntry) -> Self {
         let file_type = entry.file_type();
         Self {
+            path: entry.path().to_path_buf(),
             is_root: entry.depth() == 0,
             is_hidden: entry.depth() > 0 && is_hidden(entry),
-            is_left_out,
-            is_dir: file_type.is_some_and(|kind| kind.is_dir()),
-            kind: if file_type.is_some_and(|kind| kind.is_file()) {
-                Kind::File
+            what: if file_type.is_some_and(|kind| kind.is_dir()) {
+                What::Folder
+            } else if file_type.is_some_and(engine::is_regular_file) {
+                What::File(Kind::File)
             } else {
-                Kind::Unknown
+                What::File(Kind::Unknown)
             },
-            path: entry.path().to_path_buf(),
+        }
+    }
+
+    fn left_out(entry: &DirEntry) -> Self {
+        Self {
+            what: What::LeftOut,
+            ..Self::of(entry)
         }
     }
 }
@@ -187,12 +198,12 @@ impl Tree {
                 && entry.depth() > 0
                 && entry.file_type().is_some_and(|kind| kind.is_dir())
                 && engine::is_vendored(entry.path());
-            !is_left_out || left_out.send(Ok(Seen::of(entry, true))).is_err()
+            !is_left_out || left_out.send(Ok(Seen::left_out(entry))).is_err()
         });
         builder.build_parallel().run(|| {
             let send = send.clone();
             Box::new(
-                move |entry| match send.send(entry.map(|entry| Seen::of(&entry, false))) {
+                move |entry| match send.send(entry.map(|entry| Seen::of(&entry))) {
                     Ok(()) => WalkState::Continue,
                     Err(_) => WalkState::Quit,
                 },
@@ -227,13 +238,13 @@ impl Tree {
             if languages.any() {
                 code.push((entry.path.clone(), languages));
             }
-            if entry.is_left_out {
-                left_out.push(entry.path);
-            } else if !entry.is_dir {
-                self.files.push(Walked {
+            match entry.what {
+                What::LeftOut => left_out.push(entry.path),
+                What::Folder => {}
+                What::File(kind) => self.files.push(Walked {
                     path: entry.path,
-                    kind: entry.kind,
-                });
+                    kind,
+                }),
             }
         }
         errors.sort_by(|(a, _), (b, _)| a.cmp(b));
@@ -310,15 +321,20 @@ impl Trees {
             return languages;
         }
         let languages = Languages::walk(targets);
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = known.get_mut(targets) {
+        if let Some(found) = self
+            .known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(targets)
+        {
             found.languages = Some(languages);
         }
         languages
     }
 }
 
-#[cfg(all(test, feature = "js", feature = "python"))]
+#[cfg(test)]
+#[cfg(all(feature = "js", feature = "python"))]
 mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
@@ -373,7 +389,8 @@ mod tests {
             for file in tree.files().iter().filter(|file| file.is_file()) {
                 assert_eq!(
                     file.real(&mut canonical),
-                    file.path().canonicalize().unwrap()
+                    file.path().canonicalize().unwrap(),
+                    "{targets:?}"
                 );
             }
         }

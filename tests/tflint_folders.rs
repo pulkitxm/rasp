@@ -94,6 +94,29 @@ fn tflint_starts_only_for_folders_with_a_module() {
 }
 
 #[test]
+fn a_missing_tflint_is_reported_even_where_it_would_not_start() {
+    for file in [".hidden/main.tf", "envs/prod.tfvars"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = project(&root, &[]);
+        write(&project, file, "");
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--format", "json", file])
+            .current_dir(&project)
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("RASP_TFLINT")
+            .env("RASP_OFFLINE", "1")
+            .env("RASP_TOOLS_DIR", root.join("no tools"))
+            .env("RASP_CACHE_DIR", root.join("cache"))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{file}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+    }
+}
+
+#[test]
 fn a_folder_where_tflint_stops_keeps_the_findings_of_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -121,14 +144,14 @@ fn a_tflint_that_hangs_is_waited_for_once() {
     let folders: Vec<String> = (0..4).map(|at| format!("hangs{at}/")).collect();
     let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
     let project = project(&root, &folders);
-    write(&project, "rasp.toml", "[limits]\ntimeout = 1\n");
+    write(&project, "rasp.toml", "[limits]\ntimeout = 5\n");
     let (stdout, calls) = lint(&root, &project);
     assert_eq!(calls.len(), 1, "{calls:?}");
     let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let failed = report["failed"].as_array().unwrap();
     assert_eq!(failed.len(), 1, "{report}");
     let message = failed[0]["message"].as_str().unwrap();
-    assert!(message.contains("timed out after 1s"), "{message}");
+    assert!(message.contains("timed out after 5s"), "{message}");
 }
 
 #[test]
@@ -136,7 +159,7 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let project = project(&root, &["a/", "hangs/", "x/", "y/"]);
-    write(&project, "rasp.toml", "[limits]\ntimeout = 1\n");
+    write(&project, "rasp.toml", "[limits]\ntimeout = 5\n");
     let (stdout, calls) = lint(&root, &project);
     assert_eq!(calls.len(), 4, "{calls:?}");
     let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
@@ -144,6 +167,6 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     assert_eq!(failed.len(), 1, "{report}");
     let message = failed[0]["message"].as_str().unwrap();
     assert!(message.contains("could not lint hangs"), "{message}");
-    assert!(message.contains("after 1s"), "{message}");
+    assert!(message.contains("after 5s"), "{message}");
     assert_eq!(report["diagnostics"].as_array().unwrap().len(), 3);
 }

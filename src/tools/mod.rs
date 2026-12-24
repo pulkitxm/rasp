@@ -619,7 +619,10 @@ fn collect(
     }
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track, java.as_ref())
+        if linter == Linter::Lychee {
+            return links::lint(root, &files, &config.lint.links, options.online, track);
+        }
+        run_linter(linter, root, config, &files, options, java.as_ref())
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -814,12 +817,8 @@ fn run_linter(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
-    track: bool,
     java: Option<&checkstyle_config::Prepared>,
 ) -> Result<lint_cache::Linted> {
-    if linter == Linter::Lychee {
-        return links::lint(root, files, &config.lint.links, options.online, track);
-    }
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),

@@ -17,12 +17,16 @@ impl<'a> Shortened<'a> {
         };
         let mut next = 0;
         for run in runs(args) {
-            shortened.args.extend_from_slice(&args[next..run.start]);
+            shortened
+                .args
+                .extend_from_slice(args.get(next..run.start).unwrap_or_default());
             shortened.args.push(mark(shortened.runs.len()));
             next = run.end;
-            shortened.runs.push(&args[run]);
+            shortened.runs.push(args.get(run).unwrap_or_default());
         }
-        shortened.args.extend_from_slice(&args[next..]);
+        shortened
+            .args
+            .extend_from_slice(args.get(next..).unwrap_or_default());
         shortened
     }
 
@@ -56,7 +60,10 @@ fn runs(args: &[OsString]) -> Vec<Range<usize>> {
             plain(arg)
                 && match ended {
                     Some(ended) if at > ended => true,
-                    _ => !is_flag(arg) && at > 0 && !is_flag(&args[at - 1]),
+                    _ => {
+                        let before = at.checked_sub(1).and_then(|at| args.get(at));
+                        !is_flag(arg) && before.is_some_and(|before| !is_flag(before))
+                    }
                 }
         });
         if !is_path {

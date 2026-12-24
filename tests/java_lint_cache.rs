@@ -170,10 +170,10 @@ const BOTH: [&str; 2] = ["src/A.java", "src/B.java"];
 fn an_unchanged_java_file_is_not_checked_again() {
     let project = Project::new(&[]);
     assert_eq!(project.checked(&[]), BOTH);
-    assert!(project.checked(&[]).is_empty());
+    assert_eq!(project.checked(&[]), [""; 0]);
     project.write("project/src/B.java", "class B { }\n");
     assert_eq!(project.checked(&[]), ["src/B.java"]);
-    assert!(project.checked(&[]).is_empty());
+    assert_eq!(project.checked(&[]), [""; 0]);
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn every_input_of_checkstyle_is_part_of_the_key() {
     let config = CONFIG.replace("EXTRA", extra);
     let project = Project::new(&[("config/checkstyle/checkstyle.xml", &config)]);
     assert_eq!(project.checked(&[]), BOTH);
-    assert!(project.checked(&[]).is_empty());
+    assert_eq!(project.checked(&[]), [""; 0]);
     for changed in [
         "project/config/checkstyle/quiet.xml",
         "project/more.xml",
@@ -198,7 +198,7 @@ fn every_input_of_checkstyle_is_part_of_the_key() {
     let edited = config.replace("LineLength", "LineLengths");
     project.write("project/config/checkstyle/checkstyle.xml", &edited);
     assert_eq!(project.checked(&[]), BOTH);
-    assert!(project.checked(&[]).is_empty());
+    assert_eq!(project.checked(&[]), [""; 0]);
     assert_eq!(project.checked(&[("LC_ALL", "de_DE.UTF-8")]), BOTH);
     std::fs::remove_file(project.root().join("more.xml")).unwrap();
     assert_eq!(project.checked(&[]), BOTH);
@@ -224,7 +224,7 @@ fn a_result_that_depends_on_something_unseen_is_never_kept() {
     for config in [
         header(r#"value="https://example.com/header.txt""#),
         header(r#"value="file:${config_loc}/header.txt""#),
-        header(r#"value="${header}""#),
+        header(concat!("value=\"$", "{header}\"")),
         header(r#"value="a$$b.txt""#),
         header(r#"value="${user.dir}/header.txt" default="other.txt""#),
         with("").replace(
@@ -297,13 +297,13 @@ fn a_variable_java_reads_turns_the_cache_off_and_an_odd_one_does_no_harm() {
     assert!(!is_kept(&project, &[("CLASSPATH", "x")]));
     let odd = OsStr::from_bytes(b"\xff");
     assert!(is_kept(&project, &[]));
-    assert!(project.checked_with(&[("ODD".as_ref(), odd)]).is_empty());
+    assert_eq!(project.checked_with(&[("ODD".as_ref(), odd)]), [""; 0]);
     assert_eq!(project.checked_with(&[("LC_ODD".as_ref(), odd)]), BOTH);
 }
 
 #[test]
 fn files_a_build_script_names_are_part_of_the_key() {
-    let pom = r"<project><build><plugins><plugin>
+    let pom = "<project><build><plugins><plugin>
 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-checkstyle-plugin</artifactId>
 <configuration><configLocation>rules.xml</configLocation><headerLocation>head.txt</headerLocation>
 <suppressionsLocation>quiet.xml</suppressionsLocation></configuration>
