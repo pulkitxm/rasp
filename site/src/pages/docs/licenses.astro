@@ -1,0 +1,90 @@
+---
+import licenses from "../../data/licenses.json";
+import Docs from "../../layouts/Docs.astro";
+
+const source = "https://github.com/pulkitxm/rasp/blob/main";
+const groups = [...new Set(licenses.crates.map((crate) => crate.license))]
+  .sort()
+  .map((license) => ({
+    license,
+    crates: licenses.crates.filter((crate) => crate.license === license),
+  }));
+---
+
+<Docs
+  title="Licenses"
+  description="The license of rasp and of every piece of third-party code and data inside the rasp binary, with its version and source."
+>
+  <h1>Licenses</h1>
+  <p class="lead">
+    rasp is under the <a href={`${source}/LICENSE`}>MIT license</a>. The binary
+    also contains code and data from other projects, under their own licenses.
+    All of them are listed here.
+  </p>
+
+  <h2>Where the full texts are</h2>
+  <p>
+    <code>rasp licenses</code> prints every license and copyright notice from
+    the binary itself. The same text is the file{" "}
+    <a href={`${source}/THIRD-PARTY-LICENSES.txt`}>THIRD-PARTY-LICENSES.txt</a>,
+    which every release archive and package carries next to <code>LICENSE</code>
+    .
+  </p>
+  <p>
+    Together the licenses are <code>{licenses.expression}</code>. The Mozilla
+    Public License asks that the source of its code stays available: it is at
+    the address next to each name below.
+  </p>
+
+  {licenses.acknowledgements.length > 0 && (
+    <>
+      <h2>Acknowledgements</h2>
+      {licenses.acknowledgements.map((entry) => (
+        <>
+          <h3>{entry.name}</h3>
+          <p>{entry.text}</p>
+        </>
+      ))}
+    </>
+  )}
+
+  <h2>Code and data from other projects</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Project</th>
+        <th>License</th>
+      </tr>
+    </thead>
+    <tbody>
+      {licenses.components.map((component) => (
+        <tr>
+          <td>
+            <a href={component.url}>
+              {[component.name, component.version].filter(Boolean).join(" ")}
+            </a>
+            {component.commit && <> ({component.commit.slice(0, 12)})</>}
+          </td>
+          <td>
+            <code>{component.license}</code>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <h2>Rust crates</h2>
+  {groups.map((group) => (
+    <>
+      <h3>{group.license}</h3>
+      <p>
+        {group.crates.map((crate, index) => (
+          <>
+            {index > 0 && ", "}
+            {crate.url ? <a href={crate.url}>{crate.name}</a> : crate.name}
+          </>
+        ))}
+      </p>
+    </>
+  ))}
+</Docs>
