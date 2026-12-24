@@ -956,7 +956,8 @@ fn project_paths<'a>(
         .any(|file| !Path::new(file).is_absolute())
         .then(|| {
             let config = std::fs::read_to_string(&rules.config).ok()?;
-            checkstyle_compat::basedir(&config, rules.source.parent()?, &rules.properties)
+            let folder = dunce::simplified(rules.source.parent()?);
+            checkstyle_compat::basedir(&config, folder, &rules.properties)
         })
         .flatten();
     let base = base.as_deref().unwrap_or(root);
