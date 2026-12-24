@@ -147,15 +147,57 @@ fn a_tflint_that_cannot_run_is_reported_even_where_no_folder_is_linted() {
     );
 }
 
+fn wrong_in(file: &str) -> String {
+    format!(
+        r#"{{"message":"wrong","range":{{"filename":"{file}","start":{{"line":1,"column":1}},"end":{{"line":1,"column":2}}}}}}"#
+    )
+}
+
+#[test]
+fn an_error_in_a_hidden_module_that_another_folder_calls_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root, &["", ".modules/x/"]);
+    write(&project, "wrong.json", &wrong_in(".modules/x/main.tf"));
+    let (stdout, _) = lint(&root, &project);
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        report["diagnostics"][0]["path"], ".modules/x/main.tf",
+        "{stdout}"
+    );
+    assert_eq!(report["diagnostics"][0]["rule"], "tflint/error", "{stdout}");
+}
+
+#[test]
+fn a_config_that_cannot_be_read_is_reported_where_no_folder_has_a_module() {
+    for (error, seen) in [
+        (wrong_in(".tflint.hcl"), true),
+        (r#"{"message":"wrong"}"#.to_owned(), true),
+        (wrong_in("vars/prod.tfvars"), false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = project(&root, &[]);
+        write(&project, "vars/prod.tfvars", "");
+        write(&project, "vars/wrong.json", &error);
+        write(&project, ".tflint.hcl", "");
+        let (stdout, _) = lint(&root, &project);
+        assert_eq!(stdout.contains("wrong\""), seen, "{stdout}");
+    }
+}
+
 #[test]
 fn only_the_named_folder_is_reported_when_none_is_linted() {
-    let placed = r#"{"message":"wrong","range":{"filename":"main.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}"#;
-    let unplaced = r#"{"message":"wrong"}"#;
-    for error in [placed, unplaced] {
+    for error in [
+        wrong_in("main.tf"),
+        wrong_in(".tflint.hcl"),
+        r#"{"message":"wrong"}"#.to_owned(),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let project = project(&root, &["", "envs/.hidden/"]);
-        write(&project, "wrong.json", error);
+        write(&project, "wrong.json", &error);
+        write(&project, ".tflint.hcl", "");
         let (named, _) = lint_named(&root, &project, &["envs/.hidden/main.tf"]);
         let (root_too, _) = lint_named(&root, &project, &["main.tf"]);
         assert!(!named.contains("wrong"), "{named}");

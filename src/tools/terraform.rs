@@ -242,8 +242,12 @@ impl Problem {
     }
 }
 
+fn is_hidden(dir: &str) -> bool {
+    dir.split('/').any(|part| part.starts_with('.'))
+}
+
 fn is_recursed(root: &Path, dir: &str) -> bool {
-    if dir.split('/').any(|part| part.starts_with('.')) {
+    if is_hidden(dir) {
         return false;
     }
     std::fs::read_dir(root.join(dir)).map_or(true, |entries| {
@@ -379,14 +383,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
         }
-        let mut seen: Vec<&str> = shared
-            .into_iter()
+        let seen: Vec<&str> = shared
+            .iter()
+            .copied()
             .filter(|dir| is_recursed(root, dir))
             .collect();
-        if seen.is_empty() {
-            seen.push("");
+        let mut scope = Scope {
+            config: config.as_deref(),
+            own_config: false,
+            folders: &shared,
+        };
+        if !seen.is_empty() {
+            lint_modules(root, &scope, &selected, &modules, &seen)?
+        } else if let Some(dir) = shared.iter().find(|dir| !is_hidden(dir)) {
+            scope.folders = &[];
+            lint_modules(root, &scope, &selected, &modules, &[dir])?
+        } else {
+            drop(report(root, scope.config, "", 1)?);
+            Linted::default()
         }
-        lint_modules(root, config.as_deref(), false, &selected, &modules, &seen)?
     };
     let ready: Vec<Result<PathBuf>> = own
         .iter()
@@ -399,7 +414,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let results: Vec<Result<Linted>> = own
         .par_iter()
         .zip(ready)
-        .map(|(dir, config)| lint_modules(root, Some(&config?), true, &selected, &modules, &[dir]))
+        .map(|(dir, config)| {
+            let scope = Scope {
+                config: Some(&config?),
+                own_config: true,
+                folders: &[dir],
+            };
+            lint_modules(root, &scope, &selected, &modules, &[dir])
+        })
         .collect();
     for (dir, result) in own.into_iter().zip(results) {
         match result {
@@ -417,14 +439,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     Ok(linted)
 }
 
+struct Scope<'a> {
+    config: Option<&'a Path>,
+    own_config: bool,
+    folders: &'a [&'a str],
+}
+
 fn lint_modules(
     root: &Path,
-    config: Option<&Path>,
-    own_config: bool,
+    scope: &Scope<'_>,
     selected: &HashSet<String>,
     files: &BTreeMap<&str, usize>,
     modules: &[&str],
 ) -> Result<Linted> {
+    let Scope {
+        config,
+        own_config,
+        folders,
+    } = *scope;
     let hung = OnceLock::new();
     let answered = AtomicBool::new(false);
     let reports: Vec<Option<Result<Report>>> = modules
@@ -452,13 +484,8 @@ fn lint_modules(
         let error = reports.into_iter().flatten().find_map(Result::err);
         return error.map_or_else(|| Ok(Linted::default()), Err);
     }
-    let linted_here: HashSet<&str> = modules
-        .iter()
-        .copied()
-        .filter(|dir| files.contains_key(dir))
-        .collect();
     let wanted = |path: &str| {
-        linted_here.contains(dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
+        folders.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
     };
     let mut linted = Linted::default();
     let mut problems = Vec::new();
@@ -499,10 +526,9 @@ fn lint_modules(
         }
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         match unplaced.filter(|_| !own_config) {
-            Some(error) if files.contains_key(dir) => linted
+            Some(error) => linted
                 .failed
                 .push(unlinted(dir, error.message.trim().to_owned())),
-            Some(_) => {}
             None => problems.extend(report.errors),
         }
     }
@@ -512,7 +538,7 @@ fn lint_modules(
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
-            let stops = linted_here.contains(dir_of(&path))
+            let stops = folders.contains(&dir_of(&path))
                 || config.is_some_and(|config| crate::engine::relative(root, config) == path);
             if stops && linted.failed.iter().all(|failed| failed.path != path) {
                 linted.failed.push(FileFailure {
