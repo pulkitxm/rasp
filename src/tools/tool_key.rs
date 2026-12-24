@@ -160,7 +160,7 @@ impl Key {
         while let Some(path) = found.get(next).cloned() {
             next += 1;
             let text = std::fs::read(&path).unwrap_or_default();
-            let folder = path.parent().unwrap_or(Path::new(""));
+            let folder = path.parent().unwrap_or_else(|| Path::new(""));
             for name in required_beside(&String::from_utf8_lossy(&text)) {
                 let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
                 found.extend(code.filter(|code| !found.contains(code)));
