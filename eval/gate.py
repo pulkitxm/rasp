@@ -124,7 +124,11 @@ def split(known, name, failure):
     parts = {}
     for message in messages:
         index = next(
-            (i for i, entry in enumerate(known) if matches(entry, name, failure, message)),
+            (
+                i
+                for i, entry in enumerate(known)
+                if matches(entry, name, failure, message)
+            ),
             None,
         )
         parts.setdefault(index, []).append(message)
