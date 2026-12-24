@@ -432,6 +432,23 @@ fn stand_in(component: &str) -> Option<&'static str> {
     })
 }
 
+pub(crate) fn installed(path: &Path, folder: &Path) -> Option<String> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != folder && dir.starts_with(folder))
+        .find(|dir| {
+            dir.file_name()
+                .is_some_and(|name| name == "node_modules" || name == "bower_components")
+                || crate::engine::is_vendored(dir)
+        })
+        .map(|dir| {
+            format!(
+                "it is a copy of someone else's code in {}",
+                crate::audit::discover::relative(dir, folder)
+            )
+        })
+}
+
 pub(crate) struct Projects {
     root: PathBuf,
     foreign: BTreeSet<PathBuf>,

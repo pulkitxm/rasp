@@ -10,7 +10,10 @@ use super::assets::names_icons;
 use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
-use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
+use super::page::{
+    Page, asks_for_swap, attributes, blocks_parsing, google_styles, has_a_print_sheet, has_scheme,
+    in_svg, is_stylesheet,
+};
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
@@ -46,12 +49,12 @@ const HEIGHTS: [&str; 6] = [
 
 const LONGEST_ALT: usize = 250;
 const LONGEST_TITLE: usize = 200;
-const GOOGLE_FONTS: &str = "https://fonts.googleapis.com/css";
 const GOOGLE_FILES: &str = "https://fonts.gstatic.com";
 pub(crate) const HEADING: &str = "h1";
 
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
+const COUNTED: &str = "a script of the page finds a <link> or <meta> by its place";
 const WATCHED: &str = "a style or a script of the page depends on what it changes";
 
 pub(crate) const FIXES: [(&str, Kind); 16] = [
@@ -323,13 +326,14 @@ impl<'a> Doctor<'a> {
             } else if page.source.contains('\u{1b}') {
                 self.leave("charset", &place, "the file may be in another encoding");
             } else {
-                _ = self.step(
+                let step = self.step(
                     "charset",
                     &place,
                     &place,
                     Change::First("<meta charset=\"utf-8\">".to_owned()),
                     "add <meta charset=\"utf-8\">".to_owned(),
                 );
+                Self::unsafe_when(step, self.entry.counts("meta"), COUNTED);
             }
         }
         let viewport = page.named("meta").find(|meta| {
@@ -494,7 +498,9 @@ impl<'a> Doctor<'a> {
             return Err("a script swaps this image for another one".to_owned());
         }
         let natural = self.site.picture(self.entry, src).ok_or_else(|| {
-            if self.site.is_missing(self.entry, src) {
+            if src.starts_with("//") || has_scheme(src) {
+                "the image is on another server, so rasp cannot read its size"
+            } else if self.site.is_missing(self.entry, src) {
                 "its image file is not in the folder"
             } else {
                 "rasp cannot read the size of the image file"
@@ -925,9 +931,9 @@ impl<'a> Doctor<'a> {
             let Some(href) = attr(&link, "href").map(str::trim) else {
                 continue;
             };
-            if !href.starts_with(GOOGLE_FONTS) || href.contains("display=") || href.contains('#') {
+            let Some(more) = asks_for_swap(href) else {
                 continue;
-            }
+            };
             if attr(&link, "integrity").is_some() {
                 self.leave("font-display", &link, PINNED);
                 continue;
@@ -941,11 +947,6 @@ impl<'a> Doctor<'a> {
                 );
                 continue;
             }
-            let more = if href.contains('?') {
-                "&display=swap"
-            } else {
-                "?display=swap"
-            };
             _ = self.step(
                 "font-display",
                 &link,
@@ -977,11 +978,13 @@ impl<'a> Doctor<'a> {
             .named("link")
             .find(|link| {
                 is_stylesheet(link)
-                    && attr(link, "href").is_some_and(|href| href.trim().starts_with(GOOGLE_FONTS))
+                    && attr(link, "href").is_some_and(|href| {
+                        google_styles(href).is_some() && !href.trim().starts_with("http:")
+                    })
             })
             .filter(|_| !connected(GOOGLE_FILES));
         if let Some(link) = google {
-            _ = self.step(
+            let step = self.step(
                 "preconnect",
                 &link,
                 &link,
@@ -990,6 +993,7 @@ impl<'a> Doctor<'a> {
                 )),
                 format!("connect early to {GOOGLE_FILES}"),
             );
+            Self::unsafe_when(step, self.entry.counts("link"), COUNTED);
         }
         let mut room = MOST.saturating_sub(
             page.named("link")
@@ -1023,12 +1027,13 @@ impl<'a> Doctor<'a> {
             } else {
                 ""
             };
-            self.add_to_head(
+            let step = self.add_to_head(
                 "preconnect",
                 &html,
                 format!("<link rel=\"preconnect\" href=\"{url}\"{cross}>"),
                 format!("connect early to {url}, which Lighthouse names"),
             );
+            Self::unsafe_when(step, self.entry.counts("link"), COUNTED);
         }
     }
 
@@ -1093,7 +1098,7 @@ impl<'a> Doctor<'a> {
         about: &ElementRef<'_>,
         tag: String,
         note: String,
-    ) {
+    ) -> Option<&mut Step> {
         let page = &self.entry.page;
         let first = page.named("head").next().and_then(|head| {
             head.child_elements().find(|child| {
@@ -1105,14 +1110,13 @@ impl<'a> Doctor<'a> {
                 .named("head")
                 .next()
                 .unwrap_or_else(|| page.document.root_element());
-            if let Some(step) = self.step(fix, about, &place, Change::Last(tag), note) {
-                step.measured = true;
-            }
-            return;
-        };
-        if let Some(step) = self.step(fix, about, &first, Change::Before(tag), note) {
+            let step = self.step(fix, about, &place, Change::Last(tag), note)?;
             step.measured = true;
-        }
+            return Some(step);
+        };
+        let step = self.step(fix, about, &first, Change::Before(tag), note)?;
+        step.measured = true;
+        Some(step)
     }
 }
 
@@ -1416,12 +1420,12 @@ fn resizes(script: &str) -> bool {
             Regex::new(concat!(
                 r"\.(?:max|min)?(?:[wW]idth|[hH]eight)\s*=[^=]",
                 r"|\.style\b\s*(?:[^.\s\w-]|$)|\{[^{}]{0,60}\bstyle\b[^{}]{0,60}\}\s*=[^=>]|\bassign\([^;]{0,80}?\bstyle\b",
-                r"|\.(?:cssText|insertRule|adoptedStyleSheets|attributeStyleMap|setProperty|replaceSync)\b",
+                r"|\.(?:cssText|insertRule|adoptedStyleSheets|attributeStyleMap|setProperty|replaceSync|addRule|selectorText)\b",
                 r"|\.(?:css|width|height|animate)\(",
                 r#"|\[\s*["'`](?:max|min)?(?:[wW]idth|[hH]eight)["'`]\s*\]\s*=[^=]"#,
                 r#"|\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`](?i:style)"#,
                 r"|<style|\bpreinit\b|::slotted|:host\b|\.innerHTML\b.*\bstyle=",
-                r#"|setAttribute\(\s*["'`](?:style|width|height)"#,
+                r#"|setAttribute\(\s*["'`](?:style|width|height|[^"'`]*["'`]\s*\+)"#,
             ))
             .ok()
         })
@@ -1846,6 +1850,7 @@ fn swaps(script: &Script) -> bool {
             r#"|\b(?:set|setAttributeNS|attr|prop)\(.{0,200}?,\s*["'`]src(?:set)?["'`]\s*,|\battributes\.src(?:set)?\b|=\s*["'`]src(?:set)?["'`]"#,
             r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
+            r"|\[[^\[\]=;]*\.src(?:set)?\s*(?:,[^\[\]=;]*)?\]\s*=[^=>]|\{[^{}=;]*:[^{}=;,]*\.src(?:set)?\s*(?:,[^{}=;]*)?\}\s*=[^=>]",
         ),
     )
 }
@@ -2035,6 +2040,9 @@ mod tests {
             "a.style='width:2px'",
             "a.style['width']='2px'",
             "Object.assign(a.style,{maxWidth:'2px'})",
+            "document.styleSheets[0].addRule('img', 'width:50px')",
+            "sheet.cssRules[0].selectorText = 'img'",
+            "a.setAttribute('st' + 'yle', x)",
         ] {
             assert!(resizes(script), "{script}");
         }

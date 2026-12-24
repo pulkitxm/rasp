@@ -1,7 +1,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use scraper::{ElementRef, Html, Node};
@@ -159,6 +159,40 @@ pub(super) fn has_scheme(reference: &str) -> bool {
         .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#', '.']))
 }
 
+fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if plain.file_name().is_some() => _ = plain.pop(),
+            _ => plain.push(part),
+        }
+    }
+    plain
+}
+
+pub(crate) fn google_styles(address: &str) -> Option<&str> {
+    let address = address.trim();
+    let rest = address
+        .strip_prefix("https:")
+        .or_else(|| address.strip_prefix("http:"))
+        .unwrap_or(address);
+    rest.strip_prefix("//fonts.googleapis.com/css")
+        .filter(|rest| rest.starts_with(['?', '2']))
+}
+
+pub(crate) fn asks_for_swap(address: &str) -> Option<&'static str> {
+    let more = google_styles(address)?;
+    if more.contains("display=") || more.contains('#') {
+        return None;
+    }
+    Some(if more.contains('?') {
+        "&display=swap"
+    } else {
+        "?display=swap"
+    })
+}
+
 pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Option<PathBuf> {
     let reference = reference.trim();
     if has_scheme(reference) || reference.starts_with("//") {
@@ -176,7 +210,7 @@ pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Opt
             .dir
             .join(below(&folder.mount, &decoded)?.trim_start_matches('/'))
     } else {
-        page.parent().unwrap_or(&folder.dir).join(&decoded)
+        without_dots(&page.parent().unwrap_or(&folder.dir).join(&decoded))
     };
     target.is_file().then_some(target)
 }
@@ -292,11 +326,7 @@ impl Sheets {
 }
 
 fn only_fonts(address: &str) -> bool {
-    let address = address.trim();
-    let address = address.strip_prefix("https:").unwrap_or(address);
-    address
-        .strip_prefix("//fonts.googleapis.com/css")
-        .is_some_and(|rest| rest.starts_with(['?', '2']))
+    google_styles(address).is_some()
 }
 
 pub(crate) fn has_a_print_sheet(page: &Page) -> bool {

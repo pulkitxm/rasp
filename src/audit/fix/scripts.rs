@@ -259,6 +259,28 @@ impl Script {
         made.max(set) > urls.len() || urls.iter().any(|url| !only_measures(url))
     }
 
+    pub(crate) fn counts(&self, tag: &str) -> bool {
+        static LINKS: Shape = OnceLock::new();
+        static METAS: Shape = OnceLock::new();
+        let (known, more) = if tag == "link" {
+            (&LINKS, r"|\[(?:href|rel)\]")
+        } else {
+            (&METAS, "")
+        };
+        let chosen =
+            format!(r#"\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}(?:\s*[,:][^"'`]*{more})?)["'`]\)"#);
+        let shape = [
+            r"(?s)(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
+            &chosen,
+            r".*?(?:[\w$)]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\()",
+            r"|querySelector",
+            &chosen,
+            r"|\bhead\.(?:children|childNodes)\[",
+        ]
+        .concat();
+        self.matches(known, &shape)
+    }
+
     pub(crate) fn selects(&self, attribute: &str) -> bool {
         static SELECTED: Shape = OnceLock::new();
         self.selected

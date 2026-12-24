@@ -1506,6 +1506,176 @@ fn google_fonts_get_swap_and_an_early_connection() {
 }
 
 #[test]
+fn every_way_to_load_a_google_font_gets_swap() {
+    let address = "//fonts.googleapis.com/css?family=Lobster|Open+Sans:400,700";
+    for (line, sheet) in [
+        (
+            format!("<link rel=\"stylesheet\" href=\"{address}\">"),
+            String::new(),
+        ),
+        (
+            format!("<link rel='stylesheet' href='http:{address}'>"),
+            String::new(),
+        ),
+        (
+            format!("<style>@import url(https:{address});</style>"),
+            String::new(),
+        ),
+        (
+            format!("<style>\n  @IMPORT \"{address}\" screen;\n</style>"),
+            String::new(),
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"s.css\">".to_owned(),
+            format!("/* ü */\r\n@import url( '{address}' );\r\nb{{color:red}}"),
+        ),
+    ] {
+        let dir = project(&[
+            ("site/index.html", &whole(&line, "x")),
+            ("site/s.css", &sheet),
+        ]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix"];
+        let output = rasp(dir.path(), &args, &[]);
+        let swapped = |text: &str| text.replace(address, &format!("{address}&display=swap"));
+        let page = read(dir.path(), "site/index.html");
+        assert!(
+            page.contains(&swapped(&line)),
+            "{line}: {page}\n{}",
+            said(&output)
+        );
+        assert_eq!(read(dir.path(), "site/s.css"), swapped(&sheet), "{line}");
+        drop(rasp(dir.path(), &args, &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), page, "a second run");
+        assert_eq!(read(dir.path(), "site/s.css"), swapped(&sheet), "{line}");
+    }
+}
+
+#[test]
+fn an_imported_google_font_with_icons_or_a_choice_stays() {
+    for (more, reason) in [
+        ("css?family=Material+Icons", "icon font"),
+        ("css2?family=Inter&display=block", ""),
+    ] {
+        let line = format!("<style>@import url(https://fonts.googleapis.com/{more});</style>");
+        let page = whole(&line, "x");
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{}", said(&output));
+        let left = left(&output, "font-display");
+        assert!(left.contains(reason) && left.is_empty() == reason.is_empty());
+    }
+}
+
+#[test]
+fn a_stylesheet_above_the_page_is_fixed_once() {
+    let page = whole("<link rel=\"stylesheet\" href=\"../css/./a.css\">", "x");
+    let dir = project(&[
+        ("site/one/index.html", &page),
+        ("site/two/index.html", &page),
+        (
+            "site/css/a.css",
+            "@font-face{font-family:Pen;src:url(pen.woff2)}",
+        ),
+    ]);
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert_eq!(files(&output), ["site/css/a.css"], "{}", said(&output));
+    assert_eq!(count(&output, "planned"), 1, "{}", said(&output));
+    assert_eq!(left(&output, "font-display"), "", "{}", said(&output));
+}
+
+#[test]
+fn copies_of_the_code_of_others_stay() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">More</a>";
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", link);
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    for folder in [
+        "bower_components/lib",
+        "node_modules/lib",
+        "assets/vendor/lib",
+    ] {
+        let dir = project(&[("site/index.html", &whole("", link))]);
+        write(dir.path(), &format!("site/{folder}/demo.html"), &page);
+        write(dir.path(), &format!("site/{folder}/a.css"), face);
+        git(dir.path(), &["add", "-Af"]);
+        let output = proposed(&dir, "site");
+        assert_eq!(files(&output), ["site/index.html"], "{}", said(&output));
+        for rule in ["noopener", "font-display"] {
+            let reason = left(&output, rule);
+            assert!(reason.contains("someone else's code"), "{rule}: {reason}");
+        }
+    }
+}
+
+#[test]
+fn tags_that_a_script_finds_by_place_need_a_yes() {
+    let link = "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">";
+    let metas = whole(link, "x").replace("<meta charset=\"utf-8\">", "");
+    for (rule, page, script, held) in [
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.getElementsByTagName('link')[1].href = 'dark.css'",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "const all = document.querySelectorAll('head > link'); all[1].remove()",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.querySelector(\"link\").remove()",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "l = document.createElement('link'); s = document.getElementsByTagName('script')[0]; s.before(l)",
+            false,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.querySelector('.nav-link').click()",
+            false,
+        ),
+        (
+            "charset",
+            metas.clone(),
+            "document.getElementsByTagName('meta')[0].content = 'width=320'",
+            true,
+        ),
+        (
+            "charset",
+            metas,
+            "for (const meta of document.getElementsByTagName('meta')) log(meta.name)",
+            false,
+        ),
+    ] {
+        let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        let reason = left(&output, rule);
+        assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
+    }
+}
+
+#[test]
+fn an_image_on_another_server_says_so() {
+    let page = whole("", "<img src=\"https://cdn.example/x.png\" alt=\"x\">");
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let reason = left(&proposed(&dir, "site"), "image-dimensions");
+    assert!(reason.contains("on another server"), "{reason}");
+}
+
+#[test]
 fn odd_files_are_kept_byte_for_byte_outside_the_fix() {
     let link = "<a href=\"https://o.example/\" target=\"_blank\">für 你好 👩‍👩‍👧</a>";
     let fixed = link.replace("\"_blank\"", "\"_blank\" rel=\"noopener\"");
@@ -4946,6 +5116,9 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             false,
         ),
         ("id=\"big\"", "big.style.content=u", false),
+        ("id=\"big\"", "[big.src,o.src]=[o.src,big.src]", false),
+        ("id=\"big\"", "({u:big.src}=x)", false),
+        ("id=\"big\"", "const u=[big.src,1];open(u)", true),
         (":src=\"now\"", "start()", false),
         (
             "data-main",

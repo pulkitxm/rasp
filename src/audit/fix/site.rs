@@ -485,6 +485,10 @@ impl SitePage {
             .sets_only_when(element, property, &|name| self.may_switch(name, true))
     }
 
+    pub(crate) fn counts(&self, tag: &str) -> bool {
+        self.switchers.iter().any(|script| script.counts(tag))
+    }
+
     pub(crate) fn names_in_scripts(&self, word: &str) -> bool {
         self.scripts.iter().any(|script| script.contains(word))
     }

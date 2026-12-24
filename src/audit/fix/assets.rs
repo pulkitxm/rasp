@@ -6,11 +6,12 @@ use scraper::Selector;
 
 use super::edit::{Edit, newline};
 use super::origin::Nature;
+use super::page::{asks_for_swap, google_styles};
 use super::plan::{Cure, Fix, Kept, Plan, Planned};
 use super::remedies::Kind;
 use super::remedies::PINNED;
 use super::site::Site;
-use super::sources::{Place, Projects, generated};
+use super::sources::{Place, Projects, generated, installed};
 use super::styles::string_end;
 use super::tags::front_matter_end;
 use crate::audit::discover::relative;
@@ -25,6 +26,7 @@ struct Face {
     indent: Option<String>,
     spaced: bool,
     stays: Option<&'static str>,
+    asks: Option<&'static str>,
 }
 
 fn stem(url: &str) -> String {
@@ -184,7 +186,8 @@ fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
         .filter(|face| !face.shown)
         .map(|face| {
             let icon = *icons.entry(face.family.clone()).or_insert_with(|| {
-                drawn || names_icons(&face.family) || only_for_icons(all, &face.family)
+                names_icons(&face.family)
+                    || (face.asks.is_none() && (drawn || only_for_icons(all, &face.family)))
             });
             let stays = if made {
                 Some(GENERATED)
@@ -282,14 +285,56 @@ fn faces(css: &str) -> Vec<Face> {
                 indent,
                 spaced: written.starts_with(' '),
                 stays: None,
+                asks: None,
             });
         }
     }
+    found.extend(imports(css, &lower));
     found
+}
+
+fn loads_fonts(text: &str) -> bool {
+    text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
+}
+
+fn imports(css: &str, lower: &str) -> Vec<Face> {
+    let marks = ['"', '\''];
+    let bare = without_strings(lower);
+    bare.match_indices("@import")
+        .filter_map(|(at, name)| {
+            let start = at + name.len();
+            let rest = lower.get(start..)?;
+            let inner = rest.trim_start();
+            let inner = inner.strip_prefix("url(").unwrap_or(inner).trim_start();
+            let inner = inner.strip_prefix(marks).unwrap_or(inner);
+            let from = start + rest.len() - inner.len();
+            let ends = |c: char| c.is_whitespace() || marks.contains(&c) || matches!(c, ')' | ';');
+            let length = inner.find(ends)?;
+            let address = css.get(from..from + length)?;
+            let more = google_styles(address)?;
+            let decoded = percent_encoding::percent_decode_str(more).decode_utf8_lossy();
+            (!address.contains(['$', '{', '#'])).then(|| Face {
+                family: format!("Google Fonts {}", decoded.trim_start_matches(['2', '?'])),
+                files: BTreeSet::from([more.to_owned()]),
+                shown: more.contains("display="),
+                open: from + length,
+                indent: None,
+                spaced: false,
+                stays: None,
+                asks: asks_for_swap(address),
+            })
+        })
+        .collect()
 }
 
 impl Face {
     fn swap(&self, css: &str) -> Edit {
+        if let Some(more) = self.asks {
+            return Edit {
+                span: self.open..self.open,
+                text: more.to_owned(),
+            };
+        }
         let text = match &self.indent {
             Some(indent) => format!("{}{indent}font-display: swap;", newline(css, self.open)),
             None if self.spaced => " font-display: swap;".to_owned(),
@@ -394,7 +439,11 @@ fn swap(path: &Path, shown: &str, (text, lines): (&str, &LineIndex), face: &Face
             kind: Kind::Safe,
             file: shown.to_owned(),
             line: lines.line_of(face.open) + 1,
-            message: format!("add font-display: swap to {}", face.family),
+            message: if face.asks.is_some() {
+                format!("ask for display=swap: {}", face.family)
+            } else {
+                format!("add font-display: swap to {}", face.family)
+            },
             pages: 0,
         },
         path: path.to_path_buf(),
@@ -468,7 +517,7 @@ impl Assets<'_> {
             self.site
                 .pages
                 .iter()
-                .filter(|entry| entry.examined && entry.page.source.contains("@font-face"))
+                .filter(|entry| entry.examined && loads_fonts(&entry.page.source))
                 .map(|entry| entry.path.clone()),
         );
         let all = FontUses::of(&self.all_styles());
@@ -477,7 +526,7 @@ impl Assets<'_> {
             .filter(|path| self.only.is_none_or(|only| only.contains(path)))
             .filter_map(|path| {
                 let text = read(&path)?;
-                let slow = if text.contains("@font-face") {
+                let slow = if loads_fonts(&text) {
                     let css = only_styles(&path, &text);
                     let mut symbols: BTreeMap<String, bool> = BTreeMap::new();
                     let mut slow = slow_faces(&css, &all);
@@ -531,7 +580,7 @@ impl Assets<'_> {
             .filter(|path| !matches!(self.nature(path), Some(Nature::Built | Nature::Untracked)))
             .filter_map(|path| {
                 let text = read(&path)?;
-                (text.contains("@font-face") && !generated(&text)).then(|| {
+                (loads_fonts(&text) && !generated(&text)).then(|| {
                     let found = faces(&only_styles(&path, &text));
                     (path, text, found)
                 })
@@ -562,6 +611,16 @@ impl Assets<'_> {
             match self.nature(&path) {
                 Some(Nature::Built) => built.extend(slow),
                 Some(Nature::Itself(tracked)) if tracked.contains(&path) => {
+                    let homes = self.site.homes.iter();
+                    let installed = homes
+                        .filter(|home| path.starts_with(&home.folder.dir))
+                        .find_map(|home| installed(&path, &home.folder.dir));
+                    if let Some(reason) = installed {
+                        for face in slow {
+                            leave(plan, &face.family, &reason, Vec::new());
+                        }
+                        continue;
+                    }
                     let maker = self
                         .site
                         .homes
