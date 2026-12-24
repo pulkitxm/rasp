@@ -348,3 +348,21 @@ fn a_style_sheet_that_would_lose_a_sign_is_refused() {
         "formatting would change how often `>` stands here",
     );
 }
+
+#[test]
+fn an_address_keeps_every_blank_and_comment_sign() {
+    let expected = "a {\n  b: url(g/* */);\n  c: url(a  b);\n  d: url(e,f);\n}\n";
+    assert_formats("a.css", "a{b:url(g/* */);c:url(a  b);d:url(e,f)}", expected);
+}
+
+#[test]
+fn a_style_block_that_would_lose_a_sign_stays_as_written() {
+    let page = "<style>\n{b:(;>>>{})}\n</style>\n";
+    assert_formats("a.vue", page, page);
+}
+
+#[test]
+fn an_unknown_rule_that_ends_after_a_comment_gets_one_semicolon() {
+    let once = "@a url(#{}// k)\n*;\n";
+    assert_formats("a.scss", "@a url(#{}// k)\n*", once);
+}

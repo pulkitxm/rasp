@@ -631,20 +631,9 @@ fn statement(pieces: &[Piece], has_block: bool, is_custom: bool, found: &mut Vec
 fn squeezed(address: &str) -> String {
     let inner = address.split_once('(').map_or("", |(_, inner)| inner);
     let inner = inner.strip_suffix(')').unwrap_or(inner);
-    let mut found = String::from("url(");
-    for (at, word) in inner.split_ascii_whitespace().enumerate() {
-        let joins = found.ends_with([',', '+']) || found.ends_with("*/");
-        if at > 0
-            && !joins
-            && !word.starts_with([',', '+'])
-            && !word.starts_with("/*")
-            && !word.starts_with("//")
-        {
-            found.push(' ');
-        }
-        found.push_str(word);
-    }
-    found.replace('\'', "\"").replace("\\\"", "\"") + ")"
+    format!("url({})", inner.trim_ascii())
+        .replace('\'', "\"")
+        .replace("\\\"", "\"")
 }
 
 fn is_single(pieces: &[Piece], comma: usize) -> bool {

@@ -20,6 +20,7 @@ use oxc_span::Span;
 use crate::{
     comments::CssComment,
     context::CssFormatContext,
+    kept::part_keeps_signs,
     mask::mask_unread_words,
     options::{CssFormatOptions, CssVariant},
     print::{self, CssFormatter},
@@ -296,6 +297,7 @@ pub fn format_to_ir<'a>(
         ));
     }
 
+    let holds_front_matter = front_matter.is_some();
     let context = CssFormatContext::new(options, source, comments, embedded_in);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
@@ -305,6 +307,12 @@ pub fn format_to_ir<'a>(
     let ir = buffer.into_vec();
     if let Some(at) = state.context().open_interpolation().get() {
         return Err(unterminated(at, "interpolation"));
+    }
+    let keeps_all = !options.sort_tailwindcss
+        && !holds_front_matter
+        && !matches!(embedded_in, Some(CssEmbeddedIn::CssInJsTemplate(_)));
+    if keeps_all {
+        part_keeps_signs(source, &ir)?;
     }
     Ok(EmbeddedIr { ir })
 }

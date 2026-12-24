@@ -1215,10 +1215,8 @@ pub(super) fn breaks_in_loose_address(
         let start = value.span().start as usize;
         matches!(raw_token(value), Some(Token::LParen(_)))
             && opens_loose_address(start, source)
-            && source.as_bytes()[start..]
-                .iter()
-                .take_while(|&&byte| byte != b')')
-                .any(|&byte| byte == b'\n')
+            && source.as_bytes()[start..values[values.len() - 1].span().end as usize]
+                .contains(&b'\n')
     })
 }
 
@@ -3683,13 +3681,25 @@ pub(super) fn write_function<'a>(
                     )
                 )
         });
-        if let (Some(first), Some(last)) = (func.args.first(), func.args.last())
-            && (holds_sign
-                || has_loose_address(source.text_for(&to_span(func.span())), f.options().variant))
+        if holds_sign
+            || has_loose_address(source.text_for(&to_span(func.span())), f.options().variant)
         {
-            let start = if holds_sign { name_span.end + 1 } else { to_span(first.span()).start };
-            write_verbatim(Span::new(start, to_span(last.span()).end), f);
-            flush_trailing_value_comments(func.span().end.saturating_sub(1), f);
+            let start = name_span.end + 1;
+            let inner = source.slice_range(start, func.span().end.saturating_sub(1));
+            let start =
+                start + u32::try_from(inner.len() - inner.trim_ascii_start().len()).unwrap();
+            let span = Span::sized(start, u32::try_from(inner.trim_ascii().len()).unwrap());
+            let ends_in_comment = f
+                .context()
+                .comments()
+                .iter_before(span.end)
+                .last()
+                .is_some_and(|comment| comment.inline && comment.span.end == span.end);
+            write!(f, text(source.text_for(&span)));
+            claim_comments_in(span, f);
+            if ends_in_comment {
+                write!(f, hard_line_break());
+            }
             write!(f, ")");
             return;
         }
@@ -3967,7 +3977,8 @@ fn spaced_concatenation(url: &str) -> Option<String> {
     let mut quote = None;
     let mut is_expression = false;
     let mut previous = ' ';
-    for c in url.chars() {
+    let mut names_all = true;
+    for (at, c) in url.char_indices() {
         let is_code = depth == 0 && quote.is_none();
         match c {
             '{' if previous == '#' || depth > 0 => depth += 1,
@@ -3977,7 +3988,11 @@ fn spaced_concatenation(url: &str) -> Option<String> {
                 Some(open) if open == c => quote = None,
                 Some(_) => {}
             },
-            '$' if is_code => is_expression = true,
+            '$' if is_code => {
+                is_expression = true;
+                names_all &=
+                    url[at + 1..].starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
+            }
             _ => {}
         }
         if c == '+' && is_code {
@@ -3987,7 +4002,7 @@ fn spaced_concatenation(url: &str) -> Option<String> {
         }
         previous = c;
     }
-    (is_expression && spaced.len() > url.len()).then_some(spaced)
+    (is_expression && names_all && spaced.len() > url.len()).then_some(spaced)
 }
 
 pub(super) fn is_compound_argument(values: &[ComponentValue<'_>]) -> bool {

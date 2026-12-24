@@ -136,16 +136,22 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // String params with a comment: as written (Prettier's raw `node.params`).
     // A `//` right before the `;` would swallow it, the structured printers below place it.
-    if has_params_comments
-        && (name_raw == "extend"
-            || !is_value_parsed_at_rule(
-                name_raw,
-                matches!(f.options().variant, crate::options::CssVariant::Scss),
-            ))
-        && (at_rule.block.is_some()
-            || !comments::last_line_has_inline_comment(
-                source.slice_range(name_span.end, region_end).trim_ascii_end(),
-            ))
+    let is_open = || {
+        at_rule.block.is_none()
+            && unclosed(source.slice_range(name_span.end, region_end), f.options().variant)
+                .is_some()
+    };
+    if has_params_comments && is_open()
+        || has_params_comments
+            && (name_raw == "extend"
+                || !is_value_parsed_at_rule(
+                    name_raw,
+                    matches!(f.options().variant, crate::options::CssVariant::Scss),
+                ))
+            && (at_rule.block.is_some()
+                || !comments::last_line_has_inline_comment(
+                    source.slice_range(name_span.end, region_end).trim_ascii_end(),
+                ))
     {
         let prelude_start =
             at_rule.prelude.as_ref().map_or(region_end, |prelude| prelude.span().start);
@@ -377,7 +383,10 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
 ) {
     let source = f.context().source_text();
     let raw = trim_prelude(source.slice_range(name_end, region_end));
-    let _ = f.context().comments().take_before(region_end);
+    let comments = f.context().comments().take_before(region_end);
+    let ends_in_comment = comments.last().is_some_and(|comment| {
+        comment.inline && source.slice_range(comment.span.end, region_end).trim_ascii().is_empty()
+    });
     if let Some(value) = raw.strip_prefix(':')
         && name_end == prelude_start
         && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
@@ -401,7 +410,12 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
         }
         statement::write_block(block, f);
     } else {
-        write_at_rule_end(name_end, region_end, f);
+        if ends_in_comment {
+            write!(f, hard_line_break());
+        }
+        if !raw.ends_with(';') {
+            write_at_rule_end(name_end, region_end, f);
+        }
     }
 }
 

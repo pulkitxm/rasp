@@ -884,9 +884,7 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
 }
 
 fn write_include_call<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let source = f.context().source_text();
-    let name_span = to_span(include.name.span());
-    write!(f, text(source.text_for(&name_span)));
+    value::write_verbatim(to_span(include.name.span()), f);
     if let Some(arguments) = &include.arguments {
         let args = arguments.args;
         let comma_spans = arguments.comma_spans;

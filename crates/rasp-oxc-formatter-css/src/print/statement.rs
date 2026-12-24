@@ -804,9 +804,19 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 write!(f, [text(comment), hard_line_break()]);
                 decl = rest.trim_ascii_start();
             }
+            let breaks_address = decl.match_indices('(').any(|(at, _)| {
+                value::ends_with_url(&decl.as_bytes()[..at])
+                    && decl[at..].split(')').next().is_some_and(|address| address.contains('\n'))
+            });
+            let mut lines = decl;
+            if breaks_address {
+                write!(f, text(decl));
+                lines = "";
+            }
             // Re-flow line by line (keeps interior comments in place)
             let mut open = 0_usize;
-            for (j, line) in decl.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
+            for (j, line) in
+                lines.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
             {
                 let is_inside = open > 0;
                 open = (open + line.matches('(').count()).saturating_sub(line.matches(')').count());

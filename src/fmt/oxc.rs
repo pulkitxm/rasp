@@ -252,14 +252,12 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
                 && parse_front_matter(text.trim_start_matches('\u{feff}')).is_none();
             oxc_formatter_css::format_with_session(&session(), text, options)
                 .and_then(print)
-                .and_then(
-                    |styles| match oxc_formatter_css::changed_sign(text, &styles) {
-                        Some(sign) if keeps_all => Err(OxcDiagnostic::error(format!(
-                            "formatting would change how often `{sign}` stands here"
-                        ))),
-                        _ => Ok(styles),
-                    },
-                )
+                .and_then(|styles| {
+                    if keeps_all {
+                        oxc_formatter_css::keeps_signs(text, &styles)?;
+                    }
+                    Ok(styles)
+                })
         }
         Language::Yaml => format_yaml(&allocator, text, settings.yaml).and_then(print),
         Language::Markdown => {

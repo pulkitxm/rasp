@@ -28,6 +28,6 @@ pub use crate::{
         CssEmbeddedIn, CssRoot, ParsedCss, format, format_to_ir, format_with_session,
         parse_for_format,
     },
-    kept::changed_sign,
+    kept::keeps_signs,
     options::{CssFormatOptions, CssVariant, QuoteStyle, TrailingCommas},
 };
