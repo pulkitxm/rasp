@@ -54,7 +54,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             // Without a parameter to lead, a comment on its own line goes behind the `)`, in front of the body
             let leads_body = !self.has_parameter()
                 && matches!(self.parent(), AstNodes::Function(function)
-                    if function.body.is_some() && function.this_param.is_none())
+                    if function.body.is_some()
+                        && function.this_param.is_none()
+                        && function.return_type.is_none())
                 && !f.comments().has_comment_in_span(self.span);
             let kept_len = comments
                 .iter()

@@ -172,27 +172,32 @@ const MIN_OVERLAP_FOR_BREAK: u8 = 3;
 
 /// The key of a class property and its `!`, which no line break may precede:
 /// only comments that bring none stay in front of it.
+/// A line comment behind the `!` waits for the end of the member, as one behind the key does.
 fn write_definite_key<'a>(
     key: &AstNode<'_, 'a, PropertyKey<'a>>,
     definite: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
-    if definite {
-        let comments = f.comments().comments_before_character(key.span().end, b'!');
+    let key_end = key.span().end;
+    if definite && !f.comments().has_trailing_suppression_comment(key_end) {
+        let comments = f.comments().comments_before_character(key_end, b'!');
         let stay_in_front = comments.iter().all(|comment| {
             comment.is_block()
                 && !comment.is_multiline_block()
                 && !is_own_line_or_end_of_line_comment(comment)
         });
-        let end = comments
-            .last()
-            .filter(|_| stay_in_front)
-            .map_or(key.span().end, |comment| comment.span.end);
+        let end =
+            comments.last().filter(|_| stay_in_front).map_or(key_end, |comment| comment.span.end);
         let content = format_with(|f| format_property_key(key, f));
         format_content_without_comments_after(&content, end, f);
         write!(f, "!");
+        let behind_marker = f.context().comments().comments_before_character(key_end, b':');
+        let line_len = behind_marker.iter().take_while(|comment| !comment.preceded_by_newline());
+        let line_len = line_len.take_while(|comment| comment.is_line()).count();
+        write!(f, FormatTrailingComments::Comments(&behind_marker[..line_len]));
     } else {
         format_property_key(key, f);
+        write!(f, definite.then_some("!"));
     }
 }
 

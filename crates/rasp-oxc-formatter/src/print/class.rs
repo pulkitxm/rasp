@@ -730,13 +730,9 @@ impl FormatClassElementWithSemicolon<'_, '_> {
     /// A definite/optional marker may sit between it and the `;` (`z? /* e */;`);
     /// a comment there still ends up behind the semicolon like Prettier.
     fn content_end(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
-        let (value, type_annotation, key, optional) = match self.element.as_ref() {
-            ClassElement::PropertyDefinition(def) => {
-                (&def.value, &def.type_annotation, &def.key, def.optional)
-            }
-            ClassElement::AccessorProperty(def) => {
-                (&def.value, &def.type_annotation, &def.key, false)
-            }
+        let (value, type_annotation, key) = match self.element.as_ref() {
+            ClassElement::PropertyDefinition(def) => (&def.value, &def.type_annotation, &def.key),
+            ClassElement::AccessorProperty(def) => (&def.value, &def.type_annotation, &def.key),
             ClassElement::MethodDefinition(def) => return function_content_end(&def.value, f),
             ClassElement::TSIndexSignature(def) => return Some(def.type_annotation.span.end),
             ClassElement::StaticBlock(_) => return None,
@@ -747,11 +743,23 @@ impl FormatClassElementWithSemicolon<'_, '_> {
         if let Some(type_annotation) = type_annotation {
             return Some(type_annotation.span.end);
         }
-        let mut end = key.span().end;
-        for (is_present, character) in [(self.element.as_ref().computed(), b']'), (optional, b'?')]
-        {
-            if is_present {
-                end = f.comments().position_after_character(end, character);
+        Some(key.span().end)
+    }
+
+    /// [`Self::content_end`] with the `]` and the `?` behind the key, which an ignored element prints as well.
+    fn suppressed_content_end(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
+        let mut end = self.content_end(f)?;
+        let (key, optional) = match self.element.as_ref() {
+            ClassElement::PropertyDefinition(def) => (&def.key, def.optional),
+            ClassElement::AccessorProperty(def) => (&def.key, false),
+            _ => return Some(end),
+        };
+        if end == key.span().end {
+            let is_computed = self.element.as_ref().computed();
+            for (is_present, character) in [(is_computed, b']'), (optional, b'?')] {
+                if is_present {
+                    end = f.comments().position_after_character(end, character);
+                }
             }
         }
         Some(end)
@@ -774,7 +782,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
 
         // A suppressed element prints its content verbatim and its terminator stays the formatter's,
         // like a statement (`write_suppressed_statement`); the element's own `fmt` would print the `;` as content.
-        let suppressed = f.comments().is_node_suppressed(span, || self.content_end(f));
+        let suppressed = f.comments().is_node_suppressed(span, || self.suppressed_content_end(f));
         if !suppressed && !needs_semi {
             return write!(f, element);
         }
@@ -784,7 +792,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
             // The verbatim range keeps the source parens the reprint would drop (`p = (q = 1)`),
             // which the comment-move boundary `content_end` stops short of.
             let verbatim_end = self
-                .content_end(f)
+                .suppressed_content_end(f)
                 .filter(|_| is_property)
                 .map(|end| f.comments().end_including_source_parens(end, span.end));
             let terminator = format_with(|f| {

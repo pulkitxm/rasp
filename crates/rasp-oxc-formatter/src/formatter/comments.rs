@@ -380,11 +380,6 @@ impl<'a> Comments<'a> {
         &self.unprinted_comments()[..self.comments_before_iter(pos).count()]
     }
 
-    /// Returns the line comments that end before or at the given position.
-    pub fn line_comments_before(&self, pos: u32) -> &'a [Comment] {
-        self.comments_before_while(pos, Comment::is_line)
-    }
-
     /// Returns comments that are on their own line and end before or at the given position,
     /// up to a type cast, which stays in front of its parenthesis.
     pub fn own_line_comments_before(&self, pos: u32) -> &'a [Comment] {

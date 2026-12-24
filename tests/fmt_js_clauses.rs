@@ -364,21 +364,40 @@ fn comments_behind_catch_finally_do_and_for_keep_to_their_clause() {
     assert_matches_prettier("clauses.js", COMMENTS_BEHIND_KEYWORDS);
 }
 
+fn last_run_of_prettier(options: &str, name: &str, first: &str) -> String {
+    let mut output = first.to_owned();
+    for _ in 0..6 {
+        let next = format_stdin(&prettier(), &[], options, name, &output);
+        if next == output {
+            return output;
+        }
+        output = next;
+    }
+    panic!("{name} with {options}: Prettier does not settle");
+}
+
 fn assert_matches_the_last_run_of_prettier(name: &str, text: &str) {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let mut is_moved = false;
     for options in [
         r#"{"endOfLine":"auto"}"#,
         r#"{"endOfLine":"auto","printWidth":40,"semi":false}"#,
     ] {
-        let mut expected = format_stdin(&prettier(), &[], options, name, text);
-        for _ in 0..6 {
-            expected = format_stdin(&prettier(), &[], options, name, &expected);
-        }
-        let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
-        for source in [text, &expected] {
-            let actual = format_stdin(rasp, &["fmt"], options, name, source);
-            assert_eq!(actual, expected, "{name} with {options}");
+        for source in [
+            text.to_owned(),
+            text.replace('\n', "\r\n"),
+            format!("\u{feff}{}", text.trim_end()),
+        ] {
+            let first = format_stdin(&prettier(), &[], options, name, &source);
+            let last = last_run_of_prettier(options, name, &first);
+            is_moved |= first != last;
+            for input in [&source, &last] {
+                let actual = format_stdin(rasp, &["fmt"], options, name, input);
+                assert_eq!(actual, last, "{name} with {options}");
+            }
         }
     }
+    assert!(is_moved, "{name}: Prettier's first run is its last");
 }
 
 const COMMENTS_IN_HERITAGE_CLAUSES: &str = "class A extends // c
@@ -953,6 +972,51 @@ fn a_comment_behind_a_member_name_takes_no_space_in_front_of_the_colon() {
     assert_matches_prettier("names.ts", COMMENTS_BEHIND_MEMBER_NAMES);
 }
 
+const MEMBERS_AND_FUNCTIONS_WITH_SEVERAL_COMMENTS: &str = "class A { a // c
+ ?; b }
+class A { a! // c
+: T; b; }
+for (const a of b // c
+// d
+) {c}
+";
+
+const MEMBERS_AND_FUNCTIONS_WITH_SEVERAL_COMMENTS_THAT_PRETTIER_MOVES_AGAIN: &str = "function f
+// a
+() // b
+ {}
+";
+
+#[test]
+fn several_comments_of_a_member_or_a_function_keep_their_order() {
+    assert_matches_prettier("several.ts", MEMBERS_AND_FUNCTIONS_WITH_SEVERAL_COMMENTS);
+    assert_matches_the_last_run_of_prettier(
+        "several.ts",
+        MEMBERS_AND_FUNCTIONS_WITH_SEVERAL_COMMENTS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const CASTS_AND_IGNORED_NAMES_IN_LOOP_HEADS: &str = "for (const a // prettier-ignore
+of b) c;
+for (const   {a} // prettier-ignore
+of b) c;
+for (const a /* prettier-ignore */ of b) c;
+for (/** @type {T} */ (a // c
+) of b) c;
+for (/** @type {T} */ (a /* c */) of b) c;
+for (/** @type {T} */ (a) /* c */ of b) c;
+for (a.b /** @type {X} */ of c) d;
+for (a.b /* d */ /** @type {X} */ of c) d;
+for (a.b /** @type {X} */ of (c)) d;
+for (const a // d
+ /** @type {X} */ of (c)) d;
+";
+
+#[test]
+fn a_cast_or_an_ignored_name_in_a_loop_head_keeps_its_comment() {
+    assert_matches_prettier("heads.js", CASTS_AND_IGNORED_NAMES_IN_LOOP_HEADS);
+}
+
 const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore
 ; b }
 class A { a // prettier-ignore
@@ -962,6 +1026,8 @@ class A { a: B // prettier-ignore
 class A { a = 1 // prettier-ignore
 ; b }
 class A { a? // prettier-ignore
+: B; b }
+class A { a! // prettier-ignore
 : B; b }
 class A { a /* prettier-ignore */ ?: B; b }
 class A { static a? // prettier-ignore

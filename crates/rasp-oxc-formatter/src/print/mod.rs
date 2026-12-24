@@ -796,7 +796,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
 }
 
 /// The rightmost expression inside a statement head's parentheses
-/// (if/while/do-while test, for-in/for-of right, with object),
+/// (if/while/do-while test, with object),
 /// printed without its generic trailing pass so the head's `)` bounds its comments.
 /// Comments past the `)` are left pending for the statement body's leading pass.
 struct FormatParenHeadExpression<'a, 'b> {
@@ -827,10 +827,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatParenHeadExpression<'a, '_> {
         // the range check above fences out stale pre-`expression_end` entries.
         let comments = f.context().comments().comments_before(rparen_end);
         if !comments.is_empty() {
-            // Nothing may escape the head's `)`:
-            // a grouped head (if/while/do-while/with) flushes a pending line comment at its own break;
-            // an ungrouped head (for-in/for-of) must emit `line_suffix_boundary()` before its `)` instead.
-            // (The boundary must NOT be emitted here for grouped heads:
+            // Nothing may escape the head's `)`: the grouped head flushes a pending line comment at its own break.
+            // (No `line_suffix_boundary()` here:
             // its presence poisons the enclosing fits measurement, breaking content that fits.)
             write!(f, FormatTrailingComments::Comments(comments));
         }
@@ -931,7 +929,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, WhileStatement<'a>> {
 ///
 /// The update slot is different:
 /// its closing token is the head's `)`, which a parenthesized update's own `)` would false-match.
-/// It reuses `FormatParenHeadExpression` (whose `end_including_source_parens` scan resolves the right `)`) instead.
+/// It bounds its comments with `end_including_source_parens` instead, which resolves the right `)`.
 ///
 /// With a node in the next slot (`leads_next`), an own-line comment before the `;` leads that node, as in Prettier.
 fn write_for_head_slot<'a, T>(
@@ -1059,7 +1057,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
 ///
 /// The comments before the keyword trail the left side, those behind it lead the right side.
 /// Behind the right side only block comments on its line stay in front of the `)`:
-/// a line comment on that line leads the first statement of a block, the others lead the body.
+/// a sole line comment on that line leads the first statement of a block, the others lead the body.
 ///
 /// ```js
 /// for (const a // c
@@ -1082,8 +1080,12 @@ fn write_for_each<'a>(
     let right_span = right.span();
     if f.comments().has_comment_in_range(left_end, right_span.start) {
         let keyword_end = f.comments().position_after_character(left_end, keyword.as_bytes()[0]);
-        format_content_without_comments_after(left, left_end, f);
+        write!(f, FormatNodeWithoutTrailingComments(left));
         let comments = f.context().comments().comments_before(keyword_end);
+        // A type cast leads the right side
+        let left_len =
+            comments.iter().take_while(|comment| !f.comments().has_type_cast_tag(comment)).count();
+        let comments = &comments[..left_len];
         write!(f, FormatTrailingComments::Comments(comments));
         if comments.iter().any(is_own_line_or_end_of_line_comment) {
             write!(f, align(2, &line_suffix_boundary()));
@@ -1107,7 +1109,7 @@ fn write_for_each<'a>(
         let (kept, leading_body) = comments.split_at(kept_len);
         write!(f, FormatTrailingComments::Comments(kept));
         if let Statement::BlockStatement(_) = body.as_ref()
-            && leading_body.first().is_some_and(|comment| !comment.preceded_by_newline())
+            && matches!(leading_body, [comment] if !comment.preceded_by_newline())
             && let AstNodeKind::BlockStatement(block) = body.as_kind()
         {
             write!(f, [line_suffix_boundary(), ")", space()]);
