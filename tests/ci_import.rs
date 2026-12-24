@@ -687,10 +687,7 @@ fn a_job_outside_the_pipeline_is_written_and_can_be_run() {
     assert!(shown.contains("db-ran"), "{shown}");
     std::fs::remove_file(root.join(CI)).unwrap();
     drop(ok(root, &["ci", "import"]));
-    assert!(
-        !read(root, "rasp.toml").contains("tasks.db"),
-        "the job is gone"
-    );
+    assert!(!root.join("rasp.toml").exists(), "nothing is left in it");
 }
 
 #[test]

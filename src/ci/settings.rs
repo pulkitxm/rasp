@@ -135,11 +135,15 @@ impl Change {
             bail!("{} is read-only; nothing was written", self.name);
         }
         if self.after.is_empty() && !path.is_symlink() {
-            return std::fs::remove_file(&path)
+            return crate::write::take_away(&path, &self.before)
                 .with_context(|| format!("cannot remove {}", self.name));
         }
-        crate::write::replace(&path, &self.after)
-            .with_context(|| format!("cannot write {}", self.name))
+        let written = if path.exists() {
+            crate::write::update(&path, &self.before, &self.after)
+        } else {
+            crate::write::create_new(&path, &self.after)
+        };
+        written.with_context(|| format!("cannot write {}", self.name))
     }
 }
 
