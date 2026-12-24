@@ -3,6 +3,8 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use rustc_hash::FxHashMap;
+
 use crate::analyzer::{Analyzer, Context};
 use crate::annotator::TokenAnnotator;
 use crate::kinds::{Kind, Kw, ObjC, TT};
@@ -237,12 +239,23 @@ impl Analyzer for SemiRemover {
     }
 }
 
-fn remove_semi(annotator: &TokenAnnotator<'_>, lines: &[Line<'_>], result: &mut Replacements) {
-    let is_preceded_by_function_r_brace = |tok: Tok<'_>| {
-        tok.prev()
+fn remove_semi<'a>(annotator: &TokenAnnotator<'_>, lines: &[Line<'a>], result: &mut Replacements) {
+    let mut headers = FxHashMap::default();
+    for (header, line) in lines.iter().zip(lines.iter().skip(1)) {
+        if line.first.is(TT::FunctionLBrace) {
+            headers.insert(line.first.loc.get(), header.last());
+        }
+    }
+    let has_a_semicolon_to_remove = |tok: Tok<'a>| {
+        let l_brace = tok
+            .prev()
             .filter(|previous| previous.is(Kind::RBrace))
             .and_then(FormatToken::matching)
-            .is_some_and(|l_brace| l_brace.is(TT::FunctionLBrace) && !starts_with_a_macro(l_brace))
+            .filter(|l_brace| l_brace.is(TT::FunctionLBrace));
+        l_brace.is_some_and(|l_brace| {
+            let header = headers.get(&l_brace.loc.get()).copied();
+            !starts_with_a_macro(l_brace.prev().or(header))
+        })
     };
     for (index, &line) in lines.iter().enumerate() {
         remove_semi(annotator, &line.children.borrow(), result);
@@ -252,9 +265,7 @@ fn remove_semi(annotator: &TokenAnnotator<'_>, lines: &[Line<'_>], result: &mut 
         annotator.calculate_formatting_information(line);
         let next_line = lines.get(index + 1);
         for tok in unfinalized(line) {
-            if tok.is_not(Kind::Semi)
-                || (!tok.optional.get() && !is_preceded_by_function_r_brace(tok))
-            {
+            if tok.is_not(Kind::Semi) || (!tok.optional.get() && !has_a_semicolon_to_remove(tok)) {
                 continue;
             }
             let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
@@ -294,12 +305,18 @@ fn follows_parameters(tok: Tok<'_>) -> bool {
     )
 }
 
-pub fn starts_with_a_macro(l_brace: Tok<'_>) -> bool {
-    let mut before = std::iter::successors(l_brace.prev(), |tok| tok.prev()).peekable();
+pub fn starts_with_a_macro(before_the_brace: Option<Tok<'_>>) -> bool {
+    let mut before = std::iter::successors(before_the_brace, |tok| tok.prev()).peekable();
     if before.peek().is_some() && !before.any(|tok| tok.is(Kind::LParen)) {
         return true;
     }
-    let mut last = l_brace.previous_non_comment();
+    let mut last = before_the_brace.and_then(|tok| {
+        if tok.is(Kind::Comment) {
+            tok.previous_non_comment()
+        } else {
+            Some(tok)
+        }
+    });
     let mut is_named = false;
     while let Some(word) = last.filter(|tok| tok.is(Kind::Identifier) || follows_parameters(tok)) {
         is_named |= !follows_parameters(word) && !names_a_macro(word.text.get());
@@ -378,6 +395,9 @@ fn edit_enum_trailing_comma(
     let mut before_r_brace: Option<Tok<'_>> = None;
     for line in lines {
         edit_enum_trailing_comma(style, names, code, &line.children.borrow(), result);
+        if in_enum_braces && line.first.is(Kind::Hash) {
+            continue;
+        }
         for tok in unfinalized(line) {
             if tok.is_not(TT::EnumRBrace) {
                 if tok.is(TT::EnumLBrace) {

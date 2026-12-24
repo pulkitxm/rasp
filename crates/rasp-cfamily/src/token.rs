@@ -464,6 +464,13 @@ pub fn is_a_declaration<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
     let Some(first) = codes.next() else {
         return false;
     };
+    if matches!(first, "volatile" | "inline")
+        && codes
+            .peek()
+            .is_some_and(|next| matches!(*next, "asm" | "_asm" | "__asm" | "__asm__"))
+    {
+        return false;
+    }
     if is_specifier(first) {
         return true;
     }
@@ -754,6 +761,33 @@ pub fn may_name_a_macro(word: &str) -> bool {
                 | "do"
                 | "goto"
         )
+}
+
+pub fn is_a_hint(attribute: &str) -> bool {
+    matches!(
+        attribute,
+        "likely" | "unlikely" | "__likely__" | "__unlikely__"
+    )
+}
+
+pub fn takes_a_type(name: &str) -> bool {
+    matches!(
+        name,
+        "decltype"
+            | "typeof"
+            | "__typeof__"
+            | "__typeof"
+            | "typeof_unqual"
+            | "__attribute__"
+            | "__attribute"
+    )
+}
+
+pub fn may_need_double_parentheses(name: &str) -> bool {
+    names_a_macro(name)
+        || name
+            .split('_')
+            .any(|part| part.len() > 1 && part.bytes().all(|byte| byte.is_ascii_uppercase()))
 }
 
 pub fn names_a_macro(name: &str) -> bool {

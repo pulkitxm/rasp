@@ -311,3 +311,147 @@ fn declarations_of_every_shape_keep_their_braces() {
         &bare("[[Foo bar] baz];"),
     );
 }
+
+#[test]
+fn operators_and_characters_of_a_newer_standard_stay_whole() {
+    becomes(
+        "Standard: c++11\n",
+        "x.cpp",
+        "auto y = a <=> b;\nauto x = u8'a';\n",
+        "auto y = a <=> b;\nauto x = u8'a';\n",
+    );
+}
+
+#[test]
+fn attribute_macros_keep_both_pairs_of_parentheses() {
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "int f(const char *s) Py_GCC_ATTRIBUTE((format(printf, 1, 2)));\n",
+        "int f(const char *s) Py_GCC_ATTRIBUTE((format(printf, 1, 2)));\n",
+    );
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "__typeof__((*p)) z;\n",
+        "__typeof__((*p)) z;\n",
+    );
+}
+
+#[test]
+fn a_comparison_in_a_condition_is_no_template_bracket() {
+    becomes(
+        "",
+        "x.cpp",
+        "A<\n#if X > 2\n    B,\n#endif\n    C<D> > x;\n",
+        "A<\n#if X > 2\n    B,\n#endif\n    C<D>>\n    x;\n",
+    );
+}
+
+#[test]
+fn the_same_include_in_two_branches_keeps_both_comments() {
+    becomes(
+        "",
+        "x.cpp",
+        "#if A\n#include <limits.h> // L\nint x;\n#else\n#include <limits.h> // L\n#include <intrin.h> // B\n#endif\n",
+        "#if A\n#include <limits.h> // L\nint x;\n#else\n#include <intrin.h> // B\n#include <limits.h> // L\n#endif\n",
+    );
+}
+
+#[test]
+fn a_comment_is_never_pulled_into_a_directive() {
+    becomes(
+        "",
+        "x.cpp",
+        "void f()\n{ // this comment is longer than the eighty columns that are allowed in a line of code\n#ifdef X\n  // fixup for\n  b();\n#endif\n}\n",
+        "void f() { // this comment is longer than the eighty columns that are allowed in\n           // a line of code\n#ifdef X\n           // fixup for\n  b();\n#endif\n}\n",
+    );
+}
+
+#[test]
+fn a_namespace_in_one_branch_leaves_the_outer_one_open() {
+    becomes(
+        "",
+        "x.cpp",
+        "namespace std _V(default) {\n#if X\n#elif Y\nnamespace tr1 {\n#else\n#error a\n#endif\nint x;\n#if Y\n}\n#endif\n}\n",
+        "namespace std _V(default) {\n#if X\n#elif Y\nnamespace tr1 {\n#else\n#error a\n#endif\nint x;\n#if Y\n}\n#endif\n} // namespace std _V(default)\n",
+    );
+}
+
+#[test]
+fn a_semicolon_behind_a_macro_stays_with_every_brace_style() {
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "TEST(a, b) { f(); };\nPYBIND11_MODULE(a, m) { f(); };\n",
+        "TEST(a, b) { f(); };\nPYBIND11_MODULE(a, m) { f(); };\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "TEST(a, b) { f(); };\nPYBIND11_MODULE(a, m) { f(); };\n",
+        "TEST(a, b) { f(); };\nPYBIND11_MODULE(a, m) { f(); };\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "ALIGNED16(class) X { int a; };\n",
+        "ALIGNED16(class) X { int a; };\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "int f() { return 1; };\nint x;\n",
+        "int f() { return 1; }\nint x;\n",
+    );
+}
+
+#[test]
+fn assembly_is_no_declaration() {
+    becomes(
+        "RemoveBracesLLVM: true\nQualifierAlignment: Left\n",
+        "x.c",
+        "void f(int a) {\n  if (a) { asm volatile(\"nop\"); }\n}\n",
+        "void f(int a) {\n  if (a)\n    asm volatile(\"nop\");\n}\n",
+    );
+}
+
+#[test]
+fn a_statement_with_an_attribute_gets_no_braces() {
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "void f(int a) {\n  if (a) [[gnu::cold]] b();\n  if (a) [[__likely__]] b();\n}\n",
+        "void f(int a) {\n  if (a) [[gnu::cold]]\n    b();\n  if (a) [[__likely__]] {\n    b();\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_comment_after_a_nested_block_does_not_hide_its_brace() {
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f(int a) {\n  while (a) { { b(); } // c\n  }\n}\n",
+        "void f(int a) {\n  while (a) {\n    {\n      b();\n    } // c\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_comma_is_never_added_to_a_directive() {
+    becomes(
+        "EnumTrailingComma: Insert\nBreakBeforeBraces: Allman\n",
+        "x.cpp",
+        "enum E {\n  a,\n#if X\n  b\n#endif\n};\n",
+        "enum E\n{\n  a,\n#if X\n  b,\n#endif\n};\n",
+    );
+}
+
+#[test]
+fn a_tab_before_a_long_comment_does_not_make_a_documentation_comment() {
+    becomes(
+        "",
+        "x.cpp",
+        "int a; //\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx !b\n",
+        "int a; //\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx !b\n",
+    );
+}

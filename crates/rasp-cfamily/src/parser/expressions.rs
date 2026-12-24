@@ -9,8 +9,8 @@ use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
 use crate::token::{
-    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, may_name_a_macro, names_a_macro,
-    starts_a_declaration,
+    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, may_name_a_macro,
+    may_need_double_parentheses, starts_a_declaration, takes_a_type,
 };
 
 use super::UnwrappedLineParser;
@@ -310,7 +310,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && previous.is_some_and(|name| {
                 name.is(TT::FunctionLikeMacro)
                     || name.is(Kind::Identifier)
-                        && (names_a_macro(name.text.get())
+                        && (may_need_double_parentheses(name.text.get())
                             || self.defined_macros.contains(name.text.get()))
             })
         {
@@ -475,7 +475,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let double_parens = previous.is(Kind::LParen) && self.format_tok.is(Kind::RParen);
         if double_parens {
             let is_excluded = previous.previous_non_comment().is_some_and(|tok| {
-                tok.is_one_of((Kind::KwUuAttribute, Kind::KwDecltype))
+                takes_a_type(tok.text.get())
                     || (context.seen_equal
                         && (tok.is_one_of((Kind::KwIf, Kind::KwWhile))
                             || tok.ends_sequence((Kind::KwConstexpr, Kind::KwIf))))

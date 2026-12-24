@@ -509,7 +509,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
 
         let is_function_r_brace = self.format_tok.is(Kind::RBrace)
             && tok.is(TT::FunctionLBrace)
-            && !starts_with_a_macro(tok);
+            && !starts_with_a_macro(tok.prev().or_else(|| self.last_code_token(body - 1)));
 
         if simple_block
             && !self.tokens.peek_next_token().is(Kind::Semi)
@@ -576,6 +576,12 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if_l_brace
     }
 
+    fn last_code_token(&self, before: usize) -> Option<Tok<'a>> {
+        let tokens = self.all_tokens.get(..before)?;
+        let last = tokens.iter().rev().find(|tok| tok.is_not(Kind::Comment));
+        last.copied()
+    }
+
     fn can_remove_braces(&self, block: &RemovableBlock<'a>) -> bool {
         let tok = block.l_brace;
         let wrapped_opening_brace = tok.prev().is_none();
@@ -590,8 +596,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         if tok.is_not(TT::ElseLBrace) || !has_required_if_braces {
             if self
-                .tokens
-                .previous_token()
+                .last_code_token(self.tokens.position())
                 .is_some_and(|previous| previous.is(Kind::RBrace) && !previous.optional.get())
             {
                 return false;

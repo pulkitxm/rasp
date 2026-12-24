@@ -243,6 +243,13 @@ fn comment_split(
         max_split_bytes += bytes_in_char;
     }
 
+    let would_mark = |offset: usize| {
+        let rest = bytes.get(offset..).unwrap_or_default();
+        let word = first_non_blank(rest).and_then(|start| rest.get(start..));
+        joined_prefix
+            .zip(word)
+            .is_some_and(|(prefix, word)| changes_a_prefix(prefix, word))
+    };
     let mut space_offset = last_blank_before(bytes, max_split_bytes);
     while let Some(offset) = space_offset {
         if style.is_cpp()
@@ -254,10 +261,7 @@ fn comment_split(
         }
         let rest = bytes.get(offset..).unwrap_or_default();
         let word = first_non_blank(rest).and_then(|start| rest.get(start..));
-        let would_mark = joined_prefix
-            .zip(word)
-            .is_some_and(|(prefix, word)| changes_a_prefix(prefix, word));
-        if would_mark || word.and_then(numbered_list_item).is_some() {
+        if would_mark(offset) || word.and_then(numbered_list_item).is_some() {
             space_offset = last_blank_before(bytes, offset);
             continue;
         }
@@ -270,8 +274,13 @@ fn comment_split(
         let width = byte_range_width(text, 0, bytes.len(), content_start_column, style.tab_width);
         while let Some(offset) = space_offset
             && let Some(last_non_blank) = last_non_blank_before(bytes, offset)
-            && bytes.get(last_non_blank) == Some(&b'\\')
         {
+            if would_mark(offset) {
+                return None;
+            }
+            if bytes.get(last_non_blank) != Some(&b'\\') {
+                break;
+            }
             let next = bytes.get(offset..).and_then(first_non_blank)?;
             let blanks = saturate(offset + next - last_non_blank - 1);
             let fits_with_one_blank =
@@ -1368,6 +1377,7 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             || self.style.reflow_comments != ReflowCommentsStyle::Always
             || self.tok.finalized.get()
             || switches_formatting(line.tok)
+            || !line.tok.same(previous.tok) && line.tok.ws_start.get() > previous.tok.end_loc()
         {
             return false;
         }

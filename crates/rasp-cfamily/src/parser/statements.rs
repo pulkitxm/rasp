@@ -12,7 +12,7 @@ use crate::style::{
     BraceBreakingStyle, BraceWrappingAfterControlStatementStyle, IndentGotoLabelStyle,
     LanguageKind, LanguageStandard, NamespaceIndentationKind,
 };
-use crate::token::{OptTok, Tok, is_a_declaration};
+use crate::token::{OptTok, Tok, is_a_declaration, is_a_hint};
 
 use super::blocks::should_break_before_brace;
 use super::{IfStmtKind, UnwrappedLineParser};
@@ -42,6 +42,22 @@ fn is_unmatched(left_brace: Option<Tok<'_>>) -> bool {
 
 fn is_partly_kept(line: &UnwrappedLine<'_>) -> bool {
     line.tokens.iter().any(|node| node.tok.finalized.get())
+}
+
+fn ends_with_another_attribute(line: &UnwrappedLine<'_>) -> bool {
+    if !last_non_comment(line).is(Kind::RSquare) {
+        return false;
+    }
+    let is_bracket = |at: usize| {
+        let node = line.tokens.get(at);
+        node.is_some_and(|node| node.tok.is(Kind::LSquare))
+    };
+    let start = (1..line.tokens.len())
+        .rev()
+        .find(|&at| is_bracket(at) && is_bracket(at - 1));
+    start
+        .and_then(|at| line.tokens.get(at + 1))
+        .is_some_and(|node| !is_a_hint(node.tok.text.get()))
 }
 
 impl<'a> UnwrappedLineParser<'a, '_> {
@@ -130,7 +146,11 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             } else {
                 Some(last.tok)
             };
-            tok = tok.filter(|tok| tok.brace_count.get() >= 0 && !is_partly_kept(&self.line));
+            tok = tok.filter(|tok| {
+                tok.brace_count.get() >= 0
+                    && !is_partly_kept(&self.line)
+                    && !ends_with_another_attribute(&self.line)
+            });
             if let Some(tok) = tok {
                 tok.brace_count.set(-1);
             }

@@ -594,7 +594,7 @@ impl<'a> RawLexer<'a> {
             }
             b'=' => {
                 let (after, after_size) = self.peek(cur + size);
-                if after == b'>' && self.lang.cplusplus20 {
+                if after == b'>' && self.lang.cplusplus {
                     (Kind::Spaceship, size + after_size)
                 } else {
                     (Kind::Lessequal, size)
@@ -633,7 +633,7 @@ impl<'a> RawLexer<'a> {
                     let cur = cur + after_size;
                     match after {
                         b'"' => return self.string_literal(cur, Kind::Utf8StringLiteral),
-                        b'\'' if self.lang.cplusplus17 || self.lang.c23 => {
+                        b'\'' if self.lang.reads_new_literals => {
                             return self.char_constant(cur, Kind::Utf8CharConstant);
                         }
                         b'R' => {

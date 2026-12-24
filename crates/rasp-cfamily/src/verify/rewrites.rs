@@ -8,8 +8,9 @@ use crate::style::{
     SortUsingDeclarationsOptions,
 };
 use crate::token::{
-    follows_a_result_type, holds_an_angle, is_a_declaration, is_in_angles, may_name_a_macro,
-    names_a_macro, starts_a_declaration,
+    follows_a_result_type, holds_an_angle, is_a_declaration, is_a_hint, is_in_angles,
+    may_name_a_macro, may_need_double_parentheses, names_a_macro, starts_a_declaration,
+    takes_a_type,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -453,7 +454,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let lambdas = bodies_with_their_own_results(&items, &partners);
     let local = defined_macros(&items);
     let is_argument_of_a_macro = arguments_of(&items, &partners, |name| {
-        names_a_macro(name) || local.contains(name)
+        may_need_double_parentheses(name) || local.contains(name)
     });
     let is_argument_of_a_call = arguments_of(&items, &partners, may_name_a_macro);
     let is_argument_of_a_declaration = arguments_of_declarations(&items, &partners);
@@ -491,18 +492,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         let next = (close + 1..items.len()).find(is_code);
         let is_inside_a_type = outer
             .and_then(|outer| code_before(&items, outer))
-            .is_some_and(|name| {
-                matches!(
-                    name,
-                    "decltype"
-                        | "typeof"
-                        | "__typeof__"
-                        | "__typeof"
-                        | "typeof_unqual"
-                        | "__attribute__"
-                        | "__attribute"
-                )
-            });
+            .is_some_and(takes_a_type);
         if is_inside_a_type {
             continue;
         }
@@ -1142,7 +1132,7 @@ impl Braces<'_, '_> {
             .items
             .get(self.at + 2)
             .and_then(Item::code)
-            .is_some_and(|name| matches!(name, "likely" | "unlikely"));
+            .is_some_and(is_a_hint);
         if is_a_hint || self.items.get(end).is_some_and(|item| item.is("{")) {
             while self.at < end {
                 self.copy();

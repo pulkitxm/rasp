@@ -429,7 +429,10 @@ impl<'a> Scan<'a> {
                     }
                 }
                 "endif" => {
-                    self.branches.pop();
+                    let before = self.branches.pop().unwrap_or_default();
+                    if before.len() > self.namespaces.len() {
+                        self.namespaces = before;
+                    }
                 }
                 _ => {}
             }
@@ -603,7 +606,12 @@ impl<'a> Scan<'a> {
     fn closes_template(&self, count: usize) -> bool {
         let mut open = count;
         let mut nested = 0_usize;
-        for item in self.items.iter().rev().take(4096) {
+        let mut items = self.items.iter().rev().take(4096);
+        while let Some(item) = items.next() {
+            if *item == Item::DirectiveEnd {
+                items.find(|item| item.is("#"));
+                continue;
+            }
             match item.code() {
                 Some(")" | "]" | "}") => nested += 1,
                 Some("(" | "[" | "{") if nested > 0 => nested -= 1,
@@ -720,6 +728,7 @@ impl Rules<'_> {
                     let rest = text.get(stop..).unwrap_or_default();
                     let note = rest.split('\n').next().unwrap_or_default().trim();
                     let is_repeated = self.style.sort_includes.enabled
+                        && matches!(scan.items.last(), Some(Item::Includes(..)))
                         && (note.starts_with("//") && !note.ends_with('\\')
                             || note.starts_with("/*")
                                 && note.find("*/").is_some_and(|end| end + 2 == note.len()))

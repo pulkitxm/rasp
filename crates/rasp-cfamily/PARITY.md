@@ -66,7 +66,7 @@ Two more, found by hand:
 
 - clang-format replaces every comment on the same line after the `}` of a namespace by `// namespace name`, also a `TODO` or a link. rasp changes only a comment that says nothing but which namespace ends. Any other comment stays as written.
 - `clang-format` splits a file path in a macro or an include, such as `#define P <my-x/b.h> // x`, into `<my - x / b.h>`. rasp keeps it.
-- With `RemoveParentheses`, the arguments of a macro keep their parentheses. clang-format turns `MOCK_METHOD(int, Foo, (int), (override))` into code that does not compile. A name without lowercase letters counts as a macro.
+- With `RemoveParentheses`, the arguments of a macro keep their parentheses. clang-format turns `MOCK_METHOD(int, Foo, (int), (override))` into code that does not compile. A name without lowercase letters, or with a part in capitals as in `Py_GCC_ATTRIBUTE`, counts as a macro.
 - With `RemoveParentheses`, the parentheses in `Widget w((Gadget()));` stay. Without them the line declares a function. The parentheses in `A<b, (c > d), e>` stay too, because the `>` would end the template arguments, and so do those of `return (x);` in a lambda with `-> decltype(auto)`.
 - With `RemoveSemicolon`, the `;` after `auto f = SOME_MACRO(int i) { ... };` stays, and so does the one after a macro with a body that no result type precedes, as in `TEST(a, b) { ... };`. The macro can stand for a lambda or a type.
 - An escape with braces, such as `\N{LATIN SMALL LETTER E}` or `\x{1f}`, is never split over two strings.
@@ -90,7 +90,11 @@ Two more, found by hand:
 - With `QualifierAlignment`, a qualifier right after `*`, `&` or `&&` never moves. In `char **FAR *const x`, clang-format moves the `const` behind the name.
 - With `RemoveParentheses`, every macro that the file defines keeps the parentheses in its arguments, also when it has no parameters, as in `#define dt decltype`, and also inside a lambda or a block in an argument.
 - With `RemoveParentheses`, a second pair of parentheses stays around a call that hands a macro of the file on by name, as in `if ((APPLY(QUOTE)))`, when that macro quotes its argument.
-- With `Standard: c++03`, literals that are newer stay in one piece, such as `u8"a"`, `U"a"`, `"a"_s` and `1'000'000`. clang-format puts blanks into them.
+- With an older `Standard`, what is newer stays in one piece, such as `u8"a"`, `u8'a'`, `U"a"`, `"a"_s`, `1'000'000` and `<=>`. clang-format puts blanks into them.
+- A comment is never joined with one from before an `#if` or another directive. clang-format can move its first words behind the `#ifdef`.
+- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();`. The attribute would belong to the braces.
+- With `RemoveBracesLLVM`, braces around a block with a comment behind it stay, as in `while (a) { { b(); } // c`.
+- With `EnumTrailingComma: Insert` and braces on their own line, the comma goes behind the last value and not behind an `#endif`.
 - A comment that starts without a space, as in `//(a`, is never broken before a word that starts with `!`, `/` or `:`, and with `SpacesInLineCommentPrefix` the space in `// ! a` stays. `//!` would start a documentation comment.
 - With `IntegerLiteralSeparator`, a number at the start of a line that a backslash continues gets its separators. clang-format tears the line apart.
 - A comment is never broken right after a backslash, since the backslash would join the next line to it.
@@ -166,6 +170,7 @@ The check stops these files, because clang-format changes their code. These are 
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 - With `InsertBraces`, a label in front of a block or of `;` as the body of an `if` or a loop, as in `if (a) b: { c(); }`, and bodies nested more than about 110 levels deep.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
+- With `RemoveBracesLLVM`, a body in a lambda that starts in two branches of an `#if` and ends after it.
 - Files whose lines end in a bare carriage return and that define macros.
 
 ## Causes of differences
