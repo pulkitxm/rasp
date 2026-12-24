@@ -195,6 +195,9 @@ fn broken_yaml_beside_erb_is_still_an_error() {
         "<% if x %>\na:\n  - b\n c: d\n<% end %>\n",
         "a: [<%= x %>\n",
         "a: b\n c: d\n# <% x\n",
+        "# <%= x %>\na: [1, 2\nb: x\n",
+        "a: b # <% y %>\n c: d\n",
+        "a: \"b\" # see <% %>\n c: d\n",
     ] {
         let (output, text) = rasp(source, &[]);
         assert_eq!(output.status.code(), Some(2), "{source:?} {output:?}");

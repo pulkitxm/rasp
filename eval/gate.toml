@@ -518,3 +518,35 @@ repo = "chinnonsantos/sql-paises-estados-cidades"
 class = "error exit"
 command = "lint (second run)"
 issue = 888
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+issue = 886
+reason = "False findings of 0.1.6, which read the migrations as ansi and took the indented columns of CREATE TABLE for a mistake"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT01"
+issue = 886
+reason = "False findings of 0.1.6, which read `real[]` as ansi and asked for a space before the bracket"
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `ARRAY` as the name of a column and asked for every other name in upper case"
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/CP02"
+issue = 886
+reason = "False findings of 0.1.6, which read `OWNER` and `TO` as names and asked for `postgres` in upper case"

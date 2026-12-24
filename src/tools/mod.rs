@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -20,9 +21,11 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rust_format;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+mod sql_config;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
@@ -33,6 +36,7 @@ pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
+pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -451,13 +455,15 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 6] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
+    Formatter::Rustfmt,
+    Formatter::SwiftFormat,
 ];
 
 pub(crate) fn format_all(
@@ -473,6 +479,8 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
+        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
+        Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -1370,6 +1378,18 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
         _ = builder
             .hidden(false)
             .filter_entry(|entry| entry.file_name() != ".git");
+    })
+}
+
+pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
+    paths(roots, |builder| {
+        _ = builder.hidden(false).filter_entry(|entry| {
+            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            entry.depth() == 0
+                || !hidden
+                || !entry.file_type().is_some_and(|kind| kind.is_dir())
+                || !engine::is_excluded_dir(entry.path(), entry.path())
+        });
     })
 }
 

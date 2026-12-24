@@ -277,6 +277,10 @@ const guide: CommandGuide = {
               '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
             ],
             [
+              "`[sql]`",
+              "`dialect` names the SQL dialect, such as `postgres` or `mysql`, for `rasp lint` and `rasp fmt`. A dialect in `.sqruff` or `.sqlfluff` wins over it. Without one, rasp [chooses a dialect](/docs/languages/) for each file that `ansi` cannot read, and prints which.",
+            ],
+            [
               "`[rules]`",
               'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
@@ -311,7 +315,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo`, a missing clippy component, and Go modules or crates that are not downloaded yet, only skip those files: rasp warns, counts them and leaves the exit code to the other files. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a file or folder rasp could not read, a SQL file that sqruff cannot parse, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo`, a missing clippy component, and Go modules or crates that are not downloaded yet, only skip those files: rasp warns, counts them and leaves the exit code to the other files. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },

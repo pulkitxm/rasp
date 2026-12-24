@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Launcher } from "chrome-launcher";
@@ -41,42 +41,36 @@ const page = `<!doctype html><title>fixture</title><style>${styles}</style><div 
   .join("")}</tr></thead><tbody></tbody></table></div></div>
 <button class="button more" type="button" hidden>Show more</button></div></div><script src="/script.js"></script>`;
 
-let server;
-let browser;
-let tab;
 const asked = [];
-
-beforeAll(async () => {
-  const built = await Bun.build({
-    entrypoints: [at("../src/scripts/repositories.ts")],
-  });
-  const script = await built.outputs[0].text();
-  server = Bun.serve({
-    port: 0,
-    fetch(request) {
-      const { pathname } = new URL(request.url);
-      if (pathname === "/")
-        return new Response(page, { headers: { "content-type": "text/html" } });
-      if (pathname === "/script.js") return new Response(script);
-      const name = pathname.match(/^\/research\/(.+)\.json$/)?.[1];
-      if (!name) return new Response("", { status: 404 });
-      asked.push(name);
-      return parts[name]
-        ? Response.json({ columns, rows: parts[name] })
-        : new Response("", { status: 404 });
-    },
-  });
-  browser = await chromium.launch({
-    executablePath: Launcher.getInstallations()[0],
-  });
-  tab = await browser.newPage();
-  await tab.goto(server.url.href);
+const built = await Bun.build({
+  entrypoints: [at("../src/scripts/repositories.ts")],
 });
-
+const script = await built.outputs[0].text();
+const server = Bun.serve({
+  port: 0,
+  fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/")
+      return new Response(page, { headers: { "content-type": "text/html" } });
+    if (pathname === "/script.js") return new Response(script);
+    const name = pathname.match(/^\/research\/(.+)\.json$/)?.[1];
+    if (!name) return new Response("", { status: 404 });
+    asked.push(name);
+    return parts[name]
+      ? Response.json({ columns, rows: parts[name] })
+      : new Response("", { status: 404 });
+  },
+});
+const browser = await chromium.launch({
+  executablePath: Launcher.getInstallations()[0],
+  timeout: 0,
+});
+const tab = await browser.newPage();
+await tab.goto(server.url.href, { timeout: 0 });
 afterAll(async () => {
-  await browser?.close();
-  await server?.stop(true);
-});
+  await browser.close();
+  await server.stop(true);
+}, 0);
 
 const status = (text) =>
   tab.waitForFunction(
