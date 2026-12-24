@@ -591,12 +591,15 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   SQLite would become `UNION DISTINCT`, which SQLite cannot read. The same holds
   for a file that `ansi` can read when a setting, a name, the SQL or a driver shows
   a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`.
-- `ansi` reads `#` as the start of a comment, so the rest of a line with the Postgres
-  operators `#>`, `#>>` and `#-` was neither checked nor formatted. Without a set
-  dialect, rasp takes such a file as one that `ansi` cannot read. Where a setting or a
-  name shows Postgres, which has no comments with `#`, the same holds for every `#`
-  inside a statement. sqruff cannot read the operator `#` of Postgres, so such a file
-  is named as one that could not be checked.
+- `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
+  `#` are operators, and in T-SQL `#t` is a table. sqruff neither checks nor formats the
+  rest of such a line as `ansi`. Without a set dialect, rasp lets the project decide what
+  a `#` is. `#>> '{a}'` and `#> ARRAY['a']` are always operators. Where nothing decides and
+  both Postgres and MySQL can read the file, it is named as one that could not be checked,
+  and it is not changed. The same holds for each `#` inside a statement where a setting or
+  a name shows Postgres or T-SQL and their grammar cannot read it. sqruff cannot read the
+  operator `#` of Postgres, so `SELECT a # b` is such a case.
+- Where the SQL or the project points to Postgres, no fix moves text over a `#`.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
