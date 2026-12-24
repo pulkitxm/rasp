@@ -330,3 +330,33 @@ fn no_line_break_is_added_before_the_last_text_of_an_astro_page() {
         assert_formats("a.astro", &page, &page);
     }
 }
+
+#[test]
+fn a_byte_order_mark_behind_a_svelte_style_stays_text() {
+    assert_formats(
+        "a.svelte",
+        "<style></style>\u{feff}<b>x</b>\n",
+        "&#65279;<b>x</b>\n\n<style></style>\n",
+    );
+}
+
+#[test]
+fn tags_that_never_end_are_refused() {
+    for (name, text) in [
+        ("a.vue", "<script </c</script>\n"),
+        ("a.html", "<div>}<//->d\n"),
+        ("a.html", "<pre><code></code><//e>>\n"),
+        ("a.html", "<script></script</script>\n"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", name])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{text}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}

@@ -224,7 +224,10 @@ pub fn format_svelte<'a>(
                 (true, false) => lead.replace('\u{feff}', ""),
                 (true, true) => lead.replace('\u{feff}', "").replace('\n', "\r\n"),
             };
-            let code = with_visible_end(printed.into_code(), after);
+            let mut code = with_visible_end(printed.into_code(), after);
+            if code.starts_with('\u{feff}') {
+                code = code.replacen('\u{feff}', "&#65279;", 1);
+            }
             format!("{mark}{kept}{code}")
         })
         .map_err(|error| SvelteError {

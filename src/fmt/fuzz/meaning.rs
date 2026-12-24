@@ -247,7 +247,8 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         let end = after[blank..]
             .find(|c| !name(c))
             .map_or(after.len(), |end| blank + end);
-        if !after[end..].is_empty() && !after[end..].starts_with([' ', '\t', '\n', '\r', '/', '>'])
+        if !after[end..].is_empty()
+            && !after[end..].starts_with([' ', '\t', '\n', '\r', '\u{c}', '/', '>', '"', '\''])
         {
             at = start + 2;
             continue;

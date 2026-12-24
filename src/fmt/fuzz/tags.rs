@@ -604,7 +604,13 @@ impl<'a> Reader<'a> {
             closed,
         }));
         let lower = name.to_ascii_lowercase();
-        if closed || VOID.contains(&lower.as_str()) {
+        let runs_on = self.dialect == Dialect::Html
+            && matches!(lower.as_str(), "script" | "style" | "textarea" | "title")
+            && self
+                .rest()
+                .to_ascii_lowercase()
+                .contains(&format!("</{lower}"));
+        if closed && !runs_on || VOID.contains(&lower.as_str()) {
             return Some(());
         }
         let Some(Piece::Open(tag)) = self.pieces.last() else {
@@ -622,7 +628,7 @@ impl<'a> Reader<'a> {
             let rest = self.rest().to_ascii_lowercase();
             let (end, _) = rest.match_indices(&close).find(|(at, _)| {
                 let after = rest[at + close.len()..].chars().next();
-                after.is_some_and(|c| is_space(c) || matches!(c, '>' | '/'))
+                after.is_some_and(|c| self.is_blank(c) || matches!(c, '>' | '/'))
             })?;
             let content = self.take(end);
             self.pieces.push(Piece::Raw(content));
@@ -1196,8 +1202,8 @@ fn comments_last(text: &str) -> String {
     let (mut code, mut comments, mut rest) = (String::new(), String::new(), text);
     while let Some((before, comment)) = rest.split_once("/*") {
         let (comment, after) = comment.split_once("*/").unwrap_or((comment, ""));
-        code.push_str(before);
-        comments.push_str(comment);
+        code.extend([before, " "]);
+        comments.extend([" ", comment]);
         rest = after;
     }
     code + rest + &comments

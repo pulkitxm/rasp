@@ -7,8 +7,8 @@ use oxc_formatter_core::{
     write, write_front_matter,
 };
 use oxc_htmlish_parser::{
-    Dialect, Parser, ParserOptions,
-    ast::{NodeId, Root},
+    Dialect, Parser, ParserOptions, Span,
+    ast::{NodeId, NodeKind, Root},
 };
 
 use crate::{
@@ -216,7 +216,44 @@ fn parse_root<'a>(
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
         err
     })?;
+    if let Some((message, tag)) = broken_tag(&root, source, dialect) {
+        let mut err = OxcDiagnostic::error(format!("Syntax error: {message}"))
+            .with_label(oxc_span::Span::new(tag.start, tag.end));
+        oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
+        return Err(err);
+    }
     Ok(ParsedHtmlish { root: allocator.alloc(root), source, front_matter, has_bom })
+}
+
+fn broken_tag(root: &Root<'_>, source: &str, dialect: Dialect) -> Option<(&'static str, Span)> {
+    root.nodes.iter().find_map(|node| match &node.kind {
+        NodeKind::Element(el) => {
+            let is_open = dialect == Dialect::Vue && !el.start_tag.slice(source).ends_with('>');
+            let end = el.end_tag.map(|tag| tag.span).filter(|tag| {
+                let rest = tag.slice(source).strip_prefix("<//");
+                rest.is_some_and(|rest| rest.trim_ascii_start() != ">")
+            });
+            is_open
+                .then_some(("unterminated start tag", el.start_tag))
+                .or_else(|| end.map(|tag| ("unexpected end tag", tag)))
+        }
+        NodeKind::EndTag(_) if node.span.slice(source).starts_with("<//") => {
+            Some(("unexpected end tag", node.span))
+        }
+        NodeKind::Text(_) => {
+            let NodeKind::Element(el) = &root[node.parent?].kind else { return None };
+            let text = node.span.slice(source).trim_ascii_end();
+            let ends_early = matches!(el.key, "script" | "style")
+                && text
+                    .len()
+                    .checked_sub(el.key.len() + 2)
+                    .and_then(|at| text.get(at..))
+                    .and_then(|end| end.strip_prefix("</"))
+                    .is_some_and(|name| name.eq_ignore_ascii_case(el.key));
+            ends_early.then_some(("unterminated end tag", node.span))
+        }
+        _ => None,
+    })
 }
 
 /// The context over the preprocess table [`Tree::build`] computes from the AST.
