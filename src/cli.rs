@@ -2730,6 +2730,7 @@ fn format_stdin(
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
+    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     let decoded = engine::decode(bytes.clone());
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, decoded.as_deref())?.is_empty();

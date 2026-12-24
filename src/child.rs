@@ -5,7 +5,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -126,6 +126,8 @@ struct Running {
 }
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
+
+static STARTING: RwLock<()> = RwLock::new(());
 
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
@@ -311,6 +313,7 @@ pub(crate) fn output(
 
 pub(crate) fn stop_whole_projects_with_rasp() {
     _ = STOPS_WHOLE_PROJECTS.set(());
+    watch_signals();
 }
 
 pub(crate) fn stops_whole_projects() -> bool {
@@ -406,6 +409,7 @@ pub(crate) fn converse<T: Send>(
 }
 
 fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    let starting = STARTING.read().unwrap_or_else(PoisonError::into_inner);
     let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     if let Some(running) = RUNNING
         .lock()
@@ -414,6 +418,7 @@ fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
     {
         running.pid = Some(child.id());
     }
+    drop(starting);
     Ok(child)
 }
 
@@ -899,6 +904,7 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
+                        let starting = STARTING.write().unwrap_or_else(PoisonError::into_inner);
                         if let Ok(running) = RUNNING.lock() {
                             running
                                 .values()
@@ -917,9 +923,13 @@ pub(crate) fn watch_signals() {
                         companions.keys().copied().for_each(kill_group);
                         companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
+                        if stops_whole_projects() {
+                            kill_group(std::process::id());
+                        }
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);
                         drop(whole);
+                        drop(starting);
                     }
                 }),
         );

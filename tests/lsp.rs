@@ -1669,6 +1669,20 @@ fn sql_that_does_not_parse_is_left_alone_with_a_reason() {
 }
 
 #[test]
+fn the_dialect_of_unsaved_sql_comes_from_its_own_text_and_not_from_the_old_file() {
+    let text = "cluster  t using i;\n";
+    let answers = ["CREATE EXTENSION hstore;\n", text].map(|saved| {
+        let dir = project(&[("a.sql", saved)]);
+        let path = dir.path().join("a.sql");
+        let mut client = Client::start(dir.path(), &json!({}));
+        client.open(&path, text);
+        let found = client.published(&path, 1);
+        (json!(found), client.format(&path))
+    });
+    assert_eq!(answers[0], answers[1]);
+}
+
+#[test]
 fn a_reused_or_untitled_document_starts_clean() {
     let dir = project(&[("a.py", "x = 1\n")]);
     let path = dir.path().join("a.py");
@@ -1954,6 +1968,16 @@ fn a_type_aware_run_ends_with_the_text_it_was_started_for() {
     });
     assert_eq!(client.stop(), Some(0));
     until("a run outlived the server", || running() == 0);
+    if cfg!(target_os = "linux") {
+        let mut client =
+            Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
+        client.open(&path, "f();\n");
+        until("the linter never started", || {
+            started().lines().count() == 5
+        });
+        drop(client);
+        until("a run outlived a killed server", || running() == 0);
+    }
 }
 
 #[cfg(unix)]
@@ -2100,6 +2124,7 @@ fn a_config_that_fixes_by_itself_moves_no_finding_and_no_fix() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
     let text = "#!/bin/sh\necho 1\n";
