@@ -196,6 +196,9 @@ mod checker {
 
         fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
             let vendored = request.tree.home(request.root)?.config.files.vendored;
+            let Some(within) = request.within() else {
+                return Ok(Vec::new());
+            };
             let entries = self
                 .starts
                 .iter()
@@ -203,7 +206,7 @@ mod checker {
                     let from = start.file.as_ref().unwrap_or(&start.dir);
                     engine::walk_by(
                         std::slice::from_ref(from),
-                        &[],
+                        &within,
                         start.ignores,
                         true,
                         vendored,
@@ -438,10 +441,7 @@ mod checker {
                 let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
                     return cached;
                 };
-                let edits: Vec<_> = find(&text, &resolved)
-                    .into_iter()
-                    .filter_map(|f| f.fix)
-                    .collect();
+                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
@@ -534,12 +534,15 @@ mod checker {
                 finding.fix = None;
             }
         }
-        let tagged = found
+        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged(found, level)));
+        diagnostics
+    }
+
+    fn tagged(found: Vec<Finding>, level: Severity) -> Vec<(String, Severity, Finding)> {
+        found
             .into_iter()
             .map(|finding| (RULE.to_owned(), level, finding))
-            .collect();
-        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
-        diagnostics
+            .collect()
     }
 
     #[cfg(test)]

@@ -141,7 +141,10 @@ const guide: CommandGuide = {
               text: "Files or directories to lint.",
               default: "the current directory",
             },
-            { flag: "--staged", text: "Only lint files staged in git." },
+            {
+              flag: "--staged",
+              text: "Only lint files staged in git. One that is missing from the disk is named in a warning.",
+            },
             {
               flag: "--changed [<REF>]",
               text: "Only lint files changed since `REF`, plus untracked files. Write `--changed main` or `--changed=main`.",
@@ -159,7 +162,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -187,7 +190,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--exit-zero",
-              text: "Exit `0` even when ruff or an official tool finds problems. Runs ruff alone among the compiled linters.",
+              text: "Exit `0` even when a linter finds problems. It never hides a wrong config or a path that does not exist: those still exit `2`.",
             },
             {
               flag: "--deny-warnings",

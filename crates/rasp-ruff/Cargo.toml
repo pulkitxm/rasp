@@ -17,7 +17,7 @@ test = false
 doctest = false
 
 [dependencies]
-rasp-write = { version = "=0.1.5", path = "../rasp-write" }
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 anyhow = { version = "1.0.80", default-features = false, features = ["std"] }
 bitflags = { version = "2.5.0", default-features = false }
 cachedir = { version = "0.3.1", default-features = false }
@@ -54,7 +54,6 @@ ruff_python_formatter = { version = "0.0.24" }
 ruff_python_index = { version = "0.0.24" }
 ruff_python_parser = { version = "0.0.24", features = ["stacker"] }
 ruff_ranged_value = { version = "0.0.24" }
-ruff_server = { version = "0.0.24" }
 ruff_source_file = { version = "0.0.24" }
 ruff_text_size = { version = "0.0.24" }
 ruff_workspace = { version = "0.0.24" }

@@ -1,4 +1,3 @@
-use cow_utils::CowUtils;
 use oxc_ast::Comment;
 use oxc_formatter_core::normalize_newlines_in;
 use oxc_span::Span;
@@ -41,7 +40,9 @@ pub fn write_suppressed_expression(
         // type T = (A | B // prettier-ignore
         // ) & C;
         // ```
+        let previous_limit = f.context_mut().comments_mut().take_view_limit();
         let run = write_comments_before_closing_paren(f, span.end);
+        f.context_mut().comments_mut().restore_view_limit(previous_limit);
         if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
             write!(f, [hard_line_break()]);
         }
@@ -80,14 +81,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
         // As the host wrote it where it masks its syntax (`host_markup::verbatim`)
         let raw = crate::print::host_markup::verbatim(self.0, f);
         let normalized = normalize_newlines_in(raw, f.allocator());
-        let printed = if f.options().mark_verbatim_lines && normalized.contains('\n') {
-            f.allocator().alloc_str(&normalized.cow_replace('\n', "\n\0"))
-        } else {
-            normalized
-        };
-        write!(f, [text(printed)]);
+        write!(f, [text(normalized)]);
 
         // The suppressed node contains comments that should be marked as printed.
         f.context_mut().comments_mut().skip_comments_before(self.0.end);
+        if raw.ends_with(';') {
+            f.context_mut().comments_mut().mark_semicolon_in_place(self.0.end - 1);
+        }
     }
 }
