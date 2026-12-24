@@ -77,7 +77,12 @@ Two more, found by hand:
 - With `QualifierAlignment: Right`, `const vector<int>q;` becomes `vector<int> const q;`. clang-format writes `constq`.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
 - With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`, or after a macro of the same file that ends with a comma or is empty.
-- With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches.
+- With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches. When an `else` follows a body and an `#if` splits an `if` in that body, the body gets no braces either, because the `else` could belong to another `if` in the other branch.
+- With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
+- With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };`. Without it the code does not compile.
+- With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.
+- With `EnumTrailingComma`, no comma changes before an `#include` that ends the list of values.
+- With `NumericLiteralCase` and `IntegerLiteralSeparator`, numbers in directives without an expression stay, such as `#line 10000` and `#pragma warning(disable : 10000)`.
 - With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.
 - With `IntegerLiteralSeparator`, a number at the start of a line that a backslash continues gets its separators. clang-format tears the line apart.
 - A comment is never broken right after a backslash, since the backslash would join the next line to it.
@@ -107,7 +112,7 @@ The macros that the style names in `ForEachMacros` and `IfMacros` count as loops
 
 **Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, for a name such as `#define M CAT(F, _n)` that stands for a quoting macro, and for the body of a macro that is quoted that way. The words after an `#include` that a macro completes are kept in the same way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
 
-**Joined names.** With `#define REG(n) reg_##n`, the argument of `REG(10000)` becomes a part of a name. No option that rewrites code touches such an argument, also when it reaches the `##` through other macros of the file, and no number in a macro that is handed on to one of them.
+**Joined names.** With `#define REG(n) reg_##n`, the argument of `REG(10000)` becomes a part of a name. No option that rewrites code touches such an argument, also when it reaches the `##` through other macros of the file, and no number in a macro that is handed on to one of them. The same goes for a number beside `##` in the body of a macro, as in `#define V(x) x##10000`.
 
 **Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
 
@@ -147,7 +152,7 @@ The table comes from the state before the rules under "Macros" were complete. Of
 
 ## Correct code that is refused
 
-The check stops these files, because clang-format changes their code. They are named, left as they are, and the run exits with 2:
+The check stops these files, because clang-format changes their code. These are the cases known so far, besides the `__LINE__` rule above. They are named, left as they are, and the run exits with 2:
 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
