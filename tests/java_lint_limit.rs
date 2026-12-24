@@ -16,6 +16,9 @@ case "$*" in *Thrown.java*)
   echo "[WARN] Thrown.java:1:1: Unused @throws tag for 'java.lang.OutOfMemoryError'. [Rule]"
   echo "Audit done."; exit 0 ;;
 esac
+case "$*" in *Agent.java*)
+  echo 'Exception in thread "agent" java.net.ConnectException: Connection refused' >&2 ;;
+esac
 case "$*" in *Slow.java*) sleep 30 ;; esac
 case "$*" in *Hungry.java*)
   echo '# There is insufficient memory for the Java Runtime Environment to continue.'; exit 1 ;;
@@ -177,6 +180,17 @@ fn a_finding_that_names_an_error_is_no_crash() {
     let (value, _) = lint(&[("Thrown.java", "class Thrown {}\n")]);
     assert_eq!(linted(&value), ["Thrown.java"], "{value}");
     assert_eq!(value["summary"]["complete"], true, "{value}");
+}
+
+#[test]
+fn an_exception_beside_a_finished_audit_costs_no_finding() {
+    let (value, runs) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Agent.java", "class Agent {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Agent.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(runs.lines().count(), 1, "{runs}");
 }
 
 #[test]
