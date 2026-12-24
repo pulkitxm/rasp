@@ -1039,15 +1039,11 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut waiting = BTreeMap::new();
     match run_pmd(root, sources, ruleset, Level::Newest) {
-        Ok(report) => take(
-            root,
-            ruleset,
-            report,
-            Level::Newest,
-            &[],
-            &mut linted,
-            &mut waiting,
-        ),
+        Ok(mut report) => {
+            let unusable = std::mem::take(&mut report.configuration_errors);
+            linted.found = unusable_rules(root, ruleset, unusable);
+            take(root, report, Level::Newest, &[], &mut linted, &mut waiting);
+        }
         Err(error) => {
             let ([path], Some(reason)) = (sources, gave_up(&error)) else {
                 return Err(error);
@@ -1061,6 +1057,23 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     Ok(linted)
 }
 
+fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Vec<Found> {
+    errors
+        .into_iter()
+        .map(|error| Found {
+            rule: "pmd/config".to_owned(),
+            severity: Severity::Warn,
+            path: crate::engine::relative(root, &root.join(ruleset)),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            message: format!("PMD cannot use the rule {}: {}", error.rule, error.message),
+            fixes: Vec::new(),
+        })
+        .collect()
+}
+
 fn run_again(
     root: &Path,
     ruleset: &str,
@@ -1071,7 +1084,7 @@ fn run_again(
 ) {
     let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
     let error = match run_pmd(root, &sources, ruleset, level) {
-        Ok(report) => return take(root, ruleset, report, level, &files, linted, waiting),
+        Ok(report) => return take(root, report, level, &files, linted, waiting),
         Err(error) => error,
     };
     if files.len() > 1 {
@@ -1098,7 +1111,6 @@ type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;
 
 fn take(
     root: &Path,
-    ruleset: &str,
     report: PmdReport,
     level: Level,
     earlier: &[(String, Problem)],
@@ -1106,19 +1118,6 @@ fn take(
     waiting: &mut Waiting,
 ) {
     linted.found.extend(violations(root, report.files));
-    linted
-        .found
-        .extend(report.configuration_errors.into_iter().map(|error| Found {
-            rule: "pmd/config".to_owned(),
-            severity: Severity::Warn,
-            path: crate::engine::relative(root, &root.join(ruleset)),
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            message: format!("PMD cannot use the rule {}: {}", error.rule, error.message),
-            fixes: Vec::new(),
-        }));
     for error in report.processing_errors {
         let path = crate::engine::relative(root, &root.join(&error.filename));
         let problem = Problem::read(&error.message, &error.filename);
