@@ -170,3 +170,76 @@ fn cached_external_fmt_matches_an_uncached_run() {
         "after writing"
     );
 }
+
+const NATIVE: &[(&str, &str)] = &[
+    ("clean.ts", "export const a = 1;\n"),
+    (
+        "messy.ts",
+        "export const   b = [1,2]\n\n\n\nexport const c = 'x'",
+    ),
+    ("windows line.json", "{\"a\":1,\r\n\"b\":[1,\r\n2]}\r\n"),
+    ("mark.css", "\u{feff}a{color:red}"),
+    ("notes.md", "Title\n===\n\n* \u{e9}\u{1f600}\n"),
+    ("broken.ts", "export const = ;\n"),
+    ("empty.yaml", ""),
+];
+
+#[test]
+fn files_a_built_in_formatter_would_change_are_remembered() {
+    let (dir, copy) = (repo(), repo());
+    for (rel, text) in NATIVE {
+        write(dir.path(), rel, text);
+        write(copy.path(), rel, text);
+    }
+    let root = dir.path();
+    let cache = tempfile::tempdir().unwrap();
+    let check = ["--check"];
+    let uncached = fmt(root, None, &check);
+    assert!(uncached.contains("messy.ts"), "{uncached}");
+    assert_eq!(fmt(root, Some(cache.path()), &check), uncached, "cold");
+    let listed = stats(root, cache.path());
+    assert!(
+        listed.contains(&format!("{} files", NATIVE.len() - 1)),
+        "all but the broken file: {listed}"
+    );
+    assert_eq!(fmt(root, Some(cache.path()), &check), uncached, "warm");
+
+    let diff = ["--diff"];
+    let shown = fmt(root, None, &diff);
+    assert!(shown.contains("+export const b = [1, 2];"), "{shown}");
+    assert_eq!(fmt(root, Some(cache.path()), &diff), shown, "diff");
+
+    write(
+        root,
+        ".prettierrc",
+        "{ \"tabWidth\": 8, \"semi\": false }\n",
+    );
+    let configured = fmt(root, None, &check);
+    assert!(configured.contains("clean.ts"), "{configured}");
+    assert_eq!(fmt(root, Some(cache.path()), &check), configured, "config");
+    std::fs::remove_file(root.join(".prettierrc")).unwrap();
+
+    write(root, "messy.ts", "export const b = [1, 2];\n");
+    let edited = fmt(root, None, &check);
+    assert!(!edited.contains("messy.ts"), "{edited}");
+    assert_eq!(fmt(root, Some(cache.path()), &check), edited, "edited file");
+    write(root, "messy.ts", NATIVE[1].1);
+
+    assert_eq!(
+        fmt(root, Some(cache.path()), &[]),
+        fmt(copy.path(), None, &[]),
+        "write mode"
+    );
+    for (rel, _) in NATIVE {
+        assert_eq!(
+            std::fs::read(root.join(rel)).unwrap(),
+            std::fs::read(copy.path().join(rel)).unwrap(),
+            "{rel}"
+        );
+    }
+    assert_eq!(
+        fmt(root, Some(cache.path()), &check),
+        fmt(copy.path(), None, &check),
+        "after writing"
+    );
+}

@@ -420,6 +420,10 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
     }
@@ -695,7 +699,8 @@ impl ResultCache {
         );
     }
 
-    pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
+    #[cfg(test)]
+    fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,

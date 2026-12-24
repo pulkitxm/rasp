@@ -18,7 +18,7 @@ const guide: CommandGuide = {
               [
                 "Filled by",
                 "`rasp run`, for every task that passes",
-                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and five linters of `rasp lint`, per file",
+                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and seven linters of `rasp lint`, per file",
               ],
               [
                 "Location",
@@ -84,7 +84,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp found already formatted, so it is lower here. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt or rustfmt, get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },
