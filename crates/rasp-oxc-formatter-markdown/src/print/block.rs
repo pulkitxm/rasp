@@ -195,7 +195,7 @@ fn below_an_open_line(
             break;
         }
         if tags && ends_in_liquid(above) || ends_in_open_row(above, f) {
-            is_below = true;
+            is_below = !ends_quote_with_a_blank(siblings, at, f);
             break;
         }
         let is_bare_marker = matches!(above, Block::List(_))
@@ -692,8 +692,13 @@ pub fn double_gap(
                 || liquid
                 || directive_in_text
                 || code_below_tag
-                || (matches!(node, Block::Paragraph(_))
+                || (matches!(node, Block::Paragraph(_) | Block::Definition(_))
                     && below_an_open_line(siblings, index, true, f))
+                || (matches!((previous, node), (Block::Paragraph(_), Block::Blockquote(_)))
+                    && below_an_open_line(siblings, index - 1, true, f))
+                || (matches!(node, Block::List(_))
+                    && ctx.slice(node.span()).trim_end() == "-"
+                    && ends_in_open_row(previous, f))
                 || ((lazily_continues(node) || is_indented_code(node))
                     && below_an_open_line(siblings, index, false, f))
                 || remainder_after_definition())))
@@ -828,7 +833,7 @@ pub fn write_block<'a>(
             let lines = f.context().slice(rule.span).trim_start().starts_with('_');
             write!(f, token(if lines { "___" } else { "***" }));
         }
-        Block::ThematicBreak(_) => write_thematic_break(index, parent, f),
+        Block::ThematicBreak(_) => write_thematic_break(siblings, index, parent, f),
         Block::CodeBlock(code)
             if index > 0
                 && is_indented_code(block)
@@ -1089,6 +1094,8 @@ fn write_footnote_definition<'a>(
     let body = format_with(|f| {
         if on_label_line {
             write!(f, [space(), first]);
+        } else if is_indented_code(first_child) {
+            write!(f, [hard_line_break(), first]);
         } else {
             write!(f, group(&format_args!(soft_line_break_or_space(), first)));
         }
@@ -1105,11 +1112,19 @@ fn write_footnote_definition<'a>(
 /// `---`, except inside a list
 /// (alternating with `***` by the list's sibling parity so the marker never collides with a bullet)
 /// and as the first block of a document without front matter (`***`, so it never reads as front matter).
-fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<'_, '_>) {
+fn write_thematic_break(
+    siblings: &[Block<'_>],
+    index: usize,
+    parent: Parent,
+    f: &mut MarkdownFormatter<'_, '_>,
+) {
     let frame = f.context().lists().borrow().last().copied();
     let star = match frame {
         None => index == 0 && parent == Parent::Root && !f.context().has_front_matter(),
-        Some(frame) => !frame.alternate_marker,
+        Some(frame) => {
+            !frame.alternate_marker
+                || index > 0 && matches!(siblings[index - 1], Block::Paragraph(_))
+        }
     };
     write!(f, token(if star { "***" } else { "---" }));
 }

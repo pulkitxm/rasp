@@ -53,10 +53,15 @@ pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) 
         .position(|row| line_of(row) == "|")
         .map(|at| at + 1)
         .filter(|&at| {
-            table.children[at + 1..].iter().any(|row| {
-                let line = line_of(row);
-                !(line.starts_with('|') && line.ends_with('|')) || line.contains("||")
-            })
+            let start = table.children[at].span.start as usize;
+            let is_spaced = |line: &str| {
+                let cells = line.strip_prefix('|').and_then(|line| line.strip_suffix('|'));
+                cells.is_some_and(|cells| {
+                    cells.split('|').all(|cell| cell.starts_with(' ') && cell.ends_with(' '))
+                })
+            };
+            source[start..].lines().next().is_some_and(|line| line.ends_with("  "))
+                || table.children[at + 1..].iter().any(|row| !is_spaced(line_of(row)))
         })
         .unwrap_or(table.children.len());
     let (table_rows, loose_rows) = table.children.split_at(first_loose);

@@ -806,3 +806,37 @@ fn markdown_text_below_a_tag_and_many_definitions_stays_on_the_next_line() {
     let page = format!("{{{{x}}}}\n{definitions}text b\n");
     becomes("a.md", &[(&page, &page)]);
 }
+
+#[test]
+fn markdown_that_continues_an_open_line_or_a_note_stays_there() {
+    becomes(
+        "a.md",
+        &[
+            (
+                "[^h]:\n\n        a\n\n    b\n",
+                "[^h]:\n        a\n\n    b\n",
+            ),
+            ("> {% x %}\ny\n> z\n", "> {% x %}\ny\n> z\n"),
+            (
+                "> |a|\n> |-|\n> |\ny\n> z\n",
+                "> | a   |\n> | --- |\n> |\ny\n> z\n",
+            ),
+            ("l||\n-|-\n|\n-\n", "| l   |     |\n| --- | --- |\n|\n-\n"),
+            (
+                "|a|b|\n|-|-|\n|1|2|\n|\n|3|4|\n",
+                "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n|\n|3|4|\n",
+            ),
+            (
+                "g||\n-|-\n|  \n    >\n",
+                "| g   |     |\n| --- | --- |\n|  \n    >\n",
+            ),
+            ("{{}}\n    :\n[l]:[\n", "{{}}\n    :\n[l]:[\n"),
+            (">{%%}\n>\n%\n", "> {%%}\n\n%\n"),
+            ("- x\n\n+ --\n  * * *\n", "- x\n\n* --\n  ***\n"),
+            (
+                "|a|b|\n|-|-|\n|1|2|\n|\n| 3 | 4 |\n",
+                "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n|\n| 3   | 4   |\n",
+            ),
+        ],
+    );
+}
