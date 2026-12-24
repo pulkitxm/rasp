@@ -931,7 +931,7 @@ fn a_cut_off_key_in_lines_with_long_prefixes_is_found() {
         let lines: String = start
             .iter()
             .chain(&[random.as_str(); 4])
-            .map(|line| format!("{prefix}{line}\n"))
+            .flat_map(|line| [prefix.as_str(), line, "\n"])
             .collect();
         std::fs::write(
             dir.path().join(file),
@@ -1057,7 +1057,7 @@ fn public_text_between_the_two_markers_is_no_key() {
             "links.md",
             pieces(&random, 11)
                 .iter()
-                .map(|id| format!("https://youtu.be/{id}\n"))
+                .flat_map(|id| ["https://youtu.be/", id, "\n"])
                 .collect(),
         ),
         (
