@@ -66,6 +66,16 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
 
+    def test_a_known_message_does_not_hide_another_tool(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [{"repo": "a/a", **failed, "message": "rubocop could", "reason": "r"}]
+        ruby, go = "rubocop could not lint x: y", "go vet could not lint z: w"
+        for messages, new in [([ruby], 0), ([ruby, go], 1), ([go], 1)]:
+            verdict = gate.judge(
+                [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, messages)
+
     def test_a_known_failure_without_a_repo_covers_every_repo(self):
         known = [
             {

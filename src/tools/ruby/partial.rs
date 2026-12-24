@@ -15,13 +15,13 @@ pub(super) struct Partial {
     script: PathBuf,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Why {
-    Missing { missing: Missing, hint: String },
-    Failed(String),
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Why {
+    missing: Missing,
+    hint: String,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub(super) struct Missing {
     #[serde(rename = "missing")]
     names: Vec<String>,
@@ -107,7 +107,7 @@ impl Missing {
 
     pub(super) fn why(self, root: &Path) -> Why {
         let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
-        Why::Missing {
+        Why {
             missing: self,
             hint,
         }
@@ -145,11 +145,6 @@ impl Missing {
 
 impl Why {
     pub(super) fn told(&self, files: usize) -> String {
-        match self {
-            Self::Missing { missing, hint } => missing.told(files) + hint,
-            Self::Failed(reason) => {
-                format!("{reason}; {} not checked", plural(files, "file"))
-            }
-        }
+        self.missing.told(files) + &self.hint
     }
 }

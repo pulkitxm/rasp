@@ -300,6 +300,34 @@ fi
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &clean)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("go mod tidy could not lint"), "{stderr}");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&root, root.join("sub/link")).unwrap();
+    for (from, path, wanted) in [
+        (".", "go.mod", 2),
+        (".", "./go.mod", 2),
+        ("sub", "../go.mod", 2),
+        (".", "sub/../go.mod", 2),
+        (".", "sub/link/go.mod", 2),
+        (".", "main.go", 0),
+    ] {
+        let (code, stdout, stderr) = lint(&root.join(from), &[path], &[("RASP_GO", &clean)]);
+        assert_eq!(code, Some(wanted), "{from} {path} {stdout}{stderr}");
+        assert!(
+            stderr.contains("go mod tidy could not lint go.mod: "),
+            "{from} {path} {stderr}"
+        );
+    }
+    let gone = r#"if [ "$1" = mod ]; then
+  printf 'go: finding module for package x.test/gone\ngo: x.test/a imports\n\tx.test/gone: cannot find module providing package x.test/gone\n' >&2
+  exit 1
+fi
+"#;
+    let gone = script(&root, "gone-go", gone);
+    let (_, _, stderr) = lint(&root, &["."], &[("RASP_GO", &gone)]);
+    assert!(
+        stderr.contains("could not lint go.mod: x.test/gone: cannot find module providing"),
+        "{stderr}"
+    );
     let go = script(&root, "fake-go", &format!("{offline}{VET}"));
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");

@@ -138,7 +138,21 @@ pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
         && !is_untidied(error)
 }
 
-pub(crate) fn is_untidied(error: &anyhow::Error) -> bool {
+pub(crate) fn is_about(error: &anyhow::Error, root: &Path, files: &[PathBuf]) -> bool {
+    if !is_untidied(error) {
+        return true;
+    }
+    let about = error
+        .downcast_ref::<FileFailure>()
+        .and_then(|failure| root.join(&failure.path).canonicalize().ok());
+    about.is_some_and(|about| {
+        files
+            .iter()
+            .any(|file| file.canonicalize().is_ok_and(|file| file == about))
+    })
+}
+
+fn is_untidied(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<FileFailure>()
         .is_some_and(|failure| failure.tool == golang::TIDY)
@@ -561,13 +575,14 @@ pub(crate) struct LintOptions {
 pub(crate) fn in_scope(
     root: &Path,
     files: Vec<PathBuf>,
+    formats: bool,
     stdin: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
     if files
         .iter()
         .any(|file| linter(file) == Some(Linter::Sqruff))
     {
-        sql::in_scope(root, files, stdin)
+        sql::in_scope(root, files, formats, stdin)
     } else {
         Ok(files)
     }
@@ -578,7 +593,12 @@ pub(crate) fn in_scope(
     clippy::unnecessary_wraps,
     reason = "the signature is the one of the build with SQL"
 )]
-pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>, _: Option<&str>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(
+    _: &Path,
+    files: Vec<PathBuf>,
+    _: bool,
+    _: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
@@ -1025,7 +1045,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), None)?;
+    let files = &in_scope(root, files.to_vec(), false, None)?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();

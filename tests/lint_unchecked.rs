@@ -1213,6 +1213,121 @@ fn many_configs_that_need_the_same_gem_are_told_in_one_message() {
     }
 }
 
+fn told(report: &Report, wanted: &str) {
+    let told = report.failed.iter().any(|failed| failed.contains(wanted));
+    assert!(told, "{wanted}: {:?}", report.failed);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
+#[test]
+fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
+    let stop = "exit!(3) if ARGV.any? { |file| file.end_with?('z.rb') }\n";
+    let names: Vec<String> = (0..256).map(|index| format!("a{index:03}.rb")).collect();
+    for (plugin, all) in [("", 1), ("plugins: rubocop-graphql\n", 2)] {
+        let config = format!("{plugin}require: ./stop.rb\n{QUIET}");
+        let ruby = names.iter().map(|name| (name.as_str(), "puts 1  \n"));
+        let mut files: Vec<(&str, &str)> = ruby.collect();
+        files.extend([(".rubocop.yml", config.as_str()), ("z.rb", "puts 1  \n")]);
+        files.push(("stop.rb", stop));
+        let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+            return;
+        };
+        let project = Project::new(&files);
+        let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
+        assert_eq!(report.failed.len(), all, "{:?}", report.failed);
+        told(&report, "; this is about ");
+        told(&report, " to z.rb");
+    }
+}
+
+#[test]
+fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let slow = format!("require: ./slow.rb\n{QUIET}");
+    for gemfile in ["Gemfile", "none.txt"] {
+        let project = Project::new(&[
+            ("rasp.toml", "[limits]\ntimeout = 10\n"),
+            ("p/.rubocop.yml", &slow),
+            (&format!("p/{gemfile}"), ""),
+            ("p/slow.rb", "sleep 300\n"),
+            ("q/.rubocop.yml", QUIET),
+            (&format!("q/{gemfile}"), ""),
+            ("q/b.rb", "puts 1  \n"),
+        ]);
+        let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
+        let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
+        assert!(report.rules.contains(&below), "{:?}", report.rules);
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+        told(&report, "rubocop could not lint p/.rubocop.yml: ");
+        told(&report, "timed out");
+    }
+}
+
+#[test]
+fn a_cop_that_fails_on_a_file_is_told() {
+    let cop = "module RuboCop\n  module Cop\n    module Lint\n      class Boom < Base\n        def on_send(node)\n          raise 'boom' if node.method?(:boom)\n        end\n      end\n    end\n  end\nend\n";
+    let config = format!("require: ./boom.rb\n{QUIET}");
+    let Some(report) = ruby_with(&[
+        (".rubocop.yml", &config),
+        ("boom.rb", cop),
+        ("a b/c.rb", "boom 1  \n"),
+        ("d.rb", "boom 1\n"),
+        ("e.rb", "boom 1\n"),
+        ("f.rb", "boom 1\n"),
+    ]) else {
+        return;
+    };
+    let found = "a b/c.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
+    assert!(report.rules.contains(&found), "{:?}", report.rules);
+    assert_eq!(
+        report.failed,
+        [
+            "rubocop could not lint a b/c.rb, d.rb, e.rb, f.rb: RuboCop itself failed in Lint/Boom, so that cop did not finish"
+        ]
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn a_plugin_that_is_not_listed_excludes_nothing() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let config = format!("{QUIET}Rails/Output:\n  Enabled: true\n");
+    let project = Project::new(&[(".rubocop.yml", &config), ("bin/x.rb", "def (\n")]);
+    let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
+    assert_eq!(report.rules, ["bin/x.rb:1 rubocop/Lint/Syntax"]);
+    told(&report, "list rubocop-rails under `plugins` in that config");
+}
+
+#[test]
+fn a_run_that_stops_early_still_names_the_missing_plugin() {
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let configs = [(".rubocop", "--fail-fast\n"), (".rubocop.yml", &*config)];
+    let Some(report) = ruby_with(&configs) else {
+        return;
+    };
+    told(&report, "RuboCop stopped after ");
+    told(&report, "rubocop-graphql did not load, so ");
+}
+
+#[test]
+fn a_missing_plugin_of_the_home_folder_is_not_told_as_a_run_that_failed() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let home = empty();
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    std::fs::write(home.path().join(".rubocop.yml"), config).unwrap();
+    let clean = "# frozen_string_literal: true\n\nputs 1\n";
+    let report =
+        Project::new(&[("a.rb", clean)]).lint(&[("RASP_RUBOCOP", &rubocop), ("HOME", home.path())]);
+    let start = "rubocop could not lint your RuboCop config: rubocop-graphql did not load";
+    told(&report, start);
+}
+
 const ENGINE: &str = "engines/an engine/.rubocop.yml";
 
 #[test]
