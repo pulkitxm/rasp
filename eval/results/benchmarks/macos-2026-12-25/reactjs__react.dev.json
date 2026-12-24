@@ -1,0 +1,407 @@
+{
+ "category": "docs",
+ "language": "JavaScript",
+ "stars": 11877,
+ "group": 3,
+ "url": "https://github.com/reactjs/react.dev",
+ "commit": "3d9862bce9612a3aefb110d6e1f623e907e8bce2",
+ "name": "reactjs/react.dev",
+ "languages": {
+  "CSS": 4,
+  "HTML": 1,
+  "JavaScript": 42,
+  "JSON": 9,
+  "Markdown": 241,
+  "SVG": 10,
+  "Plain Text": 1,
+  "TSX": 110,
+  "TypeScript": 10,
+  "XML": 1
+ },
+ "code_lines": 64026,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {
+  "eslint": [
+   ".eslintrc",
+   ".eslintignore"
+  ],
+  "prettier": [
+   ".prettierignore",
+   ".prettierrc"
+  ]
+ },
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.07376083312556148,
+    "rss_mb": 20.359375,
+    "stderr": "",
+    "median_s": 0.021256438000000002,
+    "mean_s": 0.025737804200000002,
+    "stddev_s": 0.012099875767022816,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.0185286661144346,
+     "rss_mb": 15.8125,
+     "stderr": "",
+     "median_s": 0.008785521000000001,
+     "mean_s": 0.011931004,
+     "stddev_s": 0.0060147843459660115,
+     "runs": 10,
+     "prime_s": 0.058218040969222784
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1969734171871096,
+    "rss_mb": 82.671875,
+    "stderr": "",
+    "stdout_tail": "would reformat .claude/skills/docs-voice/SKILL.md  +43 -37\nwould reformat .claude/skills/docs-writer-blog/SKILL.md  +128 -122\nwould reformat .claude/skills/docs-writer-learn/SKILL.md  +21 -6\nwould reformat .claude/skills/docs-writer-reference/SKILL.md  +186 -121\nwould reformat .claude/skills/react-expert/SKILL.md  +37 -18\nwould reformat .claude/skills/review-docs/SKILL.md  +1 -2\nwould reformat .claude/skills/write/SKILL.md  +12 -6\nwould reformat .github/ISSUE_TEMPLATE/0-bug.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/1-typo.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/3-framework.yml  +9 -9\nwould reformat .github/dependabot.yml  +3 -3\nwould reformat .github/workflows/analyze_comment.yml  +1 -1\nwould reformat CLAUDE.md  +2 -0\nwould reformat CODE_OF_CONDUCT.md  +10 -10\nwould reformat CONTRIBUTING.md  +1 -1\nwould reformat LICENSE-DOCS.md  +123 -130\nwould reformat README.md  +4 -3\nwould reformat eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md  +1 -1\nwould reformat eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js  +5 -18\nwould reformat eslint-local-rules/rules/metadata.js  +9 -3\nwould reformat eslint-local-rules/rules/react-compiler.js  +8 -6\nwould reformat public/html/single-file-example.html  +2 -7\nwould reformat public/site.webmanifest  +17 -17\nwould reformat scripts/downloadFonts.mjs  +53 -53\nwould reformat src/components/Icon/IconClose.tsx  +20 -20\nwould reformat src/components/Icon/IconGitHub.tsx  +15 -15\nwould reformat src/components/Icon/IconNewPage.tsx  +22 -22\nwould reformat src/components/Icon/IconSearch.tsx  +16 -16\nwould reformat src/components/Icon/IconThreads.tsx  +18 -18\nwould reformat src/components/Icon/IconTwitter.tsx  +16 -16\nwould reformat src/components/Layout/getRouteMeta.tsx  +1 -5\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js  +19 -19\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js  +2138 -2146\nwould reformat src/styles/index.css  +18 -12\nwould reformat src/styles/sandpack.css  +7 -5\nwould reformat src/utils/forwardRefWithAs.tsx  +3 -3\nwould reformat tsconfig.json  +2 -8\n\u2717 42 files need formatting\nScanned 216 files in 115ms",
+    "stderr_tail": "",
+    "median_s": 0.11654941700000002,
+    "mean_s": 0.11791790440000001,
+    "stddev_s": 0.01811888427836116,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.1160001668613404,
+     "rss_mb": 81.171875,
+     "stderr": "",
+     "stdout_tail": "would reformat .claude/skills/docs-voice/SKILL.md  +43 -37\nwould reformat .claude/skills/docs-writer-blog/SKILL.md  +128 -122\nwould reformat .claude/skills/docs-writer-learn/SKILL.md  +21 -6\nwould reformat .claude/skills/docs-writer-reference/SKILL.md  +186 -121\nwould reformat .claude/skills/react-expert/SKILL.md  +37 -18\nwould reformat .claude/skills/review-docs/SKILL.md  +1 -2\nwould reformat .claude/skills/write/SKILL.md  +12 -6\nwould reformat .github/ISSUE_TEMPLATE/0-bug.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/1-typo.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/3-framework.yml  +9 -9\nwould reformat .github/dependabot.yml  +3 -3\nwould reformat .github/workflows/analyze_comment.yml  +1 -1\nwould reformat CLAUDE.md  +2 -0\nwould reformat CODE_OF_CONDUCT.md  +10 -10\nwould reformat CONTRIBUTING.md  +1 -1\nwould reformat LICENSE-DOCS.md  +123 -130\nwould reformat README.md  +4 -3\nwould reformat eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md  +1 -1\nwould reformat eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js  +5 -18\nwould reformat eslint-local-rules/rules/metadata.js  +9 -3\nwould reformat eslint-local-rules/rules/react-compiler.js  +8 -6\nwould reformat public/html/single-file-example.html  +2 -7\nwould reformat public/site.webmanifest  +17 -17\nwould reformat scripts/downloadFonts.mjs  +53 -53\nwould reformat src/components/Icon/IconClose.tsx  +20 -20\nwould reformat src/components/Icon/IconGitHub.tsx  +15 -15\nwould reformat src/components/Icon/IconNewPage.tsx  +22 -22\nwould reformat src/components/Icon/IconSearch.tsx  +16 -16\nwould reformat src/components/Icon/IconThreads.tsx  +18 -18\nwould reformat src/components/Icon/IconTwitter.tsx  +16 -16\nwould reformat src/components/Layout/getRouteMeta.tsx  +1 -5\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js  +19 -19\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js  +2138 -2146\nwould reformat src/styles/index.css  +18 -12\nwould reformat src/styles/sandpack.css  +7 -5\nwould reformat src/utils/forwardRefWithAs.tsx  +3 -3\nwould reformat tsconfig.json  +2 -8\n\u2717 42 files need formatting\nScanned 216 files in 76ms",
+     "stderr_tail": "",
+     "median_s": 0.09704789550000001,
+     "mean_s": 0.09760577900000002,
+     "stddev_s": 0.004446202494988355,
+     "runs": 10,
+     "prime_s": 0.1371189160272479
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 2.0614021660294384,
+    "rss_mb": 325.125,
+    "stderr": "rc/components/Layout/getRouteMeta.tsx\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js\n[warn] src/styles/index.css\n[warn] src/styles/sandpack.css\n[warn] src/utils/forwardRefWithAs.tsx\n[warn] tsconfig.json\n[warn] Code style issues found in 42 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .claude/skills/docs-sandpack/SKILL.md\n[warn] .claude/skills/docs-voice/SKILL.md\n[warn] .claude/skills/docs-writer-blog/SKILL.md\n[warn] .claude/skills/docs-writer-learn/SKILL.md\n[warn] .claude/skills/docs-writer-reference/SKILL.md\n[warn] .claude/skills/react-expert/SKILL.md\n[warn] .claude/skills/review-docs/SKILL.md\n[warn] .claude/skills/write/SKILL.md\n[warn] .github/dependabot.yml\n[warn] .github/ISSUE_TEMPLATE/0-bug.yml\n[warn] .github/ISSUE_TEMPLATE/1-typo.yml\n[warn] .github/ISSUE_TEMPLATE/2-suggestion.yml\n[warn] .github/ISSUE_TEMPLATE/3-framework.yml\n[warn] .github/workflows/analyze_comment.yml\n[warn] CLAUDE.md\n[warn] CODE_OF_CONDUCT.md\n[warn] CONTRIBUTING.md\n[warn] eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md\n[warn] eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js\n[warn] eslint-local-rules/rules/metadata.js\n[warn] eslint-local-rules/rules/react-compiler.js\n[warn] LICENSE-DOCS.md\n[warn] public/html/single-file-example.html\n[warn] public/site.webmanifest\n[warn] README.md\n[warn] scripts/downloadFonts.mjs\n[warn] src/components/Icon/IconClose.tsx\n[warn] src/components/Icon/IconGitHub.tsx\n[warn] src/components/Icon/IconNewPage.tsx\n[warn] src/components/Icon/IconSearch.tsx\n[warn] src/components/Icon/IconThreads.tsx\n[warn] src/components/Icon/IconTwitter.tsx\n[warn] src/components/Layout/getRouteMeta.tsx\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js\n[warn] src/styles/index.css\n[warn] src/styles/sandpack.css\n[warn] src/utils/forwardRefWithAs.tsx\n[warn] tsconfig.json\n[warn] Code style issues found in 42 files. Run Prettier with --write to fix.",
+    "median_s": 2.147666709,
+    "mean_s": 2.1320843336000004,
+    "stddev_s": 0.14873732626159866,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.40250483294948936,
+    "rss_mb": 164.921875,
+    "stderr": "\u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n  407 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 516.\nChecked 441 files in 134ms. No fixes applied.\nFound 532 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "    123     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/derived-state\",\n    124     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://legacy.reactjs.org/blog/2018/06/07/you-probably-dont-need-derived-state.html\",\n    125     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n    126     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    127     \u2502 - \u00b7\u00b7\u00b7\u00b7{\n    128     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/strict-mode-string-ref\",\n    129     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://legacy.reactjs.org/docs/refs-and-the-dom.html#legacy-api-string-refs\",\n    130     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n    131     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    132     \u2502 - \u00b7\u00b7\u00b7\u00b7{\n    133     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/perf-use-production-build\",\n    134     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://legacy.reactjs.org/docs/optimizing-performance.html#use-the-production-build\",\n    135     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n    136     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    137     \u2502 - \u00b7\u00b7\u00b7\u00b7{\n    138     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/unsafe-component-lifecycles\",\n    139     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://legacy.reactjs.org/blog/2018/03/27/update-on-async-rendering.html\",\n    140     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n    141     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    142     \u2502 - \u00b7\u00b7\u00b7\u00b7{\n    143     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/test-utils-mock-component\",\n    144     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://gist.github.com/bvaughn/fbf41b3f895bf2d297935faa5525eee9\",\n    145     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n    146     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    147     \u2502 - \u00b7\u00b7\u00b7\u00b7{\n    148     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"source\":\u00b7\"/link/attribute-behavior\",\n    149     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"destination\":\u00b7\"https://legacy.reactjs.org/blog/2017/09/08/dom-attributes-in-react-16.html#changes-in-detail\",\n    150     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"permanent\":\u00b7false\n  407 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 516.\nChecked 441 files in 134ms. No fixes applied.\nFound 532 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.32893325000000007,
+    "mean_s": 0.3299915875,
+    "stddev_s": 0.00756473041673165,
+    "runs": 10
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.3283303331118077,
+    "rss_mb": 44.703125,
+    "stderr": "",
+    "stdout_tail": "         \u2502  The `set` function returned by `useOptimistic` lets you update the state for the duration of an [Act\n         \u2502                                                                                                  ^\n     71:83  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  * `optimisticState`: The value that you want the optimistic state to be during an [Action](reference\n         \u2502                                                                                    ^\n     80:47  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  * The `set` function must be called inside an [Action](reference/react/useTransition#functions-calle\n         \u2502                                                ^\n   164:104  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  2. The <CodeStep step={3}>set function</CodeStep> that lets you temporarily change the state during \n     447:5  error  Cannot find fragment: src/content/reference/react/useOptimistic.md#updating-state-based-on-current-state  links/missing-fragment\n         \u2502  See [Updating state based on the current state](#updating-state-based-on-current-state) for an examp\n         \u2502      ^\n    1047:5  error  Cannot find fragment: src/content/reference/react/useOptimistic.md#updating-state-based-on-current-state  links/missing-fragment\n         \u2502  See [Updating state based on the current state](#updating-state-based-on-current-state) for details.\n         \u2502      ^\n\nsrc/content/reference/rsc/use-client.md\n    55:126  error  Cannot find fragment: src/content/reference/rsc/use-client.md#passing-props-from-server-to-client-components  links/missing-fragment\n         \u2502  * When a server evaluated module imports values from a `'use client'` module, the values must either\n\nsrc/content/reference/rules/components-and-hooks-must-be-pure.md\n    73:274  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/keeping-components-pure  links/missing-file\n         \u2502  Components must always return the same output with respect to their inputs \u2013 props, state, and conte\n   135:342  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/responding-to-events  links/missing-file\n         \u2502  While render must be kept pure, side effects are necessary at some point in order for your app to do\n    205:45  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/state-as-a-snapshot  links/missing-file\n         \u2502  A component's props and state are immutable [snapshots](learn/state-as-a-snapshot). Never mutate the\n         \u2502                                              ^\n\nsrc/pages/[[...markdownPath]].js\n     64:38  warn   Unnecessary escape character '?': Replace `\\?` with `?`.  oxlint/eslint/no-useless-escape\n     64:40  warn   Unnecessary escape character '#': Replace `\\#` with `#`.  oxlint/eslint/no-useless-escape\n\nsrc/pages/_app.tsx\n     52:38  warn   Unnecessary escape character '?': Replace `\\?` with `?`.  oxlint/eslint/no-useless-escape\n     52:40  warn   Unnecessary escape character '#': Replace `\\#` with `#`.  oxlint/eslint/no-useless-escape\n\n\u2717 69 errors and 19 warnings in 29 files\nLinted 420 files in 313ms",
+    "stderr_tail": "",
+    "median_s": 0.21011897950000002,
+    "mean_s": 0.214966425,
+    "stddev_s": 0.022922734016086993,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.059742333833128214,
+     "rss_mb": 40.484375,
+     "stderr": "",
+     "stdout_tail": "         \u2502  The `set` function returned by `useOptimistic` lets you update the state for the duration of an [Act\n         \u2502                                                                                                  ^\n     71:83  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  * `optimisticState`: The value that you want the optimistic state to be during an [Action](reference\n         \u2502                                                                                    ^\n     80:47  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  * The `set` function must be called inside an [Action](reference/react/useTransition#functions-calle\n         \u2502                                                ^\n   164:104  error  File not found. Check if file exists and path is correct: src/content/reference/react/reference/react/useTransition#functions-called-in-starttransition-are-called-actions  links/missing-file\n         \u2502  2. The <CodeStep step={3}>set function</CodeStep> that lets you temporarily change the state during \n     447:5  error  Cannot find fragment: src/content/reference/react/useOptimistic.md#updating-state-based-on-current-state  links/missing-fragment\n         \u2502  See [Updating state based on the current state](#updating-state-based-on-current-state) for an examp\n         \u2502      ^\n    1047:5  error  Cannot find fragment: src/content/reference/react/useOptimistic.md#updating-state-based-on-current-state  links/missing-fragment\n         \u2502  See [Updating state based on the current state](#updating-state-based-on-current-state) for details.\n         \u2502      ^\n\nsrc/content/reference/rsc/use-client.md\n    55:126  error  Cannot find fragment: src/content/reference/rsc/use-client.md#passing-props-from-server-to-client-components  links/missing-fragment\n         \u2502  * When a server evaluated module imports values from a `'use client'` module, the values must either\n\nsrc/content/reference/rules/components-and-hooks-must-be-pure.md\n    73:274  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/keeping-components-pure  links/missing-file\n         \u2502  Components must always return the same output with respect to their inputs \u2013 props, state, and conte\n   135:342  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/responding-to-events  links/missing-file\n         \u2502  While render must be kept pure, side effects are necessary at some point in order for your app to do\n    205:45  error  File not found. Check if file exists and path is correct: src/content/reference/rules/learn/state-as-a-snapshot  links/missing-file\n         \u2502  A component's props and state are immutable [snapshots](learn/state-as-a-snapshot). Never mutate the\n         \u2502                                              ^\n\nsrc/pages/[[...markdownPath]].js\n     64:38  warn   Unnecessary escape character '?': Replace `\\?` with `?`.  oxlint/eslint/no-useless-escape\n     64:40  warn   Unnecessary escape character '#': Replace `\\#` with `#`.  oxlint/eslint/no-useless-escape\n\nsrc/pages/_app.tsx\n     52:38  warn   Unnecessary escape character '?': Replace `\\?` with `?`.  oxlint/eslint/no-useless-escape\n     52:40  warn   Unnecessary escape character '#': Replace `\\#` with `#`.  oxlint/eslint/no-useless-escape\n\n\u2717 69 errors and 19 warnings in 29 files\nLinted 420 files in 47ms",
+     "stderr_tail": "",
+     "median_s": 0.0507317705,
+     "mean_s": 0.0485975457,
+     "stddev_s": 0.005463516021826809,
+     "runs": 10,
+     "prime_s": 0.21303170803003013
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.5528754168190062,
+    "rss_mb": 519.1875,
+    "stderr": "(node:28043) ESLintIgnoreWarning: The \".eslintignore\" file is no longer supported. Switch to using the \"ignores\" property in \"eslint.config.js\": https://eslint.org/docs/latest/use/configure/migration-guide#ignore-files\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stdout_tail": "   98:23  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  105:7   error  'fakeExports' is never reassigned. Use 'const' instead         prefer-const\n  108:14  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  126:13  error  'children' is never reassigned. Use 'const' instead            prefer-const\n  132:14  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  153:53  error  Unexpected any. Specify a different type                       @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/forwardRefWithAs.tsx\n   41:28  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  102:26  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  105:35  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/processShim.js\n  13:1  error  'module' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/rafShim.js\n  13:16  error  'window' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/rss.js\n  11:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  11:14  error  'require' is not defined                 no-undef\n  12:12  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  12:12  error  'require' is not defined                 no-undef\n  13:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  13:14  error  'require' is not defined                 no-undef\n  14:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  14:16  error  'require' is not defined                 no-undef\n  32:1   error  'exports' is not defined                 no-undef\n  45:29  error  'process' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/tailwind.config.js\n  12:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  12:22  error  'require' is not defined                 no-undef\n  13:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  13:16  error  'require' is not defined                 no-undef\n  15:1   error  'module' is not defined                  no-undef\n\n\u2716 1633 problems (1633 errors, 0 warnings)\n  22 errors and 0 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "(node:28043) ESLintIgnoreWarning: The \".eslintignore\" file is no longer supported. Switch to using the \"ignores\" property in \"eslint.config.js\": https://eslint.org/docs/latest/use/configure/migration-guide#ignore-files\n(Use `node --trace-warnings ...` to show where the warning was created)",
+    "median_s": 1.767744125,
+    "mean_s": 1.8289783668000001,
+    "stddev_s": 0.1786054138783328,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.11025104112923145,
+    "rss_mb": 69.796875,
+    "stderr": "",
+    "median_s": 0.0843992295,
+    "mean_s": 0.08346345840000001,
+    "stddev_s": 0.00449178906778632,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.10191641608253121,
+    "rss_mb": 39.171875,
+    "stderr": "",
+    "stdout_tail": "   168:144  error  `moreso` should be `more` (fixable)  typos\n         \u2502  By default, React Compiler will memoize your code based on its analysis and heuristics. In most case\n\nsrc/content/learn/you-might-not-need-an-effect.md\n   729:123  error  `hel` should be `help`, `hell`, `heal`  typos\n         \u2502  However, the code above has a bug. Imagine you type `\"hello\"` fast. Then the `query` will change fro\n\nsrc/content/reference/react-dom/components/common.md\n     222:7  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * [`onSeeked`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/seeked_event): An [\n         \u2502        ^^^^^^\n     223:6  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * `onSeekedCapture`: A version of `onSeeked` that fires in the [capture phase.](/learn/responding-to\n         \u2502       ^^^^^^\n    223:38  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * `onSeekedCapture`: A version of `onSeeked` that fires in the [capture phase.](/learn/responding-to\n         \u2502                                       ^^^^^^\n\nsrc/content/reference/react-dom/static/prerender.md\n     71:25  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: a JSON-serializeable, opaque object that can be passed to [`resume`](/reference/react\n         \u2502                        ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/prerenderToNodeStream.md\n     72:25  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: a JSON-serializeable, opaque object that can be passed to [`resumeToPipeableStream`](\n         \u2502                        ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/resumeAndPrerender.md\n     64:26  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: an JSON-serializeable, opaque object that can be passed to [`resume`](/reference/reac\n         \u2502                         ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/resumeAndPrerenderToNodeStream.md\n     60:26  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: an JSON-serializeable, opaque object that can be passed to [`resumeToPipeableStream`]\n         \u2502                         ^^^^^^^^^^^^^\n\n\u2717 202 errors and 0 warnings in 11 files \u00b7 48 fixable with --fix\nChecked 760 files in 89ms",
+    "stderr_tail": "",
+    "median_s": 0.08701862500000002,
+    "mean_s": 0.08901056660000002,
+    "stddev_s": 0.008551410179231835,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02767362492159009,
+     "rss_mb": 24.796875,
+     "stderr": "",
+     "stdout_tail": "   168:144  error  `moreso` should be `more` (fixable)  typos\n         \u2502  By default, React Compiler will memoize your code based on its analysis and heuristics. In most case\n\nsrc/content/learn/you-might-not-need-an-effect.md\n   729:123  error  `hel` should be `help`, `hell`, `heal`  typos\n         \u2502  However, the code above has a bug. Imagine you type `\"hello\"` fast. Then the `query` will change fro\n\nsrc/content/reference/react-dom/components/common.md\n     222:7  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * [`onSeeked`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/seeked_event): An [\n         \u2502        ^^^^^^\n     223:6  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * `onSeekedCapture`: A version of `onSeeked` that fires in the [capture phase.](/learn/responding-to\n         \u2502       ^^^^^^\n    223:38  error  `Seeked` should be `Sought` (fixable)  typos\n         \u2502  * `onSeekedCapture`: A version of `onSeeked` that fires in the [capture phase.](/learn/responding-to\n         \u2502                                       ^^^^^^\n\nsrc/content/reference/react-dom/static/prerender.md\n     71:25  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: a JSON-serializeable, opaque object that can be passed to [`resume`](/reference/react\n         \u2502                        ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/prerenderToNodeStream.md\n     72:25  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: a JSON-serializeable, opaque object that can be passed to [`resumeToPipeableStream`](\n         \u2502                        ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/resumeAndPrerender.md\n     64:26  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: an JSON-serializeable, opaque object that can be passed to [`resume`](/reference/reac\n         \u2502                         ^^^^^^^^^^^^^\n\nsrc/content/reference/react-dom/static/resumeAndPrerenderToNodeStream.md\n     60:26  error  `serializeable` should be `serializable` (fixable)  typos\n         \u2502  - `postponed`: an JSON-serializeable, opaque object that can be passed to [`resumeToPipeableStream`]\n         \u2502                         ^^^^^^^^^^^^^\n\n\u2717 202 errors and 0 warnings in 11 files \u00b7 48 fixable with --fix\nChecked 760 files in 15ms",
+     "stderr_tail": "",
+     "median_s": 0.021128542,
+     "mean_s": 0.021203291600000004,
+     "stddev_s": 0.0004195165194221134,
+     "runs": 10,
+     "prime_s": 0.11023233411833644
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.08967295894399285,
+    "rss_mb": 25.203125,
+    "stderr": "",
+    "stdout_tail": "error: `Ue` should be `Use`, `Due`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28354:27\n      \u2502\n28354 \u2502                 Q.flags & Ue)\n      \u2570\u2574                          \u2501\u2501\nerror: `Ue` should be `Use`, `Due`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28375:28\n      \u2502\n28375 \u2502             if (o.flags & (Ue | Ge | Ye)) return o;\n      \u2570\u2574                           \u2501\u2501\nerror: `Ue` should be `Use`, `Due`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28381:28\n      \u2502\n28381 \u2502             if (o.flags & (Ue | Ge | Ye) && !(o.flags & fe)) return o;\n      \u2570\u2574                           \u2501\u2501\nerror: `Nd` should be `And`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28434:145\n      \u2502\n28434 \u2502 \u2026 Cc cntrl Currency_Symbol Sc Dash_Punctuation Pd Decimal_Number Nd digit Enclosing_Mark Me Final_Punctuation Pf Format Cf Initial_\u2026\n      \u2570\u2574                                                                 \u2501\u2501\nerror: `Beng` should be `Being`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28436:153\n      \u2502\n28436 \u2502 \u2026vst Balinese Bali Bamum Bamu Bassa_Vah Bass Batak Batk Bengali Beng Bhaiksuki Bhks Bopomofo Bopo Brahmi Brah Braille Brai Buginese\u2026\n      \u2570\u2574                                                                \u2501\u2501\u2501\u2501\nerror: `Tham` should be `Than`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28436:1825\n      \u2502\n28436 \u2502 \u2026ri Sylo Syriac Syrc Tagalog Tglg Tagbanwa Tagb Tai_Le Tale Tai_Tham Lana Tai_Viet Tavt Takri Takr Tamil Taml Tangut Tang Telugu Te\u2026\n      \u2570\u2574                                                                \u2501\u2501\u2501\u2501\nerror: `Vai` should be `Via`, `Vie`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28436:1971\n      \u2502\n28436 \u2502 \u2026hai Thai Tibetan Tibt Tifinagh Tfng Tirhuta Tirh Ugaritic Ugar Vai Vaii Warang_Citi Wara Yi Yiii Zanabazar_Square Zanb',\n      \u2570\u2574                                                                \u2501\u2501\u2501\nerror: `Maka` should be `Make`\n      \u256d\u25b8 ./src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js:28439:72\n      \u2502\n28439 \u2502           ' Dogra Dogr Gunjala_Gondi Gong Hanifi_Rohingya Rohg Makasar Maka Medefaidrin Medf Old_Sogdian Sogo Sogdian Sogd',\n      \u2570\u2574                                                                       \u2501\u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.0692386875,
+    "mean_s": 0.0704330208,
+    "stddev_s": 0.006592488481221367,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03878712514415383,
+    "rss_mb": 14.671875,
+    "stderr": "",
+    "median_s": 0.031322854,
+    "mean_s": 0.031450466600000004,
+    "stddev_s": 0.004351494508914794,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0514315830077976,
+    "rss_mb": 6.953125,
+    "stderr": "",
+    "median_s": 0.028018604500000002,
+    "mean_s": 0.0285769418,
+    "stddev_s": 0.004970361326867736,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.026763125089928508,
+    "rss_mb": 14.96875,
+    "stderr": "",
+    "median_s": 0.023766271000000002,
+    "mean_s": 0.022023462600000005,
+    "stddev_s": 0.0034230310847272708,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03564095916226506,
+    "rss_mb": 9.53125,
+    "stderr": "",
+    "median_s": 0.021320917,
+    "mean_s": 0.020467341700000002,
+    "stddev_s": 0.002679211024691164,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.039218332851305604,
+    "rss_mb": 22.0,
+    "stderr": "",
+    "median_s": 0.030148542,
+    "mean_s": 0.029666991800000004,
+    "stddev_s": 0.006152746130615585,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.024007166968658566,
+    "rss_mb": 8.71875,
+    "stderr": "",
+    "median_s": 0.019253666500000002,
+    "mean_s": 0.0192404002,
+    "stddev_s": 0.002022196997797846,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.08365329098887742,
+    "rss_mb": 74.296875,
+    "stderr": "",
+    "stdout_tail": "would reformat .claude/skills/docs-voice/SKILL.md  +43 -37\nwould reformat .claude/skills/docs-writer-blog/SKILL.md  +128 -122\nwould reformat .claude/skills/docs-writer-learn/SKILL.md  +21 -6\nwould reformat .claude/skills/docs-writer-reference/SKILL.md  +186 -121\nwould reformat .claude/skills/react-expert/SKILL.md  +37 -18\nwould reformat .claude/skills/review-docs/SKILL.md  +1 -2\nwould reformat .claude/skills/write/SKILL.md  +12 -6\nwould reformat .github/ISSUE_TEMPLATE/0-bug.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/1-typo.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/3-framework.yml  +9 -9\nwould reformat .github/dependabot.yml  +3 -3\nwould reformat .github/workflows/analyze_comment.yml  +1 -1\nwould reformat CLAUDE.md  +2 -0\nwould reformat CODE_OF_CONDUCT.md  +10 -10\nwould reformat CONTRIBUTING.md  +1 -1\nwould reformat LICENSE-DOCS.md  +123 -130\nwould reformat README.md  +4 -3\nwould reformat eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md  +1 -1\nwould reformat eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js  +5 -18\nwould reformat eslint-local-rules/rules/metadata.js  +9 -3\nwould reformat eslint-local-rules/rules/react-compiler.js  +8 -6\nwould reformat public/html/single-file-example.html  +2 -7\nwould reformat public/site.webmanifest  +17 -17\nwould reformat scripts/downloadFonts.mjs  +53 -53\nwould reformat src/components/Icon/IconClose.tsx  +20 -20\nwould reformat src/components/Icon/IconGitHub.tsx  +15 -15\nwould reformat src/components/Icon/IconNewPage.tsx  +22 -22\nwould reformat src/components/Icon/IconSearch.tsx  +16 -16\nwould reformat src/components/Icon/IconThreads.tsx  +18 -18\nwould reformat src/components/Icon/IconTwitter.tsx  +16 -16\nwould reformat src/components/Layout/getRouteMeta.tsx  +1 -5\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js  +19 -19\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js  +2138 -2146\nwould reformat src/styles/index.css  +18 -12\nwould reformat src/styles/sandpack.css  +7 -5\nwould reformat src/utils/forwardRefWithAs.tsx  +3 -3\nwould reformat tsconfig.json  +2 -8\n\u2717 42 files need formatting\nScanned 216 files in 50ms",
+    "stderr_tail": "",
+    "median_s": 0.0768300415,
+    "mean_s": 0.0781971748,
+    "stddev_s": 0.004163386726290877,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.418612709036097,
+    "rss_mb": 311.28125,
+    "stderr": "rc/components/Layout/getRouteMeta.tsx\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js\n[warn] src/styles/index.css\n[warn] src/styles/sandpack.css\n[warn] src/utils/forwardRefWithAs.tsx\n[warn] tsconfig.json\n[warn] Code style issues found in 42 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .claude/skills/docs-sandpack/SKILL.md\n[warn] .claude/skills/docs-voice/SKILL.md\n[warn] .claude/skills/docs-writer-blog/SKILL.md\n[warn] .claude/skills/docs-writer-learn/SKILL.md\n[warn] .claude/skills/docs-writer-reference/SKILL.md\n[warn] .claude/skills/react-expert/SKILL.md\n[warn] .claude/skills/review-docs/SKILL.md\n[warn] .claude/skills/write/SKILL.md\n[warn] .github/ISSUE_TEMPLATE/0-bug.yml\n[warn] .github/ISSUE_TEMPLATE/1-typo.yml\n[warn] .github/ISSUE_TEMPLATE/2-suggestion.yml\n[warn] .github/ISSUE_TEMPLATE/3-framework.yml\n[warn] .github/dependabot.yml\n[warn] .github/workflows/analyze_comment.yml\n[warn] CLAUDE.md\n[warn] CODE_OF_CONDUCT.md\n[warn] CONTRIBUTING.md\n[warn] LICENSE-DOCS.md\n[warn] README.md\n[warn] eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md\n[warn] eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js\n[warn] eslint-local-rules/rules/metadata.js\n[warn] eslint-local-rules/rules/react-compiler.js\n[warn] public/html/single-file-example.html\n[warn] public/site.webmanifest\n[warn] scripts/downloadFonts.mjs\n[warn] src/components/Icon/IconClose.tsx\n[warn] src/components/Icon/IconGitHub.tsx\n[warn] src/components/Icon/IconNewPage.tsx\n[warn] src/components/Icon/IconSearch.tsx\n[warn] src/components/Icon/IconThreads.tsx\n[warn] src/components/Icon/IconTwitter.tsx\n[warn] src/components/Layout/getRouteMeta.tsx\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js\n[warn] src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js\n[warn] src/styles/index.css\n[warn] src/styles/sandpack.css\n[warn] src/utils/forwardRefWithAs.tsx\n[warn] tsconfig.json\n[warn] Code style issues found in 42 files. Run Prettier with --write to fix.",
+    "median_s": 1.5961871250000002,
+    "mean_s": 1.6160196416000001,
+    "stddev_s": 0.12475906472842548,
+    "runs": 5
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.11681958311237395,
+    "rss_mb": 77.296875,
+    "stderr": "",
+    "stdout_tail": "would reformat .claude/skills/docs-sandpack/SKILL.md  +78 -46\nwould reformat .claude/skills/docs-voice/SKILL.md  +43 -37\nwould reformat .claude/skills/docs-writer-blog/SKILL.md  +128 -122\nwould reformat .claude/skills/docs-writer-learn/SKILL.md  +21 -6\nwould reformat .claude/skills/docs-writer-reference/SKILL.md  +186 -121\nwould reformat .claude/skills/react-expert/SKILL.md  +37 -18\nwould reformat .claude/skills/review-docs/SKILL.md  +1 -2\nwould reformat .claude/skills/write/SKILL.md  +12 -6\nwould reformat .github/ISSUE_TEMPLATE/0-bug.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/1-typo.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.yml  +4 -4\nwould reformat .github/ISSUE_TEMPLATE/3-framework.yml  +9 -9\nwould reformat .github/dependabot.yml  +3 -3\nwould reformat .github/workflows/analyze_comment.yml  +1 -1\nwould reformat CLAUDE.md  +2 -0\nwould reformat CODE_OF_CONDUCT.md  +10 -10\nwould reformat CONTRIBUTING.md  +1 -1\nwould reformat LICENSE-DOCS.md  +123 -130\nwould reformat README.md  +4 -3\nwould reformat eslint-local-rules/__tests__/fixtures/src/content/valid-highlight.md  +1 -1\nwould reformat eslint-local-rules/__tests__/lint-markdown-code-blocks.test.js  +5 -18\nwould reformat eslint-local-rules/rules/metadata.js  +9 -3\nwould reformat eslint-local-rules/rules/react-compiler.js  +8 -6\nwould reformat public/site.webmanifest  +17 -17\nwould reformat scripts/downloadFonts.mjs  +53 -53\nwould reformat src/components/Icon/IconClose.tsx  +20 -20\nwould reformat src/components/Icon/IconGitHub.tsx  +15 -15\nwould reformat src/components/Icon/IconNewPage.tsx  +22 -22\nwould reformat src/components/Icon/IconSearch.tsx  +16 -16\nwould reformat src/components/Icon/IconThreads.tsx  +18 -18\nwould reformat src/components/Icon/IconTwitter.tsx  +16 -16\nwould reformat src/components/Layout/getRouteMeta.tsx  +1 -5\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/rsc-client.js  +19 -19\nwould reformat src/components/MDX/Sandpack/sandpack-rsc/sandbox-code/src/worker-bundle.dist.js  +2138 -2146\nwould reformat src/styles/index.css  +18 -12\nwould reformat src/styles/sandpack.css  +7 -5\nwould reformat src/utils/forwardRefWithAs.tsx  +3 -3\nwould reformat tsconfig.json  +2 -8\n\u2717 41 files need formatting\nScanned 214 files in 56ms",
+    "stderr_tail": "",
+    "median_s": 0.09855027050000001,
+    "mean_s": 0.0976910831,
+    "stddev_s": 0.004940675274733325,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.32237658300437033,
+    "rss_mb": 161.78125,
+    "stderr": "clude\":\u00b7[\"node_modules\"]\n    42 36 \u2502   }\n    43 37 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 516.\nChecked 441 files in 109ms. No fixes applied.\nFound 532 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        9 \u2502 + \u2192 \u2192 \"noImplicitReturns\":\u00b7true,\n       10 \u2502 + \u2192 \u2192 \"noImplicitThis\":\u00b7true,\n       11 \u2502 + \u2192 \u2192 \"strictNullChecks\":\u00b7true,\n       12 \u2502 + \u2192 \u2192 \"forceConsistentCasingInFileNames\":\u00b7true,\n       13 \u2502 + \u2192 \u2192 \"noEmit\":\u00b7true,\n       14 \u2502 + \u2192 \u2192 \"esModuleInterop\":\u00b7true,\n       15 \u2502 + \u2192 \u2192 \"module\":\u00b7\"esnext\",\n       16 \u2502 + \u2192 \u2192 \"moduleResolution\":\u00b7\"node\",\n       17 \u2502 + \u2192 \u2192 \"resolveJsonModule\":\u00b7true,\n       18 \u2502 + \u2192 \u2192 \"isolatedModules\":\u00b7true,\n       19 \u2502 + \u2192 \u2192 \"jsx\":\u00b7\"preserve\",\n       20 \u2502 + \u2192 \u2192 \"baseUrl\":\u00b7\"src\",\n       21 \u2502 + \u2192 \u2192 \"incremental\":\u00b7true,\n       22 \u2502 + \u2192 \u2192 \"plugins\":\u00b7[\n       23 \u2502 + \u2192 \u2192 \u2192 {\n       24 \u2502 + \u2192 \u2192 \u2192 \u2192 \"name\":\u00b7\"next\"\n       25 \u2502 + \u2192 \u2192 \u2192 }\n       26 \u2502 + \u2192 \u2192 ]\n       27 \u2502 + \u2192 },\n       28 \u2502 + \u2192 \"include\":\u00b7[\n       29 \u2502 + \u2192 \u2192 \"next-env.d.ts\",\n       30 \u2502 + \u2192 \u2192 \"src/**/*.ts\",\n       31 \u2502 + \u2192 \u2192 \"src/**/*.tsx\",\n       32 \u2502 + \u2192 \u2192 \"src/**/*.source.js\",\n       33 \u2502 + \u2192 \u2192 \".next/types/**/*.ts\"\n       34 \u2502 + \u2192 ],\n       35 \u2502 + \u2192 \"exclude\":\u00b7[\"node_modules\"]\n    42 36 \u2502   }\n    43 37 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 516.\nChecked 441 files in 109ms. No fixes applied.\nFound 532 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.2783495,
+    "mean_s": 0.2751499459000001,
+    "stddev_s": 0.021307540065520877,
+    "runs": 10
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04793712496757507,
+    "rss_mb": 33.734375,
+    "stderr": "",
+    "median_s": 0.038638396000000005,
+    "mean_s": 0.03754403330000001,
+    "stddev_s": 0.005526887165606715,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.4293974579777569,
+    "rss_mb": 546.265625,
+    "stderr": "(node:30388) ESLintIgnoreWarning: The \".eslintignore\" file is no longer supported. Switch to using the \"ignores\" property in \"eslint.config.js\": https://eslint.org/docs/latest/use/configure/migration-guide#ignore-files\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stdout_tail": "   98:23  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  105:7   error  'fakeExports' is never reassigned. Use 'const' instead         prefer-const\n  108:14  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  126:13  error  'children' is never reassigned. Use 'const' instead            prefer-const\n  132:14  error  A `require()` style import is forbidden                        @typescript-eslint/no-require-imports\n  153:53  error  Unexpected any. Specify a different type                       @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/forwardRefWithAs.tsx\n   41:28  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  102:26  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n  105:35  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/processShim.js\n  13:1  error  'module' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/rafShim.js\n  13:16  error  'window' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/src/utils/rss.js\n  11:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  11:14  error  'require' is not defined                 no-undef\n  12:12  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  12:12  error  'require' is not defined                 no-undef\n  13:14  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  13:14  error  'require' is not defined                 no-undef\n  14:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  14:16  error  'require' is not defined                 no-undef\n  32:1   error  'exports' is not defined                 no-undef\n  45:29  error  'process' is not defined                 no-undef\n\n$RASP_EVAL_CACHE/repos/reactjs__react.dev/tailwind.config.js\n  12:22  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  12:22  error  'require' is not defined                 no-undef\n  13:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  13:16  error  'require' is not defined                 no-undef\n  15:1   error  'module' is not defined                  no-undef\n\n\u2716 1633 problems (1633 errors, 0 warnings)\n  22 errors and 0 warnings potentially fixable with the `--fix` option.\n",
+    "stderr_tail": "(node:30388) ESLintIgnoreWarning: The \".eslintignore\" file is no longer supported. Switch to using the \"ignores\" property in \"eslint.config.js\": https://eslint.org/docs/latest/use/configure/migration-guide#ignore-files\n(Use `node --trace-warnings ...` to show where the warning was created)",
+    "median_s": 1.988881667,
+    "mean_s": 1.88048575,
+    "stddev_s": 0.29183378126842485,
+    "runs": 5
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.042700499994680285,
+    "rss_mb": 33.46875,
+    "stderr": "",
+    "median_s": 0.0366698125,
+    "mean_s": 0.035366949800000005,
+    "stddev_s": 0.0031494193032256595,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.09548445814289153,
+    "rss_mb": 69.984375,
+    "stderr": "",
+    "median_s": 0.0933782295,
+    "mean_s": 0.11479357920000002,
+    "stddev_s": 0.03415057420469625,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 216,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 441,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 162,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 147,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}
