@@ -142,8 +142,9 @@ class Server:
         return self.wait(lambda m: m.get("id") == number and "method" not in m)[1]
 
     def open(self, path, text):
+        self.uri = path.as_uri()
         item = {
-            "uri": path.as_uri(),
+            "uri": self.uri,
             "languageId": path.suffix[1:],
             "version": 1,
             "text": text,
@@ -154,6 +155,7 @@ class Server:
         at, message = self.wait(
             lambda m: (
                 m.get("method") == "textDocument/publishDiagnostics"
+                and m["params"]["uri"] == self.uri
                 and m["params"].get("version") == version
             )
         )
