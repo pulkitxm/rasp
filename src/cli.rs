@@ -942,7 +942,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
-        stdin: _,
+        ..
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest

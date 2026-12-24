@@ -194,7 +194,7 @@ fn lint_reads_python_from_stdin() {
 fn an_extension_mapped_in_the_config_is_python() {
     let dir = tempfile::tempdir().unwrap();
     let nested = dir.path().join("nested");
-    std::fs::create_dir(&nested).unwrap();
+    std::fs::create_dir_all(&nested).unwrap();
     std::fs::write(
         nested.join("ruff.toml"),
         "extension = { foo = \"python\" }\n",
