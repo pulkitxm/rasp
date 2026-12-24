@@ -2133,3 +2133,45 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## YAML: an empty key below a key without a value keeps its question mark
+
+```yaml
+? a # comment
+?
+```
+
+This mapping has two entries without a value: `a` and an empty key. Prettier 3.10.3 prints the second one as `:`, which makes it the value of `a`, so one entry is gone. rasp keeps the `?`.
+
+## YAML: a text that looks like a document marker never starts a line
+
+```yaml
+!name # comment
+ --- text
+```
+
+The text is `--- text`. Prettier 3.10.3 prints it at the start of the line, where `---` starts a new document. rasp keeps one space in front of it. The same holds for `...`.
+
+## YAML: a comment behind an empty pair in brackets keeps its space
+
+Prettier 3.10.3 prints `[: # comment` as `: ,# comment`, and a `#` directly behind other text is no comment. rasp prints `: , # comment`.
+
+## YAML: spaces at the end of a file below `|+` stay
+
+When a file ends with a line of only spaces directly below `|+` or `>+`, some YAML parsers read an empty text and others a line break. Prettier 3.10.3 replaces the spaces with a line break, which changes the text for the first group. rasp leaves the line as it is.
+
+## GraphQL: control characters in a string stay escaped
+
+Prettier 3.10.3 prints `"\b"` and `"\u0000"` as the raw control characters, which older GraphQL parsers do not allow in a file. rasp prints `\b`, `\f`, `\n` and `\r`, and every other control character except the tab as `\u` with four digits.
+
+## Markdown: text between two rules stays as written
+
+```md
+---
+
+Some text
+
+---
+```
+
+Prettier 3.10.3 takes this start of a page for front matter and removes the empty lines, which turns the text into a heading for every tool that reads two rules here. rasp leaves the block as written when it holds a text and no keys.

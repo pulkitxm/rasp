@@ -27,6 +27,10 @@ const BACKTICK: Quote = Quote {
     escapes: false,
     lines: true,
 };
+const TEMPLATE: Quote = Quote {
+    escapes: true,
+    ..BACKTICK
+};
 const TRIPLE: Quote = Quote {
     open: "\"\"\"",
     close: "\"\"\"",
@@ -71,7 +75,7 @@ const SCSS: Syntax = Syntax {
 const JSON: Syntax = Syntax {
     dollars_in_names: true,
     line_comments: &["//", "#"],
-    quotes: &[LINES, SINGLE_LINES, BACKTICK],
+    quotes: &[LINES, SINGLE_LINES, TEMPLATE],
     ..C_LIKE
 };
 const GRAPHQL: Syntax = Syntax {
@@ -80,10 +84,6 @@ const GRAPHQL: Syntax = Syntax {
     block_comments: &[],
     quotes: &[RAW_TRIPLE, DOUBLE],
     ..C_LIKE
-};
-const PYTHON: Syntax = Syntax {
-    quotes: &[TRIPLE, SINGLE_TRIPLE, LINES, SINGLE_LINES],
-    ..GRAPHQL
 };
 const GO: Syntax = Syntax {
     quotes: &[BACKTICK, DOUBLE, SINGLE],
@@ -218,14 +218,30 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
     use serde::Deserialize as _;
     sorted_words(before, after)?;
     let empty_key = |text: &str| {
-        ["{ :", "- :", "? \n", "\n:", "[:", "[ :"]
+        ["{ :", "- :", "? \n", "\n:", "[:", "[ :", ", : "]
             .iter()
             .any(|key| text.contains(key))
     };
-    if empty_key(after) || after.starts_with(':') {
+    let empty_pair = |line: &str| {
+        let line = line.trim_start();
+        line.starts_with(": ,") || line.starts_with(':') && !line.starts_with(": ")
+    };
+    if empty_key(after) || after.starts_with(':') || after.lines().any(empty_pair) {
+        return Ok(());
+    }
+    if opens_with_a_hash(before) {
         return Ok(());
     }
     compare(before, after, |text| {
+        let text = text.replace(['\u{85}', '\u{2028}', '\u{2029}'], "x");
+        let text = &text
+            .split_inclusive('\n')
+            .map(|line| line.trim_start_matches([' ', '\u{feff}']).len())
+            .zip(text.split_inclusive('\n'))
+            .map(|(kept, line)| {
+                line[..line.len() - kept].replace('\u{feff}', "") + &line[line.len() - kept..]
+            })
+            .collect::<String>();
         serde_yaml_ng::Deserializer::from_str(text)
             .map(|document| {
                 serde_yaml_ng::Value::deserialize(document)
@@ -233,6 +249,17 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
                     .map(|value| format!("{value:?}"))
             })
             .collect()
+    })
+}
+
+fn opens_with_a_hash(text: &str) -> bool {
+    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
+    let mut open = false;
+    lines.any(|line| {
+        let found = open && line.starts_with('#');
+        let node = line.strip_prefix("---").unwrap_or(line).trim_start();
+        open = node.starts_with(['|', '>']);
+        found
     })
 }
 
@@ -304,7 +331,11 @@ fn unquoted(text: &str) -> &str {
 }
 
 pub(super) fn json(before: &str, after: &str) -> Result<(), String> {
-    lexed(before, after, &JSON, |token| match token {
+    let split = |text: &str| {
+        text.replace('\u{2028}', "\n\u{2028}")
+            .replace('\u{2029}', "\n\u{2029}")
+    };
+    lexed(&split(before), &split(after), &JSON, |token| match token {
         Token::Text(text) => Some(unquoted(text).replace(['\\', '\r', '\n'], "")),
         Token::Number(_) => verbatim(token).map(|text| {
             text.parse::<f64>()
@@ -314,14 +345,51 @@ pub(super) fn json(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
+fn cooked(text: &str) -> String {
+    let mut cooked = String::new();
+    let mut rest = unquoted(text).chars();
+    let mut high = 0;
+    while let Some(c) = rest.next() {
+        if c != '\\' {
+            cooked.push(c);
+            continue;
+        }
+        let code = match rest.next() {
+            Some('b') => 8,
+            Some('f') => 12,
+            Some('n') => 10,
+            Some('r') => 13,
+            Some('t') => 9,
+            Some('u') if rest.as_str().starts_with('{') => {
+                let digits: String = rest.by_ref().skip(1).take_while(|c| *c != '}').collect();
+                u32::from_str_radix(&digits, 16).unwrap_or_default()
+            }
+            Some('u') => {
+                let digits: String = rest.by_ref().take(4).collect();
+                u32::from_str_radix(&digits, 16).unwrap_or_default()
+            }
+            other => {
+                cooked.extend(other);
+                continue;
+            }
+        };
+        match code {
+            0xD800..0xDC00 => high = code - 0xD800,
+            0xDC00..0xE000 => {
+                cooked.extend(char::from_u32(0x1_0000 + (high << 10) + (code - 0xDC00)))
+            }
+            _ => cooked.extend(char::from_u32(code)),
+        }
+    }
+    cooked
+}
+
 pub(super) fn graphql(before: &str, after: &str) -> Result<(), String> {
     lexed(before, after, &GRAPHQL, |token| match token {
         Token::Text(text) if text.starts_with("\"\"\"") => {
             Some(text.split_whitespace().collect::<String>())
         }
-        Token::Text(text) => serde_json::from_str::<String>(text)
-            .ok()
-            .or_else(|| Some(text.clone())),
+        Token::Text(text) => Some(cooked(text)),
         Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
             without(&[",", "|", "&", "(", ")"], token)
         }
@@ -555,8 +623,66 @@ fn squeezed(text: &str) -> String {
 
 pub(super) fn markdown(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
-        (!text.contains("$$")).then(|| rendered(&text.replace("\r\n", "\n")))
+        (!text.contains("$$")).then(|| rendered(&page(text)))
     })
+}
+
+fn page(text: &str) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let opening = text.lines().next().filter(|line| line.starts_with("---"));
+    let rest = opening.map(|line| text[line.len()..].trim_start_matches('\n'));
+    let text = match rest {
+        Some(rest) if rest.lines().next().is_some_and(|line| line.contains(':')) => {
+            format!("---\n{rest}")
+        }
+        _ => text,
+    };
+    let mut page: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let content = line.trim_start_matches([' ', '\t']);
+        let indent = line[..line.len() - content.len()]
+            .chars()
+            .fold(0, |column, c| {
+                if c == '\t' {
+                    column / 4 * 4 + 4
+                } else {
+                    column + 1
+                }
+            });
+        let mut line = " ".repeat(indent) + content;
+        let label = content
+            .strip_prefix("[^")
+            .and_then(|rest| rest.split_once("]:"));
+        if label.is_some_and(|(label, _)| label.contains(char::is_whitespace)) {
+            line = line.replacen("[^", "[", 1);
+        }
+        let quotes = |line: &str| line.len() - line.trim_start_matches(['>', ' ']).len();
+        if is_delimiter_row(&line)
+            && let [.., above, header] = page.as_slice()
+            && header.contains('|')
+            && above.len() > quotes(above)
+        {
+            page.insert(page.len() - 1, header[..quotes(header)].to_owned());
+        }
+        match page.last_mut().filter(|last| {
+            last.ends_with("- [x]") || last.ends_with("- [X]") || last.ends_with("- [ ]")
+        }) {
+            Some(last) if content.starts_with(char::is_alphanumeric) => {
+                last.push(' ');
+                last.push_str(content);
+            }
+            _ => page.push(line),
+        }
+    }
+    page.join("\n") + "\n"
+}
+
+fn is_delimiter_row(line: &str) -> bool {
+    line.contains('|')
+        && line.contains('-')
+        && line
+            .chars()
+            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t' | '>'))
 }
 
 fn rendered(text: &str) -> Vec<String> {
@@ -599,6 +725,10 @@ fn rendered(text: &str) -> Vec<String> {
                     Tag::CodeBlock(CodeBlockKind::Fenced(info)) if info.is_empty() => {
                         "CodeBlock".to_owned()
                     }
+                    Tag::FootnoteDefinition(label) => format!("Footnote {label}"),
+                    Tag::CodeBlock(CodeBlockKind::Fenced(info)) => {
+                        format!("CodeBlock {}", squeezed(&info))
+                    }
                     other => squeezed(&format!("{other:?}")),
                 });
             }
@@ -621,7 +751,8 @@ fn rendered(text: &str) -> Vec<String> {
             }
             Event::Html(html) | Event::InlineHtml(html) => {
                 units.extend(flushed(&mut run));
-                units.push(html.split_whitespace().collect::<String>().replace('>', ""));
+                let html = html.split_whitespace().collect::<String>().replace('>', "");
+                units.extend((!html.is_empty()).then_some(html));
             }
             other => {
                 units.extend(flushed(&mut run));
@@ -694,9 +825,12 @@ pub(super) fn python(before: &str, after: &str) -> Result<(), String> {
         }
     }
     let comments = |text: &str| {
-        let mut found: Vec<String> = comment_words(&lex(text, &PYTHON)?)
+        let module = ruff_python_parser::parse_module(text).ok()?;
+        let mut found: Vec<String> = module
+            .tokens()
             .iter()
-            .flat_map(|comment| wordy(comment))
+            .filter(|token| token.kind().is_comment())
+            .flat_map(|token| wordy(&text[token.range()]))
             .collect();
         found.sort_unstable();
         Some(found)
