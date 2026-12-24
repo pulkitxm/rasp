@@ -688,6 +688,8 @@ fn the_reason_is_the_same_when_cargo_is_set_to_colors_and_details() {
         &["--output-format", "concise", "."],
         &[
             ("CARGO_TERM_COLOR", "always"),
+            ("CARGO_TERM_PROGRESS_WHEN", "always"),
+            ("CARGO_TERM_PROGRESS_WIDTH", "80"),
             ("CARGO_TERM_VERBOSE", "true"),
         ],
     );
@@ -735,4 +737,57 @@ fn an_error_line_of_a_compiler_wrapper_does_not_make_the_run_incomplete() {
     assert_eq!(code, plain, "{stdout}{stderr}{without}");
     assert!(stdout.contains("[rustc/E0308]"), "{stdout}{stderr}");
     assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_target_whose_compiler_was_killed_is_named_beside_one_with_an_error() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !has_clippy() {
+        return;
+    }
+    for line in [
+        "",
+        "echo \"error: process didn't exit successfully: \\`$1\\`\" >&2; ",
+    ] {
+        let wrapper = format!(
+            "#!/bin/sh\ncase \"$*\" in *\"--crate-name beta \"*) {line}exit 1 ;; esac\nexec \"$@\"\n"
+        );
+        let (_dir, root) = project(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"both\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/lib.rs", "pub fn one() -> usize {\n    1\n}\n"),
+            (
+                "tests/alpha.rs",
+                "#[test]\nfn a() {\n    let _x: usize = \"t\";\n}\n",
+            ),
+            (
+                "tests/beta.rs",
+                "#[test]\nfn b() {\n    assert!(both::one() == 1);\n}\n",
+            ),
+            ("wrapper.txt", &wrapper),
+        ]);
+        let path = root.join("wrapper.txt");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (code, stdout, stderr) = lint_with(
+            &root,
+            &["--output-format", "concise", "."],
+            &[("RUSTC_WRAPPER", &path.display().to_string())],
+        );
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
+        assert!(
+            stdout.contains("tests/alpha.rs:3:21: error [rustc/E0308]"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
+        assert!(
+            stderr.contains(
+                "clippy could not lint Cargo.toml: error: could not compile `both` (test \"beta\")"
+            ),
+            "{stdout}{stderr}"
+        );
+    }
 }

@@ -388,6 +388,7 @@ fn workspaces(files: &[PathBuf]) -> Workspaces {
                 .arg("--manifest-path")
                 .arg(&manifest)
                 .env("CARGO_TERM_COLOR", "never")
+                .env("CARGO_TERM_PROGRESS_WHEN", "never")
                 .output()
                 .ok()
         }) else {
@@ -580,6 +581,7 @@ fn run_clippy(cargo: &Path, root: &Path, workspace: &Path, online: bool) -> Resu
             "--message-format=json",
         ])
         .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
         .env("CARGO_TERM_VERBOSE", "false")
         .current_dir(workspace);
     if locked {
@@ -990,8 +992,8 @@ fn cargo_error(stderr: &str) -> Option<String> {
         .lines()
         .skip_while(|line| {
             line.strip_prefix("error: ").is_none_or(|text| {
-                text.starts_with("could not compile")
-                    || text.starts_with("process didn't exit successfully")
+                text.starts_with("process didn't exit successfully")
+                    || (text.starts_with("could not compile") && text.contains(" due to "))
             })
         })
         .collect();
