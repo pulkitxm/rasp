@@ -314,6 +314,11 @@ fn php_configs_match_mago() {
         let files = [PHP_TREE, *config].concat();
         let (_expected_dir, expected) = project(&files);
         let official = Command::new(&mago)
+            .args(if config.iter().any(|(file, _)| file.contains("mago.")) {
+                &[][..]
+            } else {
+                &["--php-version=7.4", "--allow-unsupported-php-version"]
+            })
             .args(["fmt", "."])
             .current_dir(&expected)
             .env("HOME", home.path())
@@ -410,6 +415,11 @@ fn ruby_matches_rubocop() {
             &root,
             original,
         );
+        let want = if cfg!(windows) {
+            want.replace("\r\n", "\n")
+        } else {
+            want
+        };
         assert_eq!(
             std::fs::read_to_string(root.join(rel)).unwrap(),
             want,
@@ -431,9 +441,15 @@ fn ruby_matches_rubocop() {
         .status()
         .unwrap();
     for (rel, _) in RUBY {
+        let want = std::fs::read_to_string(expected.join(rel)).unwrap();
+        let want = if cfg!(windows) {
+            want.replace("\r\n", "\n")
+        } else {
+            want
+        };
         assert_eq!(
             std::fs::read_to_string(fixed.join(rel)).unwrap(),
-            std::fs::read_to_string(expected.join(rel)).unwrap(),
+            want,
             "{rel} differs from rubocop --autocorrect"
         );
     }

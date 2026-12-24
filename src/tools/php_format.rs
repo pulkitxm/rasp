@@ -12,30 +12,24 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_syntax::cst::{Node, Program};
+use mago_syntax::cst::{Argument, Expression, Node, Program};
+use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
+use mago_syntax::token::TokenKind;
+use mago_syntax_core::input::Input;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
-use super::php::MAGO;
+use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::tool_key::Key;
 use crate::fmt::depth::MAX_NESTING;
 
 const MAX_TREE_DEPTH: usize = 5_000;
 const MAX_TYPE_MEMBERS: usize = 8_000;
-
-const CONFIG_NAMES: [&str; 8] = [
-    "mago.toml",
-    "mago.yaml",
-    "mago.yml",
-    "mago.json",
-    "mago.dist.toml",
-    "mago.dist.yaml",
-    "mago.dist.yml",
-    "mago.dist.json",
-];
+const COPIES_OF_AN_ARGUMENT: u64 = 3;
+const MAX_COPIED_NODES: u64 = 1_500_000;
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
     CONFIG_NAMES
@@ -158,7 +152,7 @@ struct Format {
 }
 
 impl Settings {
-    fn load(root: &Path) -> Result<Self> {
+    fn load(root: &Path, dir: &Path) -> Result<Self> {
         let layers = match local_config(root).or_else(shared_config) {
             Some(path) => load_layer(&path, &mut HashSet::new())
                 .with_context(|| format!("cannot read {}", path.display()))?,
@@ -176,6 +170,12 @@ impl Settings {
         }
         if let Ok(value) = std::env::var("MAGO_NO_VERSION_CHECK") {
             settings.no_version_check = parse_bool(&value)?;
+        }
+        if let Some(version) = project_version(dir, Some(OLDEST_PHP)) {
+            settings.php_version = version
+                .parse()
+                .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
+            settings.allow_unsupported_php_version = true;
         }
         for name in ["MAGO_THREADS", "MAGO_STACK_SIZE"] {
             if let Ok(value) = std::env::var(name) {
@@ -385,28 +385,92 @@ fn merge(target: &mut Value, source: Value) {
     }
 }
 
-fn parser_overflows(text: &str) -> bool {
+fn parser_overflows(file: &File, settings: LexerSettings) -> Option<String> {
+    let mut lexer = Lexer::new(Input::from_file(file), settings);
     let mut parens = 0_usize;
     let mut members = 0_usize;
-    text.bytes().any(|byte| {
-        match byte {
-            b'(' => parens += 1,
-            b')' => parens = parens.saturating_sub(1),
-            b'|' | b'&' | b'?' => members += 1,
-            b';' | b'{' | b'}' => members = 0,
-            _ => {}
+    while let Some(Ok(token)) = lexer.advance() {
+        match token.kind {
+            TokenKind::LeftParenthesis => parens += 1,
+            TokenKind::RightParenthesis => parens = parens.saturating_sub(1),
+            TokenKind::Pipe | TokenKind::Ampersand | TokenKind::Question => members += 1,
+            TokenKind::QualifiedIdentifier | TokenKind::FullyQualifiedIdentifier => {}
+            kind if kind.is_trivia() || kind.is_identifier_maybe_reserved() => {}
+            _ => members = 0,
         }
-        parens > MAX_NESTING || members > MAX_TYPE_MEMBERS
-    })
+        if parens > MAX_NESTING {
+            return Some(format!(
+                "nested more than {MAX_NESTING} levels deep, too deep to format"
+            ));
+        }
+        if members > MAX_TYPE_MEMBERS {
+            return Some(format!(
+                "a type with more than {MAX_TYPE_MEMBERS} members, too long to format"
+            ));
+        }
+    }
+    None
 }
 
-fn too_deep(program: &Program<'_>) -> bool {
-    let mut pending = vec![(Node::Program(program), 0)];
-    while let Some((node, depth)) = pending.pop() {
+fn too_deep(program: &Program<'_>) -> Option<String> {
+    let mut copied = 0_u64;
+    let mut pending = vec![(Node::Program(program), 0_usize, 1_u64)];
+    while let Some((node, depth, copies)) = pending.pop() {
+        copied = copied.saturating_add(copies - 1);
         if depth > MAX_TREE_DEPTH {
-            return true;
+            return Some(format!(
+                "nested more than {MAX_TREE_DEPTH} levels deep, too deep to format"
+            ));
         }
-        node.visit_children(|child| pending.push((child, depth + 1)));
+        if copied > MAX_COPIED_NODES {
+            return Some(
+                "too many calls inside closures and arrays of other calls to format".to_owned(),
+            );
+        }
+        let repeated = repeated_argument(&node);
+        node.visit_children(|child| {
+            let again = matches!((child, repeated), (Node::Argument(child), Some(argument)) if std::ptr::eq(child, argument));
+            let times = if again {
+                copies.saturating_mul(COPIES_OF_AN_ARGUMENT)
+            } else {
+                copies
+            };
+            pending.push((child, depth + 1, times));
+        });
+    }
+    None
+}
+
+fn repeated_argument<'ast, 'arena>(node: &Node<'ast, 'arena>) -> Option<&'ast Argument<'arena>> {
+    let Node::ArgumentList(list) = node else {
+        return None;
+    };
+    let [first, _] = list.arguments.as_slice() else {
+        return None;
+    };
+    may_break(first.value()).then_some(first)
+}
+
+fn may_break(value: &Expression<'_>) -> bool {
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        match value {
+            Expression::Closure(_)
+            | Expression::ArrowFunction(_)
+            | Expression::Array(_)
+            | Expression::LegacyArray(_)
+            | Expression::List(_)
+            | Expression::Match(_)
+            | Expression::AnonymousClass(_) => return true,
+            Expression::Binary(operation) => pending.push(operation.lhs),
+            Expression::Instantiation(new) => pending.extend(
+                new.argument_list
+                    .iter()
+                    .flat_map(|list| &list.arguments)
+                    .map(Argument::value),
+            ),
+            _ => {}
+        }
     }
     false
 }
@@ -453,21 +517,24 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .ancestors()
         .find(|dir| local_config(dir).is_some())
         .unwrap_or(dir);
-    let settings = Settings::load(root)?;
+    let settings = Settings::load(root, dir)?;
     let Some(file) = settings.select(&path, text)? else {
         return Ok(text.to_owned());
     };
-    if parser_overflows(text) {
-        bail!("nested more than {MAX_NESTING} levels deep, too deep to format");
+    let short_tags = settings.parser.enable_short_tags;
+    let lexer = LexerSettings {
+        enable_short_tags: short_tags,
+    };
+    if let Some(problem) = parser_overflows(&file, lexer) {
+        bail!("{problem}");
     }
     let arena = LocalArena::new();
-    let short_tags = settings.parser.enable_short_tags;
     let program = parse(&arena, &file, short_tags);
     if let Some(error) = program.errors.first() {
         bail!("{error}");
     }
-    if too_deep(program) {
-        bail!("nested more than {MAX_TREE_DEPTH} levels deep, too deep to format");
+    if let Some(problem) = too_deep(program) {
+        bail!("{problem}");
     }
     let base = settings
         .formatter

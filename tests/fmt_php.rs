@@ -138,3 +138,107 @@ fn output_that_php_cannot_read_is_not_written() {
     assert!(text(&output).contains("mago would break this file"));
     assert_eq!(read(dir.path(), "a.php"), source);
 }
+
+#[test]
+fn the_php_version_of_composer_decides_the_syntax() {
+    let old = "<?php\n\n$a = (new Foo())->bar();\n";
+    let new = "<?php\n\n$a = new Foo()->bar();\n";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let format = |php: &str| {
+        write(root, "a.php", old);
+        write(
+            root,
+            "composer.json",
+            &format!("{{\"require\": {{\"php\": \"{php}\"}}}}"),
+        );
+        let output = rasp(root, &["fmt", "a.php"]);
+        assert!(output.status.success(), "{}", text(&output));
+        read(root, "a.php")
+    };
+    assert_eq!(format("^8.1"), old);
+    assert_eq!(format("^8.4"), new);
+    assert_eq!(format("^7.4 || ^8.4"), old);
+    std::fs::remove_file(root.join("composer.json")).unwrap();
+    write(root, "a.php", old);
+    assert!(rasp(root, &["fmt", "--check", "a.php"]).status.success());
+}
+
+#[test]
+fn many_symbols_in_text_are_not_nesting() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = |line: &str, times: usize| {
+        format!(
+            "<?php\n\nreturn [\n{}];\n",
+            format!("    {line},\n").repeat(times)
+        )
+    };
+    for (rel, source) in [
+        (
+            "translations.php",
+            list("'Where is it?' => 'Is it here?'", 9000),
+        ),
+        ("urls.php", list("'/x?a=1&b=2&c=3'", 3000)),
+        ("faces.php", list("':('", 1100)),
+        (
+            "comments.php",
+            format!("<?php\n\n{}$a = 1;\n", "// :(\n".repeat(1100)),
+        ),
+        (
+            "page.php",
+            format!(
+                "<p>\n{}</p>\n<?php $a = 1; ?>\n",
+                "a | b ( c\n".repeat(9000)
+            ),
+        ),
+    ] {
+        write(dir.path(), rel, &source);
+        let output = rasp(dir.path(), &["fmt", rel]);
+        assert!(output.status.success(), "{rel}: {}", text(&output));
+    }
+}
+
+#[test]
+fn arguments_that_mago_copies_without_end_fail_alone() {
+    let shapes = [
+        ("closure", "array_map(fn($x) => ", ", $b)"),
+        ("array", "array_merge(['a' => ", "], $b)"),
+        ("match", "f(match ($a) { 1 => ", " }, $b)"),
+        ("class", "f(new class { public $a = ", "; }, $b)"),
+        ("sum", "f([", "] + $c, $b)"),
+        ("object", "f(new A([", "]), $b)"),
+    ];
+    let nested = |(_, open, close): (&str, &str, &str), depth: usize| {
+        format!(
+            "<?php\n$r = {}1{};\n",
+            open.repeat(depth),
+            close.repeat(depth)
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", MESSY);
+    for shape in shapes {
+        write(
+            dir.path(),
+            &format!("few-{}.php", shape.0),
+            &nested(shape, 5),
+        );
+        write(
+            dir.path(),
+            &format!("many-{}.php", shape.0),
+            &nested(shape, 24),
+        );
+    }
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    let refused = "too many calls inside closures and arrays of other calls to format";
+    assert_eq!(shown.matches(refused).count(), shapes.len(), "{shown}");
+    assert_eq!(read(dir.path(), "a.php"), TIDY);
+    for shape in shapes {
+        let few = read(dir.path(), &format!("few-{}.php", shape.0));
+        assert_ne!(few, nested(shape, 5), "{shown}");
+        let many = read(dir.path(), &format!("many-{}.php", shape.0));
+        assert_eq!(many, nested(shape, 24));
+    }
+}
