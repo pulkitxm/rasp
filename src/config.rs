@@ -581,13 +581,13 @@ impl Tree {
                 ..Home::with(self.root.clone(), Config::default(), Vec::new())?
             }),
         };
-        drop(
-            self.homes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(dir.as_os_str().to_owned(), Arc::clone(&home)),
-        );
-        Ok(home)
+        let mut homes = self
+            .homes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(Arc::clone(
+            homes.entry(dir.as_os_str().to_owned()).or_insert(home),
+        ))
     }
 
     fn inside(&self, dir: &Path) -> bool {
@@ -1009,6 +1009,25 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn folders_read_at_the_same_time_share_the_config_above_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let mut files = Vec::new();
+        for pkg in 0..40 {
+            for sub in ["", "a", "b", "c", "d"] {
+                files.push(root.join(format!("p{pkg}")).join(sub).join("x.ts"));
+            }
+            std::fs::create_dir_all(root.join(format!("p{pkg}"))).unwrap();
+            std::fs::write(root.join(format!("p{pkg}/rasp.toml")), "").unwrap();
+        }
+        for _ in 0..20 {
+            let tree = Tree::new(&root, None).unwrap();
+            assert_eq!(tree.groups(files.clone()).unwrap().len(), 40);
+        }
+    }
 
     #[test]
     fn interleaved_files_join_their_own_home_in_first_seen_order() {
