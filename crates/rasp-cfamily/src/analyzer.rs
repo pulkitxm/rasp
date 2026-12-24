@@ -151,7 +151,12 @@ fn process_in<'a>(
     }
     if style.remove_parentheses != RemoveParenthesesStyle::Leave {
         let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
-        parser = parser.with_defined_macros(source.defined());
+        let quoted = if may_quote(env.code) {
+            source.places_of_quoted_macros()
+        } else {
+            Vec::new()
+        };
+        parser = parser.with_defined_macros(source.defined(), &quoted);
     }
     let runs = parser.parse();
     let mut result = Replacements::default();

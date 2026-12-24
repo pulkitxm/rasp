@@ -817,6 +817,19 @@ impl<'a> Source<'a> {
         places
     }
 
+    pub fn places_of_quoted_macros(&self) -> Vec<usize> {
+        let mut places: Vec<usize> = self
+            .ranges(Becomes::Text)
+            .into_iter()
+            .flatten()
+            .filter(|&at| self.by_name.contains_key(self.code(at)))
+            .filter_map(|at| self.words.get(at))
+            .map(|word| word.start)
+            .collect();
+        places.sort_unstable();
+        places
+    }
+
     pub fn quoted_texts(&self) -> Vec<String> {
         let text = |range: Range<usize>| {
             let mut text = String::new();

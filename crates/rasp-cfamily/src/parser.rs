@@ -101,6 +101,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     is_in_a_call: bool,
     is_in_a_macro_call: bool,
     swallowed_semicolons: u32,
+    quoted_macros: Vec<usize>,
     saw_a_comma: bool,
     is_decltype_auto_function: bool,
     pp_stack: Vec<Branch>,
@@ -161,6 +162,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             defined_macros: FxHashSet::default(),
             is_in_a_macro_call: false,
             swallowed_semicolons: 0,
+            quoted_macros: Vec::new(),
             tokens: TokenSource::new(arenas, tokens.clone()),
             all_tokens: tokens,
             nested_too_deep: Vec::new(),
@@ -191,8 +193,13 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     }
 
     #[must_use]
-    pub fn with_defined_macros(mut self, names: FxHashSet<&'a str>) -> Self {
+    pub fn with_defined_macros(mut self, names: FxHashSet<&'a str>, quoted: &[usize]) -> Self {
         self.defined_macros = names;
+        self.quoted_macros = (0..)
+            .zip(&self.all_tokens)
+            .filter(|(_, tok)| quoted.binary_search(&(tok.loc.get() as usize)).is_ok())
+            .map(|(at, _)| at)
+            .collect();
         self
     }
 

@@ -3,6 +3,8 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use std::ops::Range;
+
 use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
@@ -351,6 +353,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                                 || in_macro_call
                                 || may_declare
                                 || self.has_other_code_beside(previous, opens_at, closes_at)
+                                || self.hands_on_a_macro(&(opens_at..closes_at))
                                 || is_in_a_call && holds_a_comma,
                             seen_equal,
                         });
@@ -411,6 +414,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 return seen_equal;
             }
         }
+    }
+
+    fn hands_on_a_macro(&self, range: &Range<usize>) -> bool {
+        let places = &self.quoted_macros;
+        places
+            .get(places.partition_point(|&place| place < range.start))
+            .is_some_and(|&place| place < range.end)
     }
 
     fn has_other_code_beside(&self, previous: Tok<'a>, opens_at: usize, closes_at: usize) -> bool {

@@ -103,6 +103,26 @@ fn arguments_of_a_macro_keep_their_parentheses_in_nested_blocks() {
 }
 
 #[test]
+fn quoted_text_keeps_its_parentheses() {
+    let options = "RemoveParentheses: MultipleParentheses\n";
+    let define = "#define str(x) #x\n#define apply(x) x\n";
+    for (code, wanted) in [
+        (
+            "int y = f(((int)sizeof(apply(str, x))));\n",
+            "int y = f(((int)sizeof(apply(str, x))));\n",
+        ),
+        ("int y = f(((b)));\n", "int y = f(b);\n"),
+    ] {
+        becomes(
+            options,
+            "x.cpp",
+            &[define, code].concat(),
+            &[define, wanted].concat(),
+        );
+    }
+}
+
+#[test]
 fn strings_after_a_prefixed_one_can_be_split() {
     becomes(
         "",
