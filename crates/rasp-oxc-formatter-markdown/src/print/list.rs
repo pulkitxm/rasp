@@ -290,6 +290,29 @@ fn list_above_attributes<'a>(
     (adjoins && is_ordered(previous) == is_ordered(list)).then_some(previous)
 }
 
+pub fn last_of_split_list(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> usize {
+    let mut last = index;
+    while let Some(lines) =
+        siblings[last + 1..].iter().position(|block| !matches!(block, Block::Liquid(_)))
+    {
+        let next = last + 1 + lines;
+        let (Some(above), Block::List(list)) =
+            (list_above_attributes(siblings, next, f), &siblings[next])
+        else {
+            break;
+        };
+        if marker_byte(above.marker) != marker_byte(list.marker) {
+            break;
+        }
+        last = next;
+    }
+    last
+}
+
 fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_, '_>) -> bool {
     run.iter()
         .map_while(|block| match block {

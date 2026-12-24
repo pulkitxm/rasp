@@ -1112,10 +1112,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             of_package.push(file.clone());
         }
     }
-    let mut fixed = BTreeSet::new();
-    let workspaces = workspaces(&cargo, files).0;
-    let shared = held_by_several(&workspaces);
-    for workspace in workspaces {
+    let mut checked = Vec::new();
+    for workspace in workspaces(&cargo, files).0 {
         let own: Vec<PathBuf> = workspace
             .packages
             .iter()
@@ -1123,23 +1121,25 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             .chain([workspace.root.join("Cargo.toml")])
             .filter_map(|manifest| by_manifest.remove(&canonical(&manifest)))
             .flatten()
-            .filter(|file| !shared.contains(&canonical(file)))
             .collect();
-        if own.is_empty() {
+        let offered = (!own.is_empty())
+            .then(|| check(&cargo, root, &workspace, &own, online).ok())
+            .flatten();
+        checked.push((workspace, own, offered));
+    }
+    let shared = held_by_several(&checked);
+    let mut fixed = BTreeSet::new();
+    for (workspace, own, offered) in checked {
+        let Some(offered) = offered else {
             continue;
-        }
-        let check = || {
-            let before = digests(&own)
-                .into_iter()
-                .map(|(file, digest)| (crate::engine::relative(root, &file), digest))
-                .collect();
-            Ok((before, clippy(&cargo, root, &workspace, online)?))
         };
         let wanted = own
             .iter()
+            .filter(|file| !shared.contains(&canonical(file)))
             .map(|file| crate::engine::relative(root, file))
             .collect();
-        if let Err(error) = fix_workspace(root, &workspace, &check, wanted, &mut fixed) {
+        let check = || check(&cargo, root, &workspace, &own, online);
+        if let Err(error) = fix_workspace(root, &workspace, offered, &check, wanted, &mut fixed) {
             result.fail(error);
         }
     }
@@ -1147,19 +1147,39 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     result
 }
 
-fn held_by_several(workspaces: &[Workspace]) -> BTreeSet<PathBuf> {
+type Checked = (Digests, Run);
+
+fn check(
+    cargo: &Path,
+    root: &Path,
+    workspace: &Workspace,
+    own: &[PathBuf],
+    online: bool,
+) -> Result<Checked> {
+    let before = digests(own)
+        .into_iter()
+        .map(|(file, digest)| (crate::engine::relative(root, &file), digest))
+        .collect();
+    Ok((before, clippy(cargo, root, workspace, online)?))
+}
+
+fn held_by_several(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> BTreeSet<PathBuf> {
     let mut shared = BTreeSet::new();
-    if workspaces.len() < 2 {
+    if checked.len() < 2 {
         return shared;
     }
     let mut held = BTreeSet::new();
-    for workspace in workspaces {
-        let own: BTreeSet<PathBuf> = workspace
+    for (workspace, _, offered) in checked {
+        let mut own: BTreeSet<PathBuf> = workspace
             .packages
             .iter()
             .flat_map(|package| &package.targets)
             .flat_map(|target| super::rust_modules::may_hold(&target.src_path))
             .collect();
+        for (_, artifact) in offered.iter().flat_map(|(_, run)| &run.artifacts) {
+            let listed = super::rust_modules::listed_by_rustc(artifact, &workspace.root);
+            own.extend(listed.into_iter().flatten());
+        }
         shared.extend(held.intersection(&own).cloned());
         held.extend(own);
     }
@@ -1169,13 +1189,11 @@ fn held_by_several(workspaces: &[Workspace]) -> BTreeSet<PathBuf> {
 fn fix_workspace(
     root: &Path,
     workspace: &Workspace,
-    check: &dyn Fn() -> Result<(Digests, Run)>,
+    (mut before, mut offered): Checked,
+    check: &dyn Fn() -> Result<Checked>,
     mut wanted: BTreeSet<String>,
     fixed: &mut BTreeSet<String>,
 ) -> Result<()> {
-    let Ok((mut before, mut offered)) = check() else {
-        return Ok(());
-    };
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
     for _ in 0..FIX_PASSES {
         let mut edits = apply(root, &workspace.root, &wanted, &before, offered)?;
@@ -1360,9 +1378,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
         }
     }
-    linted
-        .found
-        .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
+    let mut seen = BTreeSet::new();
+    linted.found.retain(|item| {
+        let place = (item.path.clone(), item.line, item.column);
+        (item.rule == "cargo/lockfile" || wanted.contains(&item.path))
+            && seen.insert((place, item.rule.clone(), item.message.clone()))
+    });
     linted
 }
 

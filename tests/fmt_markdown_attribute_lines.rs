@@ -108,6 +108,27 @@ fn lists_apart_by_an_attribute_line_stay_two_lists() {
 }
 
 #[test]
+fn an_ignored_list_with_attribute_lines_stays_whole() {
+    for (source, expected) in [
+        (
+            "<!-- prettier-ignore -->\n* a   b\n{: .x}\n* c   d\n{: .y}\n* e   f\n",
+            "<!-- prettier-ignore -->\n* a   b\n{: .x}\n* c   d\n{: .y}\n* e   f\n",
+        ),
+        (
+            "<!-- prettier-ignore -->\n+ a   b\n{: .x}\n+ c   d\n\ne   f\n",
+            "<!-- prettier-ignore -->\n+ a   b\n{: .x}\n+ c   d\n\ne f\n",
+        ),
+        (
+            "<!-- prettier-ignore -->\n- a   b\n{: .x}\n\n* c   d\n",
+            "<!-- prettier-ignore -->\n- a   b\n{: .x}\n\n* c d\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+        assert_eq!(formatted(expected), expected, "{source:?}");
+    }
+}
+
+#[test]
 fn what_follows_an_attribute_line_keeps_its_meaning() {
     for (source, expected) in [
         ("foo\n{: .x}\n***\n", "foo\n{: .x}\n\n---\n"),

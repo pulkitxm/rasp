@@ -1736,26 +1736,33 @@ fn lint_fix_leaves_a_file_that_two_workspaces_hold_alone() {
         format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n")
     };
     let (new, old) = (manifest("new", "2024"), manifest("old", "2021"));
-    let (_dir, root) = project_with(
-        "editions",
-        &[
-            ("new/Cargo.toml", &new),
-            ("new/src/lib.rs", "pub mod own;\npub mod x;\n"),
-            ("new/src/own.rs", UNTIDY),
-            ("new/src/x.rs", shared),
-            ("old/Cargo.toml", &old),
-            (
-                "old/src/lib.rs",
-                "#[path = \"../../new/src/x.rs\"]\npub mod x;\n",
-            ),
-        ],
-    );
-    let output = rasp(&root, &["lint", "--fix", "."]);
-    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert_eq!(read("new/src/x.rs"), shared, "{output:?}");
-    assert_ne!(read("new/src/own.rs"), UNTIDY, "{output:?}");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("clippy/collapsible_if"), "{stdout}");
+    for held in [
+        "#[path = \"../../new/src/x.rs\"]\npub mod x;\n",
+        "#[path = r\"../../new/src/x.rs\"]\npub mod x;\n",
+        "pub mod x {\n    include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../new/src/x.rs\"));\n}\n",
+    ] {
+        let (_dir, root) = project_with(
+            "editions",
+            &[
+                ("new/Cargo.toml", &new),
+                ("new/src/lib.rs", "pub mod own;\npub mod x;\n"),
+                ("new/src/own.rs", UNTIDY),
+                ("new/src/x.rs", shared),
+                ("old/Cargo.toml", &old),
+                ("old/src/lib.rs", held),
+            ],
+        );
+        let output = rasp(&root, &["lint", "--fix", "."]);
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(read("new/src/x.rs"), shared, "{output:?}");
+        assert_ne!(read("new/src/own.rs"), UNTIDY, "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(
+            stdout.matches("clippy/collapsible_if").count(),
+            1,
+            "{stdout}"
+        );
+    }
 }
 
 #[test]
