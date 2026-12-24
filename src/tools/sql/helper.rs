@@ -256,10 +256,15 @@ impl Shared {
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared::None);
 
+fn most_at_once() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    crate::fmt::worker_threads().min(cores)
+}
+
 pub(super) fn shared() -> Result<Arc<Helper>, String> {
     let mut shared = lock(&SHARED);
     if matches!(*shared, Shared::None) {
-        let threads = crate::fmt::worker_threads();
+        let threads = most_at_once();
         let started = Helper::start(threads).or_else(|_| {
             let place = Place::wait_for(1);
             let started = Helper::start(threads);
@@ -311,7 +316,7 @@ impl Place {
             .wait_while(lock(&ALONE), |alone| alone.running >= most)
             .unwrap_or_else(PoisonError::into_inner);
         alone.running += 1;
-        let threads = crate::fmt::worker_threads().div_ceil(alone.running);
+        let threads = most_at_once().div_ceil(alone.running);
         drop(alone);
         Self { threads }
     }
@@ -328,7 +333,7 @@ impl Drop for Place {
 const OPEN_FILES_FOR_EACH: u64 = 8;
 
 fn most_alone() -> usize {
-    let workers = crate::fmt::worker_threads();
+    let workers = most_at_once();
     #[cfg(unix)]
     if let Ok((files, _)) =
         nix::sys::resource::getrlimit(nix::sys::resource::Resource::RLIMIT_NOFILE)

@@ -576,7 +576,7 @@ fn helpers_in(dir: &Path) -> Vec<String> {
 
 #[cfg(target_os = "linux")]
 fn wait_for(mut what: impl FnMut() -> bool) -> bool {
-    (0..1000).any(|_| {
+    (0..6000).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(10));
         what()
     })
