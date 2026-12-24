@@ -149,7 +149,8 @@ module Partial
       conflict = [e, e.cause].find { |cause| cause.is_a?(Gem::ConflictError) }
       conflicts[name] = conflict.message.lines.first.strip if conflict
       gem_name = name.to_s.tr('/', '-')
-      without_code << gem_name if wanted == name && Gem::Specification.stubs_for(gem_name).any?
+      no_file = e.message.lines.first.to_s.strip == "cannot load such file -- #{name}"
+      without_code << gem_name if no_file && Gem::Specification.stubs_for(gem_name).any?
       note(wanted) if own_cops(wanted)
       named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
       note(named ? name : "#{name} (#{e.message.lines.first.to_s.strip})")

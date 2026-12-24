@@ -1065,11 +1065,11 @@ fn a_cached_result_ends_when_the_ruby_of_a_folder_gets_another_gem() {
 #[test]
 fn a_gem_that_is_there_but_holds_no_code_is_not_to_be_installed() {
     let spec = "Gem::Specification.new do |s|\n  s.name = 'rubocop-acme'\n  s.version = '1.0.0'\n  s.summary = 'style'\n  s.authors = ['acme']\nend\n";
-    let config = format!("require: rubocop-acme\n{QUIET}");
-    let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
-        return;
-    };
-    for there in [false, true] {
+    for (key, there) in [("require", false), ("require", true), ("plugins", true)] {
+        let config = format!("{key}: rubocop-acme\n{QUIET}");
+        let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
+            return;
+        };
         if there {
             let specs = cached.gems.join("specifications");
             write(&specs.join("rubocop-acme-1.0.0.gemspec"), spec);
