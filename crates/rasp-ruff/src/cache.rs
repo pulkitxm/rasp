@@ -80,6 +80,15 @@ pub(crate) struct FileCacheKey {
 }
 
 impl FileCacheKey {
+    pub(crate) fn of_text(
+        path: &Path,
+        text: &[u8],
+        script_mode: ScriptCacheMode,
+    ) -> Option<FileCacheKey> {
+        let key = Self::from_path(path, script_mode).ok()?;
+        (std::fs::read(path).ok()? == text).then_some(key)
+    }
+
     pub(crate) fn from_path(path: &Path, script_mode: ScriptCacheMode) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
         let metadata = path.metadata()?;
@@ -542,5 +551,21 @@ impl ChangeData {
                 data.formatted = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod keys {
+    use super::{FileCacheKey, ScriptCacheMode};
+
+    #[test]
+    fn a_file_that_holds_another_text_by_now_has_no_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.py");
+        std::fs::write(&path, "x = 1\n").unwrap();
+        let key =
+            |text: &[u8]| FileCacheKey::of_text(&path, text, ScriptCacheMode::MetadataDisabled);
+        assert!(key(b"x = 1\n").is_some());
+        assert!(key(b"x = 2\n").is_none());
     }
 }

@@ -608,13 +608,7 @@ const FIX_PASSES: usize = 4;
 
 type Texts = BTreeMap<String, String>;
 
-type Edits = BTreeMap<String, Edit>;
-
-struct Edit {
-    package: String,
-    before: String,
-    after: String,
-}
+type Edits = BTreeMap<String, String>;
 
 fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
     wanted
@@ -624,12 +618,6 @@ fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
             Some((path.clone(), text))
         })
         .collect()
-}
-
-fn save(root: &Path, path: &str, read: &str, updated: &str, unsaved: &mut Fixed) -> bool {
-    let path = root.join(path);
-    let saved = crate::engine::overwrite(&path, read, updated);
-    is_saved(&path, saved, unsaved)
 }
 
 fn is_saved(path: &Path, saved: std::io::Result<()>, unsaved: &mut Fixed) -> bool {
@@ -642,10 +630,9 @@ fn is_saved(path: &Path, saved: std::io::Result<()>, unsaved: &mut Fixed) -> boo
     }
 }
 
-fn put_back(root: &Path, path: &str, edit: &Edit, unsaved: &mut Fixed) {
+fn take_back(root: &Path, path: &str, unsaved: &mut Fixed) {
     let path = root.join(path);
-    let saved = crate::write::put_back(&path, &edit.after, &edit.before);
-    _ = is_saved(&path, saved, unsaved);
+    _ = is_saved(&path, crate::write::take_back(&path), unsaved);
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
@@ -682,18 +669,26 @@ fn fix_workspaces(
             while !edits.is_empty() {
                 offered = Fixes::default();
                 read = texts(root, &wanted);
-                drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+                if let Err(error) = clippy(&cargo, root, &workspace, online, &mut offered) {
+                    for path in edits.keys() {
+                        take_back(root, path, unsaved);
+                    }
+                    return Err(error);
+                }
                 let new = &offered.broken - &known;
                 if new.is_empty() {
                     break;
                 }
                 for path in culprits(&edits, &new) {
-                    if let Some(edit) = edits.remove(&path) {
-                        put_back(root, &path, &edit, unsaved);
+                    if edits.remove(&path).is_some() {
+                        take_back(root, &path, unsaved);
                     }
                     _ = wanted.remove(&path);
                     drop(read.remove(&path));
                 }
+            }
+            for path in edits.keys() {
+                crate::write::keep(&root.join(path));
             }
             fixed.extend(edits.into_keys());
         }
@@ -705,7 +700,7 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, edit)| guilty(&edit.package, path))
+            .filter(|(path, package)| guilty(package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -760,13 +755,13 @@ fn apply(
             drop(code.apply(suggestion));
         }
         let updated = code.finish()?;
-        if updated != *text && save(root, &path, text, &updated, unsaved) {
-            let edit = Edit {
-                package,
-                before: text.clone(),
-                after: updated,
-            };
-            drop(edits.insert(path, edit));
+        if updated == *text {
+            continue;
+        }
+        let file = root.join(&path);
+        let saved = crate::write::try_out(&file, text, &updated);
+        if is_saved(&file, saved, unsaved) {
+            drop(edits.insert(path, package));
         }
     }
     Ok(edits)

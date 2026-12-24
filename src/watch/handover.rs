@@ -7,7 +7,6 @@ use std::sync::OnceLock;
 use anyhow::{Context as _, Result};
 
 const FLAG: &str = "--files-from=";
-pub(super) const IS_HELD: &str = "another program is still writing it, so it was left alone";
 
 static LIST: OnceLock<PathBuf> = OnceLock::new();
 
@@ -32,7 +31,7 @@ fn respect_writers(list: PathBuf) {
                     .open(list)?
                     .write_all(&name)?;
             }
-            Err(std::io::Error::other(IS_HELD))
+            Err(std::io::Error::other(rasp_write::HELD))
         });
     }
 }

@@ -5,6 +5,7 @@ use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub const HELD: &str = "another program is still writing it, so it was left alone";
 pub const KEPT: &str = "what it held for a moment is now in";
 
 static WRITING: RwLock<()> = RwLock::new(());

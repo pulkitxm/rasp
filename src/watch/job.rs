@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use super::findings::{Covered, Engine, Failure};
 use super::gate::{Gate, Untouched};
-use super::handover::IS_HELD;
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
@@ -321,7 +320,9 @@ impl<'a> Writer<'a> {
         })?;
         let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
         if !held.is_empty() {
-            failed.retain(|failure| failure.must_be_told() || !failure.message.contains(IS_HELD));
+            failed.retain(|failure| {
+                failure.must_be_told() || !failure.message.contains(rasp_write::HELD)
+            });
             self.untouched.later.extend(held);
         }
         self.failed.extend(failed);
