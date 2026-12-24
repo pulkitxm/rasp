@@ -10,8 +10,10 @@ on:
       - Cargo.toml
       - crates/**
       - src/**
+      - tests/child_limits.rs
       - tests/smoke/**
       - tests/smoke_every_command.rs
+      - tests/unchecked_files.rs
 
 permissions:
   contents: read
@@ -40,4 +42,4 @@ jobs:
         with:
           key: smoke
       - uses: ./.github/actions/parity-tools
-      - run: cargo test --locked --no-fail-fast --test smoke_every_command
+      - run: cargo test --locked --no-fail-fast --test smoke_every_command --test child_limits --test unchecked_files
