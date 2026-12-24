@@ -98,6 +98,10 @@ for name in $names; do
   Old.java:java-1.4) fail "$name" "$at Since Java 1.4, 'assert' is reserved and cannot be used as an identifier" ;;
   Mixed.java:java-27-preview) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Mixed.java:* | Next.java:newest) fail "$name" "$at Primitive types in patterns is a preview feature of JDK 27, you should select your language version accordingly" ;;
+  Quote.java:*) fail "$name" "LexException: Lexical error in file '$name' at line 2, column 7: 10, after : is a preview feature of JDK 21, you" ;;
+  Stop.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
+  Stop.java:*) echo "no such level" >&2; exit 1 ;;
+  Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
   Bad.java:*) fail "$name" "$at Encountered <EOF>.\\nWas expecting:\\n    }" ;;
   *) files="$files${files:+,}{\"filename\":\"$name\",\"violations\":[{\"beginline\":1,\"begincolumn\":1,\"endline\":1,\"endcolumn\":2,\"description\":\"Seen at $level\",\"rule\":\"Seen\",\"priority\":3}]}" ;;
   esac
@@ -164,6 +168,40 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
     }
 
     #[test]
+    fn words_quoted_from_the_source_start_no_other_run() {
+        let (run, runs) = scripted(&["Good.java", "Quote.java"]);
+        assert_eq!(runs, ["newest Good.java Quote.java"]);
+        assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
+        assert_eq!(run.unchecked().len(), 1, "{}", run.report);
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+    }
+
+    #[test]
+    fn a_second_run_that_fails_keeps_every_finding_of_the_first() {
+        let (run, runs) = scripted(&["Good.java", "Stop.java"]);
+        assert_eq!(runs, ["newest Good.java Stop.java", "java-9 Stop.java"]);
+        assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
+        assert_eq!(
+            run.unchecked(),
+            [
+                "pmd could not lint Stop.java: 2:7: Since Java 10, 'var' is reserved and cannot be used as a type name"
+            ]
+        );
+        assert_eq!(run.found("Stop.java").len(), 1, "{}", run.report);
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+    }
+
+    #[test]
+    fn a_file_that_fails_twice_for_one_reason_is_named_once() {
+        let (run, _) = scripted(&["Rules.java"]);
+        assert_eq!(
+            run.unchecked(),
+            ["pmd could not lint Rules.java: 1:1: IllegalStateException: a rule broke"]
+        );
+        assert_eq!(run.found("Rules.java").len(), 1, "{}", run.report);
+    }
+
+    #[test]
     fn a_file_that_no_level_reads_is_named_once_and_ends() {
         let (run, runs) = scripted(&["Good.java", "Mixed.java"]);
         assert_eq!(
@@ -217,6 +255,10 @@ fn pmd_checks_valid_java_of_every_level() {
             ("Older.java", older),
             ("Empty.java", ""),
             ("Bad.java", "class Bad {\n    int x = ;\n}\n"),
+            (
+                "Quote.java",
+                "class Quote { String s = \"is a preview feature of JDK 21; }\n",
+            ),
         ],
     );
     let run = lint(dir.path(), &["."], &[("RASP_JAVA", &java)]);
@@ -238,12 +280,13 @@ fn pmd_checks_valid_java_of_every_level() {
             run.report
         );
     }
+    let unchecked = run.unchecked();
+    assert_eq!(unchecked.len(), 2, "{}", run.report);
     assert_eq!(
-        run.unchecked(),
-        ["pmd could not lint Bad.java: 2:13: Encountered \";\"."],
-        "{}",
-        run.report
+        unchecked[0],
+        "pmd could not lint Bad.java: 2:13: Encountered \";\"."
     );
+    assert!(unchecked[1].starts_with("pmd could not lint Quote.java: "));
     let bad = run.found("Bad.java");
     assert_eq!(
         bad,

@@ -864,30 +864,52 @@ fn checkstyle_until_stopped(
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let mut linted = Linted::default();
-    let mut runs = BTreeMap::from([(Level::Newest, sources.to_vec())]);
-    while let Some((level, sources)) = runs.pop_last() {
-        let report = run_pmd(root, &sources, ruleset, level)?;
-        linted.found.extend(violations(root, report.files));
-        for error in report.processing_errors {
-            let path = crate::engine::relative(root, &root.join(&error.filename));
-            if let Some(level) = level.asked_for(&error.message) {
-                runs.entry(level).or_default().push(path);
-                continue;
+    let mut waiting = BTreeMap::new();
+    let first = run_pmd(root, sources, ruleset, Level::Newest)?;
+    take(root, first, Level::Newest, &mut linted, &mut waiting);
+    while let Some((level, files)) = waiting.pop_last() {
+        let sources: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
+        match run_pmd(root, &sources, ruleset, level) {
+            Ok(report) => take(root, report, level, &mut linted, &mut waiting),
+            Err(_) => {
+                for (path, problem) in files {
+                    leave_unfinished(&mut linted, path, problem);
+                }
             }
-            let problem = Problem::read(&error.message);
-            linted.failed.push(FileFailure {
-                tool: PMD.name,
-                path: path.clone(),
-                reason: format!("{}:{}: {}", problem.line, problem.column, problem.reason),
-            });
-            linted.found.push(unfinished(path, problem));
         }
     }
     Ok(linted)
 }
 
-fn unfinished(path: String, problem: Problem) -> Found {
-    Found {
+type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;
+
+fn take(root: &Path, report: PmdReport, level: Level, linted: &mut Linted, waiting: &mut Waiting) {
+    linted.found.extend(violations(root, report.files));
+    for error in report.processing_errors {
+        let path = crate::engine::relative(root, &root.join(&error.filename));
+        let problem = Problem::read(&error.message, &error.filename);
+        match level.asked_for(&problem) {
+            Some(level) => waiting.entry(level).or_default().push((path, problem)),
+            None => leave_unfinished(linted, path, problem),
+        }
+    }
+}
+
+fn leave_unfinished(linted: &mut Linted, path: String, problem: Problem) {
+    let reason = format!("{}:{}: {}", problem.line, problem.column, problem.reason);
+    if linted
+        .failed
+        .iter()
+        .any(|failed| failed.path == path && failed.reason == reason)
+    {
+        return;
+    }
+    linted.failed.push(FileFailure {
+        tool: PMD.name,
+        path: path.clone(),
+        reason,
+    });
+    linted.found.push(Found {
         rule: "pmd/processing-error".to_owned(),
         severity: Severity::Error,
         path,
@@ -897,7 +919,7 @@ fn unfinished(path: String, problem: Problem) -> Found {
         end_column: problem.column,
         message: format!("PMD could not finish this file: {}", problem.reason),
         fixes: Vec::new(),
-    }
+    });
 }
 
 fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
