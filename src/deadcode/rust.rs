@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use regex::Regex;
 
 use super::report::Finding;
@@ -22,7 +22,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
     while let Some(current) = dir {
         let manifest = current.join("Cargo.toml");
         if manifest.is_file() {
-            let text = crate::engine::read_text(&manifest).unwrap_or_default();
+            let text = crate::skipped::text(&manifest).unwrap_or_default();
             if text.contains("[workspace]") {
                 return Some(current.to_path_buf());
             }
@@ -38,7 +38,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let manifest = root.join("Cargo.toml");
-    let Ok(text) = crate::engine::read_text(&manifest) else {
+    let Some(text) = crate::skipped::text(&manifest) else {
         return out;
     };
     let Some(doc) = crate::skipped::parsed(&manifest, &text, text.parse::<toml::Table>()) else {
@@ -218,14 +218,15 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
     };
-    let root_text = crate::engine::read_text(root.join("Cargo.toml")).unwrap_or_default();
+    let root_text = crate::skipped::text(&root.join("Cargo.toml")).unwrap_or_default();
     let workspace_ignored = ignored(&root_text);
     let packages = members(&root);
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = crate::engine::read_text(&manifest)
-            .with_context(|| format!("cannot read {}", manifest.display()))?;
+        let Some(text) = crate::skipped::text(&manifest) else {
+            continue;
+        };
         let deps = dependencies(&manifest, &text);
         if deps.is_empty() {
             continue;

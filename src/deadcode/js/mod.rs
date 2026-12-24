@@ -553,6 +553,13 @@ impl Graph<'_> {
                     let reason = format!("it does not parse: {}", error.message);
                     crate::skipped::unchecked(&error.path, &reason);
                 }
+                Err(ResolveError::TsconfigLoadFailed { path, source }) => {
+                    let reason = match *source {
+                        ResolveError::Json(error) => error.message,
+                        other => other.to_string(),
+                    };
+                    crate::skipped::unchecked(&path, &format!("it cannot be loaded: {reason}"));
+                }
                 Err(_) => {}
             }
         }
@@ -956,14 +963,13 @@ impl Marker<'_> {
 
 fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
     let pnpm = root.join("pnpm-workspace.yaml");
-    let listed = crate::engine::read_text(&pnpm)
-        .ok()
+    let listed = crate::skipped::text(&pnpm)
         .and_then(|text| {
             crate::skipped::parsed(&pnpm, &text, serde_yaml_ng::from_str::<Json>(&text))
         })
         .and_then(|doc| doc.get("packages").cloned())
         .or_else(|| {
-            let text = crate::engine::read_text(root.join("package.json")).ok()?;
+            let text = crate::skipped::text(&root.join("package.json"))?;
             let manifest: Json = serde_json::from_str(&text).ok()?;
             let workspaces = manifest.get("workspaces")?;
             workspaces.get("packages").or(Some(workspaces)).cloned()
@@ -994,7 +1000,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
             && dir != root
-            && crate::engine::read_text(&manifest).is_ok_and(|text| {
+            && crate::skipped::text(&manifest).is_some_and(|text| {
                 let value = serde_json::from_str::<Json>(&text);
                 crate::skipped::parsed(&manifest, &text, value).is_some()
             })
@@ -1015,7 +1021,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
         .into_iter()
         .map(|(rel, dir)| {
             let path = dir.join("package.json");
-            let manifest_text = crate::engine::read_text(&path).unwrap_or_default();
+            let manifest_text = crate::skipped::text(&path).unwrap_or_default();
             let manifest = serde_json::from_str(&manifest_text);
             let manifest =
                 crate::skipped::parsed(&path, &manifest_text, manifest).unwrap_or(Json::Null);
@@ -1136,8 +1142,7 @@ fn expand(patterns: &[String], production: bool) -> Vec<String> {
 }
 
 fn is_own_project(manifest: &Path) -> bool {
-    crate::engine::read_text(manifest)
-        .ok()
+    crate::skipped::text(manifest)
         .and_then(|text| serde_json::from_str::<Json>(&text).ok())
         .is_some_and(|manifest| {
             [
@@ -1263,7 +1268,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
         if path.extension().is_none_or(|e| e != "md") {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Some(text) = crate::skipped::text(path) else {
             continue;
         };
         for found in import.captures_iter(&text) {
@@ -1302,7 +1307,7 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         if path
             .extension()
             .is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
-            && let Ok(text) = std::fs::read_to_string(path)
+            && let Some(text) = crate::skipped::text(path)
         {
             out.extend(
                 regex
@@ -1325,7 +1330,7 @@ const LINTERS: &[&str] = &[
 ];
 
 fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Patterns) {
-    let source = crate::engine::read_text(path).unwrap_or_default();
+    let source = crate::skipped::text(path).unwrap_or_default();
     source_inputs(root, ws, plugin, path, &source)
 }
 
@@ -1667,7 +1672,7 @@ fn vite_roots(ws: &Ws) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in ws.plugins.iter().flat_map(|plugin| &plugin.files) {
         if is_script(path)
-            && let Ok(text) = crate::engine::read_text(path)
+            && let Some(text) = crate::skipped::text(path)
             && let Some(config) = parse::config_object(path, &text)
             && let Some(root) = config.get("root").and_then(Json::as_str)
         {
@@ -1726,7 +1731,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .chain(named.iter().map(|(_, path)| path))
         .collect();
     for path in configs {
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Some(text) = crate::skipped::text(path) else {
             continue;
         };
         let near = path.parent().unwrap_or(&ws.dir);
@@ -1741,7 +1746,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     for root in &roots {
         for page in &pages {
             let path = root.join(page.trim_start_matches('/'));
-            let Ok(text) = crate::engine::read_text(&path) else {
+            let Some(text) = crate::skipped::text(&path) else {
                 continue;
             };
             let dir = path.parent().unwrap_or(root);
@@ -1828,7 +1833,7 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         if !path.extension().is_some_and(|e| e == "yml" || e == "yaml") {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(&path) else {
+        let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
         let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text);
@@ -1912,7 +1917,7 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
         for entry in read.flatten() {
             if entry.file_type().is_ok_and(|t| !t.is_dir())
-                && let Ok(text) = std::fs::read_to_string(entry.path())
+                && let Some(text) = crate::skipped::text(&entry.path())
             {
                 out.push(text);
             }
@@ -1925,7 +1930,7 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         "lefthook-local.yml",
     ] {
         let path = root.join(name);
-        if let Ok(text) = crate::engine::read_text(&path)
+        if let Some(text) = crate::skipped::text(&path)
             && let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
             && let Some(value) = crate::skipped::parsed(&path, &text, value)
         {
@@ -1995,7 +2000,7 @@ fn with_imports(mut files: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(path) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&path).unwrap_or_default();
+        let source = crate::skipped::text(&path).unwrap_or_default();
         let dir = path.parent().unwrap_or(folder);
         for import in parse::parse(&path, &source, false).imports {
             if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
@@ -2026,7 +2031,7 @@ fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
     }
     for path in &alias_sources(ws) {
         let dir = path.parent().unwrap_or(&ws.dir);
-        let source = crate::engine::read_text(path).unwrap_or_default();
+        let source = crate::skipped::text(path).unwrap_or_default();
         for (key, target) in parse::config_aliases(path, &source) {
             let key = key.trim_end_matches("/*").trim_end_matches('/');
             let target = target
@@ -2068,7 +2073,7 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
             continue;
         }
         let path = entry.path();
-        let Ok(text) = crate::engine::read_text(&path) else {
+        let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
         let value = json5::from_str::<Json>(&text);
@@ -2188,7 +2193,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
                 &["react-router.config.{js,jsx,ts,tsx,mjs,mts}".to_owned()],
             )
             .iter()
-            .filter_map(|path| crate::engine::read_text(path).ok())
+            .filter_map(|path| crate::skipped::text(path))
             .find_map(|text| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned()))
         })
         .unwrap_or_else(|| "app".to_owned());
@@ -2215,7 +2220,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(routes) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&routes).unwrap_or_default();
+        let source = crate::skipped::text(&routes).unwrap_or_default();
         if source.contains("flatRoutes") {
             let listed = root_directory
                 .iter()
@@ -2478,7 +2483,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .iter()
                 .filter(|path| is_script(path))
                 .filter_map(|path| {
-                    let text = crate::engine::read_text(path).ok()?;
+                    let text = crate::skipped::text(path)?;
                     parse::config_object(path, &text)
                 })
                 .collect();
@@ -2597,7 +2602,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         pages::Pages::default()
     };
     let is_module = |path: &Path| {
-        crate::engine::read_text(path).is_ok_and(|source| parse::is_module(path, &source))
+        crate::skipped::text(path).is_some_and(|source| parse::is_module(path, &source))
     };
 
     let used_by_files: Vec<BTreeSet<&str>> = workspaces
@@ -2756,7 +2761,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
-                    let text = crate::engine::read_text(path).unwrap_or_default();
+                    let text = crate::skipped::text(path).unwrap_or_default();
                     config_texts.extend(
                         implied_dependencies(&plugin.name, &text)
                             .into_iter()
@@ -2774,7 +2779,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path.clone());
                 } else if path.file_name().is_some_and(|n| n != "package.json")
-                    && let Ok(text) = crate::engine::read_text(path)
+                    && let Some(text) = crate::skipped::text(path)
                 {
                     entries.extend(json_scripts(&ws.dir, path, &text));
                     config_texts.push((index, text));
@@ -2784,7 +2789,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let base = base_dir(pattern);
                 if !base.is_empty() && base == pattern.as_str() && !is_script(Path::new(base)) {
                     let path = ws.dir.join(base);
-                    if let Ok(text) = std::fs::read_to_string(&path) {
+                    if let Some(text) = crate::skipped::text(&path) {
                         config_texts.push((index, text));
                     }
                 }
@@ -2853,7 +2858,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.is_file()
-                    && let Ok(text) = crate::engine::read_text(&path)
+                    && let Some(text) = crate::skipped::text(&path)
                 {
                     config_texts.push((index, text));
                 }
@@ -3000,7 +3005,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
             let name = path.to_string_lossy();
             if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
-                let source = std::fs::read_to_string(path).unwrap_or_default();
+                let source = crate::skipped::text(path).unwrap_or_default();
                 let module = parse::parse(path, &source, false);
                 if is_ambient(&module, &source) {
                     continue;

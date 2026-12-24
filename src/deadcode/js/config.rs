@@ -188,7 +188,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     {
         if found.is_none() {
             let manifest = root.join("package.json");
-            if let Ok(source) = crate::engine::read_text(&manifest)
+            if let Some(source) = crate::skipped::text(&manifest)
                 && let Ok(value) = serde_json::from_str::<Json>(&source)
                 && let Some(knip) = value.get("knip")
             {

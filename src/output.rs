@@ -30,6 +30,12 @@ pub(crate) fn render(
     outcome: &Outcome,
     root: &str,
 ) -> Result<()> {
+    let whole;
+    let mut outcome = outcome;
+    if !matches!(format, Format::Pretty | Format::Compact) {
+        whole = with_unread(outcome, format);
+        outcome = whole.as_ref().unwrap_or(outcome);
+    }
     match format {
         Format::Pretty => pretty(out, outcome, Style::stdout()),
         Format::Compact => compact(out, outcome),
@@ -44,6 +50,23 @@ pub(crate) fn render(
     }
 }
 
+fn with_unread(outcome: &Outcome, format: Format) -> Option<Outcome> {
+    let unread = crate::skipped::unread();
+    if unread.is_empty() {
+        return None;
+    }
+    let mut whole = outcome.clone();
+    if format == Format::Gitlab {
+        whole.diagnostics.extend(
+            unread
+                .iter()
+                .map(|(path, reason)| crate::engine::unread(&crate::skipped::shown(path), reason)),
+        );
+    }
+    whole.failed.extend(crate::skipped::failures());
+    Some(whole)
+}
+
 pub(crate) fn render_quiet(
     out: &mut dyn Write,
     format: Format,
@@ -53,7 +76,8 @@ pub(crate) fn render_quiet(
     match format {
         Format::Pretty | Format::Compact => counts(out, outcome, Style::stdout()),
         Format::Github => {
-            github(out, outcome, root)?;
+            let whole = with_unread(outcome, format);
+            github(out, whole.as_ref().unwrap_or(outcome), root)?;
             counts(out, outcome, Style { color: false })
         }
         Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
@@ -240,8 +264,6 @@ struct JsonReport<'a> {
 }
 
 fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()> {
-    let mut failed = outcome.failed.clone();
-    failed.extend(crate::skipped::failures());
     let report = JsonReport {
         version: env!("CARGO_PKG_VERSION"),
         root: crate::slash::path(Path::new(root)),
@@ -252,9 +274,9 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
             "fixesApplied": outcome.fixes_applied,
-            "complete": failed.is_empty() && !crate::skipped::has_unchecked(),
+            "complete": outcome.failed.is_empty() && !crate::skipped::has_unchecked(),
         }),
-        failed: &failed,
+        failed: &outcome.failed,
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -328,7 +350,7 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         "runs": [{
             "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
             "invocations": [{
-                "executionSuccessful": outcome.failed.is_empty(),
+                "executionSuccessful": outcome.failed.is_empty() && !crate::skipped::has_unchecked(),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
                     "level": "error",
                     "message": { "text": failure.message },

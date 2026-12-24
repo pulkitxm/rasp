@@ -59,6 +59,18 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
     report(path, reason);
 }
 
+pub(crate) fn text(path: &Path) -> Option<String> {
+    use std::io::ErrorKind::{IsADirectory, NotADirectory, NotFound};
+
+    crate::engine::read_text(path)
+        .map_err(|error| {
+            if !path.is_dir() && !matches!(error.kind(), IsADirectory | NotADirectory | NotFound) {
+                unchecked(path, &error);
+            }
+        })
+        .ok()
+}
+
 pub(crate) fn parsed<T, E: std::fmt::Display>(
     path: &Path,
     text: &str,

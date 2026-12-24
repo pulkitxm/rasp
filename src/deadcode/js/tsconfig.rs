@@ -15,7 +15,7 @@ struct Options {
 }
 
 fn read(path: &Path) -> Option<Json> {
-    let text = crate::engine::read_text(path).ok()?;
+    let text = crate::skipped::text(path)?;
     crate::skipped::parsed(path, &text, json5::from_str(&text))
 }
 

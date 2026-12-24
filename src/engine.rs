@@ -105,7 +105,7 @@ impl Request<'_> {
     }
 }
 
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Outcome {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) files_checked: usize,
@@ -915,9 +915,6 @@ enum Contents {
 }
 
 fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
-    if bytes.starts_with(b"%PDF-") {
-        return Contents::Binary;
-    }
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
         let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
@@ -932,7 +929,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
         Err(error) => {
             let bytes = error.into_bytes();
             let is_binary = if Lang::detect(rel) == Lang::Text {
-                looks_like_data(&bytes)
+                is_pdf(&bytes) || looks_like_data(&bytes) && !is_named_as_text(rel)
             } else {
                 is_video(&bytes)
             };
@@ -961,6 +958,32 @@ fn utf16(bytes: &[u8]) -> Option<String> {
     char::decode_utf16(pairs.iter().copied().map(order))
         .collect::<Result<_, _>>()
         .ok()
+}
+
+fn is_pdf(bytes: &[u8]) -> bool {
+    bytes
+        .strip_prefix(b"%PDF-")
+        .is_some_and(|rest| rest.first().is_some_and(u8::is_ascii_digit))
+}
+
+fn is_named_as_text(rel: &str) -> bool {
+    const TEXT: &[&str] = &[
+        "txt",
+        "text",
+        "csv",
+        "tsv",
+        "ini",
+        "cfg",
+        "conf",
+        "rst",
+        "adoc",
+        "po",
+        "srt",
+        "log",
+        "properties",
+    ];
+    rel.rsplit_once('.')
+        .is_some_and(|(_, ext)| TEXT.iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
 fn looks_like_data(bytes: &[u8]) -> bool {
@@ -1113,7 +1136,7 @@ fn cached_check(
     let oversized = (is_large && file.level("max-file-size") != Severity::Off)
         .then(|| file.oversized(rel, state.len));
     if state.len > crate::skipped::MAX_BYTES && is_large {
-        if starts_as_text(path) {
+        if starts_as_text(path, rel) {
             _ = crate::skipped::too_large(path, state.len);
         }
         return oversized.map(|found| FileResult {
@@ -1150,17 +1173,19 @@ fn cached_check(
     })
 }
 
-fn starts_as_text(path: &Path) -> bool {
+fn starts_as_text(path: &Path, rel: &str) -> bool {
     use std::io::Read as _;
 
     let mut start = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(8192).read_to_end(&mut start))
-        .is_ok_and(|_| {
-            memchr::memchr(0, &start).is_none()
-                && std::str::from_utf8(&start)
-                    .map_or_else(|error| error.error_len().is_none(), |_| true)
-        })
+    let read = std::fs::File::open(path).and_then(|file| file.take(8192).read_to_end(&mut start));
+    if let Err(error) = read {
+        crate::skipped::read_error(path, &error);
+        return false;
+    }
+    let is_cut_utf8 = std::str::from_utf8(&start)
+        .map_or_else(|error| error.error_len().is_none(), |_| true)
+        && memchr::memchr(0, &start).is_none();
+    is_cut_utf8 || !matches!(contents(rel, start), Contents::Binary)
 }
 
 pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
@@ -1188,8 +1213,11 @@ impl FilePlan<'_> {
 
     fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
         let mut found = self.analyze(rel, text, Lang::detect(rel));
-        for (_, _, finding) in &mut found {
+        for (rule, _, finding) in &mut found {
             finding.fix = None;
+            if matches!(rule.as_str(), "json-syntax" | "toml-syntax") {
+                "it is not UTF-8 text, so it cannot be parsed".clone_into(&mut finding.message);
+            }
         }
         to_diagnostics(rel, text, found)
     }

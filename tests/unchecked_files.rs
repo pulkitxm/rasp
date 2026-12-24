@@ -427,3 +427,182 @@ fn line_endings_of_a_mixed_manifest_stay() {
     let after = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
     assert_eq!(after, manifest.replace("unused = \"1\"\r\n", ""));
 }
+
+#[test]
+fn a_config_that_cannot_be_loaded_stops_the_removal_of_files() {
+    let main = b"import { a } from './lib.js'; console.log(a);\n";
+    let lib = b"export const a = 1;\n";
+    let manifest = br#"{"name":"a","main":"src/main.js"}"#;
+    for config in [
+        &br#"{"include":"src"}"#[..],
+        br#"{"files":"a.ts"}"#,
+        br#"{"compilerOptions":{"paths":{"@/*":"./src/*"}}}"#,
+        b"// caf\xe9\n{}",
+    ] {
+        let dir = project(&[
+            ("package.json", manifest),
+            ("src/main.js", main),
+            ("src/lib.js", lib),
+            ("tsconfig.json", config),
+        ]);
+        expect(
+            dir.path(),
+            &["deadcode", "--fix", "--allow-remove-files"],
+            2,
+            "tsconfig.json",
+        );
+        assert!(dir.path().join("src/lib.js").exists());
+    }
+}
+
+#[test]
+fn a_config_that_is_not_utf8_stops_the_removal_of_files() {
+    type Files<'a> = &'a [(&'a str, &'a [u8])];
+    let cases: [(&str, &str, Files<'_>); 3] = [
+        (
+            "packages/x/package.json",
+            "packages/x/m.js",
+            &[
+                (
+                    "package.json",
+                    br#"{"name":"a","workspaces":["packages/*"]}"#,
+                ),
+                (
+                    "packages/x/package.json",
+                    b"{\"name\":\"x\",\"author\":\"Ren\xe9\",\"main\":\"m.js\"}",
+                ),
+                ("packages/x/m.js", b"console.log(1);\n"),
+            ],
+        ),
+        (
+            "pnpm-workspace.yaml",
+            "packages/x/m.js",
+            &[
+                ("package.json", br#"{"name":"a"}"#),
+                (
+                    "pnpm-workspace.yaml",
+                    b"# caf\xe9\npackages:\n  - packages/*\n",
+                ),
+                ("packages/x/package.json", br#"{"name":"x","main":"m.js"}"#),
+                ("packages/x/m.js", b"console.log(1);\n"),
+            ],
+        ),
+        (
+            "index.html",
+            "a.js",
+            &[
+                (
+                    "package.json",
+                    br#"{"name":"a","devDependencies":{"vite":"1"},"scripts":{"dev":"vite"}}"#,
+                ),
+                ("vite.config.js", b"export default {};\n"),
+                (
+                    "index.html",
+                    b"<p>caf\xe9</p>\n<script type=\"module\">import \"./a.js\"</script>\n",
+                ),
+                ("a.js", b"console.log(1);\n"),
+            ],
+        ),
+    ];
+    for (config, live, files) in cases {
+        let dir = project(files);
+        expect(
+            dir.path(),
+            &["deadcode", "--fix", "--allow-remove-files"],
+            2,
+            config,
+        );
+        assert!(dir.path().join(live).exists(), "{live}");
+    }
+}
+
+#[test]
+fn a_manifest_that_is_not_utf8_fails_the_search_for_dead_code() {
+    for (manifest, source) in [("Cargo.toml", "src/main.rs"), ("pyproject.toml", "a.py")] {
+        let dir = project(&[
+            (manifest, b"# caf\xe9\n[project]\nname = \"a\"\n"),
+            (source, b"\n"),
+        ]);
+        expect(dir.path(), &["deadcode"], 2, manifest);
+    }
+}
+
+#[test]
+fn every_report_format_names_an_unchecked_file() {
+    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
+    for command_name in ["check", "spell"] {
+        for (format, expected) in [
+            ("sarif", "\"executionSuccessful\": false"),
+            ("junit", "errors=\"1\""),
+            ("github", "::error"),
+            ("gitlab", "\"path\": \"nul.js\""),
+            ("json", "\"complete\": false"),
+        ] {
+            let output = command(dir.path(), &[command_name, "--format", format])
+                .output()
+                .unwrap();
+            let report = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(output.status.code(), Some(2), "{command_name} {format}");
+            assert!(
+                report.contains(expected),
+                "{command_name} {format}\n{report}"
+            );
+            assert!(
+                report.contains("nul.js"),
+                "{command_name} {format}\n{report}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_very_large_file_in_another_encoding_is_named() {
+    let line = b"let a = 1;\n";
+    let body = line.repeat(11 * 1024 * 1024 / line.len());
+    let latin = [&b"// caf\xe9\n"[..], &body].concat();
+    let nul = [&b"\0\n"[..], &body].concat();
+    let dir = project(&[
+        ("latin.js", &latin),
+        ("nul.js", &nul),
+        ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
+    ]);
+    expect(dir.path(), &["check"], 2, "latin.js");
+    expect(dir.path(), &["check"], 2, "nul.js");
+}
+
+#[test]
+fn python_that_cannot_be_read_is_in_the_report_without_its_rule() {
+    let dir = project(&[
+        ("b.py", b"x = \"\xe9\"\n"),
+        ("ruff.toml", b"[lint]\nselect = [\"F\"]\n"),
+    ]);
+    let output = command(dir.path(), &["lint", "--output-format", "json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(report["failed"].to_string().contains("b.py"), "{report}");
+    let answers = ask_mcp(dir.path(), &[("lint", json!({}))]);
+    assert!(answers[0].to_string().contains("b.py"), "{answers:?}");
+}
+
+#[test]
+fn text_that_starts_like_a_pdf_is_checked() {
+    let conflict = format!("%PDF-related options for hyperref\n{CONFLICT}");
+    let dir = project(&[
+        ("a.tex", conflict.as_bytes()),
+        (
+            "b.txt",
+            &[
+                &b"\xcf\xf0\xe8\xe2\xe5\xf2 \xec\xe8\xf0\n"[..],
+                CONFLICT.as_bytes(),
+            ]
+            .concat(),
+        ),
+        ("c.ai", b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n1 0 obj  \n"),
+    ]);
+    let said = heard(dir.path(), &["check"], 1, "a.tex");
+    assert!(said.contains("b.txt"), "{said}");
+    assert!(!said.contains("c.ai"), "{said}");
+}

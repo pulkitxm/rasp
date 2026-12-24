@@ -1600,6 +1600,18 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
+fn note_unread_python(root: &Path, found: &[Diagnostic]) {
+    if python::has_unread() {
+        crate::skipped::mark_unchecked();
+    }
+    for (path, reason) in python::unread() {
+        let rel = engine::relative(root, &path);
+        if found.iter().all(|diagnostic| diagnostic.path != rel) {
+            crate::skipped::note_unread(&path, &reason);
+        }
+    }
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
@@ -1623,6 +1635,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    note_unread_python(&setup.root, &found.diagnostics);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1707,6 +1720,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    note_unread_python(&setup.root, &found.diagnostics);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
