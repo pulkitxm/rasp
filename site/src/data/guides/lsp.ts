@@ -80,13 +80,13 @@ const guide: CommandGuide = {
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
         "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
-        "The server never writes files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused.",
+        "The server never changes your files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused. The tools it starts keep their own caches, and cargo writes a `Cargo.lock` while clippy runs in a project without one. rasp removes that file again unless git ignores it. On Windows it stays when the run was stopped halfway.",
       ],
     },
     {
       title: "How fast it is",
       blocks: [
-        "From a change in the editor to the new findings took 33 to 46 ms in the median, and at most 75 ms for 95 of 100 changes. That was measured on Linux with 4 cores, on the longest file under 2,000 lines of 12 public projects: Django, RxJS, Express, Gin, Tokio, Active Record, Gson, Okio, Bootstrap, Vuetify, the Dart http package and zstd-sys. The first findings of a server that was just started took 38 to 55 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
+        "From a change in the editor to the new findings took 33 to 64 ms in the median over four rounds, and at most 123 ms for 95 of 100 changes. That was measured on Linux with 4 cores, on the longest file under 2,000 lines of 12 public projects: Django, RxJS, Express, Gin, Tokio, Active Record, Gson, Okio, Bootstrap, Vuetify, the Dart http package and zstd-sys. The first findings of a server that was just started took 38 to 83 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
       ],
     },
     {
@@ -104,7 +104,7 @@ const guide: CommandGuide = {
             "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, `[files] exclude` for check and spell, and what the ruff config excludes. A source file that only `.gitignore` lists, or that only a typos config or `.eslintignore` leaves out, is checked when you open it.",
             "Files that `rasp check` skips on project runs, `[files] exclude` included, are never formatted, so format on save leaves generated and installed code alone.",
             "An editor that keeps the byte order mark of a file to itself, such as VS Code, also keeps it when rasp formats. `rasp fmt` removes it from Python and Go files.",
-            "A new file gets findings once it exists on disk. Formatting works before that.",
+            "A new file gets findings once it exists on disk. Until then the server says so on its first line. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",
             "In a notebook, the findings of the Python linter are shown on the first line.",

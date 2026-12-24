@@ -29,6 +29,7 @@ pub(super) struct Run {
 #[derive(Debug)]
 pub(super) struct Document {
     pub(super) uri: Url,
+    pub(super) name: String,
     pub(super) path: PathBuf,
     pub(super) folder: PathBuf,
     pub(super) is_file: bool,

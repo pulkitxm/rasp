@@ -17,17 +17,11 @@ pub(super) enum Encoding {
 }
 
 impl Encoding {
-    pub(super) fn negotiate(offered: Option<&[PositionEncodingKind]>) -> Self {
-        let offered = offered.unwrap_or_default();
-        if offered.contains(&PositionEncodingKind::UTF8) {
-            Self::Utf8
-        } else if offered.contains(&PositionEncodingKind::UTF16) {
-            Self::Utf16
-        } else if offered.contains(&PositionEncodingKind::UTF32) {
-            Self::Utf32
-        } else {
-            Self::Utf16
-        }
+    pub(super) fn negotiate(offered: &[&str]) -> Self {
+        [Self::Utf8, Self::Utf16, Self::Utf32]
+            .into_iter()
+            .find(|encoding| offered.contains(&encoding.kind().as_str()))
+            .unwrap_or(Self::Utf16)
     }
 
     pub(super) const fn kind(self) -> PositionEncodingKind {

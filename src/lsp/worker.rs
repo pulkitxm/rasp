@@ -89,6 +89,7 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
     drop(input);
     std::env::set_current_dir(&job.folder)
         .with_context(|| format!("cannot open {}", job.folder.display()))?;
+    crate::child::stop_whole_projects_with_rasp();
     let trailer = perform(kind, &job);
     let mut out = std::io::stdout().lock();
     writeln!(out)?;
