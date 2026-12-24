@@ -12,7 +12,7 @@ use crate::{
     format_args,
     formatter::{
         prelude::*,
-        trivia::{FormatCommentBeforeContent, FormatLeadingComments},
+        trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
     },
     print::semicolon::OptionalSemicolon,
     utils::format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -147,8 +147,25 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FunctionBody<'a>> {
         } else {
             // The block comments of a function stay on the line of its `)`, a line comment moves into the body
             let comments = f.context().comments().comments_before(self.span.start);
-            let head_len = comments.iter().take_while(|comment| comment.is_block()).count();
-            write!(f, [space(), FormatLeadingComments::Comments(&comments[..head_len])]);
+            // as one on its own line in front of the `()` of an object method does
+            let is_object_method =
+                matches!(self.parent().parent(), AstNodes::ObjectMethodProperty(_));
+            let head_len = comments
+                .iter()
+                .take_while(|comment| {
+                    comment.is_block() && !(is_object_method && comment.preceded_by_newline())
+                })
+                .count();
+            let has_return_type = matches!(self.parent(), AstNodes::Function(function)
+                if function.return_type.is_some());
+            // `(): T /* c */` + `{`: the comment trails the return type
+            let trailing_len = comments[..head_len]
+                .iter()
+                .take_while(|comment| has_return_type && !comment.preceded_by_newline())
+                .count();
+            let (trailing, leading) = comments[..head_len].split_at(trailing_len);
+            write!(f, [FormatTrailingComments::Comments(trailing), space()]);
+            write!(f, FormatLeadingComments::Comments(leading));
         }
         let inner = f.context().comments().comments_before(self.span.start);
 

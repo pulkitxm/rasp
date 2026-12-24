@@ -730,6 +730,7 @@ b as c2 };
 export { type // c
 b };
 import someLongName = require("some-long-module-name/with/a/path");
+import someLongName = require(/* c */ "some-long-module-name/with/a/path");
 "#;
 
 const COMMENTS_INSIDE_SPECIFIERS_THAT_PRETTIER_MOVES_AGAIN: &str = r#"import { a, b as
@@ -911,16 +912,10 @@ class A { m
 // c
 (a) { b } }
 class A { m /* c */ () { b } }
-x = { m
-/* c */
-() {} }
 x = { m // c
 () {} }
 x = { m() // c
  {} }
-x = { get m
-/* c */
-() { b } }
 ";
 
 const COMMENTS_IN_FRONT_OF_A_BODY_THAT_PRETTIER_MOVES_AGAIN: &str = "function h
@@ -1015,6 +1010,231 @@ for (const a // d
 #[test]
 fn a_cast_or_an_ignored_name_in_a_loop_head_keeps_its_comment() {
     assert_matches_prettier("heads.js", CASTS_AND_IGNORED_NAMES_IN_LOOP_HEADS);
+}
+
+const COMMENTS_IN_IMPORT_TYPES: &str = r#"type A = import(
+  "a" // c
+).B;
+type A = import(
+  // c
+  "a"
+).B;
+type A = import(
+  // a
+  "a" // c
+);
+type A = import(/* a */ "a" /* c */).B;
+type A = import("a", { with: { "resolution-mode": "import" } } // c
+).B;
+type A = import("a" // prettier-ignore
+).B;
+type A = import("a").B // c
+type A = import("a") /* c */;
+type A = typeof import("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+type A = import("a", { with: { "resolution-mode": "import" } } // prettier-ignore
+).B;
+type A = import("a", /* prettier-ignore */ { with: { "resolution-mode":   "import" } }).B;
+type A = import(
+  // prettier-ignore
+  'a'
+).B;
+type A = import("a") /* c */ .B;
+type A = import("a"). /* c */ B;
+type A = import("a") // c
+.B;
+type A = import(
+  /* c */
+  "a"
+).B;
+type A = X | import(
+  // c
+  "a"
+).B;
+"#;
+
+#[test]
+fn comments_of_an_import_type_stay_inside_its_parentheses() {
+    assert_matches_prettier("import_types.ts", COMMENTS_IN_IMPORT_TYPES);
+}
+
+const COMMENTS_OF_CLASS_HEADS_AND_BODIES: &str = "class A<
+  /** c */
+  T,
+> implements B<T> {
+  a;
+}
+class A<
+  // c
+  T,
+> implements B<T> {
+  a;
+}
+class A<
+  /** c */
+  T,
+> extends C implements B<T> {
+  a;
+}
+class /* c */ Aaaaaaaaaaaaaaaaaaaaaaaaaaaaa implements Baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {}
+function f(): void /* c */
+{ a }
+class A { f(): void /* c */
+{ a } }
+function f(): void
+// c
+{ a }
+interface A<
+  /** c */
+  T,
+> extends B<T> {
+  a;
+}
+";
+
+const COMMENTS_OF_CLASS_HEADS_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { a
+/* c */
+? // d
+: T; b }
+class A { f
+// c
+(): void { a } }
+function f
+// c
+() /* d */{ a }
+class A { f(): void
+/* c */
+{ a } }
+function f(): void
+/* c */
+{ a }
+";
+
+#[test]
+fn a_comment_of_a_type_parameter_keeps_implements_on_its_line() {
+    assert_matches_prettier("heads.ts", COMMENTS_OF_CLASS_HEADS_AND_BODIES);
+    assert_matches_the_last_run_of_prettier(
+        "heads.ts",
+        COMMENTS_OF_CLASS_HEADS_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_IN_FRONT_OF_OBJECT_METHOD_PARAMETERS: &str = "x = { m: function
+/* c */
+() { b }, c }
+class A { m
+/* c */
+() { b } c }
+class A { m
+/* c */
+() {} c }
+class A { get m
+/* c */
+() { b } c }
+class A { static async m
+/* c */
+() { b } c }
+class A { m /* c */ () { b } c }
+function f
+/* c */
+() {}
+function f
+/* c */
+() { b }
+x = function f
+/* c */
+() { b }
+";
+
+const COMMENTS_IN_FRONT_OF_OBJECT_METHOD_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = { m
+/* c */
+() { b } }
+x = { m
+// c
+() { b } }
+x = { get m
+/* c */
+() { b } }
+x = { get m
+// c
+() { b } }
+x = { async *m
+// c
+() { b }, c }
+x = { m: function
+// c
+() { b }, c }
+class A { m
+// c
+() { b } c }
+class A { m
+// c
+() {} c }
+class A { constructor
+// c
+() { b } c }
+class A { [m]
+// c
+() { b } c }
+class A { m // c
+ () { b } c }
+x = { m // c
+ () { b } }
+function f
+// c
+() { b }
+function f
+// c
+() {}
+x = function
+// c
+() { b }
+";
+
+#[test]
+fn an_own_line_comment_of_a_method_goes_into_its_body() {
+    assert_matches_prettier("methods.ts", COMMENTS_IN_FRONT_OF_OBJECT_METHOD_PARAMETERS);
+    assert_matches_the_last_run_of_prettier(
+        "methods.ts",
+        COMMENTS_IN_FRONT_OF_OBJECT_METHOD_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const MULTI_LINE_COMMENTS_IN_FRONT_OF_PARAMETERS: &str = "function f /* a
+b */ (/* c */ this: A) {}
+function f /* a
+b */ (/* c */ a: A) {}
+function f /* a
+b */ (/* c */ a) {}
+function f /* a
+b */ (
+/* c */ a) {}
+function f /* a
+b */ (
+/* c */ this) {}
+function f /* a
+b */ (/* c */ {a}) {}
+function f /* a
+b */ (a, b) {}
+function f /* a
+b */ (a /* c */, b) {}
+function f /* a
+b */ (/* c */ a, b) {}
+function f (/* c */ a, b) {}
+function f (
+/* c */ a, b) {}
+function f /* a
+b */ (this: A) {}
+x = { m /* a
+b */ (/* c */ a, b) {} }
+class A { m /* a
+b */ (/* c */ a, b) {} }
+class A { m /* a
+b */ (/* c */ this: A) {} }
+";
+
+#[test]
+fn a_multi_line_comment_leaves_the_parameters_on_one_line() {
+    assert_matches_prettier("parameters.ts", MULTI_LINE_COMMENTS_IN_FRONT_OF_PARAMETERS);
 }
 
 const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore

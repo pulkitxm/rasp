@@ -18,7 +18,7 @@ use crate::{
     write,
 };
 
-use super::{FormatTypeAnnotation, FormatWrite};
+use super::{FormatTypeAnnotation, FormatWrite, class};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -54,19 +54,32 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             // Without a parameter to lead, a comment on its own line goes behind the `)`, in front of the body
             let leads_body = !self.has_parameter()
                 && matches!(self.parent(), AstNodes::Function(function)
-                    if function.body.is_some()
-                        && function.this_param.is_none()
-                        && function.return_type.is_none())
-                && !f.comments().has_comment_in_span(self.span);
+                if function.this_param.is_none()
+                    && function.return_type.is_none()
+                    && function.body.as_ref().is_some_and(|body| {
+                        !f.comments().has_comment_in_range(self.span.start, body.span.start)
+                    }));
             let kept_len = comments
                 .iter()
                 .take_while(|comment| !leads_body || !comment.preceded_by_newline())
                 .count();
-            if kept_len > 0 {
-                write!(f, [space(), FormatTrailingComments::Comments(&comments[..kept_len])]);
+            let kept = &comments[..kept_len];
+            if !kept.is_empty() {
+                write!(f, [space(), FormatTrailingComments::Comments(kept)]);
+            }
+            // The line break inside such a comment must not break the parentheses behind it
+            if kept.iter().any(|comment| comment.is_multiline_block()) {
+                let parameters = format_with(|f| self.write_parentheses(f));
+                let should_break = class::should_break_function_parameters(self);
+                return write!(f, group(&parameters).should_expand(should_break));
             }
         }
+        self.write_parentheses(f);
+    }
+}
 
+impl<'a> AstNode<'_, 'a, FormalParameters<'a>> {
+    fn write_parentheses(&self, f: &mut JsFormatter<'_, 'a>) {
         let parentheses_not_needed = if let AstNodes::ArrowFunctionExpression(arrow) = self.parent()
         {
             can_avoid_parentheses(arrow, f)

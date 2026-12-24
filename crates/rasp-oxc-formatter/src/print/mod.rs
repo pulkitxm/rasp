@@ -69,8 +69,9 @@ use crate::{
         separated::FormatSeparatedIter,
         token::number::{format_number_token, format_trimmed_number},
         trivia::{
-            DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
-            FormatTrailingComments, format_leading_comments, format_trailing_comments,
+            DanglingIndentMode, FormatCommentBeforeContent, FormatDanglingComments,
+            FormatLeadingComments, FormatTrailingComments, format_leading_comments,
+            format_trailing_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -2373,38 +2374,46 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["import("]);
 
-        let has_comment = f.context().comments().has_comment_before(self.source.span().start);
-
-        let format_argument = self.source().memoized();
-        let format_options = self.options().memoized();
-
-        if has_comment || self.options().is_some() {
-            let format_inner = format_with(|f| {
-                write!(
-                    f,
-                    [
-                        format_argument,
-                        &format_with(|f| {
-                            if self.options.is_some() {
-                                write!(f, [",", soft_line_break_or_space(), format_options]);
-                            }
-                        }),
-                    ]
-                );
-            });
-            if has_comment {
-                write!(f, [&soft_block_indent(&format_inner)]);
-            } else if self.options().is_some() {
-                write!(f, [best_fitting!(format_inner, &soft_block_indent(&format_inner))]);
+        let source = self.source();
+        let options = self.options();
+        let arguments_end =
+            options.as_ref().map_or(source.span().end, |options| options.span().end);
+        let comments = f.comments();
+        let qualifier = self.qualifier();
+        // A comment in front of the qualifier's `.` trails the last argument, as in Prettier
+        let closing = if qualifier.is_some() { b'.' } else { b')' };
+        let trailing_end = comments.position_after_character(arguments_end, closing);
+        let trailing = comments.comments_in_range(arguments_end, trailing_end);
+        let has_line_comment = trailing.iter().any(|comment| comment.is_line());
+        let has_comment = has_line_comment || comments.has_comment_before(source.span().start);
+        let format_inner = format_with(|f| {
+            if let Some(options) = &options {
+                write!(f, [source, ",", soft_line_break_or_space()]);
+                write!(f, FormatNodeWithoutTrailingComments(options));
             } else {
-                write!(f, [format_inner]);
+                write!(f, FormatNodeWithoutTrailingComments(&source));
             }
+            let comments = f.context().comments().comments_before(trailing_end);
+            if has_line_comment {
+                write!(f, FormatTrailingComments::Comments(comments));
+            } else {
+                for comment in comments {
+                    write!(f, [space(), FormatCommentBeforeContent::new(comment)]);
+                }
+            }
+        })
+        .memoized();
+
+        if has_comment {
+            write!(f, group(&soft_block_indent(&format_inner)));
+        } else if options.is_some() {
+            write!(f, [best_fitting!(format_inner, &soft_block_indent(&format_inner))]);
         } else {
-            write!(f, self.source());
+            write!(f, format_inner);
         }
 
         write!(f, ")");
-        if let Some(qualified_name) = &self.qualifier() {
+        if let Some(qualified_name) = &qualifier {
             write!(f, [".", qualified_name]);
         }
         write!(f, self.type_arguments());

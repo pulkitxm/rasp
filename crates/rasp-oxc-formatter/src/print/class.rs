@@ -606,11 +606,13 @@ fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>)
     }
 
     if heritage.is_none()
-        && class.id.is_some()
+        && let Some(id) = &class.id
         && let Some(implements) = class.implements.first()
     {
-        let start = implements.span().start;
-        return !comments.split_around_heritage_keyword(start, false).0.is_empty();
+        let head_end = class.type_parameters.as_ref().map_or(id.span.end, |t| t.span.end);
+        let (before_keyword, _) =
+            comments.split_around_heritage_keyword(implements.span().start, false);
+        return before_keyword.iter().any(|comment| comment.span.end > head_end);
     }
 
     let id_span = class.id.as_ref().map(GetSpan::span);
@@ -893,6 +895,8 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
 /// ```ts
 /// constructor(private id: string) {}
 /// ```
-fn should_break_function_parameters<'a>(params: &AstNode<'_, 'a, FormalParameters<'a>>) -> bool {
+pub fn should_break_function_parameters<'a>(
+    params: &AstNode<'_, 'a, FormalParameters<'a>>,
+) -> bool {
     params.parameters_count() > 1 && params.items().iter().any(|param| param.has_modifier())
 }
