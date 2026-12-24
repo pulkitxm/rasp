@@ -227,10 +227,8 @@ fn anchored_pattern(directory: &[u8], pattern: &[u8]) -> Vec<u8> {
             _ => components.push(component),
         }
     }
-    let mut out = Vec::new();
-    if directory.first() == Some(&b'/') {
-        out.push(b'/');
-    }
+    let root = directory.iter().take_while(|&&byte| byte == b'/').count();
+    let mut out = vec![b'/'; root];
     out.extend_from_slice(&components.join(&b'/'));
     out
 }
@@ -300,7 +298,7 @@ pub fn is_ignored(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::match_file_path;
+    use super::{anchored_pattern, match_file_path};
 
     const MATCHING: &[(&str, &str)] = &[
         ("abc", "?*?"),
@@ -448,6 +446,17 @@ foo", "foo*",
         assert!(!match_file_path(pattern.as_bytes(), path.as_bytes()));
         let path = format!("{}b.c", "a".repeat(200));
         assert!(match_file_path(pattern.as_bytes(), path.as_bytes()));
+    }
+
+    #[test]
+    fn a_pattern_keeps_the_root_of_its_folder() {
+        for folder in ["/work", "C:/work", "//?/C:/work", "//server/share/work"] {
+            let pattern = anchored_pattern(folder.as_bytes(), b"gen/../out/*.c");
+            let inside = format!("{folder}/out/a.c");
+            let outside = format!("{folder}/gen/a.c");
+            assert!(match_file_path(&pattern, inside.as_bytes()), "{inside}");
+            assert!(!match_file_path(&pattern, outside.as_bytes()), "{outside}");
+        }
     }
 
     #[test]
