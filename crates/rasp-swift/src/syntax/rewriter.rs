@@ -33,8 +33,11 @@ pub trait SyntaxRewriter<'a> {
         for child in node.children_with(Self::WANTED) {
             let rewritten = self.visit(child);
             if !std::ptr::eq(rewritten.raw(), child.raw()) {
-                layout.get_or_insert_with(|| node.raw().children().to_vec())
-                    [child.index_in_parent()] = Some(rewritten.raw());
+                node.arena().set_child(
+                    layout.get_or_insert_with(|| node.raw().children().to_vec()),
+                    child.index_in_parent(),
+                    Some(rewritten.raw()),
+                );
             }
         }
         match layout {

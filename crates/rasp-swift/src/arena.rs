@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::fmt;
 
 use bumpalo::Bump;
@@ -5,6 +6,7 @@ use bumpalo::Bump;
 #[derive(Default)]
 pub struct Arena {
     bump: Bump,
+    has_broken_tree: Cell<bool>,
 }
 
 impl fmt::Debug for Arena {
@@ -16,6 +18,15 @@ impl fmt::Debug for Arena {
 impl Arena {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cold]
+    pub fn report_broken_tree(&self) {
+        self.has_broken_tree.set(true);
+    }
+
+    pub const fn has_broken_tree(&self) -> bool {
+        self.has_broken_tree.get()
     }
 
     pub fn alloc<T: Copy>(&self, value: T) -> &T {

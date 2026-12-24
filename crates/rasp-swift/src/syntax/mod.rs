@@ -86,9 +86,7 @@ macro_rules! define_node_struct {
 macro_rules! define_getter {
     ($get:ident $idx:ident $child:ident required) => {
         pub fn $get(self) -> $child<'a> {
-            self.0
-                .child_as::<$child<'a>>(Self::$idx)
-                .expect("a required child is present")
+            self.0.required_child::<$child<'a>>(Self::$idx)
         }
     };
     ($get:ident $idx:ident $child:ident optional) => {

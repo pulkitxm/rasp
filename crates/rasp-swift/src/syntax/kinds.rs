@@ -1,35 +1,51 @@
 use super::SyntaxKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Kinds([u64; 2]);
+pub struct Kinds {
+    low: u64,
+    high: u64,
+}
 
 impl Kinds {
-    pub const ALL: Self = Self([u64::MAX; 2]);
-    pub const NONE: Self = Self([0; 2]);
+    pub const ALL: Self = Self {
+        low: u64::MAX,
+        high: u64::MAX,
+    };
+    pub const NONE: Self = Self { low: 0, high: 0 };
     pub const SEMICOLON: Self = Self::one(SyntaxKind::Token);
 
     pub const fn one(kind: SyntaxKind) -> Self {
         let bit = kind as usize % 128;
-        let mut words = [0; 2];
-        words[bit / 64] = 1 << (bit % 64);
-        Self(words)
+        if bit < 64 {
+            Self {
+                low: 1 << bit,
+                high: 0,
+            }
+        } else {
+            Self {
+                low: 0,
+                high: 1 << (bit - 64),
+            }
+        }
     }
 
-    pub const fn of(kinds: &[SyntaxKind]) -> Self {
+    pub const fn of(mut kinds: &[SyntaxKind]) -> Self {
         let mut all = Self::NONE;
-        let mut index = 0;
-        while index < kinds.len() {
-            all = all.with(Self::one(kinds[index]));
-            index += 1;
+        while let Some((kind, rest)) = kinds.split_first() {
+            all = all.with(Self::one(*kind));
+            kinds = rest;
         }
         all
     }
 
     pub const fn with(self, other: Self) -> Self {
-        Self([self.0[0] | other.0[0], self.0[1] | other.0[1]])
+        Self {
+            low: self.low | other.low,
+            high: self.high | other.high,
+        }
     }
 
     pub const fn may_share(self, other: Self) -> bool {
-        self.0[0] & other.0[0] != 0 || self.0[1] & other.0[1] != 0
+        self.low & other.low != 0 || self.high & other.high != 0
     }
 }

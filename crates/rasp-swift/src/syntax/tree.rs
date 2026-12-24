@@ -32,6 +32,15 @@ pub struct RawNode<'a> {
     pub kinds: Kinds,
 }
 
+const MISSING_TOKEN: RawToken<'static> = RawToken {
+    kind: TokenKind::Unknown,
+    keyword: None,
+    present: false,
+    text: "",
+    leading: &[],
+    trailing: &[],
+};
+
 impl<'a> RawNode<'a> {
     pub const fn token(&self) -> Option<&RawToken<'a>> {
         match &self.data {
@@ -147,12 +156,24 @@ impl Arena {
         }))
     }
 
+    pub fn set_child<'a>(
+        &self,
+        children: &mut [Option<Raw<'a>>],
+        index: usize,
+        child: Option<Raw<'a>>,
+    ) {
+        match children.get_mut(index) {
+            Some(slot) => *slot = child,
+            None => self.report_broken_tree(),
+        }
+    }
+
     pub fn node<'a, T: SyntaxNode<'a>>(
         &'a self,
         kind: SyntaxKind,
         children: &[Option<Raw<'a>>],
     ) -> T {
-        T::cast(self.root(self.raw_layout(kind, children))).expect("the kind matches the type")
+        self.root(self.raw_layout(kind, children)).checked()
     }
 
     pub fn token<'a>(
@@ -361,7 +382,7 @@ impl<'a> Syntax<'a> {
         let children = self.0.raw.children();
         let raw = (*children.get(index)?)?;
         let (mut id, mut offset) = (self.0.id + 1, self.0.offset);
-        for sibling in children[..index].iter().flatten() {
+        for sibling in children.get(..index)?.iter().flatten() {
             id += sibling.node_count;
             offset += sibling.byte_len;
         }
@@ -370,6 +391,31 @@ impl<'a> Syntax<'a> {
 
     pub fn child_as<T: SyntaxNode<'a>>(self, index: usize) -> Option<T> {
         self.child(index).and_then(T::cast)
+    }
+
+    fn checked<T: SyntaxNode<'a>>(self) -> T {
+        if !T::can_cast(self.kind()) {
+            self.0.arena.report_broken_tree();
+        }
+        T::cast_unchecked(self)
+    }
+
+    pub fn required_child<T: SyntaxNode<'a>>(self, index: usize) -> T {
+        self.child(index)
+            .unwrap_or_else(|| self.missing_child(index))
+            .checked()
+    }
+
+    #[cold]
+    fn missing_child(self, index: usize) -> Self {
+        let arena = self.0.arena;
+        arena.report_broken_tree();
+        self.make_child(
+            arena.raw_token(MISSING_TOKEN),
+            self.0.id,
+            self.0.offset,
+            index as u32,
+        )
     }
 
     pub fn children(self) -> impl Iterator<Item = Self> {
@@ -398,16 +444,19 @@ impl<'a> Syntax<'a> {
         let siblings = parent.0.raw.children();
         let id = self.0.id + self.0.raw.node_count;
         let offset = self.0.offset + self.0.raw.byte_len;
-        (self.index_in_parent() + 1..siblings.len()).find_map(|index| {
-            siblings[index].map(|raw| parent.make_child(raw, id, offset, index as u32))
+        let start = self.index_in_parent() + 1;
+        let mut following = siblings.get(start..)?.iter().zip(start..);
+        following.find_map(|(raw, index)| {
+            raw.map(|raw| parent.make_child(raw, id, offset, index as u32))
         })
     }
 
     pub fn previous_sibling(self) -> Option<Self> {
         let parent = self.0.parent?;
         let siblings = parent.0.raw.children();
-        (0..self.index_in_parent()).rev().find_map(|index| {
-            siblings[index].map(|raw| {
+        let preceding = siblings.get(..self.index_in_parent())?.iter().enumerate();
+        preceding.rev().find_map(|(index, raw)| {
+            raw.map(|raw| {
                 parent.make_child(
                     raw,
                     self.0.id - raw.node_count,
@@ -419,11 +468,10 @@ impl<'a> Syntax<'a> {
     }
 
     pub fn with(self, index: usize, child: Option<Self>) -> Self {
+        let arena = self.0.arena;
         let mut children = self.0.raw.children().to_vec();
-        children[index] = child.map(|node| node.0.raw);
-        self.0
-            .arena
-            .root(self.0.arena.raw_layout(self.kind(), &children))
+        arena.set_child(&mut children, index, child.map(|node| node.0.raw));
+        arena.root(arena.raw_layout(self.kind(), &children))
     }
 
     pub fn replacing_self(self, raw: Raw<'a>) -> Self {
@@ -432,7 +480,7 @@ impl<'a> Syntax<'a> {
             return arena.root(raw);
         };
         let mut children = parent.0.raw.children().to_vec();
-        children[self.index_in_parent()] = Some(raw);
+        arena.set_child(&mut children, self.index_in_parent(), Some(raw));
         parent
             .replacing_self(arena.raw_layout(parent.kind(), &children))
             .make_child(raw, self.0.id, self.0.offset, self.0.index)
@@ -554,7 +602,7 @@ impl<'a> Syntax<'a> {
         while node != self {
             let Some(parent) = node.parent() else { break };
             let mut children = parent.0.raw.children().to_vec();
-            children[node.index_in_parent()] = Some(raw);
+            arena.set_child(&mut children, node.index_in_parent(), Some(raw));
             raw = arena.raw_layout(parent.kind(), &children);
             node = parent;
         }
@@ -602,9 +650,9 @@ impl<'a> Syntax<'a> {
             out.push('\n');
             return;
         }
-        let name = self.kind().name();
-        out.push_str(&name[..1].to_ascii_lowercase());
-        out.push_str(&name[1..]);
+        let mut name = self.kind().name().chars();
+        out.extend(name.next().map(|initial| initial.to_ascii_lowercase()));
+        out.push_str(name.as_str());
         out.push('\n');
         for child in self.children() {
             child.dump_into(out, depth + 1);
@@ -645,7 +693,10 @@ impl fmt::Debug for TokenSyntax<'_> {
 
 impl<'a> TokenSyntax<'a> {
     pub fn raw_token(self) -> &'a RawToken<'a> {
-        self.0.0.raw.token().expect("a token node holds a token")
+        self.0.0.raw.token().unwrap_or_else(|| {
+            self.0.arena().report_broken_tree();
+            &MISSING_TOKEN
+        })
     }
 
     pub fn token_kind(self) -> TokenKind {

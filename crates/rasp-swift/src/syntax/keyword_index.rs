@@ -1,41 +1,44 @@
 use super::Keyword;
 
 const SLOTS: usize = 1024;
-const EMPTY: u8 = u8::MAX;
 
-const _: () = assert!(Keyword::ALL.len() < EMPTY as usize);
+static SLOT_TO_KEYWORD: [Option<Keyword>; SLOTS] = slot_to_keyword();
 
-static SLOT_TO_KEYWORD: [u8; SLOTS] = slot_to_keyword();
-
-const fn first_slot(text: &[u8]) -> usize {
+const fn first_slot(text: &[u8]) -> Option<usize> {
     let length = text.len();
-    let first = text[0] as usize;
-    let middle = text[length / 2] as usize;
-    let last = text[length - 1] as usize;
-    (first * 30 + middle * 7 + last * 46 + length) % SLOTS
+    let ([first, ..], [.., last]) = (text, text) else {
+        return None;
+    };
+    let Some((_, [middle, ..])) = text.split_at_checked(length >> 1) else {
+        return None;
+    };
+    Some((*first as usize * 30 + *middle as usize * 7 + *last as usize * 46 + length) % SLOTS)
 }
 
-const fn slot_to_keyword() -> [u8; SLOTS] {
-    let mut table = [EMPTY; SLOTS];
-    let mut index = 0;
-    while index < Keyword::ALL.len() {
-        let mut slot = first_slot(Keyword::ALL[index].text().as_bytes());
-        while table[slot] != EMPTY {
-            slot = (slot + 1) % SLOTS;
+const fn slot_to_keyword() -> [Option<Keyword>; SLOTS] {
+    let mut table = [None; SLOTS];
+    let mut keywords = Keyword::ALL;
+    while let Some((keyword, rest)) = keywords.split_first() {
+        let mut next = first_slot(keyword.text().as_bytes());
+        while let Some(slot) = next {
+            next = None;
+            if let Some((_, [entry, ..])) = table.split_at_mut_checked(slot) {
+                if entry.is_none() {
+                    *entry = Some(*keyword);
+                } else {
+                    next = Some((slot + 1) % SLOTS);
+                }
+            }
         }
-        table[slot] = index as u8;
-        index += 1;
+        keywords = rest;
     }
     table
 }
 
 pub fn keyword_named(text: &str) -> Option<Keyword> {
-    if text.is_empty() {
-        return None;
-    }
-    let mut slot = first_slot(text.as_bytes());
+    let mut slot = first_slot(text.as_bytes())?;
     loop {
-        let keyword = *Keyword::ALL.get(usize::from(SLOT_TO_KEYWORD[slot]))?;
+        let keyword = (*SLOT_TO_KEYWORD.get(slot)?)?;
         if keyword.text() == text {
             return Some(keyword);
         }
