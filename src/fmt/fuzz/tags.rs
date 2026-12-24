@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::meaning::{code_words_of, first_difference, markup_words, sorted_markup};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +213,36 @@ fn follows_keyword(text: &str) -> bool {
     })
 }
 
+fn is_doctype(text: &str) -> bool {
+    text.get(2..9)
+        .is_some_and(|start| start.eq_ignore_ascii_case("doctype"))
+}
+
+fn fence_end(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    let mut before = b'(';
+    while let Some(&byte) = bytes.get(at) {
+        let rest = &bytes[at..];
+        let skipped = match byte {
+            _ if rest.starts_with(b"---") => return Some(at),
+            b'"' | b'\'' => string_end(rest).map(|length| at + length),
+            b'`' => template_end(bytes, at + 1, &mut Vec::new()),
+            b'/' if rest.starts_with(b"//") => text[at..].find('\n').map(|end| at + end),
+            b'/' if rest.starts_with(b"/*") => Some(at + 4 + text.get(at + 2..)?.find("*/")?),
+            b'/' if follows_keyword(&text[..at]) || b"(,=:[!&|?{};+-*%~^\n".contains(&before) => {
+                regex_end(rest).map(|length| at + length)
+            }
+            _ => None,
+        };
+        if !byte.is_ascii_whitespace() {
+            before = byte;
+        }
+        at = skipped.unwrap_or(at + 1);
+    }
+    None
+}
+
 fn opens_code(text: &str) -> bool {
     text.rsplit_once("{{")
         .is_some_and(|(_, after)| !after.contains("}}"))
@@ -265,9 +297,15 @@ struct Reader<'a> {
     dialect: Dialect,
     pieces: Vec<Piece<'a>>,
     depth: usize,
+    rejected: Cell<bool>,
 }
 
 impl<'a> Reader<'a> {
+    fn reject<T>(&self) -> Option<T> {
+        self.rejected.set(true);
+        None
+    }
+
     fn rest(&self) -> &'a str {
         &self.text[self.at..]
     }
@@ -284,11 +322,8 @@ impl<'a> Reader<'a> {
             .unwrap_or_else(|| self.rest().len())
     }
 
-    fn read(mut self) -> Option<Vec<Piece<'a>>> {
+    fn read(&mut self) -> Option<Vec<Piece<'a>>> {
         if let Some((start, end)) = self.fence() {
-            if self.dialect == Dialect::Astro && self.text[start..end].contains("---") {
-                return None;
-            }
             self.pieces.push(Piece::Raw(&self.text[start..end]));
             let after = &self.text[end..];
             let after = after[after.find("---")? + 3..].trim_start_matches(is_space);
@@ -325,6 +360,9 @@ impl<'a> Reader<'a> {
                 self.pieces.push(Piece::Comment(comment));
                 self.at += if odd.is_some() { 4 } else { 3 };
             } else if self.is_declaration(rest) {
+                if self.dialect == Dialect::Astro && rest.starts_with("<!") && !is_doctype(rest) {
+                    return self.reject();
+                }
                 let end = rest.find('>')?;
                 let declaration = self.take(end + 1);
                 self.pieces.push(Piece::Declaration(declaration));
@@ -332,12 +370,16 @@ impl<'a> Reader<'a> {
                 && rest.starts_with("</")
                 && !self.is_end_tag(rest)
             {
-                return None;
+                if rest.starts_with("<//") {
+                    return None;
+                }
+                return self.reject();
             } else if self.dialect == Dialect::Svelte
                 && let Some(after) = rest.strip_prefix('<')
-                && after.starts_with(|c: char| !c.is_ascii() && c.is_alphabetic())
+                && after
+                    .starts_with(|c: char| !c.is_ascii() && c.is_alphabetic() && !c.is_uppercase())
             {
-                return None;
+                return self.reject();
             } else if self.is_end_tag(rest) {
                 self.at += 2;
                 let after = self.rest();
@@ -352,6 +394,9 @@ impl<'a> Reader<'a> {
                 let end = self.rest().find('>')?;
                 let ignored = self.take(end);
                 if ignored.contains(|c| !self.is_blank(c) && c != '/') {
+                    if self.dialect == Dialect::Astro && !ignored.contains("/*") {
+                        return self.reject();
+                    }
                     return None;
                 }
                 self.at += 1;
@@ -364,7 +409,7 @@ impl<'a> Reader<'a> {
                 self.text_run()?;
             }
         }
-        Some(self.pieces)
+        Some(std::mem::take(&mut self.pieces))
     }
 
     fn commented_tag(&mut self) -> Option<()> {
@@ -407,11 +452,7 @@ impl<'a> Reader<'a> {
         let start = self.text.len() - text.len() + 3;
         let fenced = text.strip_prefix("---")?;
         let end = match self.dialect {
-            Dialect::Astro if fenced.starts_with("---") => 0,
-            Dialect::Astro => fenced
-                .find("\n---")
-                .map(|end| end + 1)
-                .or_else(|| fenced.find("---"))?,
+            Dialect::Astro => fence_end(fenced)?,
             Dialect::Html
                 if fenced
                     .lines()
@@ -473,7 +514,7 @@ impl<'a> Reader<'a> {
         let (open, end) = if self.dialect == Dialect::Vue {
             (2, rest[2..].find("}}")?)
         } else {
-            (1, code_end(self.dialect, &rest[1..])?)
+            (1, self.code_length(&rest[1..])?)
         };
         self.at += open;
         let code = self.take(end);
@@ -486,6 +527,14 @@ impl<'a> Reader<'a> {
         self.at += open;
         self.pieces.push(Piece::Code(code));
         Some(())
+    }
+
+    fn code_length(&self, text: &str) -> Option<usize> {
+        let end = code_end(self.dialect, text);
+        if end.is_none() && self.dialect == Dialect::Svelte {
+            return self.reject();
+        }
+        end
     }
 
     fn text_run(&mut self) -> Option<()> {
@@ -504,9 +553,10 @@ impl<'a> Reader<'a> {
             .map(|(at, _)| first + at)
             .find(|at| starts(*at));
         let text = self.take(end.unwrap_or(rest.len()));
-        if self.dialect == Dialect::Astro && text.contains('}')
-            || self.dialect == Dialect::Html && opens_code(text)
-        {
+        if self.dialect == Dialect::Astro && text.contains('}') {
+            return self.reject();
+        }
+        if self.dialect == Dialect::Html && opens_code(text) {
             return None;
         }
         self.pieces.push(Piece::Text(text));
@@ -521,6 +571,9 @@ impl<'a> Reader<'a> {
         if self.dialect == Dialect::Astro && (!name.chars().all(plain) || name.ends_with(':')) {
             return None;
         }
+        if self.dialect == Dialect::Svelte && !name.chars().all(plain) {
+            return self.reject();
+        }
         let mut attributes = Vec::new();
         let expressions = matches!(self.dialect, Dialect::Astro | Dialect::Svelte);
         let closed = loop {
@@ -531,8 +584,10 @@ impl<'a> Reader<'a> {
                 let end = rest.find('\n')?;
                 attributes.push((self.take(end), None));
             } else if expressions && let Some(comment) = rest.strip_prefix("/*") {
-                let end = comment.find("*/")? + 4;
-                attributes.push((self.take(end), None));
+                let Some(end) = comment.find("*/") else {
+                    return self.reject();
+                };
+                attributes.push((self.take(end + 4), None));
             } else if rest.starts_with("/>") {
                 self.at += 2;
                 break true;
@@ -543,7 +598,7 @@ impl<'a> Reader<'a> {
                 break false;
             } else if expressions && rest.starts_with('{') {
                 self.at += 1;
-                let end = code_end(self.dialect, self.rest())?;
+                let end = self.code_length(self.rest())?;
                 let code = self.take(end);
                 self.at += 1;
                 attributes.push(("", Some(Value::Code(code))));
@@ -591,7 +646,11 @@ impl<'a> Reader<'a> {
         let length = first + self.name_length(&['>', '/', '=']);
         self.at -= first;
         let name = self.take(length);
+        if self.dialect == Dialect::Astro && name.contains('<') {
+            return self.reject();
+        }
         if name.starts_with('<') && self.rest().starts_with('/')
+            || self.dialect == Dialect::Html && name.contains("{{")
             || expressions && name.contains(['<', '{', '}', '='])
         {
             return None;
@@ -600,13 +659,18 @@ impl<'a> Reader<'a> {
         let Some(value) = after.strip_prefix('=') else {
             return Some((name, None));
         };
-        self.at = self.text.len() - value.trim_start_matches(|c| self.is_blank(c)).len();
+        let wide = self.dialect == Dialect::Svelte;
+        let blank = move |c: char| is_space(c) || wide && (c.is_whitespace() || c == '\u{feff}');
+        self.at = self.text.len() - value.trim_start_matches(blank).len();
         let rest = self.rest();
         let value = if expressions && rest.starts_with('{') {
             self.at += 1;
-            let end = code_end(self.dialect, self.rest())?;
+            let end = self.code_length(self.rest())?;
             let code = self.take(end);
             self.at += 1;
+            if self.dialect == Dialect::Svelte && code.trim().is_empty() {
+                return self.reject();
+            }
             let after = self.rest();
             if self.dialect == Dialect::Svelte
                 && !after.starts_with(|c| self.is_blank(c) || matches!(c, '>' | '/'))
@@ -629,7 +693,8 @@ impl<'a> Reader<'a> {
             self.at += 1;
             Value::Text(text)
         } else {
-            let length = self.name_length(&['>']);
+            let ends = |c: char| c == '>' || blank(c);
+            let length = self.rest().find(ends).unwrap_or(self.rest().len());
             let text = self.take(length);
             if expressions && text.contains('{') {
                 return None;
@@ -674,6 +739,12 @@ fn code(dialect: Dialect, text: &str) -> String {
 }
 
 fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
+    if dialect == Dialect::Astro
+        && let Some(Value::Text(value)) = value
+        && value.starts_with('=')
+    {
+        return format!("{name}={}", value.replace(['"', '\''], ""));
+    }
     let lower = name.to_ascii_lowercase();
     let is_code = match dialect {
         Dialect::Html | Dialect::Astro => false,
@@ -738,9 +809,16 @@ struct Walk {
     word: Option<usize>,
     gap: bool,
     free: bool,
+    line: bool,
+    rejected: bool,
 }
 
 impl Walk {
+    fn reject(&mut self) -> Option<()> {
+        self.rejected = true;
+        None
+    }
+
     fn visible(&mut self, free_before: bool, unit: String, free_after: bool) {
         let hidden = self
             .open
@@ -778,6 +856,9 @@ impl Walk {
     }
 
     fn piece(&mut self, piece: &Piece<'_>, previous: Option<&Piece<'_>>) -> Option<()> {
+        if std::mem::take(&mut self.line) && matches!(piece, Piece::Comment(_)) {
+            self.units.push("(line)".to_owned());
+        }
         match piece {
             Piece::Text(text) if self.open.iter().any(|name| is_kept(name)) => {
                 let first = matches!(previous, Some(Piece::Open(tag)) if tag.name.eq_ignore_ascii_case("pre"));
@@ -789,7 +870,9 @@ impl Walk {
                 self.gap = false;
                 self.free = false;
             }
-            Piece::Text(text) => self.text(text),
+            Piece::Text(text) => {
+                self.text(text, matches!(previous, Some(Piece::Comment(_))));
+            }
             Piece::Code(text) => self.code(text.trim()),
             Piece::Comment(text) => {
                 let inner = text.trim();
@@ -822,7 +905,7 @@ impl Walk {
         Some(())
     }
 
-    fn text(&mut self, text: &str) {
+    fn text(&mut self, text: &str, after_comment: bool) {
         let raw = !text.trim().is_empty()
             && self
                 .open
@@ -833,6 +916,10 @@ impl Walk {
         let body = text.trim_start_matches(is_space);
         let start = &text[..text.len() - body.len()];
         self.gap |= edge(start);
+        let breaks = |text: &str| astro && !body.is_empty() && text.contains('\n');
+        if after_comment && breaks(start) {
+            self.units.push("(line)".to_owned());
+        }
         let trimmed = body.trim_end_matches(is_space);
         for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
             self.word(word);
@@ -840,6 +927,7 @@ impl Walk {
         }
         if !trimmed.is_empty() {
             self.gap = edge(&body[trimmed.len()..]);
+            self.line = breaks(&body[trimmed.len()..]);
         }
     }
 
@@ -931,13 +1019,20 @@ impl Walk {
         let section = self.in_section();
         if let Some(at) = self.open.iter().rposition(|open| *open == name) {
             let closed = self.open.split_off(at);
-            if self.dialect == Dialect::Svelte && closed.len() > 1 {
-                return None;
+            if self.dialect == Dialect::Astro && closed.len() > 1 {
+                return self.reject();
+            }
+            if self.dialect == Dialect::Svelte {
+                for name in closed.iter().skip(1).rev() {
+                    self.end(name);
+                }
             }
             let mut omitted = closed.iter().skip(1);
             if omitted.any(|name| display(name, &[]) == Display::Block) {
                 self.gap = false;
             }
+        } else if matches!(self.dialect, Dialect::Astro | Dialect::Svelte) {
+            return self.reject();
         }
         if section {
             return Some(());
@@ -968,7 +1063,13 @@ impl Walk {
     }
 }
 
-fn units(text: &str, dialect: Dialect) -> Option<Vec<String>> {
+enum Read {
+    Units(Vec<String>),
+    Rejected,
+    Unsure,
+}
+
+fn units(text: &str, dialect: Dialect) -> Read {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let whole = text.as_str();
     let text = whole.trim_start_matches(|c| is_space(c) || c == '\u{feff}');
@@ -983,14 +1084,18 @@ fn units(text: &str, dialect: Dialect) -> Option<Vec<String>> {
     } else {
         text.trim_end_matches(is_space)
     };
-    let pieces = Reader {
+    let mut reader = Reader {
         text,
         at: 0,
         dialect,
         pieces: Vec::new(),
         depth: 0,
+        rejected: Cell::new(false),
+    };
+    let pieces = reader.read();
+    if reader.rejected.get() {
+        return Read::Rejected;
     }
-    .read()?;
     let mut walk = Walk {
         dialect,
         open: Vec::new(),
@@ -999,18 +1104,50 @@ fn units(text: &str, dialect: Dialect) -> Option<Vec<String>> {
         word: None,
         gap: false,
         free: true,
+        line: false,
+        rejected: false,
     };
-    let mut previous = None;
-    for piece in &pieces {
-        walk.piece(piece, previous)?;
-        previous = Some(piece);
+    let walked = pieces.and_then(|pieces| {
+        let mut previous = None;
+        for piece in &pieces {
+            walk.piece(piece, previous)?;
+            previous = Some(piece);
+        }
+        Some(())
+    });
+    let left_open = match dialect {
+        Dialect::Astro => !walk.open.is_empty(),
+        Dialect::Svelte => walk.open.iter().any(|name| !may_stay_open(name)),
+        Dialect::Html | Dialect::Vue => false,
+    };
+    if walk.rejected || walked.is_some() && left_open {
+        return Read::Rejected;
     }
-    if dialect == Dialect::Svelte && !walk.open.is_empty() {
-        return None;
+    if walked.is_none() || dialect == Dialect::Svelte && !walk.open.is_empty() {
+        return Read::Unsure;
     }
     walk.sections.sort_unstable();
     walk.units.append(&mut walk.sections);
-    Some(walk.units)
+    Read::Units(walk.units)
+}
+
+fn may_stay_open(name: &str) -> bool {
+    matches!(
+        name,
+        "li" | "dt"
+            | "dd"
+            | "p"
+            | "rt"
+            | "rp"
+            | "optgroup"
+            | "option"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "td"
+            | "th"
+    )
 }
 
 fn is_section(name: &str) -> bool {
@@ -1023,7 +1160,8 @@ fn is_kept(name: &str) -> bool {
 
 fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
     match (units(before, dialect), units(after, dialect)) {
-        (Some(before), Some(after)) => first_difference(&before, &after),
+        (Read::Units(before), Read::Units(after)) => first_difference(&before, &after),
+        (Read::Rejected, _) => Ok(false),
         _ => sorted_markup(before, after).map(|_| false),
     }
 }
