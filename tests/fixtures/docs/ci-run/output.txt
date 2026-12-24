@@ -1,10 +1,10 @@
 rasp ci pipeline: 3 tasks, up to 1 at once
-✓ style 3ms
-✓ test-green 3ms
-✓ test-black 3ms
+✓ style 28ms
+✓ test-green 15ms
+✓ test-black 16ms
 
 summary
-  style       passed   3ms
-  test-black  passed   3ms
-  test-green  passed   3ms
-✓ pipeline ci: 3 passed (0 cached), 0 failed, 0 skipped in 19ms
+  style       passed   28ms
+  test-black  passed   16ms
+  test-green  passed   15ms
+✓ pipeline ci: 3 passed (0 cached), 0 failed, 0 skipped in 70ms

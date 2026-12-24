@@ -165,8 +165,10 @@ run = "npm ci"`;
       output, since that file may be your own.
     </li>
     <li>
-      It copies a folder or unpacks an archive over files git tracks, or it
-      builds with a second compiler in a folder another job already builds in.
+      It copies a folder or unpacks an archive over files git tracks, or it runs{" "}
+      <code>make</code> with a second compiler in a folder another job already
+      builds in. CMake and Meson jobs that share a build folder set it up afresh
+      instead.
     </li>
     <li>
       It uses an action rasp does not know, or a workflow from another
@@ -237,9 +239,10 @@ allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
       while you have changes that are not staged.
     </li>
     <li>
-      Jobs that may write the same folder at the same time make the pipeline run
-      one task at a time. The import says so; raise <code>parallel</code> when
-      you know better.
+      On hosted CI each job has a machine of its own. Here they share one folder
+      and one set of ports, so an imported pipeline with more than one job gets{" "}
+      <code>parallel = 1</code>. Raise it, or pass <code>-j 4</code>, when your
+      jobs do not write the same files or start the same server.
     </li>
     <li>rasp does not start service containers.</li>
     <li>
