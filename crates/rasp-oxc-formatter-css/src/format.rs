@@ -560,7 +560,7 @@ fn mask_nameless_nth_signs<'a>(allocator: &'a Allocator, source: &'a str) -> &'a
         });
         if is_nameless {
             let hyphen = source.len() - argument.len() + 1;
-            masked.get_or_insert_with(|| source.to_owned()).replace_range(hyphen..hyphen + 1, "_");
+            masked.get_or_insert_with(|| source.to_owned()).replace_range(hyphen..=hyphen, "_");
         }
     }
     masked.map_or(source, |masked| allocator.alloc_str(&masked))

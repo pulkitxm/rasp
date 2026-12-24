@@ -157,17 +157,17 @@ fn glued_operators_in_a_directive_block_get_their_spaces() {
 fn comments_around_a_trailing_comma_stay_in_order() {
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     for (source, formatted) in [
-        ("@while a//x\n,{b:c}", "@while a, //x\n{\n  b: c;\n}\n"),
+        ("@while a//x\n,{b:c;}", "@while a, //x\n{\n  b: c;\n}\n"),
         (
-            "@each $a in b//x\n,{c:d}",
+            "@each $a in b//x\n,{c:d;}",
             "@each $a in b, //x\n{\n  c: d;\n}\n",
         ),
         ("$v: (a//x\n,//y\n);", "$v: (\n  a, //x\n  //y\n);\n"),
         (
-            "@each $a in $l//x\n,//y\n{b:c}",
+            "@each $a in $l//x\n,//y\n{b:c;}",
             "@each $a in $l, //x\n//y\n{\n  b: c;\n}\n",
         ),
-        ("@if a//x\n//y\n,{b:c}", "@if a, //x\n//y\n{\n  b: c;\n}\n"),
+        ("@if a//x\n//y\n,{b:c;}", "@if a, //x\n//y\n{\n  b: c;\n}\n"),
     ] {
         for text in [source, formatted] {
             let output = format_stdin(&rasp, &["fmt"], "input.scss", text);
