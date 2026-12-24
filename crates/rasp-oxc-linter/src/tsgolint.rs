@@ -373,7 +373,8 @@ impl TsGoLintRun {
                     let fix_result = Fixer::new(&source_text, messages, source_type).fix();
 
                     if fix_result.fixed
-                        && let Err(error) = file_system.write_file(&path, &fix_result.fixed_code)
+                        && let Err(error) =
+                            file_system.write_file(&path, &source_text, &fix_result.fixed_code)
                     {
                         sender_for_fixes
                             .send(vec![

@@ -245,6 +245,13 @@ def latency(args):
     return int(slow)
 
 
+def column(item, lines):
+    if not item["rule"].startswith("oxlint/") or item["line"] > len(lines):
+        return item["column"]
+    before = lines[item["line"] - 1].encode()[: item["column"] - 1]
+    return len(before.decode(errors="replace")) + 1
+
+
 def report(rasp, project, command, path):
     output = subprocess.run(
         [rasp, command, "--format", "json", str(path)],
@@ -256,8 +263,9 @@ def report(rasp, project, command, path):
     incomplete = output.returncode not in {0, 1}
     if not output.stdout.strip():
         return [], incomplete
+    lines = (text_of(path) or "").split("\n")
     findings = [
-        (item["rule"], item["line"], item["column"], item["message"])
+        (item["rule"], item["line"], column(item, lines), item["message"])
         for item in json.loads(output.stdout)["diagnostics"]
     ]
     return findings, incomplete
