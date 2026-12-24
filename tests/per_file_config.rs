@@ -1268,7 +1268,7 @@ fn typed_files_of_any_python_kind_follow_their_own_config() {
         &["four.py", "p/one.pyw"],
         &["four.py", "p/three.py"],
     ] {
-        let args: Vec<_> = ["lint"].iter().chain(files).copied().collect();
+        let args = [&["lint"], files].concat();
         let run = repo.rasp("", &args);
         assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
     }
