@@ -1563,7 +1563,7 @@ class A { [f] /* c */ ! /* d */ // e
 : string; g }
 class A { x!: // c
 string; }
-class A { x!: 
+class A { x!:
 // c
 string; }
 class A { x! /* a */ : // c
