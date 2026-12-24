@@ -2076,8 +2076,7 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
-        let value = json5::from_str::<Json>(&text);
-        let Some(value) = crate::skipped::parsed(&path, &text, value) else {
+        let Some(value) = tsconfig::parsed(&path, &text) else {
             continue;
         };
         match value.get("extends") {

@@ -2830,10 +2830,14 @@ fn format_stdin(
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
     let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
+        Ok(text) if !text.contains('\0') => text,
+        unread => {
+            let (bytes, reason) = match unread {
+                Ok(text) => (text.into_bytes(), fmt::HOLDS_NUL),
+                Err(error) => (error.into_bytes(), fmt::NOT_UTF8),
+            };
             if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
+                std::io::stdout().lock().write_all(&bytes)?;
             }
             let ignored = resolver.ignored(&absolute)
                 || tools::in_scope(root, vec![absolute], true, None)?.is_empty();
@@ -2845,7 +2849,7 @@ fn format_stdin(
                     std::io::stderr().lock(),
                     "error: {}: {}",
                     path.display(),
-                    fmt::left_unformatted(fmt::NOT_UTF8)
+                    fmt::left_unformatted(reason)
                 )?;
             }
             return Ok(2);

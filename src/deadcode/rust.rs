@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::Result;
 use regex::Regex;
@@ -184,6 +185,73 @@ fn ignored(text: &str) -> BTreeSet<String> {
     out
 }
 
+const GAP: &str = r"(?:\s|//[^\n]*\n|/\*(?s:.*?)\*/)";
+
+static GROUPS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!(r"\buse{GAP}*(?:::{GAP}*)?\{{")).ok());
+static TOKENS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!(r"{GAP}|[A-Za-z_][A-Za-z0-9_]*|::|[{{}},;]")).ok());
+
+fn grouped_uses(code: &str) -> BTreeSet<&str> {
+    let mut found = BTreeSet::new();
+    let (Some(groups), Some(tokens)) = (GROUPS.as_ref(), TOKENS.as_ref()) else {
+        return found;
+    };
+    for group in groups.find_iter(code) {
+        let mut roots = vec![true];
+        let mut starts = true;
+        for token in tokens.find_iter(code.get(group.end()..).unwrap_or("")) {
+            match token.as_str() {
+                "{" => roots.push(starts && roots.last() == Some(&true)),
+                "}" => {
+                    _ = roots.pop();
+                    starts = false;
+                    if roots.is_empty() {
+                        break;
+                    }
+                }
+                "," => starts = true,
+                ";" => break,
+                "::" => {}
+                word if word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => {
+                    if starts && roots.last() == Some(&true) {
+                        _ = found.insert(word);
+                    }
+                    starts = word == "r";
+                }
+                _ => {}
+            }
+            if token.as_str() == "{" {
+                starts = true;
+            }
+        }
+    }
+    found
+}
+
+fn named_by_features(text: &str) -> BTreeSet<String> {
+    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let Some(features) = doc.get("features").and_then(toml::Value::as_table) else {
+        return BTreeSet::new();
+    };
+    let named = features
+        .values()
+        .filter_map(toml::Value::as_array)
+        .flatten()
+        .filter_map(toml::Value::as_str);
+    named
+        .filter_map(|name| {
+            if let Some(dependency) = name.strip_prefix("dep:") {
+                return Some(dependency.to_owned());
+            }
+            match name.split_once('/') {
+                Some((dependency, _)) => Some(dependency.trim_end_matches('?').to_owned()),
+                None => (!features.contains_key(name)).then(|| name.to_owned()),
+            }
+        })
+        .collect()
+}
+
 fn lib_name(key: &str) -> String {
     key.replace('-', "_")
 }
@@ -243,9 +311,11 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .collect::<Vec<_>>()
             .join("|");
         let path_use = Regex::new(&format!(
-            r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*(?:::|\bas\s)"
+            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]):: *)({alternation})\s*(?:::|\bas\s)"
         ))?;
-        let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+(?:::\s*)?({alternation})\b"))?;
+        let item_use = Regex::new(&format!(
+            r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
+        ))?;
         let mut used: BTreeSet<&str> = BTreeSet::new();
         for regex in [&path_use, &item_use] {
             for capture in regex.captures_iter(&code) {
@@ -254,6 +324,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
                 }
             }
         }
+        used.extend(grouped_uses(&code));
+        let features = named_by_features(&text);
         let rel = manifest
             .strip_prefix(cwd)
             .unwrap_or(&manifest)
@@ -263,6 +335,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         for dep in &deps {
             let ident = idents.get(&dep.key).map_or("", String::as_str);
             if used.contains(ident)
+                || features.contains(&dep.key)
                 || skip.contains(&dep.key)
                 || workspace_ignored.contains(&dep.key)
             {

@@ -939,6 +939,8 @@ fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
 }
 
 const PATCHES: &[&str] = &["patch", "diff"];
+const BATCH: &[&str] = &["bat", "cmd"];
+const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
 const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -958,13 +960,15 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     start + content.len(),
                     "trailing whitespace",
                 );
-                out.push(
-                    if ctx.literals().keeps_blank(ctx.text, start + kept.len()) {
-                        finding.without_fix(ctx.literals().reason())
-                    } else {
-                        finding.with_fix("")
-                    },
-                );
+                let is_escape = ctx.lang == Lang::PowerShell && kept.ends_with('`')
+                    || kept.ends_with('^') && has_extension(ctx, BATCH);
+                out.push(if is_escape {
+                    finding.without_fix(ESCAPED_BLANK)
+                } else if ctx.literals().keeps_blank(ctx.text, start + kept.len()) {
+                    finding.without_fix(ctx.literals().reason())
+                } else {
+                    finding.with_fix("")
+                });
             }
         }
         start = end + 1;
@@ -1111,8 +1115,10 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     {
         return;
     }
-    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(ctx.text) {
-        let offset = offset_of(ctx.text, error.line(), error.column());
+    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
+        let mark = ctx.text.len() - text.len();
+        let offset = mark + offset_of(text, error.line(), error.column());
         out.push(Finding::new(
             offset,
             offset,

@@ -32,7 +32,6 @@ static COG_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
 pub(super) fn holds_own(text: &str, head: &str) -> bool {
     holds(text, SIGNED_SOURCE) && is_signed_source(text)
         || holds(text, "end generated code: output=") && holds_a_clinic_block(text)
-        || holds(text, "[[[end]]]") && holds_a_cog_block(text)
         || holds_long_hex(head) && names_own_hash(text, head)
 }
 
@@ -58,8 +57,12 @@ fn holds_a_clinic_block(text: &str) -> bool {
     })
 }
 
-fn holds_a_cog_block(text: &str) -> bool {
+pub(super) fn holds_a_cog_block(text: &str) -> bool {
     use base64::Engine as _;
+
+    if !holds(text, "[[[end]]]") {
+        return false;
+    }
 
     let unix = text.replace("\r\n", "\n");
     COG_HASH.as_ref().is_some_and(|regex| {

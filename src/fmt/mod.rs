@@ -636,6 +636,7 @@ pub(crate) fn has_formatter(rel: &str) -> bool {
     Kind::detect(rel).is_some()
 }
 
+pub(crate) const HOLDS_NUL: &str = "contains a NUL byte";
 pub(crate) const NOT_UTF8: &str = "could not be read as UTF-8 text";
 
 pub(crate) fn left_unformatted(reason: &str) -> String {
@@ -771,7 +772,7 @@ fn why_not_text(root: &Path, path: &str) -> Option<&'static str> {
         return (!engine::is_video(&bytes)).then_some(NOT_UTF8);
     }
     Some(if bytes.contains(&0) {
-        "contains a NUL byte"
+        HOLDS_NUL
     } else {
         "names another encoding than UTF-8"
     })

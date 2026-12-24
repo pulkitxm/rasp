@@ -48,10 +48,11 @@ pub(crate) enum Keep {
     TestData,
     Minified,
     Mapped,
+    Foreign,
 }
 
 impl Keep {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Encrypted,
         Self::Signed,
         Self::Listed,
@@ -70,6 +71,7 @@ impl Keep {
         Self::TestData,
         Self::Minified,
         Self::Mapped,
+        Self::Foreign,
     ];
 
     const fn names(self) -> (&'static str, &'static str) {
@@ -103,6 +105,10 @@ impl Keep {
             Self::Mapped => (
                 "source maps or tied to one",
                 "not fixed: a source map or a file tied to one",
+            ),
+            Self::Foreign => (
+                "in another encoding than UTF-8",
+                "not fixed: a file in another encoding than UTF-8",
             ),
         }
     }
@@ -569,7 +575,11 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         && match ext {
             "html" | "htm" => loud && says_licence(text),
             "md" | "markdown" => is_exact || grants(text),
-            _ => Lang::detect(name) == Lang::Text && (is_exact || says_licence(text)),
+            _ => {
+                Lang::detect(name) == Lang::Text
+                    && !literals::is_code(ext)
+                    && (is_exact || says_licence(text))
+            }
         }
 }
 
@@ -786,7 +796,7 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         return Some(Keep::Signed);
     }
     let head = head(text);
-    if !prose && own_hash::holds_own(text, head) {
+    if own_hash::holds_a_cog_block(text) || !prose && own_hash::holds_own(text, head) {
         return Some(Keep::Hashed);
     }
     if lang == Lang::Text && !prose && listed::is_checksum_list(text) {

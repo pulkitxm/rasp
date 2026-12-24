@@ -274,6 +274,8 @@ mod checker {
         lossless: bool,
     }
 
+    const MOST_ROUNDS: usize = 5;
+
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         decode(engine::read_bytes(path)?, explicit, policy)
     }
@@ -317,6 +319,16 @@ mod checker {
                     lossless: false,
                 }
             }
+        }
+    }
+
+    fn is_odd_utf16(bytes: &[u8]) -> bool {
+        use content_inspector::ContentType;
+
+        match content_inspector::inspect(bytes) {
+            ContentType::UTF_16LE => encoding_rs::UTF_16LE.decode_with_bom_removal(bytes).1,
+            ContentType::UTF_16BE => encoding_rs::UTF_16BE.decode_with_bom_removal(bytes).1,
+            _ => false,
         }
     }
 
@@ -448,7 +460,9 @@ mod checker {
                             .is_some_and(|bytes| content_inspector::inspect(bytes).is_binary());
                         let reason = bytes
                             .as_deref()
-                            .filter(|_| is_binary && !*explicit && !policy.binary)
+                            .filter(|bytes| {
+                                (is_binary || is_odd_utf16(bytes)) && !*explicit && !policy.binary
+                            })
                             .and_then(|bytes| engine::why_unread(&rel, bytes));
                         let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
                         let mut found = diagnose(path, &rel, level, &resolved, source);
@@ -468,25 +482,32 @@ mod checker {
                 let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
                     return cached;
                 };
-                let found = tagged(find(&rel, &text, &resolved), level);
-                let edits = engine::wanted_fixes(&text, &found);
-                let count = edits.len();
-                let Some(updated) = engine::apply_fixes(&text, edits)
-                    .filter(|_| lossless)
-                    .filter(|updated| {
-                        let saved =
-                            engine::overwrite(path, &text, updated, crate::keep::Change::Content)
-                                .map_err(|error| engine::Unsaved::new(path, error));
-                        saved
-                            .map_err(|error| {
-                                unsaved
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
-                            })
-                            .is_ok()
-                    })
-                else {
+                let mut count = 0;
+                let mut latest = None;
+                for _ in 0..MOST_ROUNDS {
+                    let now = latest.as_ref().unwrap_or(&text);
+                    let found = tagged(find(&rel, now, &resolved), level);
+                    let edits = engine::wanted_fixes(now, &found);
+                    let more = edits.len();
+                    let Some(next) = engine::apply_fixes(now, edits) else {
+                        break;
+                    };
+                    count += more;
+                    latest = Some(next);
+                }
+                let Some(updated) = latest.filter(|_| lossless).filter(|updated| {
+                    let saved =
+                        engine::overwrite(path, &text, updated, crate::keep::Change::Content)
+                            .map_err(|error| engine::Unsaved::new(path, error));
+                    saved
+                        .map_err(|error| {
+                            unsaved
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push(engine::ToolFailure::new("spell", &error.into()));
+                        })
+                        .is_ok()
+                }) else {
                     return cached;
                 };
                 _ = fixed_files.fetch_add(1, Ordering::Relaxed);

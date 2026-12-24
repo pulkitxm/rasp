@@ -606,3 +606,181 @@ fn text_that_starts_like_a_pdf_is_checked() {
     assert!(said.contains("b.txt"), "{said}");
     assert!(!said.contains("c.ai"), "{said}");
 }
+
+#[test]
+fn a_file_in_another_encoding_is_named_as_not_fixed() {
+    let dir = project(&[("a.js", b"// Ren\xe9\nlet a = 1;  \n")]);
+    let reason = "not fixed: a file in another encoding than UTF-8";
+    expect(dir.path(), &["check"], 0, "trailing whitespace");
+    expect(dir.path(), &["check", "--fix"], 1, reason);
+    expect(dir.path(), &["check", "--fix", "-q"], 1, "a.js");
+    let answers = ask_mcp(dir.path(), &[("fix", json!({}))]);
+    assert!(
+        answers[0]["left_alone"].to_string().contains("a.js"),
+        "{answers:?}"
+    );
+}
+
+#[test]
+fn spell_names_utf16_that_it_cannot_decode() {
+    let odd = [&b"\xff\xfe"[..], b"/\0/\0 \0a\0", b"x"].concat();
+    let dir = project(&[("odd.js", &odd)]);
+    expect(dir.path(), &["spell"], 2, "odd.js");
+}
+
+#[test]
+fn json_with_a_byte_order_mark_is_valid() {
+    let dir = project(&[("a.json", b"\xef\xbb\xbf{\"a\": 1}\n")]);
+    expect(dir.path(), &["check"], 0, "no problems");
+    std::fs::write(dir.path().join("a.json"), b"\xef\xbb\xbf{\n\"a\" 1}\n").unwrap();
+    expect(dir.path(), &["check"], 1, "2:5");
+}
+
+#[test]
+fn a_blank_after_an_escape_character_stays() {
+    let power = "Get-ChildItem `\n  -Path x ` \nWrite-Host \"b\"\n";
+    let batch = "echo a ^ \necho b\n";
+    let dir = project(&[
+        ("a.ps1", power.as_bytes()),
+        ("a.cmd", batch.as_bytes()),
+        ("a.js", b"let a = `b`  \n"),
+    ]);
+    let said = heard(
+        dir.path(),
+        &["check", "--fix"],
+        0,
+        "the next line would join this one",
+    );
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert_eq!(read("a.ps1"), power, "{said}");
+    assert_eq!(read("a.cmd"), batch, "{said}");
+    assert_eq!(read("a.js"), "let a = `b`\n", "{said}");
+}
+
+#[test]
+fn a_cog_block_with_a_checksum_is_left_alone_in_prose() {
+    let output = "* one \n* two\n";
+    let block = format!(
+        "<!-- [[[cog\nimport cog\ncog.outl(\"* one \")\ncog.outl(\"* two\")\n]]] -->\n{output}<!-- [[[end]]] (sum: ySCsEabxNw) -->\n"
+    );
+    let dir = project(&[
+        ("README.md", block.as_bytes()),
+        ("a.rst", block.as_bytes()),
+        ("a.txt", block.as_bytes()),
+    ]);
+    expect(dir.path(), &["fmt"], 1, "README.md");
+    expect(dir.path(), &["check", "--fix"], 1, "a.rst");
+    for name in ["README.md", "a.rst", "a.txt"] {
+        let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(now, block, "{name}");
+    }
+}
+
+#[test]
+fn text_with_a_nul_byte_on_the_input_of_fmt_stays() {
+    let dir = project(&[]);
+    for name in ["a.sh", "a.md"] {
+        let mut child = command(dir.path(), &["fmt", "--stdin-filepath", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let text = b"x=1\n#\0b\n";
+        child.stdin.take().unwrap().write_all(text).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{name}");
+        assert_eq!(output.stdout, text, "{name}");
+        assert!(said(&output).contains("NUL byte"), "{name}");
+    }
+}
+
+#[test]
+fn code_that_a_licence_name_covers_is_fixed() {
+    let text = b"// Copyright (c) 2024 Acme Inc.\na  \n";
+    let dir = project(&[("copyright.dart", text), ("app_notice.lua", text)]);
+    expect(dir.path(), &["check", "--fix"], 0, "fixed 2 problems");
+}
+
+#[test]
+fn a_dependency_of_rust_that_is_used_or_named_by_a_feature_stays() {
+    let manifest = |features: &str| {
+        format!(
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n{features}\n[dependencies]\nlog = {{ version = \"0.4\", optional = true }}\n"
+        )
+    };
+    let unused = "fn main() {}\n";
+    let cases = [
+        ("", "fn f() { ::log::info!(\"a\"); }\n"),
+        ("", "fn f(x: Vec<::log::T>) {}\n"),
+        ("", "impl A for ::log::T {}\n"),
+        ("", "use {log, std::fmt};\n"),
+        ("", "use {std::{fmt, io}, log};\n"),
+        ("", "use {std::fmt, r#log};\n"),
+        ("", "use /* a */ log /* b */ as _;\n"),
+        ("[features]\ndefault = [\"log/std\"]", unused),
+        ("[features]\nx = [\"dep:log\"]", unused),
+        ("[features]\nx = [\"log?/std\"]", unused),
+        ("[features]\nx = [\"log\"]", unused),
+    ];
+    for (features, code) in cases {
+        let manifest = manifest(features);
+        let dir = project(&[
+            ("Cargo.toml", manifest.as_bytes()),
+            ("src/main.rs", code.as_bytes()),
+        ]);
+        expect(dir.path(), &["deadcode", "--fix"], 0, "");
+        let now = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
+        assert_eq!(now, manifest, "{features} {code}");
+    }
+    for code in [
+        unused,
+        "use {std::log, a::{log}};\n",
+        "fn f() { a::log::b(); }\n",
+    ] {
+        let manifest = manifest("[features]\nlog = []\nx = [\"log\"]");
+        let dir = project(&[
+            ("Cargo.toml", manifest.as_bytes()),
+            ("src/main.rs", code.as_bytes()),
+        ]);
+        expect(dir.path(), &["deadcode"], 1, "log");
+    }
+}
+
+#[test]
+fn a_config_with_only_comments_is_a_config() {
+    let dir = project(&[
+        ("package.json", br#"{"name":"a","main":"a.js"}"#),
+        ("a.js", b"import './b.js';\n"),
+        ("b.js", b"console.log(1);\n"),
+        ("tsconfig.json", b"// nothing\n/* here */\n"),
+    ]);
+    expect(dir.path(), &["deadcode"], 0, "");
+}
+
+#[test]
+fn an_agent_is_told_that_a_file_is_too_large_to_fix() {
+    let large = "let a = 1;  \n".repeat(900_000);
+    let dir = project(&[("big.js", large.as_bytes())]);
+    let answers = ask_mcp(dir.path(), &[("fix", json!({"dry_run": true}))]);
+    assert!(
+        answers[0]["failed"].to_string().contains("big.js"),
+        "{answers:?}"
+    );
+}
+
+#[test]
+fn a_bracket_that_closes_at_its_key_is_yaml() {
+    for (before, after) in [
+        ("t: [\n  \"x\",\n]\n", "t: [\"x\"]\n"),
+        (
+            "a:\n  - b: {\n      \"x\": 1,\n    }\n",
+            "a:\n  - b: { \"x\": 1 }\n",
+        ),
+    ] {
+        let dir = project(&[("a.yml", before.as_bytes())]);
+        expect(dir.path(), &["fmt"], 0, "");
+        let now = std::fs::read_to_string(dir.path().join("a.yml")).unwrap();
+        assert_eq!(now, after);
+    }
+}

@@ -16,7 +16,33 @@ struct Options {
 
 fn read(path: &Path) -> Option<Json> {
     let text = crate::skipped::text(path)?;
-    crate::skipped::parsed(path, &text, json5::from_str(&text))
+    parsed(path, &text)
+}
+
+pub(super) fn parsed(path: &Path, text: &str) -> Option<Json> {
+    let value = json5::from_str(text);
+    if value.is_err() && holds_only_comments(text) {
+        return None;
+    }
+    crate::skipped::parsed(path, text, value)
+}
+
+fn holds_only_comments(text: &str) -> bool {
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        let after = if let Some(line) = rest.strip_prefix("//") {
+            line.split_once('\n').map_or("", |(_, after)| after)
+        } else if let Some((_, after)) = rest
+            .strip_prefix("/*")
+            .and_then(|comment| comment.split_once("*/"))
+        {
+            after
+        } else {
+            return false;
+        };
+        rest = after.trim_start();
+    }
+    true
 }
 
 fn extended(dir: &Path, specifier: &str) -> Option<PathBuf> {

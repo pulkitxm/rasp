@@ -546,3 +546,17 @@ fn a_doubtful_correction_is_only_reported() {
     assert_eq!(texts, [line], "{report}");
     assert!(report.contains("not fixed: it may be a name"), "{report}");
 }
+
+#[test]
+fn one_run_corrects_a_word_beside_another_misspelled_word() {
+    let (word, other) = (the(), ["rec", "ieve"].concat());
+    let (texts, report) = fixed(&[(
+        "a.js",
+        format!("// we {other} {word} thing here in this comment\n"),
+    )]);
+    assert_eq!(
+        texts,
+        ["// we receive the thing here in this comment\n"],
+        "{report}"
+    );
+}

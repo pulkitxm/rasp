@@ -1214,7 +1214,7 @@ impl FilePlan<'_> {
     fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
         let mut found = self.analyze(rel, text, Lang::detect(rel));
         for (rule, _, finding) in &mut found {
-            finding.fix = None;
+            finding.lose_fix(crate::keep::Keep::Foreign.note());
             if matches!(rule.as_str(), "json-syntax" | "toml-syntax") {
                 "it is not UTF-8 text, so it cannot be parsed".clone_into(&mut finding.message);
             }
@@ -1413,15 +1413,30 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
+    let file = plan.for_file(rel);
+    let len = std::fs::metadata(path).map_or(0, |about| about.len());
+    if len > crate::skipped::MAX_BYTES && len > file.options.max_bytes {
+        if starts_as_text(path, rel) {
+            _ = crate::skipped::too_large(path, len);
+        }
+        return None;
+    }
     let text = match contents(rel, read_bytes(path)?) {
         Contents::Text(text) => text,
         Contents::Unread(reason) => {
             crate::skipped::unchecked(path, &reason);
             return None;
         }
-        Contents::Damaged(_) | Contents::Binary => return None,
+        Contents::Damaged(text) => {
+            let found = file.analyze(rel, &text, Lang::detect(rel));
+            if found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
+                crate::keep::note_left(path, crate::keep::Keep::Foreign);
+            }
+            return None;
+        }
+        Contents::Binary => return None,
     };
-    let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
+    let found = file.analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
     let messages = || found.iter().map(|(_, _, finding)| &finding.message);
     let has_a_fix =
@@ -1435,19 +1450,27 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
 
 pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
-    let mut result = text.to_owned();
+    let mut wanted = Vec::with_capacity(edits.len());
     let mut floor = usize::MAX;
     for edit in edits {
         if edit.end > floor
             || edit.start > edit.end
-            || !result.is_char_boundary(edit.start)
-            || !result.is_char_boundary(edit.end)
+            || !text.is_char_boundary(edit.start)
+            || !text.is_char_boundary(edit.end)
         {
             continue;
         }
-        result.replace_range(edit.start..edit.end, &edit.replacement);
         floor = edit.start;
+        wanted.push(edit);
     }
+    let mut result = String::with_capacity(text.len());
+    let mut done = 0;
+    for edit in wanted.iter().rev() {
+        result.push_str(text.get(done..edit.start).unwrap_or(""));
+        result.push_str(&edit.replacement);
+        done = edit.end;
+    }
+    result.push_str(text.get(done..).unwrap_or(""));
     (result != text).then_some(result)
 }
 

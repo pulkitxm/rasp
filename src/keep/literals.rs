@@ -351,6 +351,10 @@ fn other(ext: &str) -> Option<Grammar> {
     })
 }
 
+pub(super) fn is_code(ext: &str) -> bool {
+    other(ext).is_some() || PLAIN.contains(&ext)
+}
+
 fn rare(ext: &str) -> Option<Grammar> {
     Some(match ext {
         "vb" | "vbs" | "bas" => Grammar {

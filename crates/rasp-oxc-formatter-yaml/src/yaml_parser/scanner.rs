@@ -590,7 +590,7 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        if self.col.cast_signed() < self.indent {
+        if self.col.cast_signed() < self.indent && !self.closes_at_the_indent_of_its_key() {
             return Err(self.error(ErrorKind::UnexpectedIndicator, self.pos));
         }
 
@@ -1511,6 +1511,15 @@ impl<'a> Scanner<'a> {
             self.indents.push(Indent { indent: self.indent, needs_block_end: false });
             self.indent += 1;
         }
+    }
+
+    fn closes_at_the_indent_of_its_key(&self) -> bool {
+        self.flow_level == 1
+            && matches!(self.peek(), b']' | b'}')
+            && self
+                .indents
+                .last()
+                .is_some_and(|x| !x.needs_block_end && self.col.cast_signed() >= x.indent)
     }
 
     /// Unroll all indents created with [`Self::roll_one_col_indent`].
