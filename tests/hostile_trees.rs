@@ -6,7 +6,10 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-const TIMEOUT: Duration = Duration::from_secs(120);
+#[path = "support/effort.rs"]
+mod effort;
+
+const MOST_WORK: Duration = Duration::from_mins(5);
 const BIG_FILE: u64 = 200 * 1024 * 1024;
 const MANY_FILES: usize = 100_000;
 
@@ -367,7 +370,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Stamp> {
 struct Run {
     code: Option<i32>,
     output: String,
-    timed_out: bool,
+    endless: Option<effort::Endless>,
     elapsed: Duration,
 }
 
@@ -417,25 +420,14 @@ fn run(root: &Path, home: &Path, command: &Cmd) -> Run {
         text
     });
     let started = Instant::now();
-    let mut timed_out = false;
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if started.elapsed() > TIMEOUT {
-            timed_out = true;
-            drop(child.kill());
-            break child.wait().unwrap();
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let ended = effort::end_of(&mut child, MOST_WORK);
     let elapsed = started.elapsed();
     let mut output = String::from_utf8_lossy(&out.join().unwrap()).into_owned();
     output.push_str(&String::from_utf8_lossy(&err.join().unwrap()));
     Run {
-        code: status.code(),
+        code: ended.ok().and_then(|status| status.code()),
         output,
-        timed_out,
+        endless: ended.err(),
         elapsed,
     }
 }
@@ -448,13 +440,17 @@ fn verdict(
     run: &Run,
 ) -> Vec<String> {
     let mut problems = Vec::new();
-    if run.timed_out {
-        problems.push(format!("timeout after {}s", TIMEOUT.as_secs()));
+    match run.endless {
+        Some(effort::Endless::Works) => {
+            problems.push(format!("endless, it worked for over {MOST_WORK:?}"));
+        }
+        Some(effort::Endless::Waits) => problems.push("stuck, it did no work at all".to_owned()),
+        None => {}
     }
     if run.code == Some(101) || run.output.contains("panicked at") {
         problems.push("panic".to_owned());
     }
-    if run.code.is_none() && !run.timed_out {
+    if run.code.is_none() && run.endless.is_none() {
         problems.push("killed by a signal".to_owned());
     }
     let after = snapshot(root);

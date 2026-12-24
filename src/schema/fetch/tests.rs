@@ -237,7 +237,7 @@ fn a_cached_schema_is_whole_while_others_fetch_it() {
         for stream in listener.incoming() {
             let (mut stream, reply) = (stream.unwrap(), reply.clone());
             drop(std::thread::spawn(move || {
-                _ = read_request(&mut stream);
+                drop(read_request(&mut stream));
                 stream.write_all(reply.as_bytes()).unwrap();
             }));
         }

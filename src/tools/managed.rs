@@ -407,6 +407,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         use std::process::Command;
 
+        use crate::process_tree::ProcessTree;
+
         let dir = tempfile::tempdir().unwrap();
         let tool = dir.path().join("tool");
         std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
@@ -419,12 +421,12 @@ mod tests {
         );
         let mut writer = Some(writer);
         let mut attempts = 0;
-        let mut child = super::retry_while_busy(Duration::ZERO, || {
+        let mut child = retry_while_busy(Duration::ZERO, || {
             attempts += 1;
             if attempts == 3 {
                 drop(writer.take());
             }
-            super::ProcessTree::spawn(&mut Command::new(&tool))
+            ProcessTree::spawn(&mut Command::new(&tool))
         })
         .unwrap();
         assert!(attempts >= 3, "{attempts} attempts");

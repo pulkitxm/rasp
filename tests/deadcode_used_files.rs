@@ -2,7 +2,10 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+#[path = "support/effort.rs"]
+mod effort;
 
 const APP: &str = "{\"name\":\"app\",\"type\":\"module\",\"main\":\"index.js\"}";
 const EMPTY: &str = "export {};\n";
@@ -939,15 +942,8 @@ fn ends_soon(files: &[(&str, &str)]) {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let started = Instant::now();
-    while child.try_wait().unwrap().is_none() {
-        if started.elapsed() > Duration::from_secs(30) {
-            child.kill().unwrap();
-            drop(child.wait());
-            panic!("rasp deadcode took more than 30 seconds");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let ended = effort::end_of(&mut child, Duration::from_secs(30));
+    assert!(ended.is_ok(), "rasp deadcode does not end: {ended:?}");
 }
 
 #[test]
