@@ -1154,6 +1154,10 @@ impl Tidy<'_> {
             .dir()
             .filter(|_| request.flags == Flags::Listed);
         if let Some(dir) = listed {
+            if let Some(language) = unknown_to_clang(rel) {
+                args.push(format!("--extra-arg-before=-x{language}"));
+                args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
+            }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
             args.push(rel.to_owned());
             return args;

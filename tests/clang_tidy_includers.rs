@@ -112,6 +112,48 @@ fn a_part_beside_c_sources_of_a_compile_database_is_read_as_its_own_language() {
 }
 
 #[test]
+fn headers_with_an_extension_clang_does_not_know_keep_the_command_the_database_lists_for_them() {
+    let header = |language: &str| {
+        format!(
+            "#pragma once\n#include \"limit.h\"\n#if LIMIT != 3 || !{language}\n#error \"read without its command\"\n#endif\n{SLIP}"
+        )
+    };
+    let (dir, root) = project(&[
+        ("one.h++", header("defined(__cplusplus)").as_bytes()),
+        ("two.cuh", header("defined(__CUDA__)").as_bytes()),
+        ("include/limit.h", b"#define LIMIT (3 + EXTRA)\n"),
+    ]);
+    let names = ["one.h++", "two.cuh"];
+    let database = serde_json::Value::from_iter(names.map(|name| {
+        serde_json::json!({
+            "directory": root,
+            "file": name,
+            "arguments": ["clang++", "-Iinclude", "-DEXTRA=0", "-c", name],
+        })
+    }));
+    std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &names, cache);
+        assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+        assert!(linted.errors().is_empty(), "{:?}", linted.found);
+        for name in names {
+            assert_eq!(linted.lines(RULE, name), [7], "{name}: {:?}", linted.found);
+            assert!(
+                linted
+                    .lines(
+                        "clang-tidy/clang-diagnostic-pragma-once-outside-header",
+                        name
+                    )
+                    .is_empty(),
+                "{name}: {:?}",
+                linted.found
+            );
+        }
+    }
+}
+
+#[test]
 fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_project() {
     let (_dir, root) = project(&[
         ("src/part.h++", PART.as_bytes()),

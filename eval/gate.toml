@@ -242,11 +242,33 @@ rule = "sqruff/LXR"
 issue = 629
 
 [[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "tool failure"
+command = "lint (second run)"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
 repo = "denysdovhan/wtfjs"
 class = "lost finding"
 command = "check"
 rule = "invisible-unicode"
 issue = 466
+
+[[known]]
+repo = "ComicSparks/jasmine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False error of 0.1.6, which read a C++ header named .h as C and did not find the C++ standard library"
 
 [[known]]
 repo = "filp/whoops"
@@ -291,11 +313,27 @@ rule = "mago/str-starts-with"
 issue = 484
 
 [[known]]
+repo = "ggreer/the_silver_searcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read headers alone that take their types from the file that includes them"
+
+[[known]]
 repo = "google/snappy"
 class = "lost finding"
 command = "spell"
 rule = "typos"
 issue = 486
+
+[[known]]
+repo = "google/snappy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+issue = 905
+reason = "False errors of 0.1.6, which read C++ headers named .h as C and did not find the C++ standard library"
 
 [[known]]
 repo = "iamkun/dayjs"
@@ -338,6 +376,20 @@ class = "lost finding"
 command = "lint"
 rule = "sqruff/LXR"
 issue = 629
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "tool failure"
+command = "lint (second run)"
+tools = ["sqruff"]
+issue = 788
 
 [[known]]
 repo = "phpdotenv/phpdotenv"
@@ -389,11 +441,39 @@ rule = "links/broken"
 issue = 753
 
 [[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "tool failure"
+command = "lint (second run)"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
 repo = "codicocodes/dotfyle"
 class = "lost finding"
 command = "lint"
 rule = "links/broken"
 issue = 753
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+issue = 788
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "tool failure"
+command = "lint (second run)"
+tools = ["sqruff"]
+issue = 788
 
 [[known]]
 repo = "midudev/preguntas-entrevista-react"
