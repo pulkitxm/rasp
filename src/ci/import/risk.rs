@@ -1411,7 +1411,7 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
     if let Some(why) = known_risk(called, &after) {
         return Some(Err(why.to_owned()));
     }
-    if known::is_installed(file) {
+    if !is_shell && known::is_installed(file) {
         let mut words = after;
         words.insert(0, called.to_owned());
         return Some(judged(risk_of_words(&words, project)));
