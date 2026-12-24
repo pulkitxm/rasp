@@ -36,7 +36,11 @@ fn output_without_a_comment_of_the_file_is_refused_and_the_comment_named() {
         refusal.message,
         "The file stays as it is, or it would lose the comment"
     );
-    let offset = refusal.labels.iter().next().map(oxc_span::LabeledSpan::offset);
+    let offset = refusal
+        .labels
+        .iter()
+        .next()
+        .map(oxc_span::LabeledSpan::offset);
     assert_eq!(
         offset.and_then(|offset| usize::try_from(offset).ok()),
         TEXT.find("/*")

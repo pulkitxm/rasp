@@ -148,6 +148,7 @@ pub fn format_to_ir<'a>(
     let allocator = session.allocator();
 
     // The code, and the host's text it ends in, if any
+    let code_text = source_text;
     let (source_text, host_suffix) = print::split_host_suffix(source_text, root)?;
     let host_suffix: &str = allocator.alloc_str(host_suffix);
 
@@ -212,16 +213,35 @@ pub fn format_to_ir<'a>(
     );
 
     if let Some(comment) = js_context.comments().comment_that_can_split_code() {
-        let printed = print_copy(&ir, js_context.options(), allocator)?;
-        let printed = printed.strip_suffix(host_suffix).unwrap_or(&printed);
-        let code = format!("{prefix}{source_text}{suffix}");
-        let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
-        let comment = Span::new(
-            comment.start.saturating_sub(prefix_len),
-            comment.end.saturating_sub(prefix_len),
-        );
-        StatementCheck::of_embedded(comment, &code, source_type)
-            .check(&format!("{prefix}{printed}{suffix}"))?;
+        if js_context.host_text().is_some() {
+            // The printed markup is the host's and does not parse: the code with its mask tells the same
+            let masked = format_to_ir(
+                session,
+                code_text,
+                source_type,
+                js_context.options().clone(),
+                root,
+                embedded_in,
+                None,
+            );
+            if let Err(EmbeddedError::Unformattable(error)) = masked
+                && StatementCheck::is_refusal(&error)
+            {
+                return Err(error.into());
+            }
+        } else {
+            let printed = print_copy(&ir, js_context.options(), allocator)?;
+            let printed = printed.strip_suffix(host_suffix).unwrap_or(&printed);
+            let code = format!("{prefix}{source_text}{suffix}");
+            let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
+            let comment = Span::new(
+                comment.start.saturating_sub(prefix_len),
+                comment.end.saturating_sub(prefix_len),
+            );
+            let (prefix, suffix) = print::printed_root_wrapper(root, printed);
+            StatementCheck::of_embedded(comment, &code, source_type)
+                .check(&format!("{prefix}{printed}{suffix}"))?;
+        }
     }
     // Losing a comment is worse than leaving the code as written
     if js_context.comments().first_lost().is_some() {

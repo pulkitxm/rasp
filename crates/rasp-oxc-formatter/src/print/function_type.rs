@@ -1,4 +1,5 @@
 use oxc_ast::ast::*;
+use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -12,7 +13,7 @@ use crate::{
     write,
 };
 
-use super::FormatWrite;
+use super::{FormatWrite, write_optional_marker};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSFunctionType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
@@ -79,7 +80,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
             }
             format_property_key(&self.key(), f);
             if self.optional() {
-                write!(f, "?");
+                let is_generic = self.type_parameters.is_some();
+                let end = if is_generic { self.key.span().end } else { self.params.span.start };
+                write_optional_marker(end, f);
             }
 
             let format_type_parameters = self.type_parameters().memoized();
@@ -141,7 +144,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatReturnType<'_, 'a> {
             self.0.parent(),
             AstNodes::TSFunctionType(_) | AstNodes::TSConstructorType(_)
         ) && f.comments().has_comment_before(self.0.span.start);
-        write!(f, [maybe_space(is_behind_comment), FormatNodeWithoutTrailingComments(self.0)]);
+        write!(f, [maybe_space(is_behind_comment)]);
+        if matches!(self.0.parent(), AstNodes::TSMethodSignature(_)) {
+            write!(f, [self.0]);
+        } else {
+            write!(f, [FormatNodeWithoutTrailingComments(self.0)]);
+        }
     }
 }
 

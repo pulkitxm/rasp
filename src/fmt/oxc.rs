@@ -271,26 +271,32 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         )
         .and_then(print),
     };
-    refused.into_result()?;
+    refused.into_result(text)?;
     result.map_err(|error| anyhow!(describe(&error, text)))
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Refused(Arc<OnceLock<String>>);
+pub(super) struct Refused(Arc<OnceLock<(OxcDiagnostic, String)>>);
 
 impl Refused {
     pub(super) fn note(&self, error: &EmbeddedError, code: &str) {
         if let EmbeddedError::Unformattable(error) = error
             && StatementCheck::is_refusal(error)
         {
-            let _ = self
-                .0
-                .get_or_init(|| format!("{} of embedded code", describe(error, code)));
+            let _ = self.0.get_or_init(|| (error.clone(), code.to_owned()));
         }
     }
 
-    pub(super) fn into_result(self) -> Result<()> {
-        self.0.get().map_or(Ok(()), |refusal| bail!("{refusal}"))
+    pub(super) fn into_result(self, text: &str) -> Result<()> {
+        let Some((error, code)) = self.0.get() else {
+            return Ok(());
+        };
+        let mut places = text.match_indices(code.as_str());
+        if let (Some((start, _)), None) = (places.next(), places.next()) {
+            let offset = first_offset(error).unwrap_or_default();
+            bail!("{}{}", error.message, position(text, start + offset));
+        }
+        bail!("{} of embedded code", describe(error, code))
     }
 }
 
@@ -366,23 +372,24 @@ fn unterminated_quote(error: &OxcDiagnostic) -> Option<usize> {
     usize::try_from(error.labels.iter().next()?.offset()).ok()
 }
 
-fn describe(error: &OxcDiagnostic, text: &str) -> String {
-    let message = error.message.to_string();
-    let Some(offset) = error
-        .labels
-        .iter()
-        .next()
-        .map(|label| usize::try_from(label.offset()).unwrap_or(usize::MAX))
-    else {
-        return message;
-    };
+fn first_offset(error: &OxcDiagnostic) -> Option<usize> {
+    let label = error.labels.iter().next()?;
+    Some(usize::try_from(label.offset()).unwrap_or(usize::MAX))
+}
+
+fn position(text: &str, offset: usize) -> String {
     let before = text
         .as_bytes()
         .get(..offset.min(text.len()))
         .unwrap_or_default();
     let line = memchr::memchr_iter(b'\n', before).count() + 1;
     let column = before.len() - memchr::memrchr(b'\n', before).map_or(0, |at| at + 1) + 1;
-    format!("{message} at {line}:{column}")
+    format!(" at {line}:{column}")
+}
+
+fn describe(error: &OxcDiagnostic, text: &str) -> String {
+    let place = first_offset(error).map(|offset| position(text, offset));
+    format!("{}{}", error.message, place.unwrap_or_default())
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {

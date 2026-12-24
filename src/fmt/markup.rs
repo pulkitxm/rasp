@@ -53,7 +53,7 @@ pub(super) fn format_svelte(
             },
             &embed::always_plain,
         );
-        embedder.into_refusal()?;
+        embedder.into_refusal(text)?;
         formatted
     };
     #[cfg(not(feature = "js"))]
@@ -134,8 +134,8 @@ mod embed {
             }
         }
 
-        pub(super) fn into_refusal(self) -> Result<()> {
-            self.refused.into_result()
+        pub(super) fn into_refusal(self, text: &str) -> Result<()> {
+            self.refused.into_result(text)
         }
 
         pub(super) fn format(
