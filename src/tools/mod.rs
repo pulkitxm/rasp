@@ -700,7 +700,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if links::is_markdown(name) {
         return Some(Linter::Lychee);
     }
-    if cfamily::is_c_family(name) {
+    if cfamily::is_c_family(name) && !cfamily::is_include_fragment(name) {
         return Some(Linter::ClangTidy);
     }
     if java::is_java(name) {
