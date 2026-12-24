@@ -102,7 +102,9 @@ fn without_halves(mut note: Notification) -> Notification {
     if note.method == "textDocument/didChange"
         && let Some(changes) = note.params.get_mut("contentChanges")
         && let Some(list) = changes.as_array()
-        && list.iter().any(|change| change.get("range").is_some())
+        && list
+            .iter()
+            .any(|change| change.get("range").is_some_and(Value::is_object))
     {
         *changes = Value::from("half a character");
     }

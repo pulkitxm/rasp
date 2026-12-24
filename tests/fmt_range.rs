@@ -243,17 +243,24 @@ fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
 #[test]
 fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
     let dir = messy_repo();
-    for (name, text, reason) in [
-        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte"),
-        (
-            "b.js",
-            b"let a  = '\xe9'\n",
-            "could not be read as UTF-8 text",
-        ),
+    std::fs::write(dir.path().join(".prettierignore"), "gen/\n").unwrap();
+    let latin = &b"let a  = '\xe9'\n"[..];
+    let unread = "could not be read as UTF-8 text";
+    for (name, text, reason, code) in [
+        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte", 2),
+        ("b.js", latin, unread, 2),
+        ("gen/a.js", latin, unread, 0),
     ] {
         for flag in ["--check", "--diff", "-l"] {
             let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-                .args(["fmt", flag, "--stdin-filepath", name])
+                .args([
+                    "fmt",
+                    flag,
+                    "--log-level",
+                    "error",
+                    "--stdin-filepath",
+                    name,
+                ])
                 .current_dir(dir.path())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -262,9 +269,10 @@ fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
                 .unwrap();
             child.stdin.take().unwrap().write_all(text).unwrap();
             let output = child.wait_with_output().unwrap();
-            assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+            assert_eq!(output.status.code(), Some(code), "{flag}: {output:?}");
             let said = String::from_utf8_lossy(&output.stderr).into_owned();
-            assert!(said.contains(&format!("{name} {reason}")), "{said}");
+            let wanted = format!("error: {name} {reason}");
+            assert_eq!(said.contains(&wanted), code == 2, "{said}");
         }
     }
 }
@@ -285,7 +293,8 @@ fn a_range_of_python_takes_whole_lines() {
     let dir = messy_repo();
     let line = |at: usize, spaces: &str| format!("x{at}{spaces}= {at}\n");
     let text: String = (1..=3).map(|at| line(at, "  ")).collect();
-    for text in [text.as_str(), text.trim_end()] {
+    let marked = format!("\u{feff}{text}");
+    for text in [text.as_str(), text.trim_end(), &marked] {
         for (first, last) in [(1, 1), (2, 2), (2, 3), (3, 3), (1, 3), (3, 9)] {
             let range = format!("{first}-{last}");
             let args = ["fmt", "--stdin-filepath", "a.py", "--range", &range];
@@ -295,7 +304,9 @@ fn a_range_of_python_takes_whole_lines() {
             let is_in = |at: usize| (first..=last).contains(&at);
             let spaces = |at| if is_in(at) { " " } else { "  " };
             let wanted: String = (1..=3).map(|at| line(at, spaces(at))).collect();
-            assert_eq!(updated.trim_end(), wanted.trim_end(), "{range}");
+            let (mark, body) = updated.split_at(updated.find('x').unwrap());
+            assert_eq!(body.trim_end(), wanted.trim_end(), "{range}");
+            assert_eq!(mark.is_empty(), text.starts_with('x'), "{range}");
         }
     }
 }
