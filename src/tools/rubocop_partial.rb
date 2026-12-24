@@ -165,8 +165,18 @@ module Partial
       DIRECTIVES & @known | missing.flat_map { |name| own_cops(name).to_a }
     end
 
+    def own_path?(name, path)
+      path.to_s.tr('/', '-') == name.to_s.tr('/', '-')
+    end
+
+    def no_plugins
+      (present & missing - local).reject do |name|
+        Gem.loaded_specs[name].metadata.key?('default_lint_roller_plugin')
+      end
+    end
+
     def outdated
-      (present & missing - NO_PLUGIN_YET).select { |name| own_cops(name) }
+      (no_plugins - NO_PLUGIN_YET).select { |name| own_cops(name) }
     end
 
     def corrects?(cop)
@@ -215,7 +225,7 @@ module Partial
         'missing' => missing,
         'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - present - local,
         'outdated' => outdated,
-        'no_plugins' => (present & missing) - outdated,
+        'no_plugins' => no_plugins - outdated,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => skipped,
@@ -246,8 +256,8 @@ module Partial
     def resolve_plugins(config, plugins)
       Array(plugins).flat_map do |plugin|
         name, settings = plugin.is_a?(Hash) ? plugin.first : plugin
-        path = settings.is_a?(Hash) && settings['require_path']
-        gem = [name, path || name].none? { |part| part.to_s.match?(%r{\A\.|\A/|\A[A-Za-z]:}) }
+        path = (settings.is_a?(Hash) && settings['require_path']) || name
+        gem = !name.to_s.match?(%r{\A[.~/]|\A[A-Za-z]:}) && Partial.own_path?(name, path)
         Partial.local << name unless gem
         Array(Partial.attempt(name, gem: gem) { super(config, [plugin]) })
       end

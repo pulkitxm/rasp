@@ -808,8 +808,13 @@ fn a_gem_that_is_no_plugin_belongs_under_require() {
 
 #[test]
 fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
-    for name in ["rubocop-rake", "rubocop-rails"] {
-        let config = format!("plugins:\n  - {name}:\n      require_path: ./lib/mine\n{QUIET}");
+    for (name, path) in [
+        ("rubocop-rake", "./lib/mine"),
+        ("rubocop-rails", "./lib/mine"),
+        ("rubocop-rake", "lib/mine"),
+        ("rubocop-performance", "~/acme/plugin"),
+    ] {
+        let config = format!("plugins:\n  - {name}:\n      require_path: {path}\n{QUIET}");
         for mine in [None, Some("require 'acme_core'\n")] {
             let mut files = vec![(".rubocop.yml", &*config), ("a.rb", UGLY)];
             files.extend(mine.map(|text| ("lib/mine.rb", text)));
@@ -823,4 +828,16 @@ fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
             assert_eq!(project.read("a.rb"), UGLY);
         }
     }
+    let config = format!("plugins:\n  - rubocop-rake:\n      require_path: rubocop/rake\n{QUIET}");
+    let Some(project) = with(&config) else {
+        return;
+    };
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+    let shown = project.rasp(&["lint", "."]);
+    assert!(
+        shown.text.contains("gem install rubocop-rake"),
+        "{}",
+        shown.text
+    );
 }
