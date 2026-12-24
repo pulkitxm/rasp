@@ -133,18 +133,10 @@ fn namespace(
             key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
-            key.tool(&tools::kotlin::KTLINT)?;
-            key.binary(tools::kotlin::java()?)?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
                 project_formatter::formats_kotlin(path).to_string()
             })))?;
-            key.env(&[
-                "KTLINT_",
-                "JAVA_TOOL_OPTIONS",
-                "JDK_JAVA_OPTIONS",
-                "_JAVA_OPTIONS",
-            ]);
         }
         Formatter::GoogleJavaFormat => {
             tools::java::format_identity(&mut key, files, &config.java)?;

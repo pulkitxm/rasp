@@ -329,11 +329,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 let path = crate::engine::relative(root, file);
                 let mut linted = Linted::default();
                 if let Err(error) = lint_file(file, &path, &mut linted) {
-                    linted.failed.push(FileFailure {
-                        tool: "sqruff",
-                        path,
-                        reason: format!("{error:#}"),
-                    });
+                    linted
+                        .failed
+                        .push(FileFailure::new("sqruff", &path, &error));
                 }
                 linted
             })
@@ -383,6 +381,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         tool: "sqruff",
         path: rel.to_owned(),
         reason: format!("it {reason}"),
+        stopped: false,
     }));
     let misfires = |rule: &str| {
         chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))

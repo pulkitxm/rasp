@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
@@ -117,7 +118,6 @@ fn run(
     let mut command = Command::new(rubocop);
     _ = command.args(args).envs(settings).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
 }
 
 fn asks_for_a_server(dir: &Path) -> bool {
@@ -674,50 +674,63 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if available() {
         for (dir, files) in by_project(root, files) {
             for chunk in files.chunks(256) {
-                if let Err(error) = autocorrect(root, dir, chunk, &mut fixed) {
-                    fixed.fail(error);
-                }
+                super::fix_or_split(
+                    chunk,
+                    &|file| crate::engine::relative(root, file),
+                    &|files, fixed| autocorrect(root, dir, files, fixed),
+                    &mut fixed,
+                );
             }
         }
     }
     fixed
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
     let projects = by_project(root, files);
-    let chunks: Vec<(&Path, &[PathBuf])> = projects
+    let chunks: Vec<(&Path, Vec<String>)> = projects
         .iter()
         .flat_map(|(dir, files)| files.chunks(256).map(|chunk| (*dir, chunk)))
+        .map(|(dir, chunk)| {
+            let rels = chunk.iter().map(|file| crate::engine::relative(root, file));
+            (dir, rels.collect())
+        })
         .collect();
-    let found: Vec<Vec<Found>> = chunks
+    let runs: Vec<_> = chunks
         .par_iter()
-        .map(|(dir, chunk)| lint_chunk(root, dir, chunk))
-        .collect::<Result<_>>()?;
-    Ok(found.into_iter().flatten().collect())
+        .map(|(dir, rels)| {
+            let run = |rels: &[String]| check(root, dir, rels).map(Linted::from);
+            (
+                super::first_of(rels),
+                super::lint_or_split("rubocop", rels, run),
+            )
+        })
+        .collect();
+    super::gather("rubocop", runs)
 }
 
-fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Vec<Found>> {
-    let mut found = Vec::new();
+fn check(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend(chunk.iter().map(|p| argument(dir, p)));
+    args.extend(rels.iter().map(|rel| argument(dir, &root.join(rel))));
     let output = run(
         &args,
         None,
         dir,
         None,
-        crate::child::Limits::per_file(chunk.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };
+    let mut found = Vec::new();
     for file in report.files {
         let path = crate::engine::relative(root, &dir.join(&file.path));
         for offense in file.offenses {
