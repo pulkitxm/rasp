@@ -299,10 +299,10 @@ fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
         "arguments": ["clang++", "-c", "listed.cu"],
     }]);
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
-    for target in ["listed.cu", "."] {
+    for (target, code) in [("listed.cu", 0), (".", 1)] {
         let linted = lint(&root, &[target], None);
         assert_eq!(linted.lines(RULE, "listed.cu"), [2], "{:?}", linted.found);
-        assert!(matches!(linted.code, Some(0 | 2)), "{:?}", linted.code);
+        assert_eq!(linted.code, Some(code));
         assert!(
             !linted
                 .failed
@@ -371,9 +371,9 @@ fn a_cached_part_is_linted_again_when_cpp_starts_to_include_it() {
 fn listed_cuda_sources_keep_their_toolkit_beside_one_without() {
     let source = b"#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
     let names: Vec<String> = (0..24).map(|at| format!("b/{at}.cu")).collect();
-    let listed = names.iter().map(|name| (name.as_str(), &source[..]));
+    let with_toolkit = names.iter().map(|name| (name.as_str(), &source[..]));
     let alone: (&str, &[u8]) = ("a/0.cu", b"#ifdef LISTED\n#error listed\n#endif\nint a;\n");
-    let files: Vec<(&str, &[u8])> = listed.chain([alone]).collect();
+    let files: Vec<(&str, &[u8])> = with_toolkit.chain([alone]).collect();
     let (dir, root) = project(&files);
     let flag = format!("--cuda-path={}", cuda_toolkit(dir.path()).display());
     let entry = |name: &String| {

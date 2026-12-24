@@ -372,3 +372,45 @@ fn a_package_with_options_of_its_own_is_analyzed_beside_any_other() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(found, ["main.dart", "packages/q/lib/a.dart"], "{runs}");
 }
+
+#[test]
+fn a_file_without_a_package_is_left_out_by_a_pattern_of_single_characters() {
+    for pattern in ["**/x?.dart", "**/[xy]y.dart", "[w-y][!a].dart"] {
+        let options = format!("analyzer:\n  exclude: [\"{pattern}\"]\n");
+        let (found, failed, runs) = lint(&[
+            ("analysis_options.yaml", &options),
+            ("a.dart", ""),
+            ("xy.dart", ""),
+        ]);
+        assert_eq!(found, ["a.dart"], "{pattern}");
+        assert!(failed.is_empty(), "{failed:?}");
+        assert!(!runs.contains("xy.dart"), "{runs}");
+    }
+}
+
+#[test]
+fn a_dart_file_that_is_not_utf8_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("bad.dart"), b"int a = 1; // \xe9\n").unwrap();
+    std::fs::write(root.join("good.dart"), "int b = 1; // \u{e9}\n").unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    for (target, code) in [("bad.dart", 2), (".", 1)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", target])
+            .current_dir(&root)
+            .env("RASP_DART", fake_dart(tools.path()))
+            .env("RUNS", tools.path().join("runs"))
+            .env("RASP_CACHE_DIR", tools.path().join("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let expected = "dart could not lint bad.dart: it is not UTF-8 text";
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("good.dart"), "{stderr}");
+        assert_eq!(output.status.code(), Some(code), "{stderr}");
+    }
+}

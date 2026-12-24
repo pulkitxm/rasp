@@ -1772,6 +1772,10 @@ impl External {
                 writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
                 continue;
             }
+            if let Some(unusable) = failure.downcast_ref::<tools::Unusable>() {
+                writeln!(err, "warning: {}", first_line(&unusable.to_string()))?;
+                continue;
+            }
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",

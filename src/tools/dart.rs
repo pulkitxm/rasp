@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
+use regex::Regex;
 use serde::Deserialize;
 
 use super::Found;
@@ -280,28 +281,61 @@ fn reads_unreadable(options: &Path) -> bool {
     option_files(folder).iter().any(|file| is_unreadable(file))
 }
 
-fn excluded(options: &Options) -> Option<globset::GlobSet> {
-    let mut set = globset::GlobSetBuilder::new();
-    let patterns = options.exclude.iter();
-    for pattern in patterns.filter_map(|pattern| understood(pattern)) {
-        if let Ok(glob) = globset::GlobBuilder::new(&pattern)
-            .literal_separator(true)
-            .build()
-        {
-            _ = set.add(glob);
-        }
+struct Excludes {
+    set: globset::GlobSet,
+    by_character: BTreeSet<usize>,
+}
+
+impl Excludes {
+    fn of(&self, folder: &Path, file: &Path) -> impl Iterator<Item = usize> {
+        let rel = file.strip_prefix(folder).unwrap_or_else(|_| Path::new(""));
+        rel.ancestors()
+            .filter(|part| !part.as_os_str().is_empty() && self.set.is_match(part))
+            .flat_map(move |part| {
+                let is_plain = part.as_os_str().is_ascii();
+                let found = self.set.matches(part).into_iter();
+                found.filter(move |at| is_plain || !self.by_character.contains(at))
+            })
     }
-    set.build().ok()
+
+    fn matches(&self, folder: &Path, file: &Path) -> bool {
+        self.of(folder, file).next().is_some()
+    }
+}
+
+fn excluded(options: &Options) -> Option<Excludes> {
+    let mut set = globset::GlobSetBuilder::new();
+    let mut by_character = BTreeSet::new();
+    let patterns = options.exclude.iter();
+    let globs = patterns
+        .filter_map(|pattern| understood(pattern))
+        .filter_map(|pattern| {
+            let mut glob = globset::GlobBuilder::new(&pattern);
+            glob.literal_separator(true).build().ok()
+        });
+    for (at, glob) in globs.enumerate() {
+        if glob.glob().contains(['?', '[']) {
+            _ = by_character.insert(at);
+        }
+        _ = set.add(glob);
+    }
+    Some(Excludes {
+        set: set.build().ok()?,
+        by_character,
+    })
 }
 
 fn understood(pattern: &str) -> Option<String> {
-    let opened = pattern.matches('{').count();
-    let is_read_alike = !pattern.contains(['(', ')', '[', ']', '?', '\\'])
-        && opened == pattern.matches('}').count();
+    static ALIKE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:[^\[\]()\\]|\[[!^]?(?:[0-9A-Za-z_](?:-[0-9A-Za-z_])?)+-?\])*$").ok()
+    });
+    let is_read_alike = ALIKE.as_ref().is_some_and(|alike| alike.is_match(pattern))
+        && pattern.matches('{').count() == pattern.matches('}').count();
     let parts = pattern.split('/').enumerate();
     let parts = parts.filter(|(at, part)| *at == 0 || !part.is_empty());
     let parts: Vec<String> = parts.map(|(_, part)| crossing(part)).collect();
-    is_read_alike.then(|| parts.join("/"))
+    let joined = parts.join("/").replace("[!", "[!/").replace("[^", "[!/");
+    is_read_alike.then_some(joined)
 }
 
 fn crossing(part: &str) -> String {
@@ -323,27 +357,11 @@ fn crossing(part: &str) -> String {
     }
 }
 
-fn matches(set: &globset::GlobSet, folder: &Path, file: &Path) -> bool {
-    file.strip_prefix(folder).is_ok_and(|rel| {
-        rel.ancestors()
-            .filter(|part| !part.as_os_str().is_empty())
-            .any(|part| set.is_match(part))
-    })
-}
-
-fn matching(set: &globset::GlobSet, folder: &Path, file: &Path) -> BTreeSet<usize> {
-    let rel = file.strip_prefix(folder).unwrap_or_else(|_| Path::new(""));
-    rel.ancestors()
-        .filter(|part| !part.as_os_str().is_empty())
-        .flat_map(|part| set.matches(part))
-        .collect()
-}
-
 #[derive(Default)]
-struct Included(BTreeMap<PathBuf, Option<Vec<globset::GlobSet>>>);
+struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
 
 impl Included {
-    fn excludes(&mut self, folder: &Path) -> Option<&[globset::GlobSet]> {
+    fn excludes(&mut self, folder: &Path) -> Option<&[Excludes]> {
         self.0
             .entry(folder.to_path_buf())
             .or_insert_with(|| {
@@ -368,11 +386,9 @@ impl Included {
             let Some(sets) = self.excludes(folder) else {
                 continue;
             };
-            let is_hidden = |set: &globset::GlobSet| {
-                matches(set, folder, file) && {
-                    let ignored = matching(set, folder, target);
-                    !matching(set, folder, file).is_subset(&ignored)
-                }
+            let is_hidden = |set: &Excludes| {
+                let ignored: BTreeSet<usize> = set.of(folder, target).collect();
+                set.of(folder, file).any(|at| !ignored.contains(&at))
             };
             if sets.iter().any(is_hidden) {
                 return true;
@@ -451,13 +467,13 @@ fn option_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn included_excludes(dir: &Path) -> Vec<globset::GlobSet> {
+fn included_excludes(dir: &Path) -> Vec<Excludes> {
     let files = option_files(dir).into_iter().skip(1);
     files.filter_map(|file| excluded(&parsed(&file)?)).collect()
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut options: HashMap<PathBuf, Option<globset::GlobSet>> = HashMap::new();
+    let mut options: HashMap<PathBuf, Option<Excludes>> = HashMap::new();
     files
         .iter()
         .filter(|file| {
@@ -470,7 +486,7 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
                         .entry(dir.to_path_buf())
                         .or_insert_with(|| excluded(&self::options(dir)?))
                         .as_ref()
-                        .is_some_and(|set| matches(set, dir, file))
+                        .is_some_and(|set| set.matches(dir, file))
                 })
         })
         .cloned()
@@ -548,6 +564,17 @@ fn analyzed(output: &Output) -> Result<String> {
         bail!("dart analyze failed: {}", super::reason(output));
     }
     Ok(text)
+}
+
+fn not_text(root: &Path, file: &Path) -> Option<super::FileFailure> {
+    let bytes = std::fs::read(file).ok()?;
+    std::str::from_utf8(&bytes)
+        .is_err()
+        .then(|| super::FileFailure {
+            tool: "dart",
+            path: crate::engine::relative(root, file),
+            reason: "it is not UTF-8 text, and Dart reports nothing for such a file".to_owned(),
+        })
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -663,6 +690,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path: super::shown(root, &path),
             reason,
         })
+        .chain(files.iter().filter_map(|file| not_text(root, file)))
         .collect();
     Ok(linted)
 }
@@ -673,7 +701,7 @@ mod tests {
 
     use super::{
         FILES_PER_RUN, Options, available, excluded, format, format_all,
-        is_the_same_in_every_folder, lower_bound, matches, runs, together,
+        is_the_same_in_every_folder, lower_bound, runs, together,
     };
 
     #[test]
@@ -701,13 +729,24 @@ mod tests {
             ("a,lib**", "lib/a.dart", false),
             ("lib/??.dart", "lib/\u{e9}.dart", false),
             ("lib/[!a]?.dart", "lib/\u{e9}.dart", false),
+            ("lib/??.dart", "lib/ab.dart", true),
+            ("lib/??.dart", "lib/a.dart", false),
+            ("**/x?.dart", "xy.dart", true),
+            ("**/[xy]y.dart", "lib/m/xy.dart", true),
+            ("lib/[a-c]*.dart", "lib/cat.dart", true),
+            ("lib/[a-c]*.dart", "lib/dog.dart", false),
+            ("lib/[!a].dart", "lib/b.dart", true),
+            ("lib/[^a].dart", "lib/a.dart", false),
+            ("lib[!a]b.dart", "lib/b.dart", false),
+            ("lib/[]a].dart", "lib/a.dart", false),
+            ("lib/{?,ab}.dart", "lib/ab.dart", true),
             ("lib/(old)/**", "lib/(old)/a.dart", false),
             ("lib/{a", "lib/{a", false),
         ] {
             let text = format!("analyzer:\n  exclude: [\"{pattern}\"]\n");
             let options: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
             let set = excluded(&Options::from(&options)).unwrap();
-            let found = matches(&set, Path::new("/p"), &Path::new("/p").join(file));
+            let found = set.matches(Path::new("/p"), &Path::new("/p").join(file));
             assert_eq!(found, expected, "{pattern} {file}");
         }
     }

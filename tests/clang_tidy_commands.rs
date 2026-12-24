@@ -586,3 +586,20 @@ fn a_run_with_many_files_says_that_it_does_not_look_for_include_folders() {
         assert_eq!(text.contains(limit), !searched, "{text}");
     }
 }
+
+#[test]
+fn a_file_read_without_a_broken_database_is_not_called_unlinted() {
+    let (_dir, root) = project(&[("other.c", OTHER), ("compile_commands.json", b"[{")]);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(&root)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("warning: clang-tidy could not use compile_commands.json: "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("not linted"), "{stderr}");
+}
