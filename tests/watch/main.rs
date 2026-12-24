@@ -124,6 +124,32 @@ fn a_changed_linter_config_checks_the_files_it_governs() {
 }
 
 #[test]
+#[cfg(feature = "sql")]
+fn sql_is_linted_again_when_the_project_changes_its_dialect() {
+    let schema = |provider: &str| format!("datasource db {{\n  provider = \"{provider}\"\n}}\n");
+    let project = Project::new(&[
+        ("prisma/schema.prisma", &schema("mysql")),
+        (
+            "prisma/migrations/one/migration.sql",
+            "ALTER TABLE `t` MODIFY COLUMN `a` int NOT NULL;\n",
+        ),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has(" 0 remaining"), "{first:?}");
+
+    project.write("prisma/schema.prisma", &schema("postgresql"));
+    let unread = watch.until(|summary| summary.has("not finished"));
+    let is_named = |error: &String| error.contains("parsed as postgres");
+    assert!(unread.errors.iter().any(is_named), "{unread:?}");
+
+    project.write("prisma/schema.prisma", &schema("mysql"));
+    let read =
+        |summary: &watching::Summary| summary.has("depend on it") && !summary.has("not finished");
+    drop(watch.until(read));
+}
+
+#[test]
 fn a_changed_module_looks_for_unused_code_again() {
     let project = Project::new(&[
         ("package.json", "{ \"name\": \"p\", \"main\": \"a.js\" }\n"),

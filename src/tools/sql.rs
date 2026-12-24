@@ -9,7 +9,7 @@ use self::apart::{Files, Reply, Request, Verdict, Work};
 pub(crate) use self::apart::{HELPER, serve};
 use self::config::{Settings, settings};
 use self::dialect::Named;
-pub(crate) use self::dialect::{configure, take_note};
+pub(crate) use self::dialect::{configure, may_choose, take_note};
 use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;

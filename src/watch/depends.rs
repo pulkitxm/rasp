@@ -446,6 +446,7 @@ pub(super) fn dependents(root: &Path, files: &[PathBuf], delta: &Delta) -> Depen
         search.follow_config(&config);
     }
     search.follow_sources(delta);
+    search.follow_sql(delta);
     search.follow_links(delta);
     search.cover_manifests();
     search.found
@@ -578,6 +579,25 @@ impl Search<'_> {
         if !scripts.is_empty() && self.looks_across_files() {
             self.follow_scripts(&scripts);
         }
+    }
+
+    fn follow_sql(&mut self, delta: &Delta) {
+        let sql = Language::Other(Linter::Sqruff);
+        if delta
+            .every()
+            .any(|path| tools::may_choose_sql_dialect(path))
+        {
+            self.add(|_, language| language == sql);
+            return;
+        }
+        let around: BTreeSet<&Path> = delta
+            .every()
+            .filter(|path| language(path) == Some(sql))
+            .filter_map(|path| path.parent()?.parent())
+            .collect();
+        self.add(|file, language| {
+            language == sql && around.iter().any(|folder| file.starts_with(folder))
+        });
     }
 
     fn follow_manifests(&self, units: &mut BTreeSet<(PathBuf, usize)>, whole: &[Language]) {
@@ -926,6 +946,31 @@ mod tests {
     fn pages_that_link_to_a_removed_file_are_checked_again() {
         let project = project(&[("a.md", "[b](docs/b.md)\n"), ("c.md", "nothing\n")]);
         assert_eq!(project.lint(&[], &["docs/b.md"]), ["a.md"]);
+    }
+
+    #[test]
+    #[cfg(feature = "sql")]
+    fn sql_is_checked_again_when_its_dialect_may_change() {
+        let project = project(&[
+            ("db/prisma/schema.prisma", ""),
+            ("db/prisma/migrations/one/migration.sql", ""),
+            ("db/prisma/migrations/two/migration.sql", ""),
+            ("api/a.sql", ""),
+            ("package.json", "{}"),
+            ("notes.txt", ""),
+        ]);
+        let all = [
+            "api/a.sql",
+            "db/prisma/migrations/one/migration.sql",
+            "db/prisma/migrations/two/migration.sql",
+        ];
+        assert_eq!(project.lint(&["db/prisma/schema.prisma"], &[]), all);
+        assert_eq!(project.lint(&[], &["package.json"]), all);
+        assert_eq!(project.lint(&["notes.txt"], &[]), [""; 0]);
+        assert_eq!(
+            project.lint(&["db/prisma/migrations/one/migration.sql"], &[]),
+            all[1..]
+        );
     }
 
     #[test]

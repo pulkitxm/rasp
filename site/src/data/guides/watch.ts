@@ -44,6 +44,14 @@ const guide: CommandGuide = {
                 "When your oxlint config uses type-aware or import rules: its workspace package, the packages that depend on it and the packages that import it by its path.",
               ],
               [
+                "A file that shows which SQL dialect the project uses, such as `schema.prisma`, `sqlc.yaml` or `package.json`",
+                "Every SQL file.",
+              ],
+              [
+                "A SQL file",
+                "The other SQL files in the folder above its own, because rasp can choose their dialect by the files around them.",
+              ],
+              [
                 "A C or C++ header, or a shell script that others source",
                 "The files that include it.",
               ],

@@ -215,6 +215,14 @@ pub(super) fn configured() -> Option<DialectKind> {
 
 const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];
 
+pub(crate) fn may_choose(path: &Path) -> bool {
+    let is_named = path.file_name().is_some_and(|name| {
+        let mut names = MANIFESTS.iter().chain(&CONFIGS_OF_SQLFLUFF);
+        names.any(|known| name == *known)
+    });
+    is_named || project::may_be_read(path)
+}
+
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let mut paths = CONFIGS_OF_SQLFLUFF.iter().map(|name| folder.join(name));
     let found = paths.find_map(|path| Some((project::dialect_of_sqlfluff(&path)?, path)));
