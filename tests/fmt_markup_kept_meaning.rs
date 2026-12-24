@@ -76,3 +76,12 @@ fn the_space_around_a_comment_in_astro_text_stays() {
 fn a_page_of_wide_spaces_is_not_emptied() {
     assert_formats("a.html", "\u{3000}\n", "\u{3000}\n");
 }
+
+#[test]
+fn a_condition_around_an_unfinished_tag_gets_no_new_lines() {
+    assert_formats(
+        "a.html",
+        "a<!--[if IE]><p<![endif]-->b\n",
+        "a<!--[if IE]><p<![endif]-->b\n",
+    );
+}

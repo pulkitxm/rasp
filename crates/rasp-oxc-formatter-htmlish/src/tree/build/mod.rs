@@ -381,7 +381,7 @@ impl Builder<'_> {
         let text_like = matches!(
             node.kind,
             NodeKind::Text(_) | NodeKind::Comment(_) | NodeKind::Cdata | NodeKind::EndTag(_)
-        );
+        ) || matches!(&node.kind, NodeKind::ConditionalComment(comment) if !comment.parsed);
         let display = self.display(id);
         let facts = self.facts(id);
         facts.self_closing = self_closing;
