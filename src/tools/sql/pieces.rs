@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
-use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
+use super::fixed::{BYTE_ORDER_MARK, Piece, Rewritten, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
@@ -17,6 +17,11 @@ const LARGEST_WHOLE: usize = 1 << 20;
 pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rewritten> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;
     if !setup.formats_by_piece(text) {
+        return setup.fix(path, text);
+    }
+    if setup.needs_the_whole_file(text)
+        && !setup.reads(path, text.trim_start_matches(BYTE_ORDER_MARK))
+    {
         return setup.fix(path, text);
     }
     let pieces = cut(text, setup.syntax());

@@ -2087,6 +2087,526 @@ fn the_rows_of_a_rule_are_known() {
     assert!(said.contains("b.sql"), "{said}");
 }
 
+fn unread(root: &Path) -> Vec<String> {
+    let said = stderr(&rasp(root, &["lint", "."]));
+    let lines = said.lines().filter(|line| line.contains("could not lint "));
+    lines.map(str::to_owned).collect()
+}
+
+fn note(root: &Path) -> String {
+    let said = stderr(&rasp(root, &["lint", "."]));
+    let line = said.lines().find(|line| line.starts_with("note: no SQL"));
+    line.unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
+    let slips = [
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann'),\n(2 'bob');\n",
+        "INSERT INTO t (a, b) VALUES\n(1, 'ann',),\n(2, 'bob');\n",
+        "INSERT INTO t (a) VALUES ('ann')\nINSERT INTO t (a) VALUES ('bob')\n",
+        "INSERT INTO t (a) VALUES ('ann')@@\nINSERT INTO t (a) VALUES ('bob')@@\n",
+        "SELECT a FROM t WHERE a IN (1 2);\n",
+        "INSERT INTO t (a, b) VALUES ('bob' 2);\n",
+        "INSERT INTO t (a, b) VALUES (1 NULL);\n",
+        "FROM t;\n",
+        "FROM t WHERE a = 1;\n",
+        "CREATE TABLE t (a int, b int,);\n",
+        "CREATE TABLE t AS SELECT FROM u;\n",
+        "UPDATE t SET a = FROM t INNER JOIN u ON t.a = u.a;\n",
+        "UPDATE t SET a = 2 WHERE a = 1\n\nSELECT b FROM u;\n",
+        "DELETE FROM t WHERE a = 1\n\nSELECT b FROM u;\n",
+        "ALTER TABLE t ADD COLUMN a int\nALTER TABLE t ADD COLUMN b int;\n",
+        "app.set_config('search_path', '', false);\n",
+        "SELECT 10 // 3 AS x, 'see\nFROM   t   // x' AS z;\n",
+        "CREATE TABLE a (x int)\nCREATE INDEX i ON a (x);\n",
+        "CREATE TABLE a (x int)\nUPDATE a SET x = 1;\n",
+        "CREATE TABLE a (x int) this is garbage (y);\n",
+        "BEGIN\nUPDATE t SET a = 1;\nCOMMIT;\n",
+        "SET a = 1\nSELECT b FROM t;\n",
+        "GRANT lookup ON a TO b;\n",
+        "INSERT INTO t (a, b) VALUES\n('ann' 31),\n('bob', 12);\n",
+        "SELECT a FROM t WHERE b IN ('x' 'y', 'z');\n",
+        "SELECT 'a' 1 FROM t;\n",
+        "CREATE TABLE t (\n  id integer,\n  name text\n  primary key (id)\n);\n",
+        "CREATE TABLE t (\n  id int,\n  enabled\n);\n",
+        "CREATE TABLE t (a int REFERENCES u (id) DELETE CASCADE);\n",
+        "SELECT 1;\n/* open\nCREATE TABLE a (;\n",
+        "INSERT INTO t;\n",
+        "INSERT INTO t FORMAT;\n",
+        "SELECT a, count(*) FROM t GROUP BY a,;\n",
+        "SELECT a FROM t WHERE a =! 1;\n",
+        "ALTER TABLE t DROP CONSTRAINT c;\nGRANT lookup ON a TO b;\n",
+        "ALTER TABLE t DROP CONSTRAINT c\nSELECT b FROM u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nDROP TABLE u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nthese words are no sql;\n",
+        "SET a := 1\nthese words are no sql;\n",
+        "BEGIN;\nALTER TABLE t DROP CONSTRAINT c\nCOMMIT;\n",
+        "ALTER TABLE t DROP CONSTRAINT c\r\nDELETE FROM u;\r\n",
+        "VACUUM t\nROLLBACK;\n",
+        "CALL p(1)\nDELETE FROM u;\n",
+        "UPDATE t SET a = 1 RETURNING a\nSELECT b FROM u;\n",
+        "INSERT INTO t (a) VALUES (1) RETURNING id\nWITH q AS (SELECT 1) SELECT a FROM q;\n",
+        "CREATE TABLE t (\n  id int,\n  call text\n  primary key (id)\n);\n",
+        "GRANT lookup ON call TO b;\n",
+        "INSERT INTO call FORMAT;\n",
+        "app.regexp('search_path', '', false);\n",
+        "SELECT a FROM t WHERE b =! 'x \\' call ';\n",
+        "start here\nSELECT a FROM t;\n",
+        "@me please review\n",
+        "@me please review a/b\n",
+        "SET a = ''\n\nSELECT a FROM t WHERE b REGEXP 'x';\n",
+        "BEGIN\nUPDATE t SET a = 1 WHERE b REGEXP 'x';\nCOMMIT;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nCREATE INDEX i ON t (a);\n",
+    ];
+    let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    for (name, text) in files {
+        assert!(
+            found
+                .iter()
+                .any(|line| line.contains(&format!("lint {name}:"))),
+            "{text}{found:#?}"
+        );
+    }
+}
+
+#[test]
+fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
+    let texts = [
+        "INSERT INTO t (a) VALUES (1), (-2);\nALTER TABLE t DROP CONSTRAINT c;\n",
+        "ALTER SYSTEM SET ob_vector_memory_limit_percentage = 30;\n",
+        "SELECT 'a' 'b', -1, 2 FROM t;\nALTER TABLE t DROP CONSTRAINT c;\nSELECT 1",
+        "ALTER TABLE t DROP CONSTRAINT c;;\n\n-- \\ is no command\nSELECT a FROM t;\n",
+        "SELECT TRANSFORM (a, b) USING 'cat' AS (x, y) FROM t;\n",
+        "\u{feff}ALTER TABLE t DROP CONSTRAINT c;\n",
+        "SELECT a FROM t WHERE b REGEXP 'x';\n",
+        "SELECT a FROM t WHERE b > cast(c AS date) + INTERVAL 30 days;\n",
+        "CREATE MATERIALIZED VIEW v AS SELECT a FROM t;\nMERGE INTO t USING u ON t.a = u.a\nWHEN MATCHED THEN\n  UPDATE SET b = u.b\nWHEN NOT MATCHED THEN\n  INSERT (a) VALUES (u.a);\n",
+        "WITH q AS (\n  INSERT INTO t (a) VALUES (1) RETURNING a\n)\nSELECT a FROM q;\n",
+        "SELECT a FROM t\nFOR\nUPDATE;\n",
+        "CREATE SYNONYM s FOR t\n/\n",
+        "CREATE MATERIALIZED VIEW v AS SELECT a FROM t;\n/\n",
+        "SELECT a FROM t WHERE b = 'a\\' b' AND c REGEXP 'x';\n",
+        "ALTER TABLE t RENAME COLUMN a TO b;\n",
+        "ALTER TABLE t ALTER COLUMN a TYPE bigint;\n",
+        "ALTER TABLE t ALTER a TYPE bigint;\n",
+        "ALTER TABLE t DROP PRIMARY KEY;\n",
+        "COPY s.t FROM 'x.csv';\n",
+        "CREATE TEMP TABLE t (a int) ON COMMIT DROP;\n",
+        "TRUNCATE t RESTART IDENTITY CASCADE;\n",
+        "SELECT * EXCLUDE (a) FROM t;\n",
+        "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
+    ];
+    for text in texts {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        assert!(note(dir.path()).contains("the first that can read them"));
+    }
+}
+
+#[test]
+fn a_division_of_duckdb_is_no_comment_of_snowflake() {
+    let text = "SELECT a // 2, 'x\n  // y' FROM t QUALIFY count(*) OVER (PARTITION BY b) = 1;\n";
+    let dir = project(&[("db/a.sql", text)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose duckdb for 1 file"));
+}
+
+#[test]
+fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
+    let text = "SELECT a FROM t WHERE b REGEXP 'x';\n";
+    let dir = project(&[("postgres/a.sql", text), ("db/a.sql", text)]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("as postgres SQL"), "{found:?}");
+    assert!(note(dir.path()).contains("chose mysql for 1 file"));
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
+    let sqruff = |name: &str| format!("[sqruff]\ndialect = {name}\n");
+    let sqlfluff = |name: &str| format!("[sqlfluff]\ndialect = {name}\n");
+    let toml = |section: &str, name: &str| format!("[{section}]\ndialect = \"{name}\"\n");
+    let drizzle = |name: &str| {
+        format!("export default {{ dialect: \"{name}\", out: \"./packages/db/m\" }};\n")
+    };
+    let both = |of: &dyn Fn(&str) -> String| [of("postgres"), of("mysql")];
+    let sql = |name: &str| toml("sql", name);
+    let changes = [
+        ("../.sqruff", both(&sqruff)),
+        ("../rasp.toml", both(&sql)),
+        (".sqruff", both(&sqruff)),
+        (".sqruff.ini", both(&sqruff)),
+        ("sqruff.toml", both(&|name| toml("tool.sqruff.core", name))),
+        (
+            "pyproject.toml",
+            both(&|name| toml("tool.sqruff.core", name)),
+        ),
+        (".sqlfluff", both(&sqlfluff)),
+        ("setup.cfg", both(&sqlfluff)),
+        ("tox.ini", both(&sqlfluff)),
+        ("pep8.ini", both(&sqlfluff)),
+        ("packages/rasp.toml", both(&sql)),
+        ("packages/db/m/.sqruff", both(&sqruff)),
+        (
+            "drizzle.config.ts",
+            [drizzle("postgresql"), drizzle("mysql")],
+        ),
+        (
+            ".sqruffignore",
+            ["packages/db/m/\n".to_owned(), String::new()],
+        ),
+    ];
+    for (setting, [before, after]) in changes {
+        let text = if setting == ".sqruffignore" {
+            "SELECT (;\n"
+        } else {
+            "CREATE EXTENSION a;\n"
+        };
+        let dir = project(&[
+            (
+                "app/rasp.toml",
+                "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+            ),
+            ("app/package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+            ("app/packages/db/package.json", "{\"name\": \"db\"}\n"),
+            ("app/packages/db/m/a.sql", text),
+        ]);
+        let app = dir.path().join("app");
+        write(&app, setting, &before);
+        if setting == "../.sqruff" {
+            std::fs::rename(dir.path().join(".git"), app.join(".git")).unwrap();
+        }
+        let run = || rasp(&app, &["run", "sql"]);
+        let first = run();
+        assert!(first.status.success(), "{setting}: {first:?}");
+        let second = run();
+        assert!(
+            stdout(&second).contains("sql#db cached"),
+            "{setting}: {second:?}"
+        );
+        write(&app, setting, &after);
+        let third = run();
+        assert!(!third.status.success(), "{setting}: {third:?}");
+        assert!(
+            !stdout(&third).contains("sql#db cached"),
+            "{setting}: {third:?}"
+        );
+    }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_needs_no_signs_when_a_dialect_is_set() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[sql]\ndialect = \"postgres\"\n[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+        ("packages/db/m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    assert!(run().status.success());
+    write(
+        dir.path(),
+        "drizzle.config.ts",
+        "export default { dialect: \"mysql\", out: \"./packages/db/m\" };\n",
+    );
+    let second = run();
+    assert!(stdout(&second).contains("sql#db cached"), "{second:?}");
+}
+
+#[test]
+fn a_table_named_only_keeps_the_finding_of_its_alias() {
+    for dialect in ["ansi", "mysql", "sqlite"] {
+        let config = format!("[sqruff]\ndialect = {dialect}\n");
+        let text = "SELECT a\nFROM only AS o;\n";
+        let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+        let said = stdout(&rasp(dir.path(), &["lint", "a.sql"]));
+        assert!(said.contains("sqruff/AL05"), "{dialect}: {said}");
+    }
+}
+
+#[test]
+fn a_slip_beside_a_driver_or_other_files_is_no_other_dialect() {
+    let slip = "INSERT INTO t (a, b) VALUES (2 'bob');\n";
+    for beside in [
+        ("package.json", "{\"dependencies\": {\"mysql2\": \"1\"}}\n"),
+        ("db/b.sql", MYSQL),
+        ("db/clickhouse.txt", ""),
+    ] {
+        let dir = project(&[beside, ("db/a.sql", slip)]);
+        let found = unread(dir.path());
+        assert!(
+            found.iter().any(|line| line.contains("db/a.sql")),
+            "{beside:?}"
+        );
+    }
+}
+
+const JSON_PATHS: &str =
+    "SELECT\n    a #>> '{x}',\n    b,\n    c #> '{y}' AS y,\n    d #- '{z}' AS z\nFROM t;\n";
+
+const PG: &str = "{\"dependencies\": {\"pg\": \"1\"}}\n";
+const MYSQL2: &str = "{\"dependencies\": {\"mysql2\": \"1\"}}\n";
+
+#[test]
+fn an_operator_with_a_hash_is_no_comment() {
+    for (at, setting) in [
+        ("prisma/migrations/1/migration.sql", PRISMA),
+        ("postgres/a.sql", ""),
+        ("db/a.sql", ""),
+    ] {
+        let dir = project(&[("prisma/schema.prisma", setting), (at, JSON_PATHS)]);
+        assert!(note(dir.path()).contains("chose postgres"), "{at}");
+        for args in [["lint", "--fix"], ["fmt", "."]] {
+            drop(rasp(dir.path(), &args));
+            let text = std::fs::read_to_string(dir.path().join(at)).unwrap();
+            assert_eq!(text, JSON_PATHS, "{at} {args:?}");
+        }
+    }
+    let broken = "SELECT a #>> '{a}' FROM FROM t WHERE (;\n";
+    let dir = project(&[("postgres/a.sql", broken)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let missed = [
+        "SELECT\n    data\n    #>> '{a}' AS x,\n    b\nFROM t;\n",
+        "SELECT\n    a #- ARRAY['x'] AS y,\n    b\nFROM t;\n",
+        "SELECT\n    a #- p.path AS y,\n    b\nFROM t;\n",
+        "SELECT\n    'x\ny' #>> '{a}' AS y,\n    b\nFROM t;\n",
+    ];
+    for text in missed {
+        let dir = project(&[("db/a.sql", text), ("package.json", PG)]);
+        drop(rasp(dir.path(), &["lint", "--fix"]));
+        let fixed = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+        let words = |text: &str| text.split_whitespace().collect::<String>();
+        assert_eq!(words(&fixed), words(text));
+        assert!(note(dir.path()).contains("chose postgres"), "{text}");
+    }
+    for broken in [
+        "SELECT a\nFROM t\nWHERE\n    data\n    #>> '{a}' = = 'x' garbage (\n    AND b = 1;\n",
+        "SELECT a # b garbage (\nFROM t;\n",
+    ] {
+        let dir = project(&[("postgres/a.sql", broken)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{broken}");
+    }
+}
+
+#[test]
+fn a_comment_with_a_hash_stays_a_comment() {
+    for text in [
+        "#-- a comment\n#> another\nSELECT a # one\nFROM t; #- and one\n",
+        "SELECT a\nFROM t #> note\nWHERE b = 1;\n",
+        "SELECT a\nFROM t #>> note\nWHERE b = 1;\n",
+        "SELECT a\nFROM t #>\nWHERE b = 1;\n",
+        "CREATE TABLE t (\n    a int, #- (old) note\n    b int #----\n);\n",
+        "SELECT\n    a, #- one\n    b\nFROM t;\n",
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_comment_with_a_hash_in_a_mysql_project_is_never_changed() {
+    for text in [
+        "SELECT id FROM t WHERE (\na = 1 #> 'x' ) or (b = 2\n);\n",
+        "SELECT id, first_name, last_name #> '$.old', middle_name, maiden_name, nick_name, other_name, last\nFROM t;\n",
+        "SELECT a #>   old and   not null\nFROM t;\n",
+        "SELECT a\nFROM t\nWHERE\n    a = 1\n    #-   'x'   and b = 2\n    AND c = 3;\n",
+        "SELECT a, b\n#- 10% off\nFROM t;\n",
+    ] {
+        for args in [["lint", "--fix"], ["fmt", "."]] {
+            let dir = project(&[("db/a.sql", text), ("package.json", MYSQL2)]);
+            assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+            drop(rasp(dir.path(), &args));
+            let fixed = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+            let comment = |text: &str| {
+                let line = text.lines().find(|line| line.contains('#')).unwrap();
+                line.split_once('#').unwrap().1.to_owned()
+            };
+            assert_eq!(comment(&fixed), comment(text), "{args:?}: {fixed}");
+        }
+    }
+}
+
+#[test]
+fn a_hash_that_two_databases_read_in_two_ways_is_named() {
+    let named = "may start a comment or mean something else";
+    for text in [
+        "SELECT a, b\n#- 10% off\nFROM t;\n",
+        "SELECT\n    a #- p.path AS y,\n    b\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text)]);
+        let found = unread(dir.path());
+        assert!(found.len() == 1 && found[0].contains(named), "{found:?}");
+        drop(rasp(dir.path(), &["fmt", "."]));
+        let kept = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+        assert_eq!(kept, text);
+    }
+    for text in [
+        "SELECT a, #> '1' is default\n  b FROM t WHERE c = 1;\n",
+        "INSERT INTO t (a) VALUES\n(1), #> 'one'\n(2);\n",
+        "SELECT a, b #> $var\nFROM t;\n",
+        "SELECT a, b\n#- $$ old\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_broken_operator_with_a_hash_is_named_by_lint_and_fmt() {
+    for text in [
+        "SELECT data   #> path FRM t;\nSELECT   b FROM u;\n",
+        "SELECT data\n#> path oops this\nFROM t;\n",
+        "SELECT data #>> '{a}' oops this\nFROM t;\n",
+    ] {
+        let dir = project(&[("db/a.sql", text), ("package.json", PG)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+        let formatted = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(formatted.status.code(), Some(2), "{text}: {formatted:?}");
+        assert!(
+            stdout(&formatted).contains("failed db/a.sql"),
+            "{formatted:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_moves_over_a_hash_that_may_be_an_operator() {
+    let text = "SELECT a::int # b\n, c FROM t;\n";
+    for args in [["lint", "--fix"], ["fmt", "."]] {
+        let dir = project(&[
+            ("a.sql", text),
+            ("package.json", PG),
+            (".sqruff", "[sqruff]\nrules = LT04\n"),
+        ]);
+        let said = rasp(dir.path(), &args);
+        let kept = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+        assert_eq!(kept, text);
+        assert!(format!("{said:?}").contains("would damage"), "{said:?}");
+    }
+}
+
+#[test]
+fn a_temporary_table_of_tsql_is_no_comment() {
+    let text = "SELECT a\nINTO #tmp\nFROM t;\n";
+    let dir = project(&[("mssql/a.sql", text)]);
+    assert!(note(dir.path()).contains("chose tsql for 1 file"));
+    assert!(rasp(dir.path(), &["lint", "."]).status.success());
+}
+
+#[test]
+fn common_statements_of_databases_show_that_they_are_no_slip() {
+    let texts = [
+        "SHOW TABLES;\n",
+        "DESCRIBE t;\n",
+        "INSERT INTO t SET a = 1;\n",
+        "ALTER TABLE t DROP INDEX i;\n",
+        "RENAME TABLE a TO b;\n",
+        "OPTIMIZE TABLE t;\n",
+        "CREATE FULLTEXT INDEX i ON t (a);\n",
+        "ALTER TABLE t ADD COLUMN IF NOT EXISTS a int;\n",
+        "DELETE FROM t USING u WHERE t.a = u.a;\n",
+        "SELECT a -> 'x' FROM t;\n",
+        "SELECT a ->> 'x' FROM t;\n",
+        "SELECT a FROM t WHERE a SIMILAR TO 'x';\n",
+        "CREATE TABLE t (a int) PARTITION BY RANGE (a);\n",
+        "CREATE TABLE t PARTITION OF u FOR VALUES FROM (1) TO (2);\n",
+        "CREATE TABLE t (a int, b int GENERATED ALWAYS AS (a * 2) STORED);\n",
+        "NOTIFY a;\n",
+        "ANALYZE t;\n",
+        "SELECT a FROM t FOR SHARE;\n",
+        "LOCK TABLE t;\n",
+        "ALTER TABLE t DISABLE TRIGGER a;\n",
+        "ATTACH DATABASE 'a.db' AS a;\n",
+    ];
+    let names: Vec<_> = (0..texts.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(texts).collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    let left: Vec<_> = files
+        .iter()
+        .filter(|(name, _)| {
+            found
+                .iter()
+                .any(|line| line.contains(&format!("lint {name}:")))
+        })
+        .collect();
+    assert!(left.is_empty(), "{left:#?}");
+}
+
+#[test]
+fn a_fix_changes_no_word_when_the_project_shows_another_database() {
+    for (at, text) in [
+        ("mssql/a.sql", "SELECT TOP 5 a\nFROM t;\n"),
+        ("mssql/a.sql", "SELECT a\nFROM t NOLOCK;\n"),
+        ("mysql/a.sql", "SELECT sql_no_cache a\nFROM t;\n"),
+        ("mysql/a.sql", "SELECT a\nFROM t, LATERAL u;\n"),
+        ("supabase/migrations/1.sql", "SELECT a isnull\nFROM t;\n"),
+        (
+            "sqlite/a.sql",
+            "SELECT a\nFROM t\nUNION\nSELECT a\nFROM u;\n",
+        ),
+    ] {
+        let dir = project(&[(at, text), ("supabase/config.toml", "")]);
+        drop(rasp(dir.path(), &["lint", "--fix"]));
+        let fixed = std::fs::read_to_string(dir.path().join(at)).unwrap();
+        assert_eq!(fixed.to_lowercase(), text.to_lowercase(), "{at}");
+    }
+}
+
+#[test]
+fn broken_sql_of_a_known_database_is_read_by_no_other() {
+    let supabase = ("supabase/config.toml", "");
+    let rails = ("config/database.yml", "development:\n  adapter: mysql2\n");
+    for (setting, at, text) in [
+        (
+            supabase,
+            "supabase/migrations/1.sql",
+            "INSERT INTO users (name, data) VALUES\n('a', '{}'::jsonb),\n('b' NULL)\nON CONFLICT (id) DO NOTHING;\n",
+        ),
+        (
+            supabase,
+            "supabase/migrations/1.sql",
+            "UPDATE users SET a = 'x'::text\nWHERE id IN (SELECT uid FROM orders total > 5);\n",
+        ),
+        (
+            rails,
+            "db/a.sql",
+            "UPDATE `users` SET `a` = 1 1 WHERE `id` = 1;\n",
+        ),
+        (rails, "mysql/a.sql", "SELECT `id` FROM `u` LIMIT 10 5;\n"),
+        (rails, "mysql/a.sql", "DESCRIBE DESCRIBE `users`;\n"),
+        (
+            rails,
+            "postgres/a.sql",
+            "CREATE TRIGGER t BEFORE UPDATE ON users FOR EACH ROW FUNCTION f();\n",
+        ),
+    ] {
+        let dir = project(&[setting, (at, text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn a_config_with_a_byte_order_mark_sets_the_dialect() {
+    for (name, section) in [
+        (".sqruff", "sqruff"),
+        (".sqlfluff", "sqlfluff"),
+        ("tox.ini", "sqlfluff"),
+    ] {
+        let config = format!("\u{feff}[{section}]\r\ndialect = mysql\r\n");
+        let dir = project(&[(name, &config), ("postgres/a.sql", "CREATE EXTENSION x;\n")]);
+        let found = unread(dir.path());
+        assert!(found[0].contains("as mysql SQL"), "{name}: {found:?}");
+    }
+}
+
 #[test]
 fn a_chosen_dialect_reports_nothing_on_its_own_correct_names() {
     let clickhouse = "CREATE TABLE a (id UInt64, b String) ENGINE = MergeTree ORDER BY id;\nSELECT count() AS c, max(id) AS m FROM a;\n";

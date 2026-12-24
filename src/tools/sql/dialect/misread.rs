@@ -2,11 +2,28 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-pub(crate) fn misread(dialect: DialectKind, tree: &ErasedSegment) -> Option<&'static str> {
+use super::super::fixed::UNCLEAR_HASH;
+use super::hash::misreads_a_hash;
+use super::proof::is_of_a_database;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Guess {
+    pub(crate) dialect: DialectKind,
+    pub(crate) only_the_parser_chose: bool,
+    pub(crate) shown: Option<DialectKind>,
+}
+
+pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {
+    if guess.only_the_parser_chose && !is_of_a_database(tree) {
+        return Some("nothing in it shows a database that has such SQL");
+    }
+    if misreads_a_hash(guess, tree) {
+        return Some(UNCLEAR_HASH);
+    }
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
     }
-    if dialect == DialectKind::Tsql {
+    if guess.dialect == DialectKind::Tsql {
         if calls_without_exec(tree) {
             return Some(
                 "it calls a procedure without `EXEC`, so rasp does not choose tsql for it",

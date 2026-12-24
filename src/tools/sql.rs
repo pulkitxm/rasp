@@ -9,8 +9,10 @@ use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{BYTE_ORDER_MARK, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
+pub(crate) use self::dialect::{configure, signs_of, take_note};
+use self::fixed::{
+    BYTE_ORDER_MARK, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, same_code,
+};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -68,6 +70,7 @@ fn read_in_a_dialect<T>(
     path: &Path,
     text: &str,
     settings: &Settings,
+    used_for: Use,
     read: impl Fn(&Settings) -> Result<T>,
     failure: impl Fn(&T) -> Option<Unparsed>,
 ) -> Result<Reading<T>> {
@@ -84,7 +87,16 @@ fn read_in_a_dialect<T>(
         }
         Ok((result, failed))
     };
-    let (result, failed) = attempt(settings)?;
+    let is_set = config::sets_dialect(settings) || config::names_dialect(text);
+    let mut signs = None;
+    let (result, failed) = if is_set {
+        attempt(settings)?
+    } else {
+        let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
+        signs = (used_for == Use::Fix || has_a_hash).then(|| dialect::choices(path, text));
+        let settings = config::without_a_dialect(settings.clone(), signs.as_ref(), used_for);
+        attempt(&settings)?
+    };
     let mut reading = Reading {
         result,
         failed: None,
@@ -93,7 +105,6 @@ fn read_in_a_dialect<T>(
     let Some(failed) = failed else {
         return Ok(reading);
     };
-    let is_set = config::sets_dialect(settings) || config::names_dialect(text);
     if is_set || failed.too_large {
         reading.failed = Some(failed);
         return Ok(reading);
@@ -111,7 +122,7 @@ fn read_in_a_dialect<T>(
             setup.reads(path, pieces::statement_at(unmarked, setup.syntax(), line))
         })
     };
-    let signs = dialect::choices(path, text);
+    let signs = signs.unwrap_or_else(|| dialect::choices(path, text));
     let others = dialect::others(&signs)
         .filter(reads_the_statement)
         .take(MOST_OTHERS);
@@ -124,7 +135,10 @@ fn read_in_a_dialect<T>(
             )));
             continue;
         }
-        let settings = config::choose_dialect(settings.clone(), choice.dialect);
+        let mut settings = config::guess(settings.clone(), &choice);
+        if used_for == Use::Fix {
+            settings = config::with_signs_of_clickhouse(settings, &signs);
+        }
         let Ok((result, failed)) = attempt(&settings) else {
             continue;
         };
@@ -163,7 +177,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 fn format_text(path: &Path, text: &str, settings: &Settings) -> Result<Rewritten> {
     let read = |settings: &Settings| pieces::format(path, settings, text);
     let failure = |rewritten: &Rewritten| rewritten.unparsed().cloned();
-    let reading = read_in_a_dialect(path, text, settings, read, failure)?;
+    let reading = read_in_a_dialect(path, text, settings, Use::Format, read, failure)?;
     Ok(reading.failed.map_or(reading.result, Rewritten::Unparsed))
 }
 
@@ -348,29 +362,16 @@ fn rewrite(file: &Path) -> Result<Outcome> {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
-    let mut settings = settings(file)?;
+    let settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
-    }
-    let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
-    if !is_set {
-        let signs = dialect::choices(file, text).choices;
-        if !signs.is_empty() {
-            settings = config::as_a_guess(settings);
-        }
-        if signs
-            .iter()
-            .any(|sign| sign.dialect == DialectKind::Clickhouse)
-        {
-            settings = config::as_perhaps_clickhouse(settings);
-        }
     }
     let read = |settings: &Settings| {
         let setup = Setup::of(settings.clone(), text, Use::Fix)?;
         fix_until_stable(&setup, file, text)
     };
     let failure = |(rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
-    let reading = read_in_a_dialect(file, text, &settings, read, failure)?;
+    let reading = read_in_a_dialect(file, text, &settings, Use::Fix, read, failure)?;
     Ok(reading.failed.map_or(reading.result, |unparsed| {
         (Rewritten::Unparsed(unparsed), None)
     }))
@@ -473,7 +474,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         result: (result, _),
         failed,
         chosen,
-    } = read_in_a_dialect(file, &text, &settings, read, failure)?;
+    } = read_in_a_dialect(file, &text, &settings, Use::Lint, read, failure)?;
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),
@@ -487,7 +488,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
             .violations()
             .iter()
             .filter(|violation| !misfires(violation.rule_code()))
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .filter(|violation| {
+                violation.rule.is_some()
+                    || ![UNPARSABLE, UNCLEAR_HASH].contains(&violation.description.as_str())
+            })
             .map(|violation| {
                 let severity = if violation.warning {
                     Severity::Warn

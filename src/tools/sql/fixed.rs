@@ -14,7 +14,7 @@ use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::parser::segments::Tables;
 
 use super::config::{self, Settings};
-use super::dialect;
+use super::dialect::{self, Guess};
 use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
@@ -26,6 +26,8 @@ use super::withheld::{folds_names, never_changes_case};
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
+pub(super) const UNCLEAR_HASH: &str =
+    "a `#` in it may start a comment or mean something else, so set the dialect";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone)]
@@ -291,6 +293,12 @@ impl Setup {
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
     }
 
+    pub(super) fn needs_the_whole_file(&self, text: &str) -> bool {
+        config::only_the_parser_chose(&self.config)
+            || ((config::has_no_dialect(&self.config) || config::is_guess(&self.config))
+                && text.contains('#'))
+    }
+
     fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Rewritten, SeenCases)> {
         let Piece { text, last, ending } = piece;
         let body = text.trim_end_matches(['\r', '\n']);
@@ -426,19 +434,45 @@ impl Setup {
             .map_err(|error| anyhow!("{}", error.value))
     }
 
-    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
+    pub(super) fn parses(&self, path: &Path, statement: &str) -> bool {
+        self.parsed(&Tables::default(), path, statement)
+            .is_ok_and(|parsed| parsed.tree.is_some() && parsed.violations.is_empty())
+    }
+
+    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
         let name = path.to_string_lossy().into_owned();
         let rendered = self
             .linter
             .render_string(text, name.clone(), &self.config)
             .map_err(|error| anyhow!("{}", error.value))?;
         rules::forget_the_last_file();
-        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if config::is_guess(&self.config)
-            && self.config.dialect_kind() != DialectKind::Ansi
-            && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(self.config.dialect_kind(), tree)
-        {
+        Ok(engine::parse(
+            &self.linter,
+            &self.dialect,
+            tables,
+            name,
+            rendered,
+        ))
+    }
+
+    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
+        let mut parsed = self.parsed(tables, path, text)?;
+        let problem = parsed.tree.as_ref().and_then(|tree| {
+            if config::has_no_dialect(&self.config) {
+                let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
+                dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH)
+            } else if config::is_guess(&self.config) {
+                let guess = Guess {
+                    dialect: self.config.dialect_kind(),
+                    only_the_parser_chose: config::only_the_parser_chose(&self.config),
+                    shown: config::shown(&self.config),
+                };
+                dialect::misread(guess, tree)
+            } else {
+                None
+            }
+        });
+        if let Some(misread) = problem {
             let error = SQLParseError {
                 description: misread.to_owned(),
                 segment: None,
@@ -499,7 +533,13 @@ impl Setup {
         if fixed == text {
             return Ok(Rewritten::Text(source.to_owned()));
         }
-        Ok(match trail.finish(&fixed) {
+        let checked = trail.finish(&fixed).and_then(|()| {
+            if config::may_be_postgres(&self.config) && text.contains('#') {
+                return guard::keeps_order(text, &fixed);
+            }
+            Ok(())
+        });
+        Ok(match checked {
             Ok(()) => Rewritten::Text([mark, &fixed].concat()),
             Err(difference) => Rewritten::Refused(difference),
         })

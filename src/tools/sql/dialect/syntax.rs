@@ -6,6 +6,8 @@ use sqruff_lib_core::dialects::init::DialectKind::{
     Sparksql, Sqlite, Tsql,
 };
 
+use super::hash::{is_an_operator, may_be_an_operator};
+
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
@@ -18,6 +20,7 @@ const SIGNS: &[Sign] = &[
     ),
     ("$$", &[(Postgres, 2), (Snowflake, 1)]),
     ("@>", &[(Postgres, 2)]),
+    ("#>", &[(Postgres, 3)]),
     ("$1", &[(Postgres, 2), (Snowflake, 1), (Duckdb, 1)]),
     ("[ ]", &[(Postgres, 3), (Duckdb, 2)]),
     ("~SERIAL", &[(Postgres, 3)]),
@@ -136,6 +139,9 @@ const SIGNS: &[Sign] = &[
     ("SQLITE_MASTER", &[(Sqlite, 6)]),
     ("SQLITE_SEQUENCE", &[(Sqlite, 6)]),
     ("STRFTIME (", &[(Sqlite, 3), (Duckdb, 1)]),
+    ("DATETIME ( '", &[(Sqlite, 4)]),
+    ("JULIANDAY (", &[(Sqlite, 5)]),
+    ("UNIXEPOCH (", &[(Sqlite, 5)]),
     ("RAISE (", &[(Sqlite, 4)]),
     ("GO", &[(Tsql, 5)]),
     ("[X]", &[(Tsql, 4)]),
@@ -429,10 +435,13 @@ fn bracketed(before: &str, rest: &str) -> Option<usize> {
     {
         return None;
     }
-    let end = rest.find(']')?;
+    let end = rest.find([']', '\n'])?;
     let name = rest.get(1..end)?;
+    if !rest.get(end..)?.starts_with(']') {
+        return None;
+    }
     (name.starts_with(|first: char| first.is_alphabetic() || first == '_')
-        && !name.contains(['\'', '"', ',', '[', '\n', '(']))
+        && !name.contains(['\'', '"', ',', '[', '(']))
     .then_some(end + 1)
 }
 
@@ -450,7 +459,12 @@ impl Tokens {
             let line = || memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
             at += if letter.is_whitespace() {
                 letter.len_utf8()
-            } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
+            } else if letter == '#' && is_an_operator(rest) {
+                words.push("#>");
+                2
+            } else if rest.starts_with("--")
+                || (letter == '#' && (stands_alone(before, "") || may_be_an_operator(rest)))
+            {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();
                 headers.extend(
