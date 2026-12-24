@@ -111,14 +111,16 @@ autofix = true`}</code></pre>
       file and makes its directory the root.
     </li>
   </ul>
-  <Alert warning>
+  <Alert>
     <p>
-      Config is chosen by the directory you run rasp in, not file by file.
-      Running <code>rasp</code> at the repository root reads only the root
-      config, even for files inside a package that has its own{" "}
-      <code>rasp.toml</code>. Run rasp inside the package to use its config, or
-      express per-folder differences with <code>[[overrides]]</code> in the root
-      config.
+      Rules, formatting and lint settings are resolved for each file from its own
+      folder, so a package with its own <code>rasp.toml</code> gets the same
+      answer from the repository root. Settings for the run as a whole come from
+      the config nearest the folder you run in.{" "}
+      <a href="/docs/maintaining-config/#package-configs">
+        A rasp.toml per package
+      </a>{" "}
+      lists which is which.
     </p>
   </Alert>
 

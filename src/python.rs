@@ -161,6 +161,13 @@ pub(crate) fn settings(config: &Config) -> Vec<String> {
     values
 }
 
+pub(crate) fn forces_excludes(invocation: &Invocation) -> bool {
+    invocation
+        .user_args
+        .iter()
+        .any(|arg| arg == "--force-exclude")
+}
+
 pub(crate) fn sets_excludes(config: &Config) -> bool {
     let sections = ruff_sections(&config.lint.python);
     let holds = |table: &toml::Table| {

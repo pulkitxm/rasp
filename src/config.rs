@@ -426,7 +426,7 @@ pub(crate) struct Home {
 }
 
 impl Home {
-    fn new(base: PathBuf, layers: Vec<Layer>) -> Result<Self> {
+    fn new(base: PathBuf, layers: Vec<Layer>, below_root: bool) -> Result<Self> {
         let config = match layers.last() {
             Some(nearest) => {
                 let anchored = layers.iter().rev().map(|layer| {
@@ -435,7 +435,11 @@ impl Home {
                     anchor_lint(&mut table, &layer.dir);
                     table
                 });
-                Config::from_table(merged(anchored), &nearest.file)
+                let mut table = merged(anchored);
+                if below_root {
+                    default_ruff_folders(&mut table, &nearest.dir);
+                }
+                Config::from_table(table, &nearest.file)
                     .map_err(|error| in_file(error, &nearest.file))?
             }
             None => Config::default(),
@@ -461,6 +465,12 @@ impl Home {
         self.layers
             .last()
             .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
+    }
+
+    pub(crate) fn shown_file(&self) -> String {
+        self.layers.last().map_or_else(String::new, |layer| {
+            dunce::simplified(&layer.file).display().to_string()
+        })
     }
 
     pub(crate) fn rel(&self, path: &Path) -> String {
@@ -567,7 +577,7 @@ impl Tree {
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
-                Arc::new(Self::layered(dir, file, above.as_deref())?)
+                Arc::new(self.layered(dir, file, above.as_deref())?)
             }
             (_, Some(above)) => above,
             (_, None) => Arc::clone(&self.fallback),
@@ -596,7 +606,7 @@ impl Tree {
             })
     }
 
-    fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+    fn layered(&self, dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
         let text = crate::engine::read_text(&file)
             .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
@@ -613,7 +623,7 @@ impl Tree {
             file,
             table,
         });
-        Home::new(base, layers)
+        Home::new(base, layers, self.inside(dir))
     }
 
     pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
@@ -694,6 +704,26 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
             anchor_list(entry, "exclude_files", prefix);
         }
     }
+    allow_below(table, prefix);
+    for entry in entries(table, "overrides") {
+        allow_below(entry, prefix);
+    }
+}
+
+fn allow_below(table: &mut toml::Table, prefix: &str) {
+    if let Some(toml::Value::Array(paths)) = table
+        .get_mut("rules")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|rules| rules.get_mut("debug-leftovers"))
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|options| options.get_mut("allow_paths"))
+    {
+        for path in paths {
+            if let toml::Value::String(text) = path {
+                *text = format!("{prefix}/{text}");
+            }
+        }
+    }
 }
 
 const LINT_PATHS: [(&str, &str); 3] = [
@@ -734,7 +764,44 @@ const RUFF_GLOB_TABLES: [&str; 3] = [
     "per-file-target-version",
 ];
 
+fn default_ruff_folders(table: &mut toml::Table, dir: &Path) {
+    let empty = || toml::Value::Table(toml::Table::new());
+    let python = table
+        .entry("lint")
+        .or_insert_with(empty)
+        .as_table_mut()
+        .map(|lint| lint.entry("python").or_insert_with(empty));
+    if let Some(toml::Value::Table(python)) = python
+        && !python.contains_key("src")
+    {
+        let base = globset::escape(&dunce::simplified(dir).to_string_lossy());
+        let folders = [base.clone(), format!("{base}/src")];
+        drop(python.insert(
+            "src".into(),
+            toml::Value::Array(folders.map(toml::Value::String).into()),
+        ));
+    }
+}
+
+const RUFF_FOLDERS: [&str; 2] = ["src", "namespace-packages"];
+
 fn anchor_ruff(options: &mut toml::Table, base: &str) {
+    for key in RUFF_FOLDERS {
+        if let Some(toml::Value::Array(folders)) = options.get_mut(key) {
+            for folder in folders {
+                if let toml::Value::String(text) = folder
+                    && !Path::new(&*text).is_absolute()
+                {
+                    let below = text.trim_start_matches("./");
+                    *text = if matches!(below, "" | ".") {
+                        base.to_owned()
+                    } else {
+                        format!("{base}/{below}")
+                    };
+                }
+            }
+        }
+    }
     for key in RUFF_GLOB_LISTS {
         if let Some(toml::Value::Array(patterns)) = options.get_mut(key) {
             for pattern in patterns {

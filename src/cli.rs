@@ -1255,8 +1255,16 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
                 .take_while(|dir| nests(dir))
                 .any(config::has_file)
     });
+    let mut folders = HashSet::new();
     for path in tools::walk_lintable(&targets, vendored) {
         nested = nested || (config::is_file_name(&path) && path.parent().is_some_and(nests));
+        if !nested && python::is_python(&path) {
+            nested = path
+                .ancestors()
+                .skip(1)
+                .take_while(|dir| nests(dir) && folders.insert(dir.to_path_buf()))
+                .any(config::has_file);
+        }
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
@@ -1946,7 +1954,8 @@ fn lint_with(
     let engines = [!found.external.is_empty(), script.is_some(), ruff.is_some()];
     if merging
         && (engines.into_iter().filter(|used| *used).count() > 1
-            || splits(&setup, &found, ruff.as_ref())?)
+            || (format_value(&setup.extras.rest) != Some("json-lines")
+                && splits(&setup, &found, ruff.as_ref())?))
     {
         return merged_lint(&setup, ruff, script);
     }
@@ -2446,23 +2455,100 @@ fn ruff_runs(
     if invocation.stdin || invocation.range.is_some() || invocation.one_config {
         return Ok(vec![invocation]);
     }
-    let named = prepared.typed();
-    let Some(homes) = ruff_homes(&prepared.tree, &prepared.root, files, named)? else {
+    let forced = python::forces_excludes(&invocation);
+    let named = if forced { &[] } else { prepared.typed() };
+    let Some(mut homes) = ruff_homes(&prepared.tree, &prepared.root, files, named)? else {
         return Ok(vec![invocation]);
     };
     let options = python::without_files(mode, &invocation);
+    if !forced {
+        typed_folders(mode, &options, &mut homes, prepared)?;
+    }
     homes
         .into_iter()
         .map(|RuffHome { home, typed, files }| {
             let mut args = options.clone();
-            if !typed && python::sets_excludes(&home.config) {
+            if !typed && !forced && python::sets_excludes(&home.config) {
                 args.insert(0, "--force-exclude".into());
             }
             args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
             let overrides = home_overrides(&home, &prepared.root);
-            Ok(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
+            python::parse(mode, &args, &overrides).map_err(|error| {
+                let reason = error.to_string();
+                let reason = reason.trim_start_matches("error: ").trim_end();
+                anyhow::anyhow!("invalid [lint.python] in {}: {reason}", home.shown_file())
+            })
         })
         .collect()
+}
+
+fn typed_folders(
+    mode: python::Mode,
+    options: &[OsString],
+    homes: &mut Vec<RuffHome>,
+    prepared: &Prepared,
+) -> Result<()> {
+    let folders: Vec<&PathBuf> = prepared
+        .typed()
+        .iter()
+        .filter(|path| path.is_dir())
+        .collect();
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let mut lifted = Vec::new();
+    for run in &mut *homes {
+        if run.typed || !python::sets_excludes(&run.home.config) {
+            continue;
+        }
+        let overrides = home_overrides(&run.home, &prepared.root);
+        for folder in &folders {
+            let resolve = |force: bool| -> Result<Vec<PathBuf>> {
+                let mut args = options.to_vec();
+                if force {
+                    args.insert(0, "--force-exclude".into());
+                }
+                args.push(folder.as_os_str().to_owned());
+                python::resolved(&python::parse(mode, &args, &overrides)?)
+            };
+            if !run.files.iter().any(|file| below(folder, file)) || !resolve(true)?.is_empty() {
+                continue;
+            }
+            let kept: HashSet<PathBuf> = resolve(false)?.into_iter().collect();
+            let (inside, outside) = std::mem::take(&mut run.files)
+                .into_iter()
+                .partition(|file| below(folder, file));
+            run.files = outside;
+            let inside: Vec<PathBuf> = inside;
+            let files: Vec<PathBuf> = inside
+                .into_iter()
+                .filter(|file| {
+                    std::path::absolute(file).is_ok_and(|file| kept.contains(&file))
+                        || kept.contains(file)
+                })
+                .collect();
+            if !files.is_empty() {
+                lifted.push(RuffHome {
+                    home: Arc::clone(&run.home),
+                    typed: true,
+                    files,
+                });
+            }
+        }
+    }
+    homes.append(&mut lifted);
+    homes.retain(|run| !run.files.is_empty());
+    Ok(())
+}
+
+fn below(folder: &Path, file: &Path) -> bool {
+    file.starts_with(folder)
+        || std::path::absolute(file).is_ok_and(|file| {
+            file.starts_with(folder)
+                || file
+                    .canonicalize()
+                    .is_ok_and(|file| file.starts_with(folder))
+        })
 }
 
 fn home_overrides(home: &config::Home, root: &Path) -> Vec<String> {

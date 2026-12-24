@@ -1037,3 +1037,134 @@ fn a_python_lint_report_of_several_configs_is_one_document() {
     assert_eq!(first["diagnostics"].as_array().unwrap().len(), 2);
     assert!(!matches!(documents.next(), Some(Ok(_))), "{}", run.stdout);
 }
+
+#[test]
+fn a_typed_path_below_an_excluded_folder_is_checked() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[lint.python]\nextend-exclude = [\"gen\"]\n"),
+        ("p/gen/a.py", "import  os\n"),
+        ("p/ok.py", "a = 1\n"),
+    ]);
+    for path in ["p/gen/a.py", "p/gen"] {
+        let run = repo.rasp("", &["lint", path]);
+        assert_eq!(run.code, Some(1), "{path}: {}", run.both());
+        assert!(run.both().contains("F401"), "{path}: {}", run.both());
+        let run = repo.rasp("", &["fmt", "--check", path]);
+        assert_eq!(run.code, Some(1), "{path}: {}", run.both());
+    }
+    for args in [
+        &["lint", "p"][..],
+        &["lint", "--force-exclude", "p/ok.py"],
+        &["lint", "--force-exclude", "p/gen/a.py"],
+        &["lint", "--force-exclude"],
+        &["fmt", "--check", "--force-exclude", "p/ok.py"],
+    ] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn python_source_folders_start_at_their_config() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[lint.python]\nsrc = [\"pkg/lib\"]\nnamespace-packages = [\"pkg/ns\"]\n[lint.python.lint]\nselect = [\"F\", \"I\", \"INP\"]\n",
+        ),
+        (
+            "pkg/rasp.toml",
+            "[lint.python]\nsrc = [\"lib\"]\nnamespace-packages = [\"ns\"]\n",
+        ),
+        ("pkg/__init__.py", ""),
+        ("pkg/lib/mylib/__init__.py", ""),
+        (
+            "pkg/use.py",
+            "import requests\n\nimport mylib\n\nprint(mylib, requests)\n",
+        ),
+        ("pkg/ns/n.py", "x = 1\n"),
+        (
+            "own/rasp.toml",
+            "root = true\n[lint.python.lint]\nselect = [\"I\"]\n",
+        ),
+        ("own/mine/__init__.py", ""),
+        (
+            "own/use.py",
+            "import requests\n\nimport mine\n\nprint(mine, requests)\n",
+        ),
+    ]);
+    for (dir, args) in [
+        ("", &["lint"][..]),
+        ("", &["lint", "pkg", "own"]),
+        ("pkg", &["lint"]),
+        ("own", &["lint"]),
+    ] {
+        let run = repo.rasp(dir, args);
+        assert_eq!(run.code, Some(0), "{dir} {args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn allowed_folders_of_a_rule_start_at_their_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "p/rasp.toml",
+            "[rules]\ndebug-leftovers = { level = \"error\", allow_paths = [\"scripts/\"] }\n",
+        ),
+        ("p/scripts/a.js", "console.log(1);\n"),
+        ("p/b.js", "console.log(1);\n"),
+    ]);
+    for (dir, file) in [("", "p/b.js"), ("p", "b.js")] {
+        let run = repo.rasp(dir, &["check"]);
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.both().contains(file), "{}", run.both());
+        assert!(!run.both().contains("scripts"), "{}", run.both());
+    }
+}
+
+#[test]
+fn an_ignored_config_is_read_by_every_command() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (".gitignore", "p/rasp.toml\n"),
+        ("p/rasp.toml", "[lint.python.lint]\nselect = [\"E501\"]\n"),
+        ("p/m.py", "import os\n"),
+    ]);
+    for args in [&["lint"][..], &["lint", "p"], &["lint", "p/m.py"]] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn json_lines_of_several_configs_stay_lines() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", "import os\n"),
+        ("pkg/rasp.toml", "[lint.python]\nline-length = 40\n"),
+        ("pkg/b.py", "import sys\n"),
+    ]);
+    let run = repo.rasp("", &["lint", "--output-format", "json-lines"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    let found = run
+        .stdout
+        .lines()
+        .filter(|line| serde_json::from_str::<serde_json::Value>(line).is_ok())
+        .count();
+    assert!(found >= 2, "{}", run.both());
+}
+
+#[test]
+fn a_wrong_python_option_names_its_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a.py", "a = 1\n"),
+        ("pkg/rasp.toml", "[lint.python]\nbogus = 1\n"),
+        ("pkg/b.py", "b = 1\n"),
+    ]);
+    let run = repo.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+    let shown = run.both().replace('\\', "/");
+    assert!(shown.contains("pkg/rasp.toml"), "{shown}");
+}
