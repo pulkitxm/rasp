@@ -708,13 +708,40 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
     Ok(changed.len())
 }
 
-fn read_stdin(hook: &str) -> Option<Vec<u8>> {
-    if !STDIN_HOOKS.contains(&hook) || std::io::stdin().is_terminal() {
+const FIRST_BYTE: Duration = Duration::from_secs(5);
+
+fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
+    if !STDIN_HOOKS.contains(&hook) {
         return None;
     }
-    let mut data = Vec::new();
-    drop(std::io::stdin().read_to_end(&mut data));
-    Some(data)
+    let by_git = !args.is_empty();
+    Some(
+        by_git
+            .then(|| piped(FIRST_BYTE))
+            .flatten()
+            .unwrap_or_default(),
+    )
+}
+
+pub(crate) fn piped(patience: Duration) -> Option<Vec<u8>> {
+    if std::io::stdin().is_terminal() {
+        return None;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    drop(std::thread::spawn(move || {
+        let mut data = Vec::new();
+        let mut first = [0];
+        let mut stdin = std::io::stdin().lock();
+        let read = stdin.read(&mut first).unwrap_or(0);
+        drop(sender.send(Vec::new()));
+        data.extend(first.iter().take(read));
+        if read > 0 {
+            drop(stdin.read_to_end(&mut data));
+        }
+        drop(sender.send(data));
+    }));
+    drop(receiver.recv_timeout(patience).ok()?);
+    receiver.recv().ok()
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {
@@ -729,7 +756,7 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
         return Ok(ExitCode::SUCCESS);
     };
-    let stdin = read_stdin(&options.hook);
+    let stdin = read_stdin(&options.hook, &options.args);
     let ctx = Context {
         top: &top,
         hook: &options.hook,

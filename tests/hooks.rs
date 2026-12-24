@@ -628,6 +628,64 @@ fn pre_push_gets_pushed_files_and_stdin() {
     );
 }
 
+fn with_open_stdin(dir: &Path, args: &[&str]) -> (Output, std::time::Duration) {
+    let started = std::time::Instant::now();
+    let mut child = Command::new(bin())
+        .args(args)
+        .current_dir(dir)
+        .env_remove("RASP_SKIP_HOOKS")
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = child.stdin.take();
+    let limit = std::time::Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > limit {
+            child.kill().unwrap();
+            panic!("rasp {args:?} waits for its stdin to close");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(stdin);
+    (child.wait_with_output().unwrap(), started.elapsed())
+}
+
+#[test]
+fn pre_push_run_by_hand_does_not_wait_for_stdin() {
+    let remote = tempfile::tempdir().unwrap();
+    drop(git(remote.path(), &["init", "-q", "--bare"]));
+    let dir = repo(
+        "[hooks.pre-push]\ncommands = [{ run = \"echo {push_files} > push.log; cat > refs.log\", glob = \"*.ts\" }]\n",
+    );
+    let url = remote.path().to_string_lossy().into_owned();
+    drop(git(dir.path(), &["remote", "add", "origin", &url]));
+    drop(git(dir.path(), &["push", "-q", "-u", "origin", "main"]));
+    write(dir.path(), "a.ts", "a\n");
+    drop(git(dir.path(), &["add", "."]));
+    drop(git(dir.path(), &["commit", "-q", "-m", "feat: a"]));
+    for args in [
+        vec!["hooks", "run", "pre-push"],
+        vec!["hooks", "run", "pre-push", "origin", &url],
+    ] {
+        drop(std::fs::remove_file(dir.path().join("push.log")));
+        let (out, took) = with_open_stdin(dir.path(), &args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            read(dir.path(), "push.log").trim(),
+            "a.ts",
+            "{args:?} compares with the upstream branch, took {took:?}"
+        );
+        assert!(
+            text(&out.stderr).contains("Ran 1 command in"),
+            "says how long the hook took: {}",
+            text(&out.stderr)
+        );
+    }
+}
+
 #[test]
 fn post_checkout_and_post_merge_get_changed_files() {
     let dir = repo(
