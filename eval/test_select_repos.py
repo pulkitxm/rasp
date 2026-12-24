@@ -1,6 +1,7 @@
 import tempfile
 import tomllib
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -93,6 +94,61 @@ class PickTest(unittest.TestCase):
                 ),
                 {"a/big"},
             )
+
+
+def code_search(files):
+    def get(path, params, partial=False):
+        names = [word[5:] for word in params["q"].split() if word.startswith("repo:")]
+        items = [
+            {"repository": {"full_name": name}}
+            for name in names
+            for _ in range(files[name])
+        ]
+        return {"total_count": len(items), "items": items[: params["per_page"]]}
+
+    return get
+
+
+class FilledTest(unittest.TestCase):
+    def test_a_repo_with_one_file_of_its_language_is_left_out(self):
+        candidates = [found("a/Prose", 9), found("a/Code", 5), found("a/more", 3)]
+        log = []
+        known = set()
+        files = {"a/Prose": 1, "a/Code": select_repos.MIN_FILES, "a/more": 50}
+        with (
+            mock.patch.object(select_repos, "search", return_value=candidates),
+            mock.patch.object(select_repos, "get", side_effect=code_search(files)),
+        ):
+            picked = select_repos.pick_language("Go", 1, 1, known, log)
+        self.assertEqual([repo["name"] for repo in picked], ["a/Code"])
+        self.assertEqual(known, {"a/code"})
+        self.assertEqual(log, ["skip a/Prose (Go, 9 stars): under 5 Go files"])
+
+    def test_large_repos_do_not_hide_the_small_ones(self):
+        files = {f"a/{n}": 4 for n in range(8)} | {"a/huge": 900, "a/last": 6}
+        for names in (list(files), list(reversed(files))):
+            with mock.patch.object(select_repos, "get", side_effect=code_search(files)):
+                self.assertEqual(select_repos.filled(names, "Go"), {"a/huge", "a/last"})
+
+    def test_a_page_of_repos_with_few_files_is_split(self):
+        files = {f"a/{n}": 4 for n in range(30)} | {"a/last": 6}
+        with mock.patch.object(select_repos, "get", side_effect=code_search(files)):
+            self.assertEqual(select_repos.filled(list(files), "Go"), {"a/last"})
+
+
+class LookupTest(unittest.TestCase):
+    def failing(self, code):
+        error = urllib.error.HTTPError("https://example.com", code, "", {}, None)
+        self.addCleanup(error.close)
+        return mock.patch.object(select_repos, "get", side_effect=error)
+
+    def test_a_batch_in_which_every_repo_is_gone_is_empty(self):
+        with self.failing(422):
+            self.assertEqual(select_repos.lookup(["a/gone"]), {})
+
+    def test_any_other_error_stops_the_selection(self):
+        with self.failing(401), self.assertRaises(urllib.error.HTTPError):
+            select_repos.lookup(["a/a"])
 
 
 class GetTest(unittest.TestCase):

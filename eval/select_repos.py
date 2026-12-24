@@ -23,10 +23,12 @@ MAX_SIZE_KB = 1_500_000
 MIN_SIZE_KB = 100
 MIN_STARS = 100
 MIN_AGE_DAYS = 365
+MIN_FILES = 5
 PAGE = 100
 LOOKUP_BATCH = 20
 COMMIT_BATCH = 10
 COMPLETE_TRIES = 3
+NONE_FOUND = 422
 COMMIT_WORDS = (
     "fix OR add OR update",
     "feat OR chore OR release",
@@ -199,7 +201,7 @@ PROSE_TOPICS = {
 
 
 UNSAFE_TOPICS = {"malware-samples", "phishing", "phishing-attacks", "ransomware"}
-UNSAFE = {"huskyhacks/pmat-labs"}
+UNSAFE = {"huskyhacks/pmat-labs", "thewhiteh4t/seeker"}
 
 
 def token():
@@ -295,10 +297,15 @@ def only(names):
 def lookup(names):
     found = {}
     for batch in batches(names, LOOKUP_BATCH):
-        data = get(
-            "/search/repositories",
-            {"q": f"{only(batch)} is:public fork:true", "per_page": PAGE},
-        )
+        try:
+            data = get(
+                "/search/repositories",
+                {"q": f"{only(batch)} is:public fork:true", "per_page": PAGE},
+            )
+        except urllib.error.HTTPError as error:
+            if error.code != NONE_FOUND:
+                raise
+            continue
         found.update({repo["full_name"].lower(): repo for repo in data["items"]})
     return found
 
@@ -368,6 +375,24 @@ def proven(names, stress):
             break
         missing = [name for name in missing if name.lower() not in found]
     return found
+
+
+def filled(names, language):
+    data = get(
+        "/search/code",
+        {"q": f'language:"{language}" {only(names)}', "per_page": PAGE},
+    )
+    counts = collections.Counter(
+        item["repository"]["full_name"].lower() for item in data["items"]
+    )
+    enough = {name for name, count in counts.items() if count >= MIN_FILES}
+    if data["total_count"] <= PAGE or len(names) == 1:
+        return enough
+    rest = [name for name in names if name.lower() not in enough]
+    if len(rest) < len(names):
+        return enough | (filled(rest, language) if rest else set())
+    middle = len(names) // 2
+    return filled(names[:middle], language) | filled(names[middle:], language)
 
 
 def prose_reason(repo):
@@ -507,6 +532,27 @@ def pick_stress(name, stress, pages, known, log):
     return picked
 
 
+def pick_language(language, wanted, pages, known, log):
+    candidates = search(f'language:"{language}"', pages)
+    eligible = pick(candidates, len(candidates), set(known), log, language)
+    picked = []
+    for batch in batches(eligible, LOOKUP_BATCH):
+        if len(picked) >= wanted:
+            break
+        enough = filled([repo["name"] for repo in batch], language)
+        for repo in batch:
+            if repo["name"].lower() in enough:
+                picked.append(repo)
+            else:
+                log.append(
+                    f"skip {repo['name']} ({language}, {repo['stars']:,} stars): "
+                    f"under {MIN_FILES} {language} files"
+                )
+    picked = picked[:wanted]
+    known.update(repo["name"].lower() for repo in picked)
+    return picked
+
+
 def pin(added, log):
     found = heads([repo["name"] for repo in added])
     pinned = []
@@ -533,9 +579,7 @@ def select(per_language, pages, log):
     for language in LANGUAGES:
         wanted = QUOTAS.get(language, per_language) - counts[language]
         picked = (
-            pick(search(f'language:"{language}"', pages), wanted, known, log, language)
-            if wanted > 0
-            else []
+            pick_language(language, wanted, pages, known, log) if wanted > 0 else []
         )
         log.append(f"{language}: {counts[language]} kept, {len(picked)} added")
         added += picked

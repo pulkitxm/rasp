@@ -175,7 +175,7 @@ class RunTest(unittest.TestCase):
         from pathlib import Path
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
-        self.assertGreater(len(repos), 500)
+        self.assertGreater(len(repos), 1000)
         self.assertEqual(known, [])
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))

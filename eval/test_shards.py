@@ -4,7 +4,7 @@ import unittest
 import shards
 
 LIMIT_MINUTES = 90
-ESTIMATE_FACTOR = 2
+ESTIMATE_FACTOR = 3
 MIN_MEASURED = 400
 
 
@@ -70,7 +70,7 @@ class WideSweepTest(unittest.TestCase):
         self.repos = tomllib.loads(shards.MANIFEST.read_text())["repo"]
         self.packed, _ = shards.pack(self.repos, shards.workflow_shards())
 
-    def test_no_shard_passes_the_limit_even_when_every_estimate_doubles(self):
+    def test_no_shard_passes_the_limit_even_when_every_estimate_triples(self):
         measured = [repo for repo in self.repos if "seconds" in repo]
         self.assertGreater(len(measured), MIN_MEASURED)
         for shard in self.packed:
