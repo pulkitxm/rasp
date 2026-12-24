@@ -7,8 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
 use super::tool_key::Key;
+use super::{Fixed, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_rust(name: &str) -> bool {
@@ -606,9 +606,50 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-type Edits = BTreeMap<String, (String, String)>;
+type Texts = BTreeMap<String, String>;
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
+type Edits = BTreeMap<String, String>;
+
+fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
+    wanted
+        .iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(root.join(path)).ok()?;
+            Some((path.clone(), text))
+        })
+        .collect()
+}
+
+fn is_saved(path: &Path, saved: std::io::Result<()>, unsaved: &mut Fixed) -> bool {
+    match saved {
+        Ok(()) => true,
+        Err(error) => {
+            unsaved.fail(crate::engine::Unsaved::new(path, error));
+            false
+        }
+    }
+}
+
+fn take_back(root: &Path, path: &str, unsaved: &mut Fixed) {
+    let path = root.join(path);
+    _ = is_saved(&path, crate::write::take_back(&path), unsaved);
+}
+
+pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
+    let mut unsaved = Fixed::default();
+    match fix_workspaces(root, files, online, &mut unsaved) {
+        Ok(fixed) => unsaved.files = fixed,
+        Err(error) => unsaved.fail(error),
+    }
+    unsaved
+}
+
+fn fix_workspaces(
+    root: &Path,
+    files: &[PathBuf],
+    online: bool,
+    unsaved: &mut Fixed,
+) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(0);
     };
@@ -619,24 +660,35 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
     let mut fixed = BTreeSet::new();
     for workspace in workspaces(files) {
         let mut offered = Fixes::default();
+        let mut read = texts(root, &wanted);
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
         let known = offered.broken.clone();
         for _ in 0..FIX_PASSES {
-            let mut edits = apply(root, &workspace, &wanted, offered)?;
+            let mut edits = apply(root, &workspace, &read, offered, unsaved)?;
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::default();
-                drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
+                read = texts(root, &wanted);
+                if let Err(error) = clippy(&cargo, root, &workspace, online, &mut offered) {
+                    for path in edits.keys() {
+                        take_back(root, path, unsaved);
+                    }
+                    return Err(error);
+                }
                 let new = &offered.broken - &known;
                 if new.is_empty() {
                     break;
                 }
                 for path in culprits(&edits, &new) {
-                    if let Some((_, before)) = edits.remove(&path) {
-                        crate::write::replace(&root.join(&path), before)?;
+                    if edits.remove(&path).is_some() {
+                        take_back(root, &path, unsaved);
                     }
                     _ = wanted.remove(&path);
+                    drop(read.remove(&path));
                 }
+            }
+            for path in edits.keys() {
+                crate::write::keep(&root.join(path));
             }
             fixed.extend(edits.into_keys());
         }
@@ -648,7 +700,7 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, (package, _))| guilty(package, path))
+            .filter(|(path, package)| guilty(package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -663,7 +715,13 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     of(&|_, _| true)
 }
 
-fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Result<Edits> {
+fn apply(
+    root: &Path,
+    workspace: &Path,
+    read: &Texts,
+    fixes: Fixes,
+    unsaved: &mut Fixed,
+) -> Result<Edits> {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     for (package, suggestion) in fixes.suggestions {
         if fixes.broken.iter().any(|(at, _)| *at == package) {
@@ -679,7 +737,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         if paths.len() > 1 {
             continue;
         }
-        for path in paths.into_iter().filter(|path| wanted.contains(path)) {
+        for path in paths.into_iter().filter(|path| read.contains_key(path)) {
             by_file
                 .entry(path)
                 .or_insert_with(|| (package.clone(), Vec::new()))
@@ -689,16 +747,21 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     }
     let mut edits = Edits::new();
     for (path, (package, suggestions)) in by_file {
-        let file = root.join(&path);
-        let text = std::fs::read_to_string(&file)?;
-        let mut code = rustfix::CodeFix::new(&text);
+        let Some(text) = read.get(&path) else {
+            continue;
+        };
+        let mut code = rustfix::CodeFix::new(text);
         for suggestion in suggestions.iter().rev() {
             drop(code.apply(suggestion));
         }
         let updated = code.finish()?;
-        if updated != text {
-            crate::write::replace(&file, updated)?;
-            drop(edits.insert(path, (package, text)));
+        if updated == *text {
+            continue;
+        }
+        let file = root.join(&path);
+        let saved = crate::write::try_out(&file, text, &updated);
+        if is_saved(&file, saved, unsaved) {
+            drop(edits.insert(path, package));
         }
     }
     Ok(edits)

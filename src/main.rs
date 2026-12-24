@@ -62,6 +62,7 @@ mod slash;
 mod spell;
 mod style;
 mod tools;
+mod watch;
 mod workspaces;
 mod write;
 

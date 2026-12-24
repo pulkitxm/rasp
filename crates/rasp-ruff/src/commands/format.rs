@@ -262,18 +262,21 @@ pub(crate) fn format_path(
     cache: Option<&Cache>,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
-    if let Some(cache) = cache {
+    let key_before_reading = cache.and_then(|_| FileCacheKey::from_path(path, script_mode).ok());
+    if let Some((cache, cache_key)) = cache.zip(key_before_reading.as_ref()) {
         let relative_path = cache
             .relative_path(path)
             .expect("wrong package cache for file");
 
-        if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
-            if cache.is_formatted(relative_path, &cache_key) {
-                return Ok(FormatResult::Unchanged);
-            }
+        if cache.is_formatted(relative_path, cache_key) {
+            return Ok(FormatResult::Unchanged);
         }
     }
 
+    let notebook = matches!(source_type, SourceType::Python(PySourceType::Ipynb))
+        .then(|| std::fs::read(path).ok())
+        .flatten()
+        .filter(|_| mode.is_write());
     // Extract the sources from the file.
     let unformatted = match SourceKind::from_path(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -312,9 +315,11 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace(path, text).map_err(|err| {
-                    FormatCommandError::Write(Some(path.to_path_buf()), err.into())
-                })?;
+                match &notebook {
+                    Some(read) => rasp_write::replace_unchanged(path, read, &text),
+                    None => rasp_write::replace_unchanged(path, unformatted.source_code(), &text),
+                }
+                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
 
                 // Formatting can change script metadata or turn `#/// script` into a valid
                 // opening marker. The rewritten file may now use different settings.
@@ -323,7 +328,7 @@ pub(crate) fn format_path(
                         || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none())
                 });
                 if let Some(cache) = cache {
-                    if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                    if let Some(cache_key) = FileCacheKey::of_text(path, &text, script_mode) {
                         let relative_path = cache
                             .relative_path(path)
                             .expect("wrong package cache for file");
@@ -341,7 +346,7 @@ pub(crate) fn format_path(
         FormattedSource::Unchanged => {
             let cache = cache.filter(|_| script_mode.allows(script.as_ref()));
             if let Some(cache) = cache {
-                if let Ok(cache_key) = FileCacheKey::from_path(path, script_mode) {
+                if let Some(cache_key) = key_before_reading {
                     let relative_path = cache
                         .relative_path(path)
                         .expect("wrong package cache for file");

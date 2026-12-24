@@ -246,3 +246,51 @@ fn a_hidden_file_stays_hidden() {
     assert_eq!(fs::metadata(&path).unwrap().file_attributes() & 2, 2);
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
+
+#[test]
+fn a_file_that_already_holds_the_new_text_is_no_change() {
+    let (_directory, path) = file("a");
+    rasp_write::replace_unchanged(&path, "read before", std::fs::read(&path).unwrap()).unwrap();
+}
+
+#[test]
+fn a_file_that_changed_since_it_was_read_is_left_alone() {
+    let (directory, path) = file("a.txt");
+    let error = rasp_write::replace_unchanged(&path, "another text", "new").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
+    rasp_write::replace_unchanged(&path, "a long original text", "new").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    fs::remove_file(&path).unwrap();
+    drop(rasp_write::replace_unchanged(&path, "new", "newer").unwrap_err());
+    assert!(names(directory.path()).is_empty());
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[test]
+fn a_save_at_any_moment_of_a_replacement_survives() {
+    let (directory, path) = file("a.txt");
+    let saved = tempfile::tempdir_in(directory.path()).unwrap();
+    for round in 0..3000_u32 {
+        let read = fs::read(&path).unwrap();
+        let save = saved.path().join("save");
+        fs::write(&save, format!("save {round}")).unwrap();
+        std::thread::scope(|scope| {
+            drop(scope.spawn(|| {
+                for _ in 0..(round % 60) * 100 {
+                    std::hint::spin_loop();
+                }
+                fs::rename(&save, &path).unwrap();
+            }));
+            drop(rasp_write::replace_unchanged(
+                &path,
+                &read,
+                format!("fixed {round}"),
+            ));
+        });
+        let now = fs::read_to_string(&path).unwrap();
+        assert_eq!(now, format!("save {round}"));
+    }
+    drop(saved);
+    assert_eq!(names(directory.path()), ["a.txt"]);
+}

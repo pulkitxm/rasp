@@ -1,19 +1,80 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
-use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub const HELD: &str = "another program is still writing it, so it was left alone";
+pub const KEPT: &str = "what it held for a moment is now in";
+
 static WRITING: RwLock<()> = RwLock::new(());
+static GUARD: OnceLock<Guard> = OnceLock::new();
+
+pub type Guard = fn(at: &Path, target: &Path) -> io::Result<()>;
+
+pub fn ask_before_each_replacement(guard: Guard) {
+    _ = GUARD.set(guard);
+}
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Read<'a> {
+    text: &'a [u8],
+    guard: Option<Guard>,
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    write(path, None, contents.as_ref())
+}
+
+pub fn replace_unchanged(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    let read = Read {
+        text: read.as_ref(),
+        guard: GUARD.get().copied(),
+    };
+    write(path, Some(read), contents.as_ref())
+}
+
+pub fn put_back(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let read = Read {
+        text: read.as_ref(),
+        guard: None,
+    };
+    write(path, Some(read), contents.as_ref())
+}
+
+fn holds(path: &Path, read: &[u8], contents: &[u8]) -> io::Result<bool> {
+    let now = std::fs::read(path)?;
+    if now == contents {
+        return Ok(true);
+    }
+    if now == read {
+        return Ok(false);
+    }
+    Err(changed())
+}
+
+fn changed() -> io::Error {
+    io::Error::other(
+        "the file changed while rasp was running, so it was left alone; run rasp again",
+    )
+}
+
+fn write(path: &Path, read: Option<Read<'_>>, contents: &[u8]) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let contents = contents.as_ref();
+    if let Some(read) = read
+        && holds(path, read.text, contents)?
+    {
+        return Ok(());
+    }
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == ErrorKind::NotFound => return create(path, contents),
@@ -26,7 +87,7 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
         return (&file).write_all(contents);
     }
     drop(file);
-    swap(&target, &metadata, contents).map_err(|error| {
+    swap(&target, &metadata, read, contents).map_err(|error| {
         if error.kind() == ErrorKind::PermissionDenied {
             io::Error::new(
                 error.kind(),
@@ -49,7 +110,12 @@ fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
     staged.persist(&path).map(drop).map_err(|error| error.error)
 }
 
-fn swap(target: &Path, metadata: &Metadata, contents: &[u8]) -> io::Result<()> {
+fn swap(
+    target: &Path,
+    metadata: &Metadata,
+    read: Option<Read<'_>>,
+    contents: &[u8],
+) -> io::Result<()> {
     let staged = beside(parent(target), |options| {
         platform::carry_attributes(options, metadata);
     })?;
@@ -57,7 +123,75 @@ fn swap(target: &Path, metadata: &Metadata, contents: &[u8]) -> io::Result<()> {
     staged.as_file().set_len(0)?;
     staged.as_file().write_all(contents)?;
     settle(staged.as_file())?;
-    platform::rename(staged.into_temp_path(), target)
+    let staged = staged.into_temp_path();
+    let Some(read) = read else {
+        return platform::rename(staged, target);
+    };
+    if let Some(guard) = read.guard {
+        guard(target, target)?;
+    }
+    if holds(target, read.text, contents)? {
+        return Ok(());
+    }
+    exchange(staged, target, read, contents)
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn exchange(
+    mut staged: TempPath,
+    target: &Path,
+    read: Read<'_>,
+    contents: &[u8],
+) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+
+    let swap = |staged: &Path| renameat_with(CWD, staged, CWD, target, RenameFlags::EXCHANGE);
+    match swap(&staged) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::PERM) => {
+            return platform::rename(staged, target);
+        }
+        swapped => swapped?,
+    }
+    staged.disable_cleanup(true);
+    let lost = |error: io::Error| {
+        io::Error::other(format!(
+            "the file changed while rasp was running, and {KEPT} {}: {error}",
+            staged.display()
+        ))
+    };
+    let is_open = |at: &Path| read.guard.map_or(Ok(()), |guard| guard(at, target));
+    let is_known = |text: &[u8]| text == read.text || text == contents;
+    let mut displaced = std::fs::read(&staged).map_err(lost)?;
+    let mut allowed = Ok(());
+    if is_known(&displaced) {
+        allowed = is_open(&staged);
+        displaced = std::fs::read(&staged).map_err(lost)?;
+    }
+    let is_same = is_known(&displaced);
+    if !is_same || allowed.is_err() {
+        let mut placed = contents.to_vec();
+        loop {
+            swap(&staged).map_err(|error| lost(error.into()))?;
+            let now = std::fs::read(&staged).map_err(lost)?;
+            if now == placed {
+                break;
+            }
+            placed = std::mem::replace(&mut displaced, now);
+        }
+        if !is_known(&placed) {
+            return Err(lost(changed()));
+        }
+        is_open(&staged).map_err(lost)?;
+    }
+    staged.disable_cleanup(false);
+    allowed?;
+    if is_same { Ok(()) } else { Err(changed()) }
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+fn exchange(staged: TempPath, target: &Path, _: Read<'_>, _: &[u8]) -> io::Result<()> {
+    platform::rename(staged, target)
 }
 
 fn settle(file: &File) -> io::Result<()> {

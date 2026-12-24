@@ -77,6 +77,7 @@ argmax = "0.4"
 ctrlc = "3.5"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 normpath = "1.5"
+notify-debouncer-mini = "0.8"
 crossbeam-channel = "0.5"
 faccess = "0.2"
 filedescriptor = "0.8"

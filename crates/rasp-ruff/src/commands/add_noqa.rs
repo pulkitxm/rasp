@@ -221,7 +221,7 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
-    rasp_write::replace(path, output)?;
+    rasp_write::replace_unchanged(path, contents, output)?;
     Ok(by_line.len())
 }
 
