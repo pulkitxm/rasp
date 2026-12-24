@@ -50,13 +50,13 @@ reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, whi
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
-reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
+reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it, and tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it"
 
 [[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint (second run)"
-reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
+reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it, and tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it"
 
 [[known]]
 repo = "lollipopkit/ServerBox"
@@ -218,13 +218,13 @@ reason = "its Go code embeds web/dist, which a frontend build creates, so go vet
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint"
-reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint (second run)"
-reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "tw93/Mole"
@@ -242,13 +242,13 @@ reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint"
-reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them, and a test of 11-cometbls does not compile, so go vet cannot type check that package"
 
 [[known]]
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint (second run)"
-reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them, and a test of 11-cometbls does not compile, so go vet cannot type check that package"
 
 [[known]]
 repo = "syncthing/syncthing"
@@ -261,3 +261,63 @@ repo = "syncthing/syncthing"
 class = "tool failure"
 command = "lint (second run)"
 reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint (second run)"
+reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint (second run)"
+reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint (second run)"
+reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint"
+reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint (second run)"
+reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint (second run)"
+reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
