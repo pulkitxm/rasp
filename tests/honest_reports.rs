@@ -121,11 +121,7 @@ fn every_format_of_fmt_tells_the_truth_about_python() {
                         && run["invocations"][0]["executionSuccessful"] == true
                 }
                 "junit" => ran.out.contains("failures=\"0\" errors=\"0\""),
-                "rdjson" => {
-                    let report: Value = serde_json::from_str(&ran.out).unwrap();
-                    report["diagnostics"].as_array().unwrap().is_empty()
-                }
-                "json" => {
+                "rdjson" | "json" => {
                     let report: Value = serde_json::from_str(&ran.out).unwrap();
                     report["diagnostics"].as_array().unwrap().is_empty()
                 }
