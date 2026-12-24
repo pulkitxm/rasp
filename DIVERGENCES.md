@@ -589,7 +589,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   group `references`.
 - `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
   its types, functions and engines have one valid case, such as `UInt64`,
-  `toDate` and `MergeTree`, and these rules ask for another.
+  `toDate` and `MergeTree`, and these rules ask for another. They still run where
+  only the parser points to `clickhouse`, because such a file can be of another
+  database.
 - `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
   which SQLite cannot read.
 - A string with `\'` in it, such as `'say \'hi\' now'`, ends at another place in
@@ -635,7 +637,8 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   where a setting or a name shows a database without such comments, which is any but
   MySQL, MariaDB, Doris, StarRocks, BigQuery, Snowflake and ClickHouse, and where its
   grammar cannot read the `#`. sqruff cannot read the operator `#` of Postgres, so
-  `SELECT a # b` is such a case.
+  `SELECT a # b` is such a case. Clear signs of MySQL in the file, or drivers of MySQL
+  alone, let `#` start a comment whatever the name of the folder is.
 - Where the SQL or the project points to Postgres, no fix changes the order of the
   text in a file with a `#` outside its strings and its other comments.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
