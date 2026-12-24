@@ -28,6 +28,8 @@ Found on the way and not changed:
 - A file counts as read when a crate that clippy linted in the run read it, so a file that two workspaces share is never called unchecked. A crate that was only built as a dependency does not count.
 - `go vet` and `go mod tidy -diff` run at the same time, except when `GOFLAGS` holds `-mod=mod`, because vet may then write `go.sum`.
 - `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. Without a Ruby version in the project, a file that only the old version RuboCop assumes refuses is read as the lowest newer version that accepts it, so correct new code is no error.
+- `rasp fmt` compares the code of a Ruby file before and after RuboCop's layout corrections: the syntax tree and the text of every string, symbol and regular expression. It leaves out the corrections of a cop that change them. So `Layout/ClassStructure`, which moves the parts of a class, does nothing in `rasp fmt` when a project turns it on.
+- What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, the indentation in a regular expression with the `x` flag, and whitespace in a heredoc that `squish` folds.
 
 Known limits:
 

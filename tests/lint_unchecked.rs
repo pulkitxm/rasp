@@ -2358,12 +2358,11 @@ fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
 }
 
 #[test]
-fn loose_rust_files_beside_an_excluded_one_are_named_one_by_one() {
+fn loose_rust_files_beside_a_vendored_one_are_named_one_by_one() {
     let project = Project::new(&[
-        ("rasp.toml", "[files]\nexclude = [\"more/c.rs\"]\n"),
         ("more/a.rs", ""),
         ("more/b.rs", ""),
-        ("more/c.rs", ""),
+        ("more/vendor/c.rs", ""),
         ("whole/a.rs", ""),
         ("whole/b.rs", ""),
     ]);

@@ -120,6 +120,88 @@ fn a_block_local_variable_never_becomes_a_parameter() {
     }
 }
 
+const TEXTS: &str = "def f(a)
+      x = 1   \n      b = /a
+      b/
+      c = :\"q
+      r\"
+      d = `echo 'a
+      b'`
+      e = %w[
+        a\\ \n        b
+      ]
+      g = <<-T
+          a
+        \n          #{a}  \n          b\\  \n      T
+      # note \\  \n      [1].each do |i; j| p i, j
+        j = i
+      end
+      [x, b, c, d, e, g]
+end
+";
+
+const LAID_OUT: &str = "def f(a)
+  x = 1
+  b = /a
+      b/
+  c = :\"q
+      r\"
+  d = `echo 'a
+      b'`
+  e = %w[
+    a\\ \n    b
+  ]
+  g = <<-T
+          a
+        \n          #{a}#{'  '}
+          b\\  \n  T
+  # note \\
+  [1].each do |i; j|
+    p i, j
+    j = i
+  end
+  [x, b, c, d, e, g]
+end
+";
+
+#[test]
+fn layout_around_literals_is_fixed_and_their_text_is_kept() {
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", TEXTS)]) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+        assert_eq!(project.read("a.rb"), LAID_OUT);
+    }
+}
+
+#[test]
+fn an_encoding_comment_without_effect_stays_without_effect() {
+    let text = "\n# encoding: ascii-8bit\n\nputs  'é'.length\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
+        return;
+    };
+    let output = project.fmt(&["."]);
+    assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+    assert_eq!(project.read("a.rb"), text.replace("  '", " '"));
+}
+
+#[test]
+fn text_that_squish_folds_is_laid_out() {
+    let config = format!("{QUIET}  ActiveSupportExtensionsEnabled: true\n");
+    let text = "q = <<-SQL.squish\n    SELECT  *\n      FROM #{a}\nSQL\nputs  q\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", &config), ("a.rb", text)]) else {
+        return;
+    };
+    let output = project.fmt(&["."]);
+    assert_eq!(output.status.code(), Some(0), "{}", told(&output));
+    assert_eq!(
+        project.read("a.rb"),
+        "q = <<~SQL.squish\n  SELECT  *\n    FROM #{a}\nSQL\nputs q\n"
+    );
+}
+
 #[test]
 fn a_single_ruby_file_that_does_not_parse_fails() {
     let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", BROKEN)]) else {

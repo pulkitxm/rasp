@@ -81,7 +81,6 @@ class = "tool failure"
 command = "lint"
 message = "failed to load manifest for workspace member"
 reason = "the workspace in rust/release_crates lists crates that its release build generates, so cargo refuses it; rasp names it"
-files = ["rust/release_crates/Cargo.toml"]
 
 [[known]]
 repo = "twitter/the-algorithm"
