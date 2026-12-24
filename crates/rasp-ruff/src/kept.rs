@@ -179,6 +179,14 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {
         return Err(JOINED);
     }
+    if starts_a_value_with_a_star(source) && statements(&output).is_none() {
+        return Err("a value starts with a star outside of a tuple, add a comma behind it");
+    }
+    if opens_a_with_twice(source) && statements(source) != statements(&output) {
+        return Err(
+            "a tuple as the only context manager would become several context managers, remove the outer brackets",
+        );
+    }
     let commented = Commented::find(&output);
     if commented.loop_target && statements(&output).is_none() {
         return Err(
@@ -195,6 +203,31 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     };
     accepts(&output, &commented)?;
     Ok(output)
+}
+
+fn starts_a_value_with_a_star(source: &str) -> bool {
+    let code = source.as_bytes();
+    memchr::memchr_iter(b'*', code).any(|star| {
+        let before = without_line_ends(code.get(..star).unwrap_or_default());
+        [b"=".as_slice(), b"return", b"yield", b" in"]
+            .iter()
+            .any(|opener| before.ends_with(opener))
+    })
+}
+
+fn opens_a_with_twice(source: &str) -> bool {
+    let code = source.as_bytes();
+    memchr::memmem::find_iter(code, b"with").any(|at| {
+        let behind = |code: &[u8], sign: u8| {
+            let blanks = |byte: &u8| byte.is_ascii_whitespace() || *byte == b'\\';
+            let start = code.iter().position(|byte| !blanks(byte))?;
+            (code.get(start) == Some(&sign)).then_some(start + 1)
+        };
+        let rest = code.get(at + 4..).unwrap_or_default();
+        behind(rest, b'(')
+            .and_then(|start| rest.get(start..))
+            .is_some_and(|rest| behind(rest, b'(').is_some() || behind(rest, b'#').is_some())
+    })
 }
 
 fn continues_into_a_blank_line(text: &str) -> bool {
@@ -216,7 +249,10 @@ struct Statements(usize);
 
 impl<'a> Visitor<'a> for Statements {
     fn visit_stmt(&mut self, statement: &'a Stmt) {
-        self.0 += 1;
+        self.0 += match statement {
+            Stmt::With(with) => with.items.len(),
+            _ => 1,
+        };
         walk_stmt(self, statement);
     }
 }
