@@ -1,0 +1,173 @@
+{
+ "category": "php",
+ "language": "PHP",
+ "stars": 15047,
+ "url": "https://github.com/erusev/parsedown",
+ "commit": "4e433a8d57078645b55d21fd12c887d3ba6ca01e",
+ "group": 3,
+ "name": "erusev/parsedown",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 1,
+   "steps": 4,
+   "quality_steps": 0,
+   "setup_steps": 1,
+   "install_steps": 1,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 64,
+   "no-em-dash": 2,
+   "trailing-whitespace": 1
+  },
+  "lint": {
+   "mago/array-style": 165,
+   "mago/no-hash-comment": 111,
+   "mago/no-isset": 83,
+   "mago/no-empty-comment": 41,
+   "mago/no-else-clause": 21,
+   "mago/inline-variable-return": 13,
+   "mago/braced-string-interpolation": 10,
+   "mago/halstead": 6,
+   "mago/no-alias-function": 6,
+   "mago/strict-types": 6,
+   "mago/no-empty": 5,
+   "mago/no-redundant-parentheses": 3,
+   "mago/strict-behavior": 3,
+   "mago/prefer-early-continue": 2,
+   "mago/constant-name": 1,
+   "mago/cyclomatic-complexity": 1,
+   "mago/kan-defect": 1,
+   "mago/no-assign-in-condition": 1,
+   "mago/no-shorthand-ternary": 1,
+   "mago/prefer-static-closure": 1,
+   "mago/single-class-per-file": 1,
+   "mago/too-many-methods": 1,
+   "mago/too-many-properties": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 73,
+   "rewritten": 71
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.011,
+    "peak_rss_mb": 16.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.252,
+    "peak_rss_mb": 29.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.17,
+    "peak_rss_mb": 29.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.109,
+    "peak_rss_mb": 28.9,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.133,
+    "peak_rss_mb": 28.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 0,
+    "seconds": 0.034,
+    "peak_rss_mb": 22.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.012,
+    "peak_rss_mb": 10.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 1,
+    "seconds": 0.019,
+    "peak_rss_mb": 11.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.019,
+    "peak_rss_mb": 12.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.022,
+    "peak_rss_mb": 13.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.124,
+    "peak_rss_mb": 26.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.071,
+    "peak_rss_mb": 26.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 22.3,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 73,
+   "rewritten": 71,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
