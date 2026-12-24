@@ -443,7 +443,7 @@ fn has_hugging_members(node: &TSUnionType<'_>, f: &JsFormatter<'_, '_>) -> bool 
 /// a type predicate's annotation, a conditional type with the union as its check type).
 /// A union parent starts after a comment only at the child's kept `(`, which prints it outside.
 /// Comments outside kept parentheses are included, the generated `fmt` prints them (`outer_leading_comments_len`).
-fn leading_comments<'a>(
+pub fn leading_comments<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> &'a [Comment] {
@@ -598,12 +598,10 @@ fn hoisted_member_comments<'a>(
     let AstNodeKind::TSUnionType(union) = member.as_kind() else {
         return comments;
     };
-    let hoisted = up_to_last_line_ending_comment(comments);
     if member.needs_parentheses(f) {
-        let outside_len = outer_leading_comments_len(comments, &union, f);
-        return &comments[..outside_len.max(hoisted.len())];
+        return &comments[..outer_leading_comments_len(comments, &union, f)];
     }
-    hoisted
+    up_to_last_line_ending_comment(comments)
 }
 
 fn format_union_types<'a>(

@@ -30,7 +30,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{
         JsFormatter,
@@ -39,8 +39,8 @@ use crate::{
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
     print::{
-        union_type::prints_comments_in_parentheses, up_to_last_line_ending_comment,
-        write_comments_before_closing_paren,
+        union_type::{leading_comments as union_leading_comments, prints_comments_in_parentheses},
+        up_to_last_line_ending_comment, write_comments_before_closing_paren,
     },
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
@@ -432,8 +432,9 @@ pub fn format_outer_leading_comments_and_open_paren(
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
-/// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// none of a union that prints its own comments, else up to the last one with a `(` after it, then,
+/// How many of a union's `leading` comments (its unprinted ones, in source order) print outside its kept parentheses:
+/// none of a union that prints its own comments, all of a member of a union if one of them is a line comment
+/// (Prettier prints them in front of the `|`), else up to the last one with a `(` after it, then,
 /// when the next one starts its line or a later one is a line comment (`(// c` would put the members at the start of the next line),
 /// up to the last one that ends its line.
 pub fn outer_leading_comments_len(
@@ -444,6 +445,8 @@ pub fn outer_leading_comments_len(
     if prints_comments_in_parentheses(node, f) {
         return 0;
     }
+    let unprinted_len = leading.len();
+    let leading = union_leading_comments(node, f);
     let start = node.span.start;
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
@@ -453,10 +456,14 @@ pub fn outer_leading_comments_len(
         }
     }
     let rest = &leading[outside_len..];
-    if rest.first().is_some_and(Comment::preceded_by_newline) || rest.iter().any(Comment::is_line) {
+    let has_line_comment = rest.iter().any(Comment::is_line);
+    if has_line_comment && matches!(node.parent(), AstNodes::TSUnionType(_)) {
+        return unprinted_len;
+    }
+    if has_line_comment || rest.first().is_some_and(Comment::preceded_by_newline) {
         outside_len += up_to_last_line_ending_comment(rest).len();
     }
-    outside_len
+    unprinted_len.saturating_sub(leading.len() - outside_len)
 }
 
 /// What the source between a cast comment and the node start contains.
