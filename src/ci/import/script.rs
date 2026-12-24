@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 use crate::hooks::run::quote;
 use crate::pipeline::config::{Shell, Task};
@@ -153,6 +154,19 @@ fn heredoc_mark(body: &str) -> String {
     mark
 }
 
+static MAKES_A_FOLDER: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"(?m)(^[ \t]*|&&[ \t]*|;[ \t]*)mkdir ([^-\s])").ok());
+
+fn makes_folders_again(run: &str) -> String {
+    MAKES_A_FOLDER
+        .as_ref()
+        .filter(|_| !run.contains("<<"))
+        .map_or_else(
+            || run.to_owned(),
+            |found| found.replace_all(run, "${1}mkdir -p $2").into_owned(),
+        )
+}
+
 fn body(step: &Step) -> String {
     let mut run = step.run.trim_end().to_owned();
     if run.ends_with('\\') {
@@ -164,7 +178,7 @@ fn body(step: &Step) -> String {
             "\"$(command -v python3 || command -v python)\" - <<'{mark}'\n{run}\n{mark}"
         );
     }
-    run
+    makes_folders_again(&run)
 }
 
 const READS_ENV: &str = r#"while IFS= read -r line || [ -n "$line" ]; do

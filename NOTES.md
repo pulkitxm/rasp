@@ -14,6 +14,12 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - When a job loses steps and only `cd`, `echo` and the like are left, it is not imported. An empty task that passes would look like a check.
 - What stays unseen: what a known program does, and Python, Node and other scripts, which are only searched for calls that publish or push.
 - Dependency installs at the start of a job become shared `setup` tasks. Two jobs that both run `npm ci` in one folder would otherwise delete each other's `node_modules`.
+- Jobs that install different versions of the same thing into one environment (a matrix over a version, `uv sync` with and without extras) install inside their own task and run one at a time. Shared setup would leave both with whatever ran last.
+- Commands whose answer depends on git history or on a database of advisories (commitlint, gitleaks, `--affected`, `--since`, govulncheck and the like) are never cached.
+- `mkdir x` becomes `mkdir -p x`: a hosted runner starts from an empty checkout, a person's folder has the last build in it.
+- `git submodule update` is left out. It would move a submodule in which a person may be working.
+- `deno task` and `hatch run <script>` are not followed, so they are left out unless `allow` names them.
+- Conditions: a branch is not known, so `github.ref == 'refs/heads/main'` is left out and `github.ref != ...` holds. The head repository is this one.
 - `needs.*.outputs.*` in a condition counts as true: such gates exist to skip work that is not needed, and locally the cache does that.
 - Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.
 - Scripts that call git are not cached: their result depends on more than the files.
@@ -34,6 +40,6 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
 - A pipeline that keeps starting itself is stopped after five rounds, through the `RASP_RUNNING` variable. One that ends by itself still works.
-- A task that leaves a process in the background is not cached: its outputs may not be complete.
+- A task that leaves a process in the background is not cached: its outputs may not be complete. Seen only when that process still holds the output of the task; one that sends its output elsewhere is not noticed.
 - `--affected` looks up the pass of the whole project, but stores its own. A failure drops both.
 - Each PowerShell step runs in its own child process, as on a hosted runner.

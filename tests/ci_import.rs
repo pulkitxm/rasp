@@ -1063,3 +1063,20 @@ fn every_powershell_step_runs_on_its_own() {
         assert!(shown.contains("two[]"), "{shown}");
     }
 }
+
+#[test]
+fn a_build_folder_that_is_already_there_does_not_fail_the_job() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, ".gitignore", "/build/\n");
+    write(root, "build/old.o", "x");
+    write(
+        root,
+        CI,
+        &workflow("      - run: mkdir build && cd build && cargo --version\n"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("mkdir -p build && cd build"), "{config}");
+    drop(ok(root, &["ci"]));
+}
