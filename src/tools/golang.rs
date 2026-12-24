@@ -437,7 +437,53 @@ fn is_vetted(module: &Path, dir: &Path) -> bool {
     })
 }
 
+fn ignored(module: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(module.join("go.mod")).unwrap_or_default();
+    let mut paths = Vec::new();
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or_default();
+        let mut words = line.split_whitespace();
+        let path = match words.next() {
+            Some(")") => {
+                in_block = false;
+                None
+            }
+            Some("ignore") if !in_block => match words.next() {
+                Some("(") => {
+                    in_block = true;
+                    None
+                }
+                path => path,
+            },
+            path => path.filter(|_| in_block),
+        };
+        paths.extend(path.map(|path| path.trim_matches(['"', '`']).to_owned()));
+    }
+    paths
+}
+
+fn is_ignored(module: &Path, dir: &Path, ignored: &[String]) -> bool {
+    let dir = format!("/{}/", crate::engine::relative(module, dir));
+    ignored
+        .iter()
+        .any(|path| match path.trim_end_matches('/').strip_prefix("./") {
+            Some(path) => dir.starts_with(&format!("/{path}/")),
+            None => dir.contains(&format!("/{}/", path.trim_end_matches('/'))),
+        })
+}
+
 fn package_dirs(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
+    let mut modules = HashMap::new();
+    let mut dirs = every_package_dir(files);
+    dirs.retain(|&(module, dir)| {
+        let ignored = modules.entry(module).or_insert_with(|| ignored(module));
+        !is_ignored(module, dir, ignored)
+    });
+    dirs
+}
+
+fn every_package_dir(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
     files
         .iter()
         .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
@@ -494,25 +540,29 @@ struct Untyped {
     unread: Vec<PathBuf>,
 }
 
+const CONTEXT: &str = "{{with context}}{{.GOOS}} {{.GOARCH}} {{.CgoEnabled}}{{range .BuildTags}} {{.}}{{end}}{{range .ToolTags}} {{.}}{{end}}{{range .ReleaseTags}} {{.}}{{end}}{{end}}";
+
+fn context() -> Option<rasp_go::Platform> {
+    let output = Command::new(go_binary()?)
+        .args(["list", "-find", "-f", CONTEXT, "unsafe"])
+        .current_dir(std::env::temp_dir())
+        .env_remove("PWD")
+        .env("GOTOOLCHAIN", "local")
+        .env("GOWORK", "off")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let context = String::from_utf8_lossy(&output.stdout);
+    let mut words = context.split_whitespace();
+    let (os, arch, cgo) = (words.next()?, words.next()?, words.next()?);
+    let tags = words.map(str::to_owned).collect();
+    Some(rasp_go::Platform::exact(os, arch, cgo == "true", tags))
+}
+
 fn platform() -> &'static rasp_go::Platform {
     static PLATFORM: OnceLock<rasp_go::Platform> = OnceLock::new();
     PLATFORM.get_or_init(|| {
-        let names = ["GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS"];
-        let output = go_binary().and_then(|go| {
-            let mut command = Command::new(go);
-            _ = command.arg("env").args(names).env("GOTOOLCHAIN", "local");
-            command.output().ok()
-        });
-        let values = output
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
-        rasp_go::Platform::named(|name| {
-            let Some(values) = &values else {
-                return std::env::var(name).ok();
-            };
-            let mut settings = names.iter().zip(values.lines());
-            settings.find_map(|(known, value)| (*known == name).then(|| value.to_owned()))
-        })
+        context().unwrap_or_else(|| rasp_go::Platform::named(|name| std::env::var(name).ok()))
     })
 }
 

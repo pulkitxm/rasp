@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::partial::{covering, shown};
-use super::{Found, is_go, is_vetted, package_dirs, reported};
+use super::{Found, ignored, is_go, is_ignored, is_vetted, package_dirs, reported};
 use crate::tools::{FileFailure, Linter};
 
 type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
@@ -19,18 +19,15 @@ fn every_folder(files: &[PathBuf]) -> Folders<'_> {
     folders
 }
 
-fn home<'a>(root: &'a Path, dir: &'a Path) -> &'a Path {
-    dir.ancestors()
-        .find(|dir| dir.join("go.mod").is_file())
-        .unwrap_or(root)
+fn module(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|dir| dir.join("go.mod").is_file())
 }
 
 fn is_left_out(root: &Path, dir: &Path) -> bool {
-    let home = home(root, dir);
-    if home.join("go.mod").is_file() {
-        return !is_vetted(home, dir);
+    if let Some(module) = module(dir) {
+        return !is_vetted(module, dir) || is_ignored(module, dir, &ignored(module));
     }
-    dir.strip_prefix(home).is_ok_and(|dir| {
+    dir.strip_prefix(root).is_ok_and(|dir| {
         dir.components()
             .any(|part| part.as_os_str() == "testdata" || part.as_os_str() == "vendor")
     })
@@ -40,33 +37,12 @@ fn is_hidden(file: &Path) -> bool {
     name(file).starts_with(['_', '.'])
 }
 
-fn is_named(root: &Path, file: &Path, targets: &[PathBuf]) -> bool {
-    let Some(dir) = file.parent() else {
-        return false;
-    };
-    let is_skipped = is_hidden(file) || is_left_out(root, dir);
-    is_skipped
-        && targets.iter().any(|target| {
-            target == file
-                || !is_hidden(file)
-                    && dir.starts_with(target)
-                    && is_left_out(root, target)
-                    && is_vetted(target, dir)
-        })
-}
-
-struct Loose<'a> {
-    checked: Folders<'a>,
-    left_out: Folders<'a>,
-}
-
-fn loose<'a>(root: &Path, files: &'a [PathBuf]) -> Loose<'a> {
-    let mut folders = every_folder(files);
-    folders.retain(|dir, _| !home(root, dir).join("go.mod").is_file());
-    let (left_out, checked) = folders
-        .into_iter()
-        .partition(|(dir, _)| is_left_out(root, dir));
-    Loose { checked, left_out }
+fn failure(root: &Path, path: &Path, reason: String) -> FileFailure {
+    FileFailure {
+        tool: Linter::Govet.tool(),
+        path: shown(root, path),
+        reason,
+    }
 }
 
 fn name(file: &Path) -> String {
@@ -93,11 +69,7 @@ fn vet_folder(
     dir: &Path,
     files: &[&Path],
 ) -> (Vec<Found>, Vec<FileFailure>) {
-    let failure = |path: &Path, reason: String| FileFailure {
-        tool: Linter::Govet.tool(),
-        path: shown(root, path),
-        reason,
-    };
+    let failure = |path: &Path, reason| failure(root, path, reason);
     let mut failed = Vec::new();
     let mut texts = Vec::new();
     for file in files {
@@ -150,7 +122,9 @@ fn flat(vetted: Vec<(Vec<Found>, Vec<FileFailure>)>) -> (Vec<Found>, Vec<FileFai
 }
 
 pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
-    vet_folders(root, loose(root, files).checked)
+    let mut folders = every_folder(files);
+    folders.retain(|dir, _| module(dir).is_none() && !is_left_out(root, dir));
+    vet_folders(root, folders)
 }
 
 fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folders<'_> {
@@ -160,7 +134,10 @@ fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folde
         .map(|(_, dir)| dir)
         .collect();
     let mut folders = every_folder(files);
-    folders.retain(|dir, _| dirs.contains(dir));
+    folders.retain(|dir, files| {
+        files.retain(|file| !is_hidden(file));
+        dirs.contains(dir) && !files.is_empty()
+    });
     folders
 }
 
@@ -178,46 +155,40 @@ fn vet_left_out_of(
     dir: &Path,
     files: &[&Path],
 ) -> (Vec<Found>, Vec<FileFailure>) {
-    let failure = |path: &Path, reason: String| FileFailure {
-        tool: Linter::Govet.tool(),
-        path: shown(root, path),
-        reason,
-    };
+    let failure = |path: &Path, reason| failure(root, path, reason);
     let asked: HashSet<String> = files.iter().map(|file| name(file)).collect();
     let mut failed = Vec::new();
     let mut texts = Vec::new();
-    let mut left_out = HashSet::new();
-    for path in siblings(dir).unwrap_or_default() {
-        if is_hidden(&path) {
-            continue;
+    let paths = match siblings(dir) {
+        Ok(paths) => paths,
+        Err(error) => {
+            failed.push(failure(dir, format!("it cannot be read: {error}")));
+            return (Vec::new(), failed);
         }
-        let name = name(&path);
+    };
+    for path in paths.iter().filter(|path| !is_hidden(path)) {
+        let name = name(path);
         let is_asked = asked.contains(&name);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(error) => {
                 if is_asked {
-                    failed.push(failure(&path, format!("it cannot be read: {error}")));
+                    failed.push(failure(path, format!("it cannot be read: {error}")));
                 }
                 continue;
             }
         };
+        let is_text = std::str::from_utf8(&bytes).is_ok();
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let source = rasp_go::Source {
             name: &name,
             text: &text,
         };
-        if is_asked && !platform.builds(&source) {
-            if std::str::from_utf8(&bytes).is_err() {
-                failed.push(failure(&path, "it is not valid UTF-8".to_owned()));
-                continue;
-            }
-            _ = left_out.insert(name.clone());
+        if is_asked && !is_text && !platform.builds(&source) {
+            failed.push(failure(path, "it is not valid UTF-8".to_owned()));
+            continue;
         }
         texts.push((name, text));
-    }
-    if left_out.is_empty() {
-        return (Vec::new(), failed);
     }
     texts.sort();
     let sources: Vec<_> = texts
@@ -228,7 +199,7 @@ fn vet_left_out_of(
         failed.push(failure(dir, "its Go files could not be checked".to_owned()));
         return (Vec::new(), failed);
     };
-    findings.retain(|finding| left_out.contains(&finding.file));
+    findings.retain(|finding| asked.contains(&finding.file));
     (reported(root, dir, findings), failed)
 }
 
@@ -241,40 +212,72 @@ pub(super) fn vet_left_out(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<F
     )
 }
 
+fn is_named(root: &Path, dir: &Path, targets: &HashSet<&Path>) -> bool {
+    dir.ancestors()
+        .any(|dir| targets.contains(dir) && is_left_out(root, dir))
+}
+
+fn told(
+    folders: &Folders<'_>,
+    mut names: Vec<String>,
+    root: &Path,
+    every: &BTreeSet<&Path>,
+    what: &str,
+) -> Option<String> {
+    let count = names.len() + folders.values().map(Vec::len).sum::<usize>();
+    let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
+    names.extend(covering(root, root, &chosen, every));
+    names.sort();
+    let files = if count == 1 { "file is" } else { "files are" };
+    (count > 0).then(|| format!("{count} Go {files} {what}: {}", names.join(", ")))
+}
+
 pub(crate) fn unvetted(root: &Path, files: &[PathBuf], targets: &[PathBuf]) -> Vec<String> {
-    let every = every_folder(files);
-    let Loose {
-        checked,
-        mut left_out,
-    } = loose(root, files);
-    for (dir, files) in &every {
-        if home(root, dir).join("go.mod").is_file() {
-            let mut named = files.clone();
-            named.retain(|file| is_named(root, file, targets));
-            if !named.is_empty() {
-                left_out.extend([(*dir, named)]);
-            }
+    let targets: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let folders = every_folder(files);
+    let every: BTreeSet<&Path> = folders.keys().copied().chain([root]).collect();
+    let mut checked = Folders::new();
+    let mut left_out = Folders::new();
+    let mut hidden = Vec::new();
+    for (dir, mut files) in folders {
+        if module(dir).is_none() {
+            let folders = if is_left_out(root, dir) {
+                &mut left_out
+            } else {
+                &mut checked
+            };
+            folders.extend([(dir, files)]);
+            continue;
+        }
+        if !is_named(root, dir, &targets) {
+            files.retain(|file| targets.contains(file));
+        }
+        if files.is_empty() {
+            continue;
+        }
+        if is_left_out(root, dir) {
+            left_out.extend([(dir, files)]);
+        } else {
+            let files = files.into_iter().filter(|file| is_hidden(file));
+            hidden.extend(files.map(|file| shown(root, file)));
         }
     }
-    let every: BTreeSet<&Path> = every.into_keys().chain([root]).collect();
-    let told = |folders: &Folders<'_>, what: &str| {
-        let count: usize = folders.values().map(Vec::len).sum();
-        let files = if count == 1 { "file is" } else { "files are" };
-        let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
-        let names = covering(root, root, &chosen, &every).join(", ");
-        (count > 0).then(|| format!("{count} Go {files} {what}: {names}"))
-    };
-    let checked = super::available()
-        .then(|| {
-            told(
-                &checked,
-                "in no module, so go vet only ran the checks that need no types",
-            )
-        })
-        .flatten();
+    if !super::available() {
+        checked.clear();
+    }
+    let checked = told(
+        &checked,
+        Vec::new(),
+        root,
+        &every,
+        "in no module, so go vet only ran the checks that need no types",
+    );
     let left_out = told(
         &left_out,
-        "left out by Go, as everything in testdata and vendor folders is, so go vet did not run",
+        hidden,
+        root,
+        &every,
+        "left out by Go because of a name such as testdata, vendor or _x.go or an ignore line in go.mod, so go vet did not run",
     );
     checked.into_iter().chain(left_out).collect()
 }

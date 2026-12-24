@@ -70,7 +70,7 @@ pub(super) fn check(
     let mut alone = Vec::new();
     for source in sources {
         match parse(&arena, source) {
-            Ok(parsed) if platform.builds(source) => {
+            Ok(parsed) if platform.compiles(source, &parsed) => {
                 let package = packages.entry(parsed.package().to_owned()).or_default();
                 package.push(parsed);
             }
@@ -103,19 +103,24 @@ pub(super) fn check_left_out(
     sources: &[Source<'_>],
     findings: &mut Vec<Finding>,
 ) {
+    if sources
+        .iter()
+        .all(|source| platform.certainly_compiles(source))
+    {
+        return;
+    }
     let arena = Bump::new();
     let mut elsewhere = HashSet::new();
     let mut left_out = Vec::new();
     for source in sources {
-        let is_built = platform.builds(source);
         match parse(&arena, source) {
             Ok(parsed) => {
                 elsewhere.extend(declared(slice::from_ref(&parsed)));
-                if !is_built {
+                if !platform.compiles(source, &parsed) {
                     left_out.push(parsed);
                 }
             }
-            Err(failure) if !is_built => findings.push(refused(source, failure)),
+            Err(failure) if !platform.builds(source) => findings.push(refused(source, failure)),
             Err(_) => {}
         }
     }

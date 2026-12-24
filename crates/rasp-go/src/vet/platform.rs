@@ -2,7 +2,7 @@ use std::env::consts::{ARCH, OS};
 
 use crate::constraint;
 
-use super::Source;
+use super::{Parsed, Source};
 
 const NEWEST_RELEASE: u32 = 27;
 
@@ -72,6 +72,7 @@ pub struct Platform {
     arch: String,
     cgo: bool,
     tags: Vec<String>,
+    knows_every_tag: bool,
 }
 
 struct Header<'s> {
@@ -98,15 +99,8 @@ fn after_block_comments<'l>(line: &'l str, in_comment: &mut bool) -> &'l str {
     }
 }
 
-fn has_line(text: &str, start: &str) -> bool {
-    text.contains(start)
-        && text.lines().any(|line| {
-            line.strip_prefix(start)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c == '_' || c.is_alphanumeric()))
-        })
-}
-
 fn header(text: &str) -> Header<'_> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut leading = 0;
     let mut offset = 0;
     let mut ended = false;
@@ -161,6 +155,18 @@ impl Platform {
             tags: set("GOFLAGS").map_or_default(|flags| tags(&flags)),
             os,
             arch,
+            knows_every_tag: false,
+        }
+    }
+
+    #[must_use]
+    pub fn exact(os: &str, arch: &str, cgo: bool, tags: Vec<String>) -> Self {
+        Self {
+            os: os.to_owned(),
+            arch: arch.to_owned(),
+            cgo,
+            tags,
+            knows_every_tag: true,
         }
     }
 
@@ -170,6 +176,7 @@ impl Platform {
             os: if OS == "macos" { "darwin" } else { OS }.to_owned(),
             cgo: true,
             tags: Vec::new(),
+            knows_every_tag: false,
             arch: match ARCH {
                 "x86" => "386",
                 "x86_64" => "amd64",
@@ -194,6 +201,9 @@ impl Platform {
             "linux" => self.os == "android",
             "darwin" => self.os == "ios",
             "solaris" => self.os == "illumos",
+            _ if self.knows_every_tag => {
+                tag == "boringcrypto" && self.has_tag("goexperiment.boringcrypto")
+            }
             _ if let Some(experiment) = tag.strip_prefix("goexperiment.") => {
                 DEFAULT_EXPERIMENTS.contains(&experiment)
             }
@@ -225,11 +235,22 @@ impl Platform {
         }
     }
 
+    pub(super) fn compiles(&self, source: &Source<'_>, parsed: &Parsed<'_>) -> bool {
+        self.builds(source)
+            && parsed.package() != "documentation"
+            && (self.cgo || !parsed.imports_c())
+    }
+
+    pub(super) fn certainly_compiles(&self, source: &Source<'_>) -> bool {
+        let mentions = |text| source.text.contains(text);
+        self.builds(source)
+            && !mentions("documentation")
+            && (self.cgo || !mentions("\"C\"") && !mentions("`C`"))
+    }
+
     #[must_use]
     pub fn builds(&self, source: &Source<'_>) -> bool {
-        let is_named_out = !self.accepts_name(source.name) || source.name.starts_with(['_', '.']);
-        let needs_c = !self.cgo && has_line(source.text, "import \"C\"");
-        if is_named_out || needs_c || has_line(source.text, "package documentation") {
+        if source.name.starts_with(['_', '.']) || !self.accepts_name(source.name) {
             return false;
         }
         let header = header(source.text);

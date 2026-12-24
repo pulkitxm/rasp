@@ -15,7 +15,7 @@ use std::thread;
 
 use bumpalo::Bump;
 
-use crate::ast::{Comments, Expr, File};
+use crate::ast::{Comments, Decl, Expr, File, Spec};
 use crate::parser::{self, ParseFailure};
 use crate::source::{Lines, Pos};
 use crate::{DEEP_STACK, DEEPEST_NESTING, printer};
@@ -48,6 +48,17 @@ struct Parsed<'s> {
 impl Parsed<'_> {
     fn package(&self) -> &str {
         self.file.name.as_ident().map_or("", |name| name.name)
+    }
+
+    fn imports_c(&self) -> bool {
+        self.file.decls.iter().any(|decl| {
+            match decl {
+            Decl::Gen(decl) => decl.specs.iter().any(|spec| {
+                matches!(spec, Spec::Import(spec) if matches!(spec.path.value, "\"C\"" | "`C`"))
+            }),
+            Decl::Func(_) => false,
+        }
+        })
     }
 
     fn is_test(&self) -> bool {
@@ -139,14 +150,13 @@ fn check_directory(
         if source.name.starts_with(['_', '.']) {
             continue;
         }
-        let is_built = platform.builds(source);
         let Ok(parsed) = parse(&arena, source) else {
-            if is_built {
+            if platform.builds(source) {
                 return false;
             }
             continue;
         };
-        if !is_built || parsed.package() == "documentation" {
+        if !platform.compiles(source, &parsed) {
             ignored.push(parsed);
         } else if parsed.is_external_test() {
             external_test.push(parsed);

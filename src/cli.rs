@@ -1714,8 +1714,12 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         return Ok(None);
     }
     let mut canonical = crate::canonical::Canonical::default();
-    let targets: Vec<PathBuf> = lint_targets(setup)
+    let targets: Vec<PathBuf> = files
+        .iter()
+        .any(|file| tools::linter(file) == Some(tools::Linter::Govet))
+        .then(|| lint_targets(setup))
         .into_iter()
+        .flatten()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
     let options = tools::LintOptions {

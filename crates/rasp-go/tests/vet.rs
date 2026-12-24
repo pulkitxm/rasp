@@ -421,3 +421,49 @@ fn only_files_left_out_of_the_build_are_checked_alone() {
     wanted.sort_unstable();
     assert_eq!(found, wanted);
 }
+
+#[test]
+fn text_that_looks_like_a_package_clause_or_an_import_keeps_the_file() {
+    let no_cgo = Platform::named(|name| (name == "CGO_ENABLED").then(|| "0".to_owned()));
+    let sources = [
+        ("a.go", "package p\n\ntype T struct{}\n"),
+        (
+            "a_test.go",
+            "package p\n\nfunc ExampleT_M() {}\n\nfunc ExampleT_N() {}\n",
+        ),
+        (
+            "doc.go",
+            "/*\npackage documentation lives here.\n*/\npackage p\n\nfunc (T) M() {}\n",
+        ),
+        (
+            "raw.go",
+            "package p\n\nconst header = `\nimport \"C\"\n`\n\nfunc (T) N() {}\n",
+        ),
+    ]
+    .map(|(name, text)| Source { name, text });
+    assert_eq!(vet(&no_cgo, &sources), Some(Vec::new()));
+    assert_eq!(vet_left_out(&no_cgo, &sources), Some(Vec::new()));
+}
+
+#[test]
+fn the_tags_of_the_installed_go_decide() {
+    let text = |constraint: &str| {
+        format!("//go:build {constraint}\n\npackage p\n\nfunc f(x int) {{\n\tx = x\n}}\n")
+    };
+    let tags = ["one", "go1.23", "go1.24", "amd64.v1"].map(str::to_owned);
+    let old = Platform::exact("linux", "amd64", false, tags.to_vec());
+    let is_left_out = |constraint: &str| {
+        let text = text(constraint);
+        let sources = [Source {
+            name: "a.go",
+            text: &text,
+        }];
+        !vet_left_out(&old, &sources).unwrap().is_empty()
+    };
+    for left_out in ["go1.26", "goexperiment.jsonv2", "!amd64.v1", "cgo", "two"] {
+        assert!(is_left_out(left_out), "{left_out}");
+    }
+    for built in ["go1.24", "!go1.28", "one", "unix && gc && linux", "!cgo"] {
+        assert!(!is_left_out(built), "{built}");
+    }
+}
