@@ -56,9 +56,10 @@ jobs:
           RASP_FUZZ_SECONDS: 1200
           RASP_FUZZ_SEED: ${{ github.run_id }}
           RASP_FUZZ_THREADS: 1
+        timeout-minutes: 210
         run: |
           export RASP_DART="$RASP_PARITY_DART" RASP_RUBOCOP="$RASP_PARITY_RUBOCOP" RASP_SWIFT_FORMAT="$RASP_PARITY_SWIFT_FORMAT"
-          cargo test --locked --bin rasp fmt::fuzz -- --include-ignored --test-threads 4
+          cargo test --locked --bin rasp fmt::fuzz -- --include-ignored --show-output --test-threads 4
       - name: Keep the smallest failing files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

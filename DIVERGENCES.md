@@ -2045,6 +2045,10 @@ Prettier prints:
 
 and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
+## HTML: an event handler with an HTML comment stays as written
+
+A browser reads `<!--` anywhere in the code of an attribute such as `onclick` as the start of a comment, and `-->` at the start of a line too. The code printed on one line would hide what follows, so rasp leaves the value of such an attribute as it is and formats the rest of the page. `i --> 0` inside a line is a subtraction and is formatted.
+
 ## Vue: a cast in an event handler has parentheses
 
 Where Vue caches the handlers of a page, it turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`, also when the source has none.
@@ -2263,7 +2267,7 @@ buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp wr
 
 ## Shell, Swift, Dart, Rust and PHP: a file that would lose a comment stays as written
 
-rasp compares the comments before and after the official formatter. When a word of a comment is gone from the file, rasp leaves the file as it is and names the word. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
+rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
 
 ## Markdown: brackets with two spaces do not become a task box
 

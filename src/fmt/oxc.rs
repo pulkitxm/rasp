@@ -509,8 +509,9 @@ fn dispatch_js<'a>(
 
 fn holds_comment_mark(code: &str) -> bool {
     let starts_a_line = |(at, _)| {
-        let line = code.get(..at).and_then(|before| before.lines().next_back());
-        let before = line.unwrap_or_default().trim_end();
+        let before = code.get(..at).unwrap_or_default();
+        let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
+        let before = before.rsplit(breaks).next().unwrap_or_default().trim();
         before.is_empty() || before.ends_with("*/")
     };
     code.contains("<!--") || code.match_indices("-->").any(starts_a_line)

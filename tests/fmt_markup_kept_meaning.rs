@@ -191,3 +191,12 @@ fn markup_kept_as_written_in_astro_braces_gets_no_line_break_each_time() {
         "<p>{<!-- c --> <b>x</b> a}</p>\n",
     );
 }
+
+#[test]
+fn a_countdown_in_an_event_handler_is_no_comment() {
+    assert_formats(
+        "a.html",
+        "<b onclick=\"for(var i=n;i-->0;){f(i)}\"></b>\n",
+        "<b\n  onclick=\"\n    for (var i = n; i-- > 0; ) {\n      f(i);\n    }\n  \"\n></b>\n",
+    );
+}
