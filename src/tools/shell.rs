@@ -1,6 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
@@ -8,10 +6,6 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool};
-use sources::Sources;
-
-mod sources;
-
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -301,7 +295,7 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], quiet: &[PathBuf]) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let scripts: Vec<PathBuf> = files
         .iter()
         .filter(|file| {
@@ -309,79 +303,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], quiet: &[PathBuf]) -> Result<
         })
         .cloned()
         .collect();
-    if quiet.is_empty() {
-        return super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
-            check(root, rels, &[])
-        });
-    }
-    let sources = Sources::read(root, &[&scripts, quiet].concat());
-    let alone = Mutex::new(BTreeSet::new());
-    let mut linted = super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
-        with_sourced(root, rels, &sources, &alone)
-    })?;
-    linted.unsure = alone.into_inner().unwrap_or_else(PoisonError::into_inner);
-    Ok(linted)
+    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
 }
 
-const LONGEST_COMMAND: usize = 30_000;
-
-fn with_sourced(
-    root: &Path,
-    rels: &[String],
-    scripts: &Sources,
-    alone: &Mutex<BTreeSet<String>>,
-) -> Result<Vec<Found>> {
-    let mut sourced = scripts.of(rels);
-    let mut length: usize = rels.iter().map(|rel| rel.len() + 3).sum();
-    let fits = sourced
-        .iter()
-        .take_while(|rel| {
-            length += rel.len() + 3;
-            length <= LONGEST_COMMAND
-        })
-        .count();
-    if fits < sourced.len() && rels.len() > 1 {
-        let (first, second) = rels.split_at(rels.len().div_ceil(2));
-        let mut found = with_sourced(root, first, scripts, alone)?;
-        found.extend(with_sourced(root, second, scripts, alone)?);
-        return Ok(found);
-    }
-    sourced.truncate(fits);
-    let result = check(root, rels, &sourced);
-    if let [rel] = rels
-        && !sourced.is_empty()
-        && result.is_err()
-    {
-        _ = alone
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(rel.clone());
-        return check(root, rels, &[]);
-    }
-    result
-}
-
-fn check(root: &Path, rels: &[String], sourced: &[String]) -> Result<Vec<Found>> {
+fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
-    args.extend(rels.iter().chain(sourced).cloned());
+    args.extend_from_slice(rels);
     let output = run_tool(
         &SHELLCHECK,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(rels.len() + sourced.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
     let report: Report = super::report("shellcheck", &output)?;
-    let sourced: HashSet<&String> = sourced.iter().collect();
-    let wanted = report
-        .comments
-        .into_iter()
-        .filter(|comment| !sourced.contains(&comment.file));
     let mut found = Vec::new();
-    for comment in wanted {
+    for comment in report.comments {
         let severity = match comment.level.as_str() {
             "error" | "warning" => Severity::Error,
             _ => Severity::Warn,

@@ -117,7 +117,6 @@ pub(crate) struct Linted {
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) skipped: Vec<crate::skipped::Skipped>,
     pub(crate) unlinted: Vec<String>,
-    pub(crate) unsure: BTreeSet<String>,
     pub(crate) absent: Vec<super::missing::Absent>,
 }
 
@@ -183,8 +182,7 @@ impl Prepared {
             }
         }
         for (rel, pending) in self.pending {
-            if fresh.unsure.contains(&rel)
-                || fresh.failed.iter().any(|failure| failure.path == rel)
+            if fresh.failed.iter().any(|failure| failure.path == rel)
                 || fresh.skipped.iter().any(|file| file.path == rel)
             {
                 continue;
