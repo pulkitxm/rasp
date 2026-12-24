@@ -15,9 +15,16 @@ fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap
 }
 
 pub(crate) fn holds_only(folder: &Path, extension: &str, is_known: impl Fn(&Path) -> bool) -> bool {
-    super::walk(&[folder.to_path_buf()])
-        .filter(|path| path.extension().is_some_and(|found| found == extension))
-        .all(|path| is_known(&path))
+    ignore::WalkBuilder::new(folder)
+        .hidden(false)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build()
+        .all(|entry| {
+            entry.is_ok_and(|entry| {
+                let path = entry.path();
+                path.extension().is_none_or(|found| found != extension) || is_known(path)
+            })
+        })
 }
 
 pub(crate) fn covering(

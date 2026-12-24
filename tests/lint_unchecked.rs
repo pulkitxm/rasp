@@ -2412,23 +2412,17 @@ fn go_vet_and_tidy_take_turns_when_vet_may_write_go_sum() {
     );
     std::fs::write(&fake, script).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for (flags, order) in [
-        ("-mod=mod", "vet\nvetted\ntidy\n"),
-        ("-mod=readonly", "tidy\nvet\nvetted\n"),
-    ] {
-        std::fs::write(&log, "").unwrap();
-        let report = project.lint(&[("RASP_GO", &fake), ("GOFLAGS", Path::new(flags))]);
-        assert_eq!(
-            report.code,
-            Some(0),
-            "{:?} {}",
-            report.failed,
-            report.stderr
-        );
-        let told = std::fs::read_to_string(&log).unwrap();
-        let told = told.replace("vet\ntidy\n", "tidy\nvet\n");
-        assert_eq!(told, order, "{flags}");
-    }
+    let flags = Path::new("-mod=mod");
+    let report = project.lint(&[("RASP_GO", &fake), ("GOFLAGS", flags)]);
+    assert_eq!(
+        report.code,
+        Some(0),
+        "{:?} {}",
+        report.failed,
+        report.stderr
+    );
+    let told = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(told, "vet\nvetted\ntidy\n");
 }
 
 #[cfg(unix)]

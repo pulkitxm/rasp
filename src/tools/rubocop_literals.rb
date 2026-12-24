@@ -36,8 +36,16 @@ module KeepLiteralText
 end
 
 module KeepBlockLocals
-  def on_block(node)
-    super unless node.arguments.first&.shadowarg_type?
+  module Spaces
+    def on_block(node)
+      super unless node.arguments.first&.shadowarg_type?
+    end
+  end
+
+  module Lines
+    def on_block(node)
+      super unless node.arguments.any?(&:shadowarg_type?)
+    end
   end
 end
 
@@ -138,7 +146,8 @@ RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::Runner.prepend(Unparsed::Inspect)
 RuboCop::Config.prepend(Unparsed::Version)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
-RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals)
+RuboCop::Cop::Layout::SpaceAroundBlockParameters.prepend(KeepBlockLocals::Spaces)
+RuboCop::Cop::Layout::MultilineBlockLayout.prepend(KeepBlockLocals::Lines)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 
@@ -181,6 +190,8 @@ module KeepCode
 end
 
 module KeepValidSyntax
+  LITERALS = [*KeepLiteralText::LITERALS, :int].freeze
+
   def collate_corrections(report, **options)
     @corrections_on_their_own = false
     corrector = super
@@ -207,7 +218,14 @@ module KeepValidSyntax
     return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     corrected = source.class.new(corrector.rewrite, source.ruby_version, source.path)
-    !corrected.valid_syntax?
+    !corrected.valid_syntax? || (@options[:fix_layout] && shape(corrected.ast) != shape(source.ast))
+  end
+
+  def shape(node)
+    return node unless node.is_a?(Parser::AST::Node)
+
+    kept = LITERALS.include?(node.type) ? node.each_child_node(:begin) : node.children
+    [LITERALS.include?(node.type) ? :literal : node.type, *kept.map { |child| shape(child) }]
   end
 end
 

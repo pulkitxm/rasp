@@ -490,7 +490,10 @@ pub(super) fn reason(output: &Output) -> String {
         return told;
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let mut lines = stderr.lines().skip_while(|line| !line.starts_with("error"));
+    let is_error = |line: &&str| line.starts_with("error");
+    let mut lines = stderr.lines().skip_while(|line| !is_error(line));
+    _ = lines.next();
+    let mut lines = lines.take_while(|line| !is_error(line));
     let mut told = vec![told.trim_end_matches('.')];
     while lines.any(|line| line == "Caused by:") {
         told.extend(lines.next().map(str::trim));

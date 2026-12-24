@@ -106,7 +106,7 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
 
 #[test]
 fn a_block_local_variable_never_becomes_a_parameter() {
-    let text = "[1].each {|;x| p x }\ng = proc {| ;q| q }\n->(;x){ x = 3 }.call\n[1].each {|a;x| p a, x }\n";
+    let text = "[1].each {|;x| p x }\ng = proc {| ;q| q }\n->(;x){ x = 3 }.call\n[1].each {|a;x| p a, x }\n[1].each do |a;\n  x|\n  p x\nend\n[1].each do\n  |a; y|\n  p y\nend\n[1].each do |;\n  z|\n  p z\nend\n\n\n\nput( __LINE__ )\n";
     let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", text)]) else {
         return;
     };
@@ -114,7 +114,8 @@ fn a_block_local_variable_never_becomes_a_parameter() {
         let output = project.fmt(&["."]);
         assert_eq!(output.status.code(), Some(0), "{}", told(&output));
         let printed = project.read("a.rb");
-        assert_eq!(printed.matches(';').count(), 4, "{printed}");
+        assert_eq!(printed.matches(';').count(), 7, "{printed}");
+        assert!(printed.contains("put(__LINE__)\n"), "{printed}");
         assert!(printed.contains("{ |a; x| p a, x }"), "{printed}");
     }
 }
