@@ -252,7 +252,7 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
 
 pub(crate) fn kind(reason: &str) -> &str {
     let reason = reason.strip_prefix("is ").unwrap_or(reason);
-    let end = [" (", "; ", " at line ", " to format: "]
+    let end = [" (", "; ", ": ", " at line "]
         .iter()
         .filter_map(|sign| reason.find(sign))
         .min();
