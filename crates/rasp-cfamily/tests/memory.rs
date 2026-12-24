@@ -32,6 +32,15 @@ fn deep_code_stays_below_the_memory_limit() {
             "{result:?}"
         );
     }
+    let folder = tempfile::tempdir().unwrap();
+    let config = "BasedOnStyle: LLVM\nRemoveBracesLLVM: true\n";
+    std::fs::write(folder.path().join(".clang-format"), config).unwrap();
+    let code = format!("void f() {{\n{};\n}}\n", "do ".repeat(20_000));
+    let result = format(&folder.path().join("do.c"), &code, limits);
+    assert!(
+        matches!(result, Err(Failure::Spent(Spent::Memory(256)))),
+        "{result:?}"
+    );
     for option in [
         "SpacesBeforeTrailingComments: 2147483647",
         "SpacesInLineCommentPrefix: {Minimum: 2000000000, Maximum: -1}",
