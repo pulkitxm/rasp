@@ -1280,6 +1280,10 @@ impl Tidy<'_> {
             .lines()
             .filter_map(|line| finding(self.root, folders, line))
             .collect();
+        let unread = unread_config(self.root, &stderr);
+        if unread.is_some() {
+            found.clear();
+        }
         let unplaced = || {
             stdout
                 .lines()
@@ -1290,7 +1294,6 @@ impl Tidy<'_> {
                     Some((text, tag)) => tag.starts_with("error").then(|| text.to_owned()),
                     None => Some(error.to_owned()),
                 })
-                .or_else(|| unread_config(self.root, &stderr))
         };
         let only_warned = || {
             stdout
@@ -1309,14 +1312,16 @@ impl Tidy<'_> {
             })
             .map(|item| format!("{}:{}: {}", item.path, item.line, item.message));
         let failed = !output.status.success();
-        let failure = if failed && found.is_empty() {
+        let failure = if unread.is_some() {
+            unread
+        } else if failed && found.is_empty() {
             unplaced()
                 .or_else(crashed)
                 .or_else(|| (!only_warned()).then(|| super::reason(output)))
         } else if failed && placed.is_none() {
             unplaced().or_else(crashed)
         } else {
-            unread_config(self.root, &stderr)
+            None
         };
         if request.reach.is_some() {
             found.retain(|item| item.rule == COMPILE_ERROR || Path::new(&item.path).is_relative());
@@ -1349,7 +1354,7 @@ impl Tidy<'_> {
             cpp: None,
             refusal: None,
             error: placed.or_else(unplaced),
-            partial: failure.is_some() && (!found.is_empty() || !failed),
+            partial: failure.is_some() && !found.is_empty(),
             failure,
             found,
         }
@@ -1361,11 +1366,18 @@ fn unread_config(root: &Path, stderr: &str) -> Option<String> {
         line.strip_prefix("Error parsing ")
             .or_else(|| line.strip_prefix("Can't read "))
     })?;
-    let (path, _) = line.rsplit_once(": ")?;
-    let path = Path::new(path);
+    let (config, _) = line.rsplit_once(": ")?;
+    let path = Path::new(config);
+    let detail = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(config))
+        .find_map(|rest| rest.split_once("error: "))
+        .map_or("it is not a valid configuration", |(_, message)| {
+            message.trim()
+        });
     let shown = crate::engine::relative(root, path);
     (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} cannot be read, so its settings were not used"))
+        .then(|| format!("{shown} could not be read: {detail}"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";
