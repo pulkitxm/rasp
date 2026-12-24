@@ -5,7 +5,6 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
 use std::sync::mpsc;
-use std::time::Duration;
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use regex::Regex;
@@ -144,10 +143,7 @@ fn in_terminal(dir: &Path, args: &[&str]) -> String {
         }
     }));
     drop(child.wait().unwrap());
-    let mut output = Vec::new();
-    while let Ok(chunk) = receive.recv_timeout(Duration::from_millis(500)) {
-        output.extend(chunk);
-    }
+    let output: Vec<u8> = receive.iter().flatten().collect();
     plain(&String::from_utf8_lossy(&output))
 }
 
