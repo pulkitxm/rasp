@@ -118,7 +118,9 @@ fn read_in_a_dialect<T>(
     let mut reasons = Vec::with_capacity(signs.choices.len());
     for choice in signs.choices.iter().cloned().chain(others) {
         let settings = config::choose_dialect(settings.clone(), choice.dialect);
-        let (result, failed) = attempt(&settings)?;
+        let Ok((result, failed)) = attempt(&settings) else {
+            continue;
+        };
         if let Some(reason) = failed {
             reasons.push(reason);
             continue;

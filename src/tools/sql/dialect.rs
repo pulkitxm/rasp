@@ -22,6 +22,7 @@ pub(super) use self::misread::misread;
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
+const MOST_FOLDERS_BESIDE: usize = 1000;
 const MOST_REASONS: usize = 2;
 const MOST_TRIES: usize = 4;
 const FOLDERS_WITHOUT_A_PROJECT: usize = 3;
@@ -217,7 +218,7 @@ fn folder(path: &Path) -> Arc<Folder> {
             let folders = sql_files(&below).1;
             let found = folders.iter().filter(|folder| !is_foreign(folder));
             found
-                .take(MOST_FOLDERS)
+                .take(MOST_FOLDERS_BESIDE)
                 .flat_map(|folder| project::evidence(folder))
                 .collect()
         })),

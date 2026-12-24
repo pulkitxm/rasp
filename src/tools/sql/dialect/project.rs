@@ -28,6 +28,7 @@ impl Rank {
 enum Scope {
     Hint,
     Under(PathBuf),
+    Listed(PathBuf),
     Glob(PathBuf, globset::GlobMatcher),
     Migrations(PathBuf),
     Written(PathBuf),
@@ -35,8 +36,11 @@ enum Scope {
 
 impl Scope {
     fn of_pattern(from: &Path, pattern: &str) -> Option<Self> {
+        if pattern.len() > LONGEST_PATTERN {
+            return None;
+        }
         let Some((start, _)) = pattern.split_once('*') else {
-            return Some(Self::Under(normal(&from.join(pattern))));
+            return Some(Self::Listed(normal(&from.join(pattern))));
         };
         let folder = start.rsplit_once('/').map_or("", |(folder, _)| folder);
         let glob = pattern.get(folder.len()..)?.trim_start_matches('/');
@@ -62,9 +66,10 @@ impl Evidence {
         match &self.scope {
             Scope::Hint => false,
             Scope::Under(folder) => file.starts_with(folder),
-            Scope::Glob(folder, glob) => file
-                .strip_prefix(folder)
-                .is_ok_and(|inside| glob.is_match(inside)),
+            Scope::Listed(path) => file == path || file.parent() == Some(path),
+            Scope::Glob(folder, glob) => file.strip_prefix(folder).is_ok_and(|inside| {
+                glob.is_match(inside) || inside.parent().is_some_and(|own| glob.is_match(own))
+            }),
             Scope::Written(folder) => {
                 let own = file.parent();
                 own == Some(folder)
@@ -154,7 +159,10 @@ pub(super) fn normal(path: &Path) -> PathBuf {
 }
 
 const LARGEST_CONFIG: u64 = 1024 * 1024;
+const LONGEST_PATTERN: usize = 1024;
 const DEEPEST_YAML: usize = 64;
+const MOST_ALIASES: usize = 8;
+const LARGEST_YAML_WITH_ALIASES: usize = 16 * 1024;
 const LARGEST_YAML: usize = 128 * 1024;
 
 pub(super) fn read(path: &Path, most: u64) -> Option<String> {
@@ -180,8 +188,24 @@ fn nests_deeply(text: &str) -> bool {
     })
 }
 
+fn aliases(text: &str) -> usize {
+    let starts = |byte: &u8| byte.is_ascii_whitespace() || b"[,{:".contains(byte);
+    let pairs = text.as_bytes().windows(2);
+    pairs
+        .filter(|pair| matches!(pair, [before, b'*'] if starts(before)))
+        .count()
+}
+
+fn repeats_too_much(text: &str) -> bool {
+    match aliases(text) {
+        0 => false,
+        1..=MOST_ALIASES => text.len() > LARGEST_YAML_WITH_ALIASES,
+        _ => true,
+    }
+}
+
 fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
-    if text.len() > LARGEST_YAML || nests_deeply(text) {
+    if text.len() > LARGEST_YAML || nests_deeply(text) || repeats_too_much(text) {
         return None;
     }
     serde_yaml_ng::from_str(text).ok()
@@ -414,6 +438,8 @@ impl Folder<'_> {
                 for paths in ["schema", "queries"].iter().filter_map(|key| set.get(key)) {
                     let many = paths.as_sequence().into_iter().flatten();
                     for path in many.chain([paths]).filter_map(|path| path.as_str()) {
+                        let below = Scope::Under(normal(&self.path.join(path)));
+                        self.add(Rank::Beside, dialect, source.clone(), below);
                         let scope = Scope::of_pattern(self.path, path);
                         self.found.extend(scope.map(|scope| Evidence {
                             rank: Rank::Sqlc,

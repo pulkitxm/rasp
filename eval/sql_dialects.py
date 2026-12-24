@@ -24,6 +24,8 @@ package.json go.mod Cargo.toml Gemfile alembic.ini manage.py settings.py
 /**/settings/*.py /**/config/database*.yml* supabase/config.toml *.control
 Makefile GNUmakefile
 """.split()
+LARGE = re.compile(r"skipped (.+?): \d+ bytes is over the")
+LEFT = re.compile(r"^failed (.+?)  the file (could not be parsed .*)$", re.MULTILINE)
 UNREAD = re.compile(r"sqruff could not lint (.+?): (it .*)$", re.MULTILINE)
 CHOSE = re.compile(r"(\w+) for (\d+) files? \(")
 
@@ -94,7 +96,7 @@ def rasp(binary, folder, args, files):
 
 
 def lint(binary, folder, files):
-    findings, unread, chosen = {}, {}, collections.Counter()
+    findings, unread, chosen, large = {}, {}, collections.Counter(), set()
     for result in rasp(binary, folder, ["lint", "--output-format", "json"], files):
         for row in json.loads(result.stdout)["diagnostics"]:
             if row["rule"].startswith("sqruff/"):
@@ -102,12 +104,16 @@ def lint(binary, folder, files):
                 rows = findings.setdefault(row["path"], collections.Counter())
                 rows[place] += 1
         unread.update(UNREAD.findall(result.stderr))
+        large.update(LARGE.findall(result.stderr))
         for note in re.findall(
             r"rasp chose (.*?)(?:, and tried|; to set)", result.stderr
         ):
             for dialect, count in CHOSE.findall(note):
                 chosen[dialect] += int(count)
-    return findings, unread, chosen
+    large = sorted(large)
+    for result in rasp(binary, folder, ["fmt", "--check"], large):
+        unread.update(LEFT.findall(result.stdout + result.stderr))
+    return findings, unread, chosen, large
 
 
 def contents(folder, files):
@@ -118,13 +124,14 @@ def compare(folder, before, after):
     files = sql_files(folder)
     config = folder / "rasp.toml"
     config.write_text("" if before else ANSI)
-    old, old_unread, _ = lint(before or after, folder, files)
+    old, old_unread, _, _ = lint(before or after, folder, files)
     config.write_text("")
-    new, new_unread, chosen = lint(after, folder, files)
+    new, new_unread, chosen, large = lint(after, folder, files)
     read_now = sorted(set(old_unread) - set(new_unread))
     either = [name for name in files if name not in read_now]
     result = {
         "files": len(files),
+        "only_formatted": len(large),
         "unread_before": len(old_unread),
         "unread_after": len(new_unread),
         "worse": sorted(set(new_unread) - set(old_unread)),
@@ -137,7 +144,7 @@ def compare(folder, before, after):
     rasp(after, folder, ["fmt"], read_now)
     twice = contents(folder, read_now)
     result["unstable"] = [name for name in read_now if once[name] != twice[name]]
-    _, unread, _ = lint(after, folder, read_now)
+    _, unread, _, _ = lint(after, folder, read_now)
     result["unread_when_formatted"] = sorted(unread)
     return result
 
@@ -190,7 +197,8 @@ def summary(rows):
     chosen = collections.Counter()
     for row in rows:
         total.update({"files": row["files"]})
-        total.update({key: row[key] for key in ("unread_before", "unread_after")})
+        for key in ("only_formatted", "unread_before", "unread_after"):
+            total.update({key: row[key]})
         for key in ("worse", "other_findings", "unstable", "unread_when_formatted"):
             total.update({key: len(row[key])})
         total.update({"repos that fail before": bool(row["unread_before"])})

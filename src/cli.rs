@@ -1773,7 +1773,7 @@ impl External {
             return Ok(2);
         }
         let left_sql = |(linter, error): &&tools::EngineFailure| {
-            linter.tool() == "sqruff" && error.is::<tools::FileFailure>()
+            linter.tool() == "sqruff" && !error.is::<tools::FixFailure>()
         };
         let failing = self.outcome.count(Severity::Error) > 0
             || skipped.iter().any(left_sql)
@@ -2726,6 +2726,9 @@ fn format_stdin(
             }
         }
     };
+    if level >= LogLevel::Log && resolver.unchecked().is_some() {
+        tools::say_sql_dialects();
+    }
     if flags.dry()
         && let Some(reason) = resolver.unchecked()
     {

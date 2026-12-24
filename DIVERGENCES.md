@@ -555,8 +555,8 @@ folders, the SQL itself, the SQL files around it and the database drivers of the
 project. It tries up to four dialects and takes the first that can read the file.
 When none of them can, it tries the statement that failed in the common dialects,
 except `tsql`, and takes the first of those that can read the whole file. For a
-file in the migrations folder of Prisma, the `out` folder of Drizzle or a path of
-`sqlc.yaml`, rasp tries only the dialect of that setting, and `mariadb` beside
+file in the migrations folder of Prisma, the `out` folder of Drizzle or directly in
+a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting, and `mariadb` beside
 `mysql`, so a file in the wrong dialect still fails. It prints what it chose and
 why. A file that none of them can read keeps its findings as `ansi` and is named
 as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file

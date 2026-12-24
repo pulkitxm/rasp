@@ -801,6 +801,100 @@ fn formatting_standard_input_says_nothing_about_dialects() {
 }
 
 #[test]
+fn standard_input_that_no_dialect_reads_names_the_dialect_that_was_tried() {
+    let dir = project(&[("mysql/a.sql", MYSQL)]);
+    let mut child = command(dir.path(), &["fmt", "--stdin-filepath", "mysql/a.sql"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let broken = "SELECT FROM FROM (;\n";
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), broken.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
+    let said = stderr(&output);
+    assert!(said.contains("tried mysql for 1 file"), "{said}");
+    assert!(said.contains("could not be parsed"), "{said}");
+}
+
+#[test]
+fn a_hostile_config_of_sqlc_costs_nothing_and_says_nothing() {
+    let stars = format!("sql:\n- schema: \"{}\"\n", "*".repeat(100_000));
+    let long = "x,".repeat(20_000);
+    let copies = "*a,".repeat(2_000);
+    let bomb = format!("a: &a [{long}]\nb: [{copies}]\nsql:\n- schema: db\n  engine: sqlite\n");
+    let nested: String = (1..30)
+        .map(|at| format!("a{at}: &a{at} [*a{0},*a{0}]\n", at - 1))
+        .collect();
+    let nested = format!("a0: &a0 [x]\n{nested}sql:\n- schema: db\n  engine: sqlite\n");
+    for config in [stars, bomb, nested] {
+        let dir = project(&[("sqlc.yaml", &config), ("db/a.sql", MYSQL)]);
+        let started = std::time::Instant::now();
+        let output = rasp(dir.path(), &["lint", "."]);
+        let said = stderr(&output);
+        assert!(
+            said.contains("rasp chose mysql for 1 file (their syntax)"),
+            "{said}"
+        );
+        assert!(started.elapsed().as_secs() < 60, "{said}");
+    }
+}
+
+#[test]
+fn an_alias_in_a_config_is_followed() {
+    let config =
+        "engine: &engine mysql\nsql:\n- schema: db\n  engine: *engine\n  queries: 'q/*.sql'\n";
+    let dir = project(&[("sqlc.yaml", config), ("db/a.sql", MYSQL)]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (sqlc.yaml)"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_folder_of_sqlc_settles_only_the_files_directly_in_it() {
+    let sqlc = "version: '2'\nsql:\n- engine: postgresql\n  schema: db/migrations\n";
+    let dir = project(&[
+        ("sqlc.yaml", sqlc),
+        ("db/migrations/mysql/1.sql", MYSQL),
+        ("db/migrations/2.sql", MYSQL),
+    ]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(
+        said.contains("rasp chose mysql for 1 file (the name `mysql`)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("could not lint db/migrations/2.sql"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("could not lint db/migrations/mysql"),
+        "{said}"
+    );
+}
+
+#[test]
+fn many_folders_do_not_hide_a_setting_beside_the_file() {
+    let drizzle = "export default { dialect: 'mysql', out: '../db' };\n";
+    let folders: Vec<_> = (0..200).map(|at| format!("d{at}/a.txt")).collect();
+    let mut files: Vec<_> = folders.iter().map(|name| (name.as_str(), "a\n")).collect();
+    files.extend([
+        ("zz/drizzle.config.ts", drizzle),
+        ("db/a.sql", "CREATE EXTENSION x;\nSELECT a::text FROM t;\n"),
+    ]);
+    let dir = project(&files);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(said.contains("could not lint db/a.sql"), "{said}");
+    assert!(
+        said.contains("tried mysql for 1 file (zz/drizzle.config.ts)"),
+        "{said}"
+    );
+}
+
+#[test]
 fn odd_files_are_read_without_a_crash() {
     let deep = "(".repeat(300);
     for text in [
