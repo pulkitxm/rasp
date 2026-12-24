@@ -216,7 +216,7 @@ fn parse_root<'a>(
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
         err
     })?;
-    if let Some((message, tag)) = broken_tag(&root, source, dialect) {
+    if let Some((message, tag)) = broken_tag(&root, source) {
         let mut err = OxcDiagnostic::error(format!("Syntax error: {message}"))
             .with_label(oxc_span::Span::new(tag.start, tag.end));
         oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
@@ -225,10 +225,10 @@ fn parse_root<'a>(
     Ok(ParsedHtmlish { root: allocator.alloc(root), source, front_matter, has_bom })
 }
 
-fn broken_tag(root: &Root<'_>, source: &str, dialect: Dialect) -> Option<(&'static str, Span)> {
+fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
     root.nodes.iter().find_map(|node| match &node.kind {
         NodeKind::Element(el) => {
-            let is_open = dialect == Dialect::Vue && !el.start_tag.slice(source).ends_with('>');
+            let is_open = !el.start_tag.slice(source).ends_with('>');
             let end = el.end_tag.map(|tag| tag.span).filter(|tag| {
                 let rest = tag.slice(source).strip_prefix("<//");
                 rest.is_some_and(|rest| rest.trim_ascii_start() != ">")

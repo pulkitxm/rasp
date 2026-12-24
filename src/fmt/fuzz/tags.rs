@@ -1,6 +1,8 @@
 use std::cell::Cell;
 
-use super::meaning::{code_words_of, first_difference, markup_words, sorted_markup, words, yaml};
+use super::meaning::{
+    code_words_with_sorted_flags, first_difference, markup_words, sorted_markup, words, yaml,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dialect {
@@ -623,7 +625,7 @@ impl<'a> Reader<'a> {
         ) || block
             && (lower != "template" || tag.attributes.iter().any(|(name, _)| *name == "lang"))
             || tag.attributes.iter().any(|(name, _)| *name == "is:raw");
-        if is_raw {
+        if is_raw && !(self.dialect == Dialect::Vue && self.holds_markup_in_svg(&lower)) {
             let close = format!("</{lower}");
             let rest = self.rest().to_ascii_lowercase();
             let (end, _) = rest.match_indices(&close).find(|(at, _)| {
@@ -635,6 +637,23 @@ impl<'a> Reader<'a> {
         }
         self.depth += 1;
         Some(())
+    }
+
+    fn holds_markup_in_svg(&self, name: &str) -> bool {
+        let mut drawings = 0_usize;
+        for piece in &self.pieces {
+            match piece {
+                Piece::Open(tag) if tag.name == "svg" => drawings += 1,
+                Piece::Close("svg") => drawings = drawings.saturating_sub(1),
+                _ => {}
+            }
+        }
+        let content = self.rest().split("</").next().unwrap_or_default();
+        drawings > 0
+            && matches!(name, "script" | "style")
+            && content
+                .match_indices('<')
+                .any(|(at, _)| self.is_start_tag(&content[at..]))
     }
 
     fn attribute(&mut self) -> Option<(&'a str, Option<Value<'a>>)> {
@@ -738,7 +757,7 @@ fn code(dialect: Dialect, text: &str) -> String {
     if dialect == Dialect::Astro {
         return markup_words(&text.replace("< /", "</")).join(" ");
     }
-    code_words_of(&text).join(" ")
+    code_words_with_sorted_flags(&text).join(" ")
 }
 
 fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
@@ -805,6 +824,13 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
         }
         Some(Value::Text(value)) => format!("{name}={:?}", unescaped(value)),
     }
+}
+
+#[derive(Clone, Copy)]
+enum Before {
+    LastText,
+    Comment,
+    Tag,
 }
 
 #[expect(
@@ -887,9 +913,12 @@ impl Walk {
                 self.free = false;
             }
             Piece::Text(text) => {
-                let ends_page = is_last && previous.is_some() && self.open.is_empty();
-                let kept = ends_page || matches!(previous, Some(Piece::Comment(_)));
-                self.text(text, kept);
+                let before = match previous {
+                    Some(_) if is_last && self.open.is_empty() => Before::LastText,
+                    Some(Piece::Comment(_)) => Before::Comment,
+                    _ => Before::Tag,
+                };
+                self.text(text, before);
             }
             Piece::Code(text) => self.code(text.trim()),
             Piece::Comment(text) => {
@@ -923,7 +952,7 @@ impl Walk {
         Some(())
     }
 
-    fn text(&mut self, text: &str, keeps_line: bool) {
+    fn text(&mut self, text: &str, before: Before) {
         let raw = !text.trim().is_empty()
             && self
                 .open
@@ -934,8 +963,12 @@ impl Walk {
         let body = text.trim_start_matches(is_space);
         let start = &text[..text.len() - body.len()];
         let breaks = |text: &str| astro && !body.is_empty() && text.contains('\n');
-        if keeps_line && (!self.gap || self.free) && breaks(start) {
-            self.units.push("(line)".to_owned());
+        if breaks(start) {
+            match before {
+                Before::LastText => self.gap = true,
+                Before::Comment if !self.gap || self.free => self.units.push("(line)".to_owned()),
+                Before::Comment | Before::Tag => {}
+            }
         }
         self.gap |= edge(start);
         let trimmed = body.trim_end_matches(is_space);

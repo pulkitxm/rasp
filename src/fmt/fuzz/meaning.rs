@@ -176,6 +176,18 @@ pub(super) fn code_words_of(text: &str) -> Vec<String> {
     words
 }
 
+pub(super) fn code_words_with_sorted_flags(text: &str) -> Vec<String> {
+    let sorted = |word: String| {
+        if !word.chars().all(|c| "dgimsuvy".contains(c)) {
+            return word;
+        }
+        let mut flags: Vec<char> = word.chars().collect();
+        flags.sort_unstable();
+        flags.into_iter().collect()
+    };
+    code_words_of(text).into_iter().map(sorted).collect()
+}
+
 pub(super) fn words(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&wordy(before), &wordy(after))
 }
@@ -247,16 +259,15 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         let end = after[blank..]
             .find(|c| !name(c))
             .map_or(after.len(), |end| blank + end);
-        if !after[end..].is_empty()
-            && !after[end..].starts_with([' ', '\t', '\n', '\r', '\u{c}', '/', '>', '"', '\''])
-        {
+        let start_tag = format!("<{}", &after[blank..end]).to_ascii_lowercase();
+        if !text.to_ascii_lowercase().contains(&start_tag) {
             at = start + 2;
             continue;
         }
         text.replace_range(start..start + 2 + end, " ");
         at = start + 1;
     }
-    code_words_of(&text)
+    code_words_with_sorted_flags(&text)
 }
 
 pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {

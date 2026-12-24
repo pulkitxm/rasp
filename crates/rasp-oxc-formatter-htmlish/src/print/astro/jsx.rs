@@ -250,7 +250,11 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.anchor(start(t, id));
             let syntax = &['{', '}', '<', '>'];
             let words = t.text(id).trim_ascii();
-            if words.contains("</*") {
+            let has_comment = words
+                .split("</")
+                .skip(1)
+                .any(|after| after.starts_with(['*', '/']) || after.trim_start().starts_with("//"));
+            if has_comment {
                 f.context_mut().set_syntax_error(oxc_diagnostics::OxcDiagnostic::error(
                     "Syntax error: a comment before the name of an end tag",
                 ));

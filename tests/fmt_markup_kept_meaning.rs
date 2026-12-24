@@ -345,6 +345,8 @@ fn tags_that_never_end_are_refused() {
     for (name, text) in [
         ("a.vue", "<script </c</script>\n"),
         ("a.html", "<div>}<//->d\n"),
+        ("a.astro", "a <//\nbr>b\n"),
+        ("a.astro", "</ // c\nbr>b\n"),
         ("a.html", "<pre><code></code><//e>>\n"),
         ("a.html", "<script></script</script>\n"),
     ] {
