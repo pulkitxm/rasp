@@ -217,14 +217,16 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let mut command = project.command(&mirror, &["lint", "."]);
     let output = command.env("RASP_LINT_JOBS", "1").output().unwrap();
     let text = all(&output);
+    let asked = mirror.asked();
     for tool in ["shellcheck", "hadolint", "actionlint", "mago"] {
-        assert!(text.contains(tool), "{tool}: {text}");
+        let is_asked = asked.iter().any(|(path, _)| path.contains(tool));
+        assert!(is_asked, "{tool}: {asked:?} {text}");
     }
     assert!(
         text.contains("404"),
         "the tools were not asked for together: {text}"
     );
-    assert_eq!(mirror.asked().len(), 4, "{:?}", mirror.asked());
+    assert_eq!(asked.len(), 4, "{asked:?}");
 }
 
 #[test]
