@@ -55,10 +55,15 @@ pub(super) fn until_settled<State>(
     let mut rewritten = BTreeSet::new();
     for _ in 0..MOST_ROUNDS {
         let untouched = write(state, &settled.left)?;
-        settled.texts.retain(|path, _| !untouched.holds(path));
         settled.left.retain(|path| !untouched.holds(path));
+        for (path, text) in read(state, &(&untouched.later | &untouched.by_git)) {
+            let before = settled.texts.remove(&path);
+            if before.is_some_and(|before| before.content != text.content) {
+                settled.rounds.entry(path).or_default().push(text);
+            }
+        }
+        settled.texts.retain(|path, _| !untouched.holds(path));
         settled.later.extend(untouched.later);
-        drop(read(state, &untouched.by_git));
         let now = read(state, &settled.left);
         settled.left.clear();
         for (path, text) in now {
@@ -107,16 +112,33 @@ impl Own {
         drop(self.tries.remove(path));
     }
 
+    fn add_tries(&mut self, path: &Path, new: Vec<Text>) -> &[Text] {
+        let rounds = self.tries.entry(path.to_path_buf()).or_default();
+        rounds.extend(new);
+        let most = MOST_ROUNDS * TRIES_OF_A_FIGHT;
+        drop(rounds.drain(..rounds.len().saturating_sub(most)));
+        rounds
+    }
+
     pub(super) fn settle(&mut self, mut settled: Settled) {
-        self.unsettled.later.extend(settled.later);
+        for path in settled.later {
+            let new = settled.rounds.remove(&path).unwrap_or_default();
+            if let Some(last) = new.last().copied()
+                && is_a_fight(self.add_tries(&path, new))
+            {
+                drop(self.tries.remove(&path));
+                _ = self.written.insert(path.clone(), last.content);
+                _ = self.unsettled.given_up.insert(path);
+            } else {
+                _ = self.unsettled.later.insert(path);
+            }
+        }
         for (path, text) in settled.texts {
             if settled.left.contains(&path) {
-                let rounds = self.tries.entry(path.clone()).or_default();
-                rounds.extend(settled.rounds.remove(&path).unwrap_or_default());
+                let new = settled.rounds.remove(&path).unwrap_or_default();
+                let rounds = self.add_tries(&path, new);
                 if !is_a_fight(rounds) {
                     let pause = pause_after(rounds.len());
-                    let most = MOST_ROUNDS * TRIES_OF_A_FIGHT;
-                    drop(rounds.drain(..rounds.len().saturating_sub(most)));
                     self.unsettled.pause = self.unsettled.pause.max(pause);
                     _ = self.unsettled.again.insert(path.clone());
                     _ = self.written.remove(&path);
@@ -279,5 +301,40 @@ mod tests {
             saves.to_string()
         };
         assert_eq!(tries(&mut own, &file, busy).len(), 12);
+    }
+    #[test]
+    fn a_fight_ends_where_every_write_has_to_wait() {
+        let file = File::new();
+        let mut own = Own::default();
+        file.save("a");
+        let files = BTreeSet::from([file.path.clone()]);
+        let mut runs = 0;
+        loop {
+            runs += 1;
+            assert!(runs < 100);
+            let settled = until_settled(
+                &mut (),
+                &files,
+                |(), files| texts(files),
+                |(), left| {
+                    if !left.is_empty() {
+                        file.save(if file.read() == "a" { "b" } else { "a" });
+                    }
+                    Some(Untouched {
+                        later: left.clone(),
+                        by_git: BTreeSet::new(),
+                    })
+                },
+            );
+            own.settle(settled.unwrap());
+            let unsettled = own.take_unsettled();
+            if !unsettled.given_up.is_empty() {
+                break;
+            }
+            assert_eq!(unsettled.later, files);
+        }
+        assert_eq!(runs, 30);
+        let content = crate::cache::content(file.read().as_bytes());
+        assert!(own.holds(&file.path, Some(content)));
     }
 }

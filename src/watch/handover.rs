@@ -2,13 +2,14 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result};
 
 const FLAG: &str = "--files-from=";
-const HELD: &str = "RASP_WATCH_HELD";
 pub(super) const IS_HELD: &str = "another program is still writing it, so it was left alone";
+
+static LIST: OnceLock<PathBuf> = OnceLock::new();
 
 pub(super) fn argument(list: &Path) -> OsString {
     let mut argument = OsString::from(FLAG);
@@ -16,46 +17,49 @@ pub(super) fn argument(list: &Path) -> OsString {
     argument
 }
 
-pub(crate) fn respect_writers() {
-    if std::env::var_os(HELD).is_some() {
-        rasp_write::ask_before_each_replacement(|path| {
-            if !super::writers::is_being_written(path) {
+fn respect_writers(list: PathBuf) {
+    if LIST.set(list).is_ok() {
+        rasp_write::ask_before_each_replacement(|at, target| {
+            if !super::writers::is_being_written(at) {
                 return Ok(());
             }
-            let list = std::env::var_os(HELD).unwrap_or_default();
-            let mut name = path.as_os_str().as_encoded_bytes().to_vec();
-            name.push(0);
-            std::fs::File::options()
-                .append(true)
-                .open(list)?
-                .write_all(&name)?;
+            if let Some(list) = LIST.get() {
+                let mut name = vec![0];
+                name.extend_from_slice(target.as_os_str().as_encoded_bytes());
+                name.push(0);
+                std::fs::File::options()
+                    .append(true)
+                    .open(list)?
+                    .write_all(&name)?;
+            }
             Err(std::io::Error::other(IS_HELD))
         });
     }
 }
 
-#[derive(Debug)]
-pub(super) struct Held(tempfile::TempPath);
-
-impl Held {
-    pub(super) fn new() -> Result<Self> {
-        list().map(Self)
+pub(super) fn held(list: &Path, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let bytes = std::fs::read(list).unwrap_or_default();
+    let held: BTreeSet<PathBuf> = bytes
+        .get(encoded(files).len()..)
+        .into_iter()
+        .flat_map(names)
+        .collect();
+    if held.is_empty() {
+        return held;
     }
+    let is_held = |file: &&PathBuf| {
+        held.contains(*file) || file.canonicalize().is_ok_and(|file| held.contains(&file))
+    };
+    files.iter().filter(is_held).cloned().collect()
+}
 
-    pub(super) fn ask(&self, command: &mut Command) {
-        _ = command.env(HELD, &self.0);
+fn encoded(files: &BTreeSet<PathBuf>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for file in files {
+        bytes.extend_from_slice(dunce::simplified(file).as_os_str().as_encoded_bytes());
+        bytes.push(0);
     }
-
-    pub(super) fn among(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-        let held: BTreeSet<PathBuf> = names(&std::fs::read(&self.0).unwrap_or_default()).collect();
-        if held.is_empty() {
-            return held;
-        }
-        let is_held = |file: &&PathBuf| {
-            held.contains(*file) || file.canonicalize().is_ok_and(|file| held.contains(&file))
-        };
-        files.iter().filter(is_held).cloned().collect()
-    }
+    bytes
 }
 
 fn names(bytes: &[u8]) -> impl Iterator<Item = PathBuf> {
@@ -65,22 +69,13 @@ fn names(bytes: &[u8]) -> impl Iterator<Item = PathBuf> {
         .map(crate::hooks::git::name)
 }
 
-fn list() -> Result<tempfile::TempPath> {
+pub(super) fn write(files: &BTreeSet<PathBuf>) -> Result<tempfile::TempPath> {
     let list = tempfile::Builder::new()
         .prefix("rasp-watch-")
         .tempfile()
-        .context("cannot write the list of changed files")?;
-    Ok(list.into_temp_path())
-}
-
-pub(super) fn write(files: &BTreeSet<PathBuf>) -> Result<tempfile::TempPath> {
-    let mut bytes = Vec::new();
-    for file in files {
-        bytes.extend_from_slice(dunce::simplified(file).as_os_str().as_encoded_bytes());
-        bytes.push(0);
-    }
-    let list = list()?;
-    std::fs::write(&list, bytes).context("cannot write the list of changed files")?;
+        .context("cannot write the list of changed files")?
+        .into_temp_path();
+    std::fs::write(&list, encoded(files)).context("cannot write the list of changed files")?;
     Ok(list)
 }
 
@@ -88,6 +83,7 @@ pub(crate) fn read(list: &Path) -> Result<Vec<PathBuf>> {
     let bytes = std::fs::read(list).with_context(|| format!("cannot read {}", list.display()))?;
     let files: Vec<PathBuf> = names(&bytes).collect();
     anyhow::ensure!(!files.is_empty(), "{} names no files", list.display());
+    respect_writers(list.to_path_buf());
     Ok(files)
 }
 
@@ -127,6 +123,16 @@ mod tests {
         let mut expected = vec![OsString::from("--output-format=json")];
         expected.extend(files.into_iter().map(PathBuf::into_os_string));
         assert_eq!(expand(args).unwrap(), expected);
+    }
+
+    #[test]
+    fn held_files_come_back_behind_the_list() {
+        let files: BTreeSet<PathBuf> = ["a", "b"].iter().map(PathBuf::from).collect();
+        let list = write(&files).unwrap();
+        assert_eq!(held(&list, &files), BTreeSet::new());
+        let mut file = std::fs::File::options().append(true).open(&list).unwrap();
+        file.write_all(b"\0b\0").unwrap();
+        assert_eq!(held(&list, &files), BTreeSet::from([PathBuf::from("b")]));
     }
 
     #[test]

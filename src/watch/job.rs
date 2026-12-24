@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::findings::{Covered, Engine, Failure};
 use super::gate::{Gate, Untouched};
-use super::handover::{Held, IS_HELD};
+use super::handover::IS_HELD;
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
@@ -313,28 +313,17 @@ impl<'a> Writer<'a> {
         (!now.is_empty()).then_some(now)
     }
 
-    fn write(
-        &mut self,
-        files: &BTreeSet<PathBuf>,
-        run: impl FnOnce(Runner<'_>) -> Option<Vec<Failure>>,
-    ) -> Option<()> {
-        let held = match Held::new() {
-            Ok(held) => held,
-            Err(error) => {
-                self.failed.push(Failure {
-                    message: format!("{error:#}"),
-                    certain: true,
-                    files: Covered::Everything,
-                });
-                return Some(());
-            }
-        };
+    fn write(&mut self, run: impl FnOnce(Runner<'_>) -> Option<Vec<Failure>>) -> Option<()> {
+        let held = Mutex::default();
         let mut failed = run(Runner {
             held: Some(&held),
             ..self.runner
         })?;
-        self.untouched.later.extend(held.among(files));
-        failed.retain(|failure| !failure.message.contains(IS_HELD));
+        let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
+        if !held.is_empty() {
+            failed.retain(|failure| !failure.message.contains(IS_HELD));
+            self.untouched.later.extend(held);
+        }
         self.failed.extend(failed);
         Some(())
     }
@@ -346,7 +335,7 @@ impl<'a> Writer<'a> {
         is_for: impl Fn(&Path) -> bool,
     ) -> Option<()> {
         self.admit(files, is_for).map_or(Some(()), |files| {
-            self.write(&files, |runner| {
+            self.write(|runner| {
                 let answer = runner.report(engine, Target::Files(&files), true)?;
                 Some(answer.failed)
             })
@@ -355,9 +344,7 @@ impl<'a> Writer<'a> {
 
     pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
         self.admit(files, crate::cli::is_formattable)
-            .map_or(Some(()), |files| {
-                self.write(&files, |runner| runner.format(&files))
-            })
+            .map_or(Some(()), |files| self.write(|runner| runner.format(&files)))
     }
 }
 

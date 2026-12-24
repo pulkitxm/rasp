@@ -1,15 +1,15 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
 use serde::Deserialize;
 
 use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
-use super::handover::{self, Held};
+use super::handover;
 use super::python_files::{PythonFiles, Selection};
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -62,7 +62,7 @@ pub(super) struct Runner<'a> {
     pub(super) named: &'a [PathBuf],
     pub(super) python: &'a Arc<PythonFiles>,
     pub(super) cancelled: &'a AtomicBool,
-    pub(super) held: Option<&'a Held>,
+    pub(super) held: Option<&'a Mutex<BTreeSet<PathBuf>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,15 +148,19 @@ impl Runner<'_> {
         ] {
             _ = command.env_remove(name);
         }
-        if let Some(held) = self.held {
-            held.ask(&mut command);
-        }
         Ok(child::run_unless(&mut command, self.cancelled)?)
     }
 
     fn on_files(&self, args: &[&str], files: &BTreeSet<PathBuf>) -> Result<Option<Finished>> {
         let list = handover::write(files)?;
-        self.start(args, &[handover::argument(&list)])
+        let finished = self.start(args, &[handover::argument(&list)]);
+        if let Some(held) = self.held {
+            let files = handover::held(&list, files);
+            held.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(files);
+        }
+        finished
     }
 
     fn on(&self, args: &[&str], target: Target<'_>) -> Result<Option<Finished>> {

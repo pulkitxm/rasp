@@ -28,7 +28,9 @@ fn handles_of(processes: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
         .iter()
         .flat_map(|process| entries(&process.join("fd")))
         .filter_map(|handle| Some((std::fs::read_link(&handle).ok()?, handle)))
-        .filter(|(target, _)| target.is_absolute() && !target.starts_with("/dev"))
+        .filter(|(target, _)| {
+            target.is_absolute() && (!target.starts_with("/dev") || target.starts_with("/dev/shm"))
+        })
         .collect()
 }
 

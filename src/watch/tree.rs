@@ -22,6 +22,7 @@ const DEBOUNCE: Duration = Duration::from_millis(15);
 const RECENT_FOR: Duration = Duration::from_secs(60);
 const UNSURE_FOR: Duration = Duration::from_secs(2);
 const EACH_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
@@ -201,7 +202,8 @@ impl std::fmt::Debug for Tree {
 }
 
 fn route(link: &Path) -> BTreeSet<PathBuf> {
-    let mut route = BTreeSet::new();
+    let mut route: BTreeSet<PathBuf> = link.canonicalize().into_iter().collect();
+    let mut hops = 0;
     let mut left: Vec<PathBuf> = vec![link.to_path_buf()];
     let mut at = PathBuf::new();
     while let Some(next) = left.pop() {
@@ -214,7 +216,9 @@ fn route(link: &Path) -> BTreeSet<PathBuf> {
             let Ok(target) = std::fs::read_link(&at) else {
                 continue;
             };
-            if !route.insert(at.clone()) {
+            _ = route.insert(at.clone());
+            hops += 1;
+            if hops > MOST_HOPS {
                 return route;
             }
             _ = at.pop();

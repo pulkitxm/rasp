@@ -424,13 +424,20 @@ fn a_config_that_is_a_link_follows_its_target() {
     project.write("v1/ruff.toml", "lint.ignore = [\"F401\"]\n");
     project.write("v2/ruff.toml", "");
     symlink("v1", project.path("now")).unwrap();
-    project.write("sub/c.py", "import os\n");
+    std::fs::create_dir_all(project.path("sub")).unwrap();
     symlink("../now/ruff.toml", project.path("sub/ruff.toml")).unwrap();
+    project.write("sub/c.py", "import os\n");
     drop(watch.quiet(Duration::from_secs(2)));
     assert!(!watch.seen.concat().contains("sub/c.py"));
     project.remove("now");
     symlink("v2", project.path("now")).unwrap();
     drop(watch.until(|summary| summary.names("sub/c.py")));
+    project.write("v2/more.toml", "");
+    project.remove("v2/ruff.toml");
+    symlink("../now/more.toml", project.path("v2/ruff.toml")).unwrap();
+    drop(watch.quiet(Duration::from_secs(1)));
+    project.write("v2/more.toml", "lint.ignore = [\"F401\"]\n");
+    drop(watch.until(|summary| summary.fixed.iter().any(|line| line.contains("sub/c.py"))));
 }
 
 #[test]

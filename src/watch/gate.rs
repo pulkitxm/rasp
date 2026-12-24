@@ -9,6 +9,7 @@ use super::writers;
 use crate::hooks::git;
 
 const MOST_NAMED: usize = 50;
+const MOST_QUESTIONS: usize = 3;
 const LIST: [&str; 4] = ["ls-files", "-z", "-v", "--"];
 const EDITED: [&str; 4] = ["ls-files", "-z", "-m", "--"];
 
@@ -150,8 +151,7 @@ impl Gate {
         (now, untouched)
     }
 
-    fn judged<T>(&self, top: &Path, use_it: impl Fn(&mut Judged) -> T) -> T {
-        let index = tree::stamp(&git_dir(top).join("index"));
+    fn judged<T>(&self, top: &Path, index: Option<Stamp>, use_it: impl Fn(&mut Judged) -> T) -> T {
         let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
         let known = judged.entry(top.to_path_buf()).or_default();
         if !Stamp::are_same(known.index, index) {
@@ -166,17 +166,35 @@ impl Gate {
     }
 
     fn written_by_git(&self, top: &Path, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let index = git_dir(top).join("index");
+        let mut by_git = BTreeSet::new();
+        for _ in 0..MOST_QUESTIONS {
+            let before = tree::stamp(&index);
+            by_git = self.written_by(before, top, files);
+            if Stamp::are_same(before, tree::stamp(&index)) {
+                break;
+            }
+            drop(self.judged(top, None, |known| std::mem::take(&mut known.edited)));
+        }
+        by_git
+    }
+
+    fn written_by(
+        &self,
+        index: Option<Stamp>,
+        top: &Path,
+        files: &BTreeSet<PathBuf>,
+    ) -> BTreeSet<PathBuf> {
         let stamps: BTreeMap<&PathBuf, Option<Stamp>> =
             files.iter().map(|file| (file, tree::stamp(file))).collect();
-        let new: BTreeSet<PathBuf> = self.judged(top, |known| {
+        let is_new = |known: &Judged, file: &PathBuf, stamp: Option<Stamp>| {
+            let before = known.edited.get(file);
+            before.is_none_or(|before| !Stamp::are_same(*before, stamp))
+        };
+        let new: BTreeSet<PathBuf> = self.judged(top, index, |known| {
             stamps
                 .iter()
-                .filter(|(file, stamp)| {
-                    known
-                        .edited
-                        .get(**file)
-                        .is_none_or(|before| !Stamp::are_same(*before, **stamp))
-                })
+                .filter(|(file, stamp)| is_new(known, file, **stamp))
                 .map(|(file, _)| (*file).clone())
                 .collect()
         });
@@ -184,12 +202,11 @@ impl Gate {
             return new;
         }
         let by_git = written_by_git(top, &new).unwrap_or_default();
-        self.judged(top, |known| {
-            for (file, stamp) in &stamps {
-                if !by_git.contains(*file) {
-                    _ = known.edited.insert((*file).clone(), *stamp);
-                }
-            }
+        self.judged(top, index, |known| {
+            let edited = stamps.iter().filter(|(file, _)| !by_git.contains(**file));
+            known
+                .edited
+                .extend(edited.map(|(file, stamp)| ((*file).clone(), *stamp)));
         });
         by_git
     }

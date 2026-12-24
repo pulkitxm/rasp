@@ -628,13 +628,24 @@ fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
 
 fn save(root: &Path, path: &str, read: &str, updated: &str, unsaved: &mut Fixed) -> bool {
     let path = root.join(path);
-    match crate::engine::overwrite(&path, read, updated) {
+    let saved = crate::engine::overwrite(&path, read, updated);
+    is_saved(&path, saved, unsaved)
+}
+
+fn is_saved(path: &Path, saved: std::io::Result<()>, unsaved: &mut Fixed) -> bool {
+    match saved {
         Ok(()) => true,
         Err(error) => {
-            unsaved.fail(crate::engine::Unsaved::new(&path, error));
+            unsaved.fail(crate::engine::Unsaved::new(path, error));
             false
         }
     }
+}
+
+fn put_back(root: &Path, path: &str, edit: &Edit, unsaved: &mut Fixed) {
+    let path = root.join(path);
+    let saved = crate::write::put_back(&path, &edit.after, &edit.before);
+    _ = is_saved(&path, saved, unsaved);
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
@@ -678,7 +689,7 @@ fn fix_workspaces(
                 }
                 for path in culprits(&edits, &new) {
                     if let Some(edit) = edits.remove(&path) {
-                        _ = save(root, &path, &edit.after, &edit.before, unsaved);
+                        put_back(root, &path, &edit, unsaved);
                     }
                     _ = wanted.remove(&path);
                     drop(read.remove(&path));

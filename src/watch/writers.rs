@@ -12,7 +12,7 @@ use super::open_files::OpenFiles;
 
 static WRITTEN_TO: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-pub(super) const TELLS_THE_END: bool = cfg!(any(target_os = "linux", target_os = "android"));
+const TELLS_THE_END: bool = cfg!(any(target_os = "linux", target_os = "android"));
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_millis(300);
 

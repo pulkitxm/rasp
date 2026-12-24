@@ -8,7 +8,7 @@ use tempfile::{NamedTempFile, TempPath};
 static WRITING: RwLock<()> = RwLock::new(());
 static GUARD: OnceLock<Guard> = OnceLock::new();
 
-pub type Guard = fn(&Path) -> io::Result<()>;
+pub type Guard = fn(at: &Path, target: &Path) -> io::Result<()>;
 
 pub fn ask_before_each_replacement(guard: Guard) {
     _ = GUARD.set(guard);
@@ -16,6 +16,12 @@ pub fn ask_before_each_replacement(guard: Guard) {
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Read<'a> {
+    text: &'a [u8],
+    guard: Option<Guard>,
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -27,7 +33,19 @@ pub fn replace_unchanged(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<()> {
-    write(path, Some(read.as_ref()), contents.as_ref())
+    let read = Read {
+        text: read.as_ref(),
+        guard: GUARD.get().copied(),
+    };
+    write(path, Some(read), contents.as_ref())
+}
+
+pub fn put_back(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let read = Read {
+        text: read.as_ref(),
+        guard: None,
+    };
+    write(path, Some(read), contents.as_ref())
 }
 
 fn holds(path: &Path, read: &[u8], contents: &[u8]) -> io::Result<bool> {
@@ -47,10 +65,10 @@ fn changed() -> io::Error {
     )
 }
 
-fn write(path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
+fn write(path: &Path, read: Option<Read<'_>>, contents: &[u8]) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
     if let Some(read) = read
-        && holds(path, read, contents)?
+        && holds(path, read.text, contents)?
     {
         return Ok(());
     }
@@ -92,7 +110,7 @@ fn create(path: &Path, contents: &[u8]) -> io::Result<()> {
 fn swap(
     target: &Path,
     metadata: &Metadata,
-    read: Option<&[u8]>,
+    read: Option<Read<'_>>,
     contents: &[u8],
 ) -> io::Result<()> {
     let staged = beside(parent(target), |options| {
@@ -106,17 +124,22 @@ fn swap(
     let Some(read) = read else {
         return platform::rename(staged, target);
     };
-    if let Some(guard) = GUARD.get() {
-        guard(target)?;
+    if let Some(guard) = read.guard {
+        guard(target, target)?;
     }
-    if holds(target, read, contents)? {
+    if holds(target, read.text, contents)? {
         return Ok(());
     }
     exchange(staged, target, read, contents)
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-fn exchange(mut staged: TempPath, target: &Path, read: &[u8], contents: &[u8]) -> io::Result<()> {
+fn exchange(
+    mut staged: TempPath,
+    target: &Path,
+    read: Read<'_>,
+    contents: &[u8],
+) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     use rustix::io::Errno;
 
@@ -134,9 +157,10 @@ fn exchange(mut staged: TempPath, target: &Path, read: &[u8], contents: &[u8]) -
             staged.display()
         ))
     };
+    let allowed = read.guard.map_or(Ok(()), |guard| guard(&staged, target));
     let mut displaced = std::fs::read(&staged).map_err(lost)?;
-    let is_replaced = displaced == read || displaced == contents;
-    if !is_replaced {
+    let is_same = displaced == read.text || displaced == contents;
+    if !is_same || allowed.is_err() {
         let mut placed = contents.to_vec();
         loop {
             swap(&staged).map_err(|error| lost(error.into()))?;
@@ -148,11 +172,12 @@ fn exchange(mut staged: TempPath, target: &Path, read: &[u8], contents: &[u8]) -
         }
     }
     staged.disable_cleanup(false);
-    if is_replaced { Ok(()) } else { Err(changed()) }
+    allowed?;
+    if is_same { Ok(()) } else { Err(changed()) }
 }
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-fn exchange(staged: TempPath, target: &Path, _: &[u8], _: &[u8]) -> io::Result<()> {
+fn exchange(staged: TempPath, target: &Path, _: Read<'_>, _: &[u8]) -> io::Result<()> {
     platform::rename(staged, target)
 }
 

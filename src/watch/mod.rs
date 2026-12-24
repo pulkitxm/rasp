@@ -23,7 +23,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::Args;
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
-pub(crate) use self::handover::{expand, read, respect_writers};
+pub(crate) use self::handover::{expand, read};
 
 use self::findings::{Difference, Engine, Failure, Findings};
 use self::gate::Gate;
@@ -332,8 +332,8 @@ impl<'a> Session<'a> {
             }
             batch.paths.extend(ready);
             if self.unwritten_pause < LAST_LOOK_AT_THE_GATE {
-                self.unwritten_pause *= 2;
-                if self.unwritten_pause >= LAST_LOOK_AT_THE_GATE {
+                self.unwritten_pause = (self.unwritten_pause * 2).min(LAST_LOOK_AT_THE_GATE);
+                if self.unwritten_pause == LAST_LOOK_AT_THE_GATE {
                     self.explain_the_wait()?;
                 }
             }
