@@ -778,7 +778,7 @@ fn a_gem_that_is_no_plugin_yet_is_to_be_updated() {
     assert!(
         shown
             .text
-            .contains("rubocop-rake did not load as a plugin, so 2 files were not fully checked"),
+            .contains("rubocop-rake did not load as a plugin, so 3 files were not fully checked"),
         "{}",
         shown.text
     );
