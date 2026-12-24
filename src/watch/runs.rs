@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use anyhow::Result;
@@ -34,7 +35,7 @@ pub(super) struct Answer {
 pub(super) struct Runner<'a> {
     pub(super) root: &'a Path,
     pub(super) named: &'a [PathBuf],
-    pub(super) python: &'a PythonFiles,
+    pub(super) python: &'a Arc<PythonFiles>,
     pub(super) cancelled: &'a AtomicBool,
 }
 

@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,86 @@ pub(super) struct Job {
     pub(super) restarts: usize,
     delta: Delta,
     foreign: BTreeSet<PathBuf>,
+    late: BTreeSet<PathBuf>,
+}
+
+pub(super) type Written = BTreeMap<PathBuf, u128>;
+
+#[derive(Debug, Default)]
+pub(super) struct Known {
+    pub(super) units: BTreeSet<String>,
+    pub(super) written: Arc<Mutex<Written>>,
+}
+
+#[derive(Debug)]
+pub(super) struct Lint {
+    files: BTreeSet<PathBuf>,
+    cancelled: Arc<AtomicBool>,
+    answer: Receiver<Option<Answer>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Debug)]
+pub(super) enum InTime {
+    Answered(Option<Answer>),
+    Late(BTreeSet<PathBuf>),
+}
+
+impl Lint {
+    pub(super) fn start(runner: Runner<'_>, files: BTreeSet<PathBuf>) -> Self {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (send, answer) = channel();
+        let thread = (!files.is_empty()).then(|| {
+            let root = runner.root.to_path_buf();
+            let named = runner.named.to_vec();
+            let python = Arc::clone(runner.python);
+            let cancelled = Arc::clone(&cancelled);
+            let files = files.clone();
+            std::thread::spawn(move || {
+                let runner = Runner {
+                    root: &root,
+                    named: &named,
+                    python: &python,
+                    cancelled: &cancelled,
+                };
+                drop(send.send(runner.report(Engine::Lint, Target::Files(&files), false)));
+            })
+        });
+        Self {
+            files,
+            cancelled,
+            answer,
+            thread,
+        }
+    }
+
+    pub(super) fn within(&self, patience: Duration) -> InTime {
+        if self.files.is_empty() {
+            return InTime::Answered(None);
+        }
+        if let Ok(Some(answer)) = self.answer.recv_timeout(patience) {
+            return InTime::Answered(Some(answer));
+        }
+        self.cancelled.store(true, Ordering::Release);
+        InTime::Late(self.files.clone())
+    }
+
+    pub(super) fn finish(mut self) {
+        self.end();
+    }
+
+    fn end(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+    }
+}
+
+impl Drop for Lint {
+    fn drop(&mut self) {
+        self.end();
+    }
 }
 
 impl Job {
@@ -29,14 +110,20 @@ impl Job {
         !self.everything && self.delta.is_empty()
     }
 
-    pub(super) fn add(&mut self, delta: Delta, foreign: BTreeSet<PathBuf>) {
+    pub(super) fn add(
+        &mut self,
+        delta: Delta,
+        foreign: BTreeSet<PathBuf>,
+        late: BTreeSet<PathBuf>,
+    ) {
         self.delta.merge(delta);
         self.foreign.extend(foreign);
+        self.late.extend(late);
     }
 
     pub(super) fn follow(&mut self, later: Self) {
         self.everything |= later.everything;
-        self.add(later.delta, later.foreign);
+        self.add(later.delta, later.foreign, later.late);
     }
 }
 
@@ -45,14 +132,13 @@ pub(super) struct Outcome {
     pub(super) answers: Vec<Answer>,
     pub(super) failed: Vec<Failure>,
     pub(super) units: Option<BTreeSet<String>>,
-    pub(super) written: BTreeMap<PathBuf, u128>,
     pub(super) what: String,
     pub(super) took: Duration,
 }
 
 impl Outcome {
-    pub(super) fn is_empty(&self) -> bool {
-        self.answers.is_empty() && self.failed.is_empty() && self.written.is_empty()
+    pub(super) const fn is_empty(&self) -> bool {
+        self.answers.is_empty() && self.failed.is_empty()
     }
 }
 
@@ -60,6 +146,7 @@ impl Outcome {
 pub(super) struct Running {
     job: Job,
     cancelled: Arc<AtomicBool>,
+    gives_way: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     pub(super) touched: BTreeSet<String>,
 }
@@ -75,7 +162,9 @@ struct Work {
     python: Arc<PythonFiles>,
     fix: bool,
     fmt: bool,
+    written: Arc<Mutex<Written>>,
     cancelled: Arc<AtomicBool>,
+    gives_way: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -84,10 +173,11 @@ impl Running {
         watched: &Tree,
         named: &[PathBuf],
         args: &WatchArgs,
-        analyzed: BTreeSet<String>,
+        known: Known,
         done: impl FnOnce(Option<Outcome>) + Send + 'static,
     ) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
+        let gives_way = Arc::new(AtomicBool::new(false));
         let work = Work {
             job: job.clone(),
             root: watched.root.clone(),
@@ -98,16 +188,19 @@ impl Running {
                 .into_iter()
                 .filter(|engine| args.runs(*engine))
                 .collect(),
-            analyzed,
+            analyzed: known.units,
             python: Arc::clone(&watched.python),
             fix: args.fix,
             fmt: args.fmt,
+            written: known.written,
             cancelled: Arc::clone(&cancelled),
+            gives_way: Arc::clone(&gives_way),
         };
         let thread = std::thread::spawn(move || done(work.run()));
         Self {
             job,
             cancelled,
+            gives_way,
             thread: Some(thread),
             touched: BTreeSet::new(),
         }
@@ -115,12 +208,13 @@ impl Running {
 
     pub(super) fn give_way(&self) {
         if !self.job.everything && self.job.restarts < MOST_RESTARTS {
-            self.cancel();
+            self.gives_way.store(true, Ordering::Release);
         }
     }
 
     pub(super) fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+        self.gives_way.store(true, Ordering::Release);
     }
 
     pub(super) fn join(mut self) -> Job {
@@ -131,22 +225,22 @@ impl Running {
     }
 }
 
-pub(super) fn side_by_side(
-    runs: Vec<(Engine, BTreeSet<PathBuf>)>,
+fn side_by_side(
+    check: &BTreeSet<PathBuf>,
+    lint: &BTreeSet<PathBuf>,
     runner: Runner<'_>,
 ) -> Option<Vec<Answer>> {
     std::thread::scope(|scope| {
-        let started: Vec<_> = runs
-            .iter()
-            .filter(|(_, files)| !files.is_empty())
-            .map(|(engine, files)| {
-                scope.spawn(move || runner.report(*engine, Target::Files(files), false))
-            })
-            .collect();
-        started
-            .into_iter()
-            .map(|run| run.join().ok().flatten())
-            .collect()
+        let check = (!check.is_empty())
+            .then(|| scope.spawn(|| runner.report(Engine::Check, Target::Files(check), false)));
+        let mut answers = Vec::new();
+        if !lint.is_empty() {
+            answers.push(runner.report(Engine::Lint, Target::Files(lint), false)?);
+        }
+        if let Some(check) = check {
+            answers.push(check.join().ok().flatten()?);
+        }
+        Some(answers)
     })
 }
 
@@ -199,7 +293,14 @@ impl Work {
             root: &self.root,
             named: &self.named,
             python: &self.python,
+            cancelled: &self.gives_way,
+        }
+    }
+
+    fn writer(&self) -> Runner<'_> {
+        Runner {
             cancelled: &self.cancelled,
+            ..self.runner()
         }
     }
 
@@ -298,9 +399,12 @@ impl Work {
         let written = changed(&before);
         if self.fmt && !written.is_empty() {
             let files = written.into_keys().collect();
-            outcome.failed.extend(format(self.runner(), &files)?);
+            outcome.failed.extend(format(self.writer(), &files)?);
         }
-        outcome.written = changed(&before);
+        self.written
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(changed(&before));
         Some(())
     }
 
@@ -323,18 +427,17 @@ impl Work {
                 check = found.check;
             }
             if self.runs(Engine::Lint) {
-                let later = depends::linted_later(&present);
-                self.fix_later(&later, &mut outcome)?;
+                self.fix_later(&depends::fixed_later(&present), &mut outcome)?;
                 lint = found.lint;
-                lint.extend(later);
+                lint.extend(depends::linted_later(&present));
+                lint.extend(self.job.late.intersection(&present).cloned());
                 also = found.also;
             }
         }
         let count = check.union(&lint).count();
         let mut answers = std::thread::scope(|scope| {
             let unused = scope.spawn(|| self.deadcode(files, Some(&self.job.delta)));
-            let runs = vec![(Engine::Check, check), (Engine::Lint, lint)];
-            let mut answers = side_by_side(runs, self.runner())?;
+            let mut answers = side_by_side(&check, &lint, self.runner())?;
             let (unused, units) = unused.join().ok().flatten()?;
             answers.extend(unused);
             outcome.units = units;

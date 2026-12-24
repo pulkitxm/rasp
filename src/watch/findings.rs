@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use clap::ValueEnum;
 
+use super::runs::Answer;
 use crate::diagnostic::{Diagnostic, Severity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
@@ -110,15 +111,18 @@ fn keep_unproven(
 impl Findings {
     pub(super) fn replace(
         &mut self,
-        source: &Source,
-        covered: &Covered,
+        answer: Answer,
         skip: &BTreeSet<String>,
-        found: Vec<Diagnostic>,
-        failed: Vec<Failure>,
         difference: &mut Difference,
     ) {
+        let Answer {
+            source,
+            covered,
+            found,
+            failed,
+        } = answer;
         let files = self.by_file.entry(source.clone()).or_default();
-        let stale: Vec<String> = match covered {
+        let stale: Vec<String> = match &covered {
             Covered::Everything => files.keys().cloned().collect(),
             Covered::Files(covered) => covered.iter().cloned().collect(),
         };
@@ -147,17 +151,17 @@ impl Findings {
             keep_unproven(files, &mut before);
         }
         difference.before.extend(before.into_values().flatten());
-        self.replace_failures(source, covered, failed, difference);
+        self.replace_failures(source, &covered, failed, difference);
     }
 
     fn replace_failures(
         &mut self,
-        source: &Source,
+        source: Source,
         covered: &Covered,
         failed: Vec<Failure>,
         difference: &mut Difference,
     ) {
-        let known = self.failures.entry(source.clone()).or_default();
+        let known = self.failures.entry(source).or_default();
         let earlier: Vec<String> = known.iter().map(|known| known.message.clone()).collect();
         retain_uncovered(known, covered);
         for failure in failed {
@@ -333,11 +337,13 @@ mod tests {
     fn apply(state: &mut Findings, covered: &Covered, found: Vec<Diagnostic>) -> Changes {
         let mut difference = Difference::default();
         state.replace(
-            &Source::of(Engine::Check),
-            covered,
+            Answer {
+                source: Source::of(Engine::Check),
+                covered: covered.clone(),
+                found,
+                failed: Vec::new(),
+            },
             &BTreeSet::new(),
-            found,
-            Vec::new(),
             &mut difference,
         );
         difference.changes()
@@ -393,15 +399,17 @@ mod tests {
         ));
         let mut difference = Difference::default();
         state.replace(
-            &Source::of(Engine::Check),
-            &files(&["a"]),
+            Answer {
+                source: Source::of(Engine::Check),
+                covered: files(&["a"]),
+                found: vec![finding("a", 7, "x")],
+                failed: vec![Failure {
+                    message: "crashed".to_owned(),
+                    certain: true,
+                    files: files(&["a"]),
+                }],
+            },
             &BTreeSet::new(),
-            vec![finding("a", 7, "x")],
-            vec![Failure {
-                message: "crashed".to_owned(),
-                certain: true,
-                files: files(&["a"]),
-            }],
             &mut difference,
         );
         let changes = difference.changes();
@@ -427,11 +435,13 @@ mod tests {
         let mut difference = Difference::default();
         state.forget_file("a", &mut difference);
         state.replace(
-            &Source::of(Engine::Check),
-            &files(&["b"]),
+            Answer {
+                source: Source::of(Engine::Check),
+                covered: files(&["b"]),
+                found: vec![finding("b", 1, "x")],
+                failed: Vec::new(),
+            },
             &BTreeSet::new(),
-            vec![finding("b", 1, "x")],
-            Vec::new(),
             &mut difference,
         );
         assert_eq!(difference.changes(), Changes::default());
@@ -463,11 +473,13 @@ mod tests {
         let mut run = |covered: &Covered, failed: Vec<Failure>| {
             let mut difference = Difference::default();
             state.replace(
-                &source,
-                covered,
+                Answer {
+                    source: source.clone(),
+                    covered: covered.clone(),
+                    found: Vec::new(),
+                    failed,
+                },
                 &BTreeSet::new(),
-                Vec::new(),
-                failed,
                 &mut difference,
             );
             (difference.failures.len(), state.unchecked().len())

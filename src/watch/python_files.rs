@@ -41,7 +41,7 @@ impl PythonFiles {
         &self,
         root: &Path,
         delta: &Delta,
-        files: impl Iterator<Item = &'a PathBuf>,
+        mut files: impl Iterator<Item = &'a PathBuf>,
     ) {
         if !cfg!(feature = "python") {
             return;
@@ -57,14 +57,8 @@ impl PythonFiles {
         if !configured && !moved {
             return;
         }
-        let needed = if configured {
-            let nested = files
-                .into_iter()
-                .any(|path| is_config(path) && path.parent() != Some(root));
-            Some(nested)
-        } else {
-            None
-        };
+        let needed =
+            configured.then(|| files.any(|path| is_config(path) && path.parent() != Some(root)));
         let mut state = self.state();
         state.generation += 1;
         state.selected = None;

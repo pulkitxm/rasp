@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -11,11 +12,11 @@ const PATIENCE: Duration = Duration::from_secs(15);
 struct Random(u64);
 
 impl Random {
-    const fn below(&mut self, limit: usize) -> usize {
+    fn below(&mut self, limit: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        (self.0 % limit as u64) as usize
+        usize::try_from(self.0 % 0xffff).unwrap() % limit
     }
 
     fn pick<T: Copy>(&mut self, all: &[T]) -> T {
@@ -135,7 +136,7 @@ fn is_excluded(project: &Project, path: &str) -> bool {
     let read = |name: &str| std::fs::read_to_string(project.path(name)).unwrap_or_default();
     let by_git = match read(".gitignore").trim() {
         "sub/" => path.starts_with("sub/"),
-        "*.py" => path.ends_with(".py"),
+        "*.py" => Path::new(path).extension() == Some("py".as_ref()),
         "a.js" => path == "a.js",
         _ => false,
     };

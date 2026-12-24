@@ -137,11 +137,15 @@ fn summarize(
     counts.push(format!("{} remaining", thousands(remaining.len())));
     let mut line = format!("{mark} {}", counts.join(", "));
     if !remaining.is_empty() {
-        line.push_str(&format!(
-            " ({} and {})",
-            plural(errors, "error"),
-            plural(remaining.len() - errors, "warning")
-        ));
+        for part in [
+            " (",
+            &plural(errors, "error"),
+            " and ",
+            &plural(remaining.len() - errors, "warning"),
+            ")",
+        ] {
+            line.push_str(part);
+        }
     }
     if unchecked > 0 {
         line.push_str(&style.red(&format!(", {} not finished", plural(unchecked, "check"))));

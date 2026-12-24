@@ -316,8 +316,7 @@ impl Tree {
         }
         let within = if everything { &[][..] } else { &paths };
         let present: BTreeSet<PathBuf> = self.list(within)?.into_iter().collect();
-        let mut delta = Delta::default();
-        delta.removed = if everything {
+        let removed: BTreeSet<PathBuf> = if everything {
             self.files
                 .keys()
                 .filter(|file| !present.contains(*file))
@@ -336,20 +335,26 @@ impl Tree {
                 .cloned()
                 .collect()
         };
+        let mut delta = Delta {
+            removed,
+            ..Delta::default()
+        };
         for file in &delta.removed {
             _ = self.files.remove(file);
         }
         let first = self.files.is_empty();
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let looked: Vec<(PathBuf, Option<Known>)> = present
+        let looked: Vec<(PathBuf, Known)> = present
             .into_par_iter()
             .filter_map(|file| {
                 let known = self.files.get(&file).copied();
-                look(&file, known, named.contains(file.as_path()), !first).map(|now| (file, now))
+                match look(&file, known, named.contains(file.as_path()), !first) {
+                    Look::Now(now) => Some((file, now)),
+                    Look::Same | Look::Gone => None,
+                }
             })
             .collect();
         for (file, now) in looked {
-            let Some(now) = now else { continue };
             let known = self.files.insert(file.clone(), now);
             match known {
                 None => _ = delta.created.insert(file),
@@ -379,7 +384,7 @@ impl Tree {
         self.outside.retain(|path, _| found.contains(path));
         for path in found {
             let known = self.outside.get(&path).copied();
-            let Some(Some(now)) = look(&path, known, true, true) else {
+            let Look::Now(now) = look(&path, known, true, true) else {
                 continue;
             };
             let changed = known.is_none_or(|known| known.content != now.content);
@@ -402,19 +407,27 @@ fn beneath<'a>(set: &'a BTreeSet<PathBuf>, path: &'a Path) -> impl Iterator<Item
         .take_while(move |inner| inner.starts_with(path))
 }
 
-fn look(path: &Path, known: Option<Known>, named: bool, read: bool) -> Option<Option<Known>> {
+enum Look {
+    Same,
+    Gone,
+    Now(Known),
+}
+
+fn look(path: &Path, known: Option<Known>, named: bool, read: bool) -> Look {
     let now = stamp(path);
     if let Some(known) = known
         && known.stamp == now
         && (!named || now.is_some_and(|now| now.settled()))
     {
-        return None;
+        return Look::Same;
     }
-    let large = now.is_some_and(|now| now.len > crate::skipped::MAX_BYTES);
-    Some(now.map(|now| Known {
-        stamp: Some(now),
-        content: (read && !large).then(|| content(path)).flatten(),
-    }))
+    now.map_or(Look::Gone, |now| {
+        let large = now.len > crate::skipped::MAX_BYTES;
+        Look::Now(Known {
+            stamp: Some(now),
+            content: (read && !large).then(|| content(path)).flatten(),
+        })
+    })
 }
 
 #[cfg(test)]

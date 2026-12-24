@@ -51,23 +51,28 @@ fn language(path: &Path) -> Option<Language> {
     oxlint::is_lintable(path).then_some(Language::Script)
 }
 
-const fn answers_at_once(language: Language) -> bool {
+const fn is_built_in(language: Language) -> bool {
     match language {
         Language::Python | Language::Script => true,
-        Language::Other(linter) => {
-            matches!(linter, Linter::Shellcheck | Linter::Hadolint | Linter::Mago)
-                || is_builtin(linter)
-        }
+        Language::Other(linter) => is_compiled_in(linter),
     }
 }
 
+const fn answers_at_once(language: Language) -> bool {
+    is_built_in(language)
+        || matches!(
+            language,
+            Language::Other(Linter::Shellcheck | Linter::Hadolint | Linter::Mago)
+        )
+}
+
 #[cfg(feature = "sql")]
-const fn is_builtin(linter: Linter) -> bool {
+const fn is_compiled_in(linter: Linter) -> bool {
     matches!(linter, Linter::Sqruff)
 }
 
 #[cfg(not(feature = "sql"))]
-const fn is_builtin(_: Linter) -> bool {
+const fn is_compiled_in(_: Linter) -> bool {
     false
 }
 
@@ -244,7 +249,7 @@ fn reach(root: &Path, config: &Path) -> PathBuf {
     }
 }
 
-fn manifest_of(language: Language) -> &'static [&'static str] {
+const fn manifest_of(language: Language) -> &'static [&'static str] {
     match language {
         Language::Python => &["pyproject.toml", "ruff.toml", ".ruff.toml", "setup.cfg"],
         Language::Other(Linter::Clippy) => &["Cargo.toml"],
@@ -289,6 +294,22 @@ pub(super) fn is_script(path: &Path) -> bool {
 
 pub(super) fn is_linted(path: &Path) -> bool {
     language(path).is_some()
+}
+
+pub(super) fn fixed_at_once(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    files
+        .iter()
+        .filter(|file| language(file).is_some_and(is_built_in))
+        .cloned()
+        .collect()
+}
+
+pub(super) fn fixed_later(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    files
+        .iter()
+        .filter(|file| language(file).is_some_and(|language| !is_built_in(language)))
+        .cloned()
+        .collect()
 }
 
 pub(super) fn linted_at_once(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {

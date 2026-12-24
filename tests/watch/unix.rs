@@ -100,6 +100,25 @@ fn a_change_during_a_run_is_not_missed() {
 }
 
 #[test]
+fn a_slow_linter_does_not_hold_up_the_summary() {
+    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let tool = fake(&project, "shellcheck", "sleep 2\necho '[]'");
+    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(watch.next());
+    drop(watch.next());
+    let saved = Instant::now();
+    project.write("a.sh", "echo 2 \n");
+    let quick = watch.next();
+    let waited = saved.elapsed();
+    assert!(quick.has("still linting"), "{quick:?}");
+    assert!(quick.names("a.sh"), "{quick:?}");
+    assert!(waited < Duration::from_millis(1500), "{waited:?}");
+    let slow = watch.next();
+    assert!(!slow.has("still linting"), "{slow:?}");
+    assert!(saved.elapsed() > Duration::from_secs(2), "{slow:?}");
+}
+
+#[test]
 fn the_screen_is_cleared_on_a_terminal_only() {
     let project = Project::new(&[("a.js", "debugger;\n")]);
     let mut piped = project.watch(&["--only", "check"]);

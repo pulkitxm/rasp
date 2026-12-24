@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -21,7 +22,7 @@ use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 pub(crate) use self::handover::{expand, read};
 
 use self::findings::{Difference, Engine, Failure, Findings};
-use self::job::{Job, Outcome, Running};
+use self::job::{InTime, Job, Known, Lint, Outcome, Running, Written};
 use self::report::{Screen, Summary};
 use self::runs::{Answer, Runner, Target};
 use self::tree::{Delta, Tree};
@@ -30,6 +31,7 @@ use crate::style::plural;
 
 const QUIET: Duration = Duration::from_millis(40);
 const LONGEST_BURST: Duration = Duration::from_secs(1);
+const LINT_BUDGET: Duration = Duration::from_millis(110);
 const A_FEW: usize = 3;
 const MOST_FIX_ROUNDS: usize = 3;
 
@@ -105,7 +107,7 @@ struct Session<'a> {
     named: Vec<PathBuf>,
     tree: Tree,
     findings: Findings,
-    written: BTreeMap<PathBuf, u128>,
+    written: Arc<Mutex<Written>>,
     pending: Job,
     running: Option<Running>,
     send: Sender<Message>,
@@ -165,7 +167,7 @@ impl<'a> Session<'a> {
             named,
             tree,
             findings: Findings::default(),
-            written: BTreeMap::new(),
+            written: Arc::default(),
             pending: Job::default(),
             running: None,
             send,
@@ -272,14 +274,7 @@ impl<'a> Session<'a> {
             } else {
                 skip
             };
-            self.findings.replace(
-                &answer.source,
-                &answer.covered,
-                skip,
-                answer.found,
-                answer.failed,
-                to,
-            );
+            self.findings.replace(answer, skip, to);
         }
     }
 
@@ -344,9 +339,12 @@ impl<'a> Session<'a> {
         if delta.is_empty() {
             return Ok(());
         }
+        if let Some(running) = &self.running {
+            running.give_way();
+        }
         let mut difference = Difference::default();
         for path in &delta.removed {
-            _ = self.written.remove(path);
+            _ = self.written().remove(path);
             let name = self.tree.relative(path);
             self.findings.forget_file(&name, &mut difference);
         }
@@ -355,26 +353,57 @@ impl<'a> Session<'a> {
             .into_iter()
             .filter(|path| self.tree.is_watched(path))
             .collect();
-        let foreign: BTreeSet<PathBuf> = present
-            .iter()
-            .filter(|path| {
-                self.written
-                    .get(*path)
-                    .is_none_or(|own| self.tree.content(path) != Some(*own))
-            })
-            .cloned()
-            .collect();
+        let foreign: BTreeSet<PathBuf> = {
+            let written = self.written();
+            present
+                .iter()
+                .filter(|path| {
+                    written
+                        .get(*path)
+                        .is_none_or(|own| self.tree.content(path) != Some(*own))
+                })
+                .cloned()
+                .collect()
+        };
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
                 return Ok(());
             };
             difference.failures.extend(failed);
         }
-        let Some(answers) = self.check_now(&present, &delta) else {
-            return Ok(());
+        let lints = self.args.runs(Engine::Lint);
+        let lint = Lint::start(
+            self.runner(),
+            if lints {
+                depends::linted_at_once(&present)
+            } else {
+                BTreeSet::new()
+            },
+        );
+        let mut answers = Vec::new();
+        if self.args.runs(Engine::Check) {
+            let check = depends::with_lockfiles(&present, &delta);
+            if !check.is_empty() {
+                let target = Target::Files(&check);
+                let Some(answer) = self.runner().report(Engine::Check, target, false) else {
+                    return Ok(());
+                };
+                answers.push(answer);
+            }
+        }
+        let late = match lint.within(LINT_BUDGET.saturating_sub(started.elapsed())) {
+            InTime::Answered(answer) => {
+                answers.extend(answer);
+                BTreeSet::new()
+            }
+            InTime::Late(files) => files,
         };
         self.apply(answers, &BTreeSet::new(), &mut difference);
-        let what = describe(present.len(), delta.removed.len());
+        let mut what = describe(present.len(), delta.removed.len());
+        let took = started.elapsed();
+        if !late.is_empty() || (lints && !depends::linted_later(&present).is_empty()) {
+            what = format!("still linting, {what}");
+        }
         if let Some(running) = &mut self.running {
             running.touched.extend(
                 delta
@@ -382,8 +411,10 @@ impl<'a> Session<'a> {
                     .map(|path| crate::engine::relative(&self.tree.root, path)),
             );
         }
-        self.pending.add(delta, foreign);
-        self.show(difference, false, what, started.elapsed())
+        self.pending.add(delta, foreign, late);
+        self.show(difference, false, what, took)?;
+        lint.finish();
+        Ok(())
     }
 
     fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
@@ -395,7 +426,7 @@ impl<'a> Session<'a> {
                 self.runner(),
                 self.args,
                 &left,
-                &depends::linted_at_once(&left),
+                &depends::fixed_at_once(&left),
             )?;
             self.tree.reread(&left);
             left = self
@@ -406,7 +437,7 @@ impl<'a> Session<'a> {
                 .collect();
             for path in &left {
                 if let Some(now) = self.tree.content(path) {
-                    _ = self.written.insert(path.clone(), now);
+                    _ = self.written().insert(path.clone(), now);
                 }
             }
             if left.is_empty() {
@@ -424,19 +455,8 @@ impl<'a> Session<'a> {
             .collect()
     }
 
-    fn check_now(&self, present: &BTreeSet<PathBuf>, delta: &Delta) -> Option<Vec<Answer>> {
-        let check = if self.args.runs(Engine::Check) {
-            depends::with_lockfiles(present, delta)
-        } else {
-            BTreeSet::new()
-        };
-        let lint = if self.args.runs(Engine::Lint) {
-            depends::linted_at_once(present)
-        } else {
-            BTreeSet::new()
-        };
-        let runner = self.runner();
-        job::side_by_side(vec![(Engine::Check, check), (Engine::Lint, lint)], runner)
+    fn written(&self) -> MutexGuard<'_, Written> {
+        self.written.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn start_job(&mut self) {
@@ -454,7 +474,10 @@ impl<'a> Session<'a> {
             &self.tree,
             &self.named,
             self.args,
-            self.findings.units(),
+            Known {
+                units: self.findings.units(),
+                written: Arc::clone(&self.written),
+            },
             move |outcome| drop(send.send(Message::Done(outcome))),
         ));
     }
@@ -480,9 +503,6 @@ impl<'a> Session<'a> {
         self.apply(outcome.answers, &touched, &mut difference);
         if let Some(units) = &outcome.units {
             self.findings.keep_units(units, &mut difference);
-        }
-        for (path, content) in outcome.written {
-            _ = self.written.insert(path, content);
         }
         if job.everything {
             self.show_first(difference, outcome.what, outcome.took)
