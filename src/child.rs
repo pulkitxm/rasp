@@ -5,9 +5,9 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
@@ -354,70 +354,6 @@ fn stop_whole_projects(running: &BTreeSet<u32>) {
         while in_group(*id, *id) && asked.elapsed() < STOPPED_WITHIN {
             thread::sleep(Duration::from_millis(1));
         }
-    }
-    Made::take_away();
-}
-
-type Seen = (u64, SystemTime, Option<SystemTime>);
-
-pub(crate) struct Made {
-    path: PathBuf,
-    seen: Option<Seen>,
-}
-
-static MADE: Mutex<Option<Made>> = Mutex::new(None);
-
-impl Made {
-    pub(crate) fn expect(path: PathBuf) {
-        watch_signals();
-        drop(Self::now().replace(Self { path, seen: None }));
-    }
-
-    pub(crate) fn arrived() {
-        if let Some(made) = Self::now().as_mut() {
-            made.seen = look(&made.path);
-        }
-    }
-
-    pub(crate) fn take_away() {
-        let mut now = Self::now();
-        if let Some(made) = now.take() {
-            let found = look(&made.path);
-            if found.is_some() && (made.seen.is_none() || made.seen == found) {
-                remove_unless_committed(&made.path);
-            }
-        }
-        drop(now);
-    }
-
-    fn now() -> MutexGuard<'static, Option<Self>> {
-        MADE.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-fn look(path: &Path) -> Option<Seen> {
-    let meta = std::fs::symlink_metadata(path)
-        .ok()
-        .filter(std::fs::Metadata::is_file)?;
-    Some((meta.len(), meta.modified().ok()?, meta.created().ok()))
-}
-
-fn remove_unless_committed(path: &Path) {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .arg("--")
-            .arg(path)
-            .current_dir(path.parent().unwrap_or(path))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    };
-    let is_committed = git(&["ls-files", "--error-unmatch"]) && git(&["diff", "--quiet"]);
-    if !is_committed {
-        drop(std::fs::remove_file(path));
     }
 }
 

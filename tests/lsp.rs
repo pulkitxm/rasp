@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 const MARK: char = '\u{feff}';
 #[cfg(unix)]
-const FAKE_CARGO: &str = "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit ;;\nmetadata) case \"$*\" in *--no-deps*) exit 1 ;; esac; : > Cargo.lock; exit ;;\nesac\n";
+const FAKE_CARGO: &str = "case \"$1\" in\nlocate-project) echo \"$PWD/Cargo.toml\"; exit ;;\nmetadata) exit 1 ;;\nesac\n";
 const NOISY_PYTHON: &str = "import os\nx = 1 \nprint(f\"a teh word\")\n";
 
 fn rules(diagnostics: &[Value]) -> Vec<&str> {
@@ -882,34 +882,29 @@ fn until(what: &str, is_so: impl Fn() -> bool) {
 
 #[cfg(unix)]
 #[test]
-fn a_lockfile_is_removed_only_by_the_run_that_made_it() {
+fn a_project_without_a_lockfile_is_said_to_be_unchecked_and_gets_none() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[("src/a.rs", ""), ("src/b.rs", ""), ("Cargo.toml", "")]);
-    let (first, second) = (dir.path().join("src/a.rs"), dir.path().join("src/b.rs"));
+    let dir = project(&[("src/a.rs", ""), ("Cargo.toml", "")]);
+    let path = dir.path().join("src/a.rs");
     let lock = dir.path().join("Cargo.lock");
     let tools = tempfile::tempdir().unwrap();
     let tool = tools.path().join("cargo");
-    let log = tools.path().join("log");
-    let shown = log.display();
-    let script = format!("#!/bin/sh\n{FAKE_CARGO}echo \"$@\" >> '{shown}'\nexec sleep 600\n");
-    std::fs::write(&tool, script).unwrap();
+    std::fs::write(&tool, format!("#!/bin/sh\n{FAKE_CARGO}: > Cargo.lock\n")).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let runs = || std::fs::read_to_string(&log).unwrap_or_default();
     let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_CARGO", &tool)]);
-    client.open(&first, "");
-    until("clippy never started", || runs().lines().count() == 1);
-    let manifest = dir.path().join("Cargo.toml");
-    std::fs::write(tools.path().join("new"), "").unwrap();
-    std::fs::rename(tools.path().join("new"), &manifest).unwrap();
-    client.open(&second, "");
-    assert_eq!(client.published(&second, 1), Vec::<Value>::new());
-    client.tell(
-        "textDocument/didClose",
-        &json!({ "textDocument": { "uri": uri(&first) } }),
-    );
-    until("clippy never started again", || runs().lines().count() == 2);
-    assert!(!runs().contains("--locked"), "{}", runs());
+    client.open(&path, "");
+    let found = client.wait(|message| {
+        let found = message["params"]["diagnostics"].as_array();
+        found.is_some_and(|found| !found.is_empty())
+    });
+    let found = found["params"]["diagnostics"].as_array().unwrap();
+    assert_eq!(rules(found), ["rasp/unchecked"]);
+    let said = found[0]["message"].as_str().unwrap();
+    assert!(said.contains("cargo generate-lockfile"), "{said}");
+    assert!(!lock.exists());
     std::fs::write(&lock, "version = 4\n").unwrap();
+    client.save(&path);
+    drop(client.wait(|message| message["params"]["diagnostics"] == json!([])));
     assert_eq!(client.stop(), Some(0));
     assert_eq!(std::fs::read_to_string(&lock).unwrap(), "version = 4\n");
 }
@@ -965,14 +960,11 @@ fn a_project_opened_through_a_link_keeps_its_excludes() {
 #[test]
 fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
-    let slow_to_lock = FAKE_CARGO.replace("> Cargo.lock; exit ;;", "> Cargo.lock ;;");
-    assert_ne!(slow_to_lock, FAKE_CARGO);
     for (env, name, manifest, script) in [
         ("RASP_GO", "a.go", "go.mod", ""),
         ("RASP_CARGO", "src/lib.rs", "Cargo.toml", FAKE_CARGO),
-        ("RASP_CARGO", "src/lib.rs", "Cargo.toml", &slow_to_lock),
     ] {
-        let dir = project(&[(name, ""), (manifest, "")]);
+        let dir = project(&[(name, ""), (manifest, ""), ("Cargo.lock", "version = 4\n")]);
         let path = dir.path().join(name);
         let tools = tempfile::tempdir().unwrap();
         let tool = tools.path().join("tool");
@@ -1006,7 +998,6 @@ fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
         });
         assert_eq!(client.stop(), Some(0));
         until("a run outlived the server", || running() == 0);
-        assert!(!dir.path().join("Cargo.lock").exists());
     }
 }
 
@@ -1877,6 +1868,119 @@ fn a_saved_data_file_keeps_what_a_linter_said_and_lets_it_finish() {
     assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
     client.save(&dir.path().join("data.json"));
     assert_eq!(rules(&client.published(&path, 2)), ["rasp/unchecked"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linter_that_a_config_change_stopped_is_still_owed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[("a.sh", "echo 1\n"), ("rasp.toml", "")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("shellcheck");
+    let log = tools.path().join("log");
+    let script = format!("#!/bin/sh\necho >> '{}'\nexec sleep 600\n", log.display());
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.path().join("a.sh");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
+    client.open(&path, "echo 1\n");
+    until("the linter never started", || log.exists());
+    client.replace(&path, 2, "echo 2\n");
+    client.save(&dir.path().join("rasp.toml"));
+    let said = client.wait(|message| message["params"]["diagnostics"][0]["severity"] == 3);
+    let said = said["params"]["diagnostics"][0]["message"].as_str();
+    assert!(said.unwrap().contains("once it is saved"), "{said:?}");
+}
+
+#[test]
+fn a_folder_with_an_excluded_name_is_checked_and_formatted() {
+    let text = "import os\nx = {  }\n";
+    let home = project(&[
+        ("dist/.git/HEAD", ""),
+        ("dist/a.py", text),
+        ("docs/ruff.toml", "extend-exclude = [\"docs\"]\n"),
+        ("docs/a.py", text),
+        ("vendor/a.py", text),
+    ]);
+    for name in ["dist", "docs", "vendor"] {
+        let dir = home.path().join(name);
+        let path = dir.join("a.py");
+        let mut client = Client::start(&dir, &json!({}));
+        client.open(&path, text);
+        let found = client.published(&path, 1);
+        assert!(rules(&found).contains(&"ruff/F401"), "{name}");
+        assert_ne!(client.format(&path).unwrap(), json!([]), "{name}");
+    }
+}
+
+#[test]
+fn formatting_leaves_alone_what_runs_on_the_whole_project_leave_alone() {
+    let script = "let a  = 1;\n";
+    let python = "x = {  }\n";
+    let home = project(&[
+        (".gitignore", "sub/\n"),
+        ("work/.git/HEAD", ""),
+        ("work/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("work/.gitignore", "listed/\n"),
+        ("work/.raspignore", "v/x/\n"),
+        ("work/.prettierignore", "old/\n"),
+        ("work/listed/a.ts", script),
+        ("work/listed/a.py", python),
+        ("work/sub/a.ts", script),
+        ("work/v/x/a.ts", script),
+        ("work/v/a.ts", script),
+        ("work/v/a.py", python),
+        ("work/old/a.ts", script),
+        ("work/gen/a.py", python),
+        ("work/a.ts", script),
+    ]);
+    let dir = home.path().join("work");
+    let names = [
+        "listed/a.ts",
+        "listed/a.py",
+        "sub/a.ts",
+        "v/x/a.ts",
+        "v/a.ts",
+        "v/a.py",
+        "old/a.ts",
+        "gen/a.py",
+        "a.ts",
+    ];
+    let mut covered = Vec::new();
+    let mut servers = vec![(dir.clone(), dir.clone()), (dir.join("v/x"), dir.clone())];
+    if cfg!(unix) {
+        let link = home.path().join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        servers.push((link.clone(), link));
+    }
+    for (folder, above) in servers {
+        let mut client = Client::start(&folder, &json!({}));
+        let formatted: Vec<bool> = names
+            .iter()
+            .map(|name| {
+                let path = above.join(name);
+                client.open(&path, &std::fs::read_to_string(&path).unwrap());
+                client.format(&path).unwrap() != json!([])
+            })
+            .collect();
+        covered.push(formatted);
+    }
+    assert!(cli(&dir, &["fmt"]).status.success());
+    let changed: Vec<bool> = names
+        .iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(dir.join(name)).unwrap();
+            text != script && text != python
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        [false, false, false, false, true, true, false, false, true]
+    );
+    for formatted in covered {
+        assert_eq!(formatted, changed);
+    }
 }
 
 #[test]

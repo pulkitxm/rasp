@@ -126,12 +126,13 @@ impl Document {
         }
     }
 
-    pub(super) fn put_off_failures(&mut self) {
-        let disk = self.results.get_mut(&Slot::Disk);
-        if let Some(disk) = disk.filter(|disk| disk.is_broken()) {
+    pub(super) fn put_off(&mut self) {
+        let is_new = !self.results.contains_key(&Slot::Disk);
+        let disk = self.results.entry(Slot::Disk).or_default();
+        if is_new || disk.is_broken() {
             disk.found.retain(|found| found.rule != UNCHECKED);
             disk.found.push(Found::waiting(
-                "rasp lints this file again once it is saved to disk",
+                "rasp lints this file once it is saved to disk",
             ));
         }
     }

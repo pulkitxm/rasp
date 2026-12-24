@@ -178,6 +178,10 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
     })
 }
 
+pub(crate) fn is_left_out(_: Mode, _: &Path, _: &Path, _: impl FnOnce() -> bool) -> bool {
+    false
+}
+
 pub(crate) const fn is_named(_: &Path, _: Mode) -> bool {
     false
 }

@@ -596,9 +596,29 @@ fn settings_of(
     }
 }
 
-pub(crate) fn reads_ignore_files(file: &Path) -> bool {
+pub(crate) fn is_left_out(
+    mode: Mode,
+    base: &Path,
+    file: &Path,
+    is_ignored: impl FnOnce() -> bool,
+) -> bool {
     discover(&[file.into()], &[], |_, resolver| {
-        resolver.root_settings().file_resolver.respect_gitignore
+        let is_excluded = |path: &Path| {
+            let settings = resolver.resolve(path);
+            let own = match mode {
+                Mode::Check => &settings.linter.exclude,
+                Mode::Format => &settings.formatter.exclude,
+            };
+            let name = path.file_name().unwrap_or_default();
+            match_exclusion(path, name, &settings.file_resolver.exclude)
+                || match_exclusion(path, name, &settings.file_resolver.extend_exclude)
+                || path == file && match_exclusion(path, name, own)
+        };
+        resolver.root_settings().file_resolver.respect_gitignore && is_ignored()
+            || file
+                .ancestors()
+                .take_while(|path| *path != base)
+                .any(is_excluded)
     })
     .unwrap_or_default()
 }
