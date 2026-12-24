@@ -3,7 +3,7 @@ mod common;
 use common::{becomes, formatted, stays};
 use rasp_cfamily::budget::Limits;
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 #[test]
 fn a_declaration_keeps_its_braces() {
@@ -1078,15 +1078,19 @@ fn many_using_declarations_that_a_macro_renames_are_fine() {
 }
 
 #[test]
-fn many_includes_in_code_take_little_time() {
-    let mut code = "int  a[] = {\n".to_owned();
-    for number in 0..60_000 {
-        let _ = writeln!(code, "#include \"a{number}.inc\"");
-    }
-    code.push_str("};\n");
-    let start = Instant::now();
-    assert!(formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default()).is_ok());
-    assert!(start.elapsed() < Duration::from_secs(20));
+fn the_time_for_includes_in_code_grows_with_their_number() {
+    let time = |count: usize| {
+        let mut code = "int  a[] = {\n".to_owned();
+        for number in 0..count {
+            let _ = writeln!(code, "#include \"a{number}.inc\"");
+        }
+        code.push_str("};\n");
+        let start = Instant::now();
+        assert!(formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default()).is_ok());
+        start.elapsed()
+    };
+    let small = (0..3).map(|_| time(5_000)).min().unwrap();
+    assert!(time(80_000) < small * 80);
 }
 
 #[test]
@@ -1220,5 +1224,143 @@ fn a_constant_without_a_type_keeps_its_qualifier() {
         "x.c",
         "const x = 5;\nconst int y = 5;\n",
         "const x = 5;\nint const y = 5;\n",
+    );
+}
+
+#[test]
+fn each_brace_of_a_macro_decides_for_itself_whether_includes_are_in_code() {
+    stays(
+        "",
+        "#define API_BEGIN(n) extern \"C\" int n(int x) {\n#define API_END }\nAPI_BEGIN(foo)\n#include \"b.inc\"\n#include \"a.inc\"\nreturn x;\nAPI_END\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#define CB extern \"C\" {\nCB\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "#define CB extern \"C\" {\nCB\n#include \"a.inc\"\n#include \"b.inc\"\n}\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#define BEGIN {\nnamespace a BEGIN\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+        "#define BEGIN {\nnamespace a BEGIN\n#include \"a.inc\"\n#include \"b.inc\"\n}\n",
+    );
+    stays(
+        "",
+        "#define E }\n#undef E\n#define E 1\nint f() {\n  int x = E;\n#include \"b.inc\"\n#include \"a.inc\"\n}\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "#define B {\n#define B\nB\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "#define B {\n#define B\nB\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+}
+
+#[test]
+fn includes_after_a_block_that_starts_in_two_branches_keep_their_order() {
+    becomes(
+        "",
+        "x.cpp",
+        "int f(int x) {\n#if A\n  if (x) {\n#elif B\n  if (!x) {\n#endif\n    x = 3;\n  }\n#include \"b.inc\"\n#include \"a.inc\"\n  return x;\n}\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "int f(int x) {\n#if A\n  if (x) {\n#elif B\n  if (!x) {\n#endif\n    x = 3;\n  }\n#include \"b.inc\"\n#include \"a.inc\"\n  return x;\n}\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+}
+
+#[test]
+fn line_breaks_do_not_decide_whether_a_statement_is_open() {
+    becomes(
+        "",
+        "x.cpp",
+        "_Pragma(\"a\")\n_Pragma(\"b\")\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "_Pragma(\"a\") _Pragma(\"b\")\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "FOO\nBAR\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "FOO BAR\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "module_init(foo)\nmodule_exit(bar)\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "module_init(foo) module_exit(bar)\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "static\nint\n#include \"b.inc\"\n#include \"a.inc\"\nx;\n",
+        "static int\n#include \"b.inc\"\n#include \"a.inc\"\n    x;\n",
+    );
+    becomes(
+        "",
+        "x.mm",
+        "@implementation Foo\n@end\n\n#include \"b.inc\"\n#include \"a.inc\"\n",
+        "@implementation Foo\n@end\n\n#include \"a.inc\"\n#include \"b.inc\"\n",
+    );
+}
+
+#[test]
+fn inherited_constructors_are_found_behind_arguments_in_the_name_of_a_class() {
+    becomes(
+        "",
+        "x.cpp",
+        "class Function<R1(A...)> : public B {\n  using B::g;\n  using B::B;\n  using B::f;\n};\n",
+        "class Function<R1(A...)> : public B {\n  using B::B;\n  using B::f;\n  using B::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "struct Vec<T, std::enable_if_t<(sizeof(T) > 1)>> : B {\n  using B::g;\n  using B::B;\n  using B::f;\n};\n",
+        "struct Vec<T, std::enable_if_t<(sizeof(T) > 1)>> : B {\n  using B::B;\n  using B::f;\n  using B::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "class my_export(1) A : B {\n  using B::g;\n  using B::B;\n  using B::f;\n};\n",
+        "class my_export(1) A : B {\n  using B::B;\n  using B::f;\n  using B::g;\n};\n",
+    );
+    becomes(
+        "",
+        "x.cpp",
+        "class my_attr(1) A {\n  using B::g;\n  using B::B;\n  using B::f;\n};\n",
+        "class my_attr(1) A {\n  using B::B;\n  using B::f;\n  using B::g;\n};\n",
+    );
+    stays(
+        "",
+        "struct A f() const {\n  using B::g;\n  using B::B;\n  using B::f;\n}\n",
+    );
+}
+
+#[test]
+fn a_type_with_arguments_in_its_header_keeps_its_semicolon() {
+    stays(
+        "RemoveSemicolon: true\n",
+        "#define packed_struct struct __attribute__((packed))\npacked_struct alignas(4) Foo { int a; };\n",
+    );
+    stays(
+        "RemoveSemicolon: true\n",
+        "struct Foo : decltype(bar(2)) { int x; };\n",
+    );
+    stays(
+        "RemoveSemicolon: true\n",
+        "#define on(x) auto x = [](int a)\non(h)->int { return a; };\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "struct A f() { g(); };\n",
+        "struct A f() { g(); }\n",
+    );
+}
+
+#[test]
+fn constants_without_a_type_keep_every_qualifier() {
+    becomes(
+        "QualifierAlignment: Right\n",
+        "x.c",
+        "volatile const v = 2;\nconst volatile w = 2;\nvoid f() {\n  for (const i = 0;;)\n    ;\n}\nstatic const int z = 1;\n",
+        "volatile const v = 2;\nconst volatile w = 2;\nvoid f() {\n  for (const i = 0;;)\n    ;\n}\nstatic int const z = 1;\n",
     );
 }

@@ -1019,6 +1019,7 @@ fn opens_a_class(
     brace: usize,
 ) -> bool {
     let mut has_parameters = false;
+    let mut angles = 0_usize;
     let mut at = brace;
     for _ in 0..MOST_CLASS_CODES {
         let Some(before) = at.checked_sub(1) else {
@@ -1038,17 +1039,41 @@ fn opens_a_class(
                 let Some(open) = partner(partners, at).filter(|_| !ends_a_body) else {
                     return false;
                 };
-                has_parameters |= code == ")"
-                    && !code_before(items, open).is_some_and(|name| {
+                let is_behind_the_key = open
+                    .checked_sub(1)
+                    .and_then(|name| code_before(items, name))
+                    .is_some_and(|key| matches!(key, "class" | "struct" | "union"));
+                let is_an_attribute = is_behind_the_key
+                    || code_at(items, at + 1).is_some_and(|next| {
+                        starts_with_a_letter(next)
+                            && !names_a_macro(next)
+                            && !matches!(
+                                next,
+                                "const"
+                                    | "volatile"
+                                    | "noexcept"
+                                    | "override"
+                                    | "final"
+                                    | "try"
+                                    | "requires"
+                            )
+                    })
+                    || code_before(items, open).is_some_and(|name| {
                         names_a_macro(name)
                             || matches!(name, "alignas" | "_Alignas" | "__declspec" | "(")
                             || name.starts_with("__attribute")
                     });
+                has_parameters |= code == ")" && angles == 0 && !is_an_attribute;
                 at = open;
             }
             ";" | "{" | "->" => return false,
+            ">" => angles += 1,
+            ">>" => angles += 2,
+            "<" => angles = angles.saturating_sub(1),
             ":" => has_parameters = false,
-            "class" | "struct" | "union" if !matches!(code_before(items, at), Some("<" | ",")) => {
+            "class" | "struct" | "union"
+                if angles == 0 && !matches!(code_before(items, at), Some("<" | ",")) =>
+            {
                 return !has_parameters;
             }
             _ => {}

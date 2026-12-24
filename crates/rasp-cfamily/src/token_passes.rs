@@ -334,8 +334,16 @@ pub fn starts_with_a_macro(
     before_the_brace: Option<Tok<'_>>,
     is_defined: impl Fn(&str) -> bool,
 ) -> bool {
-    let mut before = std::iter::successors(before_the_brace, |tok| tok.prev()).peekable();
-    if before.peek().is_some() && !before.any(|tok| tok.is(Kind::LParen)) {
+    let header = || std::iter::successors(before_the_brace, |tok| tok.prev());
+    if before_the_brace.is_some() && !header().any(|tok| tok.is(Kind::LParen)) {
+        return true;
+    }
+    let first = header().filter(|tok| tok.is_not(Kind::Comment)).last();
+    if first.is_some_and(|first| {
+        is_defined(first.text.get())
+            || first.is((Kind::KwClass, Kind::KwStruct, Kind::KwUnion))
+                && header().any(|tok| tok.is(Kind::Colon))
+    }) {
         return true;
     }
     let mut last = before_the_brace.and_then(|tok| {

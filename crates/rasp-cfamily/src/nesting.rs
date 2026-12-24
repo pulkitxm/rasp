@@ -2,6 +2,7 @@ use rustc_hash::FxHashMap;
 
 use crate::kinds::Kind;
 use crate::style::FormatStyle;
+use crate::token::names_a_macro;
 
 const MOST_BRACES: i32 = 64;
 
@@ -42,34 +43,22 @@ struct Branch<T> {
 
 impl<T> Branch<T> {
     fn end(self, comes_first: impl Fn(&T) -> bool) -> Vec<T> {
-        let Self {
-            before,
-            ends,
-            has_an_else,
-        } = self;
-        let skipped = (!has_an_else).then_some(&before);
-        let first = ends
-            .iter()
-            .chain(skipped)
-            .filter(|end| end.last().is_some_and(&comes_first))
-            .map(Vec::len)
-            .min();
-        if let Some(wanted) = first {
-            return ends
-                .into_iter()
-                .chain((!has_an_else).then_some(before))
-                .find(|end| end.len() == wanted && end.last().is_some_and(&comes_first))
-                .unwrap_or_default();
+        let known = self.before.len();
+        let comes_first = |end: &Vec<T>| end.last().is_some_and(&comes_first);
+        let mut ends = self.ends;
+        if (!self.has_an_else && comes_first(&self.before)) || ends.iter().any(comes_first) {
+            if !self.has_an_else {
+                ends.insert(0, self.before);
+            }
+            ends.retain(comes_first);
         }
-        let shortest = ends.iter().map(Vec::len).min().unwrap_or_default();
-        let longest = ends.iter().map(Vec::len).max().unwrap_or_default();
-        let wanted = if shortest < before.len() {
-            shortest
-        } else {
-            longest
-        };
-        let end = ends.into_iter().rev().find(|end| end.len() == wanted);
-        end.unwrap_or(before)
+        let lengths = || ends.iter().map(Vec::len);
+        let wanted = lengths()
+            .min()
+            .filter(|shortest| *shortest < known)
+            .or_else(|| lengths().max());
+        let end = ends.into_iter().rev().find(|end| Some(end.len()) == wanted);
+        end.unwrap_or_default()
     }
 }
 
@@ -82,27 +71,49 @@ struct Level {
 #[derive(Clone, Copy, Default)]
 struct Braces {
     left_open: i32,
-    is_a_scope: bool,
+    open_code: bool,
 }
 
 #[derive(Default)]
 struct Definition<'a> {
     name: Option<&'a str>,
     braces: Braces,
+    header: Header<'a>,
+}
+
+#[derive(Default)]
+struct Header<'a> {
+    names_a_namespace: bool,
+    last: &'a str,
+    before_last: &'a str,
+}
+
+impl<'a> Header<'a> {
+    fn opens_a_scope(&self) -> bool {
+        self.names_a_namespace || self.before_last == "extern" && self.last.ends_with('"')
+    }
+
+    fn read(&mut self, text: &'a str, kind: Kind, style: &FormatStyle) {
+        if matches!(kind, Kind::LBrace | Kind::RBrace | Kind::Semi) {
+            self.names_a_namespace = false;
+        } else {
+            self.names_a_namespace |=
+                text == "namespace" || style.namespace_macros.iter().any(|name| name == text);
+        }
+        self.before_last = std::mem::replace(&mut self.last, text);
+    }
 }
 
 #[derive(Default)]
 pub struct IncludePlaces<'a> {
     levels: Vec<Level>,
     branches: Branches<Level>,
-    is_in_a_namespace_header: bool,
     is_in_a_directive: bool,
     is_at_a_directive_name: bool,
     definition: Option<Definition<'a>>,
     macros: FxHashMap<&'a str, Braces>,
     starts_a_line: bool,
-    last: &'a str,
-    before_last: &'a str,
+    header: Header<'a>,
 }
 
 impl<'a> IncludePlaces<'a> {
@@ -126,26 +137,25 @@ impl<'a> IncludePlaces<'a> {
             self.starts_a_line |= text.ends_with('\n');
             return;
         }
-        let starts_a_line = std::mem::take(&mut self.starts_a_line);
-        if starts_a_line && kind == Kind::Hash {
+        if std::mem::take(&mut self.starts_a_line) && kind == Kind::Hash {
             self.is_in_a_directive = true;
             self.is_at_a_directive_name = true;
         } else if std::mem::take(&mut self.is_at_a_directive_name) {
             self.branches
                 .read(text, &mut self.levels, |level| level.is_code);
-            self.definition = (text == "define").then(Definition::default);
+            self.definition = matches!(text, "define" | "undef").then(Definition::default);
         } else if self.definition.is_some() {
-            self.read_definition(text, kind);
+            self.read_definition(text, kind, style);
         } else if !self.is_in_a_directive {
             match self.macros.get(text).copied() {
                 Some(braces) => self.open_or_close(braces),
-                None => self.read_code(text, kind, starts_a_line, style),
+                None => self.read_code(text, kind),
             }
-            self.before_last = std::mem::replace(&mut self.last, text);
+            self.header.read(text, kind, style);
         }
     }
 
-    fn read_definition(&mut self, text: &'a str, kind: Kind) {
+    fn read_definition(&mut self, text: &'a str, kind: Kind, style: &FormatStyle) {
         let known = self.macros.get(text).copied().unwrap_or_default();
         let Some(definition) = &mut self.definition else {
             return;
@@ -155,32 +165,40 @@ impl<'a> IncludePlaces<'a> {
             return;
         }
         let braces = &mut definition.braces;
-        braces.is_a_scope |= matches!(text, "namespace" | "extern") || known.is_a_scope;
-        braces.left_open += match kind {
+        let opened = match kind {
             Kind::LBrace => 1,
             Kind::RBrace => -1,
             _ => known.left_open,
         };
+        braces.open_code |= opened > 0
+            && !definition.header.opens_a_scope()
+            && (kind == Kind::LBrace || known.open_code);
+        braces.left_open = (braces.left_open + opened).clamp(-MOST_BRACES, MOST_BRACES);
+        definition.header.read(text, kind, style);
     }
 
     fn end_definition(&mut self) {
         if let Some(Definition {
             name: Some(name),
             braces,
+            ..
         }) = self.definition.take()
-            && braces.left_open != 0
         {
-            self.macros.insert(name, braces);
+            if braces.left_open == 0 {
+                self.macros.remove(name);
+            } else {
+                self.macros.insert(name, braces);
+            }
         }
     }
 
     fn open_or_close(&mut self, braces: Braces) {
-        self.is_in_a_namespace_header = false;
+        let opens_code = braces.open_code && !self.header.opens_a_scope();
         self.set_open(false);
-        for _ in 0..braces.left_open.min(MOST_BRACES) {
-            self.enter(!braces.is_a_scope);
+        for _ in 0..braces.left_open {
+            self.enter(opens_code);
         }
-        for _ in braces.left_open.max(-MOST_BRACES)..0 {
+        for _ in braces.left_open..0 {
             self.leave();
         }
     }
@@ -204,33 +222,30 @@ impl<'a> IncludePlaces<'a> {
         });
     }
 
-    fn read_code(&mut self, text: &'a str, kind: Kind, starts_a_line: bool, style: &FormatStyle) {
+    fn read_code(&mut self, text: &'a str, kind: Kind) {
+        let last = self.header.last;
         match kind {
             Kind::LBrace => {
-                let is_a_linkage = self.before_last == "extern" && self.last.ends_with('"');
-                let is_a_scope = std::mem::take(&mut self.is_in_a_namespace_header) || is_a_linkage;
-                self.set_open(matches!(self.last, "=" | ","));
-                self.enter(!is_a_scope);
+                self.set_open(matches!(last, "=" | ","));
+                self.enter(!self.header.opens_a_scope());
             }
             Kind::LParen | Kind::LSquare => {
-                if kind == Kind::LSquare || !self.last.ends_with(is_a_name_character) {
+                if kind == Kind::LSquare || !last.ends_with(is_a_name_character) {
                     self.set_open(true);
                 }
                 self.enter(true);
             }
             Kind::RBrace | Kind::RParen | Kind::RSquare => self.leave(),
-            Kind::Semi => {
-                self.is_in_a_namespace_header = false;
-                self.set_open(false);
-            }
+            Kind::Semi => self.set_open(false),
+            _ if last == "@" => self.set_open(text != "end"),
             _ if text == "@" => {}
             _ => {
-                self.is_in_a_namespace_header |=
-                    text == "namespace" || style.namespace_macros.iter().any(|name| name == text);
-                let may_be_a_macro = text.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                    && !text.ends_with(['"', '\''])
-                    && (starts_a_line || matches!(self.last, "" | ";" | "{" | "}" | "@"));
-                if !may_be_a_macro {
+                let is_a_name = text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                    && text.ends_with(is_a_name_character);
+                let follows_a_name = last.ends_with(is_a_name_character)
+                    && !names_a_macro(last)
+                    && !(last == "end" && self.header.before_last == "@");
+                if !is_a_name || follows_a_name {
                     self.set_open(true);
                 }
             }

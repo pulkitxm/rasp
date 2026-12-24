@@ -147,7 +147,12 @@ fn a_number_in_a_file_name_is_not_formatted() {
 #[test]
 fn a_struct_keeps_its_semicolon() {
     let options = "RemoveSemicolon: true\n";
-    refused(options, "struct D : decltype(foo()) { int x; }; int y;\n");
+    becomes(
+        options,
+        "x.cpp",
+        "struct D : decltype(foo()) { int x; }; int y;\n",
+        "struct D : decltype(foo()) { int x; };\nint y;\n",
+    );
     becomes(
         options,
         "x.cpp",

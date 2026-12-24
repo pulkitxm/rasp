@@ -211,9 +211,23 @@ const fn qualifier_text(qualifier: Kind) -> &'static str {
 }
 
 fn is_a_name_without_a_type(qualifier: Tok<'_>, name: Tok<'_>) -> bool {
-    let starts_a_declaration = qualifier
-        .previous_non_comment()
-        .is_none_or(|before| before.is((Kind::KwStatic, Kind::KwExtern, Kind::KwRegister)));
+    let is_a_specifier = (
+        Kind::KwConst,
+        Kind::KwVolatile,
+        Kind::KwStatic,
+        Kind::KwExtern,
+        Kind::KwRegister,
+    );
+    let mut first = qualifier.previous_non_comment();
+    while let Some(specifier) = first.filter(|tok| tok.is(is_a_specifier)) {
+        first = specifier.previous_non_comment();
+    }
+    let starts_a_declaration = first.is_none_or(|open| {
+        open.is(Kind::LParen)
+            && open
+                .previous_non_comment()
+                .is_some_and(|word| word.is(Kind::KwFor))
+    });
     let ends_the_name = (Kind::Equal, Kind::Semi, Kind::Comma, Kind::LSquare);
     starts_a_declaration
         && name.is(Kind::Identifier)

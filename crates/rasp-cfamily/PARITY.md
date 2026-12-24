@@ -86,7 +86,7 @@ Two more, found by hand:
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
 - A `using` that is the body of an `if` or a loop is never sorted together with the next one, and `using` declarations keep their order when one of them names what another one brings in, as in `using q::E;` and `using E::x;`. clang-format sorts both, and another function can be called.
 - `using` declarations also keep their order when a macro of the file has one of their names, and a repeated one stays when its comment or its list of names differs.
-- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, the arguments of a call, and a statement that is not finished yet. Order matters there. Includes are sorted at the top level of a file, in a namespace and in `extern "C"`. rasp follows `#if` branches and macros of the same file that open or close a brace. It cannot see the macros of other files.
+- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, the arguments of a call, and a statement that is not finished yet. Order matters there. Includes are sorted at the top level of a file, in a namespace and in `extern "C"`. rasp follows `#if` branches and macros of the same file that open or close a brace. It cannot see the macros of other files, or a value that starts in a macro, as in `#define TABLE(x) int x[] =`. After a function whose braces are in different `#if` blocks, includes further down in the file keep their order too.
 - Numbers with a suffix of the program, such as `1000000_x`, keep their spelling with `IntegerLiteralSeparator` and `NumericLiteralCase`. The code behind the suffix can read the digits.
 - With `EnumTrailingComma`, an enum in the body of a macro stays as it is. Its last value may come from the arguments, as in `enum n { __VA_ARGS__ }`.
 - With `QualifierAlignment: Right`, the `const` of `const x = 5;` stays in front, because `x` is not a type there.
@@ -101,7 +101,7 @@ Two more, found by hand:
 - With `RemoveParentheses`, a second pair of parentheses stays around a call that hands a macro of the file on by name, as in `if ((APPLY(QUOTE)))`, when that macro quotes its argument.
 - With an older `Standard`, what is newer stays in one piece, such as `u8"a"`, `u8'a'`, `U"a"`, `"a"_s`, `1'000'000` and `<=>`. clang-format puts blanks into them.
 - A comment is never joined with one from before an `#if` or another directive. clang-format can move its first words behind the `#ifdef`.
-- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();` or `if (a) __attribute__((cold)) b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them. An attribute alone, as in `if (a) [[fallthrough]];`, does get braces.
+- With `InsertBraces`, a statement with an attribute other than `[[likely]]` and `[[unlikely]]` gets no braces, as in `if (a) [[gnu::cold]] b();` or `if (a) __attribute__((cold)) b();`, and neither does one with several groups of attributes or one behind `do`. The attribute would belong to the braces, or stop belonging to them. An attribute alone, as in `if (a) [[fallthrough]];`, does get braces, unless it is `[[likely]]` or `[[unlikely]]`.
 - With `RemoveBracesLLVM`, braces behind such an attribute stay, and so do braces around a declaration or an `asm` behind `[[likely]]` and around a statement that starts with an attribute in square brackets, unless the attribute is all there is.
 - With `RemoveSemicolon`, a semicolon stays when a directive stands between it and the function, or in front of the opening brace.
 - With `RemoveBracesLLVM`, braces around a block with a comment behind it stay, as in `while (a) { { b(); } // c`.
@@ -181,10 +181,10 @@ The check stops these files, because clang-format changes their code. These are 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 - With `InsertBraces`, a label in front of a block or of `;` as the body of an `if` or a loop, as in `if (a) b: { c(); }`, and bodies nested more than about 110 levels deep.
-- With `CompactNamespaces`, a comment behind the `{` of a namespace when the next one starts on the next line.
+- With `CompactNamespaces`, a line comment behind two namespaces on one line when a third one starts on the next line, as in `namespace a { namespace b { // c`.
 - With `InsertBraces`, a condition that comes from a macro with its parentheses, as in `if COND f();`.
-- `#define` with a line break right after the name and parentheses on the next line.
-- An include path with `//` or `/*` in it, next to other includes.
+- `#define A\` with `(x)` at the very start of the next line.
+- A path in angle brackets with `//` in it, as in `#include <a//b.h>`, next to other includes.
 - `__asm` instructions without braces and without a semicolon, as in `__asm mov eax, 1`, with a statement on the next line.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.
 - With `RemoveBracesLLVM`, a body in a lambda that starts in two branches of an `#if` and ends after it.
