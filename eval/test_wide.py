@@ -480,10 +480,12 @@ class ReportTest(unittest.TestCase):
                 (runner / f"{made['name']}.json").write_text(text)
             planned = {"linux": ["a", "b", "c"], "macos": ["a"]}
             summary = wide_report.summarize(Path(folder), planned)
+            unplanned = wide_report.summarize(Path(folder), {})
+        self.assertEqual(unplanned["missing"], {"linux": ["b"]})
         self.assertEqual([r["name"] for r in summary["runners"][0]["repos"]], ["a"])
         self.assertEqual(summary["missing"], {"linux": ["b", "c"], "macos": ["a"]})
         self.assertIn(
-            "Not measured on linux: 2 planned repos, b, c.",
+            "Not measured on linux: 2 repos, b, c.",
             wide_report.markdown(summary),
         )
 

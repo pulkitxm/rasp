@@ -183,6 +183,9 @@ export const reasonsOf = (row: Row) =>
 
 export const systemOf = (runner: Runner) => runner.runner.split("-")[0];
 
+export const notMeasured = (runner: Runner) =>
+  (data.missing as Record<string, string[]>)[systemOf(runner)] ?? [];
+
 export const missingSystems = ["linux", "macos", "windows"].filter(
   (system) => !runners.some((entry) => systemOf(entry) === system),
 );

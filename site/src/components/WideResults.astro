@@ -6,6 +6,7 @@ import {
   duration,
   filesUsed,
   missingSystems,
+  notMeasured,
   paired,
   reasonsOf,
   runners,
@@ -282,6 +283,9 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
               Files of the repository changed during {runner.changed_files}{" "}
               measurements that should only read; they were restored.
             </li>
+          )}
+          {notMeasured(runner).length > 0 && (
+            <li>Could not be measured: {notMeasured(runner).join(", ")}.</li>
           )}
           {missing && (
             <li>Not measured yet: {missing}. The workflow below runs them.</li>

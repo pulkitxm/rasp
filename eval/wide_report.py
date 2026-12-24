@@ -236,12 +236,20 @@ def one(values, what, runner):
 
 def summarize(results, planned):
     runners, measured = [], collections.defaultdict(set)
+    wanted = {system: list(names) for system, names in planned.items()}
     for folder in sorted(path for path in results.iterdir() if path.is_dir()):
         read = [json.loads(path.read_text()) for path in sorted(folder.glob("*.json"))]
         repos = [repo for repo in read if "error" not in repo]
+        system = folder.name.split("-")[0]
+        names = wanted.setdefault(system, [])
+        names += [
+            repo["name"]
+            for repo in read
+            if "error" in repo and repo["name"] not in names
+        ]
         if not repos:
             continue
-        measured[folder.name.split("-")[0]] |= {repo["name"] for repo in repos}
+        measured[system] |= {repo["name"] for repo in repos}
         machines = [repo["machine"] for repo in repos]
         shared = {
             key: one([m[key] for m in machines], key, folder.name) for key in SHARED
@@ -282,7 +290,7 @@ def summarize(results, planned):
         )
     missing = {
         system: [name for name in names if name not in measured[system]]
-        for system, names in planned.items()
+        for system, names in wanted.items()
     }
     return {"runners": runners, "missing": missing}
 
@@ -311,7 +319,7 @@ def used(row):
 
 def markdown(summary):
     lines = [
-        f"Not measured on {system}: {len(names)} planned repos, {', '.join(names)}.\n"
+        f"Not measured on {system}: {len(names)} repos, {', '.join(names)}.\n"
         for system, names in summary["missing"].items()
         if names
     ]
