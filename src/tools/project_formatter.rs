@@ -4,11 +4,11 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
 
-use super::java::Style;
+use super::java::{Imports, Steps, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Java {
-    GoogleJavaFormat(Style),
+    GoogleJavaFormat(Steps),
     Other(&'static str),
 }
 
@@ -47,20 +47,40 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("the pattern is valid")
 }
 
+fn switched_on(name: &str) -> Regex {
+    compile(&format!(
+        r"\b{name}(?:\s*\(\s*(?:true\s*)?\)|[ \t]+true\b)|<{name}>\s*true\b"
+    ))
+}
+
 static OTHERS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     OTHER_JAVA
         .iter()
         .map(|(pattern, tool)| (compile(pattern), *tool))
         .collect()
 });
+static SPOTLESS: LazyLock<Regex> = LazyLock::new(|| compile("(?i)spotless"));
 static SPOTLESS_ECLIPSE: LazyLock<Regex> = LazyLock::new(|| compile(r"\beclipse\s*\("));
 static GOOGLE: LazyLock<Regex> = LazyLock::new(|| {
     compile(
         r#"\bgoogleJavaFormat\s*[("']|<googleJavaFormat\b|\bJavaFormatterOptions\.|\bfmt-maven-plugin\b"#,
     )
 });
-static AOSP: LazyLock<Regex> =
-    LazyLock::new(|| compile(r"\baosp\(\)|\bStyle\.AOSP\b|(?i)<style>\s*aosp\s*</style>"));
+static SPOTLESS_GOOGLE: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"\bgoogleJavaFormat\s*[("']|<googleJavaFormat\b"#));
+static AOSP: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r#"\baosp\(\)|\bStyle\.AOSP\b|\bstyle\s*[(:=]?\s*["']AOSP["']|(?i)<style>\s*aosp\s*</style>"#,
+    )
+});
+static IMPORT_ORDER: LazyLock<Regex> = LazyLock::new(|| compile(r"\bimportOrder(?:File)?\b"));
+static REFLOW_LONG_STRINGS: LazyLock<Regex> = LazyLock::new(|| switched_on("reflowLongStrings"));
+static REORDER_IMPORTS: LazyLock<Regex> = LazyLock::new(|| switched_on("reorderImports"));
+static KEEP_JAVADOC: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"\bskipJavadocFormatting\s*\(|\bformatJavadoc(?:\s*\(\s*|[ \t]+)false\b|<formatJavadoc>\s*false\b",
+    )
+});
 static KTFMT: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"\bktfmt\s*\(|<ktfmt\b|\bcom\.ncorti\.ktfmt\.gradle\b|\bplugins\.ktfmt\b")
 });
@@ -87,13 +107,108 @@ fn java_formatter(text: &str) -> Option<Java> {
     if text.contains("spotless") && SPOTLESS_ECLIPSE.is_match(text) {
         return Some(Java::Other("the Eclipse formatter"));
     }
-    GOOGLE.is_match(text).then(|| {
-        Java::GoogleJavaFormat(if AOSP.is_match(text) {
-            Style::Aosp
-        } else {
-            Style::Google
+    GOOGLE
+        .is_match(text)
+        .then(|| Java::GoogleJavaFormat(google_java_format(text)))
+}
+
+fn google_java_format(text: &str) -> Steps {
+    let style = if AOSP.is_match(text) {
+        Style::Aosp
+    } else {
+        Style::Google
+    };
+    let plain = Steps {
+        style,
+        ..Steps::default()
+    };
+    let Some(call) = SPOTLESS_GOOGLE
+        .find_iter(text)
+        .find(|call| {
+            text.get(..call.start())
+                .is_some_and(|before| !before.ends_with(['\'', '"']))
         })
-    })
+        .filter(|_| SPOTLESS.is_match(text))
+    else {
+        return plain;
+    };
+    let steps = &java_steps_after(text.get(call.start()..).unwrap_or_default());
+    let imports = if IMPORT_ORDER.is_match(steps) {
+        Imports::Own
+    } else if style == Style::Aosp && !REORDER_IMPORTS.is_match(steps) {
+        Imports::Google
+    } else {
+        Imports::Style
+    };
+    Steps {
+        imports,
+        reflow_long_strings: REFLOW_LONG_STRINGS.is_match(steps),
+        format_javadoc: !KEEP_JAVADOC.is_match(steps),
+        ..plain
+    }
+}
+
+fn java_steps_after(text: &str) -> String {
+    if text.starts_with('<') {
+        return text
+            .split_once("</java>")
+            .map_or(text, |(java, _)| java)
+            .to_owned();
+    }
+    let mut steps = String::new();
+    let mut open = 0_usize;
+    let mut last = '(';
+    let mut rest = text;
+    while let Some(letter) = rest.chars().next() {
+        let end = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            let inside = rest.get(2..).unwrap_or_default();
+            inside.find("*/").map_or(rest.len(), |at| at + 4)
+        } else {
+            let slashy = letter == '/' && matches!(last, '(' | ',' | '=' | '~' | ':' | '[' | '{');
+            let end = match letter {
+                '\'' | '"' => string_end(rest, letter),
+                '/' if slashy => string_end(rest, letter),
+                _ => letter.len_utf8(),
+            };
+            if !letter.is_whitespace() {
+                last = letter;
+            }
+            match letter {
+                '{' => open += 1,
+                '}' if open == 0 => break,
+                '}' => open -= 1,
+                _ => {}
+            }
+            if end == letter.len_utf8() {
+                steps.push(letter);
+            } else {
+                steps.push_str("''");
+            }
+            end
+        };
+        rest = rest.get(end..).unwrap_or_default();
+    }
+    steps
+}
+
+fn string_end(text: &str, quote: char) -> usize {
+    let long = quote.to_string().repeat(3);
+    if let Some(inside) = text.strip_prefix(&long).filter(|_| quote != '/') {
+        return inside.find(&long).map_or(text.len(), |at| at + 6);
+    }
+    let mut escaped = false;
+    for (at, letter) in text.char_indices().skip(1) {
+        match letter {
+            '\n' => return at,
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            _ if letter == quote => return at + 1,
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 fn is_script(path: &Path) -> bool {
@@ -253,15 +368,13 @@ fn folder(path: &Path) -> Option<PathBuf> {
     Some(std::path::absolute(path).ok()?.parent()?.to_path_buf())
 }
 
-pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Option<Style> {
-    if configured.is_some() {
-        return configured;
-    }
+pub(super) fn java_steps(path: &Path, configured: bool) -> Option<Steps> {
     let Some((formatter, build)) = folder(path).and_then(|dir| build_of(&dir).java) else {
-        return Some(Style::default());
+        return Some(Steps::default());
     };
     match formatter {
-        Java::GoogleJavaFormat(style) => Some(style),
+        Java::GoogleJavaFormat(steps) => Some(steps),
+        Java::Other(_) if configured => Some(Steps::default()),
         Java::Other(tool) => {
             left_alone(
                 "Java",
