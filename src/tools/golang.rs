@@ -629,7 +629,9 @@ fn add_left_out(
     found: &mut Vec<Found>,
     left_out: Vec<Found>,
 ) {
-    found.retain(|found| !is_about_comments(found) || loose::is_built(platform, root, &found.path));
+    found.retain(|found| {
+        !is_about_comments(found) || !loose::is_told_elsewhere(platform, root, &found.path)
+    });
     let place = |found: &Found| (found.path.clone(), found.rule.clone(), found.line);
     let known: HashSet<_> = found.iter().map(place).collect();
     let left_out = left_out.into_iter();

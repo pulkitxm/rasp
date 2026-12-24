@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::{
     COMPILE, Found, Module, Vetted, is_ours, is_test, package_dirs, vet_with, vet_without_go,
 };
+use crate::tools::covering::covering;
 
 const ARGUMENTS: usize = 24_000;
 const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,Deps,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
@@ -97,24 +98,29 @@ fn unbuilt(module: &Module<'_>, overlay: &[&str]) -> BTreeSet<PathBuf> {
         .collect()
 }
 
+fn module_path(module: &Path) -> String {
+    let text = std::fs::read_to_string(module.join("go.mod")).unwrap_or_default();
+    text.lines()
+        .find_map(|line| {
+            let mut words = line.split_whitespace();
+            (words.next()? == "module").then(|| words.next())?
+        })
+        .unwrap_or_default()
+        .trim_matches(['"', '`'])
+        .to_owned()
+}
+
 fn loaded(module: &Module<'_>) -> BTreeMap<PathBuf, Loaded> {
     let base = dunce::canonicalize(module.dir).unwrap_or_else(|_| module.dir.to_path_buf());
     let mut dirs: BTreeMap<PathBuf, Loaded> = BTreeMap::new();
     let packages = list(module, &["-test"]);
-    let refused: Vec<&str> = packages
+    let path = module_path(module.dir);
+    let refused = packages
         .iter()
         .filter(|package| package.dir.as_os_str().is_empty())
-        .map(|package| &*package.import_path)
-        .collect();
-    for path in refused {
-        let mut rel = path;
-        while let Some((_, below)) = rel.split_once('/') {
-            rel = below;
-            if base.join(rel).is_dir() {
-                dirs.entry(base.join(rel)).or_default().broken = true;
-                break;
-            }
-        }
+        .filter_map(|package| package.import_path.strip_prefix(&*path)?.strip_prefix('/'));
+    for rel in refused {
+        dirs.entry(base.join(rel)).or_default().broken = true;
     }
     for package in &packages {
         let Ok(dir) = dunce::canonicalize(&package.dir) else {
@@ -243,46 +249,6 @@ fn vet_typed(module: &Module<'_>, overlay: &[&str], typed: &mut Vec<String>) -> 
     }
     *typed = left;
     vetted
-}
-
-fn above<'a>(module: &'a Path, dir: &'a Path) -> impl Iterator<Item = &'a Path> {
-    dir.ancestors()
-        .take_while(move |above| above.starts_with(module))
-}
-
-fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap<&'a Path, usize> {
-    let mut counts = BTreeMap::new();
-    for folder in dirs.flat_map(|dir| above(module, dir)) {
-        *counts.entry(folder).or_default() += 1;
-    }
-    counts
-}
-
-pub(super) fn covering(
-    root: &Path,
-    module: &Path,
-    chosen: &BTreeSet<PathBuf>,
-    all: &BTreeSet<&Path>,
-) -> Vec<String> {
-    let every = below(module, all.iter().copied());
-    let picked = below(module, chosen.iter().map(PathBuf::as_path));
-    let mut names: Vec<String> = Vec::new();
-    let mut covered: Option<&Path> = None;
-    for dir in chosen {
-        if covered.is_some_and(|above| dir.starts_with(above)) {
-            continue;
-        }
-        let folder = above(module, dir)
-            .take_while(|above| picked.get(above) == every.get(above))
-            .last()
-            .filter(|above| every.get(above).is_some_and(|count| *count > 1));
-        let name = crate::engine::relative(root, folder.unwrap_or(dir));
-        let name = if name.is_empty() { "." } else { &name };
-        let dots = if folder.is_some() { "/..." } else { "" };
-        names.push(format!("{name}{dots}"));
-        covered = folder.or(covered);
-    }
-    names
 }
 
 fn named(root: &Path, module: &Path, split: &Split, all: &BTreeSet<&Path>) -> String {
@@ -480,47 +446,7 @@ fn place(found: &Found) -> (String, String, usize, usize) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-    use std::path::{Path, PathBuf};
-
-    use super::{ARGUMENTS, chunks, covering};
-
-    fn names(chosen: &[&str], all: &[&str]) -> Vec<String> {
-        let root = Path::new("/repo");
-        let at = |dir: &&str| root.join(dir);
-        let all: BTreeSet<PathBuf> = all.iter().map(at).collect();
-        covering(
-            root,
-            &root.join("mod"),
-            &chosen.iter().map(at).collect(),
-            &all.iter().map(PathBuf::as_path).collect(),
-        )
-    }
-
-    #[test]
-    fn packages_are_named_by_the_highest_folder_that_holds_no_other() {
-        let all = ["mod", "mod/a", "mod/a/b", "mod/a/c", "mod/d", "mod/de"];
-        assert_eq!(names(&all, &all), ["mod/..."]);
-        assert_eq!(
-            names(&["mod", "mod/a/b", "mod/a/c", "mod/d"], &all),
-            ["mod", "mod/a/b", "mod/a/c", "mod/d"]
-        );
-        assert_eq!(
-            names(&["mod/a", "mod/a/b", "mod/a/c", "mod/de"], &all),
-            ["mod/a/...", "mod/de"]
-        );
-        assert_eq!(names(&["mod/x/y"], &["mod", "mod/x/y"]), ["mod/x/y"]);
-    }
-
-    #[test]
-    fn naming_the_packages_of_a_large_module_takes_no_time() {
-        let all: Vec<String> = (0..20_000).map(|n| format!("mod/part{n}/deep")).collect();
-        let all: Vec<&str> = all.iter().map(String::as_str).collect();
-        let chosen: Vec<&str> = all.iter().copied().step_by(2).collect();
-        let start = std::time::Instant::now();
-        assert_eq!(names(&chosen, &all).len(), chosen.len());
-        assert!(start.elapsed().as_secs() < 10);
-    }
+    use super::{ARGUMENTS, chunks};
 
     #[test]
     fn packages_are_split_before_a_command_line_gets_too_long() {

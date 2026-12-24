@@ -1758,18 +1758,18 @@ impl External {
         }
         for (linter, failure) in &skipped {
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
-                writeln!(err, "warning: {}", first_line(&file.to_string()))?;
+                writeln!(err, "warning: {}", told(&file.to_string()))?;
                 continue;
             }
             if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
-                writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
+                writeln!(err, "warning: {}", told(&fixer.to_string()))?;
                 continue;
             }
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",
                 linter.tool(),
-                first_line(&format!("{failure:#}"))
+                told(&format!("{failure:#}"))
             )?;
         }
         for (_, failure) in &fatal {
@@ -1804,9 +1804,12 @@ fn without_colors(text: &str) -> String {
     plain
 }
 
-fn first_line(text: &str) -> String {
-    without_colors(text)
-        .lines()
+fn told(text: &str) -> String {
+    let text = without_colors(text);
+    if tools::is_verbose() {
+        return text.trim().to_owned();
+    }
+    text.lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or_default()
