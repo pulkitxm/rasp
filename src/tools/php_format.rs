@@ -155,7 +155,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
         let mut tried = attempt(&chosen)?;
         if batch.len() > 1 {
             at_once = if tried.started.is_empty() {
-                batch.len() / 2
+                batch.len().div_ceil(2)
             } else {
                 FILES_AT_ONCE.min(at_once * 2)
             };

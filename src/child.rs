@@ -301,7 +301,11 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        let (ended, stdout, stderr) = attempt(command, stdin, limits, slot, &tool)?;
+        let Attempted {
+            ended,
+            stdout,
+            stderr,
+        } = attempt(command, stdin, limits, slot, &tool)?;
         match ended {
             Ok(status) => {
                 return Ok(Output {
@@ -394,7 +398,7 @@ fn attempt(
     limits: Limits,
     slot: u64,
     tool: &str,
-) -> std::io::Result<(Result<ExitStatus, End>, Vec<u8>, Vec<u8>)> {
+) -> std::io::Result<Attempted> {
     let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
@@ -412,7 +416,17 @@ fn attempt(
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    Ok((waited?, stdout, stderr))
+    Ok(Attempted {
+        ended: waited?,
+        stdout,
+        stderr,
+    })
+}
+
+struct Attempted {
+    ended: Result<ExitStatus, End>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 enum End {

@@ -427,6 +427,8 @@ fn php_configs_match_mago() {
     assert!(layouts.len() >= 11, "{} layouts", layouts.len());
 }
 
+type Case = (&'static str, Files, Files, Files);
+
 #[test]
 fn php_settings_from_outside_the_project_match_mago() {
     let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
@@ -439,7 +441,7 @@ fn php_settings_from_outside_the_project_match_mago() {
         "mago.toml",
         "version = \"1.2\"\nversion-drift-fail-level = \"minor\"\n",
     )];
-    let cases: &[(&str, Files, Files, &[(&str, &str)])] = &[
+    let cases: &[Case] = &[
         ("a shared config", &[], narrow, &[]),
         ("a shared config beside a project config", wide, narrow, &[]),
         ("a PHP version that mago refuses", old, &[], &[]),
