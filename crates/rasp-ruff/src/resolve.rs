@@ -22,6 +22,8 @@ pub fn resolve(
     let Ok(cwd) = std::env::current_dir() else {
         bail!("Working directory does not exist")
     };
+    let stdin_filename = stdin_filename.map(ruff_linter::fs::normalize_path);
+    let stdin_filename = stdin_filename.as_deref();
 
     // First priority: if we're running in isolated mode, use the default settings.
     if config_arguments.isolated {
@@ -57,9 +59,7 @@ pub fn resolve(
     // `PyprojectDiscoveryStrategy::Hierarchical`, we'll end up finding the "closest"
     // `pyproject.toml` file for every Python file later on, so these act as the
     // "default" settings.)
-    if let Some(pyproject) = pyproject::find_settings_toml(
-        stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path)),
-    )? {
+    if let Some(pyproject) = pyproject::find_settings_toml(stdin_filename.unwrap_or(&cwd))? {
         debug!(
             "Using configuration file (via parent) at: {}",
             pyproject.display()

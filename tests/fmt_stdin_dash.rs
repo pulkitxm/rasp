@@ -472,3 +472,38 @@ fn the_config_of_a_parent_folder_applies_to_stdin_as_it_does_to_the_file() {
         "import os\n\nx = 'a'\n"
     );
 }
+
+#[test]
+fn the_python_version_of_a_parent_folder_applies_to_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        dir.path().join("pyproject.toml"),
+        "[project]\nname = \"a\"\nversion = \"1\"\nrequires-python = \">=3.8\"\n",
+    )
+    .unwrap();
+    let source = "from typing import List\n\nx: List[int] = []\n";
+    for (select, code) in [("FA100", 1), ("UP006", 0)] {
+        let args = ["--select", select, "--stdin-filename", "a.py"];
+        let out = rasp("lint", &sub, &args, source);
+        assert_eq!(out.status.code(), Some(code), "{select}: {out:?}");
+    }
+}
+
+#[test]
+fn a_file_outside_the_folder_does_not_follow_the_config_of_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir_all(dir.path().join("other")).unwrap();
+    std::fs::write(
+        sub.join("ruff.toml"),
+        "[format]\nquote-style = \"single\"\n",
+    )
+    .unwrap();
+    for (name, expected) in [("../other/a.py", "x = \"a\"\n"), ("a.py", "x = 'a'\n")] {
+        let out = fmt(&sub, &["--stdin-filepath", name], "x  =  \"a\"\n");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{name}");
+    }
+}
