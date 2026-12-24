@@ -417,15 +417,20 @@ mod tests {
             Some(ErrorKind::ExecutableFileBusy),
             "a plain spawn fails while the file is open for writing"
         );
-        let closer = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            drop(writer);
-        });
-        let mut child = super::spawn(&mut Command::new(&tool)).unwrap();
+        let mut writer = Some(writer);
+        let mut attempts = 0;
+        let mut child = super::retry_while_busy(Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 3 {
+                drop(writer.take());
+            }
+            super::ProcessTree::spawn(&mut Command::new(&tool))
+        })
+        .unwrap();
+        assert!(attempts >= 3, "{attempts} attempts");
         assert!(
             child.wait().unwrap().success(),
             "the retried spawn ran the tool"
         );
-        closer.join().unwrap();
     }
 }

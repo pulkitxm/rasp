@@ -1328,7 +1328,10 @@ mod tests {
         let results = super::run_bounded((0..6).collect(), 2, |n: u32| {
             let now = active.fetch_add(1, Ordering::SeqCst) + 1;
             _ = peak.fetch_max(now, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            let started = std::time::Instant::now();
+            while peak.load(Ordering::SeqCst) < 2 && started.elapsed().as_secs() < 60 {
+                std::thread::yield_now();
+            }
             _ = active.fetch_sub(1, Ordering::SeqCst);
             _ = finished.fetch_add(1, Ordering::SeqCst);
             assert_ne!(n, 2, "engine two panics");
