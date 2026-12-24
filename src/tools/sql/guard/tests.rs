@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 
-use hashbrown::HashSet;
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Case, compare, keeps_operators};
+use super::{Allowed, Case, compare, compare_except, keeps_operators};
+use crate::tools::sql::{lexer::Syntax, names};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
     static KNOWN: Mutex<Vec<(DialectKind, Arc<FluffConfig>)>> = Mutex::new(Vec::new());
@@ -27,9 +27,10 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
         dialect: config.get_dialect(),
         case,
         placeholders: false,
-        keywords: Some(&HashSet::new()),
     };
-    compare(before, after, &allowed).map_err(|difference| difference.to_string())
+    let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
+    compare_except(before, after, &allowed, |start| !names.contains(&start))
+        .map_err(|difference| difference.to_string())
 }
 
 const SAME: &[(DialectKind, &str, &str)] = &[
@@ -392,6 +393,21 @@ fn a_change_of_the_code_is_a_difference() {
 }
 
 #[test]
+fn no_word_changes_its_case_without_a_fix() {
+    let config = config(DialectKind::Clickhouse);
+    let allowed = Allowed {
+        dialect: config.get_dialect(),
+        case: Case::Any,
+        placeholders: false,
+    };
+    let (before, after) = ("select a, day", "SELECT  a, day");
+    assert!(compare(before, after, &allowed).is_err());
+    assert!(compare(before, "select  a, day", &allowed).is_ok());
+    assert!(compare_except(before, after, &allowed, |start| start == 0).is_ok());
+    assert!(compare_except(before, "SELECT  a, DAY", &allowed, |start| start == 0).is_err());
+}
+
+#[test]
 fn a_difference_names_its_line() {
     assert_eq!(
         check(
@@ -504,7 +520,6 @@ fn a_rule_changes_only_its_own_operators() {
         dialect: config.get_dialect(),
         case: Case::Keywords,
         placeholders: false,
-        keywords: None,
     };
     for (code, before, after, kept) in [
         ("ST08", "(a && b)", "a && b", true),

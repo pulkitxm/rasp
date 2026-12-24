@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib::core::linter::common::{ParsedString, RenderedFile};
 use sqruff_lib::core::linter::core::Linter;
@@ -10,6 +10,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::helpers::ToMatchable;
+use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::linter::compute_anchor_edit_info;
 use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
@@ -22,7 +23,7 @@ use sqruff_lib_core::templaters::TemplatedFile;
 use super::fixed::UNPARSABLE;
 use super::noqa::Noqa;
 use super::rules::{explains_its_changes, has_a_place};
-use super::trail::{Fixes, Round, Trail};
+use super::trail::{Change, Fixes, Round, Trail};
 
 const PASSES_AFTER_MAIN: usize = 2;
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
@@ -189,7 +190,7 @@ struct Version {
 struct Applied {
     tree: ErasedSegment,
     keeps_places: bool,
-    fixes: Option<Fixes>,
+    change: Change,
 }
 
 impl Version {
@@ -225,23 +226,21 @@ impl Fixer<'_> {
                         continue;
                     }
                     *judged = versions.len();
-                    let next = self.apply(rule, tables, &version, trail);
+                    let next = self.apply(rule, tables, &version);
                     let Some(Applied {
                         tree,
                         keeps_places,
-                        fixes,
+                        change,
                     }) = next.filter(|next| versions.insert(next.tree.raw().to_string()))
                     else {
                         continue;
                     };
-                    if let Some(fixes) = fixes {
-                        let round = Round {
-                            code: rule.code(),
-                            root: &version.tree,
-                            fixes,
-                        };
-                        trail.follow(round, &tree);
-                    }
+                    let round = Round {
+                        code: rule.code(),
+                        root: &version.tree,
+                        change,
+                    };
+                    trail.follow(round, &tree);
                     version = if keeps_places {
                         Version { tree, ..version }
                     } else {
@@ -257,17 +256,41 @@ impl Fixer<'_> {
         Ok(version.tree)
     }
 
-    fn apply(
+    pub(super) fn places_of_case(
         &self,
-        rule: &ErasedRule,
         tables: &Tables,
-        version: &Version,
-        trail: &mut Trail<'_>,
-    ) -> Option<Applied> {
+        tree: &ErasedSegment,
+        file: &TemplatedFile,
+    ) -> Result<HashSet<usize>> {
+        let noqa = Noqa::of(self.linter, tree, &file.source_str)?;
+        let mut places = HashSet::new();
+        for rule in self.rules.iter().filter(|rule| changes_case(rule)) {
+            let config = self.linter.config();
+            let root = tree.clone();
+            crawl(
+                rule,
+                tables,
+                self.dialect,
+                file,
+                root,
+                config,
+                &mut |result| {
+                    if noqa.as_ref().is_none_or(|noqa| noqa.allows(rule, &result)) {
+                        let anchors = result.fixes.iter().map(LintFix::anchor);
+                        let markers = anchors.filter_map(ErasedSegment::get_position_marker);
+                        places.extend(markers.map(|marker| marker.source_slice.start));
+                    }
+                },
+            )
+            .map_err(|_| anyhow!("the rule {} failed", rule.code()))?;
+        }
+        Ok(places)
+    }
+
+    fn apply(&self, rule: &ErasedRule, tables: &Tables, version: &Version) -> Option<Applied> {
         let Version { tree, file, noqa } = version;
         let mut edits = Fixes::default();
         let mut explained = explains_its_changes(rule.code()).then(Fixes::default);
-        let changes_case = rule.code().starts_with("CP");
         let config = self.linter.config();
         crawl(
             rule,
@@ -283,9 +306,6 @@ impl Fixer<'_> {
                 {
                     return;
                 }
-                if changes_case {
-                    trail.read_as_keywords(&result);
-                }
                 if let Some(explained) = &mut explained {
                     compute_anchor_edit_info(explained, result.fixes.clone());
                 }
@@ -296,6 +316,11 @@ impl Fixer<'_> {
         if edits.is_empty() {
             return None;
         }
+        let change = match explained {
+            Some(fixes) => Change::Code(fixes),
+            None if changes_case(rule) => Change::Case(edits.keys().copied().collect()),
+            None => Change::Layout,
+        };
         let accepting = Parser::from(self.no_grammar);
         let mut unchecked: ParseContext<'_> = (&accepting).into();
         let (fixed, ..) = tree.apply_fixes_with_options(&mut edits, &mut unchecked, false);
@@ -304,14 +329,14 @@ impl Fixer<'_> {
             return again.map(|tree| Applied {
                 tree,
                 keeps_places: false,
-                fixes: explained,
+                change,
             });
         }
         let is_good = reads_the_same(tree, &fixed) || self.read(tables, &fixed).is_some();
         is_good.then_some(Applied {
             tree: fixed,
             keeps_places: true,
-            fixes: explained,
+            change,
         })
     }
 
@@ -324,6 +349,10 @@ impl Fixer<'_> {
             .ok()?
             .filter(|tree| !tree.descendant_type_set().contains(SyntaxKind::Unparsable))
     }
+}
+
+fn changes_case(rule: &ErasedRule) -> bool {
+    rule.code().starts_with("CP")
 }
 
 fn reads_the_same(before: &ErasedSegment, after: &ErasedSegment) -> bool {

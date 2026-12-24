@@ -230,10 +230,7 @@ impl<'a> Names<'a> {
         let closes = next.is_some_and(|next| next.text == ")");
         let from = next.is_some_and(|next| next.text.eq_ignore_ascii_case("from"));
         let extracts = call.eq_ignore_ascii_case("extract") && from;
-        let last = matches!(
-            self.dialect,
-            DialectKind::Bigquery | DialectKind::Clickhouse
-        );
+        let last = self.dialect == DialectKind::Bigquery;
         extracts
             || (self.units.contains(word.text.to_uppercase().as_str())
                 && self.takes_unit.contains(call.to_uppercase().as_str())

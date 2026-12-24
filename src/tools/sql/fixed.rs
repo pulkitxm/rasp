@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -16,6 +18,7 @@ use super::config::{self, Settings};
 use super::engine::{self, Fixer};
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
+use super::names;
 use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
@@ -249,6 +252,31 @@ impl Setup {
         self.config.get("templater", "core").as_string() == Some("placeholder")
     }
 
+    pub(super) fn allowed(&self) -> Allowed<'_> {
+        Allowed {
+            dialect: self.config.get_dialect(),
+            case: Case::Keywords,
+            placeholders: self.placeholders(),
+        }
+    }
+
+    pub(super) fn places_of_case(
+        &self,
+        path: &Path,
+        source: &str,
+    ) -> Result<Option<HashSet<usize>>> {
+        let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        let mark = source.len() - text.len();
+        let tables = Tables::default();
+        let parsed = self.parse(&tables, path, text)?;
+        let Some(tree) = parsed.tree.filter(|_| parsed.violations.is_empty()) else {
+            return Ok(None);
+        };
+        let file = parsed.templated_file;
+        let places = self.fixer(true).places_of_case(&tables, &tree, &file)?;
+        Ok(Some(places.into_iter().map(|start| start + mark).collect()))
+    }
+
     pub(super) fn syntax(&self) -> Syntax {
         Syntax::new(self.config.dialect_kind(), self.placeholders())
     }
@@ -475,17 +503,15 @@ pub(super) fn line_ending(text: &str) -> &'static str {
     if pairs * 2 > lines { "\r\n" } else { "\n" }
 }
 
-pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
-    guard::compare(
-        before,
-        after,
-        &Allowed {
-            dialect: setup.config.get_dialect(),
-            case: Case::Keywords,
-            placeholders: setup.placeholders(),
-            keywords: None,
-        },
-    )
+fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
+    let names = LazyCell::new(|| {
+        let dialect = setup.config.get_dialect();
+        let readings = Syntax::readings(dialect.name(), setup.placeholders());
+        let names = |syntax| names::of(before, dialect, syntax);
+        readings.into_iter().flat_map(names).collect::<HashSet<_>>()
+    });
+    let allowed = setup.allowed();
+    guard::compare_except(before, after, &allowed, |start| !names.contains(&start))
 }
 
 #[cfg(test)]

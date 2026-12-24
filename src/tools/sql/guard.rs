@@ -5,7 +5,6 @@ use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-use super::names::Names;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Case {
@@ -18,7 +17,6 @@ pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) case: Case,
     pub(super) placeholders: bool,
-    pub(super) keywords: Option<&'a HashSet<String>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -165,10 +163,39 @@ pub(super) fn readings(text: &str, allowed: &Allowed<'_>) -> Vec<Syntax> {
 }
 
 pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Result<(), Difference> {
-    let keywords = Keywords::new(allowed.dialect);
-    readings(before, allowed)
+    compare_except(before, after, allowed, |_| false)
+}
+
+pub(super) fn compare_except(
+    before: &str,
+    after: &str,
+    allowed: &Allowed<'_>,
+    may_change_case: impl Fn(usize) -> bool,
+) -> Result<(), Difference> {
+    let changes = changes_of_case(before, after, allowed)?;
+    changes
         .into_iter()
-        .try_for_each(|syntax| compare_reading(before, after, syntax, allowed, &keywords))
+        .find(|(old, _)| !may_change_case(old.start))
+        .map_or(Ok(()), |(old, new)| {
+            Err(difference(before, Some(old), Some(new)))
+        })
+}
+
+type ChangeOfCase<'a> = (Token<'a>, Token<'a>);
+
+pub(super) fn changes_of_case<'a>(
+    before: &'a str,
+    after: &'a str,
+    allowed: &Allowed<'_>,
+) -> Result<Vec<ChangeOfCase<'a>>, Difference> {
+    let mut changes = Vec::new();
+    if before != after {
+        let keywords = Keywords::new(allowed.dialect);
+        for syntax in readings(before, allowed) {
+            compare_reading(before, after, syntax, allowed, &keywords, &mut changes)?;
+        }
+    }
+    Ok(changes)
 }
 
 pub(super) fn keeps_line_ends(
@@ -436,29 +463,19 @@ fn keeps_its_place(left: &Step<'_>, right: &Step<'_>, before: Before) -> bool {
     !joins_strings && !moves_bracket
 }
 
-fn compare_reading(
-    before: &str,
-    after: &str,
+fn compare_reading<'a>(
+    before: &'a str,
+    after: &'a str,
     syntax: Syntax,
     allowed: &Allowed<'_>,
     keywords: &Keywords,
+    changes: &mut Vec<ChangeOfCase<'a>>,
 ) -> Result<(), Difference> {
     let mut old = Side::new(before, syntax);
     let mut new = Side::new(after, syntax);
     let mut place = Before::Other;
-    let mut names = Names::new(allowed.dialect);
-    let mut changed = None;
     loop {
-        let (left, right) = (old.next(), new.next());
-        if let Some(name) = names.follow(left.as_ref().map(|step| step.token))
-            && let Some(other) = changed.take()
-            && allowed
-                .keywords
-                .is_some_and(|known| !known.contains(&name.text.to_lowercase()))
-        {
-            return Err(difference(before, Some(name), Some(other)));
-        }
-        let (left, right) = match (left, right) {
+        let (left, right) = match (old.next(), new.next()) {
             (None, None) => {
                 let (last, end) = (
                     std::mem::take(&mut old.comments),
@@ -480,7 +497,9 @@ fn compare_reading(
                 ));
             }
         };
-        changed = (left.token.text != right.token.text).then_some(right.token);
+        if left.token.kind == Kind::Word && left.token.text != right.token.text {
+            changes.push((left.token, right.token));
+        }
         place = place.next(&left.token, syntax);
         same_comments(
             &mut old,
