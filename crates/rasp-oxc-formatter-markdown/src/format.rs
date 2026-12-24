@@ -177,6 +177,8 @@ fn with_nested_python_blocks(
 /// The printer recurses into each level.
 const MAX_NESTED_DIRECTIVES: usize = 2000;
 
+const TAG_LINE_ROUNDS: usize = 16;
+
 fn directives_fit(blocks: &[Block<'_>]) -> bool {
     let mut open = vec![(blocks, 0)];
     while let Some((blocks, depth)) = open.pop() {
@@ -235,9 +237,23 @@ fn parse_root<'a>(
         ret = Parser::new(allocator, source).parse();
     }
     let mut outside_tags = Vec::new();
-    while let Some((joined, tags)) = join_tag_lines(&ret.root, source, &outside_tags) {
+    #[cfg(test)]
+    if let Some((joined, tags)) = crate::tag_lines::before::in_old_rounds(source) {
         outside_tags = tags;
         source = allocator.alloc_str(&joined);
+        ret = Parser::new(allocator, source).parse();
+    }
+    let mut rounds = 0;
+    while rounds < TAG_LINE_ROUNDS * 2
+        && let Some((joined, tags)) = join_tag_lines(&ret.tag_lines, source, &outside_tags)
+    {
+        outside_tags = tags;
+        source = allocator.alloc_str(&joined);
+        rounds += 1;
+        let parser = Parser::new(allocator, source);
+        ret = if rounds < TAG_LINE_ROUNDS { parser } else { parser.folding_tag_lines() }.parse();
+    }
+    if rounds >= TAG_LINE_ROUNDS && !ret.tag_lines.is_empty() {
         ret = Parser::new(allocator, source).parse();
     }
     if let Some(diagnostic) = ret.diagnostics.first() {

@@ -218,41 +218,54 @@ impl<'a> Cx<'_, 'a> {
     /// When only whitespace follows on the line, the paragraph starts right after `]`:
     /// that whitespace is a hard or soft break (micromark: `- [x]   \n:-:` renders `<br />`).
     fn take_checkbox(&self, children: &mut [Ir]) -> Option<TaskCheckbox> {
-        let mut at = 0;
-        while let Some(Ir::Definition { span, .. }) = children.get(at) {
-            // Same chunk as the next child iff no blank line separates them
-            let next_start = children.get(at + 1)?.span().start;
-            if has_blank_between(self.blanks, span.end, next_start) {
-                return None;
-            }
-            at += 1;
-        }
+        let at = definitions_from_the_start(self.blanks, children, None)?;
         let Some(Ir::Paragraph { segments, span }) = children.get_mut(at) else { return None };
         let multiline = segments.len() > 1;
         let first = segments.first_mut()?;
-        let raw = first.seg.span.slice(self.source);
-        let checked = match raw.as_bytes() {
-            [b'[', b' ' | b'\t', b']', ..] => false,
-            [b'[', b'x' | b'X', b']', ..] => true,
-            _ => return None,
-        };
-        // The checkbox needs the paragraph to continue:
-        // whitespace (not content) may follow only when something comes after it.
-        let rest = &raw[3..];
-        if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-            return None;
-        }
-        let after_ws = rest.trim_start_matches([' ', '\t']);
-        if !multiline && after_ws.is_empty() {
-            return None;
-        }
+        let (checked, skip) = checkbox(first.seg.span.slice(self.source), multiline)?;
         let checkbox = TaskCheckbox { span: Span::at(first.seg.span.start, 0..3), checked };
-        // Paragraph starts at same-line content, or right after `]` when only whitespace follows
-        let skip = if after_ws.is_empty() { 3 } else { raw.len() - after_ws.len() };
         first.seg.span.start += u32::try_from(skip).unwrap_or(0);
         span.start = first.seg.span.start;
         Some(checkbox)
     }
+}
+
+pub fn definitions_from_the_start(
+    blanks: &[Span],
+    children: &[Ir],
+    next: Option<u32>,
+) -> Option<usize> {
+    let mut at = 0;
+    while let Some(Ir::Definition { span, .. }) = children.get(at) {
+        // Same chunk as the next child iff no blank line separates them
+        let next_start = children.get(at + 1).map(|next| next.span().start).or(next)?;
+        if has_blank_between(blanks, span.end, next_start) {
+            return None;
+        }
+        at += 1;
+    }
+    Some(at)
+}
+
+pub fn checkbox(raw: &str, multiline: bool) -> Option<(bool, usize)> {
+    let checked = match raw.as_bytes() {
+        [b'[', b' ' | b'\t', b']', ..] => false,
+        [b'[', b'x' | b'X', b']', ..] => true,
+        _ => return None,
+    };
+    // The checkbox needs the paragraph to continue:
+    // whitespace (not content) may follow only when something comes after it.
+    let rest = &raw[3..];
+    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    let after_ws = rest.trim_start_matches([' ', '\t']);
+    if !multiline && after_ws.is_empty() {
+        return None;
+    }
+    // Paragraph starts at same-line content, or right after `]` when only whitespace follows
+    let skip = if after_ws.is_empty() { 3 } else { raw.len() - after_ws.len() };
+    Some((checked, skip))
 }
 
 /// A blank line between two of an item's block children.

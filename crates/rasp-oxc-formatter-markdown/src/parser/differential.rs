@@ -25,9 +25,11 @@ const KINDS: &[&str] = &[
 
 fn compare(source: &str, case: &str, kinds: &mut BTreeMap<&'static str, usize>) {
     let allocator = oxc_markdown_parser::Allocator::default();
-    let old = format!("{:?}", oxc_markdown_parser::Parser::new(&allocator, source).parse());
+    let old = oxc_markdown_parser::Parser::new(&allocator, source).parse();
+    let old = format!("{:?}", (old.root, old.diagnostics, old.blanks));
     let allocator = Allocator::default();
-    let new = format!("{:?}", Parser::new(&allocator, source).parse());
+    let new = Parser::new(&allocator, source).parse();
+    let new = format!("{:?}", (new.root, new.diagnostics, new.blanks));
     assert!(old == new, "{case}: the parsers differ on {source:?}\nold: {old}\nnew: {new}");
     for kind in KINDS {
         *kinds.entry(kind).or_default() += usize::from(new.contains(kind));

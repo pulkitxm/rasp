@@ -8,6 +8,7 @@
 use crate::parser::ast::Destination;
 use crate::parser::pos::{Segment, Span};
 
+#[derive(Clone)]
 pub struct IrSeg {
     pub seg: Segment,
     pub lazy: bool,

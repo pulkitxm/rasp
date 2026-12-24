@@ -66,6 +66,10 @@ impl<'s> Engine<'s> {
         if let Some(Leaf::Paragraph { segments, .. }) = &mut self.leaf {
             segments.pop();
         }
+        if html7 {
+            let indent = header.span.slice(self.source).len() - tail.len();
+            self.notes_tag_line(Span::at(header.span.start, indent..indent).start);
+        }
         // close_leaf drops an emptied paragraph on its own
         self.close_leaf_and_list();
         self.leaf = Some(if html7 {

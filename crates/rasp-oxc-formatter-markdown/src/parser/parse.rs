@@ -21,6 +21,7 @@ use crate::parser::ast::Root;
 use crate::parser::diagnostic::{Diagnostic, DiagnosticKind};
 use crate::parser::options::ParserOptions;
 use crate::parser::pos::Span;
+use crate::tag_lines::TagLine;
 
 /// The outcome of a parse: an AST plus diagnostics.
 ///
@@ -42,12 +43,14 @@ pub struct ParserReturn<'a> {
     /// (List tightness itself is already on [`crate::parser::ast::List::tight`],
     /// computed from the subset that can loosen a list.)
     pub blanks: Vec<Span>,
+    pub tag_lines: Vec<TagLine>,
 }
 
 pub struct Parser<'a> {
     allocator: &'a Allocator,
     source: &'a str,
     options: ParserOptions,
+    folds_tag_lines: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -56,8 +59,12 @@ impl<'a> Parser<'a> {
         Self::with_options(allocator, source, ParserOptions::default())
     }
 
+    pub fn folding_tag_lines(self) -> Self {
+        Self { folds_tag_lines: true, ..self }
+    }
+
     pub fn with_options(allocator: &'a Allocator, source: &'a str, options: ParserOptions) -> Self {
-        Self { allocator, source, options }
+        Self { allocator, source, options, folds_tag_lines: false }
     }
 
     /// Parse the source into a [`Root`].
@@ -72,13 +79,18 @@ impl<'a> Parser<'a> {
                 root: Root { children: ArenaVec::new_in(&self.allocator), span: Span::empty(0) },
                 diagnostics,
                 blanks: vec![],
+                tag_lines: vec![],
             };
         }
 
         #[expect(clippy::cast_possible_truncation)]
         let source_len = self.source.len() as u32;
-        let engine = crate::parser::block::Engine::new(self.source, self.options.constructs);
-        let (irs, blanks, refs) = engine.run();
+        let engine = crate::parser::block::Engine::new(
+            self.source,
+            self.options.constructs,
+            self.folds_tag_lines,
+        );
+        let (irs, blanks, refs, tags) = engine.run();
         let root = crate::parser::block::build(
             self.allocator,
             self.source,
@@ -88,7 +100,7 @@ impl<'a> Parser<'a> {
             &self.options.constructs,
             &refs,
         );
-        ParserReturn { root, diagnostics, blanks: blanks.all }
+        ParserReturn { root, diagnostics, blanks: blanks.all, tag_lines: tags.lines }
     }
 }
 

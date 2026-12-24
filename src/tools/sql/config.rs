@@ -14,7 +14,7 @@ pub(super) type Settings = HashMap<String, Value>;
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
     let settings = ConfigLoader
-        .try_load_config_up_to_path(path, None, false)
+        .try_load_config_up_to_path(dunce::simplified(path), None, false)
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     Ok(settings)

@@ -19,8 +19,10 @@ mod open;
 mod stack;
 mod state;
 mod table;
+mod tag_line;
 
 pub use state::BlankLines;
+pub use tag_line::TagLines;
 
 use crate::parser::inline::RefMap;
 use crate::parser::options::Constructs;
@@ -56,10 +58,11 @@ pub struct Engine<'s> {
     /// Stack-dependent rejections (container mismatch, interrupt) are not cacheable
     /// by position and stay unrecorded.
     liquid_dead: [u32; 2],
+    tags: TagLines,
 }
 
 impl<'s> Engine<'s> {
-    pub fn new(source: &'s str, constructs: Constructs) -> Self {
+    pub fn new(source: &'s str, constructs: Constructs, folds_tag_lines: bool) -> Self {
         Self {
             source,
             constructs,
@@ -70,10 +73,11 @@ impl<'s> Engine<'s> {
             refs: RefMap::default(),
             skip_to: 0,
             liquid_dead: [0; 2],
+            tags: TagLines::new(folds_tag_lines),
         }
     }
 
-    pub fn run(mut self) -> (Vec<Ir>, BlankLines, RefMap) {
+    pub fn run(mut self) -> (Vec<Ir>, BlankLines, RefMap, TagLines) {
         let mut start = 0u32;
         while (start as usize) < self.source.len() {
             let content_end = line_content_end(self.source, start);
@@ -86,7 +90,7 @@ impl<'s> Engine<'s> {
         self.mark_html_eof(self.source.ends_with(['\n', '\r']));
         self.close_from(0);
         self.refs.finish();
-        (self.root, self.blanks, self.refs)
+        (self.root, self.blanks, self.refs, self.tags)
     }
 
     fn line(&mut self, line_start: u32, content_end: u32) {
@@ -114,6 +118,10 @@ impl<'s> Engine<'s> {
         // 3. Blank lines.
         if cur.is_blank() {
             return self.blank_line(cur, matched, all_matched, content_end);
+        }
+
+        if !all_matched && let Some(tag) = self.folded_tag_line(cur) {
+            return self.paragraph_text(tag, content_end, false);
         }
 
         // 4. Lazy continuation vs closing unmatched containers.

@@ -7,6 +7,7 @@
 
 use crate::parser::ast::Destination;
 use crate::parser::inline::input::{Buffers, Input};
+use crate::parser::pos::Span;
 use crate::parser::syntax::{link_target, skip_ws};
 
 use super::ir::{Ir, IrSeg};
@@ -47,6 +48,30 @@ pub fn strip(source: &str, mut segments: Vec<IrSeg>) -> (Vec<Ir>, Vec<IrSeg>) {
         first.seg.padding = 0;
     }
     (defs, segments)
+}
+
+pub struct Text {
+    pub first: Span,
+    pub multiline: bool,
+    pub settled: bool,
+}
+
+fn is_text(line: &str) -> bool {
+    !line.starts_with('[')
+        || link_target::label_end(line, 0).is_some_and(|end| !line[end..].starts_with(':'))
+}
+
+pub fn text(source: &str, segments: &[IrSeg], reads_definitions: bool) -> Option<Text> {
+    let first = segments.first()?.seg.span;
+    if !reads_definitions || is_text(first.slice(source)) {
+        let multiline = segments.len() > 1;
+        return Some(Text { first, multiline, settled: multiline });
+    }
+    let (_, rest) = strip(source, segments.to_vec());
+    let first = rest.first()?.seg.span;
+    let multiline = rest.len() > 1;
+    let settled = multiline && !first.slice(source).starts_with(['[', '"', '\'', '(']);
+    Some(Text { first, multiline, settled })
 }
 
 /// Parses one definition starting at `pos` (which is a line start).
