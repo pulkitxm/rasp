@@ -1307,11 +1307,7 @@ fn a_file_with_errors_of_its_own_that_needs_a_circle_is_named() {
         ("b.proto", &part("p", &["a.proto"], "")),
         (
             "u.proto",
-            &part(
-                "p",
-                &["a.proto"],
-                "message U { Nope n = 1; string b = 1; }",
-            ),
+            &part("p", &["a.proto"], "message U { Nope n = 1; string b = 1; }"),
         ),
     ]);
     let (found, failed) = always_the_same(&root);
@@ -1341,7 +1337,10 @@ fn a_circle_beside_many_errors_is_settled_quickly() {
         ("b.proto".to_owned(), part("p", &["a.proto"], "")),
     ];
     for at in 0..60 {
-        files.push((format!("base{at}.proto"), part("base", &[], "")));
+        let messages: String = (0..60)
+            .map(|name| format!("message B{at}M{name} {{ string s = 1; string t = 2; }}\n"))
+            .collect();
+        files.push((format!("base{at}.proto"), part("base", &[], &messages)));
     }
     let bases: Vec<String> = (0..60).map(|at| format!("base{at}.proto")).collect();
     let imports: Vec<&str> = bases.iter().map(String::as_str).collect();
