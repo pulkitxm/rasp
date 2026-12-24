@@ -267,7 +267,7 @@ fn a_path_that_is_the_input_itself_is_never_read_to_find_its_language() {
 fn lint_from_stdin_checks_only_the_input_and_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();
     let query = "select   a,b from t\n";
-    let script = "var a = 1;\ndebugger;\n";
+    let script = "const a = 1;\nif (!!a) {\n  console.log(a);\n}\n";
     std::fs::write(dir.path().join("rasp.toml"), "").unwrap();
     std::fs::write(dir.path().join("query.sql"), query).unwrap();
     std::fs::write(dir.path().join("a.js"), script).unwrap();
@@ -339,6 +339,9 @@ fn a_flag_that_chooses_files_is_refused_with_stdin() {
         ("lint", vec!["--staged", "--fix", "-"]),
         ("lint", vec!["--staged", "--stdin-filename", "a.py", "-"]),
         ("fmt", vec!["--staged", "-"]),
+        ("lint", vec!["--fix", "-", "other.py"]),
+        ("lint", vec!["--fix", ".", "-"]),
+        ("fmt", vec!["-", "other.py"]),
         ("fmt", vec!["--staged", "--stdin-filepath", "a.py"]),
         ("fmt", vec!["--staged", "--stdin-filepath", "a.md"]),
     ] {
@@ -354,7 +357,7 @@ fn a_flag_that_chooses_files_is_refused_with_stdin() {
 #[test]
 fn a_wrong_flag_beside_stdin_is_named_and_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();
-    let script = "var a = 1;\ndebugger;\n";
+    let script = "const a = 1;\nif (!!a) {\n  console.log(a);\n}\n";
     std::fs::write(dir.path().join("a.js"), script).unwrap();
     let args = ["--fix", "--line-length", "wide", "--stdin-filename", "a.py"];
     let out = rasp("lint", dir.path(), &args, "import os\n");
@@ -612,5 +615,40 @@ fn files_in_shared_memory_keep_their_own_language() {
         let out = fmt(dir.path(), &[path.to_str().unwrap()], "");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains('"'), "{name}: {text} {out:?}");
+    }
+}
+
+#[test]
+fn rules_that_depend_on_the_python_version_follow_a_parent_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        dir.path().join("pyproject.toml"),
+        "[project]\nname = \"a\"\nversion = \"1\"\nrequires-python = \">=3.8\"\n",
+    )
+    .unwrap();
+    let source = "from typing import List\n\nx: List[int] = []\n";
+    for (select, code) in [("FA100", 1), ("UP006", 0)] {
+        let args = ["--select", select, "--stdin-filename", "a.py"];
+        let out = rasp("lint", &sub, &args, source);
+        assert_eq!(out.status.code(), Some(code), "{select}: {out:?}");
+    }
+}
+
+#[test]
+fn a_file_outside_the_folder_does_not_follow_the_config_of_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir_all(dir.path().join("other")).unwrap();
+    std::fs::write(
+        sub.join("ruff.toml"),
+        "[format]\nquote-style = \"single\"\n",
+    )
+    .unwrap();
+    for (name, expected) in [("../other/a.py", "x = \"a\"\n"), ("a.py", "x = 'a'\n")] {
+        let out = fmt(&sub, &["--stdin-filepath", name], "x  =  \"a\"\n");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{name}");
     }
 }
