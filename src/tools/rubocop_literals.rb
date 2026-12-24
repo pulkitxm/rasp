@@ -64,9 +64,39 @@ module SourceOnly
   end
 end
 
+module Unparsed
+  class << self
+    attr_reader :reason
+
+    def forget
+      @reason = nil
+    end
+
+    def note(source)
+      return if source.valid_syntax?
+
+      told = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = "#{told.location.line}:#{told.location.column + 1}: " if told
+      message = told ? told.message : source.parser_error&.message
+      @reason = "#{place}#{message} (read as Ruby #{source.ruby_version})"
+      File.write(File.join(__dir__, 'unparsed'), @reason)
+    end
+  end
+
+  module Inspect
+    private
+
+    def inspect_file(processed_source, *)
+      Unparsed.note(processed_source)
+      super
+    end
+  end
+end
+
 SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
+RuboCop::Runner.prepend(Unparsed::Inspect)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)

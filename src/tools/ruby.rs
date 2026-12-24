@@ -208,9 +208,13 @@ fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     ];
     let limits = crate::child::Limits::per_file(1);
     let partial = plugins.partial()?;
-    let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits)?;
+    let own = tempfile::tempdir()?;
+    let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits, own.path())?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
+    }
+    if let Ok(reason) = std::fs::read(own.path().join("unparsed")) {
+        bail!("{}", String::from_utf8_lossy(&reason));
     }
     let missing = partial.as_ref().and_then(Partial::missing);
     if let Some(reason) = missing.and_then(|missing| missing.unformatted()) {
@@ -449,6 +453,7 @@ struct Refusal {
 enum Answer {
     Text(Option<String>),
     TimedOut(bool),
+    Unparsed(String),
     Refused(Refusal),
 }
 
@@ -471,6 +476,7 @@ fn format_chunk(files: &[Source<'_>], plugins: Plugins) -> Vec<Result<String>> {
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
                     Answer::Text(None) => format_alone(path, text, plugins),
                     Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Unparsed(reason) => Err(anyhow!(reason)),
                     Answer::Refused(refused) => Err(refused.error().into()),
                 }),
         );
@@ -582,6 +588,7 @@ fn ask(files: &[Source<'_>], dir: &Path, plugins: Plugins) -> Option<()> {
         run_folder(first).0,
         partial.as_ref(),
         limits,
+        dir,
     ));
     Some(())
 }
@@ -594,9 +601,9 @@ fn run_correction(
     dir: &Path,
     partial: Option<&Partial>,
     limits: crate::child::Limits,
+    own: &Path,
 ) -> Result<Output> {
-    let own = tempfile::tempdir()?;
-    let script = own.path().join("literals.rb");
+    let script = own.join("literals.rb");
     std::fs::write(&script, KEEP_LITERALS)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     guarded.extend(partial.into_iter().flat_map(Partial::arguments));
@@ -604,7 +611,7 @@ fn run_correction(
         guarded.push("--no-server".to_owned());
     }
     guarded.extend_from_slice(args);
-    let no_server = Some(("RUBOCOP_CACHE_ROOT", own.path()));
+    let no_server = Some(("RUBOCOP_CACHE_ROOT", own));
     run(&guarded, stdin, dir, no_server, limits)
 }
 
@@ -768,7 +775,7 @@ fn autocorrect(
             Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
         })
         .collect();
-    let output = run_correction(&args, None, folder, partial, limits)?;
+    let output = run_correction(&args, None, folder, partial, limits, dir.path())?;
     let failed = output.status.code().is_none_or(|code| code > 1);
     let lacks_a_gem = failed && partial.is_none() && wants_a_gem(&output);
     let reports = std::fs::read_dir(&reports)?;
