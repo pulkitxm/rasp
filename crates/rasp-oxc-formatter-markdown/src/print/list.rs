@@ -137,23 +137,17 @@ fn write_list_item<'a>(
                 write_gap(blank, f);
             }
         }
-        let kept = block::kept_end(&item.children, i, f);
-        next = kept.unwrap_or(i) + 1;
+        let kept = block::kept(&item.children, i, f);
+        next = kept.as_ref().map_or(i, block::Kept::end) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
             block::Parent::ListItem { loose, after_checkbox: true }
         } else {
             parent
         };
-        let body = format_with(|f| match kept {
-            Some(end) => {
-                let source = f.context().source_text().as_str();
-                let column = if i == 0 && !checkbox.is_empty() {
-                    column_of(source, item.marker.end) + usize::from(item.padding)
-                } else {
-                    column_of(source, child.span().start)
-                };
-                block::write_kept_blocks(&item.children[i..=end], column, f);
+        let body = format_with(|f| match &kept {
+            Some(kept) => {
+                block::write_kept_blocks(&item.children[i..=kept.end()], kept, f);
             }
             None => block::write_block(child, &item.children, i, child_parent, f),
         });

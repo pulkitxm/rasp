@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use hashbrown::{HashMap, HashSet};
-use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
@@ -27,35 +26,18 @@ pub(super) enum Change {
 
 pub(super) struct Trail<'a> {
     source: &'a str,
-    dialect: &'a Dialect,
-    case: Case,
-    placeholders: bool,
+    allowed: Allowed<'a>,
     expected: Option<String>,
     refused: Option<Difference>,
 }
 
 impl<'a> Trail<'a> {
-    pub(super) const fn new(
-        source: &'a str,
-        dialect: &'a Dialect,
-        case: Case,
-        placeholders: bool,
-    ) -> Self {
+    pub(super) const fn new(source: &'a str, allowed: Allowed<'a>) -> Self {
         Self {
             source,
-            dialect,
-            case,
-            placeholders,
+            allowed,
             expected: None,
             refused: None,
-        }
-    }
-
-    const fn allowed(&self) -> Allowed<'a> {
-        Allowed {
-            dialect: self.dialect,
-            case: self.case,
-            placeholders: self.placeholders,
         }
     }
 
@@ -88,7 +70,7 @@ impl<'a> Trail<'a> {
         fixes: Fixes,
         after: &ErasedSegment,
     ) -> Result<String, Difference> {
-        let allowed = self.allowed();
+        let allowed = self.allowed;
         guard::compare(&self.known(), &source_of(root), &allowed)?;
         let expected = Expected::new(code, root, fixes, &allowed)?;
         guard::compare(&expected.text, &source_of(after), &allowed)?;
@@ -101,9 +83,9 @@ impl<'a> Trail<'a> {
         anchors: &HashSet<u32>,
         after: &ErasedSegment,
     ) -> Result<String, Difference> {
-        let allowed = self.allowed();
+        let allowed = self.allowed;
         let (before, fixed) = with_places(root, |token| {
-            anchors.contains(&token.id()) && (self.case == Case::Any || !is_a_name(token))
+            anchors.contains(&token.id()) && (allowed.case == Case::Any || !is_a_name(token))
         });
         guard::compare(&self.known(), &before, &allowed)?;
         let after = source_of(after);
@@ -118,7 +100,7 @@ impl<'a> Trail<'a> {
         if let Some(refused) = self.refused.take() {
             return Err(refused);
         }
-        let allowed = self.allowed();
+        let allowed = self.allowed;
         if self.expected.is_none() {
             return guard::compare(self.source, fixed, &allowed);
         }
@@ -190,7 +172,8 @@ fn is_filled_in(token: &ErasedSegment) -> bool {
             .templated_file
             .templated()
             .get(marker.templated_slice.clone());
-        shown == Some(token.raw().as_str()) && marker.source_str() != token.raw()
+        shown == Some(token.raw().as_str())
+            && (marker.source_str() != token.raw() || !marker.is_literal())
     })
 }
 
@@ -354,6 +337,9 @@ impl Writer {
 
     fn token(&mut self, token: &ErasedSegment, origin: Origin) {
         let Some(first) = token.raw().chars().next() else {
+            if origin == Origin::Kept {
+                self.view.write(token);
+            }
             return;
         };
         self.view.start(token);

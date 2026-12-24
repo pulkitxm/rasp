@@ -17,6 +17,7 @@
 mod attribute_lines;
 mod context;
 mod format;
+pub mod mdx;
 mod options;
 mod print;
 mod python_blocks;

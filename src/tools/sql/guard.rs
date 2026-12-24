@@ -4,8 +4,10 @@ use std::fmt;
 
 use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
+use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
+use super::cover;
+use super::lexer::{self, Kind, Lexer, NESTED_TYPES, Syntax, Token};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Case {
@@ -14,6 +16,7 @@ pub(super) enum Case {
     Any,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) case: Case,
@@ -75,6 +78,17 @@ fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>)
         before: before.map(|token| shown(token.text)),
         after: after.map(|token| shown(token.text)),
     }
+}
+
+pub(super) fn moved_cover(before: &str, after: &str, dialect: DialectKind) -> Option<Difference> {
+    let moved = cover::lost_command(before, after, dialect)
+        .or_else(|| cover::moved_hole(before, after, dialect))?;
+    let head = before.find(moved.as_str()).and_then(|at| before.get(..at));
+    Some(Difference {
+        line: head.map_or(0, |head| head.matches('\n').count()) + 1,
+        before: Some(shown(&moved)),
+        after: Some(shown(&moved)),
+    })
 }
 
 pub(super) fn merged(text: &str, token: Token<'_>) -> Difference {
@@ -659,8 +673,9 @@ fn same_token(
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
         Kind::Raw => {
-            let word = left.text.split_whitespace().next().unwrap_or("");
-            word.eq_ignore_ascii_case("go") && same_letters()
+            let marks = [left.text, right.text].map(lexer::chosen_separator);
+            left.text.eq_ignore_ascii_case("go") && same_letters()
+                || marks[0].is_some() && marks[0] == marks[1]
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]

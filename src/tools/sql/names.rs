@@ -3,7 +3,6 @@ use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-use super::withheld::folds_names;
 
 const BEFORE_A_NAME: &[&str] = &[
     "and",
@@ -102,7 +101,6 @@ fn among(word: &str, names: &[&str]) -> bool {
 }
 
 struct Names<'a> {
-    counts_case: bool,
     dialect: DialectKind,
     reserved: HashSet<&'static str>,
     bare: HashSet<&'static str>,
@@ -124,18 +122,10 @@ struct Waiting<'a> {
 
 impl<'a> Names<'a> {
     fn new(dialect: &Dialect) -> Self {
-        let counts_case = !folds_names(dialect.name());
-        let set = |name| {
-            if counts_case {
-                dialect.sets(name)
-            } else {
-                HashSet::new()
-            }
-        };
+        let set = |name| dialect.sets(name);
         let mut units = set("datetime_units");
         units.extend(set("extended_datetime_units"));
         Self {
-            counts_case,
             dialect: dialect.name(),
             reserved: set("reserved_keywords"),
             bare: set("bare_functions"),
@@ -151,9 +141,6 @@ impl<'a> Names<'a> {
     }
 
     fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
-        if !self.counts_case {
-            return None;
-        }
         let name = self
             .waiting
             .take()
@@ -320,7 +307,7 @@ pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize
         .filter(|token| token.kind != Kind::Comment)
         .collect();
     let mut names = Names::new(dialect);
-    if names.counts_case && dialect.name() != DialectKind::Bigquery {
+    if dialect.name() != DialectKind::Bigquery {
         names.arguments = arguments_from_first_comma(&tokens);
     }
     let tokens = tokens.into_iter().map(Some).chain([None]);

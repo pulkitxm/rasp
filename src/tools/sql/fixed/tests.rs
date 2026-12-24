@@ -176,8 +176,7 @@ fn only_a_word_that_the_tree_marks_as_a_keyword_changes_its_case() {
         let (root, after) = (read(&tables, text), read(&tables, after));
         let tokens = root.get_raw_segments();
         let token = tokens.iter().find(|token| token.raw() == word).unwrap();
-        let dialect = setup.config.get_dialect();
-        let mut trail = Trail::new(text, dialect, Case::Keywords, false);
+        let mut trail = Trail::new(text, setup.allowed(Case::Keywords));
         let round = Round {
             code: "CP01",
             root: &root,

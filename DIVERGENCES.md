@@ -488,6 +488,10 @@ rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted. Without the blank line,
 `rasp fmt` adds it.
 
+In Oracle, rasp reports a missing blank line after `WITH` and never adds it.
+SQL*Plus ends a statement at a blank line unless `SQLBLANKLINES` is on, so the
+query would run without its `WITH`.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
@@ -503,7 +507,9 @@ formats a file as a whole, and a very large one not at all, when the file has
 
 - a `noqa` comment, a setting inside it or a templater,
 - both Windows and Unix line endings,
-- a backslash, if the dialect is ANSI, Athena or Redshift, or
+- a backslash, if the dialect is ANSI, Athena or Redshift,
+- a statement or a client command that only the second reading below can read
+  (at most 1 MiB, and for most files a few hundred kilobytes), or
 - a config that sets `maximum_empty_lines_between_statements` or
   `maximum_empty_lines_between_batches` to 0, or
   `minimum_empty_lines_between_statements` above 0.
@@ -543,6 +549,177 @@ a word apart from the number or the quote it belongs to, take the `:` off a
 parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
 statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
 and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+
+## SQL: a file that ansi cannot read gets another dialect
+
+sqruff 0.44.0 reads every file as `ansi` when no config names a dialect, so it
+cannot parse most migrations of Postgres, MySQL and SQL Server projects. rasp
+does the same first, and a file that `ansi` can read gives the findings and the
+formatting of `ansi`. For any other file rasp goes through the settings of the
+migration tool, the files of a Postgres extension, the name of the file and its
+folders, the SQL itself, the SQL files around it and the database drivers of the
+project. It takes the first reading that succeeds, in this order:
+
+1. The first four dialects that these signs name.
+2. The second reading that the next section describes, in the same dialects, and
+   as `ansi` unless a setting or a name shows the dialect.
+3. The statement that failed in the close relatives of these dialects, such as
+   `mariadb` for `mysql`, and in the common dialects, except `tsql`. The common
+   dialects are left out when a setting or a name shows the dialect. rasp takes the
+   first that can read the whole file. When there is no sign at all, this step comes
+   before the second.
+
+For a file in the migrations folder of Prisma, the `out` folder of Drizzle or a
+path of `sqlc.yaml`, rasp tries only the dialect of that setting and its close
+relatives, so a file in the wrong dialect still fails. It prints what it chose and
+why. A file that none of them can read keeps its findings as `ansi` and is named
+as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
+and of an inline `-- sqlfluff:dialect:` line is used as it is. Without one, rasp
+also uses the `dialect` under `[sqlfluff]` in `setup.cfg`, `tox.ini` and
+`pep8.ini`, which sqlfluff reads and sqruff does not. `dialect` in `rasp.toml` wins
+over these three.
+
+When rasp chose the dialect itself, it differs from sqruff in these places:
+
+- `RF01` is left out for `oracle`, because sqruff does not find the table of
+  `SELECT t.a FROM t` there and reports the correct reference. It still runs
+  when `rules` in the config of sqruff names `RF01`.
+- `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
+  one name with a quote in it, as two names. rasp does not choose them for such
+  a file.
+- `tsql` reads almost any words as the call of a procedure. rasp does not choose
+  it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
+  `tsql` reads as a name.
+- Where nothing but the parser points to a dialect, rasp takes one only when each
+  statement that `ansi` cannot read holds keywords that databases add to standard
+  SQL, such as `DROP CONSTRAINT`, `AS IDENTITY`, `QUALIFY` or `REGEXP`. Those inside
+  a statement that starts with `SET` or `BEGIN` do not count.
+  `clickhouse`, `duckdb`, `mysql`, `oracle` and `snowflake` read many typos as valid
+  SQL, so a mistake such as `VALUES (2 'bob')` would pass. For the same reason rasp
+  takes no such dialect for a file with one of these:
+  - two statements without a `;` or `/` between them
+  - a name such as `delete` or `select`, which is the start of a statement whose `;`
+    is missing
+  - a comma before `)`, `,` or `;`, or a number beside another value without a comma
+  - a comment with `//`, which divides in `duckdb`, or a command with `\`
+  - an Oracle command such as `start x` whose file has no `.` and no `/`
+- `rasp lint --fix` only moves text and changes the case of keywords, literals,
+  known types and well-known functions. Every other rule reports, and does not
+  fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
+  SQLite would become `UNION DISTINCT`, which SQLite cannot read.
+- `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
+  report names and do not fix them, because in some databases `Orders` and
+  `orders` are two names.
+
+In some dialects, such as `bigquery`, a few statements need a keyword that
+sqruff never defined, and sqruff ends there with a crash. rasp defines the
+missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
+
+## SQL: the parameters of sqlc are read
+
+sqlc writes the parameters of its queries as `@name`, which is no Postgres, so
+sqruff 0.44.0 cannot parse the query unless a config sets its `placeholder`
+templater. When `sqlc.yaml` gives a file the engine `postgresql` and no config sets
+a templater, rasp reads `@name` as a parameter and keeps it as it is.
+
+## SQL: statements that the parser of sqruff misses
+
+sqruff 0.44.0 cannot parse some valid statements, so it checks nothing around
+them. rasp adds the common forms of these to its grammar:
+
+- Postgres: `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `ALTER TYPE ... SET (...)`,
+  `SET STATISTICS -1`, `ADD GENERATED ... AS IDENTITY` without options, a `NOT NULL`
+  table constraint, `FROM ONLY`, `OFFSET` before `LIMIT` and with `ROWS`, event triggers,
+  access methods, operator classes and families, `ALTER OPERATOR`, `DROP OPERATOR`,
+  `COMMENT ON OPERATOR`, rules, settings of an extension such as
+  `SET hnsw.ef_search = 1`, and the operators `<~>` and `<%>` of pgvector.
+- MySQL and MariaDB: `LOCK TABLES`, `UNLOCK TABLES`, `ALTER USER`, `SHOW`, `DESCRIBE`,
+  `GRANT ... ON *.*` and `a.*`, `?` as a parameter, `MATCH ... AGAINST`, `CASE` and
+  `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
+- MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
+  statement, also without a `DELIMITER` line. A space before one of them is not reported.
+- SQLite: `INDEXED BY` and `NOT INDEXED`.
+
+## SQL: a file that sqruff cannot parse gets a second reading
+
+One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
+file. rasp then reads it once more, with two additions, in the dialect that is set
+or else in the dialects and the order of the section above. A file that sqruff can
+parse never gets this second reading, so its findings and its formatting stay
+those of sqruff.
+
+- Grammar rules for statements that the dialects of sqruff lack, for `ansi`,
+  `duckdb`, `mysql`, `mariadb`, `oracle`, `postgres`, `redshift`, `sparksql`,
+  `databricks`, `sqlite` and `tsql`. For example `CREATE NONCLUSTERED INDEX`,
+  `GRANT ALL ON db.* TO u`, `CREATE OPERATOR` or `INSERT ... ON CONFLICT` with
+  two targets. In this reading a T-SQL procedure can be called without `EXEC`
+  only at the start of a batch, and every Postgres statement needs its `;`.
+- Lines that belong to a shell and not to SQL are left out: `\connect` and other
+  commands of `psql`, `.timeout` and other commands of `sqlite3`, `DELIMITER` of
+  `mysql`, `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
+  SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
+  A command that rasp does not know, or one with SQL behind `\\`, is not left out.
+  Nor is a line of SQL*Plus with a word such as `SELECT` or `FROM`, or with a
+  bracket, outside its quotes, or a line of a PL/SQL block before its `/`.
+
+In a script with a `DELIMITER` other than `;` the second reading does two more
+things. For the delimiters `//` and `$$` the first reading does them too. sqruff takes `BEGIN` for a statement of its own and accepts a routine
+without its `END`, so rasp matches the blocks itself. When they do not match, or
+when a routine is in a `/*!50003 ... */` comment that sqruff would skip, the file
+counts as unread and the message gives the line. sqruff also has no indentation for these blocks and
+would move every line of them to the left. Inside such a routine rasp therefore
+leaves out `LT02`, and reports the other rules that move lines without fixing them.
+
+When all of this fails, the file is no template and no setting, name or driver
+points to a dialect, rasp tries the second reading in those of `postgres`,
+`sparksql` and `duckdb` that the syntax of another SQL file shows, in a folder above it or directly below one
+of those, inside the project. Without such a file, or when
+a driver in some part of the project names its database, it tries none of them:
+the grammars of sqruff also read broken SQL, so that a forgotten comma would pass
+in a dialect that the project does not use.
+
+sqruff checks a fix by parsing the changed statement again. In the second reading
+rasp makes that check with the added rules, so such a statement is formatted too.
+The loop that applies the fixes, `src/tools/sql/engine.rs`, follows that of
+sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0).
+
+A file that cannot be parsed even with the stand-ins of the next section is
+named, and `rasp lint` exits with code 1 even when nothing else is wrong. When it
+holds a tag such as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says
+that it looks like a template, with the line of the tag.
+
+## SQL: templates that no reading knows
+
+One template tag makes sqruff 0.44.0 give up on the whole file. When the second
+reading above fails too, rasp reads the file a last time, in the same dialects
+and with the same additions, and shows sqruff something of the same width in
+place of each tag and client command. That happens only when the config has no
+templater but `raw`, and when the plain text cannot be parsed or a string holds a
+template with the same quotes, such as `'{{ a('b') }}'`. The tags are `{{ a }}`,
+`{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and `{a}`.
+
+Those parts keep every byte. A fix that would change one, or move one away from
+its neighbours, is left out, and so is a rule that would do so. The warning
+`sqruff/unread` names the first tag. sqruff cannot know every name in such a
+file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11
+run there, and the warning lists them. It also names a client command that holds
+SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
+indent of their own: LT02 asks for the SQL inside them to start where it would
+without them.
+
+A mistake is still an error: no other text is skipped, and a file that cannot be
+parsed after this is reported with the line that is left. Templates that hold no
+complete SQL, such as FreeMarker files and queries without `;` between them,
+stay unread.
+
+## SQL: a name that the query does define is not reported
+
+sqruff 0.44.0 does not look into the brackets of `FROM (a JOIN b ON a.x = b.x)`,
+the form in which `pg_dump` writes every view, and reports each `a.x` and `b.x`
+with `RF01`. It does the same for `NEW` and `OLD` in the body of a trigger. rasp
+leaves out these findings. As `ansi`, sqruff reads the table of
+`SELECT a FROM ONLY t;` as an alias that nothing uses, and its fix removes the
+table. rasp neither reports nor removes it.
 
 ## SQL: a fix that would change the code is not written
 
@@ -1317,11 +1494,7 @@ b: _c_
 
 ## Markdown: the blocks inside a definition stay there
 
-Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
-
-## Markdown: front matter ends only at a line of its own
-
-A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do.
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written. That includes a line with a tag such as `<br>` directly below a list in it.
 
 With the source:
 
@@ -1339,7 +1512,219 @@ term
 : def
 
 second paragraph
+```
 
+## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
+
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+
+With the source:
+
+```text
+* TOC
+{:toc}
+
+## Install *it*
+{: #install}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+{: .wide}
+```
+
+Prettier prints:
+
+```text
+- TOC
+  {:toc}
+
+## Install _it_
+
+{: #install}
+
+| a         | b   |
+| --------- | --- |
+| 1         | 2   |
+| {: .wide} |
+```
+
+rasp prints:
+
+```text
+- TOC
+{:toc}
+
+## Install _it_
+{: #install}
+
+| a   | b   |
+| --- | --- |
+| 1   | 2   |
+{: .wide}
+```
+
+When indented text follows such a line below a list, rasp prints the list and that text as written, as it does below a template tag, because the text may belong to the last item.
+
+One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*`, or starts with a number and `)` other than `1)`, it only counts as text because the attribute line above it does, so rasp joins both lines.
+
+## Markdown: code keeps the spaces at the end of its lines
+
+Spaces at the end of a line can count in code: a line of context in a diff may hold only a space, and a backslash before a space means something else than one at the end of the line. Prettier 3.10.3 removes them from every code block that it does not format itself. rasp keeps the code as it is, in Markdown and in MDX.
+
+With the source, where `·` stands for a space:
+
+````text
+```diff
+·a
+·
+-b·
++b
+```
+````
+
+Prettier prints the following, rasp keeps the source:
+
+````text
+```diff
+·a
+
+-b
++b
+```
+````
+
+## Markdown: a heading keeps the `#` in its text
+
+Only the last run of `#` in a heading is its closing sequence. Everything before it is text. Prettier 3.10.3 prints that text without a closing sequence of its own, so the next reader takes the `#` in the text for one and drops it. rasp prints a closing `#` when the text ends in a `#` after a space, in Markdown and in MDX.
+
+The source, a heading with the text `C #`:
+
+```text
+# C # #
+```
+
+Prettier prints the following, a heading with the text `C`. rasp keeps the source:
+
+```text
+# C #
+```
+
+## HTML: Markdown inside an element stays as written
+
+Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
+
+With the source:
+
+```html
+<div class="grid cards" markdown>
+
+- one
+- two
+
+</div>
+```
+
+Prettier prints the following, which renders one paragraph:
+
+```text
+<div class="grid cards" markdown>- one - two</div>
+```
+
+rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
+
+## MDX: a file is never formatted into something MDX reads differently
+
+prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was, with a note such as `warning: page.mdx was left unformatted: formatting it would change what MDX reads`, and the exit code does not change.
+
+Text on the same line as its component gets no paragraph, text on its own line gets one. The source:
+
+```text
+<Trans>Hello <Name/>, you have {count} new messages and {rest} more to read.</Trans>
+```
+
+prettier prints the following, which wraps the text in a `<p>`. rasp leaves the block as written:
+
+```text
+<Trans>
+  Hello <Name />, you have {count} new messages and {rest} more to read.
+</Trans>
+```
+
+A code block with a blank line, indented inside a component:
+
+````text
+<Note>
+  ```js
+  start()
+
+  stop()
+  ```
+</Note>
+````
+
+prettier prints the following, which moves the end of the code block and starts a second one that never ends. rasp leaves the file as it was:
+
+````text
+<Note>
+  ```js
+  start()
+
+stop()
+
+```
+</Note>
+```
+````
+
+An empty line inside a template. The source:
+
+```text
+export const code = `
+first   line
+
+    indented
+`
+```
+
+prettier ends the export at the empty line and prints the rest as Markdown, so the string changes:
+
+```text
+export const code = `
+first   line
+
+    indented
+
+`
+```
+
+rasp reads the export to its end, as MDX 2 and 3 do, and adds only the semicolon. The same holds for an attribute such as ``<CodeBlock code={`...`} />`` and for `{...}` between two paragraphs.
+
+rasp also differs from prettier in these cases:
+
+- Code in braces, such as `{t("a  b")}` or `{a * b * c}`, is code and not prose: it is not wrapped, its spaces stay, and `*` and `_` start no emphasis. prettier prints `{t("a b")}` and `{a _ b _ c}`. When such code runs over several lines, only the indentation of its lines goes, as in prettier, and not when it holds a template, a comment or a string that crosses a line.
+
+- An underscore inside a word, as in `MAX_SIZE and _restart_`, starts no emphasis. prettier prints `MAX*SIZE and \_restart*`.
+- A block that a tab indents and that holds a template keeps its tabs, because MDX 2 and 3 take them off the lines of the template. prettier replaces the tabs with spaces, which end up in the string.
+- `*` and `_` next to a character outside of the basic plane, such as most emoji, stay as written, because MDX parsers do not agree on what they mean there.
+- An explicit `{" "}` between two elements that stand alone is kept. prettier replaces it with a plain space or a line break, which MDX 2 and 3 drop there.
+- A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
+- Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
+- A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
+- The printed file is the one a second run leaves alone. prettier needs several runs for some files.
+- A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
+
+The code in both files is compared as a syntax tree: strings, templates, regular expressions, numbers, names and comments must have exactly the same value. Only these differences are allowed, because they do not change what the code does: quotes around the same value, semicolons, trailing commas, parentheses without meaning, quotes around a property name, `{"text"}` and `"text"` as an attribute, spaces between class names in `class` and `className`, line breaks in the text of an element where JSX drops them, and the layout of CSS and GraphQL in `css`, `styled`, `gql` and `graphql` templates. Such a template, and a code block in a language that rasp formats, may differ only when formatting both versions gives the same result.
+
+Checked with remark-mdx 3.1.1.
+
+## Markdown: front matter ends only at a line of its own
+
+A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do. The one exception is the section name of an Internet-Draft, such as `--- abstract`.
+
+With the source:
+
+```text
 ---
 
 a | b
@@ -2021,60 +2406,6 @@ a
 ````
 
 Prettier prints the first line as ` ```run id:[a] b&c `. rasp prints it as written.
-
-## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
-
-Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
-
-With the source:
-
-```text
-* TOC
-{:toc}
-
-## Install *it*
-{: #install}
-
-| a | b |
-|---|---|
-| 1 | 2 |
-{: .wide}
-```
-
-Prettier prints:
-
-```text
-- TOC
-  {:toc}
-
-## Install _it_
-
-{: #install}
-
-| a         | b   |
-| --------- | --- |
-| 1         | 2   |
-| {: .wide} |
-```
-
-rasp prints:
-
-```text
-- TOC
-{:toc}
-
-## Install _it_
-{: #install}
-
-| a   | b   |
-| --- | --- |
-| 1   | 2   |
-{: .wide}
-```
-
-When indented text follows such a line below a list, rasp prints the list and that text as written, as it does below a template tag, because the text may belong to the last item.
-
-One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*`, or starts with a number and `)` other than `1)`, it only counts as text because the attribute line above it does, so rasp joins both lines.
 
 ## Vue: a function as event handler stays as written
 
