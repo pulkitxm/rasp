@@ -227,7 +227,7 @@ fn numeric(value: &Value, clause: u8, precision: usize) -> Option<String> {
 fn formatted(value: &Value, clause: u8, precision: usize, output: &mut Vec<u8>) -> Answer<()> {
     let shown = match clause {
         b's' => return show(value, output),
-        b'd' | b'f' | b'e' => numeric(value, clause, precision),
+        b'd'..=b'f' => numeric(value, clause, precision),
         b'X' => based(value, b'x').map(|text| text.to_ascii_uppercase()),
         _ => based(value, clause),
     };
