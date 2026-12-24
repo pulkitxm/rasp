@@ -197,13 +197,14 @@ fn protobuf_files_that_buf_leaves_out_are_named() {
             "syntax = \"proto3\";\npackage {package}.v1;\nmessage foo_bar {{\n  string Name = 1;\n}}\n"
         )
     };
-    let (first, second, third, fourth) = (text("a"), text("ig"), text("ex"), text("away"));
+    let (first, third, fourth) = (text("a"), text("ex"), text("away"));
+    let second = "syntax = \"proto3\";\npackage ig.v1;\nmessage foo_bar {\n";
     let v2 = "version: v2\nmodules:\n  - path: proto\n    excludes:\n      - proto/ex\nlint:\n  ignore:\n    - proto/ig\n";
     let ran = lint(
         &[
             ("buf.yaml", v2),
             ("proto/a/v1/a.proto", &first),
-            ("proto/ig/v1/b.proto", &second),
+            ("proto/ig/v1/b.proto", second),
             ("proto/ex/v1/c.proto", &third),
             ("away/v1/d.proto", &fourth),
         ],
@@ -214,26 +215,19 @@ fn protobuf_files_that_buf_leaves_out_are_named() {
         &[
             ("away/v1/d.proto", "left out by buf.yaml"),
             ("proto/ex/v1/c.proto", "left out by buf.yaml"),
-            ("proto/ig/v1/b.proto", "left out by buf.yaml"),
         ],
     );
-    assert_found(&ran.1, "proto/a/v1/a.proto");
+    assert_found(&ran.1, "proto/ig/v1/b.proto");
     let v1 = "version: v1\nbuild:\n  excludes:\n    - ex\nlint:\n  ignore:\n    - ig/v1/b.proto\n";
     let ran = lint(
         &[
             ("proto/buf.yaml", v1),
             ("proto/a/v1/a.proto", &first),
-            ("proto/ig/v1/b.proto", &second),
+            ("proto/ig/v1/b.proto", second),
             ("proto/ex/v1/c.proto", &third),
         ],
         ("RASP_BUF", &buf),
     );
-    assert_left_out(
-        &ran,
-        &[
-            ("proto/ex/v1/c.proto", "left out by buf.yaml"),
-            ("proto/ig/v1/b.proto", "left out by buf.yaml"),
-        ],
-    );
-    assert_found(&ran.1, "proto/a/v1/a.proto");
+    assert_left_out(&ran, &[("proto/ex/v1/c.proto", "left out by buf.yaml")]);
+    assert_found(&ran.1, "proto/ig/v1/b.proto");
 }

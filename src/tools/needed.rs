@@ -13,18 +13,12 @@ const RUBOCOP_LEAVES_OUT: [&str; 4] = ["node_modules/**/*", "tmp/**/*", "vendor/
 pub(super) fn to_lint(
     root: &Path,
     linter: Linter,
-    mut files: Vec<PathBuf>,
+    files: Vec<PathBuf>,
     skipped: &mut Vec<Skipped>,
 ) -> Vec<PathBuf> {
+    let mut files = in_scope(root, linter, files, skipped);
     skipped.extend(take_unusable(root, linter, &mut files));
-    let mut leave_out = |files: Vec<PathBuf>, reason: &str| {
-        skipped.extend(
-            files
-                .iter()
-                .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason)),
-        );
-    };
-    let files = match linter {
+    match linter {
         Linter::Clippy => {
             let (packaged, outside): (Vec<_>, Vec<_>) =
                 files.into_iter().partition(|file| rust::in_package(file));
@@ -36,21 +30,27 @@ pub(super) fn to_lint(
             needed
         }
         Linter::Rubocop => {
-            let (excluded, needed) = files
+            let (excluded, needed): (Vec<_>, Vec<_>) = files
                 .into_iter()
                 .partition(|file| rubocop_leaves_out(file, Some(root)));
-            leave_out(excluded, ruby::LEFT_OUT);
+            skipped.extend(left_out(root, &excluded, ruby::LEFT_OUT));
             needed
         }
         _ => files,
-    };
-    in_scope(root, linter, files, skipped)
+    }
+}
+
+fn left_out(root: &Path, files: &[PathBuf], reason: &str) -> Vec<Skipped> {
+    files
+        .iter()
+        .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason))
+        .collect()
 }
 
 pub(super) fn in_scope(
     root: &Path,
     linter: Linter,
-    files: Vec<PathBuf>,
+    mut files: Vec<PathBuf>,
     skipped: &mut Vec<Skipped>,
 ) -> Vec<PathBuf> {
     let (needed, reason) = match linter {
@@ -59,48 +59,29 @@ pub(super) fn in_scope(
             "left out by analysis_options.yaml",
         ),
         Linter::Swiftlint => (swift::in_scope(root, &files), "left out by .swiftlint.yml"),
-        Linter::Ktlint => (with_ktlint(&files), "left out by .editorconfig"),
+        Linter::Ktlint => {
+            let (disabled, needed): (Vec<_>, Vec<_>) =
+                files.into_iter().partition(|file| turns_ktlint_off(file));
+            skipped.extend(left_out(root, &disabled, "left out by .editorconfig"));
+            return needed;
+        }
         Linter::Buf => (proto::in_scope(root, &files), "left out by buf.yaml"),
         _ => return files,
     };
     if needed.len() < files.len() {
         let known: HashSet<&PathBuf> = needed.iter().collect();
-        skipped.extend(
-            files
-                .iter()
-                .filter(|file| !known.contains(file))
-                .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason)),
-        );
+        files.retain(|file| !known.contains(file));
+        skipped.extend(left_out(root, &files, reason));
     }
     needed
 }
 
-fn with_ktlint(files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut known = HashMap::new();
-    files
-        .iter()
-        .filter(|file| {
-            let is_named = std::path::absolute(file).is_ok_and(|file| {
-                file.parent()
-                    .is_some_and(|dir| names_ktlint(dir, &mut known))
-            });
-            !is_named || !turns_ktlint_off(file)
-        })
-        .cloned()
-        .collect()
-}
-
-fn names_ktlint(dir: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
-    if let Some(is_named) = known.get(dir) {
-        return *is_named;
-    }
-    let is_named = std::fs::read(dir.join(".editorconfig"))
-        .is_ok_and(|text| memchr::memmem::find(&text, b"ktlint").is_some())
-        || dir
-            .parent()
-            .is_some_and(|parent| names_ktlint(parent, known));
-    _ = known.insert(dir.to_path_buf(), is_named);
-    is_named
+pub(super) fn is_below(path: &str, folder: &str) -> bool {
+    let folder = folder.trim_start_matches("./").trim_end_matches('/');
+    matches!(folder, "" | ".")
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {

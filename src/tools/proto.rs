@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
+use super::needed::is_below;
 use super::{FileFailure, Found, run_tool};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
@@ -293,19 +294,12 @@ struct Settings {
     modules: Vec<ModuleSettings>,
     #[serde(default)]
     build: Build,
-    lint: Option<Ignored>,
 }
 
 #[derive(Default, Deserialize)]
 struct Build {
     #[serde(default)]
     excludes: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Ignored {
-    #[serde(default)]
-    ignore: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -316,46 +310,24 @@ struct ModuleSettings {
     includes: Vec<String>,
     #[serde(default)]
     excludes: Vec<String>,
-    lint: Option<Ignored>,
 }
 
 impl Settings {
     fn leaves_out(&self, path: &str) -> bool {
         let holds = |folders: &[String]| folders.iter().any(|folder| is_below(path, folder));
-        let is_ignored = |module: &str, lint: Option<&Ignored>| {
-            lint.is_some_and(|lint| {
-                lint.ignore
-                    .iter()
-                    .any(|folder| is_below(path, folder) && is_below(folder, module))
-            })
-        };
-        if self.version == "v1" {
-            return holds(&self.build.excludes) || is_ignored(".", self.lint.as_ref());
+        match self.version.as_str() {
+            "v1" => holds(&self.build.excludes),
+            "v2" => {
+                !self.modules.is_empty()
+                    && !self.modules.iter().any(|module| {
+                        is_below(path, &module.path)
+                            && !holds(&module.excludes)
+                            && (module.includes.is_empty() || holds(&module.includes))
+                    })
+            }
+            _ => false,
         }
-        if self.version != "v2" {
-            return false;
-        }
-        if self.modules.is_empty() {
-            return is_ignored(".", self.lint.as_ref());
-        }
-        self.modules
-            .iter()
-            .filter(|module| is_below(path, &module.path))
-            .all(|module| {
-                holds(&module.excludes)
-                    || (!module.includes.is_empty() && !holds(&module.includes))
-                    || is_ignored(&module.path, module.lint.as_ref().or(self.lint.as_ref()))
-            })
     }
-}
-
-fn is_below(path: &str, folder: &str) -> bool {
-    let path = path.trim_start_matches("./");
-    let folder = folder.trim_start_matches("./").trim_end_matches('/');
-    matches!(folder, "" | ".")
-        || path
-            .strip_prefix(folder)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {

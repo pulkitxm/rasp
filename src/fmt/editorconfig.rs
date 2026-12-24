@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn one_config_answers_for_every_file_and_is_read_again_when_it_changes() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("gen")).unwrap();
+        std::fs::create_dir_all(dir.path().join("gen")).unwrap();
         let (near, deep) = (dir.path().join("a.kt"), dir.path().join("gen/a.kt"));
         let config = dir.path().join(".editorconfig");
         let off = "root = true\n[*]\nktlint = disabled\n";
