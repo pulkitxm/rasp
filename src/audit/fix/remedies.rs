@@ -1860,6 +1860,7 @@ fn reaches_inside(script: &Script) -> bool {
             r"|\b(?:extract|surround)Contents\b|\.children(?:\[|\.item\b)",
             r"|(?:\.\.\.|\b(?:from|call|apply)\()[\w$.]+\.children\b",
             r"|\.(?:append|prepend|before|after|appendChild)\([^()]*\.(?:parentElement|parentNode|offsetParent)\)",
+            r"|\.(?:append|prepend|before|after|appendChild|insertBefore)\((?:this|[\w.]*\b(?:currentT|t)arget)\s*[,)]",
         ),
     )
 }

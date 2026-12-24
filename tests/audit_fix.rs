@@ -4676,6 +4676,9 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
             "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\");w.replaceWith(...w.childNodes)</script>\n"
         ),
         format!(
+            "{small}{auto}<style>aside img{{height:50px;}}</style><script>class X extends HTMLElement{{connectedCallback(){{document.querySelector(\"aside\").append(this)}}}}</script>\n"
+        ),
+        format!(
             "{small}{auto}<script>document.images[0].attributeStyleMap.set(\"height\", 1)</script>\n"
         ),
         format!(
