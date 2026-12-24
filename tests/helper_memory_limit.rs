@@ -15,6 +15,7 @@ case "$*" in
   wait
   ;;
 esac
+if [ -n "$CLEAN" ]; then echo '[]'; exit 0; fi
 printf '[{"message":"m","filepath":"%s","line":1,"column":1,"kind":"events","snippet":"","end_column":2}]' "$file"
 exit 1
 "#;
@@ -49,18 +50,25 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     let actionlint = script(tools.path().join("actionlint"), FAKE_ACTIONLINT);
     let shellcheck = script(tools.path().join("shellcheck"), "#!/bin/sh\nexit 0\n");
     let helper = tools.path().join("helper.pid");
-    let started = Instant::now();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "json", "."])
-        .current_dir(root)
-        .env("RASP_ACTIONLINT", &actionlint)
-        .env("RASP_SHELLCHECK", &shellcheck)
-        .env("RASP_NO_CACHE", "1")
-        .env("HELPER_PID", &helper)
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert!(started.elapsed() < Duration::from_secs(20));
+    let lint = |clean: &str| {
+        let started = Instant::now();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_ACTIONLINT", &actionlint)
+            .env("RASP_SHELLCHECK", &shellcheck)
+            .env("RASP_NO_CACHE", "1")
+            .env("HELPER_PID", &helper)
+            .env("CLEAN", clean)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(started.elapsed() < Duration::from_secs(20));
+        output
+    };
+    let clean = lint("1");
+    assert_eq!(clean.status.code(), Some(1));
+    let output = lint("");
     let report: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
     let files: Vec<&str> = report["diagnostics"]

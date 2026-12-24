@@ -145,6 +145,8 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
         ("java/src/main/proto/t/user.proto", user),
     ]);
     let (code, found, failed) = lint(&root, &["java"]);
+    assert_eq!(code, Some(1));
+    let (code, ..) = lint(&root, &["--exit-zero", "java"]);
     assert_eq!(code, Some(0));
     assert!(found.is_empty(), "{found:?}");
     assert_eq!(

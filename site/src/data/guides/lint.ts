@@ -307,7 +307,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, or oxlint found more warnings than `--max-warnings` allows.",
+                "At least one linter found an error, or oxlint found more warnings than `--max-warnings` allows, or buf, `dart analyze`, ShellCheck or actionlint could not check a file, for example one whose import is not in the project or one that needs more memory than the limit. rasp names the file and the reason.",
               ],
               [
                 "`2`",

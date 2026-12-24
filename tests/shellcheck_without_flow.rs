@@ -6,7 +6,7 @@ use std::process::Command;
 
 fn comment(line: usize, code: usize) -> String {
     format!(
-        r#"{{"file":"deep flow.sh","line":{line},"endLine":{line},"column":1,"endColumn":2,"level":"warning","code":{code},"message":"found","fix":null}}"#
+        r#"{{"file":"deep flow.sh","line":{line},"endLine":{line},"column":1,"endColumn":2,"level":"info","code":{code},"message":"found","fix":null}}"#
     )
 }
 
@@ -69,6 +69,7 @@ fn a_script_whose_data_flow_is_too_large_is_linted_without_it() {
             ],
             "run {run}"
         );
+        assert_eq!(output.status.code(), Some(1), "run {run}");
     }
 }
 

@@ -48,6 +48,8 @@ fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
         .output()
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let complete = report["failed"].as_array().unwrap().is_empty();
+    assert_eq!(output.status.success(), complete, "{report}");
     let texts = |list: &str, key: &str| -> Vec<String> {
         report[list]
             .as_array()

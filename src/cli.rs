@@ -1775,6 +1775,9 @@ impl External {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
+            || skipped
+                .iter()
+                .any(|(linter, error)| tools::left_unchecked(*linter, error))
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }
