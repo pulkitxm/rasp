@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
-use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -20,6 +19,7 @@ use crate::fmt::Left;
 mod blocks;
 mod client;
 mod config;
+mod cover;
 mod dialect;
 mod engine;
 mod fixed;
@@ -317,6 +317,7 @@ fn fix_until_it_stays(
 
 const MOST_RUNS: usize = 5;
 
+const UNREAD: &str = "sqruff/unread";
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -373,10 +374,8 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         settings: settings.clone(),
         used_for: Use::Lint,
     };
-    let failure = |setup: &Setup, result: &LintedFile| {
-        let failed = result.has_parse_or_templating_errors();
-        failed.then(|| setup.unparsed(result.violations()))
-    };
+    let failure =
+        |setup: &Setup, result: &Checked| result.has_errors().then(|| setup.unparsed(result.all()));
     let read = |setup: &Setup, _: &Settings| setup.lint(file, &text);
     let (result, failed) = reader.read(read, failure)?;
     let chosen = dialect::remembered(file);
@@ -388,10 +387,14 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let misfires = |rule: &str| {
         chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
     };
+    linted.found.extend(result.unread.iter().map(|part| {
+        let place = (part.line, part.column);
+        let message = part.message.clone();
+        found(UNREAD.to_owned(), Severity::Warn, place, message)
+    }));
     linted.found.extend(
         result
             .violations()
-            .iter()
             .filter(|violation| !misfires(violation.rule_code()))
             .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
             .map(|violation| {
@@ -404,7 +407,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
                     format!("sqruff/{}", violation.rule_code()),
                     severity,
                     (violation.line_no, violation.line_pos),
-                    violation.description.clone(),
+                    result.message(violation),
                 )
             }),
     );

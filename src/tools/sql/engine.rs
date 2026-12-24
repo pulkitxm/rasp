@@ -19,6 +19,7 @@ use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
+use super::cover::changes_a_cover;
 use super::fixed::UNPARSABLE;
 use super::forms;
 use super::noqa::Noqa;
@@ -197,6 +198,7 @@ pub(super) struct Fixer<'a> {
     pub(super) rules: &'a [ErasedRule],
     pub(super) no_grammar: &'a Dialect,
     pub(super) reads_again: bool,
+    pub(super) is_covered: bool,
     pub(super) passes: usize,
 }
 
@@ -297,6 +299,9 @@ impl Fixer<'_> {
             tree.clone(),
             config,
             &mut |result| {
+                if self.is_covered && result.fixes.iter().any(changes_a_cover) {
+                    return;
+                }
                 if noqa
                     .as_ref()
                     .is_some_and(|noqa| !noqa.allows(rule, &result))

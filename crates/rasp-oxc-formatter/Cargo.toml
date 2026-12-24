@@ -118,7 +118,6 @@ byte_char_slices = "allow"
 question_mark = "allow"
 ifs_as_logical_ops = "allow"
 new_instead_of_clear = "allow"
-try_from_instead_of_from_str = "allow"
 cargo = { level = "warn", priority = -1 }
 multiple_crate_versions = "allow"
 

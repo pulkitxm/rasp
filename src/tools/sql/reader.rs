@@ -57,6 +57,21 @@ impl<T> Attempts<'_, T> {
     }
 
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
+        let settings = config::read_more(self.reader.settings_for(choice));
+        self.read_further(choice, settings, |_, _| true)
+    }
+
+    fn read_with_covers(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
+        let settings = config::with_covers(self.reader.settings_for(choice));
+        self.read_further(choice, settings, Setup::has_covers)
+    }
+
+    fn read_further(
+        &mut self,
+        choice: Option<&Choice>,
+        settings: Settings,
+        helps: impl Fn(&Setup, &str) -> bool,
+    ) -> Result<Option<T>> {
         let Reader {
             path,
             text,
@@ -66,14 +81,17 @@ impl<T> Attempts<'_, T> {
         if self.reader.is_too_large_as_a_whole() {
             return Ok(None);
         }
-        let settings = config::read_more(self.reader.settings_for(choice));
         let settings = with_parameters(path, text, &settings).unwrap_or(settings);
         let setup = Setup::of(settings.clone(), text, used_for)?;
+        if !helps(&setup, text) {
+            return Ok(None);
+        }
         let Some(line) = setup.unread_line(path, text)? else {
             return Ok(self.read(&settings)?.ok());
         };
         let is_refused = line == usize::MAX;
-        let is_further = |most: &Furthest| self.is_a_guess && !is_refused && line > most.line;
+        let moves_on = self.is_a_guess || setup.uses_covers();
+        let is_further = |most: &Furthest| moves_on && !is_refused && line > most.line;
         if self.furthest.as_ref().is_none_or(is_further) {
             self.furthest = Some(Furthest {
                 line,
@@ -85,6 +103,26 @@ impl<T> Attempts<'_, T> {
     }
 
     fn search(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
+        if let Some(found) = self.search_whole(signs, failed)? {
+            return Ok(Some(found));
+        }
+        if failed.too_large {
+            return Ok(None);
+        }
+        for choice in &signs.choices {
+            if let Some(result) = self.read_with_covers(Some(choice))? {
+                return Ok(Some((result, Some(choice.clone()))));
+            }
+        }
+        if (self.is_set || self.is_a_guess)
+            && let Some(result) = self.read_with_covers(None)?
+        {
+            return Ok(Some((result, None)));
+        }
+        Ok(None)
+    }
+
+    fn search_whole(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
         for choice in &signs.choices {
             match self.read(&self.reader.settings_for(Some(choice)))? {
                 Ok(result) => return Ok(Some((result, Some(choice.clone())))),
@@ -173,9 +211,6 @@ impl Reader<'_> {
         } = self;
         dialect::forget(path);
         let (result, failed) = self.once(settings, &read, &failure)?;
-        let Some(failed) = failed else {
-            return Ok((result, None));
-        };
         let is_set = config::sets_dialect(settings) || config::names_dialect(text);
         let mut attempts = Attempts {
             reader: self,
@@ -185,6 +220,11 @@ impl Reader<'_> {
             is_a_guess: false,
             reasons: HashMap::new(),
             furthest: None,
+        };
+        let Some(failed) = failed else {
+            let is_misread = Setup::of(settings.clone(), text, self.used_for)?.splits_a_tag(text);
+            let covered = is_misread.then(|| attempts.read_with_covers(None));
+            return Ok((covered.transpose()?.flatten().unwrap_or(result), None));
         };
         let signs = if is_set {
             Signs::none()

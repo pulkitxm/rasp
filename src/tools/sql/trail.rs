@@ -127,7 +127,8 @@ fn is_filled_in(token: &ErasedSegment) -> bool {
             .templated_file
             .templated()
             .get(marker.templated_slice.clone());
-        shown == Some(token.raw().as_str()) && marker.source_str() != token.raw()
+        shown == Some(token.raw().as_str())
+            && (marker.source_str() != token.raw() || !marker.is_literal())
     })
 }
 

@@ -242,11 +242,7 @@ fn a_dialect_that_misreads_a_file_is_not_chosen() {
             for used_for in [Use::Lint, Use::Fix, Use::Format] {
                 let setup = Setup::of(settings.clone(), text, used_for).unwrap();
                 let result = setup.lint(Path::new("a.sql"), text).unwrap();
-                assert_eq!(
-                    result.has_parse_or_templating_errors(),
-                    fails,
-                    "{kind:?}: {text}"
-                );
+                assert_eq!(result.has_errors(), fails, "{kind:?}: {text}");
             }
         }
     }

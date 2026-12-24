@@ -17,6 +17,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
+use super::cover::is_name_of_a_hole;
 use super::indents::{after_a_gap, indented_as_if_split};
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
@@ -253,6 +254,12 @@ pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
         .collect()
 });
 
+fn is_a_hole(segment: &ErasedSegment) -> bool {
+    let is_a_name =
+        |segment: &ErasedSegment| segment.is_templated() && is_name_of_a_hole(segment.raw());
+    is_a_name(segment) || segment.segments().iter().any(is_a_name)
+}
+
 #[derive(Debug)]
 struct Guarded(ErasedRule);
 
@@ -279,7 +286,8 @@ impl Guarded {
             });
             results
         };
-        if is_templated(context) {
+        let templater = context.config.get("templater", "core");
+        if is_templated(context) && templater.as_string() == Some("placeholder") {
             judge(&context.segment)
         } else {
             indented_as_if_split(&context.segment, context.tables, judge)
@@ -355,6 +363,7 @@ impl Rule for Guarded {
         }
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
+            code if code.starts_with("CP") && is_a_hole(&context.segment) => Vec::new(),
             code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
             "ST02"
                 if context.segment.raw().contains(';')
