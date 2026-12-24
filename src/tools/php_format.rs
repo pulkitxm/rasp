@@ -14,7 +14,7 @@ use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
 use mago_span::HasSpan as _;
 use mago_syntax::cst::{
-    Access, Argument, ArgumentList, Construct, Expression, Literal, Node, PartialArgument, Program,
+    Access, Argument, ArgumentList, Call, Construct, Expression, Literal, Node, Program,
 };
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
@@ -433,11 +433,19 @@ fn too_deep(program: &Program<'_>, text: &[u8], width: usize) -> Option<String> 
         }
         let copies = copies.saturating_mul(match node {
             Node::ArgumentList(list) => {
-                let values: Vec<_> = list.arguments.iter().map(|one| Some(one.value())).collect();
+                let values: Vec<_> = list
+                    .arguments
+                    .iter()
+                    .map(|one| (one.start_offset(), Some(one.value())))
+                    .collect();
                 copies_of(&values, text, width)
             }
             Node::PartialArgumentList(list) => {
-                let values: Vec<_> = list.arguments.iter().map(PartialArgument::value).collect();
+                let values: Vec<_> = list
+                    .arguments
+                    .iter()
+                    .map(|one| (one.start_offset(), one.value()))
+                    .collect();
                 copies_of(&values, text, width)
             }
             _ => 1,
@@ -481,17 +489,39 @@ fn misread(node: Node<'_, '_>) -> Option<&'static str> {
     .then_some("mago would remove parentheses that PHP needs around a number or an `exit`")
 }
 
-fn copies_of(values: &[Option<&Expression<'_>>], text: &[u8], width: usize) -> u64 {
+fn copies_of(values: &[(u32, Option<&Expression<'_>>)], text: &[u8], width: usize) -> u64 {
     match values {
-        [Some(only)] if breaks(only) => 1,
-        [Some(first), Some(last)]
+        [(start, Some(only))] if hugs(only) && !commented(*start, only, text) => 1,
+        [(_, Some(first)), (_, Some(last))]
             if breaks(last) && (breaks(first) || fits_on_a_line(first, width)) =>
         {
             1
         }
-        [Some(first), _] if may_break(first, text) => 3,
-        [.., Some(last)] if may_break(last, text) => 2,
+        [(_, Some(first)), _] if may_break(first, text) => 3,
+        [.., (_, Some(before)), (_, Some(last))] if before.node_kind() == last.node_kind() => 1,
+        [.., (_, Some(last))] if may_break(last, text) => 2,
         _ => 1,
+    }
+}
+
+fn commented(start: u32, value: &Expression<'_>, text: &[u8]) -> bool {
+    text.get(start as usize..value.start_offset() as usize)
+        .is_none_or(|before| before.iter().any(|byte| matches!(byte, b'/' | b'#')))
+}
+
+fn hugs(value: &Expression<'_>) -> bool {
+    let list = match value {
+        Expression::Call(Call::Function(call)) => &call.argument_list,
+        Expression::Call(Call::StaticMethod(call)) => &call.argument_list,
+        _ => return breaks(value),
+    };
+    match list.arguments.as_slice() {
+        [] => false,
+        [only] => !matches!(
+            only.value(),
+            Expression::Call(inner) if inner.get_argument_list().arguments.is_empty()
+        ),
+        _ => true,
     }
 }
 
@@ -512,7 +542,29 @@ fn fits_on_a_line(value: &Expression<'_>, width: usize) -> bool {
         Expression::Literal(Literal::String(string)) => {
             string.raw.len() < width && !string.raw.contains(&b'\n')
         }
+        Expression::Parenthesized(inner) => fits_on_a_line(inner.expression, width),
+        Expression::UnaryPrefix(operation) => fits_on_a_line(operation.operand, width),
+        Expression::Binary(operation) => {
+            fits_on_a_line(operation.lhs, width) && fits_on_a_line(operation.rhs, width)
+        }
+        Expression::ArrayAccess(access) => {
+            fits_on_a_line(access.array, width) && fits_on_a_line(access.index, width)
+        }
+        Expression::Call(call) if call.get_argument_list().arguments.is_empty() => match call {
+            Call::Function(call) => fits_on_a_line(call.function, width),
+            Call::Method(call) => call.method.is_identifier() && fits_on_a_line(call.object, width),
+            Call::NullSafeMethod(call) => {
+                call.method.is_identifier() && fits_on_a_line(call.object, width)
+            }
+            Call::StaticMethod(call) => {
+                call.method.is_identifier() && fits_on_a_line(call.class, width)
+            }
+        },
         Expression::Literal(_)
+        | Expression::Static(_)
+        | Expression::Parent(_)
+        | Expression::Self_(_)
+        | Expression::Identifier(_)
         | Expression::Variable(_)
         | Expression::ConstantAccess(_)
         | Expression::MagicConstant(_)

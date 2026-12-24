@@ -218,6 +218,7 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         ("chain", "f(fn($x) => $a->b()->c()->d(", "))"),
         ("partial", "f(?, 1, function () { return ", "; })"),
         ("written", "f($a, g(\n$b, ", "))"),
+        ("noted", "f(x: /* c */ [", "])"),
         ("coalesce", "($a->c(new class(", ") {}) ?? 1)"),
     ];
     let nested = |(_, open, close): (&str, &str, &str), depth: usize| {
@@ -279,6 +280,33 @@ fn nested_blocks_with_many_calls_are_formatted() {
         (
             "tests.php",
             routes(5, 1000, "describe('a',function(){\n", "});\n"),
+        ),
+        (
+            "html.php",
+            routes(
+                0,
+                1,
+                "",
+                &format!(
+                    "return {}{}{};",
+                    "h('div',['class'=>'a'],[".repeat(9),
+                    "h('p',['class'=>'a'],['text']),".repeat(100),
+                    "])".repeat(9)
+                ),
+            ),
+        ),
+        (
+            "names.php",
+            routes(9, 300, "it('a'.$b,function(){\n", "});\n"),
+        ),
+        (
+            "fields.php",
+            format!(
+                "<?php\n{}{}{};\n",
+                "$a->add(Group::make('a',[".repeat(12),
+                "Field::make('x')->label('b'),".repeat(60),
+                "]))".repeat(12)
+            ),
         ),
         ("list.php", format!("<?php\n$a=array_merge([{list}],$b);\n")),
     ];
