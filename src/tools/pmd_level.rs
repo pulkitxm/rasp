@@ -224,6 +224,7 @@ mod tests {
             ("enum A { B } \u{1};", None),
         ] {
             let before = text.split('\u{1}').next().unwrap();
+            let before = before.replace("\r\n", "\n").replace('\r', "\n");
             let last = before.trim_start_matches('\u{feff}').rsplit('\n').next();
             let problem = Problem {
                 place: Some((
