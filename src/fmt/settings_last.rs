@@ -1,36 +1,42 @@
+use std::path::PathBuf;
+
+use anyhow::Result;
+use rayon::prelude::*;
+
+use super::discover::Resolver;
+use super::{Kind, Mode};
+
 const NAMED: &[&str] = &[
     "analysis_options.yaml",
-    "biome.json",
-    "biome.jsonc",
     "buf.gen.yaml",
     "buf.work.yaml",
     "buf.yaml",
     "composer.json",
     "package.json",
-    "package.yaml",
-    "pnpm-workspace.yaml",
     "pubspec.yaml",
 ];
 
-const NAMED_WITH_ANY_EXTENSION: &[&str] = &["astro.config.", "oxfmt.config.", "prettier.config."];
-
-const SHARED: &[&str] = &["biome", "oxfmt", "prettier"];
-
-const SITES: &[&str] = &["mkdocs", "zensical"];
-
 pub(super) fn holds_settings(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    name.starts_with('.')
-        || match super::extension(name).as_str() {
-            "toml" => true,
-            "json" | "jsonc" | "json5" => SHARED.iter().any(|tool| rel.contains(tool)),
-            "yaml" | "yml" => SITES.iter().any(|start| name.starts_with(start)),
-            _ => false,
-        }
+    (name.starts_with('.') && !name.starts_with(".pnp."))
+        || super::extension(name) == "toml"
         || NAMED.contains(&name)
-        || NAMED_WITH_ANY_EXTENSION
-            .iter()
-            .any(|start| name.starts_with(start))
+}
+
+pub(super) fn read_before_writing(
+    resolver: &Resolver,
+    mode: &Mode,
+    files: &[(PathBuf, String, Kind)],
+) -> Result<()> {
+    if !cfg!(windows) || !mode.write {
+        return Ok(());
+    }
+    super::on_large_stacks(|| {
+        files
+            .par_iter()
+            .filter(|(_, _, kind)| !matches!(kind, Kind::External(_)))
+            .for_each(|(path, _, kind)| drop(resolver.resolve(path, kind.group())));
+    })
 }
 
 #[cfg(test)]
@@ -46,15 +52,9 @@ mod tests {
             ".clang-format",
             ".rubocop.yml",
             "pyproject.toml",
-            "crates/a/rustfmt.toml",
-            "prettier.config.mjs",
+            "crates/a/rustfmt.TOML",
             "proto/buf.yaml",
             "app/analysis_options.yaml",
-            "web/astro.config.mjs",
-            "pnpm-workspace.yaml",
-            "mkdocs.insiders.yml",
-            "config/biome-base.json",
-            "packages/prettier-config/index.json",
         ] {
             assert!(holds_settings(rel), "{rel}");
         }
@@ -62,8 +62,7 @@ mod tests {
             "src/app.ts",
             ".github/workflows/ci.yml",
             "data/a.json",
-            "docs/biome.md",
-            "docs/mkdocs.md",
+            ".pnp.cjs",
         ] {
             assert!(!holds_settings(rel), "{rel}");
         }

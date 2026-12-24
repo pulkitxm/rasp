@@ -799,11 +799,9 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
-    let (settings, files): (Files, Files) = files
-        .into_iter()
-        .partition(|(_, rel, _)| mode.write && settings_last::holds_settings(rel));
     let (c_family, files) = split_small_c_family(files);
     let results = result_cache(request.root, mode);
+    let is_last = |rel: &str| mode.write && settings_last::holds_settings(rel);
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         let count = done.fetch_add(1, Ordering::Relaxed) + 1;
         if count.is_multiple_of(64) {
@@ -818,6 +816,14 @@ pub(crate) fn run(
         }
         uncached(resolver, mode, path, rel, *kind)
     };
+    let pass = |last: bool| {
+        files
+            .par_iter()
+            .enumerate()
+            .filter(move |(_, (_, rel, _))| is_last(rel) == last)
+            .filter_map(|(index, file)| Some((index, format_one(file)?)))
+    };
+    settings_last::read_before_writing(resolver, mode, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -825,16 +831,16 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let outcomes: Result<Outcomes> = on_large_stacks(|| {
-            files
-                .par_iter()
-                .filter_map(format_one)
+        let outcomes = on_large_stacks(|| {
+            pass(false)
                 .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
                     progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
                     let tool = crate::tools::Formatter::ClangFormat;
                     format_batch(tool, batch, mode, &caches, resolver.external())
+                        .into_iter()
+                        .map(|outcome| (usize::MAX, outcome))
                 }))
-                .collect()
+                .collect::<Vec<_>>()
         });
         let batched: Outcomes = handles
             .into_iter()
@@ -847,16 +853,9 @@ pub(crate) fn run(
         (outcomes, batched)
     });
     let mut outcomes = outcomes?;
-    if !settings.is_empty() {
-        outcomes.extend(on_large_stacks(|| {
-            settings
-                .par_iter()
-                .for_each(|(path, _, kind)| drop(resolver.resolve(path, kind.group())));
-            settings
-                .par_iter()
-                .filter_map(format_one)
-                .collect::<Outcomes>()
-        })?);
+    if files.iter().any(|(_, rel, _)| is_last(rel)) {
+        outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
+        outcomes.sort_by_key(|(index, _)| *index);
     }
     progress(total);
     let mut report = Report {
@@ -865,7 +864,8 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
+    let outcomes = outcomes.into_iter().map(|(_, outcome)| outcome);
+    for (outcome, trace) in outcomes.chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
