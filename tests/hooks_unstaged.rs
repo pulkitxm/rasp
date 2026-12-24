@@ -268,3 +268,358 @@ fn unstaged_work_comes_back_when_the_fixes_cannot_be_staged() {
     );
     nothing_left(dir);
 }
+
+fn kept(dir: &Path) -> Vec<String> {
+    let mut texts = Vec::new();
+    let mut left = vec![dir.join(".git/rasp-kept")];
+    while let Some(path) = left.pop() {
+        if path.is_dir() {
+            left.extend(
+                std::fs::read_dir(path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+        } else if let Ok(text) = std::fs::read_to_string(path) {
+            texts.push(text);
+        }
+    }
+    texts
+}
+
+#[test]
+fn a_save_while_a_hook_runs_is_never_lost() {
+    let typed = "line 9 typed while the hook ran\n";
+    for run in ["exit 1", "true"] {
+        let dir = project("sh ./hook.sh", &[], "");
+        let dir = dir.path();
+        put(dir, "a.txt", &lines());
+        commit_all(dir);
+        let staged = lines().replace("line 2\n", "line two\n");
+        put(dir, "a.txt", &staged);
+        stage(dir, "a.txt");
+        let unstaged = staged.replace("line 9\n", "line nine\n");
+        put(dir, "a.txt", &unstaged);
+        let saved = staged.replace("line 9\n", typed);
+        put(dir, "typed.txt", &saved);
+        put(dir, "hook.sh", &format!("cp typed.txt a.txt\n{run}\n"));
+        let out = hook(dir);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+        if run == "true" {
+            assert!(
+                stderr.contains("the staged version has the changes"),
+                "{stderr}"
+            );
+            assert_eq!(git(dir, &["show", ":a.txt"]), saved);
+        } else {
+            assert_eq!(kept(dir), [saved.as_str()], "{stderr}");
+            drop(hook(dir));
+            assert_eq!(kept(dir), [saved.as_str()], "the same text again");
+            assert_eq!(git(dir, &["show", ":a.txt"]), staged);
+        }
+    }
+}
+
+#[test]
+fn a_save_far_from_the_unstaged_work_is_joined_with_it() {
+    let dir = project("sh ./hook.sh", &[], "");
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    commit_all(dir);
+    let staged = lines().replace("line 2\n", "line two\n");
+    put(dir, "a.txt", &staged);
+    stage(dir, "a.txt");
+    put(dir, "a.txt", &staged.replace("line 9\n", "line nine\n"));
+    put(dir, "typed.txt", &staged.replace("line 5\n", "line five\n"));
+    put(dir, "hook.sh", "cp typed.txt a.txt\nexit 1\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert_eq!(
+        get(dir, "a.txt"),
+        staged
+            .replace("line 9\n", "line nine\n")
+            .replace("line 5\n", "line five\n")
+    );
+    nothing_left(dir);
+}
+
+#[test]
+fn a_save_while_the_files_are_set_aside_is_never_lost() {
+    let dir = project(
+        "sh ./hook.sh",
+        &[("filter.slow.smudge", "sh ./slow.sh")],
+        "*.nb filter=slow\n",
+    );
+    let dir = dir.path();
+    put(dir, "slow.sh", "cat\n");
+    for file in ["a.txt", "b.nb"] {
+        put(dir, file, &lines());
+    }
+    commit_all(dir);
+    let staged = lines().replace("line 2\n", "line two\n");
+    let unstaged = staged.replace("line 9\n", "line nine\n");
+    for file in ["a.txt", "b.nb"] {
+        put(dir, file, &staged);
+        stage(dir, file);
+        put(dir, file, &unstaged);
+    }
+    put(dir, "slow.sh", "cat\necho typed > a.txt\n");
+    put(dir, "hook.sh", "touch ran\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(!dir.join("ran").exists(), "{stderr}");
+    assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+    assert_eq!(get(dir, "b.nb"), unstaged, "{stderr}");
+    assert_eq!(git(dir, &["show", ":a.txt"]), staged);
+    assert_eq!(kept(dir), ["typed\n"], "{stderr}");
+    assert!(stderr.contains("rasp-kept"), "{stderr}");
+}
+
+#[test]
+fn unstaged_work_comes_back_when_git_cannot_compare_the_files() {
+    let dir = project(
+        "sh ./hook.sh",
+        &[
+            ("filter.json.clean", "sh ./clean.sh"),
+            ("filter.json.smudge", "cat"),
+            ("filter.json.required", "true"),
+        ],
+        "*.nb filter=json\n",
+    );
+    let dir = dir.path();
+    put(dir, "clean.sh", "cat\n");
+    let unstaged = lines().replace("line 9\n", "line nine\n");
+    for file in ["a.txt", "b.nb"] {
+        put(dir, file, &lines());
+    }
+    commit_all(dir);
+    for file in ["a.txt", "b.nb"] {
+        put(dir, file, &lines().replace("line 2\n", "line two\n"));
+        stage(dir, file);
+        put(dir, file, &unstaged);
+    }
+    put(
+        dir,
+        "hook.sh",
+        "echo broken > b.nb\necho 'exit 1' > clean.sh\nexit 1\n",
+    );
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+    assert_eq!(get(dir, "b.nb"), unstaged, "{stderr}");
+    assert!(!dir.join(".git/rasp-unstaged").exists(), "{stderr}");
+    assert_eq!(kept(dir), ["broken\n"], "{stderr}");
+}
+
+#[test]
+fn a_staged_file_that_was_deleted_leaves_nothing_behind() {
+    let dir = project(
+        "\"$RASP_BIN\" check --fix --rule trailing-whitespace {staged_files}",
+        &[],
+        "",
+    );
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    commit_all(dir);
+    put(dir, "b.txt", "one  \n");
+    stage(dir, "b.txt");
+    std::fs::remove_file(dir.join("b.txt")).unwrap();
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!dir.join("b.txt").exists(), "{stderr}");
+    assert_eq!(git(dir, &["show", ":b.txt"]), "one\n");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_save_that_a_filter_hides_from_git_is_kept() {
+    for (hook_ends, unstaged) in [("exit 1", "line 13\n"), ("exit 0", "line 13\noutput OLD\n")] {
+        let dir = project("sh ./hook.sh", &[STRIP], "*.nb filter=strip -text\n");
+        let dir = dir.path();
+        put(dir, "a.nb", &lines());
+        commit_all(dir);
+        let staged = lines().replace("line 12\n", "line twelve\n");
+        put(dir, "a.nb", &staged);
+        stage(dir, "a.nb");
+        let unstaged = [&staged, unstaged].concat();
+        put(dir, "a.nb", &unstaged);
+        let typed = [&staged, "output HOURS\n"].concat();
+        put(dir, "typed", &typed);
+        put(dir, "hook.sh", &format!("cp typed a.nb\n{hook_ends}\n"));
+        let out = hook(dir);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+        assert_eq!(kept(dir), [typed], "{stderr}");
+        assert!(stderr.contains("rasp-kept"), "{stderr}");
+        assert!(!out.status.success(), "{stderr}");
+    }
+}
+
+#[test]
+fn a_save_while_the_files_are_set_aside_that_a_filter_hides_is_kept() {
+    let dir = project(
+        "touch ran",
+        &[STRIP, ("filter.slow.smudge", "sh ./slow.sh")],
+        "*.nb filter=strip -text\n*.z filter=slow -text\n",
+    );
+    let dir = dir.path();
+    put(dir, "slow.sh", "cat\n");
+    let staged = lines().replace("line 2\n", "line two\n");
+    let unstaged = [&staged, "line 13\n"].concat();
+    for text in [&lines(), &staged] {
+        for file in ["a.nb", "b.z"] {
+            put(dir, file, text);
+        }
+        commit_or_stage(dir, *text == staged);
+    }
+    for file in ["a.nb", "b.z"] {
+        put(dir, file, &unstaged);
+    }
+    let typed = [&staged, "output HOURS\n"].concat();
+    put(dir, "typed", &typed);
+    put(dir, "slow.sh", "cat\ncp typed a.nb\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(!dir.join("ran").exists(), "{stderr}");
+    assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+    assert_eq!(get(dir, "b.z"), unstaged, "{stderr}");
+    assert_eq!(kept(dir), [typed], "{stderr}");
+}
+
+fn commit_or_stage(dir: &Path, only_stage: bool) {
+    if only_stage {
+        stage(dir, ".");
+    } else {
+        commit_all(dir);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_partly_staged_link_and_a_name_like_a_git_stage_come_back() {
+    use std::os::unix::fs::symlink;
+
+    let dir = project("true", &[], "*.txt text eol=crlf\n");
+    let dir = dir.path();
+    put(dir, "a.txt", "other\n");
+    put(dir, "0:a.txt", &lines());
+    symlink("one", dir.join("link")).unwrap();
+    commit_all(dir);
+    put(dir, "0:a.txt", &lines().replace("line 2\n", "line two\n"));
+    std::fs::remove_file(dir.join("link")).unwrap();
+    symlink("two", dir.join("link")).unwrap();
+    stage(dir, "0:a.txt");
+    stage(dir, "link");
+    let unstaged = lines().replace("line 9\n", "line nine\n");
+    put(dir, "0:a.txt", &unstaged);
+    std::fs::remove_file(dir.join("link")).unwrap();
+    symlink("three", dir.join("link")).unwrap();
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert_eq!(get(dir, "0:a.txt"), unstaged);
+    let link = std::fs::read_link(dir.join("link")).unwrap();
+    assert_eq!(link.to_str(), Some("three"));
+    nothing_left(dir);
+}
+
+#[test]
+fn a_staged_file_in_a_folder_that_was_deleted_leaves_no_folder() {
+    let dir = project("true", &[], "");
+    let dir = dir.path();
+    std::fs::create_dir_all(dir.join("sub/deep")).unwrap();
+    put(dir, "sub/deep/b.txt", "one\n");
+    stage(dir, "sub/deep/b.txt");
+    std::fs::remove_dir_all(dir.join("sub")).unwrap();
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!dir.join("sub").exists(), "{stderr}");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_file_in_the_place_of_a_staged_folder_is_left_alone() {
+    let dir = project("touch ran", &[], "");
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    commit_all(dir);
+    put(dir, "a.txt", "staged\n");
+    std::fs::create_dir_all(dir.join("d")).unwrap();
+    put(dir, "d/x", "hi\n");
+    stage(dir, "a.txt");
+    stage(dir, "d/x");
+    put(dir, "a.txt", "unstaged\n");
+    std::fs::remove_dir_all(dir.join("d")).unwrap();
+    put(dir, "d", "file\n");
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("is not a folder any more"), "{stderr}");
+    assert!(!dir.join("ran").exists(), "{stderr}");
+    assert_eq!(get(dir, "d"), "file\n");
+    assert_eq!(get(dir, "a.txt"), "unstaged\n");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_filter_that_answers_differently_each_time_does_not_stop_a_commit() {
+    let dir = project(
+        "true",
+        &[
+            ("filter.stamp.clean", "sed s/@.*@/@@/"),
+            ("filter.stamp.smudge", "sh ./stamp.sh"),
+        ],
+        "*.nb filter=stamp\n",
+    );
+    let dir = dir.path();
+    put(
+        dir,
+        "stamp.sh",
+        "echo >> .git/calls\nsed \"s/@@/@$(wc -l < .git/calls | tr -d ' ')@/\"\n",
+    );
+    let text = ["@@\n", &lines()].concat();
+    put(dir, "a.nb", &text);
+    commit_all(dir);
+    put(dir, "a.nb", &text.replace("line 2\n", "line two\n"));
+    stage(dir, "a.nb");
+    let unstaged = text.replace("line 9\n", "line nine\n");
+    put(dir, "a.nb", &unstaged);
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert_eq!(get(dir, "a.nb"), unstaged, "{stderr}");
+    nothing_left(dir);
+}
+
+#[test]
+fn a_fix_in_a_file_with_an_id_is_not_taken_for_a_save() {
+    let dir = project(
+        "sed \"s/^line 9$/line fixed/\" {staged_files} > out && cp out {staged_files}",
+        &[],
+        "*.txt ident\n",
+    );
+    let dir = dir.path();
+    let text = ["$Id$ $$Id$$\n", &lines()].concat();
+    put(dir, "a.txt", &text);
+    commit_all(dir);
+    put(dir, "a.txt", &text.replace("line 2\n", "line two\n"));
+    stage(dir, "a.txt");
+    let unstaged = text.replace("line 9\n", "line nine\n");
+    put(dir, "a.txt", &unstaged);
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("only the staged version has the changes"),
+        "{stderr}"
+    );
+    assert_eq!(get(dir, "a.txt"), unstaged, "{stderr}");
+    assert!(git(dir, &["show", ":a.txt"]).contains("line fixed"));
+    nothing_left(dir);
+}

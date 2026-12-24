@@ -94,6 +94,22 @@ fn committed(dir: &Path, path: &str) -> String {
 }
 
 #[test]
+fn an_uninstall_that_was_stopped_half_way_can_be_finished() {
+    let dir = repo("[hooks.pre-commit]\ncommands = [{ run = \"true\" }]\n");
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho old\n").unwrap();
+    let forced = rasp(dir.path(), &["hooks", "install", "--force"]);
+    assert_eq!(forced.status.code(), Some(0), "{}", text(&forced.stderr));
+    std::fs::remove_file(&hook).unwrap();
+    let again = rasp(dir.path(), &["hooks", "uninstall"]);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+    let restored = read(dir.path(), ".git/hooks/pre-commit");
+    assert!(restored.contains("echo old"), "{restored}");
+    assert!(!dir.path().join(".git/hooks/pre-commit.pre-rasp").exists());
+}
+
+#[test]
 fn install_list_and_uninstall() {
     let dir = repo(
         "[hooks.pre-commit]\ncommands = [{ name = \"hello\", run = \"true\" }]\n[hooks.commit-msg]\nconventional = true\n",

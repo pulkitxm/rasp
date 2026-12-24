@@ -325,7 +325,7 @@ impl RuntimeFileSystem for TesterFileSystem {
         Source::read_from_file_with_source_type(path, source_type, allocator)
     }
 
-    fn write_file(&self, _path: &Path, _content: &str) -> Result<(), std::io::Error> {
+    fn write_file(&self, _path: &Path, _read: &str, _content: &str) -> Result<(), std::io::Error> {
         panic!("writing file should not be allowed in Tester");
     }
 }
