@@ -265,22 +265,24 @@ fn script_code(text: &str, start: usize, end: usize, found: &mut Lexed) -> bool 
     if !is_whole {
         _ = lexer.found.strings.pop_if(|(_, end)| *end >= inner.len());
     }
-    let lexed = lexer.found.shifted(start);
-    found.comments.extend(lexed.comments);
-    found.strings.extend(lexed.strings);
+    let Lexed { comments, strings } = lexer.found.shifted(start);
+    found.comments.extend(comments);
+    found.strings.extend(strings);
     is_whole
 }
 
 fn markup_with_scripts(text: &str) -> Lexed {
     let bytes = text.as_bytes();
-    let mut found = Lexed::default();
-    let mut from = 0;
-    if text.starts_with("---")
-        && let Some(close) = find_from(text, 3, "\n---")
-    {
-        found = scan(text.get(3..close).unwrap_or(""), SCRIPT, false).shifted(3);
-        from = close;
-    }
+    let open = text.len() - text.trim_start().len() + 3;
+    let front = text
+        .trim_start()
+        .starts_with("---")
+        .then(|| find_from(text, open, "\n---"))
+        .flatten();
+    let mut found = front.map_or_else(Lexed::default, |close| {
+        scan(text.get(open..close).unwrap_or(""), SCRIPT, false).shifted(open)
+    });
+    let mut from = front.unwrap_or(0);
     let last_close = text.rfind("</script").unwrap_or(0);
     let last_style_close = text.rfind("</style").unwrap_or(0);
     let last_tag_end = text.rfind('>').unwrap_or(0);
@@ -429,7 +431,7 @@ impl<'a> Lexer<'a> {
             }
             if syntax.javascript
                 && byte == b'/'
-                && !(self.in_page && is_tag_slash(bytes, i))
+                && !self.closes_a_tag(i)
                 && starts_regex(bytes, i, self.last)
             {
                 i = self.string(i, skip_regex(bytes, i));
@@ -488,6 +490,11 @@ impl<'a> Lexer<'a> {
         }
         self.end = bytes.len();
         false
+    }
+
+    fn closes_a_tag(&self, i: usize) -> bool {
+        let is_behind_value = self.last.and_then(|last| self.bytes.get(last)) == Some(&b'}');
+        (self.in_page || is_behind_value) && is_tag_slash(self.bytes, i)
     }
 
     fn opens_note(&self, i: usize) -> bool {
@@ -644,21 +651,28 @@ fn starts_value(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let Some(&previous) = before.get(last) else {
         return true;
     };
-    if b"(,=:[!&|?{};+-*%>~^".contains(&previous) {
-        return true;
-    }
-    if !(previous.is_ascii_alphanumeric() || previous == b'_' || previous == b'$') {
+    let ends_value = |at: usize| match before.get(at) {
+        Some(b')' | b']') => true,
+        Some(&byte) if is_word(byte) => {
+            let word = before.get(..=at).unwrap_or(&[]);
+            let start = word
+                .iter()
+                .rposition(|&b| !is_word(b))
+                .map_or(0, |at| at + 1);
+            !word
+                .get(start..)
+                .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+        }
+        _ => false,
+    };
+    if previous == b'!' && last.checked_sub(1).is_some_and(ends_value) {
         return false;
     }
-    let word_start = before
-        .get(..=last)
-        .unwrap_or(&[])
-        .iter()
-        .rposition(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$'))
-        .map_or(0, |at| at + 1);
-    before
-        .get(word_start..=last)
-        .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+    b"(,=:[!&|?{};+-*%>~^".contains(&previous) || is_word(previous) && !ends_value(last)
+}
+
+const fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
 }
 
 fn skip_regex(bytes: &[u8], start: usize) -> usize {
@@ -828,6 +842,7 @@ mod tests {
                 "---\n// a <!-- b\n---\n<!-- c -->",
                 vec!["// a <!-- b", "<!-- c -->"],
             ),
+            ("\n---\n// a\n---\n<!-- c -->", vec!["// a", "<!-- c -->"]),
             ("<script>/*<!--", vec!["/*<!--"]),
             ("<script", vec![]),
             (
@@ -908,6 +923,14 @@ mod tests {
                 "{a && <p>b</p>}<script>// a\n</script>{'<b c=\"'}<!-- a -->",
                 vec!["// a", "<!-- a -->"],
             ),
+        ] {
+            assert_eq!(bodies(page, Lang::Vue), comments, "{page}");
+        }
+    }
+
+    #[test]
+    fn a_script_named_in_a_page_opens_no_script() {
+        for (page, comments) in [
             (
                 "{/if}\n<p>{'<script>'}</p>\n<!-- a -->\n<script>\n// b\n</script>\n",
                 vec!["<!-- a -->", "// b"],
@@ -1035,6 +1058,25 @@ mod tests {
             "segments"
         );
         assert_eq!(bodies(src, Lang::TypeScript), vec!["/* d */"], "comment");
+    }
+
+    #[test]
+    fn slashes_behind_values_open_no_regex() {
+        for (code, comments) in [
+            ("const a = b! / 2; // c\nd = 1 / 3;\n", vec!["// c"]),
+            ("a = b()! / 2; // c\n", vec!["// c"]),
+            (
+                "const b = <Foo a={1} />; // c\nconst d = 1 / 2;\n",
+                vec!["// c"],
+            ),
+            ("a = !/\"/.test(b); // c\"\n", vec!["// c\""]),
+            ("a.replace(/>/g, '\"'); // c\n", vec!["// c"]),
+            ("a != /\"/; // c\n", vec!["// c"]),
+            ("return!/\"/.test(b); // c\n", vec!["// c"]),
+            ("return /\"/; // c\n", vec!["// c"]),
+        ] {
+            assert_eq!(bodies(code, Lang::TypeScript), comments, "{code}");
+        }
     }
 
     #[test]

@@ -6,6 +6,11 @@ pub fn changed_sign(before: &str, after: &str) -> Option<char> {
     if weight(before) == weight(after) {
         return None;
     }
+    let holds_page_marks = before.contains("<!--") || before.contains("-->");
+    if holds_page_marks {
+        let without = |text: &str| text.replace("<!--", "").replace("-->", "");
+        return changed_sign(&without(before), &without(after));
+    }
     let (old, new) = (count(before), count(after));
     let differs = |byte: u8| old[usize::from(byte)] != new[usize::from(byte)];
     if let Some(&sign) = SIGNS.iter().find(|&&sign| differs(sign)) {
@@ -73,6 +78,7 @@ mod tests {
     fn a_lost_sign_or_name_is_named() {
         for (before, after, lost) in [
             ("a>{}", "a {\n}\n", '>'),
+            ("<!-- a>{} -->", "a {\n}\n", '>'),
             ("a{b:c%}", "a {\n  b: c;\n}\n", '%'),
             ("a{b:1 - 2}", "a {\n  b: 1 2;\n}\n", '-'),
             ("a{b:1 + 2}", "a {\n  b: 1 2;\n}\n", '+'),
@@ -89,6 +95,7 @@ mod tests {
             ("a{b:1E+3}", "a {\n  b: 1e3;\n}\n"),
             ("a{b:1.50e-0PX}", "a {\n  b: 1.5px;\n}\n"),
             ("a{b:'c'}", "a {\n  b: \"c\";\n}\n"),
+            ("<!--\na{b:c}\n-->\n", "a {\n  b: c;\n}\n"),
         ] {
             assert_eq!(changed_sign(before, after), None, "{before}");
         }
