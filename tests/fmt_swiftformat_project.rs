@@ -26,13 +26,13 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
     }
     let tool = root.join(".git/swift-format");
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let rasp = |args: &[&str]| {
+    let rasp_with = |tool: &std::path::Path, args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("fmt")
             .args(args)
             .current_dir(&root)
             .env("RASP_CACHE_DIR", root.join(".git/cache"))
-            .env("RASP_SWIFT_FORMAT", &tool)
+            .env("RASP_SWIFT_FORMAT", tool)
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
@@ -40,6 +40,7 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
             + &String::from_utf8_lossy(&output.stderr);
         (output.status.code(), said)
     };
+    let rasp = |args: &[&str]| rasp_with(&tool, args);
     for _ in 0..3 {
         let (code, said) = rasp(&["."]);
         assert_eq!(code, Some(0), "{said}");
@@ -59,6 +60,9 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
     assert!(said.contains("which .swiftformat sets up"), "{said}");
     let (code, said) = rasp(&["--check", "--strict"]);
     assert_eq!(code, Some(2), "{said}");
+    let (code, said) = rasp_with(&root.join("gone"), &["--check", "Sources"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("a.swift belongs to SwiftFormat"), "{said}");
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
     assert_eq!(read("Sources/a.swift"), UNTIDY);
     assert_eq!(read("Tools/b.swift"), "formatted\n");

@@ -101,16 +101,19 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        return Err(super::project_formatter::formatted_by(
+pub(super) fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
+    swiftformat_config(path).map_or(Ok(()), |config| {
+        Err(super::project_formatter::formatted_by(
             "SwiftFormat",
             &config,
             path,
             "add a .swift-format file to use swift-format",
-        )
-        .into());
-    }
+        ))
+    })
+}
+
+pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    by_swift_format(path)?;
     if !text.starts_with("#!") {
         return format_code(path, text);
     }

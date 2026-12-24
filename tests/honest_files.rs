@@ -528,7 +528,7 @@ mod closed {
         let files = ["closed.py", "closed.ipynb"].map(|name| project.root().join(name));
         std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
         std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
-        std::fs::create_dir(project.root().join("package")).unwrap();
+        std::fs::create_dir_all(project.root().join("package")).unwrap();
         std::os::unix::fs::symlink("package", project.root().join("plugin.py")).unwrap();
         let before = project.rasp(&["lint"]);
         if !files.iter().all(|file| close(file)) {

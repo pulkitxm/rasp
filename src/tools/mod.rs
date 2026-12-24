@@ -297,7 +297,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
-pub(crate) fn missing_formatter(name: &str) -> Option<String> {
+pub(crate) fn missing_formatter(path: &Path, name: &str) -> Option<String> {
     let (needed, install) = if ruby::is_ruby(name) {
         (RUBOCOP.name, RUBOCOP.install)
     } else if rust::is_rust(name) {
@@ -311,9 +311,20 @@ pub(crate) fn missing_formatter(name: &str) -> Option<String> {
     } else {
         return None;
     };
-    formatter(name)
-        .is_none()
-        .then(|| format!("needs {needed}, which is not installed ({install})"))
+    if formatter(name).is_some() {
+        return None;
+    }
+    let owned = if kotlin::is_kotlin(name) {
+        project_formatter::kotlin_by_ktlint(path)
+    } else if swift::is_swift(name) {
+        swift::by_swift_format(path)
+    } else {
+        Ok(())
+    };
+    Some(owned.map_or_else(
+        |owner| owner.to_string(),
+        |()| format!("needs {needed}, which is not installed ({install})"),
+    ))
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {

@@ -1041,7 +1041,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             })
         });
     }
-    let missing = crate::tools::missing_formatter(rel);
+    let missing = crate::tools::missing_formatter(path, rel);
     if missing.is_none() && !asked {
         return None;
     }
