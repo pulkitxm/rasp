@@ -863,8 +863,8 @@ fn a_pattern_that_starts_with_a_dot_stays_in_the_folder_of_its_config() {
 }
 
 #[test]
-fn a_config_is_read_unless_an_exclude_covers_the_config_itself() {
-    for (pattern, severity) in [("legacy", Some("warn")), ("old/legacy", None)] {
+fn a_config_in_an_excluded_folder_is_not_read_and_its_files_stay_checked() {
+    for (pattern, severity) in [("legacy", Some("error")), ("old/legacy", None)] {
         let repo = Repo::new(&[
             (
                 "rasp.toml",
