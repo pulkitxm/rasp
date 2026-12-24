@@ -191,21 +191,18 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    match language {
-        Language::Mdx => super::mdx::format(
+    if language == Language::Mdx {
+        return super::mdx::format(
             text,
             &|text, markup| format_mdx(&Arc::new(Settings::new(options, text)), text, markup),
             &|language, code| format(options, language, code).ok(),
-        ),
-        _ => {
-            let mut settings = Settings::new(options, text);
-            settings.js.arrow_type_parameter_comma =
-                matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
-            settings.js_fragment.arrow_type_parameter_comma =
-                settings.js.arrow_type_parameter_comma;
-            format_with(&Arc::new(settings), language, text)
-        }
+        );
     }
+    let mut settings = Settings::new(options, text);
+    settings.js.arrow_type_parameter_comma =
+        matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
+    settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
+    format_with(&Arc::new(settings), language, text)
 }
 
 fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
@@ -247,7 +244,7 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
     let allocator = Allocator::default();
     let session = session(settings, &allocator);
     let formatted = mdx::format_with_session(&session, text, settings.markdown, markup)
-        .map_err(|reason| super::as_written(&reason))?;
+        .map_err(|reason| super::as_written(reason))?;
     print(formatted).map_err(|error| anyhow!("{}", describe(&error, text)))
 }
 

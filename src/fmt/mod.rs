@@ -657,8 +657,16 @@ pub(crate) fn format_file(
             .map(|settled| left_for_template(kind, text, &settings.options, settled));
         let is_clean = matches!(settled, Ok(Settled::Clean));
         let note = kept.get();
-        let text = settled
-            .and_then(|settled| settled_text(resolver, path, rel, text, settled, range, &printer));
+        let text = settled.and_then(|settled| {
+            settled_text(
+                resolver,
+                path,
+                rel,
+                text,
+                settled,
+                range.map(|span| (span, &printer)),
+            )
+        });
         (text, note, is_clean)
     })?;
     let text = text?;
@@ -691,20 +699,18 @@ fn settled_text(
     rel: &str,
     text: &str,
     settled: Settled,
-    range: Option<Span>,
-    printer: &Printer<impl Fn(&str) -> Result<String>>,
+    range: Option<(Span, &Printer<impl Fn(&str) -> Result<String>>)>,
 ) -> Result<String> {
     Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => {
-                formatted_range(path, text, &formatted, span, printer)?.unwrap_or_else(|reason| {
+            Some((span, printer)) => formatted_range(path, text, &formatted, span, printer)?
+                .unwrap_or_else(|reason| {
                     resolver.leave(rel, reason);
                     text.to_owned()
-                })
-            }
+                }),
             None => formatted,
         },
         Settled::Never => {
