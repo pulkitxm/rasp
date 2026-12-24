@@ -38,6 +38,27 @@ pub fn get_this_param<'b, 'a>(
     }
 }
 
+/// Writes the parameters of a function or a method.
+/// A line comment between the `)` and the `{` moves into the body, so an ignore comment there is not for the parameters.
+pub fn write_function_parameters<'a>(
+    params: &AstNode<'_, 'a, FormalParameters<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let moves_into_body = matches!(params.parent(), AstNodes::Function(function)
+    if function.return_type.is_none()
+        && function.body.as_ref().is_some_and(|body| {
+            f.comments()
+                .comments_in_range(params.span.end, body.span.start)
+                .last()
+                .is_some_and(Comment::is_line)
+        }));
+    if moves_into_body && !f.comments().is_suppressed(params.span.start) {
+        params.write(f);
+    } else {
+        params.fmt(f);
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         // `function foo /**/ () {}`
@@ -68,7 +89,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it
-            if kept.iter().any(Comment::is_multiline_block) {
+            let is_function_or_method = matches!(self.parent(), AstNodes::Function(function)
+                if function.body.is_some()
+                    || matches!(function.parent(), AstNodes::MethodDefinition(_)));
+            if is_function_or_method && kept.iter().any(Comment::is_multiline_block) {
                 let parameters = format_with(|f| self.write_parentheses(f));
                 let should_break = class::should_break_function_parameters(self);
                 return write!(f, group(&parameters).should_expand(should_break));

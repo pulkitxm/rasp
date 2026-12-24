@@ -284,7 +284,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectMethodProperty<'a>> {
         );
 
         if let Some(body) = &value.body() {
-            write!(f, [space(), body]);
+            write!(f, [space()]);
+            function::write_function_body(body, f);
         }
     }
 }
@@ -2380,12 +2381,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
             options.as_ref().map_or(source.span().end, |options| options.span().end);
         let comments = f.comments();
         let qualifier = self.qualifier();
-        // A comment in front of the qualifier's `.` trails the last argument, as in Prettier
-        let closing = if qualifier.is_some() { b'.' } else { b')' };
-        let trailing_end = comments.position_after_character(arguments_end, closing);
+        // A comment in front of the qualifier's `.` trails the last argument, as in Prettier,
+        // and so does one behind it that starts or ends its line
+        let trailing_end = qualifier.as_ref().map_or_else(
+            || comments.position_after_character(arguments_end, b')'),
+            |qualifier| {
+                let dot = comments.position_after_character(arguments_end, b'.');
+                comments
+                    .comments_in_range(dot, qualifier.span().start)
+                    .iter()
+                    .rfind(|comment| is_own_line_or_end_of_line_comment(comment))
+                    .map_or(dot, |comment| comment.span.end)
+            },
+        );
         let trailing = comments.comments_in_range(arguments_end, trailing_end);
-        let has_line_comment = trailing.iter().any(Comment::is_line);
-        let has_comment = has_line_comment || comments.has_comment_before(source.span().start);
+        let breaks = trailing.iter().any(|comment| {
+            comment.is_line() || qualifier.is_none() && comment.preceded_by_newline()
+        });
+        let has_comment = breaks || comments.has_comment_before(source.span().start);
         let format_inner = format_with(|f| {
             if let Some(options) = &options {
                 write!(f, [source, ",", soft_line_break_or_space()]);
@@ -2394,7 +2407,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
                 write!(f, FormatNodeWithoutTrailingComments(&source));
             }
             let comments = f.context().comments().comments_before(trailing_end);
-            if has_line_comment {
+            if breaks {
                 write!(f, FormatTrailingComments::Comments(comments));
             } else {
                 for comment in comments {

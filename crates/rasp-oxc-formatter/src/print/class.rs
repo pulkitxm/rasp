@@ -48,7 +48,7 @@ use crate::{
 };
 
 use super::{
-    FormatTypeAnnotation, FormatWrite,
+    FormatTypeAnnotation, FormatWrite, function, parameters,
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
     write_optional_marker,
 };
@@ -173,7 +173,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
         );
 
         if let Some(body) = &value.body() {
-            write!(f, body);
+            function::write_function_body(body, f);
             return;
         }
 
@@ -609,10 +609,14 @@ fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>)
         && let Some(id) = &class.id
         && let Some(implements) = class.implements.first()
     {
-        let head_end = class.type_parameters.as_ref().map_or(id.span.end, |t| t.span.end);
         let (before_keyword, _) =
             comments.split_around_heritage_keyword(implements.span().start, false);
-        return before_keyword.iter().any(|comment| comment.span.end > head_end);
+        return before_keyword.iter().any(|comment| {
+            comment.span.start >= id.span.end
+                && !class.type_parameters.as_ref().is_some_and(|type_parameters| {
+                    type_parameters.span.contains_inclusive(comment.span)
+                })
+        });
     }
 
     let id_span = class.id.as_ref().map(GetSpan::span);
@@ -840,7 +844,8 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     write!(f, type_parameters);
 
     group(&format_with(|f| {
-        let format_parameters = params.memoized();
+        let format_parameters =
+            format_with(|f| parameters::write_function_parameters(params, f)).memoized();
         let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`

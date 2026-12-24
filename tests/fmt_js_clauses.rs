@@ -1237,6 +1237,87 @@ fn a_multi_line_comment_leaves_the_parameters_on_one_line() {
     assert_matches_prettier("parameters.ts", MULTI_LINE_COMMENTS_IN_FRONT_OF_PARAMETERS);
 }
 
+const COMMENTS_OF_PARAMETERS_AND_BODIES: &str = r#"x = { m()
+/* c */
+{ b } }
+x = { m(a)
+/* c */
+{ b }, d }
+x = { get m()
+/* c */
+{ b } }
+class A // c
+<T> implements B<T> { a }
+class A<T> // c
+implements B<T> { a }
+class A<T /* c */> implements B<T> { a }
+type A = import("a"
+/* c */
+);
+type A = import("a"). // c
+B;
+type A = import("a") // d
+. /* c */ B;
+type A = import("a"). /* c */ B;
+abstract class A { abstract f /* a
+b */ (a: B, c: D): Pr }
+class A { [a /* a
+b */]!: T; b }
+class A { [a /* c */]!: T; b }
+class A { [a] /* c */!: T; b }
+function f(): T // prettier-ignore
+ {   b ( );  c ( ) }
+function f() // prettier-ignore
+ {   b ( );  c ( ) }
+class A { m(): T // prettier-ignore
+ {   b ( );  c ( ) } }
+x = { m(): T // prettier-ignore
+ {   b ( );  c ( ) } }
+x = function (): T // prettier-ignore
+ {   b ( );  c ( ) }
+function f(): T /* prettier-ignore */ {   b ( );  c ( ) }
+function f(a,b) // prettier-ignore
+ {   b ( );  c ( ) }
+class A { m(a,b) // prettier-ignore
+ {   b ( );  c ( ) } }
+x = { m(a,b) // prettier-ignore
+ {   b ( );  c ( ) } }
+function f(a,b) /* prettier-ignore */ {   b ( );  c ( ) }
+function f() // prettier-ignore
+ {   "use strict" ;  c ( ) }
+class A { constructor(private a, b) // prettier-ignore
+ {   b ( );  c ( ) } }
+class A { constructor /* a
+ b */ (private a, b) { c } }
+function f() // c
+ {   b ( );  c ( ) }
+function f() // c
+ // prettier-ignore
+ {   b ( );  c ( ) }
+"#;
+
+const COMMENTS_OF_PARAMETERS_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN: &str = r#"x = { m(a): T
+/* c */
+{ b } }
+x = { m
+/** c */ () { b } }
+type A = import("a"
+/* c */
+).B;
+type A = import("a").
+/* c */
+B;
+"#;
+
+#[test]
+fn comments_behind_parameters_stay_there_and_an_ignore_comment_is_for_the_first_statement() {
+    assert_matches_prettier("bodies.ts", COMMENTS_OF_PARAMETERS_AND_BODIES);
+    assert_matches_the_last_run_of_prettier(
+        "bodies.ts",
+        COMMENTS_OF_PARAMETERS_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
 const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore
 ; b }
 class A { a // prettier-ignore
@@ -1304,6 +1385,11 @@ fn a_comment_does_not_leave_its_method_or_its_import() {
         "method.js",
         "x = {\n  load\n  // from the cache\n  () {},\n};\n",
         "x = {\n  load() {\n    // from the cache\n  },\n};\n",
+    );
+    assert_formats_to(
+        "method.js",
+        "x = {\n  load\n  /* from the cache */\n  () {},\n  save,\n};\n",
+        "x = {\n  load() {\n    /* from the cache */\n  },\n  save,\n};\n",
     );
     assert_formats_to(
         "import.ts",
