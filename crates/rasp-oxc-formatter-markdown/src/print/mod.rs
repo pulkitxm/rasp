@@ -19,7 +19,7 @@ mod line_shape;
 mod link;
 mod list;
 mod pairing;
-pub use code::XxxInMarkdownCodeBlock;
+pub use code::{XxxInMarkdownCodeBlock, format_embedded};
 pub use pairing::Mark;
 mod parts;
 pub mod python_block;
@@ -105,6 +105,15 @@ pub fn write_indented_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a
         exact_line_breaks(1),
         f,
     );
+}
+
+pub fn write_code_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a>) {
+    write_lines(value.split('\n'), exact_line_breaks(1), f);
+}
+
+pub fn ends_in_closing_hashes(content: &str) -> bool {
+    let text = content.trim_end_matches('#');
+    text.len() < content.len() && (text.is_empty() || text.ends_with([' ', '\t']))
 }
 
 /// The separator between two sibling blocks: a blank line, or just a line break.
