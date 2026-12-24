@@ -1,6 +1,7 @@
 pub(crate) mod hooks;
 pub(crate) mod import;
 mod push;
+mod record;
 mod settings;
 
 use std::io::Write as _;
@@ -31,6 +32,12 @@ pub(crate) struct CiArgs {
         help = "Check what a push would send: the ci pipeline for what changed since the remote has it, and the release pipeline for a tag. Reads the refs git gives a pre-push hook, or compares with the upstream branch"
     )]
     push: bool,
+    #[arg(
+        long,
+        conflicts_with_all = ["jobs", "affected"],
+        help = "When the whole pipeline passes on a clean commit, record that on GitHub as a commit status, so hosted CI can skip the work; needs a token"
+    )]
+    record: bool,
     #[command(flatten)]
     selection: SelectionOptions,
     #[command(flatten)]
@@ -48,6 +55,12 @@ enum CiCommand {
         about = "Read the CI a project already has (GitHub Actions, GitLab CI, Makefile, justfile, Taskfile, package.json scripts) into rasp.toml tasks and a ci pipeline"
     )]
     Import(import::ImportArgs),
+    #[command(
+        about = "Exit 0 when someone recorded a passing `rasp ci` for exactly the files checked out here, so hosted CI can skip the work"
+    )]
+    Verify(record::VerifyArgs),
+    #[command(hide = true)]
+    Post(record::PostArgs),
 }
 
 pub(crate) fn repository_of(url: &str) -> Option<(String, String)> {
@@ -70,6 +83,8 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
     args.options.outside_git_hook = true;
     match &args.command {
         Some(CiCommand::Import(args)) => import::run(args),
+        Some(CiCommand::Verify(args)) => record::verify(args),
+        Some(CiCommand::Post(args)) => record::send(args),
         None if args.push => before_push(&mut args),
         None => {
             let loaded = pipeline::load(args.selection.config.as_deref())?;
@@ -94,7 +109,8 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
 fn before_push(args: &mut CiArgs) -> Result<ExitCode> {
     let loaded = pipeline::load(args.selection.config.as_deref())?;
     for wanted in push::wanted(&loaded)? {
-        args.selection.affected = wanted.base;
+        let records = wanted.target == DEFAULT_PIPELINE && record::is_wanted(&loaded, args.record);
+        args.selection.affected = wanted.base.filter(|_| !records);
         let code = local(&loaded, wanted.target, args)?;
         if code != ExitCode::SUCCESS {
             if std::env::var_os("RASP_HOOK").is_some() {
@@ -164,7 +180,15 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
     } else {
         Detail::Failures
     };
+    let config = args.selection.config.as_deref();
+    let is_whole =
+        target == DEFAULT_PIPELINE && only.is_empty() && args.selection.affected.is_none();
+    let before = (is_whole && record::is_wanted(loaded, args.record))
+        .then(|| record::Snapshot::take(loaded, config));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
+    if let Some(before) = before {
+        record::finish(before, loaded, config, done.passed(), args.push)?;
+    }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())

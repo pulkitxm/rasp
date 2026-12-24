@@ -1243,6 +1243,12 @@ pub(crate) fn cache_dir(root: &Path) -> PathBuf {
     Cache::new(root).dir
 }
 
+pub(crate) fn prepared_cache(root: &Path) -> Result<PathBuf> {
+    let cache = Cache::new(root);
+    cache.prepare()?;
+    Ok(cache.dir)
+}
+
 pub(crate) fn clean(root: &Path) -> Result<(PathBuf, bool)> {
     let cache = Cache::new(root);
     let removed = cache.clean()?;

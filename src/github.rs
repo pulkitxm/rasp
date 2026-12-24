@@ -40,6 +40,24 @@ impl Repo {
         })
     }
 
+    pub(crate) fn of(api: &str, token: &str, repository: &str, head_sha: &str) -> Self {
+        Self {
+            api: api.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            repository: repository.to_owned(),
+            head_sha: head_sha.to_owned(),
+            workspace: None,
+        }
+    }
+
+    pub(crate) fn api(&self) -> &str {
+        &self.api
+    }
+
+    pub(crate) fn repository(&self) -> &str {
+        &self.repository
+    }
+
     pub(crate) fn head_sha(&self) -> &str {
         &self.head_sha
     }
@@ -222,12 +240,18 @@ fn request(
             .send(body.map_or_else(String::new, Value::to_string))
     };
     let sent = match method {
-        Method::Get => agent()
-            .get(url)
-            .header("Authorization", format!("Bearer {}", repo.token))
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .call(),
+        Method::Get => {
+            let get = agent()
+                .get(url)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28");
+            if repo.token.is_empty() {
+                get.call()
+            } else {
+                get.header("Authorization", format!("Bearer {}", repo.token))
+                    .call()
+            }
+        }
         Method::Post => authorized(agent().post(url)),
         Method::Patch => authorized(agent().patch(url)),
     };
@@ -266,6 +290,42 @@ fn list(repo: &Repo, path: &str) -> Result<Vec<Value>> {
         url = next;
     }
     Ok(items)
+}
+
+pub(crate) fn set_status(repo: &Repo, context: &str, state: &str, description: &str) -> Result<()> {
+    let path = format!("/repos/{}/statuses/{}", repo.repository, repo.head_sha);
+    let body = json!({ "state": state, "context": context, "description": description });
+    drop(send(repo, Method::Post, &path, &body)?);
+    Ok(())
+}
+
+pub(crate) fn statuses(repo: &Repo, sha: &str) -> Result<Vec<Value>> {
+    let path = format!(
+        "/repos/{}/commits/{sha}/statuses?per_page=100",
+        repo.repository
+    );
+    match list(repo, &path) {
+        Err(error) if refused(&error) && !repo.token.is_empty() => {
+            let anyone = Repo {
+                token: String::new(),
+                ..repo.clone()
+            };
+            list(&anyone, &path).map_err(|_| error)
+        }
+        listed => listed,
+    }
+}
+
+pub(crate) fn merged_heads(repo: &Repo) -> Result<Vec<String>> {
+    let path = format!(
+        "/repos/{}/commits/{}/pulls?per_page=100",
+        repo.repository, repo.head_sha
+    );
+    Ok(list(repo, &path)?
+        .iter()
+        .filter(|pull| pull.get("merged_at").is_some_and(Value::is_string))
+        .filter_map(|pull| pull.pointer("/head/sha")?.as_str().map(str::to_owned))
+        .collect())
 }
 
 pub(crate) fn pull_of_commit(repo: &Repo) -> Result<Option<PullRequest>> {

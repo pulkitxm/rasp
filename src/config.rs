@@ -75,6 +75,8 @@ pub(crate) struct CustomRule {
 pub(crate) struct CiConfig {
     #[serde(default)]
     pub(crate) allow: Vec<String>,
+    #[serde(default)]
+    pub(crate) record: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
