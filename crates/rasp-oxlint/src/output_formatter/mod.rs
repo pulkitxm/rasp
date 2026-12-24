@@ -4,6 +4,7 @@ mod default;
 mod github;
 mod gitlab;
 mod json;
+mod json_report;
 mod junit;
 mod sarif;
 mod stylish;

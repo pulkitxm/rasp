@@ -24,10 +24,9 @@ pub(crate) fn excluded(
     targets: &[PathBuf],
     nested_configs: bool,
 ) -> Result<Excluded> {
-    let (mut excluded, kept) = listed(root, config, targets, nested_configs)?;
-    if !config.files.vendored
-        && (targets.is_empty() || targets.iter().any(|target| !target.is_file()))
-    {
+    let only_files = targets.iter().all(|target| target.is_file());
+    let (mut excluded, kept) = listed(root, config, targets, only_files, nested_configs)?;
+    if !config.files.vendored && (targets.is_empty() || !only_files) {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
     Ok(excluded)
@@ -61,6 +60,7 @@ fn listed(
     root: &Path,
     config: &Config,
     targets: &[PathBuf],
+    only_files: bool,
     nested_configs: bool,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
     let dirs: HashSet<&Path> = root
@@ -68,7 +68,7 @@ fn listed(
         .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
         .collect();
     let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
-    if config.files.exclude.is_empty() && !above && targets.iter().all(|target| target.is_file()) {
+    if config.files.exclude.is_empty() && !above && only_files {
         let excluded = Excluded {
             globs: Vec::new(),
             unreadable: if nested_configs {
@@ -167,15 +167,29 @@ impl ConfigurationTransformer for Plain {
     }
 }
 
-fn configured_dir<'a>(root: &Path, target: &'a Path) -> Option<&'a Path> {
-    if !target.starts_with(root) || (target.is_file() && !crate::python::is_python(target)) {
-        return None;
+fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path> {
+    let mut starts: HashSet<&Path> = HashSet::new();
+    for target in targets.iter().filter(|target| target.starts_with(root)) {
+        let is_file = target.is_file();
+        if is_file && !crate::python::is_python(target) {
+            continue;
+        }
+        starts.extend(target.ancestors().nth(usize::from(is_file)));
     }
-    target
-        .ancestors()
-        .skip(usize::from(target.is_file()))
-        .take_while(|dir| *dir != root)
-        .find(|dir| !matches!(settings_toml(dir), Ok(None)))
+    let mut known: HashMap<&Path, bool> = HashMap::new();
+    starts
+        .into_iter()
+        .filter_map(|start| {
+            start
+                .ancestors()
+                .take_while(|dir| *dir != root)
+                .find(|dir| {
+                    *known
+                        .entry(dir)
+                        .or_insert_with(|| !matches!(settings_toml(dir), Ok(None)))
+                })
+        })
+        .collect()
 }
 
 fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -> Vec<Unreadable> {
@@ -188,11 +202,7 @@ fn unreadable_configs(entries: &[WalkEntry], root: &Path, targets: &[PathBuf]) -
         })
         .filter_map(|entry| entry.path.parent())
         .filter(|dir| *dir != root)
-        .chain(
-            targets
-                .iter()
-                .filter_map(|target| configured_dir(root, target)),
-        )
+        .chain(configured_dirs(root, targets))
         .collect();
     let mut found: Vec<Unreadable> = configs
         .into_iter()

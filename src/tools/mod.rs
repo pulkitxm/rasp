@@ -48,6 +48,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lint_tree::Walked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -1219,8 +1220,8 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
-    let workflows = paths(roots, |builder| {
+pub(crate) fn workflows(roots: &[PathBuf]) -> Vec<Walked> {
+    paths(roots, |builder| {
         _ = builder
             .hidden(false)
             .git_ignore(false)
@@ -1231,17 +1232,9 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 _ => true,
             });
     })
-    .filter(|path| actions::is_workflow(path));
-    paths(roots, move |builder| {
-        _ = builder.hidden(false).filter_entry(move |entry| {
-            entry.file_name() != ".git"
-                && (vendored
-                    || entry.depth() == 0
-                    || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::is_vendored(entry.path()))
-        });
-    })
-    .chain(workflows)
+    .filter(|path| actions::is_workflow(path))
+    .map(Walked::unknown)
+    .collect()
 }
 
 pub(crate) fn paths(
