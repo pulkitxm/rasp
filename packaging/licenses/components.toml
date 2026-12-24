@@ -92,7 +92,6 @@ files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
 name = "Protocol Buffers v36.2"
 url = "https://github.com/protocolbuffers/protobuf"
 license = "BSD-3-Clause"
-paths = ["crates/rasp-infra"]
 files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE", "crates/rasp-infra/NOTICE"]
 
 [[component]]
