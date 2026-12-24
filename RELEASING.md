@@ -58,7 +58,7 @@ The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their sec
 
 ## 6. Merge the pin PR
 
-When the packages are attached, the "Homebrew, Scoop and the pin pull request" job of the Release workflow (`.github/workflows/release-follow-up.yml`) opens a PR from `pin-vX.Y.Z` that points CI and the reusable workflow at the new release: in `.github/workflows/ci.yml` the "The action installs a verified release" step (`version: vX.Y.Z`) and the `test "$INSTALLED" = X.Y.Z` line after it, and in `.github/workflows/rasp.yml` the `uses: pulkitxm/rasp@vX.Y.Z` line. The tag itself keeps the previous pin; callers pass `version`. Review and squash-merge it.
+When the packages are attached, the "Homebrew, Scoop and the pin pull request" job of the Release workflow (`.github/workflows/release-follow-up.yml`) opens a PR from `pin-vX.Y.Z` that points CI and the reusable workflow at the new release: in `.github/workflows/ci.yml` the "The action installs a verified release" step (`version: vX.Y.Z`) and the `test "$INSTALLED" = X.Y.Z` line after it, and in `.github/workflows/rasp.yml` the `uses: pulkitxm/rasp@vX.Y.Z` line. The tag itself keeps the previous pin; callers pass `version`. Review and squash-merge it. A second run leaves the branch of a PR that is still open alone, so changes made in review stay.
 
 A `GITHUB_TOKEN` may not change workflow files, so without the app the job opens nothing and puts the diff in its summary. Then run `scripts/pin-release.sh vX.Y.Z .` on a branch and open the PR by hand.
 

@@ -11,8 +11,8 @@ path="$3"
 file="$4"
 message="$5"
 force="${6:-}"
-if [ ! -f "$file" ]; then
-  echo "scripts/commit-file.sh: no file $file" >&2
+if [ ! -s "$file" ]; then
+  echo "scripts/commit-file.sh: $file is missing or empty" >&2
   exit 1
 fi
 work="$(mktemp -d)"

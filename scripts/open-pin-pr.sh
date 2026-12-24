@@ -24,6 +24,11 @@ if [ "$dry_run" = false ]; then
     echo "CI and the reusable workflow already use $tag" | tee -a "$summary"
     exit 0
   fi
+  open="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY%/*}:$branch" --jq '.[0].html_url // empty')"
+  if [ -n "$open" ]; then
+    echo "$open is already open, so its branch is left alone" | tee -a "$summary"
+    exit 0
+  fi
 else
   branch="dry-run/pin-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
   force=(--even-if-unchanged)
@@ -46,11 +51,6 @@ if [ "$dry_run" != false ]; then
   echo "dry run: would open \"$title\" from $branch" | tee -a "$summary"
   exit 0
 fi
-open="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY%/*}:$branch" --jq '.[0].html_url // empty')"
-if [ -n "$open" ]; then
-  echo "$open is already open" | tee -a "$summary"
-else
-  url="$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f "head=$branch" -f "title=$title" \
-    -f "body=CI and the reusable rasp workflow now install $tag." --jq .html_url)"
-  echo "$url" | tee -a "$summary"
-fi
+url="$(gh api -X POST "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f "head=$branch" -f "title=$title" \
+  -f "body=CI and the reusable rasp workflow now install $tag." --jq .html_url)"
+echo "$url" | tee -a "$summary"

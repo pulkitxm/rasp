@@ -274,16 +274,19 @@ test("pinning fails when a line to pin is gone", (t) => {
   );
 });
 
-test("a missing local file stops before anything is asked", (t) => {
+test("a missing or empty local file stops before anything is asked", (t) => {
   const sandboxed = sandbox(t, {});
-  const result = sandboxed.run("commit-file.sh", [
-    "owner/tap",
-    "main",
-    "a",
-    path.join(sandboxed.directory, "gone"),
-    "m",
-  ]);
-  assert.equal(result.status, 1);
+  fs.writeFileSync(path.join(sandboxed.directory, "empty"), "");
+  for (const name of ["gone", "empty"]) {
+    const result = sandboxed.run("commit-file.sh", [
+      "owner/tap",
+      "main",
+      "a",
+      path.join(sandboxed.directory, name),
+      "m",
+    ]);
+    assert.equal(result.status, 1, name);
+  }
   assert.deepEqual(sandboxed.calls(), []);
 });
 
@@ -454,7 +457,7 @@ test("a refused pin pull request fails the script", (t) => {
   assert.notEqual(result.status, 0, result.stdout);
 });
 
-test("an open pin pull request is not opened twice", (t) => {
+test("a second run leaves an open pin pull request and its branch alone", (t) => {
   const { result, writes } = pinPull(t, {
     answers: {
       "GET repos/owner/rasp/pulls": {
@@ -464,7 +467,7 @@ test("an open pin pull request is not opened twice", (t) => {
   });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes("is already open"), result.stdout);
-  assert.ok(!routes(writes).includes("POST repos/owner/rasp/pulls"));
+  assert.deepEqual(writes, []);
 });
 
 test("nothing to pin means no branch", (t) => {
