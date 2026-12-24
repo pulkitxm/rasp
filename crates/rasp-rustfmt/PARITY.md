@@ -198,10 +198,11 @@ Other differences:
 - For some files a second run of stable rustfmt changes its own output, for example `dom/canvas/imagedata.rs` in servo. rasp writes the text of the last run at once.
 - `m!(& &x, ((1)))` becomes `m!(&&x, (1))` in rustfmt, which a macro can tell apart. rasp leaves such a call as it was written. `DIVERGENCES.md` lists the changes it still makes in a macro call, as rustfmt does, such as trailing commas.
 - `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because the modules below it can use its macros. rustfmt sorts it.
-- `cargo fmt` keeps the Windows line endings of a tidy file and changes those of a file it has to write. So does rasp, except with `newline_style = "Unix"`, where it changes both.
+- `cargo fmt` keeps the Windows line endings of a tidy file and changes those of a file it has to write. So does rasp. With another `newline_style` than `Auto`, both also remove the byte order mark of a tidy file and write the line endings that the option asks for.
 - When `Cargo.toml` is broken or no workspace sets the edition it inherits, `cargo fmt` stops. rasp reports the file and formats the rest of the project.
 - With `#![rustfmt::skip]` or `disable_all_formatting`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
 - `tests/ui/closures/deeply-nested_closures.rs` of the compiler nests closures so deep that rustfmt had not finished after 25 minutes. rasp reports `too complex to format` after 0.6 seconds.
+- Comments behind the last of several sorted `use`, `mod` or `extern crate` lines move with their line in rasp. rustfmt leaves them where they were, behind another line. See `DIVERGENCES.md`.
 
 ## Modules that cargo fmt skips
 
@@ -211,6 +212,8 @@ Other differences:
 
 - The file is formatted again until a run changes nothing.
 - The tokens and comments before and after must be the same, apart from the changes rustfmt makes on purpose, such as sorted imports and trailing commas.
+- A comment behind a word must still be behind that word, or behind the same import.
+- `rasp fmt --range` compares the tokens of the file it is about to write in the same way.
 - Joined operators are compared too: `a && b` and `a & &b` have the same characters and another meaning. When a joint differs, the parser decides: it splits `&&` only where the grammar reads two tokens, as in `a(& &b)`. Tokens of a macro that are no list of expressions are judged by the tokens around them.
 - A doc comment is compared in its place, as the `#[doc]` attribute it stands for, with the spaces inside its text. Plain comments keep their order, and only those between sorted imports, modules or members may move. Under the nightly options that rewrite comments, the Markdown blocks are compared, and the Rust code in them by its tokens.
 - The pattern of a macro arm and the arguments of `stringify!`, `concat!` and `quote!` keep every token.
@@ -260,7 +263,7 @@ Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves i
 
 ## Tests
 
-`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. Under the nightly option sets, 33 files keep a comment that rustfmt changes, see `DIVERGENCES.md`; the test allows 40, because the files depend on the machine. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
+`tests/rustfmt_parity.rs` formats about 2,500 files of rasp's dependencies with rasp and with the official rustfmt, stable and nightly, under five stable and two nightly option sets. The test has a limit for every kind of difference. With stable options no file may differ, except for at most 2 that keep a string that rustfmt changes. With the nightly option sets it allows 35 files that keep a comment, 6 that are refused because rustfmt loses an attribute, and 6 others, because the files follow `Cargo.lock`. Those others are a function that rustfmt gives up on because of one comment and rasp formats, and a blank `///` line that rustfmt deletes and rasp keeps. See `DIVERGENCES.md`. `tests/rust_fmt.rs` runs `rasp fmt` with an empty `PATH`. `crates/rasp-rustfmt/tests` covers the refusals and the hostile inputs.
 
 ## Clippy lints that need no compiler
 
