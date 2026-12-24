@@ -272,7 +272,7 @@ impl Script {
         let shape = [
             r"(?s)(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
             &chosen,
-            r".*?(?:[\w$)]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\()",
+            r"(?:\s*\[\d+\]|.*?(?:[\w$)]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\())",
             r"|querySelector",
             &chosen,
             r"|\bhead\.(?:children|childNodes)\[",

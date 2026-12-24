@@ -326,6 +326,7 @@ impl<'a> Doctor<'a> {
             } else if page.source.contains('\u{1b}') {
                 self.leave("charset", &place, "the file may be in another encoding");
             } else {
+                let counted = self.entry.counts("meta");
                 let step = self.step(
                     "charset",
                     &place,
@@ -333,7 +334,7 @@ impl<'a> Doctor<'a> {
                     Change::First("<meta charset=\"utf-8\">".to_owned()),
                     "add <meta charset=\"utf-8\">".to_owned(),
                 );
-                Self::unsafe_when(step, self.entry.counts("meta"), COUNTED);
+                Self::unsafe_when(step, counted, COUNTED);
             }
         }
         let viewport = page.named("meta").find(|meta| {
@@ -984,6 +985,7 @@ impl<'a> Doctor<'a> {
             })
             .filter(|_| !connected(GOOGLE_FILES));
         if let Some(link) = google {
+            let counted = self.entry.counts("link");
             let step = self.step(
                 "preconnect",
                 &link,
@@ -993,7 +995,7 @@ impl<'a> Doctor<'a> {
                 )),
                 format!("connect early to {GOOGLE_FILES}"),
             );
-            Self::unsafe_when(step, self.entry.counts("link"), COUNTED);
+            Self::unsafe_when(step, counted, COUNTED);
         }
         let mut room = MOST.saturating_sub(
             page.named("link")
@@ -1027,13 +1029,14 @@ impl<'a> Doctor<'a> {
             } else {
                 ""
             };
+            let counted = self.entry.counts("link");
             let step = self.add_to_head(
                 "preconnect",
                 &html,
                 format!("<link rel=\"preconnect\" href=\"{url}\"{cross}>"),
                 format!("connect early to {url}, which Lighthouse names"),
             );
-            Self::unsafe_when(step, self.entry.counts("link"), COUNTED);
+            Self::unsafe_when(step, counted, COUNTED);
         }
     }
 

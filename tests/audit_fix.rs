@@ -5626,7 +5626,7 @@ fn an_image_that_is_not_there_is_named_so() {
         ("gone.png", "its image file is not in the folder"),
         (
             "https://x.example/a.png",
-            "rasp cannot read the size of the image file",
+            "the image is on another server, so rasp cannot read its size",
         ),
     ] {
         let page = whole("", &format!("<img src=\"{address}\" alt=\"x\">"));
