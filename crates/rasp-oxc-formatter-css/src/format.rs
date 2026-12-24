@@ -366,13 +366,16 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
 }
 
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    if memmem::find(source.as_bytes(), b"//").is_none() {
+    let mut addresses =
+        memchr::memchr_iter(b'(', source.as_bytes()).filter(|&at| ends_with_url(&source[..at]));
+    if memmem::find(source.as_bytes(), b"//").is_none() || addresses.next().is_none() {
         return source;
     }
     let mut masked = String::with_capacity(source.len());
     let mut copied = 0;
     let mut at = 0;
-    while let Some(offset) = source[at..].find(['"', '\'', '/', '(']) {
+    while let Some(offset) = source.as_bytes()[at..].iter().position(|byte| b"\"'/(".contains(byte))
+    {
         at += offset;
         let rest = &source[at..];
         at += match rest.as_bytes()[0] {

@@ -9,7 +9,7 @@ use oxc_formatter::{
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
     Source, SourceType,
 };
-use oxc_formatter_core::spec::parse_page_front_matter;
+use oxc_formatter_core::spec::{parse_front_matter, parse_page_front_matter};
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
     FormatSession, Formatted, InputKind, Printed, SessionServices,
@@ -247,8 +247,19 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
                 .and_then(print)
         }
         Language::Css(variant) => {
-            oxc_formatter_css::format_with_session(&session(), text, settings.css_options(variant))
+            let options = settings.css_options(variant);
+            let keeps_all = !options.sort_tailwindcss
+                && parse_front_matter(text.trim_start_matches('\u{feff}')).is_none();
+            oxc_formatter_css::format_with_session(&session(), text, options)
                 .and_then(print)
+                .and_then(
+                    |styles| match oxc_formatter_css::changed_sign(text, &styles) {
+                        Some(sign) if keeps_all => Err(OxcDiagnostic::error(format!(
+                            "formatting would change how often `{sign}` stands here"
+                        ))),
+                        _ => Ok(styles),
+                    },
+                )
         }
         Language::Yaml => format_yaml(&allocator, text, settings.yaml).and_then(print),
         Language::Markdown => {

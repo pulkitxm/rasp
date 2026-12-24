@@ -247,7 +247,10 @@ impl Reader<'_> {
             body
         };
         let length = numeric(body)?;
-        let has_two_dots = body.starts_with('.') && body.get(..length)?.ends_with('.');
+        let has_two_dots = body
+            .get(..length)?
+            .strip_suffix('.')
+            .is_some_and(|number| number.contains('.'));
         let length = length - usize::from(has_two_dots);
         let (number, mut rest) = body.split_at(length);
         if has_two_dots

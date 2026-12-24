@@ -334,3 +334,17 @@ fn a_custom_property_block_keeps_colons_in_strings_and_addresses() {
     let expected = "a {\n  --b: {\n    url(:c);\n    \"x:y\": z;\n  };\n}\n";
     assert_formats("a.css", "a{--b:{url(:c);\"x:y\" :z}}", expected);
 }
+
+#[test]
+fn numbers_joined_by_dots_stay() {
+    assert_formats("a.less", "@t:g/.0.0;", "@t: g/.0.0;\n");
+}
+
+#[test]
+fn a_style_sheet_that_would_lose_a_sign_is_refused() {
+    assert_refused(
+        "a.css",
+        "{b:(;>>>{})}",
+        "formatting would change how often `>` stands here",
+    );
+}

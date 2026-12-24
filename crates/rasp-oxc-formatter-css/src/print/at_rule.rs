@@ -1105,7 +1105,7 @@ fn write_token_run<'a>(
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write!(f, soft_line_break());
                     write_token_value(inner, false, f);
-                    if open == "{"
+                    if (open == "{" || inner.len() == 1)
                         && matches!(inner.last().map(|token| &token.token), Some(Token::Comma(_)))
                     {
                         write!(f, ",");

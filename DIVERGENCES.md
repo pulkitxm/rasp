@@ -2547,3 +2547,7 @@ Prettier 3.10.3 indents the list below `steps` and moves only the first line of 
 ```
 
 A key without `?` has to fit on one line. rasp keeps the `?` where a text inside the key keeps its line breaks.
+
+## CSS, SCSS and Less: a file that would lose a sign or a letter is refused
+
+After formatting, rasp compares how often each sign and letter stands in both texts. Blanks, commas, semicolons, quotes, backslashes, digits and dots are free to change, and so is the exponent of a number. For any other difference, such as `b: (;>>>{})`, which would lose two `>`, rasp reports an error and leaves the file as it is. Prettier 3.10.3 has no such check. The check is off for files with front matter and with sorted Tailwind classes.

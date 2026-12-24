@@ -805,15 +805,18 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 decl = rest.trim_ascii_start();
             }
             // Re-flow line by line (keeps interior comments in place)
+            let mut open = 0_usize;
             for (j, line) in decl.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
             {
+                let is_inside = open > 0;
+                open = (open + line.matches('(').count()).saturating_sub(line.matches(')').count());
                 if j > 0 {
                     write!(f, hard_line_break());
                 }
                 // Normalize `prop : value` spacing on declaration lines:
                 // split at the first colon OUTSIDE comments, keep the prop side verbatim,
                 // re-space the value side tokens.
-                if let Some(colon) = find_colon(line) {
+                if let Some(colon) = find_colon(line).filter(|_| !is_inside) {
                     let (p, v) = line.split_at(colon);
                     let v = &v[1..];
                     write!(f, [text(p.trim_ascii_end()), ":", space()]);
@@ -924,6 +927,11 @@ fn normalize_custom_property_braces(value: &str) -> String {
                 }
                 pending_space = false;
                 out.push(c);
+                if c == '(' && value::ends_with_url(&out.as_bytes()[..out.len() - 1]) {
+                    while let Some(inner) = chars.next_if(|&next| next != ')') {
+                        out.push(inner);
+                    }
+                }
                 if c == '\\' {
                     out.extend(chars.next());
                 }

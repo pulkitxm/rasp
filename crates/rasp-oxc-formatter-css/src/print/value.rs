@@ -90,9 +90,13 @@ fn canonical_unit(lowercased: &str) -> Option<&'static str> {
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
-    let printed = print_css_number(raw);
-    write!(f, text(arena_cow_str(&printed, f)));
-    let next = source.as_bytes().get(number.span.end as usize);
+    let after = &source.as_bytes()[number.span.end as usize..];
+    let next = after.first();
+    if matches!(after, [b'.', digit, ..] if digit.is_ascii_digit()) {
+        write!(f, text(raw));
+        return;
+    }
+    write!(f, text(arena_cow_str(&print_css_number(raw), f)));
     let is_dot_division = matches!(f.options().variant, CssVariant::Less) && next == Some(&b'/');
     if raw.ends_with('.') && (is_dot_division || next.is_some_and(|next| !next.is_ascii())) {
         write!(f, ".");
@@ -1235,7 +1239,7 @@ pub(super) fn opens_loose_address(paren: usize, source: SourceText<'_>) -> bool 
             .any(|byte| byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"-_./".contains(byte))
 }
 
-fn ends_with_url(before: &[u8]) -> bool {
+pub(super) fn ends_with_url(before: &[u8]) -> bool {
     before.len() >= 3 && before[before.len() - 3..].eq_ignore_ascii_case(b"url")
 }
 
