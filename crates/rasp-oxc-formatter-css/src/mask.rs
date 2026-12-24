@@ -68,6 +68,57 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
     Some(masked)
 }
 
+/// `font: {} %name {}`: the parser reads a remainder there, unless a `;` ends the properties.
+pub fn end_nested_properties(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let mut ended: Option<String> = None;
+    for percent in memchr::memchr_iter(b'%', bytes) {
+        let names_rule = bytes
+            .get(percent + 1)
+            .is_some_and(|&next| next.is_ascii_alphabetic() || b"-_#\\".contains(&next));
+        if !names_rule || !bytes[..percent].last().is_some_and(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let block = before_comments(&bytes[..percent]);
+        if bytes[block.len()].is_ascii_whitespace()
+            && block.ends_with(b"}")
+            && opens_after_colon(&block[..block.len() - 1])
+        {
+            ended
+                .get_or_insert_with(|| source.to_owned())
+                .replace_range(block.len()..=block.len(), ";");
+        }
+    }
+    ended
+}
+
+fn before_comments(text: &[u8]) -> &[u8] {
+    let mut before = text.trim_ascii_end();
+    loop {
+        let line = memchr::memrchr(b'\n', before).map_or(0, |end| end + 1);
+        let comment = if before.ends_with(b"*/") {
+            memchr::memmem::rfind(before, b"/*")
+        } else {
+            memchr::memmem::find(&before[line..], b"//").map(|at| line + at)
+        };
+        let Some(comment) = comment else { return before };
+        before = before[..comment].trim_ascii_end();
+    }
+}
+
+fn opens_after_colon(block: &[u8]) -> bool {
+    let mut depth = 0_usize;
+    for (at, byte) in block.iter().enumerate().rev() {
+        match byte {
+            b'}' => depth += 1,
+            b'{' if depth == 0 => return block[..at].trim_ascii_end().ends_with(b":"),
+            b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
     if !source[..open].ends_with('}') || is_in_directive(&source[..open]) {
         return None;

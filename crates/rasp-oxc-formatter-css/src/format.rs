@@ -21,7 +21,7 @@ use crate::{
     comments::CssComment,
     context::CssFormatContext,
     kept::part_keeps_signs,
-    mask::mask_unread_words,
+    mask::{end_nested_properties, mask_unread_words},
     options::{CssFormatOptions, CssVariant},
     print::{self, CssFormatter},
 };
@@ -125,8 +125,10 @@ pub fn parse_for_format<'a>(
     // A document root owns front matter;
     // the session's dispatcher decides whether its body actually formats (`write_front_matter`).
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
-    let unmasked = parse_source;
-    let masked = mask_interpolated_percentages(unmasked, options.variant == CssVariant::Scss);
+    let is_scss = options.variant == CssVariant::Scss;
+    let ended = is_scss.then(|| end_nested_properties(parse_source)).flatten();
+    let unmasked = ended.map_or(parse_source, |ended| allocator.alloc_str(&ended));
+    let masked = mask_interpolated_percentages(unmasked, is_scss);
     let parse_source = masked.map_or(unmasked, |masked| allocator.alloc_str(&masked));
     let (stylesheet, comments) = parse_stylesheet(allocator, parse_source, options, root)
         .or_else(|err| {
@@ -1021,9 +1023,10 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 {
                     at += if inner == b'\\' { 2 } else { 1 };
                 }
+                let end = at.min(source.len());
                 at = if source.get(at) == Some(&byte) { at + 1 } else { start };
-                if memmem::find(&source[start..at], b"#{").is_some()
-                    && let Some(mark) = broken_extend(start..at)
+                if memmem::find(&source[start..end], b"#{").is_some()
+                    && let Some(mark) = broken_extend(start..end)
                 {
                     return Some(offsets((mark, mark + 2)));
                 }
@@ -1045,7 +1048,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && !source[..at].last().is_some_and(|&byte| {
                         byte == b'.'
                             || byte.is_ascii_alphanumeric()
-                            || b"-_#".contains(&byte)
+                            || b"-_#$".contains(&byte)
                             || !byte.is_ascii()
                     });
                 if less

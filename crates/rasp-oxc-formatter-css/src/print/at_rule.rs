@@ -2001,7 +2001,14 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
             // Lenient bare operand (`print and speech`):
             // `oxc-css-parser` accepts an unparenthesized ident as <general-enclosed>;
             // the source shape must survive, so only reprint parens that exist.
-            if f.context().source_text().text_for(&to_span(in_parens.span)).starts_with('(') {
+            let has_loose_address = written.split("url(").skip(1).any(|rest| {
+                let address = rest.split(')').next().unwrap_or_default();
+                !address.trim_ascii_start().starts_with(['"', '\''])
+                    && (address.contains('\n') || address.contains("/*"))
+            });
+            if has_loose_address {
+                value::write_verbatim(to_span(in_parens.span), f);
+            } else if written.starts_with('(') {
                 write_general_enclosed(seq, in_parens.span.end - 1, f);
             } else {
                 write_tokens_normalized(seq.tokens, f);

@@ -94,7 +94,7 @@ fn continues_name(number: Span, source: SourceText<'_>) -> bool {
     let before = &source.as_bytes()[..number.start as usize];
     let is_name = |byte: &u8| *byte == b'_' || byte.is_ascii_alphanumeric() || !byte.is_ascii();
     let name = if raw.starts_with('.') { before.strip_suffix(b"-") } else { Some(before) };
-    if raw.starts_with('.') && matches!(before, [.., b'e' | b'E', b'+']) {
+    if raw.starts_with('.') && matches!(before, [.., b'e' | b'E', b'+'] | [.., b'.']) {
         return true;
     }
     raw.trim_start_matches('-').starts_with('.')
@@ -173,17 +173,22 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         }
         Token::Dimension(_) => {
             let dimension = tok.dimension(source.as_str()).unwrap();
-            write!(
-                f,
-                text(arena_cow_str(&print_unit_number(dimension.value.raw, dimension.unit.raw), f))
-            );
+            let raw = dimension.value.raw;
+            let printed = if continues_name(span, source) {
+                raw.into()
+            } else {
+                print_unit_number(raw, dimension.unit.raw)
+            };
+            write!(f, text(arena_cow_str(&printed, f)));
             let unit_start = span.end - u32::try_from(dimension.unit.raw.len()).unwrap();
             print_unit(without_escape_end(Span::new(unit_start, span.end), source), f);
         }
         Token::Percentage(_) => {
             let percentage = tok.percentage(source.as_str()).unwrap();
-            write!(f, text(arena_cow_str(&print_css_number(percentage.value.raw), f)));
-            write!(f, "%");
+            let raw = percentage.value.raw;
+            let printed =
+                if continues_name(span, source) { raw.into() } else { print_css_number(raw) };
+            write!(f, [text(arena_cow_str(&printed, f)), "%"]);
         }
         Token::Hash(_) => write_hash(&source.text_for(&span)[1..], f),
         Token::Str(_) => write_str_raw(source.text_for(&span), f),

@@ -160,7 +160,9 @@ impl Reader<'_> {
             self.open.push('#');
             return Some(Kind::Opens(self.take(2)));
         }
-        if let Some(length) = address(self.rest, self.dialect) {
+        let last = self.pieces.last().map(|piece| &piece.kind);
+        let follows_hash = !apart && last == Some(&Kind::Sign('#'));
+        if !follows_hash && let Some(length) = address(self.rest, self.dialect) {
             return Some(Kind::Address(self.take(length)));
         }
         if let Some(number) = self.number(spaced, apart) {

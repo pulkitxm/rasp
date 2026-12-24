@@ -412,3 +412,11 @@ fn an_address_in_an_unknown_rule_or_block_keeps_its_comment_signs() {
     let block = "{\n  --: {\n    : url(/**/b);\n  };\n}\n";
     assert_formats("a.css", "{--:{:url(/**/b)}}", block);
 }
+
+#[test]
+fn a_placeholder_after_nested_properties_is_a_rule() {
+    assert_matches_prettier(
+        "a.scss",
+        "a{font:{family:x}\n%b {c:d}\nfont:{size:1px}\n\n// c\n%e:hover {f:g}\nh:#{$i} %j}\n",
+    );
+}

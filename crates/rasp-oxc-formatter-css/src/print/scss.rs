@@ -711,7 +711,7 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                             value::flush_trailing_value_comments(in_span.start, f);
                         });
                         let in_expr = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                            write!(f, "in");
+                            write_keyword(to_span(in_span), "in", f);
                             if !in_tight {
                                 write!(f, " ");
                             }
@@ -760,6 +760,11 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
     write!(f, group(&indent(&body)));
 }
 
+fn write_keyword(span: Span, keyword: &'static str, f: &mut CssFormatter<'_, '_>) {
+    let written = f.context().source_text().text_for(&span);
+    write!(f, text(if written.contains('\\') { written } else { keyword }));
+}
+
 /// `@for $i from <start> to|through <end>`
 pub(super) fn write_sass_for<'a>(sass_for: &SassFor<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
@@ -767,13 +772,18 @@ pub(super) fn write_sass_for<'a>(sass_for: &SassFor<'a>, f: &mut CssFormatter<'_
     write!(f, text(source.text_for(&binding_span)));
     let range = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         value::flush_trailing_value_comments(sass_for.from_span.start, f);
-        write!(f, [space(), "from", space()]);
+        write!(f, space());
+        write_keyword(to_span(sass_for.from_span), "from", f);
+        write!(f, space());
         value::write_list_element(&sass_for.start, ValueContext::default(), f);
         value::flush_trailing_value_comments(sass_for.boundary.span.start, f);
-        match sass_for.boundary.kind {
-            SassForBoundaryKind::Inclusive => write!(f, [space(), "through", space()]),
-            SassForBoundaryKind::Exclusive => write!(f, [space(), "to", space()]),
-        }
+        let keyword = match sass_for.boundary.kind {
+            SassForBoundaryKind::Inclusive => "through",
+            SassForBoundaryKind::Exclusive => "to",
+        };
+        write!(f, space());
+        write_keyword(to_span(sass_for.boundary.span), keyword, f);
+        write!(f, space());
         value::write_list_element(&sass_for.end, ValueContext::default(), f);
     });
     write!(f, indent(&range));
