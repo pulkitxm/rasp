@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -123,12 +123,20 @@ fn has(dir: &Path, names: &[&str]) -> bool {
     names.iter().any(|name| dir.join(name).is_file())
 }
 
-fn project(path: &Path) -> Option<&Path> {
+static HOMES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     let home = std::env::home_dir();
+    let resolved = home.as_deref().and_then(|home| home.canonicalize().ok());
+    home.into_iter().chain(resolved).collect()
+});
+
+fn folders_of_project(path: &Path) -> Vec<&Path> {
+    if path.components().any(|part| part == Component::ParentDir) {
+        return Vec::new();
+    }
     let mut dirs: Vec<&Path> = Vec::new();
     for dir in path.ancestors().skip(1) {
         let is_repo = dir.join(".git").exists();
-        if home.as_deref() == Some(dir) && !is_repo && !has(dir, &GEMFILES) {
+        if HOMES.iter().any(|home| home == dir) && !is_repo && !has(dir, &GEMFILES) {
             break;
         }
         dirs.push(dir);
@@ -136,6 +144,11 @@ fn project(path: &Path) -> Option<&Path> {
             break;
         }
     }
+    dirs
+}
+
+fn project(path: &Path) -> Option<&Path> {
+    let dirs = folders_of_project(path);
     let nearest = |wanted: &dyn Fn(&Path) -> bool| dirs.iter().find(|dir| wanted(dir));
     let topmost = |names: &[&str]| dirs.iter().rfind(|dir| has(dir, names));
     nearest(&|dir| has(dir, &CONFIGS) && has(dir, &GEMFILES))
@@ -150,7 +163,10 @@ fn folder(path: &Path) -> &Path {
     static CWD: OnceLock<PathBuf> = OnceLock::new();
     let cwd = CWD.get_or_init(|| std::env::current_dir().unwrap_or_default());
     let is_cwd = |dir: &&Path| dir.as_os_str().is_empty() || *dir == cwd.as_path();
-    project(path)
+    folders_of_project(path)
+        .into_iter()
+        .find(|dir| has(dir, &CONFIGS))
+        .or_else(|| project(path))
         .or_else(|| path.ancestors().skip(1).find(is_cwd))
         .or_else(|| path.parent())
         .filter(|dir| !dir.as_os_str().is_empty())
