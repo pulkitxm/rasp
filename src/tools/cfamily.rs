@@ -546,12 +546,11 @@ impl Tidy<'_> {
     }
 
     fn folders(&self, rel: &str) -> Vec<PathBuf> {
-        let mut folders = vec![self.root.to_path_buf()];
-        if let Some(listing) = self.listing() {
-            folders.splice(0..0, listing.folders.iter().cloned());
-            folders.splice(0..0, listing.files.get(&self.root.join(rel)).cloned());
-        }
-        folders
+        let listing = self.listing();
+        let own = listing.and_then(|listing| listing.files.get(&self.root.join(rel)));
+        let others = listing.into_iter().flat_map(|listing| &listing.folders);
+        let folders = own.into_iter().chain(others).map(PathBuf::as_path);
+        folders.chain([self.root]).map(Path::to_path_buf).collect()
     }
 
     fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
@@ -865,10 +864,11 @@ impl Tidy<'_> {
                         .to_owned()
                 })
         };
-        let error = found
-            .iter()
-            .find(|item| item.rule == COMPILE_ERROR)
-            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
+        let error = found.iter().find(|item| item.rule == COMPILE_ERROR);
+        let placed = |item: &Found| format!("{}:{}: {}", item.path, item.line, item.message);
+        let error = unplaced()
+            .filter(|error| of_c(error))
+            .or_else(|| error.map(placed))
             .or_else(unplaced);
         let failure = (found.is_empty() && !output.status.success()).then(|| {
             unplaced().unwrap_or_else(|| {
