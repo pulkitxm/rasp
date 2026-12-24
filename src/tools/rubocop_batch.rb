@@ -31,6 +31,22 @@ end
 
 RuboCop::Config.prepend(DefaultExcludes)
 
+module ReadOnce
+  def configuration_from_file(file, **options)
+    @read_once ||= {}
+    @read_once[[Dir.pwd, file, options]] ||= super
+  end
+end
+
+RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
+
+refused = Hash.new do |known, config|
+  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  known[config] = nil
+rescue StandardError, SyntaxError, LoadError => e
+  known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
+end
+
 output = $stdout
 printed = File.join(__dir__, 'printed')
 seconds = request['seconds']
@@ -57,22 +73,39 @@ if seconds
   end
 end
 
-request['files'].each do |path, text|
+included = lambda do |name|
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
+  finder.find([name], :only_recognized_file_types).any?
+rescue StandardError, LoadError
+  true
+end
+
+request['files'].each do |path, text, folder, name|
   turn.synchronize { started = now.call }
   $stdin = StringIO.new(text.b)
-  $stdout = File.open(printed, 'w')
-  name = File.join('.', File.basename(path))
+  $stdout = $stderr
+  source = File.open(printed, 'w')
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
-  status = Dir.chdir(File.dirname(path)) do
+  directory = File.absolute_path(File.dirname(path))
+  refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    RuboCop::CLI.new.run(arguments)
+    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
+    if broken
+      [broken, 2]
+    elsif included.call(name)
+      $stdout = source
+      [nil, RuboCop::CLI.new.run(arguments)]
+    else
+      source.write(text)
+      [nil, 0]
+    end
   end
-  $stdout.close
+  source.close
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
-    answer.call('text' => status <= 1 ? text : nil)
+    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
   end
 ensure
   $stdin = input

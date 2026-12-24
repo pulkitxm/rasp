@@ -12,6 +12,16 @@ use crate::diagnostic::Severity;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
+pub(crate) fn is_file_name(path: &Path) -> bool {
+    FILE_NAMES
+        .iter()
+        .any(|name| path.file_name().is_some_and(|file| file == *name))
+}
+
+pub(crate) fn has_file(dir: &Path) -> bool {
+    FILE_NAMES.iter().any(|name| dir.join(name).is_file())
+}
+
 pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
     FILE_NAMES
         .iter()
@@ -442,7 +452,9 @@ impl Home {
     }
 
     pub(crate) fn key(&self) -> &Path {
-        self.layers.last().map_or(&self.base, |layer| &layer.dir)
+        self.layers
+            .last()
+            .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
     }
 
     pub(crate) fn rel(&self, path: &Path) -> String {
@@ -529,7 +541,9 @@ impl Tree {
             return Ok(Arc::clone(found));
         }
         let above = match dir.parent() {
-            Some(parent) if !dir.join(".git").exists() => Some(self.home(parent)?),
+            Some(parent) if self.inside(dir) || !dir.join(".git").exists() => {
+                Some(self.home(parent)?)
+            }
             _ => None,
         };
         let own = FILE_NAMES
@@ -537,7 +551,7 @@ impl Tree {
             .map(|name| dir.join(name))
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
-            (Some(file), above) if !self.skips(dir, above.as_deref()) => {
+            (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
                 Arc::new(Self::layered(dir, file, above.as_deref())?)
             }
             (_, Some(above)) => above,
@@ -552,10 +566,19 @@ impl Tree {
         Ok(home)
     }
 
-    fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
-        dir != self.root
-            && dir.starts_with(&self.root)
-            && above.is_some_and(|home| home.excludes(dir))
+    fn inside(&self, dir: &Path) -> bool {
+        dir != self.root && dir.starts_with(&self.root)
+    }
+
+    fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
+        self.inside(dir)
+            && above.is_some_and(|home| {
+                home.excludes(file)
+                    || dir
+                        .ancestors()
+                        .take_while(|folder| self.inside(folder))
+                        .any(|folder| home.excludes(folder))
+            })
     }
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {

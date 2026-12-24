@@ -116,6 +116,9 @@ const guide: CommandGuide = {
           },
         },
         "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
+        "Scripts are read command by command, in `package.json`, git hooks and GitHub workflows. rasp follows `cd` and `working-directory`, looks behind `npx`, yarn, pnpm, `c8` and `nyc`, reads `$( )` and quoted commands, and knows which files `node --test`, `bun test`, `tsx --test`, Mocha and Karma load. When a script branches, a file counts as used in every folder that it may run in.",
+        "Path aliases come from `tsconfig.json`, from the `alias` setting of a bundler config, from `moduleNameMapper` in a Jest config, and from `paths` in the knip config. rasp also reads them from the files those configs import.",
+        "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from. `--fix` then keeps a dependency that the lockfile does not describe, and says so.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         { h3: "Python" },
         "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
@@ -615,6 +618,10 @@ const guide: CommandGuide = {
             [
               "An export that a framework uses is reported",
               "Add the file to `entry`, or set `includeEntryExports` per workspace. Exports of entry files are not reported by default.",
+            ],
+            [
+              "A script of a PHP project is missing from the report",
+              "In a project with a `composer.json` or a `.php` file at its root, pages load scripts that no other script imports. A module that a PHP file, a template or a `block.json` names is an entry file. A script without any import, export or top-level `require` is not reported, and neither are the files in `public` and `vendor`.",
             ],
             [
               "Python reports a function called by name or by a framework",

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{audit, changed_files, check, commands, context};
 use crate::config;
 use crate::diagnostic::Severity;
-use crate::engine::{self, Plan};
+use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 
@@ -409,7 +409,7 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
 
 fn tool_check(args: &Value) -> ToolResult {
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
-    let (root, config) = project()?;
+    let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
         Some(changed_files(&root).map_err(|e| {
@@ -420,7 +420,7 @@ fn tool_check(args: &Value) -> ToolResult {
     } else {
         None
     };
-    let outcome = check(&root, &config, paths, only, false).map_err(|e| fail(&e))?;
+    let outcome = check(&root, paths, only, false).map_err(|e| fail(&e))?;
     let found = outcome
         .diagnostics
         .iter()
@@ -438,20 +438,28 @@ fn tool_check(args: &Value) -> ToolResult {
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
-    let (root, config) = project()?;
+    let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
-    let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
-    let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
+    let tree = config::Tree::new(&root, None).map_err(|e| fail(&e))?;
+    let request = Request {
+        root: &root,
+        tree: &tree,
+        paths,
+        only: None,
+        fix: true,
+        rule_filter: Vec::new(),
+    };
+    let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
-    for path in files {
+    for (home, plan, path) in files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
         }
         let rel = engine::relative(&root, &path);
-        let Some((before, after)) = engine::preview_fix(&path, &rel, &plan) else {
+        let Some((before, after)) = engine::preview_fix(&path, &home.rel(&path), &plan) else {
             continue;
         };
         if !dry_run {
@@ -697,7 +705,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
         .unwrap_or_else(|| json!({}));
     match name {
         "fix-findings" => {
-            let (root, config) = project().map_err(|ToolError(m)| m)?;
+            let (root, _) = project().map_err(|ToolError(m)| m)?;
             let paths = args
                 .get("paths")
                 .and_then(Value::as_str)
@@ -716,7 +724,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
             } else {
                 None
             };
-            let outcome = check(&root, &config, paths.unwrap_or_default(), only, false)
+            let outcome = check(&root, paths.unwrap_or_default(), only, false)
                 .map_err(|e| format!("{e:#}"))?;
             let found = super::errors(&outcome);
             let text = if found.is_empty() {

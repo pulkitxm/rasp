@@ -295,12 +295,12 @@ const faq = [
       <p>
         <strong>Walk the files.</strong> <code>rasp check</code>,{" "}
         <code>rasp fmt</code> and <code>rasp spell</code> walk the project on
-        every CPU core with ripgrep's walker, honoring <code>.gitignore</code>,{" "}
-        <code>.ignore</code>, <code>.raspignore</code> and{" "}
-        <code>files.exclude</code>. It skips build and dependency folders,
-        lockfiles, minified files, binary files and files that are not UTF-8.{" "}
-        <code>--staged</code> and <code>--changed</code> limit the walk to your
-        diff. <code>rasp grep</code>, <code>rasp files</code> and{" "}
+        every CPU core, honoring <code>.gitignore</code>, <code>.ignore</code>,{" "}
+        <code>.raspignore</code> and <code>files.exclude</code>. It skips build
+        and dependency folders, lockfiles, minified files, binary files and
+        files that are not UTF-8. <code>--staged</code> and{" "}
+        <code>--changed</code> limit the walk to your diff.{" "}
+        <code>rasp grep</code>, <code>rasp files</code> and{" "}
         <code>rasp loc</code> keep ripgrep's, fd's and tokei's own ignore rules,
         plus <code>.raspignore</code>.
       </p>
@@ -352,9 +352,11 @@ const faq = [
     <dd>
       Formatters and fixers write the new content beside the file and then swap
       it in, so a crash, a full disk or Ctrl-C leaves either the old content or
-      the new. Permissions and symlinks stay as they were. A file that cannot be
-      swapped, because it has a second hard link or its folder takes no new
-      files, is left as it was and reported with exit code <code>2</code>.
+      the new. Permissions and symlinks stay as they were. A second hard link to
+      the file keeps the old content, as with <code>git checkout</code>. A file
+      that cannot be swapped, because its folder takes no new files or you
+      cannot keep its owner or the rights of its group, is left as it was and
+      reported with exit code <code>2</code>.
     </dd>
     <dt>Loud about mistakes</dt>
     <dd>

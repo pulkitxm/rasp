@@ -5,8 +5,8 @@
 @use| "lib"|;|
 @use| "lib"| as| l|;|
 @use| "lib"| with¦ (|$a¦:| 1px|,| $b¦:| red|)¦;|
-@forward¦ "src/list"¦ hide¦ mixin-a|,¦ $var|;|
-@forward¦ "src/list"¦ show¦ a|,¦ b|;|
+@forward¦ "src/list"¦ hide¦ mixin-a|,| $var|;|
+@forward¦ "src/list"¦ show¦ a|,| b|;|
 @forward| "src/list"| as¦ list-*|;|
 @forward| "lib"| with¦ (|$a¦:| 1px| !default|,| $b¦:| 2px|)¦;|
 a| {| @include| foo|;| }|
@@ -15,7 +15,7 @@ a| {| @include| foo(|$a|,| $b|)|;| }|
 a| {| @include| foo(|$a¦:| 1px|,| $b¦:| red|)|;| }|
 a| {| @include| foo(|$args...|)|;| }|
 a| {| @include| l.foo(|$a|)¦ {| color|:| red|;| }| }|
-a| {| @include| foo| using| (¦$x¦,¦ $y¦)¦ {| color|:| red|;| }| }|
+a| {| @include| foo| using| (|$x|,| $y|)¦ {| color|:| red|;| }| }|
 $map|:| (|a¦:| 1|,| b¦:| 2|)¦;|
 $map|:| (|a¦:¦ (|b¦:| 1|)¦,| c¦:¦ (|d|,| e|)¦)¦;|
 $map|:| (|a¦:| 1|,| b¦:| 2|)¦ !default¦;|
@@ -46,7 +46,7 @@ a| {| @at-root¦ .b¦ {| c|:| d|;| }| }|
 @media| #{$q}| and| (|min-width|:| $w|)| {| a| {| b|:| c|;| }| }|
 @media¦ screen¦ and¦ (¦$f¦:¦ 1px¦)¦ {| a| {| b|:| c|;| }| }|
 a| {| @include¦ foo(¦(|a¦:| 1|,| b¦:| 2|)¦)¦;| }|
-a| {| @include¦ foo(¦$m¦:¦ (|a¦:| 1|,| b¦:¦ (|c|,| d|)¦)¦,| $n¦:| 2px¦ 3px|)¦;| }|
+a| {| @include¦ foo(¦$m¦:¦ (|a¦:| 1|,| b¦:¦ (|c|,| d|)¦)¦,| $n¦:| 2px| 3px|)¦;| }|
 a| {| @include| foo¦ {| color|:| red|;| }| }|
 a| {| @include| foo(|"a"|,| 1px| 2px|)|;| }|
 a| {| b|:| -$c|;| d|:| -| $e|;| }|
@@ -59,17 +59,17 @@ a| {| b|:| if(|$c|,| 1px|,| 2px|)| solid| rgba(|0|,| 0|,| 0|,| 0.5|)|;| }|
 .a| {| &__b| {| c|:| d|;| }| >| .e| {| f|:| g|;| }| +| h| {| i|:| j|;| }| }|
 a| {| b|:| not| $c|;| d|:| $e| and| $f|;| }|
 $m|:| map-merge(|(|a¦:| 1|)¦,| $n|)¦;|
-$m|:| (|"a"¦:| 1px¦ 2px|,| "b"¦:| #{$c}|)¦;|
+$m|:| (|"a"¦:| 1px| 2px|,| "b"¦:| #{$c}|)¦;|
 $l|:| a| b|,| c| d| !default¦;|
 $l¦:¦ [¦a¦ b¦,¦ c¦]¦;¦
 a| {| b|:| url($c)|;| d|:| url(¦"#{$c}/e.png"¦)|;| }|
 a| {| b|:| calc(|100%¦ -¦ #{$c}|)|;| }|
 a| {| b|:| $c¦ !important¦;| }|
-a| {| font|:| #{$a}¦/¦#{$b}| $c|;| }|
+a| {| font|:| #{$a}|/|#{$b}| $c|;| }|
 @include| foo|;|
-@include| m.foo(¦$a¦,¦ $b...¦)| using| (¦$c¦)¦ {| d|:| e|;| }|
-@each¦ $a¦,¦ $b¦ in¦ (|c¦:¦ d|,| e¦:¦ f|)¦ {| g| {| h|:| $a|;| }| }|
-@if¦ not¦ $a¦ {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
+@include| m.foo(|$a|,| $b...|)| using| (|$c|)¦ {| d|:| e|;| }|
+@each¦ $a¦,¦ $b¦ in¦ (|c¦:| d|,| e¦:| f|)¦ {| g| {| h|:| $a|;| }| }|
+@if| not| $a| {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
 a| {| --x|:¦ #{$b}¦;| }|
 .a-|#{$b}| .c| {| d|:| e|;| }|
 a| {| transition|:| color| 0.3s| ease|,| width| 0.3s|;| }|

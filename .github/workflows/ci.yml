@@ -79,7 +79,7 @@ jobs:
         id: release
         uses: ./
         with:
-          version: v0.1.5
+          version: v0.1.6
           run: "false"
       - name: The released binary is on PATH
         shell: bash
@@ -87,7 +87,7 @@ jobs:
           INSTALLED: ${{ steps.release.outputs.version }}
         run: |
           rasp --version
-          test "$INSTALLED" = 0.1.5
+          test "$INSTALLED" = 0.1.6
       - name: The action runs a pipeline with this build
         uses: ./
         with:
@@ -140,7 +140,7 @@ jobs:
         run: cargo llvm-cov --no-report --locked --package rasp-cli --test '*'
       - name: Write the lcov, HTML and JSON reports
         env:
-          IGNORE: crates/(rasp-oxc-|rasp-oxlint|rasp-markup-fmt|rasp-ruff)
+          IGNORE: crates/(rasp-oxc-|rasp-oxlint|rasp-ruff)
         run: |
           mkdir -p coverage
           cargo llvm-cov report --ignore-filename-regex "$IGNORE" --lcov --output-path coverage/lcov.info

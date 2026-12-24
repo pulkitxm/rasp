@@ -13,39 +13,25 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::cli::{git_files, git_toplevel};
-use crate::config::Config;
+use crate::cli::real_toplevel;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Outcome, Request};
+use crate::selection;
 
 pub(crate) const REPORT_BUDGET: usize = 2000;
 pub(crate) const REPORT_LINES: usize = 10;
 
 pub(crate) fn changed_files(root: &Path) -> Result<HashSet<PathBuf>> {
-    let top = git_toplevel(root)?;
-    let mut files = git_files(
-        &top,
-        &["diff", "--name-only", "--diff-filter=d", "HEAD", "--"],
-    )
-    .or_else(|_| git_files(&top, &["diff", "--name-only", "--diff-filter=d"]))?;
-    files.extend(git_files(
-        &top,
-        &["ls-files", "--others", "--exclude-standard"],
-    )?);
-    Ok(files
-        .into_iter()
-        .filter_map(|p| p.canonicalize().ok())
-        .collect())
+    selection::changed(&real_toplevel(root)?, "HEAD")
 }
 
 pub(crate) fn check(
     root: &Path,
-    config: &Config,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     fix: bool,
 ) -> Result<Outcome> {
-    let tree = crate::config::Tree::single(root, config.clone())?;
+    let tree = crate::config::Tree::new(root, None)?;
     let request = Request {
         root,
         tree: &tree,

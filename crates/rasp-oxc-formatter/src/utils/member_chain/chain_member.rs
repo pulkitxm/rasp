@@ -8,6 +8,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_trailing_comments},
     },
+    print::FormatChainArguments,
     utils::statement_body::write_comments_kept_by_callee,
     write,
 };
@@ -73,6 +74,17 @@ impl<'a> ChainMember<'a, '_> {
         }
     }
 
+    pub fn identifier_property(&self) -> Option<&'a str> {
+        match self {
+            Self::StaticMember(member) => Some(member.inner().property.name.as_str()),
+            Self::ComputedMember(member) => match &member.inner().expression {
+                Expression::Identifier(identifier) => Some(identifier.name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn span(&self) -> oxc_span::Span {
         match self {
             Self::StaticMember(member) => member.span(),
@@ -108,7 +120,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ChainMember<'a, '_> {
                         [
                             expression.optional().then_some("?."),
                             expression.type_arguments(),
-                            expression.arguments()
+                            FormatChainArguments(expression.arguments())
                         ]
                     );
                     expression.format_trailing_comments(f);
@@ -119,7 +131,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ChainMember<'a, '_> {
                         [
                             expression.optional().then_some("?."),
                             expression.type_arguments(),
-                            expression.arguments(),
+                            FormatChainArguments(expression.arguments()),
                         ]
                     );
                 }

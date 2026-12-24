@@ -9,6 +9,16 @@ use super::merge::Effective;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
+pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
+    let mut ignored = effective.ignore_patterns.clone();
+    for pattern in &project.files.exclude {
+        if !ignored.contains(pattern) {
+            ignored.push(pattern.clone());
+        }
+    }
+    ignored
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Status {
@@ -74,7 +84,7 @@ pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
-    scripts: Vec<PathBuf>,
+    scripts: usize,
     ignored: Vec<String>,
 }
 
@@ -116,7 +126,7 @@ impl Files {
             match path.extension().and_then(|ext| ext.to_str()) {
                 Some("py" | "pyi") => files.python.push(path.clone()),
                 Some("swift") => files.swift.push(path.clone()),
-                _ if crate::oxlint::is_lintable(path) => files.scripts.push(path.clone()),
+                _ if crate::oxlint::is_lintable(path) => files.scripts += 1,
                 _ => {}
             }
         }
@@ -161,16 +171,12 @@ pub(crate) fn run(
         native(root, paths, effective, files),
     );
     match &effective.oxlint {
-        Some(_) if files.scripts.is_empty() => collected.engines.push(EngineRun::skipped(
+        Some(_) if files.scripts == 0 => collected.engines.push(EngineRun::skipped(
             "oxlint",
             "no JavaScript or TypeScript files",
         )),
         Some(config) => {
-            collected.record(
-                "oxlint",
-                None,
-                oxlint(root, &files.scripts, &files.ignored, config),
-            );
+            collected.record("oxlint", None, oxlint(root, paths, &files.ignored, config));
         }
         None => {}
     }
@@ -304,7 +310,7 @@ pub(crate) fn rule_id(raw: &str) -> String {
 
 fn oxlint(
     root: &Path,
-    scripts: &[PathBuf],
+    paths: &[PathBuf],
     ignored: &[String],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
@@ -322,11 +328,14 @@ fn oxlint(
         args.push("--ignore-pattern".into());
         args.push(pattern.into());
     }
-    args.extend(
-        scripts
-            .iter()
-            .map(|path| crate::engine::relative(root, path).into()),
-    );
+    for path in paths {
+        let relative = crate::engine::relative(root, path);
+        args.push(if relative.is_empty() {
+            ".".into()
+        } else {
+            relative.into()
+        });
+    }
     let stdout = crate::oxlint::capture(root, &args)?;
     let text = String::from_utf8(stdout).context("oxlint printed invalid UTF-8")?;
     let (found, _) = crate::pipeline::parse_lint(&text, root, root)

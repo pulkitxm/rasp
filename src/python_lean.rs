@@ -21,6 +21,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) one_config: bool,
 }
 
 pub(crate) struct Formattable {
@@ -130,7 +131,12 @@ pub(crate) fn parse(
         stdin: false,
         range: None,
         standalone: false,
+        one_config: false,
     })
+}
+
+pub(crate) fn without_files(_: Mode, invocation: &Invocation) -> Vec<OsString> {
+    invocation.user_args.clone()
 }
 
 pub(crate) fn resolved(_: &Invocation) -> Result<Vec<PathBuf>> {
@@ -154,6 +160,7 @@ impl Invocation {
             stdin: self.stdin,
             range: self.range.clone(),
             standalone: self.standalone,
+            one_config: self.one_config,
         })
     }
 }

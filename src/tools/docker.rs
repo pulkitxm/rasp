@@ -56,6 +56,27 @@ pub(crate) fn is_dockerfile(name: &str) -> bool {
     Lang::detect(name) == Lang::Dockerfile
 }
 
+pub(crate) fn may_be_image(name: &str) -> bool {
+    name.starts_with("Dockerfile.") || name.starts_with("Containerfile.")
+}
+
+pub(crate) fn is_image(path: &Path, text: &str) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(may_be_image)
+        && text
+            .lines()
+            .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .is_some_and(|line| {
+                let mut words = line.split_whitespace();
+                let starts = words.next().is_some_and(|word| {
+                    ["FROM", "ARG"]
+                        .iter()
+                        .any(|start| word.eq_ignore_ascii_case(start))
+                });
+                starts && words.nth(1) != Some("import")
+            })
+}
+
 #[derive(Debug, Deserialize)]
 struct Finding {
     code: String,
@@ -71,7 +92,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json".to_owned(), "--no-color".to_owned()];
+    let mut args = ["--format=json", "--no-color", "--"]
+        .map(str::to_owned)
+        .to_vec();
     args.extend_from_slice(rels);
     let output = run_tool(
         &HADOLINT,

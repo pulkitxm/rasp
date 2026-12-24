@@ -69,6 +69,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) one_config: bool,
 }
 
 static MAPPED_EXTENSIONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -650,9 +651,10 @@ fn too_deep(bytes: Option<Vec<u8>>) -> Computed<TooDeep> {
     let Some(bytes) = bytes else {
         return Computed::skip(TooDeep(false));
     };
-    Computed::keep(TooDeep(std::str::from_utf8(&bytes).is_ok_and(|text| {
-        depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
-    })))
+    Computed::keep(TooDeep(
+        std::str::from_utf8(&bytes)
+            .is_ok_and(|text| depth::is_too_deep(text, depth::Syntax::Python)),
+    ))
 }
 
 pub(crate) fn formattable(
@@ -726,11 +728,11 @@ pub(crate) fn parse(
     let check = mode == Mode::Format && flag("check");
     let diff = flag("diff");
     let range = (mode == Mode::Format && explicit("range")).then(String::new);
-    let standalone = mode == Mode::Check
-        && (["show_files", "show_settings", "statistics", "watch"]
+    let one_config = mode == Mode::Check
+        && ["show_files", "show_settings", "statistics", "watch"]
             .into_iter()
-            .any(flag)
-            || explicit("add_noqa"));
+            .any(flag);
+    let standalone = one_config || (mode == Mode::Check && explicit("add_noqa"));
     let writes = !stdin
         && !diff
         && match mode {
@@ -761,7 +763,33 @@ pub(crate) fn parse(
         stdin,
         range,
         standalone,
+        one_config,
     })
+}
+
+pub(crate) fn without_files(mode: Mode, invocation: &Invocation) -> Vec<OsString> {
+    let args = &invocation.user_args;
+    let named = |arg: &OsString| {
+        invocation
+            .files
+            .iter()
+            .any(|file| file.as_os_str() == arg.as_os_str())
+    };
+    let ambiguous = args.iter().filter(|arg| named(arg)).count() > invocation.files.len();
+    let is_file = |at: usize| {
+        let mut probe = args.clone();
+        let Some(slot) = probe.get_mut(at) else {
+            return false;
+        };
+        *slot = "rasp-probe".into();
+        parse(mode, &probe, &invocation.overrides)
+            .is_ok_and(|parsed| parsed.files.iter().any(|file| file == "rasp-probe"))
+    };
+    args.iter()
+        .enumerate()
+        .filter(|(at, arg)| !named(arg) || (ambiguous && !is_file(*at)))
+        .map(|(_, arg)| arg.clone())
+        .collect()
 }
 
 const SELECTION_VALUES: &[(&str, &str)] = &[

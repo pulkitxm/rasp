@@ -683,6 +683,25 @@ fn require_pragma_skips_unmarked_files() {
 
 #[test]
 #[cfg(feature = "js")]
+fn yaml_keeps_the_blank_lines_around_comments_after_an_anchor_or_a_tag() {
+    for text in [
+        "a: &a\n  # one\n\n  # two\n\n  b: 1\n",
+        "a: &a\n  # one\n  # two\n\n  b: 1\n",
+        "a: !!map\n  # one\n\n  # two\n  b: 1\n",
+        "a: &a\n  # one\n\n  # two\n\n  - 1\n",
+        "a: &a # one\n\n  b: 1\n",
+        "a: &a # one\n  b: 1\n",
+    ] {
+        assert_eq!(format_default("a.yaml", text), text);
+    }
+    assert_eq!(
+        format_default("a.yaml", "a: &a\n  # one\n\n\n\n  # two\n  b: 1\n"),
+        "a: &a\n  # one\n\n  # two\n  b: 1\n"
+    );
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn rc_files_prettier_reads_as_yaml_are_formatted_like_prettier() {
     let options = Options::default();
     let format = |name: &str, text: &str| {
@@ -830,6 +849,41 @@ fn svelte_empty_elements_close_right_after_broken_attributes() {
         format_default("a.svelte", text),
         "<div\n  class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\"\n  id=\"cccccccccccccccccccccc\"\n  title=\"ddd\"\n></div>\n<div class=\"a\"></div>\n"
     );
+}
+
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_expressions_hold_quotes_and_braces_in_regexes_and_comments() {
+    for text in [
+        "<a\n  class={cn(\n    // the page's own style\n    \"one\",\n  )}\n></a>\n",
+        "<a class={cn(/* it's } */ \"one\")}></a>\n",
+        "<p>{text.replace(/['}]/g, \"\")}</p>\n",
+        "<p>{one / 2} and {two / 3}, it's {(three + 1) / 4}</p>\n",
+        "<p>{one /2} / {two}, it's</p>\n",
+        "<p>{one /two}</p>\n",
+        "<p>{one! / 2} and {two! / 3}, it's {items[0]! / 4} or {load()! / 5}</p>\n",
+        "<p>{one++ / 2} and {two-- / 3}, it's</p>\n",
+        "<p>{`${one ? \"}\" : `'${two}`}`}</p>\n",
+        "{#each text.split(/ as '/) as part}\n  <p>{part}</p>\n{/each}\n",
+        "{#each items.filter((item) => item !== \"}\") as item}\n  <p>{item}</p>\n{/each}\n",
+        "{#await load(\"} then {\") then text}\n  <p>{text}</p>\n{/await}\n",
+    ] {
+        let once = format_default("a.svelte", text);
+        for part in [
+            "the page's own style",
+            "it's",
+            "/['}]/g",
+            "/ as '/",
+            "\"} then {\"",
+        ] {
+            assert_eq!(
+                once.matches(part).count(),
+                text.matches(part).count(),
+                "{once}"
+            );
+        }
+        assert_eq!(format_default("a.svelte", &once), once);
+    }
 }
 
 #[cfg(feature = "js")]

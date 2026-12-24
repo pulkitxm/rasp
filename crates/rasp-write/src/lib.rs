@@ -25,11 +25,6 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     if !metadata.is_file() {
         return (&file).write_all(contents);
     }
-    if platform::links(&file, &metadata)? > 1 {
-        return Err(io::Error::other(
-            "it has more than one hard link, so it cannot be replaced in one step",
-        ));
-    }
     drop(file);
     swap(&target, &metadata, contents).map_err(|error| {
         if error.kind() == ErrorKind::PermissionDenied {
@@ -111,10 +106,6 @@ mod platform {
 
     use super::{File, Metadata, OpenOptions, Path, TempPath, io, permit};
 
-    pub(super) fn links(_: &File, metadata: &Metadata) -> io::Result<u64> {
-        Ok(metadata.nlink())
-    }
-
     pub(super) fn carry_attributes(options: &mut OpenOptions, _: &Metadata) {
         permit(options, 0o600);
     }
@@ -132,6 +123,11 @@ mod platform {
             .or_else(|_| file.sync_data())
     }
 
+    const fn group_has_no_say(mode: u32) -> bool {
+        const SET_GROUP: u32 = 0o2000;
+        (mode >> 3) & 0o7 == mode & 0o7 && mode & SET_GROUP == 0
+    }
+
     pub(super) fn copy_attributes(
         target: &Path,
         metadata: &Metadata,
@@ -140,7 +136,14 @@ mod platform {
     ) -> io::Result<()> {
         let created = staged.metadata()?;
         if (created.uid(), created.gid()) != (metadata.uid(), metadata.gid()) {
-            fchown(staged, Some(metadata.uid()), Some(metadata.gid()))?;
+            fchown(staged, Some(metadata.uid()), Some(metadata.gid())).or_else(|error| {
+                let own = created.uid() == metadata.uid();
+                if own && group_has_no_say(metadata.mode()) {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })?;
         }
         copy_extended(target, staged_path)?;
         staged.set_permissions(metadata.permissions())
@@ -173,6 +176,21 @@ mod platform {
     pub(super) fn rename(staged: TempPath, target: &Path) -> io::Result<()> {
         staged.persist(target).map_err(|error| error.error)
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::group_has_no_say;
+
+        #[test]
+        fn only_a_group_with_the_rights_of_everyone_can_change() {
+            for mode in [0o644, 0o755, 0o600, 0o100_644] {
+                assert!(group_has_no_say(mode), "{mode:o}");
+            }
+            for mode in [0o640, 0o664, 0o604, 0o750, 0o2755] {
+                assert!(!group_has_no_say(mode), "{mode:o}");
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -185,10 +203,6 @@ mod platform {
     const SYSTEM: u32 = 0x4;
     const ARCHIVE: u32 = 0x20;
     const NOT_CONTENT_INDEXED: u32 = 0x2000;
-
-    pub(super) fn links(file: &File, _: &Metadata) -> io::Result<u64> {
-        winapi_util::file::information(file).map(|found| found.number_of_links())
-    }
 
     pub(super) fn carry_attributes(options: &mut OpenOptions, metadata: &Metadata) {
         options.attributes(

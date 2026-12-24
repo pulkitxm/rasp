@@ -70,13 +70,17 @@ fn a_list_or_fence_right_under_the_title_stays_a_list_or_fence() {
 }
 
 #[test]
-fn an_admonition_in_a_list_item_moves_with_the_item() {
+fn an_admonition_stays_inside_its_list_item() {
     assert_eq!(
         format(
             "* step\n\n    !!! note\n        text\n        more\n\n        last\n",
             "{}"
         ),
-        "- step\n\n  !!! note\n      text\n      more\n\n      last\n"
+        "- step\n\n    !!! note\n        text\n        more\n\n        last\n"
+    );
+    assert_eq!(
+        format("*  step\n\n   !!! note\n       text\n", "{}"),
+        "- step\n\n  !!! note\n      text\n"
     );
     let wide = "- step\n\n    !!! note\n        text\n\n        more\n";
     assert_eq!(format(wide, "tabWidth: 4"), wide);
@@ -89,5 +93,57 @@ fn a_title_without_an_indented_body_is_a_paragraph() {
     assert_eq!(
         format("!!! really\nloud   text\n!!!\n    more\n", "{}"),
         "!!! really\nloud text\n!!!\nmore\n"
+    );
+}
+
+#[test]
+fn an_admonition_right_below_a_list_item_or_a_quote_stays_outside_of_it() {
+    for title in [
+        "!!! note",
+        "??? tip \"T\"",
+        "=== \"Linux\"",
+        "/// details | T",
+    ] {
+        for before in [
+            "1. Select it",
+            "- one\n- two",
+            "- one\n\n  more",
+            "> quoted",
+        ] {
+            assert_eq!(
+                format(
+                    &format!("{before}\n{title}\n    First\n    second\n\n    third\n\ntext\n"),
+                    "{}"
+                ),
+                format!("{before}\n\n{title}\n    First\n    second\n\n    third\n\ntext\n")
+            );
+        }
+    }
+    let list = "- one\n\n!!! note\n    - two\n    - three\n";
+    assert_eq!(format(&list.replacen("\n\n", "\n", 1), "{}"), list);
+    let quoted = "> - one\n>\n> !!! note\n>     text\n";
+    assert_eq!(format(&quoted.replacen(">\n", "", 1), "{}"), quoted);
+    let apart = "- one\n\n!!! note\n\n    text\n";
+    assert_eq!(format(&apart.replacen("\n\n", "\n", 1), "{}"), apart);
+}
+
+#[test]
+fn an_admonition_right_below_a_nested_item_stays_in_the_outer_item() {
+    let nested = "- one\n    - two\n\n    !!! note\n        text\n";
+    assert_eq!(
+        format(&nested.replacen("\n\n", "\n", 1), "tabWidth: 4"),
+        nested
+    );
+}
+
+#[test]
+fn a_title_below_a_list_item_without_an_indented_body_is_text_of_the_item() {
+    assert_eq!(
+        format("- one\n!!! really\ntext\n", "{}"),
+        "- one\n  !!! really\n  text\n"
+    );
+    assert_eq!(
+        format("1. one\n  !!! note\n      text\n", "{}"),
+        "1. one\n   !!! note\n   text\n"
     );
 }
