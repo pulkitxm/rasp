@@ -10,6 +10,16 @@ pub(crate) fn message(text: &str) -> String {
     }
 }
 
+pub(crate) fn message_from(text: &str, marker: &str) -> Option<String> {
+    let told = from_marker(text, marker)?;
+    Some(message(if is_verbose() { text } else { told }))
+}
+
+fn from_marker<'t>(text: &'t str, marker: &str) -> Option<&'t str> {
+    let before = text.get(..text.find(marker)?)?;
+    text.get(before.rfind('\n').map_or(0, |end| end + 1)..)
+}
+
 pub(crate) fn is_verbose() -> bool {
     static VERBOSE: OnceLock<bool> = OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::args_os().any(|arg| arg == "--verbose"))
@@ -20,9 +30,14 @@ fn summary(text: &str) -> String {
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
+    let placed = lines
+        .iter()
+        .find(|line| !is_noise(line))
+        .is_some_and(|line| line.contains(": error: "));
     let error = lines
         .iter()
         .position(|line| starts_with(line, "error:") || starts_with(line, "error["))
+        .filter(|_| !placed)
         .unwrap_or(0);
     let mut told = lines
         .iter()
@@ -75,7 +90,54 @@ fn location(line: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::summary;
+    use super::{from_marker, summary};
+
+    #[test]
+    fn what_a_tool_prints_before_its_reason_is_dropped() {
+        let text = "Resolving the SDK\nDone in 2s\nCould not format because the source could not be parsed:\n\nline 2, column 1 of d.dart: Expected an identifier.\n";
+        assert_eq!(
+            from_marker(text, "Could not format")
+                .map(summary)
+                .as_deref(),
+            Some(
+                "Could not format because the source could not be parsed: line 2, column 1 of d.dart: Expected an identifier."
+            )
+        );
+        assert_eq!(from_marker(text, ": error: "), None);
+    }
+
+    #[test]
+    fn a_quoted_source_line_is_never_the_reason() {
+        let reason = "Broken.java:3:16: error: illegal start of expression";
+        for source in [
+            "error[0] = ;",
+            "Error[] e = ;",
+            "error: for (;;) { int x = ; }",
+        ] {
+            let told = format!("{reason}\n    {source}\n    ^\n");
+            assert_eq!(summary(&told), reason);
+            assert_eq!(
+                summary(&format!("Picked up JAVA_TOOL_OPTIONS: -Xmx1g\n{told}")),
+                reason
+            );
+        }
+        assert_eq!(
+            summary(
+                "Could not format because the source could not be parsed:\n\nline 2, column 27 of d.dart: Expected to find ')'.\n2 | print('x: error: boom' ;;;)\n"
+            ),
+            "Could not format because the source could not be parsed: line 2, column 27 of d.dart: Expected to find ')'."
+        );
+    }
+
+    #[test]
+    fn windows_line_endings_leave_no_carriage_return() {
+        assert_eq!(
+            summary(
+                "Broken.java:3:11: error: illegal start of expression\r\n  int x = ;\r\n          ^\r\n"
+            ),
+            "Broken.java:3:11: error: illegal start of expression"
+        );
+    }
 
     #[test]
     fn a_rustfmt_error_keeps_its_place_and_drops_the_shuffled_warning() {
