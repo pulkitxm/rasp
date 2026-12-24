@@ -272,7 +272,8 @@ fn lint_fix_matches_dart_fix_with_a_dependency_and_an_excluded_file() {
         .unwrap();
     assert!(output.status.success(), "dart fix failed");
     let output = rasp(&root.join("app"), &dart, &["lint", "--fix", "."]);
-    let said = String::from_utf8_lossy(&output.stdout);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let said = String::from_utf8_lossy(&output.stdout) + &*errors;
     let (got, mut expected) = (read(&root), read(&expected));
     for (rel, text) in &mut expected {
         if *rel == "app/pubspec.yaml" {
@@ -786,8 +787,11 @@ fn a_part_is_left_alone_when_its_library_would_swap_an_import() {
         let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
         assert_eq!(read("lib/library.dart"), library);
         assert_eq!(read("lib/part.dart"), part, "C is not imported");
-        drop(rasp(&root, &dart, &["lint", "--fix", "."]));
-        assert!(read("lib/library.dart").contains("import 'c.dart';"));
+        let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+        assert!(
+            read("lib/library.dart").contains("import 'c.dart';"),
+            "{output:?}"
+        );
         assert!(!read("lib/library.dart").contains("a.dart"));
         assert!(read("lib/part.dart").contains("C x = make();"));
     }
