@@ -11,7 +11,7 @@ use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
 
-use super::kept;
+use super::as_written;
 use super::oxc::Language;
 use super::same_js::{self, Code};
 
@@ -22,7 +22,7 @@ pub(crate) fn format(
     pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
-    let expected = read(text).map_err(|error| kept(unreadable(&error)))?;
+    let expected = read(text).map_err(|error| as_written(&unreadable(&error)))?;
     let attempt = |markup| settled(text, &expected, &|text| pass(text, markup), format_code);
     for markup in [Markup::Formatted, Markup::Checked] {
         match attempt(markup) {
@@ -52,17 +52,18 @@ fn settled(
         let again = pass(&formatted)?;
         if again == formatted {
             if readable(text) != readable(&formatted) {
-                reads_the_same(expected, &formatted, format_code).map_err(kept)?;
+                reads_the_same(expected, &formatted, format_code)
+                    .map_err(|reason| as_written(&reason))?;
             }
             return Ok(formatted);
         }
         formatted = again;
     }
-    Err(kept("formatting it again keeps changing it"))
+    Err(as_written("formatting it again keeps changing it"))
 }
 
 pub(crate) fn check(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<()> {
-    same_meaning(before, after, format_code).map_err(kept)
+    same_meaning(before, after, format_code).map_err(|reason| as_written(&reason))
 }
 
 pub(crate) fn has_pragma(text: &str) -> bool {
