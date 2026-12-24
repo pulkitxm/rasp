@@ -67,6 +67,15 @@ impl<T: Item> Trial<T> {
         Some((&self.kept, &group.items))
     }
 
+    pub(super) fn leave_out(&mut self, is_left: impl Fn(&T) -> bool) {
+        self.kept.retain(|item| !is_left(item));
+        for group in &mut self.waiting {
+            group.items.retain(|item| !is_left(item));
+            group.failed = None;
+        }
+        self.waiting.retain(|group| !group.items.is_empty());
+    }
+
     pub(super) fn accept(&mut self) {
         let Some(group) = self.waiting.pop() else {
             return;
@@ -238,6 +247,20 @@ mod tests {
         assert_eq!(outcome.kept.len(), 15);
         assert_eq!(outcome.refused.len(), 1);
         assert!(pair.contains(outcome.refused.first().unwrap()));
+    }
+
+    #[test]
+    fn a_file_that_is_left_out_puts_no_blame_on_the_others() {
+        let fix = |file: &str, index| Fix(file.to_owned(), index);
+        let items = [fix("a", 1), fix("a", 2), fix("a", 3), fix("b", 1)];
+        let mut trial = Trial::new(items.to_vec());
+        trial.reject(|_| Suspicion::Package);
+        trial.leave_out(|item| item.0 == "a");
+        assert_eq!(trial.next().map(|(_, group)| group), items.get(3..));
+        trial.accept();
+        let Settled { kept, refused, .. } = trial.end();
+        assert_eq!(kept.as_slice(), &items[3..]);
+        assert_eq!(refused, []);
     }
 
     #[test]

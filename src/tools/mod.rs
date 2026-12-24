@@ -278,7 +278,11 @@ impl Fixed {
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
-        self.failures.push(error.into());
+        let error = error.into();
+        if let Some(unsaved) = error.downcast_ref::<engine::Unsaved>() {
+            unsaved.remember();
+        }
+        self.failures.push(error);
     }
 
     pub(crate) fn note(&mut self, note: String) {

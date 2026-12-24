@@ -123,7 +123,7 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-fn note_unsaved(path: &Path) {
+pub fn note_unsaved(path: &Path) {
     let mut unsaved = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner);
     _ = unsaved.insert(path.to_path_buf());
 }
