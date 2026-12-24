@@ -924,10 +924,7 @@ fn run_again(
         return run_again(root, ruleset, level, rest, linted, waiting);
     }
     for (path, problem) in files {
-        let problem = match gave_up(&error) {
-            Some(reason) => Problem::stopped(reason),
-            None => problem.followed_by(&error),
-        };
+        let problem = gave_up(&error).map_or_else(|| problem.followed_by(&error), Problem::stopped);
         leave_unfinished(linted, path, &problem);
     }
 }
@@ -956,19 +953,18 @@ fn take(
         let path = crate::engine::relative(root, &root.join(&error.filename));
         let problem = Problem::read(&error.message, &error.filename);
         let text = || std::fs::read(root.join(&path)).unwrap_or_default();
-        match level
+        let older = level
             .asked_for(&problem)
-            .or_else(|| level.before_keyword(&problem, &String::from_utf8_lossy(&text())))
-        {
-            Some(level) => waiting.entry(level).or_default().push((path, problem)),
-            None => {
-                let first = earlier
-                    .iter()
-                    .find(|(known, _)| problem.only_needs_newer_java() && *known == path)
-                    .map_or(&problem, |(_, first)| first);
-                leave_unfinished(linted, path.clone(), first);
-            }
+            .or_else(|| level.for_old_name(&problem, &String::from_utf8_lossy(&text())));
+        if let Some(older) = older {
+            waiting.entry(older).or_default().push((path, problem));
+            continue;
         }
+        let first = earlier
+            .iter()
+            .find(|(known, _)| problem.only_needs_newer_java() && *known == path)
+            .map_or(&problem, |(_, first)| first);
+        leave_unfinished(linted, path.clone(), first);
     }
 }
 

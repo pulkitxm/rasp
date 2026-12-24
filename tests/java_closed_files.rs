@@ -90,7 +90,7 @@ fn a_java_file_whose_folder_the_tool_cannot_take_is_named() {
 
     let folder = std::ffi::OsStr::from_bytes(b"n\xff");
     let failed = closed(|root| {
-        std::fs::create_dir(root.join(folder)).unwrap();
+        std::fs::create_dir_all(root.join(folder)).unwrap();
         std::fs::write(root.join(folder).join("N.java"), "class N {}\n").unwrap();
     });
     for (tool, failed) in ["checkstyle", "pmd"].iter().zip(&failed) {

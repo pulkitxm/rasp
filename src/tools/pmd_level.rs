@@ -35,21 +35,32 @@ impl Level {
             .filter(|level| *level < self)
     }
 
-    pub(crate) fn before_keyword(self, problem: &Problem, text: &str) -> Option<Self> {
+    pub(crate) fn for_old_name(self, problem: &Problem, text: &str) -> Option<Self> {
         let (line, column) = problem
             .place
             .filter(|_| problem.reason.starts_with("Encountered "))?;
-        let line = text.lines().nth(line.checked_sub(1)?)?;
-        let units: Vec<u16> = line.encode_utf16().take(column.checked_sub(1)?).collect();
-        let before = String::from_utf16_lossy(&units);
-        let word = before
-            .trim_end()
-            .rsplit(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
-            .next()?;
-        let level = match word {
-            "enum" => Self::Release(4),
-            "var" => Self::Release(9),
-            _ => return None,
+        let mut lines = text.trim_start_matches('\u{feff}').lines();
+        let mut before: Vec<&str> = lines.by_ref().take(line.checked_sub(1)?).collect();
+        let units: Vec<u16> = lines
+            .next()?
+            .encode_utf16()
+            .take(column.checked_sub(1)?)
+            .collect();
+        let last = String::from_utf16_lossy(&units);
+        before.push(&last);
+        let before = before.join("\n");
+        let statement = before.rsplit([';', '{', '}']).next()?;
+        let holds = |name: &str| {
+            statement
+                .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
+                .any(|word| word == name)
+        };
+        let level = if holds("enum") {
+            Self::Release(4)
+        } else if holds("var") {
+            Self::Release(9)
+        } else {
+            return None;
         };
         (level < self).then_some(level)
     }
@@ -181,26 +192,50 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_became_a_keyword_right_before_the_error_asks_for_an_older_level() {
-        let at = |line, column, reason: &str| Problem {
-            place: Some((line, column)),
-            reason: reason.to_owned(),
-        };
-        let dot = "Encountered \".\".";
-        let text = "class T {\r\n  é😀; enum.next();\r\n  var [] a;\r\n  myenum.next();\r\n}\r\n";
-        for (level, problem, want) in [
-            (Level::Newest, at(2, 12, dot), Some(Level::Release(4))),
-            (Level::Release(9), at(2, 12, dot), Some(Level::Release(4))),
-            (Level::Release(4), at(2, 12, dot), None),
-            (Level::Newest, at(3, 7, dot), Some(Level::Release(9))),
-            (Level::Release(9), at(3, 7, dot), None),
-            (Level::Newest, at(4, 9, dot), None),
-            (Level::Newest, at(2, 4, dot), None),
-            (Level::Newest, at(9, 1, dot), None),
-            (Level::Newest, at(0, 0, dot), None),
-            (Level::Newest, at(2, 12, "\".\" (46), after : \"\""), None),
+    fn a_statement_that_uses_a_keyword_as_a_name_asks_for_an_older_level() {
+        let enums = Some(Level::Release(4));
+        let var = Some(Level::Release(9));
+        for (text, want) in [
+            ("class T {\r\n  é😀; enum\u{1}.next();\r\n}\r\n", enums),
+            ("\u{feff}class T { void f() { enum\u{1}.next();", enums),
+            ("{ enum /* c */ \u{1}.next();", enums),
+            ("{ enum // c\n    \u{1}.next();", enums),
+            ("{\n\tenum\r\n\t\t\u{1}.next();", enums),
+            ("{ call(a, enum\u{1}.next(), var);", enums),
+            ("{ var\u{1}[] a;", var),
+            ("{ for (var[] \u{1}p : o) {}", var),
+            ("{ enum.next(); a\u{1} b;", None),
+            ("{ myenum\u{1}.next(); $var\u{1}[] a; }", None),
+            ("enum A { B } \u{1};", None),
         ] {
-            assert_eq!(level.before_keyword(&problem, text), want, "{problem}");
+            let before = text.split('\u{1}').next().unwrap();
+            let last = before.trim_start_matches('\u{feff}').rsplit('\n').next();
+            let problem = Problem {
+                place: Some((
+                    before.matches('\n').count() + 1,
+                    last.unwrap().encode_utf16().count() + 1,
+                )),
+                reason: "Encountered \".\".".to_owned(),
+            };
+            let text = text.replace('\u{1}', "");
+            assert_eq!(Level::Newest.for_old_name(&problem, &text), want, "{text}");
+            assert_eq!(Level::Release(4).for_old_name(&problem, &text), None);
+        }
+    }
+
+    #[test]
+    fn a_place_outside_the_text_or_another_problem_asks_for_no_level() {
+        for (place, reason) in [
+            (Some((9, 1)), "Encountered \".\"."),
+            (Some((0, 0)), "Encountered \".\"."),
+            (None, "Encountered \".\"."),
+            (Some((1, 8)), "\".\" (46), after : \"\""),
+        ] {
+            let problem = Problem {
+                place,
+                reason: reason.to_owned(),
+            };
+            assert_eq!(Level::Newest.for_old_name(&problem, "{ enum .f();"), None);
         }
     }
 
