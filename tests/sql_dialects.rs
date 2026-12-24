@@ -2209,19 +2209,6 @@ fn a_string_with_escaped_quotes_is_never_changed() {
         "CREATE TABLE a (id INTEGER PRIMARY KEY AUTOINCREMENT);",
         "SELECT TOP 5 a FROM t;",
     ];
-    let mut files = Vec::new();
-    for folder in ["", "mysql/", "clickhouse/", "postgres/"] {
-        for (one, start) in starts.iter().enumerate() {
-            for (other, string) in strings.iter().enumerate() {
-                let name = format!("{folder}{one}_{other}.sql");
-                files.push((name, format!("{start}\n{string}\n"), other));
-            }
-        }
-    }
-    let shown: Vec<_> = files
-        .iter()
-        .map(|(name, text, _)| (name.as_str(), text.as_str()))
-        .collect();
     let quoted: Vec<_> = strings
         .iter()
         .map(|string| {
@@ -2230,13 +2217,25 @@ fn a_string_with_escaped_quotes_is_never_changed() {
             string.get(start..end + 3).unwrap()
         })
         .collect();
+    let mut files = Vec::new();
+    for folder in ["", "mysql/", "clickhouse/", "postgres/"] {
+        for (one, start) in starts.iter().enumerate() {
+            for (other, (string, kept)) in strings.iter().zip(&quoted).enumerate() {
+                let name = format!("{folder}{one}_{other}.sql");
+                files.push((name, format!("{start}\n{string}\n"), *kept));
+            }
+        }
+    }
+    let shown: Vec<_> = files
+        .iter()
+        .map(|(name, text, _)| (name.as_str(), text.as_str()))
+        .collect();
     for command in [&["fmt", "."][..], &["lint", "--fix", "."]] {
         let dir = project(&shown);
         drop(rasp(dir.path(), command));
-        for (name, _, other) in &files {
+        for (name, _, kept) in &files {
             let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
-            let kept = quoted.get(*other).unwrap();
-            assert!(after.contains(kept), "{command:?} {name}: {after}");
+            assert!(after.contains(*kept), "{command:?} {name}: {after}");
         }
     }
 }
