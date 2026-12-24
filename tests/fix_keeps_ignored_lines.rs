@@ -75,12 +75,12 @@ fn check_fix_keeps_ignored_lines_in_a_file_with_a_bom_and_windows_line_ends() {
         "check",
         &[(
             "a b.txt",
-            "\u{feff}\u{e4}  # rasp-ignore\r\n# rasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600}\t\r\n\r\nc  \r\n\r\nlast  # rasp-ignore final-newline",
+            "\u{feff}\u{e4} rasp-ignore\r\nrasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600} x  \r\nc  \r\nlast rasp-ignore final-newline",
         )],
     );
     assert_eq!(
         read(dir.path(), "a b.txt"),
-        "\u{feff}\u{e4}  # rasp-ignore\r\n# rasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600}\t\r\n\r\nc\r\n\r\nlast  # rasp-ignore final-newline"
+        "\u{feff}\u{e4} rasp-ignore\r\nrasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600} x  \r\nc\r\nlast rasp-ignore final-newline"
     );
 }
 

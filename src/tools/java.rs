@@ -648,18 +648,19 @@ const FATAL: &[&str] = &[
     "There is insufficient memory for the Java Runtime Environment",
 ];
 
-fn crash(output: &Output) -> Option<Crashed> {
+fn crash(output: &Output, is_done: bool) -> Option<Crashed> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let line = stderr
         .lines()
         .find(|line| {
-            line.contains("Exception in thread") || ERRORS.iter().any(|error| line.contains(error))
+            (!is_done && line.contains("Exception in thread"))
+                || ERRORS.iter().any(|error| line.contains(error))
         })
         .or_else(|| {
             let mut lines = stderr.lines().chain(stdout.lines());
             lines.find(|line| {
-                line.starts_with('#') && FATAL.iter().any(|fatal| line.contains(fatal))
+                !is_done && line.starts_with('#') && FATAL.iter().any(|fatal| line.contains(fatal))
             })
         })
         .map(|line| line.trim_start_matches(['#', ' ']).to_owned());
@@ -893,13 +894,13 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
+    let is_done = stdout.contains("Audit done.");
     if stopped.is_none()
-        && let Some(crashed) = crash(&output)
+        && let Some(crashed) = crash(&output, is_done)
     {
         return Err(crashed.into());
     }
-    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
+    if stopped.is_none() && (!(matched || is_done) || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
     Ok((found, stopped))
@@ -933,15 +934,14 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
-    let crashed = crash(&output);
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crashed) = crashed {
+        if let Some(crashed) = crash(&output, false) {
             return Err(crashed.into());
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
     if report.processing_errors.is_empty()
-        && let Some(crashed) = crashed
+        && let Some(crashed) = crash(&output, true)
     {
         return Err(crashed.into());
     }
