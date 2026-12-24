@@ -26,6 +26,7 @@ use super::withheld::{folds_names, never_changes_case};
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
+pub(super) const HIDDEN: &str = "ansi reads an operator with `#` in it as a comment";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone)]
@@ -429,8 +430,7 @@ impl Setup {
         let problem = parsed.tree.as_ref().and_then(|tree| {
             if config::has_no_dialect(&self.config) {
                 let is_postgres = config::is_shown_to_be_postgres(&self.config);
-                dialect::hides_an_operator(tree, is_postgres)
-                    .then_some("ansi reads an operator with `#` in it as a comment")
+                dialect::hides_an_operator(tree, is_postgres).then_some(HIDDEN)
             } else if config::is_guess(&self.config) {
                 let only_the_parser_chose = config::only_the_parser_chose(&self.config);
                 dialect::misread(self.config.dialect_kind(), tree, only_the_parser_chose)

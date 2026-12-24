@@ -2311,7 +2311,7 @@ fn an_operator_with_a_hash_is_no_comment() {
     assert_eq!(unread(dir.path()).len(), 1);
     let missed = [
         "SELECT\n    data\n    #>> '{a}' AS x,\n    b\nFROM t;\n",
-        "SELECT\n    a #- array['x'] AS y,\n    b\nFROM t;\n",
+        "SELECT\n    a #- ARRAY['x'] AS y,\n    b\nFROM t;\n",
         "SELECT\n    a #- p.path AS y,\n    b\nFROM t;\n",
         "SELECT\n    'x\ny' #>> '{a}' AS y,\n    b\nFROM t;\n",
     ];

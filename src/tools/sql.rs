@@ -10,7 +10,9 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, signs_of, take_note};
-use self::fixed::{BYTE_ORDER_MARK, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
+use self::fixed::{
+    BYTE_ORDER_MARK, HIDDEN, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code,
+};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -483,7 +485,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
             .violations()
             .iter()
             .filter(|violation| !misfires(violation.rule_code()))
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .filter(|violation| {
+                violation.rule.is_some()
+                    || ![UNPARSABLE, HIDDEN].contains(&violation.description.as_str())
+            })
             .map(|violation| {
                 let severity = if violation.warning {
                     Severity::Warn
