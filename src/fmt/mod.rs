@@ -721,6 +721,9 @@ fn settle_external(
     text: &str,
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
+    if tool == crate::tools::Formatter::Sqruff {
+        return crate::tools::settle(tool, path, text, config);
+    }
     let format = |text: &str| crate::tools::format(tool, path, text, config);
     let first = match stable::first(text, format)? {
         Ok(first) => first,
@@ -790,6 +793,7 @@ pub(crate) fn run(
     let (c_family, files) = split_small_c_family(files);
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, mode);
+    on_large_stacks(|| ())?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -797,9 +801,11 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let formatted_sql = scope.spawn(|| {
-            format_sql(&sql, mode, &caches, resolver.external(), &|| {
-                count_file(&done, progress);
+        let formatted_sql = (!sql.is_empty()).then(|| {
+            scope.spawn(|| {
+                format_sql(&sql, mode, &caches, resolver.external(), &|| {
+                    count_file(&done, progress);
+                })
             })
         });
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -825,16 +831,12 @@ pub(crate) fn run(
         });
         let batched: Outcomes = handles
             .into_iter()
+            .chain(formatted_sql)
             .flat_map(|handle| {
                 handle
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
-            .chain(
-                formatted_sql
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-            )
             .collect();
         (outcomes, batched)
     });

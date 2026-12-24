@@ -1,18 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead as _, BufReader, Read};
+use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use super::SQRUFF;
-use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer};
+use super::apart::{Answer, Asked, HELPER, Reply, Request, Work, read_answer, workers_in};
 use crate::child::{Limits, Question, Served, Stopped};
 
 pub(super) struct Helper {
     served: Served,
     next: Mutex<u64>,
     open: Arc<Mutex<Open>>,
-    warm: OnceLock<()>,
+    warm: Mutex<BTreeSet<PathBuf>>,
 }
 
 enum Told {
@@ -65,26 +67,45 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+const PAUSES: [Duration; 3] = [
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+];
+
 impl Helper {
-    fn start() -> Result<Self, String> {
-        static GAVE_UP: OnceLock<String> = OnceLock::new();
-        static STARTING: Mutex<()> = Mutex::new(());
-        if let Some(reason) = GAVE_UP.get() {
-            return Err(reason.clone());
+    fn start(threads: usize) -> Result<Self, String> {
+        let mut started = Self::start_once(threads);
+        for pause in PAUSES {
+            if started.is_ok() {
+                break;
+            }
+            std::thread::sleep(pause);
+            started = Self::start_once(threads);
         }
+        started
+    }
+
+    fn start_once(threads: usize) -> Result<Self, String> {
+        static STARTING: Mutex<()> = Mutex::new(());
         let told = |error: std::io::Error| error.to_string();
         let one_at_a_time = lock(&STARTING);
         let mut command = crate::child::rasp_for_all_threads().map_err(told)?;
-        let (served, mut replies) = Served::start(command.arg(HELPER), SQRUFF).map_err(told)?;
+        let command = command
+            .arg(HELPER)
+            .env("RAYON_NUM_THREADS", threads.to_string());
+        let (served, mut replies) = Served::start(command, SQRUFF).map_err(told)?;
         drop(one_at_a_time);
         let mut greeting = String::new();
         let question = served.question(Limits::to_start());
         question.start();
         let greeted = replies.read_line(&mut greeting);
-        let reason = match question.finish().map(|()| greeted) {
-            Ok(Ok(_)) if greeting == READY => {
-                let open = Open::new(crate::fmt::worker_threads());
-                let open = Arc::new(Mutex::new(open));
+        let greeted = question
+            .finish()
+            .map(|()| greeted.map(|_| workers_in(&greeting)));
+        let reason = match greeted {
+            Ok(Ok(Some(workers))) => {
+                let open = Arc::new(Mutex::new(Open::new(workers)));
                 let questions = Arc::clone(&open);
                 let listener = std::thread::Builder::new()
                     .name("rasp-sql".to_owned())
@@ -95,28 +116,30 @@ impl Helper {
                             served,
                             next: Mutex::new(first_id()),
                             open,
-                            warm: OnceLock::new(),
+                            warm: Mutex::new(BTreeSet::new()),
                         });
                     }
                     Err(error) => told(error),
                 }
             }
-            Ok(Ok(_)) => "its process gave no answer".to_owned(),
+            Ok(Ok(None)) => "its process gave no answer".to_owned(),
             Ok(Err(error)) => told(error),
             Err(stopped) => stopped.to_string(),
         };
         drop(served.end());
-        Err(GAVE_UP.get_or_init(|| reason).clone())
+        Err(reason)
     }
 
     pub(super) fn ask(&self, request: &Request, limits: Limits) -> Outcome {
         let warms = limits.is_short() && !matches!(request.work, Work::Scope { .. });
-        if warms && self.warm.get().is_none() {
+        let folder = request.path().parent().map(PathBuf::from);
+        let folder = folder.filter(|folder| warms && !lock(&self.warm).contains(folder));
+        if let Some(folder) = folder {
             let outcome = self.ask_once(&request.to_warm(), Limits::to_start());
             if !matches!(outcome, Outcome::Answered(_)) {
                 return outcome;
             }
-            _ = self.warm.set(());
+            _ = lock(&self.warm).insert(folder);
         }
         self.ask_once(request, limits)
     }
@@ -198,22 +221,46 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
     }
 }
 
-static SHARED: Mutex<Option<Arc<Helper>>> = Mutex::new(None);
+enum Shared {
+    None,
+    Runs(Arc<Helper>),
+    CannotStart(String),
+}
+
+impl Shared {
+    fn take(&mut self) -> Option<Arc<Helper>> {
+        match std::mem::replace(self, Self::None) {
+            Self::Runs(helper) => Some(helper),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
+static SHARED: Mutex<Shared> = Mutex::new(Shared::None);
 
 pub(super) fn shared() -> Result<Arc<Helper>, String> {
     let mut shared = lock(&SHARED);
-    if let Some(helper) = &*shared {
-        return Ok(Arc::clone(helper));
+    if matches!(*shared, Shared::None) {
+        *shared = match Helper::start(crate::fmt::worker_threads()) {
+            Ok(helper) => Shared::Runs(Arc::new(helper)),
+            Err(reason) => Shared::CannotStart(reason),
+        };
     }
-    let helper = Arc::new(Helper::start()?);
-    *shared = Some(Arc::clone(&helper));
-    drop(shared);
-    Ok(helper)
+    match &*shared {
+        Shared::Runs(helper) => Ok(Arc::clone(helper)),
+        Shared::CannotStart(reason) => Err(reason.clone()),
+        Shared::None => Err(String::new()),
+    }
 }
 
 pub(super) fn replace(broken: &Arc<Helper>) {
     let mut shared = lock(&SHARED);
-    if let Some(helper) = shared.take_if(|helper| Arc::ptr_eq(helper, broken)) {
+    if matches!(&*shared, Shared::Runs(helper) if Arc::ptr_eq(helper, broken))
+        && let Some(helper) = shared.take()
+    {
         drop(helper.end());
     }
 }
@@ -232,7 +279,9 @@ struct Alone {
 static ALONE: Mutex<Alone> = Mutex::new(Alone { running: 0 });
 static ONE_LESS: Condvar = Condvar::new();
 
-struct Place;
+struct Place {
+    threads: usize,
+}
 
 impl Place {
     fn wait_for() -> Self {
@@ -241,8 +290,9 @@ impl Place {
             .wait_while(lock(&ALONE), |alone| alone.running >= most)
             .unwrap_or_else(PoisonError::into_inner);
         alone.running += 1;
+        let threads = crate::fmt::worker_threads().div_ceil(alone.running);
         drop(alone);
-        Self
+        Self { threads }
     }
 }
 
@@ -256,15 +306,15 @@ impl Drop for Place {
 const OPEN_FILES_FOR_EACH: u64 = 8;
 
 fn most_alone() -> usize {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let workers = crate::fmt::worker_threads();
     #[cfg(unix)]
     if let Ok((files, _)) =
         nix::sys::resource::getrlimit(nix::sys::resource::Resource::RLIMIT_NOFILE)
     {
         let fitting = usize::try_from(files.div_euclid(OPEN_FILES_FOR_EACH));
-        return cores.min(fitting.unwrap_or(usize::MAX)).max(1);
+        return workers.min(fitting.unwrap_or(usize::MAX)).max(1);
     }
-    cores
+    workers
 }
 
 pub(super) fn ask_alone(
@@ -272,7 +322,7 @@ pub(super) fn ask_alone(
     limits: Limits,
 ) -> Result<(Outcome, std::io::Result<ExitStatus>), String> {
     let place = Place::wait_for();
-    let helper = Helper::start()?;
+    let helper = Helper::start(place.threads)?;
     let outcome = helper.ask(request, limits);
     let ended = helper.end();
     drop(place);

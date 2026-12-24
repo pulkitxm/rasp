@@ -43,6 +43,9 @@ pub(super) fn each<T: Send>(
     let take = || Some(next.fetch_add(1, Ordering::Relaxed)).filter(|index| *index < count);
     let run = |index| {
         let result = work(index);
+        if result.is_err() {
+            next.store(count, Ordering::Relaxed);
+        }
         done.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((index, result));

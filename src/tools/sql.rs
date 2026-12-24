@@ -54,24 +54,20 @@ fn quiet() {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    match apart::run(Work::Format, path, text) {
-        Reply::Text(fixed) => Ok(fixed),
-        Reply::Unparsed(reason) => Err(Left(reason).into()),
-        Reply::Refused(difference) => Err(would_damage(&difference)),
-        Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
-        _ => bail!(NO_ANSWER),
+    match settle(path, text)? {
+        Settled::Becomes { text, .. } => Ok(text),
+        Settled::Clean | Settled::Never => Ok(text.to_owned()),
+        Settled::Left(reason) => Err(Left(reason).into()),
     }
-}
-
-fn would_damage(difference: &str) -> anyhow::Error {
-    anyhow!("formatting would damage {difference}, so the file was left as it is")
 }
 
 fn settle_file(path: &Path, text: &str) -> Result<Settled> {
     stable::settle(text, |text| match format_file(path, text)? {
         Rewritten::Text(fixed) => super::not_emptied(text, fixed),
         Rewritten::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
-        Rewritten::Refused(difference) => Err(would_damage(&difference.to_string())),
+        Rewritten::Refused(difference) => {
+            bail!("formatting would damage {difference}, so the file was left as it is")
+        }
     })
 }
 
@@ -91,7 +87,6 @@ fn answer(request: &Request) -> Reply {
     let Request { work, text, .. } = request;
     let reply = match work {
         Work::Warm => format_file(path, "SELECT 1;\n").map(|_| Reply::Warm),
-        Work::Format => format_file(path, text).map(Reply::from),
         Work::Settle => settle_file(path, text).map(Reply::Settled),
         Work::Fix => fix_file(path, text).map(|(fixed, later)| match fixed {
             Rewritten::Text(text) => Reply::Fixed {

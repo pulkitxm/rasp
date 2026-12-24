@@ -147,7 +147,7 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 }
 
 #[test]
-fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
+fn a_file_that_sqruff_is_switched_off_for_is_not_touched_and_does_not_fail_lint() {
     let jinja = "SELECT a FROM {{ ref('x') }};\n";
     let of_folder = |rules: &str| format!("[[overrides]]\nfiles = [\"m/**\"]\nrules = {rules}\n");
     for (config, off) in [
@@ -168,21 +168,26 @@ fn a_file_that_sqruff_is_switched_off_for_does_not_fail_lint() {
         ("[rules]\nsqruff = \"warn\"\n".to_owned(), false),
         ("[rules]\nshellcheck = \"off\"\n".to_owned(), false),
     ] {
-        let dir = project(&[
-            ("rasp.toml", &config),
-            ("m/a.sql", jinja),
-            ("m/crash.sql", UNFORMATTED),
-            ("m/pyproject.toml", CRASHES_SQRUFF),
-        ]);
-        let output = run(dir.path(), &["lint"]);
-        let text = shown(&output);
-        assert_eq!(
-            output.status.code(),
-            Some(if off { 0 } else { 2 }),
-            "{config}: {text}"
-        );
-        for name in ["m/a.sql", "m/crash.sql"] {
-            assert_eq!(text.contains(name), !off, "{config}: {text}");
+        for args in [&["lint"][..], &["lint", "--fix"]] {
+            let large = UNFORMATTED.repeat(2000);
+            let dir = project(&[
+                ("rasp.toml", &config),
+                ("m/a.sql", jinja),
+                ("m/fine.sql", UNFORMATTED),
+                ("m/large.sql", &large),
+                ("m/of/crash.sql", UNFORMATTED),
+                ("m/of/pyproject.toml", CRASHES_SQRUFF),
+            ]);
+            let output = run(dir.path(), args);
+            let text = shown(&output);
+            let code = if off { 0 } else { 2 };
+            assert_eq!(output.status.code(), Some(code), "{config}: {text}");
+            for name in ["m/a.sql", "m/large.sql", "m/of/crash.sql"] {
+                assert_eq!(text.contains(name), !off, "{config}: {text}");
+            }
+            if off {
+                assert_eq!(read(dir.path(), "m/fine.sql"), UNFORMATTED, "{text}");
+            }
         }
     }
 }
@@ -206,7 +211,7 @@ fn a_small_memory_limit_does_not_lose_the_size_limit_of_sqruff() {
 
 #[cfg(unix)]
 #[test]
-fn helpers_that_grew_too_large_are_replaced_and_lose_no_file() {
+fn no_file_is_lost_in_silence_under_a_small_memory_limit() {
     let texts = [UNFORMATTED.repeat(150), UNFORMATTED.repeat(30)];
     let names: Vec<_> = (0..32).map(|number| format!("{number}.sql")).collect();
     let files: Vec<_> = names
@@ -630,6 +635,56 @@ fn a_helper_that_something_else_kills_costs_no_file() {
         let after = read(&root, &name);
         assert_eq!(after, before.replace("  ", " "), "{name}: {text}");
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_that_is_killed_while_it_starts_costs_no_file() {
+    let names: Vec<_> = (0..20).map(|number| format!("{number}.sql")).collect();
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), UNFORMATTED))
+        .collect();
+    let dir = project(&files);
+    let root = dir.path().canonicalize().unwrap();
+    let mut child = rasp(&root, &["fmt"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(wait_for(|| {
+        !helpers_in(&root).is_empty() || child.try_wait().unwrap().is_some()
+    }));
+    for helper in helpers_in(&root) {
+        _ = Command::new("kill").args(["-9", &helper]).status().unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    let text = shown(&output);
+    assert!(output.status.success(), "{text}");
+    for name in names {
+        assert_eq!(read(&root, &name), FORMATTED, "{name}: {text}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_works_with_the_threads_it_can_start() {
+    let helper = |kilobytes: u64| {
+        let limited = format!("ulimit -v {kilobytes}; exec \"$0\" --sql-helper");
+        let output = Command::new("sh")
+            .args(["-c", &limited, env!("CARGO_BIN_EXE_rasp")])
+            .env("RAYON_NUM_THREADS", "64")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", shown(&output));
+        let greeting = shown(&output);
+        let (_, workers) = greeting.trim_end().rsplit_once(' ').unwrap();
+        workers.parse::<usize>().unwrap()
+    };
+    assert_eq!(helper(16 << 20), 64);
+    let fewer = helper(3 << 20);
+    assert!((1..64).contains(&fewer), "{fewer}");
 }
 
 #[cfg(target_os = "linux")]

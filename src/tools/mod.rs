@@ -1051,16 +1051,18 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), false, None)?;
     let plan = Plan::new(config, &[])?;
+    #[cfg(feature = "sql")]
+    let files = sql::switched_on(root, config, &plan, files);
+    #[cfg(not(feature = "sql"))]
+    let files = files.to_vec();
+    let files = &in_scope(root, files, false, None)?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
         (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
     }
-    #[cfg(feature = "sql")]
-    let files = &sql::switched_on(root, config, &plan, files);
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),

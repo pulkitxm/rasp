@@ -11,7 +11,12 @@ use crate::fmt::stable::Settled;
 use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
-pub(super) const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL\n");
+const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL, workers: ");
+
+pub(super) fn workers_in(greeting: &str) -> Option<usize> {
+    let workers = greeting.strip_prefix(READY)?.strip_suffix('\n')?;
+    workers.parse().ok().filter(|workers| *workers > 0)
+}
 
 #[cfg(unix)]
 mod native {
@@ -50,7 +55,6 @@ mod native {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Work {
     Warm,
-    Format,
     Settle,
     Fix,
     Lint {
@@ -245,20 +249,21 @@ pub(crate) fn serve() -> ExitCode {
 }
 
 fn answer_all() -> Result<(), Error> {
-    let mut out = std::io::stdout();
-    out.write_all(READY.as_bytes())?;
-    out.flush()?;
     let (requests, waiting) = mpsc::channel();
     let waiting = Arc::new(Mutex::new(waiting));
-    let mut workers = 0;
+    let start_a_worker = |_: &usize| {
+        let waiting = Arc::clone(&waiting);
+        let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
+        worker.spawn(move || answer_each(&waiting)).is_ok()
+    };
+    let workers = (0..crate::fmt::worker_threads())
+        .take_while(start_a_worker)
+        .count();
+    let mut out = std::io::stdout();
+    out.write_all(format!("{READY}{workers}\n").as_bytes())?;
+    out.flush()?;
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
-        if workers < crate::fmt::worker_threads() {
-            let waiting = Arc::clone(&waiting);
-            let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
-            drop(worker.spawn(move || answer_each(&waiting))?);
-            workers += 1;
-        }
         requests.send(asked).map_err(Error::other)?;
     }
     Ok(())
