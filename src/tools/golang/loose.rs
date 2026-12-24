@@ -8,7 +8,7 @@ use super::{Found, ignored, is_go, is_ignored, is_vetted, package_dirs, reported
 use crate::tools::covering::covering;
 use crate::tools::{FileFailure, Linter};
 
-type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
+pub(super) type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
 
 fn every_folder(files: &[PathBuf]) -> Folders<'_> {
     let mut folders = Folders::new();
