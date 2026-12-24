@@ -32,7 +32,7 @@ fn under_a_limit(
 }
 
 fn write(root: &Path, files: &[(&str, &str)]) {
-    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
     for (rel, text) in files {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -11,7 +11,12 @@ pub(crate) enum Syntax {
     Graphql,
     Markdown,
     Markup { expressions: bool },
+    Astro,
     Python,
+}
+
+pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
+    text.len() > most && nesting(text, syntax) > most
 }
 
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
@@ -23,6 +28,7 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
         Syntax::Yaml => yaml(text),
         Syntax::Markdown => markdown(text),
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
+        Syntax::Astro => Markup::new(true).scan(bytes, after_front_matter(bytes)),
         Syntax::Python => python(bytes),
     }
 }
@@ -56,8 +62,9 @@ fn for_language(info: &str) -> Option<Syntax> {
         "toml" => Syntax::Toml,
         "graphql" | "gql" => Syntax::Graphql,
         "md" | "markdown" => Syntax::Markdown,
-        "py" | "python" => Syntax::Python,
-        "html" | "htm" | "vue" | "svelte" | "astro" => Syntax::Markup {
+        "py" | "python" | "py3" | "python3" | "pyi" | "pycon" => Syntax::Python,
+        "astro" => Syntax::Astro,
+        "html" | "htm" | "vue" | "svelte" => Syntax::Markup {
             expressions: !matches!(name.as_str(), "html" | "htm"),
         },
         _ => return None,
@@ -146,7 +153,12 @@ fn unescaped(mut text: &[u8]) -> impl Iterator<Item = u8> {
 }
 
 fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    memchr::memmem::find(bytes.get(from..)?, needle).map(|at| from + at)
+    let rest = bytes.get(from..)?;
+    let at = match needle {
+        [byte] => memchr::memchr(*byte, rest),
+        _ => memchr::memmem::find(rest, needle),
+    };
+    at.map(|at| from + at)
 }
 
 fn line_end(bytes: &[u8], from: usize) -> usize {
@@ -755,7 +767,7 @@ impl Markup {
                     deepest = deepest.max(inner);
                     end
                 }
-                b'{' if self.expressions && next == Some(b'/') => {
+                b'{' if self.expressions && ends_svelte_block(bytes, index) => {
                     if let Some(at) = self.open.iter().rposition(|name| name == "{#") {
                         self.open.truncate(at);
                     }
@@ -770,7 +782,16 @@ impl Markup {
                     }
                     end
                 }
-                _ => index + 1,
+                b'<' => index + 1,
+                _ => {
+                    let rest = bytes.get(index..).unwrap_or_default();
+                    let at = if self.expressions {
+                        memchr::memchr2(b'<', b'{', rest)
+                    } else {
+                        memchr::memchr(b'<', rest)
+                    };
+                    at.map_or(bytes.len(), |at| index + at)
+                }
             };
             deepest = deepest.max(self.open.len());
             if deepest > MAX_NESTING {
@@ -866,9 +887,10 @@ impl Markup {
         if self_closing || VOID_ELEMENTS.contains(&name.as_str()) {
             return (index, deepest.max(self.open.len() + 1));
         }
-        if matches!(name.as_str(), "script" | "style" | "textarea" | "title") {
+        let is_text = !self.expressions && matches!(name.as_str(), "textarea" | "title");
+        if is_text || matches!(name.as_str(), "script" | "style") {
             let close = format!("</{name}");
-            let end = find_ignore_case(bytes, index, close.as_bytes()).unwrap_or(bytes.len());
+            let end = find_closing_tag(bytes, index, close.as_bytes()).unwrap_or(bytes.len());
             let body = bytes.get(index..end).unwrap_or_default();
             let syntax = if name == "style" {
                 Some(Syntax::Css)
@@ -886,12 +908,31 @@ impl Markup {
     }
 }
 
-fn find_ignore_case(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    bytes
-        .get(from..)?
-        .windows(needle.len())
-        .position(|window| window.eq_ignore_ascii_case(needle))
+fn ends_svelte_block(bytes: &[u8], index: usize) -> bool {
+    let rest = bytes.get(index..).unwrap_or_default();
+    [&b"{/if"[..], b"{/each", b"{/await", b"{/key", b"{/snippet"]
+        .iter()
+        .filter_map(|start| rest.strip_prefix(*start))
+        .any(|rest| rest.trim_ascii_start().starts_with(b"}"))
+}
+
+fn after_front_matter(bytes: &[u8]) -> usize {
+    let start = bytes.len() - bytes.trim_ascii_start().len();
+    if bytes.get(start..start + 3) != Some(b"---") {
+        return 0;
+    }
+    find(bytes, start + 3, b"---").map_or(0, |at| at + 3)
+}
+
+fn find_closing_tag(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    let first = *needle.first()?;
+    memchr::memchr_iter(first, bytes.get(from..)?)
         .map(|at| from + at)
+        .find(|&at| {
+            bytes
+                .get(at..at + needle.len())
+                .is_some_and(|window| window.eq_ignore_ascii_case(needle))
+        })
 }
 
 const NEAR_A_TAG: usize = 1000;
@@ -1022,6 +1063,7 @@ impl<'b> Script<'b> {
     }
 
     fn clear<const N: usize>(&mut self, which: [usize; N]) {
+        let has_chains = self.total >= self.frames.len();
         if let Some(Frame::Code {
             chains,
             saved_statement,
@@ -1031,6 +1073,9 @@ impl<'b> Script<'b> {
         {
             if which.contains(&ASSIGN) {
                 *assigned = false;
+            }
+            if !has_chains {
+                return;
             }
             for chain in which {
                 if let Some(count) = chains.get_mut(chain) {
@@ -1119,6 +1164,14 @@ impl<'b> Script<'b> {
         }
     }
 
+    fn skip_to(&mut self, find: impl Fn(&[u8]) -> Option<usize>) {
+        self.index = self
+            .bytes
+            .get(self.index..)
+            .and_then(find)
+            .map_or(self.bytes.len(), |at| self.index + at);
+    }
+
     fn template(&mut self) {
         match self.peek(0) {
             Some(b'\\') => self.index += 2,
@@ -1132,7 +1185,8 @@ impl<'b> Script<'b> {
                 self.push(Self::code(b'}', false));
                 self.operator();
             }
-            _ => self.index += 1,
+            Some(b'$') => self.index += 1,
+            _ => self.skip_to(|rest| memchr::memchr3(b'\\', b'`', b'$', rest)),
         }
     }
 
@@ -1173,7 +1227,11 @@ impl<'b> Script<'b> {
                 self.push(Self::code(b'}', false));
                 self.operator();
             }
-            _ => self.index += 1,
+            Some(b'/') => self.index += 1,
+            _ => self.skip_to(|rest| {
+                rest.iter()
+                    .position(|c| matches!(c, b'/' | b'>' | b'<' | b'"' | b'\'' | b'{'))
+            }),
         }
     }
 
@@ -1221,7 +1279,8 @@ impl<'b> Script<'b> {
                 self.push(Self::code(b'}', false));
                 self.operator();
             }
-            _ => self.index += 1,
+            Some(b'<') => self.index += 1,
+            _ => self.skip_to(|rest| memchr::memchr3(b'<', b'>', b'{', rest)),
         }
     }
 

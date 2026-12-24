@@ -25,6 +25,13 @@ pub enum Mark {
     Group { start: u32, end: u32 },
 }
 
+/// Whose reading of the printed text is checked.
+#[derive(Clone, Copy, Debug)]
+pub enum Rules {
+    Parser,
+    CommonMark,
+}
+
 /// A delimiter run of the printed text: where it is, and which group it resolves in.
 struct PrintedRun {
     at: u32,
@@ -33,14 +40,16 @@ struct PrintedRun {
 }
 
 /// Whether the runs of `flat` (the printed text) form exactly the nodes in `marks`.
-pub fn consistent(flat: &str, marks: &[Mark]) -> bool {
-    let answer = resolve(flat, marks);
+///
+/// `rules`: the parser lets a run next to another `*` / `_` always open and close, CommonMark reads that neighbor as punctuation.
+pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
+    let answer = resolve(flat, marks, rules);
     #[cfg(test)]
-    before::compare(flat, marks, answer);
+    before::compare(flat, marks, rules, answer);
     answer
 }
 
-fn resolve(flat: &str, marks: &[Mark]) -> bool {
+fn resolve(flat: &str, marks: &[Mark], rules: Rules) -> bool {
     let constructs = Constructs::markdown();
     let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     // The whole text is the outermost group; a run or a node belongs to the innermost one
@@ -81,12 +90,20 @@ fn resolve(flat: &str, marks: &[Mark]) -> bool {
                 let len = bytes[i..].iter().take_while(|&&b| b == marker).count();
                 let prev = flat[..i].chars().next_back();
                 let next = flat[i + len..].chars().next();
-                let run = Run::new(marker, len, prev, next, &constructs);
+                let beside = |c: Option<char>| match rules {
+                    Rules::Parser => c,
+                    Rules::CommonMark => c.map(|c| if matches!(c, '*' | '_') { '!' } else { c }),
+                };
+                let run = Run::new(marker, len, beside(prev), beside(next), &constructs);
                 runs.push(PrintedRun { at, run, group: group_of(at) });
                 i += len;
             }
             _ => i += 1,
         }
+    }
+
+    if !markers_touch_their_text(bytes, &runs, marks) {
+        return false;
     }
 
     let mut members: Vec<Vec<Run>> = groups.iter().map(|_| Vec::new()).collect();
@@ -138,17 +155,55 @@ fn innermost_groups(groups: &[(u32, u32)]) -> Vec<(u32, usize)> {
     changes
 }
 
+/// How many characters of a run its markers take, and how far they reach from its start and its end.
+#[derive(Clone, Copy, Default)]
+struct Taken {
+    closing: usize,
+    close_reach: usize,
+    opening: usize,
+    open_reach: usize,
+}
+
+/// Whether the markers in `marks` are the characters the parser takes from their runs:
+/// a run closes from its start and opens from its end, so a literal character
+/// before a closing or after an opening marker trades places with it (`**a***`).
+fn markers_touch_their_text(bytes: &[u8], runs: &[PrintedRun], marks: &[Mark]) -> bool {
+    let mut taken = vec![Taken::default(); runs.len()];
+    let run_at = |offset: usize| {
+        let index = runs.partition_point(|run| run.at as usize <= offset).checked_sub(1)?;
+        let within = offset - runs[index].at as usize;
+        (within < runs[index].run.len).then_some((index, within))
+    };
+    for mark in marks {
+        let Mark::Delimiter { open, close, strong } = *mark else { continue };
+        if bytes[open as usize] == b'~' {
+            continue;
+        }
+        let len = if strong { 2 } else { 1 };
+        if let Some((index, within)) = run_at(open as usize) {
+            let from_end = runs[index].run.len - within;
+            taken[index].opening += len;
+            taken[index].open_reach = taken[index].open_reach.max(from_end);
+        }
+        if let Some((index, within)) = run_at(close as usize) {
+            taken[index].closing += len;
+            taken[index].close_reach = taken[index].close_reach.max(within + len);
+        }
+    }
+    taken.iter().all(|run| run.closing == run.close_reach && run.opening == run.open_reach)
+}
+
 #[cfg(test)]
 mod before {
     use super::*;
     use crate::generate::{Rng, seen};
 
-    pub fn compare(flat: &str, marks: &[Mark], answer: bool) {
-        assert_eq!(answer, old_consistent(flat, marks), "{flat:?} {marks:?}");
+    pub fn compare(flat: &str, marks: &[Mark], rules: Rules, answer: bool) {
+        assert_eq!(answer, old_consistent(flat, marks, rules), "{rules:?} {flat:?} {marks:?}");
         seen(if answer { "paired" } else { "not paired" });
     }
 
-    fn old_consistent(flat: &str, marks: &[Mark]) -> bool {
+    fn old_consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
         let constructs = Constructs::markdown();
         let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         let mut groups: Vec<(u32, u32)> = vec![(0, to_u32(flat.len()))];
@@ -188,12 +243,22 @@ mod before {
                     let len = bytes[i..].iter().take_while(|&&b| b == marker).count();
                     let prev = flat[..i].chars().next_back();
                     let next = flat[i + len..].chars().next();
-                    let run = Run::new(marker, len, prev, next, &constructs);
+                    let beside = |c: Option<char>| match rules {
+                        Rules::Parser => c,
+                        Rules::CommonMark => {
+                            c.map(|c| if matches!(c, '*' | '_') { '!' } else { c })
+                        }
+                    };
+                    let run = Run::new(marker, len, beside(prev), beside(next), &constructs);
                     runs.push(PrintedRun { at, run, group: group_of(at) });
                     i += len;
                 }
                 _ => i += 1,
             }
+        }
+
+        if !old_markers_touch(bytes, &runs, marks) {
+            return false;
         }
 
         for group in 0..groups.len() {
@@ -217,6 +282,29 @@ mod before {
             }
         }
         true
+    }
+
+    fn old_markers_touch(bytes: &[u8], runs: &[PrintedRun], marks: &[Mark]) -> bool {
+        runs.iter().all(|run| {
+            let (start, length) = (run.at as usize, run.run.len);
+            let of_run = |offset: u32| {
+                (offset as usize).checked_sub(start).filter(|within| *within < length)
+            };
+            let markers = || {
+                marks.iter().filter_map(|mark| match *mark {
+                    Mark::Delimiter { open, close, strong } if bytes[open as usize] != b'~' => {
+                        Some((of_run(open), of_run(close), 1 + usize::from(strong)))
+                    }
+                    _ => None,
+                })
+            };
+            let opening = || markers().filter_map(|(open, _, taken)| Some((open?, taken)));
+            let closing = || markers().filter_map(|(_, close, taken)| Some((close?, taken)));
+            opening().map(|(_, taken)| taken).sum::<usize>()
+                == opening().map(|(within, _)| length - within).max().unwrap_or(0)
+                && closing().map(|(_, taken)| taken).sum::<usize>()
+                    == closing().map(|(within, taken)| within + taken).max().unwrap_or(0)
+        })
     }
 
     fn nested_groups(rng: &mut Rng, start: u32, end: u32, depth: usize, marks: &mut Vec<Mark>) {
@@ -277,9 +365,12 @@ mod before {
                     });
                 }
             }
-            let new = resolve(&flat, &marks);
-            assert_eq!(new, old_consistent(&flat, &marks), "seed {seed}: {flat:?} {marks:?}");
-            answers[usize::from(new)] += 1;
+            for rules in [Rules::Parser, Rules::CommonMark] {
+                let new = resolve(&flat, &marks, rules);
+                let old = old_consistent(&flat, &marks, rules);
+                assert_eq!(new, old, "seed {seed}: {rules:?} {flat:?} {marks:?}");
+                answers[usize::from(new)] += 1;
+            }
         }
         assert!(answers[0] > 1_000 && answers[1] > 1_000, "{answers:?}");
     }

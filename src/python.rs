@@ -434,7 +434,7 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
-    if depth::nesting(code, depth::Syntax::Python) > crate::nesting::fmt_levels() {
+    if depth::is_too_deep(code, depth::Syntax::Python, crate::nesting::fmt_levels()) {
         return false;
     }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
@@ -674,10 +674,9 @@ fn too_deep(bytes: Option<Vec<u8>>, most: usize) -> Computed<TooDeep> {
     let Some(bytes) = bytes else {
         return Computed::skip(TooDeep(false));
     };
-    Computed::keep(TooDeep(
-        std::str::from_utf8(&bytes)
-            .is_ok_and(|text| depth::nesting(text, depth::Syntax::Python) > most),
-    ))
+    Computed::keep(TooDeep(std::str::from_utf8(&bytes).is_ok_and(|text| {
+        depth::is_too_deep(text, depth::Syntax::Python, most)
+    })))
 }
 
 pub(crate) fn formattable(
