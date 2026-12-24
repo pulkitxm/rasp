@@ -15,7 +15,7 @@ pub(super) fn run() -> Result<ExitCode> {
     let request = Request {
         root: &job.root,
         config: &loaded.config,
-        paths: job.paths,
+        paths: Vec::new(),
         only: None,
         fix: false,
         rule_filter: job.rules,
@@ -31,17 +31,12 @@ pub(super) fn run() -> Result<ExitCode> {
         });
     }
     let plan = Plan::new(request.config, &request.rule_filter)?;
-    let entries = engine::project_entries(request.root, &request.paths, request.config);
-    let starts = if request.paths.is_empty() {
-        vec![request.root.to_path_buf()]
-    } else {
-        request.paths.clone()
-    };
+    let entries = engine::project_entries(request.root, &[], &[], request.config);
     let dirs: Vec<PathBuf> = entries
         .iter()
         .filter(|entry| entry.is_dir)
         .map(|entry| entry.path.clone())
-        .chain(starts)
+        .chain([request.root.to_path_buf()])
         .collect();
     let files = engine::kept_files(request.root, entries, request.config)?;
     let results = engine::result_cache(&request, "check").by_content();

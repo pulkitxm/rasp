@@ -19,7 +19,6 @@ const MOST_BYTES: usize = 256 << 20;
 pub(super) struct Job {
     pub(super) key: String,
     pub(super) root: PathBuf,
-    pub(super) paths: Vec<PathBuf>,
     pub(super) rules: Vec<String>,
 }
 
@@ -28,7 +27,6 @@ impl Job {
         Self {
             key: key(request),
             root: request.root.to_path_buf(),
-            paths: request.paths.clone(),
             rules: request.rule_filter.clone(),
         }
     }
@@ -37,7 +35,6 @@ impl Job {
 fn key(request: &Request<'_>) -> String {
     let parts = (
         request.root,
-        &request.paths,
         &request.rule_filter,
         request.config,
         crate::cache::dir_inside(request.root),
@@ -52,7 +49,6 @@ pub(super) enum Ask {
     Check {
         job: Job,
         top: (u64, u64),
-        only: Option<Vec<PathBuf>>,
         patience: Duration,
     },
     Status,
@@ -62,7 +58,6 @@ pub(super) enum Ask {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply<O> {
     Known { outcome: O, changed: Vec<PathBuf> },
-    Pick { files: Vec<PathBuf> },
     Miss,
     Status(Status),
     Stopping,

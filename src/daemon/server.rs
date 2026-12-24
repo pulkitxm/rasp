@@ -204,10 +204,9 @@ impl Server {
             Ask::Check {
                 job,
                 top,
-                only,
                 patience,
             } => {
-                let line = self.check(&job, top, only, arrived, patience)?;
+                let line = self.check(&job, top, arrived, patience)?;
                 let missed = line.is_none();
                 match line {
                     Some(line) => std::io::Write::write_all(&mut &*stream, &line)?,
@@ -227,7 +226,6 @@ impl Server {
         &self,
         job: &Job,
         top: (u64, u64),
-        only: Option<Vec<PathBuf>>,
         arrived: Instant,
         patience: Duration,
     ) -> Result<Option<Vec<u8>>> {
@@ -235,7 +233,7 @@ impl Server {
         state.asked = arrived;
         state.slow = state.pace >= patience;
         let found = if top == self.identity && !state.slow {
-            Self::found(&mut state, job, only, arrived)?
+            Self::found(&mut state, job, arrived)?
         } else {
             None
         };
@@ -255,7 +253,6 @@ impl Server {
     fn found(
         state: &mut State,
         job: &Job,
-        only: Option<Vec<PathBuf>>,
         arrived: Instant,
     ) -> Result<Option<Vec<u8>>> {
         let held = |known: &Known| known.job == *job && matches!(known.kept, Kept::Answer(_));
@@ -275,30 +272,21 @@ impl Server {
             return Ok(None);
         };
         known.used = arrived;
-        let reply = if let Some(only) = only {
-            let mut files: Vec<PathBuf> = only
-                .into_iter()
-                .filter(|path| world.file(path).is_some_and(|index| base.holds(index)))
-                .collect();
-            files.sort_unstable();
-            Reply::Pick { files }
-        } else {
-            let changed: Vec<PathBuf> = world
-                .touched_since(base.version)
-                .filter(|index| base.holds(*index))
-                .take(MAX_CHANGED + 1)
-                .filter_map(|index| world.path(index))
-                .collect();
-            if changed.len() > RENEW_ABOVE {
-                *overdue = true;
-            }
-            if changed.len() > MAX_CHANGED {
-                return Ok(None);
-            }
-            Reply::Known {
-                outcome: &base.outcome,
-                changed,
-            }
+        let changed: Vec<PathBuf> = world
+            .touched_since(base.version)
+            .filter(|index| base.holds(*index))
+            .take(MAX_CHANGED + 1)
+            .filter_map(|index| world.path(index))
+            .collect();
+        if changed.len() > RENEW_ABOVE {
+            *overdue = true;
+        }
+        if changed.len() > MAX_CHANGED {
+            return Ok(None);
+        }
+        let reply = Reply::Known {
+            outcome: &base.outcome,
+            changed,
         };
         let mut line = serde_json::to_vec(&reply)?;
         line.push(b'\n');

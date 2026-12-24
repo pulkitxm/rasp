@@ -68,7 +68,7 @@ pub struct Parts<'a> {
     items: ArenaVec<'a, Item<'a>>,
     /// The source the texts are sliced from: adjacent slices of it join into one atom.
     source: &'a str,
-    raw_breaks: bool,
+    raw_break: Option<&'a str>,
     /// Bytes of `flat` pushed so far: the printed offset of what comes next.
     len: u32,
     /// The delimiter nodes, opaque text and link texts pushed, by printed offset (`pairing`).
@@ -91,7 +91,7 @@ impl<'a> Parts<'a> {
         Self {
             items: ArenaVec::new_in(&allocator),
             source,
-            raw_breaks: false,
+            raw_break: None,
             len: 0,
             marks: Vec::new(),
         }
@@ -115,8 +115,8 @@ impl<'a> Parts<'a> {
 
     /// Adjacent separators collapse to the strongest (a text edge next to a soft break).
     pub fn push_sep(&mut self, sep: Sep) {
-        if self.raw_breaks {
-            self.push_raw_sep(sep);
+        if let Some(line_break) = self.raw_break {
+            self.push_raw_sep(sep, line_break);
             return;
         }
         if let Some(Item::Sep(existing)) = self.items.last_mut() {
@@ -126,8 +126,8 @@ impl<'a> Parts<'a> {
         }
     }
 
-    fn push_raw_sep(&mut self, sep: Sep) {
-        let after_break = self.items.last().is_some_and(|item| item.flat() == "\n");
+    fn push_raw_sep(&mut self, sep: Sep, line_break: &'a str) {
+        let after_break = self.items.last().is_some_and(|item| item.flat().starts_with('\n'));
         if after_break {
             return;
         }
@@ -139,11 +139,11 @@ impl<'a> Parts<'a> {
             self.items.pop();
             self.len -= 1;
         }
-        self.push_atom(Atom::Str("\n"));
+        self.push_atom(Atom::Str(line_break));
     }
 
-    pub fn use_raw_breaks(&mut self) {
-        self.raw_breaks = true;
+    pub fn break_with(&mut self, line_break: &'a str) {
+        self.raw_break = Some(line_break);
     }
 
     fn push(&mut self, item: Item<'a>) {
@@ -210,7 +210,7 @@ impl<'a> Parts<'a> {
     }
 
     pub fn push_verbatim_line(&mut self, line: &'a str) {
-        self.push_atom(if self.raw_breaks { Atom::Str("\n") } else { Atom::VerbatimLine });
+        self.push_atom(self.raw_break.map_or(Atom::VerbatimLine, Atom::Str));
         self.push_str(line);
     }
 

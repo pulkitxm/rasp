@@ -9,13 +9,16 @@ on:
       - "site/**"
       - ".github/workflows/site.yml"
       - "data/doctor/**"
+      - "schema/audit-urls-v1.json"
       - "schema/doctor-pack-v1.json"
       - "packaging/keys/**"
       - "packaging/nfpm.yaml"
       - "packaging/rasp.repo"
+      - "rasp.toml"
       - "scripts/build-repos.sh"
       - "scripts/sign-arch.sh"
       - "scripts/sign-packages.sh"
+      - "scripts/sticky-comment.sh"
       - "scripts/test-repos.sh"
   workflow_run:
     workflows: [Release]
@@ -192,6 +195,12 @@ jobs:
           name: site-generated
           path: site/src/generated
           retention-days: 1
+      - run: strip -o "$RUNNER_TEMP/rasp" target/debug/rasp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rasp
+          path: ${{ runner.temp }}/rasp
+          retention-days: 1
 
   layout:
     name: Layout audit (${{ matrix.shard }})
@@ -286,6 +295,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: write
     steps:
       - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -310,7 +320,8 @@ jobs:
         with:
           name: layout-screenshots
           path: site/reports/layout
-      - name: Compare every page with the base commit's screenshots
+      - name: Download the base commit's screenshots
+        id: base
         if: github.event_name == 'pull_request'
         continue-on-error: true
         timeout-minutes: 5
@@ -319,7 +330,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          npm ci --fetch-retries 4 --fetch-timeout 180000
           runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs"
           run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow site.yml --commit "$BASE_SHA" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           if [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" --name layout-screenshots --dir reports/base-layout; then
@@ -330,20 +340,63 @@ jobs:
             gh run download "$run" --repo "$GITHUB_REPOSITORY" --name layout-screenshots --dir reports/base-layout
             label="[latest main]($runs/$run) (base ${BASE_SHA::7} has no screenshots yet)"
           fi
-          npm run visual-diff -- --base reports/base-layout --head reports/layout --out reports/visual-diff --summary "$GITHUB_STEP_SUMMARY" --base-label "$label"
-      - if: github.event_name == 'pull_request'
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+      - name: Compare every page with the base commit's screenshots
+        id: diff
+        if: steps.base.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: site
+        env:
+          LABEL: ${{ steps.base.outputs.label }}
+        run: |
+          npm ci --fetch-retries 4 --fetch-timeout 180000
+          npm run visual-diff -- --base reports/base-layout --head reports/layout --out reports/visual-diff --summary "$RUNNER_TEMP/visual-diff.md" --base-label "$LABEL"
+          cat "$RUNNER_TEMP/visual-diff.md" >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-diff
           path: site/reports/visual-diff
           if-no-files-found: ignore
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        if: steps.diff.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          repositories: rasp
+          permission-pull-requests: write
+      - name: Post the visual diff on the pull request
+        if: steps.diff.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "For ${HEAD_SHA::7}, from [this run]($run_url)${ARTIFACT_URL:+, with the screenshots in the [visual-diff artifact]($ARTIFACT_URL)}."
+            echo
+            cat "$RUNNER_TEMP/visual-diff.md"
+          } > "$RUNNER_TEMP/comment.md"
+          if ! grep -q "screenshots differ from" "$RUNNER_TEMP/visual-diff.md"; then export ONLY_UPDATE=true; fi
+          scripts/sticky-comment.sh "$PR" "rasp visual diff" "$RUNNER_TEMP/comment.md"
 
   lighthouse:
-    name: Lighthouse
+    name: Lighthouse (${{ matrix.shard }}/8)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -352,23 +405,26 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version: 1.4.5
-      - name: Install the site tooling
-        working-directory: site
-        run: npm ci --fetch-retries 4 --fetch-timeout 180000
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: site
           path: site/dist
-      - name: Audit each page template with Lighthouse on mobile and desktop
-        working-directory: site
-        run: npm run lighthouse -- --min-score 100 --min-performance 99
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rasp
+          path: ${{ runner.temp }}/rasp-build
+      - name: Audit an eighth of the pages in the sitemap with Lighthouse on mobile and desktop, three times each
+        uses: ./
+        with:
+          binary: ${{ runner.temp }}/rasp-build/rasp
+          run: "false"
+          audit: "true"
+          audit-args: --shard ${{ matrix.shard }}/8 --runs 3 --report-dir site/reports/lighthouse
+          cache-key: shard-${{ matrix.shard }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: lighthouse
+          name: lighthouse-${{ matrix.shard }}
           path: site/reports/lighthouse
           if-no-files-found: ignore
 

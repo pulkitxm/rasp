@@ -82,14 +82,14 @@ pub(crate) static GOOGLE_JAVA_FORMAT: Tool = Tool {
     env: "RASP_GOOGLE_JAVA_FORMAT",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-x86-64",
             sha256: "c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9",
             archive: Archive::Raw,
             member: "",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-arm64",
             sha256: "3193ae2e3a32634a45effc9f575005e7adf202699ab4d9d6488ff1a715588d10",
             archive: Archive::Raw,
@@ -385,8 +385,7 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
+            super::message::message(&String::from_utf8_lossy(&output.stderr))
                 .replace("<stdin>", &path.display().to_string())
         );
     }
@@ -430,16 +429,7 @@ fn format_range(
     let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
     let relative = mirror.relative.get(range.clone()).unwrap_or_default();
     let targets = mirror.targets.get(range).unwrap_or_default();
-    let chunk = match format_chunk(options, &mirror.cwd(), relative, &paths) {
-        Ok(chunk) => chunk,
-        Err(error) => {
-            let Some(stopped) = error.downcast_ref::<crate::child::Stopped>() else {
-                return Err(error);
-            };
-            return Ok(files.iter().map(|_| Err(stopped.clone().into())).collect());
-        }
-    };
-    let Some(mut errors) = chunk else {
+    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative, &paths)? else {
         return Ok(files
             .iter()
             .map(|(path, text)| format_styled(path, text, options))
@@ -470,7 +460,7 @@ fn format_chunk(
         &args,
         None,
         cwd,
-        crate::child::Limits::per_file(relative.len()),
+        crate::child::Limits::per_batch(relative.len()),
     )?;
     if output.status.success() {
         return Ok(Some(HashMap::new()));
@@ -595,29 +585,41 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;
-    let chunks: Vec<Vec<String>> = files
-        .chunks(256)
+    let chunks = batches(root, files);
+    match options.engine {
+        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
+        Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
+            pmd(root, sources, &rules.config).map(Linted::from)
+        }),
+    }
+}
+
+fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
+    });
+    large
+        .chunks(1)
+        .chain(small.chunks(256))
         .map(|chunk| {
             chunk
                 .iter()
                 .map(|path| crate::engine::relative(root, path))
                 .collect()
         })
-        .collect();
-    match options.engine {
-        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
-        Engine::Pmd => run_chunks(&chunks, |sources| {
-            pmd(root, sources, &rules.config).map(Linted::from)
-        }),
-    }
+        .collect()
 }
 
 fn run_chunks(
+    tool: &'static str,
     chunks: &[Vec<String>],
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
+    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
+        run_halves(tool, sources, &run)
+    });
     let mut linted = Linted::default();
     for run in runs {
         let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
@@ -627,8 +629,57 @@ fn run_chunks(
     Ok(linted)
 }
 
+fn run_halves(
+    tool: &'static str,
+    sources: &[String],
+    run: &impl Fn(&[String]) -> Result<Linted>,
+) -> Result<Linted> {
+    let stopped = match run(sources) {
+        Ok(linted) => return Ok(linted),
+        Err(error) => match error.downcast::<Crashed>() {
+            Ok(crashed) => crashed.to_string(),
+            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
+        },
+    };
+    let mut linted = Linted::default();
+    if let [path] = sources {
+        linted.failed.push(FileFailure {
+            tool,
+            path: path.clone(),
+            reason: stopped,
+        });
+        return Ok(linted);
+    }
+    for half in sources.chunks(sources.len().div_ceil(2)) {
+        let half = run_halves(tool, half, run)?;
+        linted.found.extend(half.found);
+        linted.failed.extend(half.failed);
+    }
+    Ok(linted)
+}
+
+#[derive(Debug)]
+struct Crashed(&'static str);
+
+impl std::fmt::Display for Crashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "java ran into {}", self.0)
+    }
+}
+
+impl std::error::Error for Crashed {}
+
+fn crashed(stderr: &str) -> Option<Crashed> {
+    ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
+        .into_iter()
+        .find(|error| stderr.contains(error))
+        .map(Crashed)
+}
+
 fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
-    let failed = match run_chunks(chunks, |sources| checkstyle(root, sources, &rules)) {
+    let failed = match run_chunks(CHECKSTYLE.name, chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    }) {
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
@@ -644,7 +695,9 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> R
     };
     rules.config = adapted.config.to_string_lossy().into_owned();
     let path = crate::engine::relative(root, &rules.source);
-    let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
+    let mut linted = run_chunks(CHECKSTYLE.name, chunks, |sources| {
+        checkstyle(root, sources, &rules)
+    })?;
     linted.found.extend(
         adapted
             .left_out
@@ -711,7 +764,10 @@ struct Unparsable {
 fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
     let path = stderr
         .lines()
-        .find_map(|line| line.split_once("Exception was thrown while processing "))
+        .find_map(|line| {
+            line.split_once("Exception was thrown while processing ")
+                .or_else(|| line.split_once("Error was thrown while processing "))
+        })
         .map(|(_, path)| path.trim().replace('\\', "/"))?;
     let index = sources.iter().position(|source| *source == path)?;
     let reason = stderr
@@ -719,11 +775,14 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .rev()
         .filter(|line| line.starts_with("Caused by: "))
         .find_map(|line| line.split_once("Exception: "))
-        .map_or("it could not be parsed", |(_, reason)| reason.trim());
-    Some(Unparsable {
-        index,
-        reason: reason.to_owned(),
-    })
+        .map_or_else(
+            || {
+                crashed(stderr)
+                    .map_or_else(|| "it could not be parsed".to_owned(), |c| c.to_string())
+            },
+            |(_, reason)| reason.trim().to_owned(),
+        );
+    Some(Unparsable { index, reason })
 }
 
 fn run_checkstyle(
@@ -747,7 +806,7 @@ fn run_checkstyle(
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )
 }
 
@@ -791,6 +850,11 @@ fn checkstyle_until_stopped(
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
     let finished = matched || stdout.contains("Audit done.");
+    if stopped.is_none()
+        && let Some(crash) = crashed(&stderr)
+    {
+        return Err(crash.into());
+    }
     if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
@@ -823,11 +887,20 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )?;
+    let crash = crashed(&String::from_utf8_lossy(&output.stderr));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
+        if let Some(crash) = crash {
+            return Err(crash.into());
+        }
         bail!("pmd failed: {}", super::reason(&output));
     };
+    if report.processing_errors.is_empty()
+        && let Some(crash) = crash
+    {
+        return Err(crash.into());
+    }
     let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);

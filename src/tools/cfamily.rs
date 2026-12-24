@@ -26,17 +26,37 @@ pub(crate) static CLANG_FORMAT: Tool = Tool {
     env: "RASP_CLANG_FORMAT",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://files.pythonhosted.org/packages/1f/59/7b2f54f5ea4a46f6b89d9d514070202b5b75a7f7ca4c3da29376c1545bc3/clang_format-23.1.8-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
             sha256: "c19d177badee30701cdfc7d943102a806bf8455bd5061efda2082f68752ef843",
             archive: Archive::Zip,
             member: "clang_format/data/bin/clang-format",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://files.pythonhosted.org/packages/d5/c0/7d76834f44f2fbad0f71be3a8e97ce18b6b21b98878397b064d167721658/clang_format-23.1.8-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
             sha256: "295ee5bbfbf2b6f7746656a424d78fbe9131bcd66939c686b4c0fdf790d618f5",
             archive: Archive::Zip,
+            member: "clang_format/data/bin/clang-format",
+        },
+        Asset {
+            target: "linux-musl-x86_64",
+            url: "https://files.pythonhosted.org/packages/e1/7e/4fd2d3003dba589b3319aadeda80eec399bc87d15260fcc9a8f2d307890e/clang_format-23.1.8-py2.py3-none-musllinux_1_2_x86_64.whl",
+            sha256: "83605a6511a2ff222ef54b08b9fc685727397c62acb3d81dd9cfaeed1acfb693",
+            archive: Archive::ZipTree(&[
+                "clang_format/data/bin/clang-format",
+                "clang_format.libs/",
+            ]),
+            member: "clang_format/data/bin/clang-format",
+        },
+        Asset {
+            target: "linux-musl-aarch64",
+            url: "https://files.pythonhosted.org/packages/25/11/5e67782d31672123e4797c466a40916f706e34a2f5820af09243b0a3bbdb/clang_format-23.1.8-py2.py3-none-musllinux_1_2_aarch64.whl",
+            sha256: "bbac8afb5fa4fcbda3cac625143fb45d0af3288c0c8b88412797a34f1da9aad7",
+            archive: Archive::ZipTree(&[
+                "clang_format/data/bin/clang-format",
+                "clang_format.libs/",
+            ]),
             member: "clang_format/data/bin/clang-format",
         },
         Asset {
@@ -69,17 +89,28 @@ pub(crate) static CLANG_TIDY: Tool = Tool {
     env: "RASP_CLANG_TIDY",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://files.pythonhosted.org/packages/9e/16/8a93d3254168e76815c67fa55a8ac5d6273ed679a47a2d9405d915bb06af/clang_tidy-23.1.7-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
             sha256: "214aa1dc4a7ddb08b526b12019dea94735b1ed965663b05919f2ad73da1a67ed",
             archive: Archive::ZipTree(&["clang_tidy/data/bin/clang-tidy", "clang_tidy/data/lib/"]),
             member: "clang_tidy/data/bin/clang-tidy",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://files.pythonhosted.org/packages/65/92/16d78c4be8cb8ae0c4a36df1cfc12cee2adaa2edb2da3613a5a4fff48f7a/clang_tidy-23.1.7-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
             sha256: "70648c5a8a452bceb6f063d8a5f14bff2dd03ab79b13bbb331909ece9044ec3c",
             archive: Archive::ZipTree(&["clang_tidy/data/bin/clang-tidy", "clang_tidy/data/lib/"]),
+            member: "clang_tidy/data/bin/clang-tidy",
+        },
+        Asset {
+            target: "linux-musl-x86_64",
+            url: "https://files.pythonhosted.org/packages/d5/65/d9e4c0ca4ea4930a84e6bc7e6188550a817de721ad302871f8d3b74f3b49/clang_tidy-23.1.7-py2.py3-none-musllinux_1_2_x86_64.whl",
+            sha256: "c51d5edae9c4656e0620846f019f927fbc83fce8bafb4d25a1b6dee4609e553c",
+            archive: Archive::ZipTree(&[
+                "clang_tidy/data/bin/clang-tidy",
+                "clang_tidy/data/lib/",
+                "clang_tidy.libs/",
+            ]),
             member: "clang_tidy/data/bin/clang-tidy",
         },
         Asset {
@@ -199,6 +230,7 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
         args.push("-p".to_owned());
         args.push(dir.to_string_lossy().into_owned());
     }
+    args.push("--use-color=false".to_owned());
     Ok((args, database.is_some()))
 }
 
@@ -615,6 +647,11 @@ impl Merged {
     }
 }
 
+pub(crate) fn is_include_fragment(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "inl" | "ipp"))
+}
+
 pub(crate) fn is_c_family(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| {
         matches!(
@@ -637,6 +674,96 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    match files {
+        [_, _, ..] => format_together(files),
+        _ => None,
+    }
+    .unwrap_or_else(|| {
+        files
+            .iter()
+            .map(|(path, text)| format(path, text))
+            .collect()
+    })
+}
+
+fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
+    let on_disk =
+        |path: &Path, text: &str| std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes());
+    if !files.iter().all(|(path, text)| on_disk(path, text)) {
+        return None;
+    }
+    let mut args = vec![
+        "--output-replacements-xml".to_owned(),
+        "--verbose".to_owned(),
+    ];
+    for (path, _) in files.iter().filter(|(_, text)| !text.is_empty()) {
+        let name = path.to_str().filter(|name| !name.contains('\n'))?;
+        args.push(name.to_owned());
+    }
+    if args.len() == 2 {
+        return None;
+    }
+    let limits = crate::child::Limits::per_file(1);
+    let output = run_tool(&CLANG_FORMAT, &args, None, None, limits).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let notes = String::from_utf8(output.stderr).ok()?;
+    let listed: Vec<&str> = notes
+        .lines()
+        .filter_map(|line| line.strip_prefix("Formatting [")?.split_once("] "))
+        .map(|(_, path)| path)
+        .collect();
+    let edits = String::from_utf8(output.stdout).ok()?;
+    let mut edits = edits.split("<?xml version='1.0'?>").skip(1);
+    if edits.clone().count() != listed.len() {
+        return None;
+    }
+    let mut listed = listed.into_iter().peekable();
+    let formatted: Option<Vec<Result<String>>> = files
+        .iter()
+        .map(|(path, text)| {
+            if !on_disk(path, text) {
+                return None;
+            }
+            if listed.next_if(|name| path.to_str() == Some(name)).is_some() {
+                return apply_edits(text, edits.next()?).map(Ok);
+            }
+            Some(if text.is_empty() {
+                Ok(String::new())
+            } else {
+                format(path, text)
+            })
+        })
+        .collect();
+    formatted.filter(|_| listed.next().is_none())
+}
+
+fn apply_edits(text: &str, edits: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for edit in edits.split("<replacement ").skip(1) {
+        let (place, rest) = edit.split_once('>')?;
+        let (raw, _) = rest.split_once("</replacement>")?;
+        let (offset, length) = place.split_once(' ')?;
+        let number = |field: &str, name: &str| -> Option<usize> {
+            field
+                .strip_prefix(name)?
+                .strip_prefix("='")?
+                .strip_suffix('\'')?
+                .parse()
+                .ok()
+        };
+        let start = number(offset, "offset")?;
+        out.push_str(text.get(done..start)?);
+        out.push_str(&quick_xml::escape::unescape(raw).ok()?);
+        done = start + number(length, "length")?;
+    }
+    out.push_str(text.get(done..)?);
+    Some(out)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let args = [format!("--assume-filename={}", path.display())];
     let output = run_tool(
@@ -654,7 +781,25 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity};
+    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+
+    #[test]
+    fn include_fragments_are_formatted_but_not_linted_on_their_own() {
+        for name in ["examples/testcard.inl", "detail/impl.ipp"] {
+            assert!(is_c_family(name), "{name}");
+            assert!(is_include_fragment(name), "{name}");
+        }
+        for name in [
+            "main.c",
+            "api.h",
+            "lib.cpp",
+            "view.mm",
+            "inl",
+            "dir.inl/file.c",
+        ] {
+            assert!(!is_include_fragment(name), "{name}");
+        }
+    }
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {

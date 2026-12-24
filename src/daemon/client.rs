@@ -59,7 +59,8 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
         || !request.config.daemon.enabled
         || off("RASP_NO_DAEMON")
         || crate::cache::disabled()
-        || request.paths.iter().any(|path| !path.is_dir())
+        || !request.paths.is_empty()
+        || request.only.is_some()
     {
         return None;
     }
@@ -78,10 +79,6 @@ fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<O
     let ask = Ask::Check {
         job: Job::of(request),
         top: identity,
-        only: request
-            .only
-            .as_ref()
-            .map(|only| only.iter().cloned().collect()),
         patience,
     };
     wire::send(stream, &ask)?;
@@ -135,7 +132,6 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
             }
             Some(outcome)
         }
-        Reply::Pick { files } => Some(check(&files)?),
         Reply::Miss | Reply::Status(_) | Reply::Stopping => None,
     })
 }

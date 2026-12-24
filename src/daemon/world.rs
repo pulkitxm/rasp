@@ -1,4 +1,5 @@
-use std::ffi::{CStr, CString, OsStr};
+use std::collections::BTreeSet;
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use nix::sys::stat::{FileStat, SFlag, lstat, stat};
 use nix::sys::time::TimeSpec;
 use twox_hash::XxHash3_128;
 
-use crate::engine;
+use crate::engine::{self, Pruning};
 
 const FINE: Duration = Duration::from_millis(200);
 const COARSE: Duration = Duration::from_secs(2);
@@ -301,33 +302,29 @@ impl Rules {
 }
 
 #[derive(Debug)]
-struct Tracked {
+struct Pruned {
     dir: PathBuf,
-    index: Rules,
-    sources: bool,
+    pruning: Pruning,
 }
 
-impl Tracked {
-    fn read(dir: PathBuf, clock: &Clock) -> Self {
-        let index = dir
-            .ancestors()
-            .skip(1)
-            .find(|ancestor| ancestor.join(".git").exists())
-            .and_then(engine::index_file)
-            .unwrap_or_default();
+impl Pruned {
+    fn read(top: &Path, dir: PathBuf) -> Self {
         Self {
-            index: Rules::read(index, clock),
-            sources: engine::holds_tracked_sources(&dir),
+            pruning: Pruning::of(top, &dir),
             dir,
         }
     }
 
-    fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
-        if self.index.sweep(clock, version) {
-            return true;
-        }
-        self.index.content = content(&self.index.path);
-        engine::holds_tracked_sources(&self.dir) == self.sources
+    fn index(&self) -> Option<PathBuf> {
+        self.dir
+            .ancestors()
+            .skip(1)
+            .find(|ancestor| ancestor.join(".git").exists())
+            .and_then(engine::index_file)
+    }
+
+    fn sweep(&self, top: &Path) -> bool {
+        Pruning::of(top, &self.dir) == self.pruning
     }
 }
 
@@ -433,7 +430,8 @@ pub(super) struct World {
     dirs: Vec<Dir>,
     links: Vec<Link>,
     rules: Vec<Rules>,
-    tracked: Vec<Tracked>,
+    indexes: Vec<Rules>,
+    pruned: Vec<Pruned>,
 }
 
 impl World {
@@ -462,13 +460,15 @@ impl World {
         };
         let mut rules = Vec::new();
         let mut dirs = Vec::with_capacity(tree.dirs.len());
-        let mut tracked = Vec::new();
+        let mut pruned = Vec::new();
         let mut links = Vec::new();
         for path in &tree.dirs {
             let mut named = Vec::new();
             let mut git = false;
             let mut probed = Vec::new();
+            let mut names: Vec<OsString> = Vec::new();
             let dir = Dir::read(path, clock, &mut |name| {
+                names.push(name.to_owned());
                 git |= name == ".git";
                 if PROBED_FILES.iter().any(|known| name == *known) {
                     probed.push(path.join(name));
@@ -496,11 +496,9 @@ impl World {
                 named.extend(exclude_files(path)?);
             }
             rules.extend(named.into_iter().map(|path| Rules::read(path, clock)));
-            if path
-                .file_name()
-                .is_some_and(|name| name == "out" || name == "target")
-            {
-                tracked.push(Tracked::read(absolute(top, base, path), clock));
+            let whole = absolute(top, base, path);
+            if whole != top && Pruning::depends_on_content(&whole, &names) {
+                pruned.push(Pruned::read(top, whole));
             }
             dirs.push(dir);
         }
@@ -515,6 +513,7 @@ impl World {
                     .map(|path| Rules::read(path, clock)),
             );
         }
+        let indexes: BTreeSet<PathBuf> = pruned.iter().filter_map(Pruned::index).collect();
         let files: Option<Vec<File>> = tree
             .files
             .iter()
@@ -532,7 +531,11 @@ impl World {
             dirs,
             links,
             rules,
-            tracked,
+            indexes: indexes
+                .into_iter()
+                .map(|path| Rules::read(path, clock))
+                .collect(),
+            pruned,
         }))
     }
 
@@ -563,28 +566,34 @@ impl World {
             .rules
             .iter_mut()
             .all(|rules| rules.sweep(clock, version))
-            && self.links.iter().all(Link::sweep)
-            && self
-                .tracked
-                .iter_mut()
-                .all(|tracked| tracked.sweep(clock, version));
+            && self.links.iter().all(Link::sweep);
         if !still {
             return false;
+        }
+        for index in &mut self.indexes {
+            if !index.sweep(clock, version) {
+                index.content = content(&index.path);
+                engine::forget_index();
+            }
         }
         let threads = std::thread::available_parallelism()
             .map_or(1, std::num::NonZeroUsize::get)
             .min(MAX_THREADS)
-            .min(self.files.len().div_ceil(PER_THREAD))
+            .min(self.files.len().div_ceil(PER_THREAD) + self.pruned.len())
             .max(1);
         let moved = AtomicBool::new(false);
         let files = Mutex::new(self.files.chunks_mut(PER_TURN));
         let dirs = Mutex::new(self.dirs.chunks_mut(PER_TURN));
+        let pruned = Mutex::new(self.pruned.iter());
+        let top = self.top.as_path();
         let run = || {
             while !moved.load(Ordering::Relaxed) {
                 let same = if let Some(dirs) = turn(&dirs) {
                     dirs.iter_mut().all(|dir| dir.sweep(clock, version))
                 } else if let Some(files) = turn(&files) {
                     files.iter_mut().all(|file| file.sweep(clock, version))
+                } else if let Some(pruned) = turn(&pruned) {
+                    pruned.sweep(top)
                 } else {
                     return;
                 };
@@ -636,8 +645,12 @@ impl World {
             || self
                 .rules
                 .iter()
-                .chain(self.tracked.iter().map(|tracked| &tracked.index))
+                .chain(&self.indexes)
                 .any(|rules| rules.moved > version)
+            || !self.pruned.is_empty()
+                && self.files.iter().any(|file| {
+                    file.touched > version && Pruning::may_depend_on(plain(&file.path))
+                })
     }
 
     pub(super) fn path(&self, index: usize) -> Option<PathBuf> {
@@ -683,6 +696,7 @@ fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, Refusal> {
                     "the git worktree is linked with a relative path".to_owned(),
                 ));
             }
+            found.push(link);
             return Ok(found);
         }
         let common = std::fs::read_to_string(&link).unwrap_or_default();
