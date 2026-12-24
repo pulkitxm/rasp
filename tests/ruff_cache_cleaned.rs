@@ -6,6 +6,14 @@ const RUNS: usize = 12;
 const CLEANERS: usize = 2;
 const DEBUG_BUILD: &str = "warning: Detected debug build without --no-cache.";
 
+struct Stop<'a>(&'a AtomicBool);
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 fn rasp(project: &Path, cache: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
@@ -23,6 +31,7 @@ fn python_is_checked_while_the_cache_is_cleaned() {
     std::fs::write(project.path().join("rasp.toml"), "").unwrap();
     let done = AtomicBool::new(false);
     let failed = std::thread::scope(|scope| {
+        let stop = Stop(&done);
         let cleaners: Vec<_> = (0..CLEANERS)
             .map(|_| {
                 scope.spawn(|| {
@@ -52,7 +61,7 @@ fn python_is_checked_while_the_cache_is_cleaned() {
                 (!right).then_some(output)
             })
             .collect();
-        done.store(true, Ordering::Relaxed);
+        drop(stop);
         failed.extend(
             cleaners
                 .into_iter()
@@ -61,4 +70,35 @@ fn python_is_checked_while_the_cache_is_cleaned() {
         failed
     });
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn a_cache_that_cannot_be_written_loses_no_finding() {
+    let project = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("bad.py"), "import os\n").unwrap();
+    let first = rasp(project.path(), cache.path(), &["lint", "bad.py"]);
+    assert_eq!(first.status.code(), Some(1), "{first:?}");
+    let stored: Vec<_> = std::fs::read_dir(cache.path().join("ruff"))
+        .unwrap()
+        .flat_map(|folder| std::fs::read_dir(folder.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    assert_ne!(stored, Vec::<std::path::PathBuf>::new());
+    for folder in stored {
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "").unwrap();
+    }
+    std::fs::write(project.path().join("bad.py"), "import os\n\nA = 1\n").unwrap();
+    let output = rasp(project.path(), cache.path(), &["lint", "bad.py"]);
+    let said = String::from_utf8_lossy(&output.stdout);
+    let complained = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{said}{complained}");
+    assert!(said.contains("F401"), "{said}{complained}");
+    assert!(
+        complained.contains("Failed to write the cache"),
+        "{complained}"
+    );
 }

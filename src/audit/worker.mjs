@@ -37,23 +37,28 @@ const clear = () => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const endNow = (target) => {
+  try {
+    process.kill(target, "SIGKILL");
+  } catch {}
+};
+
 const othersNameTheFolder = () => {
   if (process.platform === "win32") return false;
-  const { pid, stdout } = spawnSync("ps", ["-axww", "-o", "pid=,args="], {
+  const { pid, stdout } = spawnSync("ps", ["-axww", "-o", "pid=,pgid=,args="], {
     encoding: "utf8",
     maxBuffer: Number.POSITIVE_INFINITY,
     timeout: LISTING_MS,
   });
-  return (stdout ?? "").split("\n").some((line) => {
-    const other = Number.parseInt(line, 10);
-    return line.includes(scratch) && other !== process.pid && other !== pid;
-  });
-};
-
-const endGroup = () => {
-  try {
-    process.kill(-process.pid, "SIGKILL");
-  } catch {}
+  const others = (stdout ?? "")
+    .split("\n")
+    .filter((line) => line.includes(scratch))
+    .map((line) => line.trim().split(/\s+/, 2).map(Number))
+    .filter(([other]) => other !== process.pid && other !== pid);
+  for (const [other, group] of others) {
+    if (group === process.pid) endNow(other);
+  }
+  return others.length > 0;
 };
 
 const stop = async () => {
@@ -62,12 +67,12 @@ const stop = async () => {
   endChrome();
   const end = Date.now() + CLEANUP_MS;
   for (let gone = 0; gone < GONE_FOR && Date.now() < end; gone++) {
-    const awaited = gone === GONE_FOR - 1 && othersNameTheFolder();
-    if (existsSync(scratch) || awaited) gone = 0;
+    const awaited = othersNameTheFolder();
+    if (awaited || existsSync(scratch)) gone = 0;
     clear();
     await pause(50);
   }
-  if (process.platform !== "win32") endGroup();
+  if (process.platform !== "win32") endNow(-process.pid);
   process.exit(0);
 };
 

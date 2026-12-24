@@ -189,7 +189,7 @@ pub(crate) fn format(
     );
 
     // Store the caches.
-    caches.persist()?;
+    caches.persist();
 
     // Report on any errors.
     //

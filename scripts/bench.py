@@ -19,12 +19,13 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       Counts instructions under valgrind on a generated project. With --base it
       fails when a command needs more than --limit percent more instructions
       than before. The order in which threads run changes the count a little,
-      so a command past the limit is counted CONFIRM more times in both
-      binaries, and the lowest counts are compared. A command that the old rasp
-      cannot run is reported and not compared. Also lists the
-      size of both binaries, which never fails the run. lint reads only the
-      Python and TypeScript files, as other linters are separate programs whose
-      work is not counted.
+      so a command past the limit is counted 10 more times in both binaries,
+      and the lowest counts are compared. A command that the old rasp cannot
+      run is reported and not compared. Also lists the size of both binaries,
+      which never fails the run. lint reads only the Python and TypeScript
+      files, as other linters are separate programs whose work is not counted.
+      files keeps its answer until the end, as it would otherwise print early
+      or late depending on the clock.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and

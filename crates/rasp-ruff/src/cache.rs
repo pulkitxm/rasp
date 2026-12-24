@@ -19,7 +19,7 @@ use tempfile::NamedTempFile;
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::settings::types::PreviewMode;
-use ruff_linter::{VERSION, warn_user};
+use ruff_linter::{VERSION, warn_user, warn_user_once};
 use ruff_macros::CacheKey;
 use ruff_python_ast::SourceType;
 use ruff_workspace::Settings;
@@ -462,7 +462,7 @@ fn init(path: &Path) -> Result<()> {
 pub(crate) trait PackageCaches {
     fn get(&self, package_root: &Path) -> Option<&Cache>;
 
-    fn persist(self) -> Result<()>;
+    fn persist(self);
 }
 
 impl<T> PackageCaches for Option<T>
@@ -476,10 +476,9 @@ where
         }
     }
 
-    fn persist(self) -> Result<()> {
-        match self {
-            None => Ok(()),
-            Some(caches) => caches.persist(),
+    fn persist(self) {
+        if let Some(caches) = self {
+            caches.persist();
         }
     }
 }
@@ -541,10 +540,12 @@ impl PackageCaches for PackageCacheMap<'_> {
         cache
     }
 
-    fn persist(self) -> Result<()> {
-        self.0
-            .into_par_iter()
-            .try_for_each(|(_, cache)| cache.persist())
+    fn persist(self) {
+        self.0.into_par_iter().for_each(|(_, cache)| {
+            if let Err(err) = cache.persist() {
+                warn_user_once!("Failed to write the cache: {err:#}");
+            }
+        });
     }
 }
 

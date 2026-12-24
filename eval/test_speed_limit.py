@@ -41,6 +41,9 @@ class SpeedLimit(unittest.TestCase):
         with (
             mock.patch.object(speed, "instructions", instructions),
             mock.patch.object(speed, "settle"),
+            mock.patch.object(
+                speed.os, "sched_getaffinity", return_value={0}, create=True
+            ),
             mock.patch.object(speed, "size", return_value=""),
             mock.patch.object(speed.shutil, "which", return_value="valgrind"),
             contextlib.redirect_stdout(io.StringIO()),

@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use std::io::{BufRead as _, BufReader};
-use std::os::unix::process::CommandExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -14,6 +14,11 @@ while [ -e "$1" ]; do sleep 0.01; done
 sleep 1
 mkdir -p "$1"
 echo dump > "$1/report"
+"#;
+
+const ENDLESS: &str = r#"
+echo ready
+while :; do mkdir -p "$1"; sleep 0.01; done
 "#;
 
 fn write(path: PathBuf, text: &str) {
@@ -82,4 +87,28 @@ fn what_a_crash_handler_writes_after_rasp_was_killed_is_removed() {
     assert!(handler.wait().unwrap().success());
     _ = worker.wait().unwrap();
     assert!(!scratch.exists(), "{}", scratch.display());
+}
+
+#[test]
+fn a_program_of_the_worker_that_keeps_writing_is_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = dir.path().join("rasp-scratch");
+    let mut worker = worker(dir.path(), &scratch);
+    wait_for("the worker makes its folder", || scratch.is_dir());
+    let mut survivor = Command::new("sh")
+        .args(["-c", ENDLESS, "survivor"])
+        .arg(&scratch)
+        .process_group(i32::try_from(worker.id()).unwrap())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = String::new();
+    _ = BufReader::new(survivor.stdout.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    assert_eq!(said, "ready\n");
+    drop(worker.stdin.take());
+    _ = worker.wait().unwrap();
+    assert!(!scratch.exists(), "{}", scratch.display());
+    assert_eq!(survivor.wait().unwrap().signal(), Some(9));
 }
