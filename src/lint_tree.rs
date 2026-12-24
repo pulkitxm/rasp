@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn one_walk_finds_what_a_walk_of_each_kind_finds() {
-        let trees: [&[(&str, &str)]; 16] = [
+        let trees: [&[(&str, &str)]; 17] = [
             &[],
             &[("a.ts", ""), ("b/c.ts", ""), ("b/d.sh", "")],
             &[("a.ts", ""), ("b/c.py", "")],
