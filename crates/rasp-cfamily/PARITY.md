@@ -86,7 +86,7 @@ Two more, found by hand:
 - With `RemoveBracesLLVM`, `else{return 2;}` becomes `else return 2;` over two lines. clang-format writes `elsereturn 2;`.
 - A `using` that is the body of an `if` or a loop is never sorted together with the next one, and `using` declarations keep their order when one of them names what another one brings in, as in `using q::E;` and `using E::x;`. clang-format sorts both, and another function can be called.
 - `using` declarations also keep their order when a macro of the file has one of their names, and a repeated one stays when its comment or its list of names differs.
-- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, the arguments of a call, and a statement that is not finished yet. Order matters there. Includes are sorted at the top level of a file, in a namespace and in `extern "C"`. rasp follows `#if` branches and macros of the same file that open or close a brace. It cannot see the macros of other files, or a value that starts in a macro, as in `#define TABLE(x) int x[] =`. After a function whose braces are in different `#if` blocks, includes further down in the file keep their order too.
+- `#include` lines in the middle of code keep their order, such as the values of an array, the body of a function or of a class, the arguments of a call, and a statement that is not finished yet. Order matters there. Includes are sorted at the top level of a file, in a namespace and in `extern "C"`. rasp follows `#if` branches and macros of the same file that open or close a brace. It cannot see the macros of other files, a macro that gets its brace from another one defined further down, or a value that starts in a macro, as in `#define TABLE(x) int x[] =`. After a function whose braces are in different `#if` blocks, includes further down in the file keep their order too.
 - Numbers with a suffix of the program, such as `1000000_x`, keep their spelling with `IntegerLiteralSeparator` and `NumericLiteralCase`. The code behind the suffix can read the digits.
 - With `EnumTrailingComma`, an enum in the body of a macro stays as it is. Its last value may come from the arguments, as in `enum n { __VA_ARGS__ }`.
 - With `QualifierAlignment: Right`, the `const` of `const x = 5;` stays in front, because `x` is not a type there.
@@ -184,6 +184,7 @@ The check stops these files, because clang-format changes their code. These are 
 - With `CompactNamespaces`, a line comment behind two namespaces on one line when a third one starts on the next line, as in `namespace a { namespace b { // c`.
 - With `InsertBraces`, a condition that comes from a macro with its parentheses, as in `if COND f();`.
 - `#define A\` with `(x)` at the very start of the next line.
+- A namespace that gets its `{` from a macro, when a function with parameters comes first in it.
 - A path in angle brackets with `//` in it, as in `#include <a//b.h>`.
 - `__asm` instructions without braces and without a semicolon, as in `__asm mov eax, 1`, with a statement on the next line.
 - `<<<` and `>>>` as shifts in CUDA files, as in `a<<<b>>1`.

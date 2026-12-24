@@ -1416,3 +1416,28 @@ fn a_template_with_a_call_in_its_base_keeps_its_semicolon() {
         "template <class T> Foo<T>::Foo(int a = b ? 1 : 2) : c(a) { g(); }\n",
     );
 }
+
+#[test]
+fn a_block_that_one_of_two_conditions_closes_is_closed_once() {
+    stays(
+        "",
+        "int f(int x) {\n  while (x > 1) {\n    if (x > 2) {\n      x -= 5;\n#ifdef A\n    }\n#endif\n    x--;\n#ifndef A\n  }\n#endif\n}\n#include \"b.inc\"\n#include \"a.inc\"\nreturn x;\n}\n",
+    );
+}
+
+#[test]
+fn a_macro_that_opens_a_namespace_ends_its_header() {
+    let code = "#define OPEN {\nnamespace a OPEN int f() {\n#include \"b.inc\"\n#include \"a.inc\"\nreturn r;\n}\n}\n";
+    let text = formatted("BasedOnStyle: LLVM\n", "x.cpp", code, Limits::default());
+    assert!(text.is_ok_and(|text| text.contains("#include \"b.inc\"\n#include \"a.inc\"\n")));
+}
+
+#[test]
+fn an_arrow_in_the_arguments_of_a_class_does_not_hide_it() {
+    becomes(
+        "",
+        "x.cpp",
+        "struct F<auto(int) -> int> : B {\n  using B::g;\n  using B::B;\n};\n",
+        "struct F<auto(int)->int> : B {\n  using B::B;\n  using B::g;\n};\n",
+    );
+}

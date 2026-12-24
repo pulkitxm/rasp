@@ -7,27 +7,32 @@ use crate::token::names_a_macro;
 const MOST_BRACES: i32 = 64;
 
 #[derive(Default)]
-pub struct Branches<T>(Vec<Branch<T>>);
+pub struct Branches<T> {
+    open: Vec<Branch<T>>,
+    unclosed: usize,
+}
 
 impl<T: Clone> Branches<T> {
     pub fn read(&mut self, directive: &str, open: &mut Vec<T>, comes_first: impl Fn(&T) -> bool) {
         match directive {
-            "if" | "ifdef" | "ifndef" => self.0.push(Branch {
+            "if" | "ifdef" | "ifndef" => self.open.push(Branch {
                 before: open.clone(),
                 ends: Vec::new(),
                 has_an_else: false,
             }),
             "else" | "elif" | "elifdef" | "elifndef" => {
-                if let Some(branch) = self.0.last_mut() {
+                if let Some(branch) = self.open.last_mut() {
                     branch.has_an_else |= directive == "else";
                     let end = std::mem::replace(open, branch.before.clone());
                     branch.ends.push(end);
                 }
             }
             "endif" => {
-                if let Some(mut branch) = self.0.pop() {
+                if let Some(mut branch) = self.open.pop() {
+                    let depth = branch.before.len();
                     branch.ends.push(std::mem::take(open));
-                    *open = branch.end(comes_first);
+                    *open = branch.end(comes_first, self.unclosed > 0);
+                    self.unclosed = (self.unclosed + open.len()).saturating_sub(depth);
                 }
             }
             _ => {}
@@ -42,9 +47,14 @@ struct Branch<T> {
 }
 
 impl<T> Branch<T> {
-    fn end(self, comes_first: impl Fn(&T) -> bool) -> Vec<T> {
+    fn end(self, comes_first: impl Fn(&T) -> bool, closes_a_branch: bool) -> Vec<T> {
         let depth_before = self.before.len();
-        let ends = self.possible_ends(comes_first);
+        let may_be_closed_later =
+            !closes_a_branch && !self.has_an_else && self.before.last().is_some_and(&comes_first);
+        let mut ends = self.possible_ends(comes_first);
+        if may_be_closed_later {
+            ends.retain(|end| end.len() >= depth_before);
+        }
         let depths = || ends.iter().map(Vec::len);
         let wanted = depths()
             .min()
@@ -158,11 +168,13 @@ impl<'a> IncludePlaces<'a> {
         } else if self.definition.is_some() {
             self.read_definition(text, kind, style);
         } else if !self.is_in_a_directive {
-            match self.macros.get(text).copied() {
-                Some(braces) => self.open_or_close(braces),
-                None => self.read_code(text, kind),
+            if let Some(braces) = self.macros.get(text).copied() {
+                self.open_or_close(braces);
+                self.preceding = Preceding::default();
+            } else {
+                self.read_code(text, kind);
+                self.preceding.read(text, kind, style);
             }
-            self.preceding.read(text, kind, style);
         }
     }
 

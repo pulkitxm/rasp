@@ -54,7 +54,7 @@ pub(super) fn difference<'a>(
 
 const MOST_BRANCHES: usize = 8;
 const MOST_DEPENDENCIES: usize = 100_000;
-const MOST_CLASS_CODES: usize = 512;
+const MOST_CLASS_CODES: usize = 4096;
 
 fn starts_a_branch(code: &str) -> bool {
     matches!(code, "else" | "elif" | "elifdef" | "elifndef")
@@ -1055,7 +1055,8 @@ fn opens_a_class(
                     code == ")" && angles == 0 && !belongs_to_an_attribute(items, open, at);
                 at = open;
             }
-            ";" | "{" | "->" => return false,
+            ";" | "{" => return false,
+            "->" if angles == 0 => return false,
             ">" => angles += 1,
             ">>" => angles += 2,
             "<" => angles = angles.saturating_sub(1),
