@@ -18,6 +18,7 @@ use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
+use ruff_workspace::pyproject::find_user_settings_toml;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 use ruff_workspace::{FormatterSettings, Settings};
 
@@ -168,26 +169,32 @@ pub(crate) fn forces_excludes(invocation: &Invocation) -> bool {
         .any(|arg| arg == "--force-exclude")
 }
 
-pub(crate) fn may_list_ignored(root: &Path, config: &Config, user_args: &[OsString]) -> bool {
+pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsString]) -> bool {
     config.lint.python.contains_key("respect-gitignore")
         || user_args.iter().any(|arg| {
             arg.to_str().is_none_or(|arg| {
                 arg == "--no-respect-gitignore" || arg == "--config" || arg.starts_with("--config=")
             })
         })
-        || root.ancestors().any(|dir| {
-            [".ruff.toml", "ruff.toml", "pyproject.toml"]
-                .iter()
-                .filter_map(|name| std::fs::read_to_string(dir.join(name)).ok())
-                .any(|text| {
-                    text.lines().map(str::trim_start).any(|line| {
-                        line.contains("respect-gitignore")
-                            || line
-                                .strip_prefix("extend")
-                                .is_some_and(|rest| rest.trim_start().starts_with('='))
-                    })
-                })
-        })
+        || cwd
+            .ancestors()
+            .flat_map(|dir| {
+                [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
+            })
+            .chain(find_user_settings_toml())
+            .filter_map(|file| std::fs::read_to_string(file).ok())
+            .any(|text| text.contains("respect-gitignore") || extends(&text))
+}
+
+fn extends(text: &str) -> bool {
+    text.match_indices("extend").any(|(at, word)| {
+        let before = text.get(..at).and_then(|text| text.chars().next_back());
+        let after = text
+            .get(at + word.len()..)
+            .and_then(|text| text.chars().next());
+        let joins = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+        !before.is_some_and(joins) && !after.is_some_and(joins)
+    })
 }
 
 pub(crate) fn sets_excludes(config: &Config) -> bool {

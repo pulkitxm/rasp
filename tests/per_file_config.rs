@@ -1348,6 +1348,23 @@ fn files_that_git_ignores_follow_their_own_config() {
     ]);
     let run = settings.rasp("", &["lint"]);
     assert_eq!(run.code, Some(0), "{}", run.both());
+    for ruff in [
+        "[tool]\nruff.extend = \"base.toml\"\n",
+        "[tool]\nruff = { extend = \"base.toml\" }\n",
+        "[tool.ruff]\n\"extend\" = \"base.toml\"\n",
+    ] {
+        let below = Repo::new(&[
+            ("rasp.toml", ""),
+            (".gitignore", "gen/\n"),
+            ("s/pyproject.toml", ruff),
+            ("s/base.toml", "respect-gitignore = false\n"),
+            ("s/gen/rasp.toml", own),
+            ("s/gen/sub/x.py", "import os\n"),
+            ("s/ok.py", "a = 1\n"),
+        ]);
+        let run = below.rasp("s", &["lint"]);
+        assert_eq!(run.code, Some(0), "{ruff}: {}", run.both());
+    }
     let other = Repo::new(&[
         ("rasp.toml", "[lint.python]\nextend-include = [\"*.pyw\"]\n"),
         (".gitignore", "p/rasp.toml\n"),
@@ -1377,5 +1394,53 @@ fn links_lead_to_the_config_of_the_real_file() {
     for path in ["q/deep", "link", "link/", "l.py", whole.to_str().unwrap()] {
         let run = repo.rasp("", &["lint", path]);
         assert_eq!(run.code, Some(0), "{path}: {}", run.both());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_file_in_a_folder_has_the_config_of_the_real_file() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("b/rasp.toml", "[lint.python.lint]\nignore = [\"F401\"]\n"),
+        ("b/sub/x.py", "import os\n"),
+        ("a/ok.py", "a = 1\n"),
+    ]);
+    std::os::unix::fs::symlink("../b/sub/x.py", repo.root.join("a/l.py")).unwrap();
+    for paths in [&["a"][..], &["a", "a/ok.py"], &[]] {
+        let args = [&["lint", "--fix"], paths].concat();
+        let run = repo.rasp("", &args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+        let text = std::fs::read_to_string(repo.root.join("b/sub/x.py")).unwrap();
+        assert_eq!(text, "import os\n", "{args:?}");
+    }
+    let excluded = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"x.py\"]\n"),
+        ("q/rasp.toml", "[rules]\ntodo-comments = \"off\"\n"),
+        ("x.py", "import os\n"),
+    ]);
+    std::os::unix::fs::symlink("../x.py", excluded.root.join("q/l.py")).unwrap();
+    let run = excluded.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[test]
+fn staged_files_outside_the_package_keep_their_own_config() {
+    let ignored = "[lint.python.lint]\nignore = [\"F401\"]\n";
+    for (root, package, code) in [(ignored, "", 0), ("", ignored, 1)] {
+        let repo = Repo::new(&[
+            ("rasp.toml", root),
+            ("p/rasp.toml", package),
+            ("p/y.py", "a = 1\n"),
+            ("ok.py", "import os\n"),
+        ]);
+        let added = Command::new("git")
+            .args(["add", "."])
+            .current_dir(&repo.root)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        let run = repo.rasp("p", &["lint", "--staged"]);
+        assert_eq!(run.code, Some(code), "{}", run.both());
     }
 }

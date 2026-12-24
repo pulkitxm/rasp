@@ -1316,18 +1316,20 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
     let mut folders = Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(
-        &setup.root,
+        &setup.cwd,
         &setup.tree.home(&setup.root)?.config,
         &setup.extras.rest,
     ) || targets.iter().any(|target| folders.may_differ_for(target))
         || only
             .iter()
             .flatten()
-            .any(|path| folders.hold_a_config_above(path));
+            .any(|path| !path.starts_with(&setup.root) || folders.hold_a_config_above(path));
+    let walks = targets.iter().any(|target| target.is_dir());
     for path in tools::walk_lintable(&targets, vendored) {
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
-            || folders.hold_a_config_above(&path);
+            || folders.hold_a_config_above(&path)
+            || walks && path.is_symlink();
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
@@ -2428,8 +2430,13 @@ fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> 
     let mut canonical = crate::canonical::Canonical::default();
     let mut last = PathBuf::new();
     for file in files {
-        let path = cwd.join(file);
-        let path = canonical.path(&path).unwrap_or(path);
+        let given = cwd.join(file);
+        let Ok(path) = canonical.path(&given) else {
+            return Ok(false);
+        };
+        if path != given {
+            return Ok(false);
+        }
         let dir = path.parent().unwrap_or(root);
         if dir.as_os_str() == last.as_os_str() {
             continue;
