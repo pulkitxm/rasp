@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use super::config;
 
 mod hash;
 mod misread;
@@ -403,40 +404,40 @@ fn place(file: &Path) -> (PathBuf, Project) {
     (file, project)
 }
 
-const CONFIGS_ABOVE: [&str; 8] = [
-    ".sqruffignore",
-    ".sqlfluffignore",
-    ".sqruff",
-    ".sqlfluff",
-    "pyproject.toml",
-    "setup.cfg",
-    "tox.ini",
-    "pep8.ini",
-];
+const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
 
-pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
-    let files: Vec<_> = files.iter().filter(|file| super::is_sql(file)).collect();
+pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -> Option<String> {
+    let files = files.iter().filter(|file| super::is_sql(file));
+    let files: Vec<_> = files.map(|name| (name, folder.join(name))).collect();
     if files.is_empty() {
         return None;
     }
-    {
-        let mut run = run();
-        run.folders.clear();
-        run.sqlfluff.clear();
-    }
+    configure(dialect);
     let (_, project) = place(&folder.join("a.sql"));
     let above = dunce::simplified(folder).ancestors().skip(1);
-    let above = above
+    let above: Vec<_> = above
         .take_while(|above| above.starts_with(&project.top))
-        .flat_map(|above| CONFIGS_ABOVE.map(|name| project::config(&above.join(name))));
-    let signs = files.par_iter().map(|name| {
-        let file = folder.join(name);
-        let set = of_sqlfluff(&file).map_err(|error| error.to_string());
-        let has_parameters = is_postgres_of_sqlc(&file);
-        format!("{name} {set:?} {has_parameters} {:?}\n", choices(&file, ""))
+        .flat_map(|above| IGNORE_FILES.map(|name| project::config(&above.join(name))))
+        .collect();
+    let settings: BTreeMap<_, _> = files
+        .iter()
+        .map(|(_, file)| (file.parent(), file))
+        .collect::<BTreeMap<_, _>>()
+        .into_par_iter()
+        .map(|(parent, file)| (parent, config::settings(file).ok()))
+        .collect();
+    let signs = files.par_iter().map(|(name, file)| {
+        let settings = settings.get(&file.parent()).and_then(Option::as_ref);
+        let is_set = settings.is_none_or(config::sets_dialect);
+        let choices = (!is_set).then(|| choices(file, ""));
+        format!("{name} {} {choices:?}\n", is_postgres_of_sqlc(file))
     });
     let signs: String = signs.collect();
-    Some(format!("{:?}\n{signs}", above.collect::<Vec<_>>()))
+    let settings: Vec<_> = settings
+        .values()
+        .map(|settings| settings.as_ref().map(config::sorted))
+        .collect();
+    Some(format!("{above:?}\n{settings:?}\n{signs}"))
 }
 
 pub(super) fn shows_postgres(signs: &Signs) -> bool {

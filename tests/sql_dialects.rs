@@ -2161,7 +2161,9 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
     let found = unread(dir.path());
     for (name, text) in files {
         assert!(
-            found.iter().any(|line| line.contains(name)),
+            found
+                .iter()
+                .any(|line| line.contains(&format!("lint {name}:"))),
             "{text}{found:#?}"
         );
     }
@@ -2220,29 +2222,61 @@ fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
 }
 
 #[test]
-fn a_kept_result_of_a_pipeline_follows_the_settings_above_the_package() {
+fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
     let sqruff = |name: &str| format!("[sqruff]\ndialect = {name}\n");
     let sqlfluff = |name: &str| format!("[sqlfluff]\ndialect = {name}\n");
+    let toml = |section: &str, name: &str| format!("[{section}]\ndialect = \"{name}\"\n");
     let drizzle = |name: &str| {
         format!("export default {{ dialect: \"{name}\", out: \"./packages/db/m\" }};\n")
     };
+    let both = |of: &dyn Fn(&str) -> String| [of("postgres"), of("mysql")];
+    let sql = |name: &str| toml("sql", name);
     let changes = [
-        (".sqruff", sqruff("postgres"), sqruff("mysql")),
-        ("setup.cfg", sqlfluff("postgres"), sqlfluff("mysql")),
-        ("drizzle.config.ts", drizzle("postgresql"), drizzle("mysql")),
+        ("../.sqruff", both(&sqruff)),
+        ("../rasp.toml", both(&sql)),
+        (".sqruff", both(&sqruff)),
+        (".sqruff.ini", both(&sqruff)),
+        ("sqruff.toml", both(&|name| toml("tool.sqruff.core", name))),
+        (
+            "pyproject.toml",
+            both(&|name| toml("tool.sqruff.core", name)),
+        ),
+        (".sqlfluff", both(&sqlfluff)),
+        ("setup.cfg", both(&sqlfluff)),
+        ("tox.ini", both(&sqlfluff)),
+        ("pep8.ini", both(&sqlfluff)),
+        ("packages/rasp.toml", both(&sql)),
+        ("packages/db/m/.sqruff", both(&sqruff)),
+        (
+            "drizzle.config.ts",
+            [drizzle("postgresql"), drizzle("mysql")],
+        ),
+        (
+            ".sqruffignore",
+            ["packages/db/m/\n".to_owned(), String::new()],
+        ),
     ];
-    for (setting, before, after) in changes {
+    for (setting, [before, after]) in changes {
+        let text = if setting == ".sqruffignore" {
+            "SELECT (;\n"
+        } else {
+            "CREATE EXTENSION a;\n"
+        };
         let dir = project(&[
             (
-                "rasp.toml",
+                "app/rasp.toml",
                 "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
             ),
-            ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
-            ("packages/db/package.json", "{\"name\": \"db\"}\n"),
-            ("packages/db/m/a.sql", "CREATE EXTENSION a;\n"),
-            (setting, &before),
+            ("app/package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+            ("app/packages/db/package.json", "{\"name\": \"db\"}\n"),
+            ("app/packages/db/m/a.sql", text),
         ]);
-        let run = || rasp(dir.path(), &["run", "sql"]);
+        let app = dir.path().join("app");
+        write(&app, setting, &before);
+        if setting == "../.sqruff" {
+            std::fs::rename(dir.path().join(".git"), app.join(".git")).unwrap();
+        }
+        let run = || rasp(&app, &["run", "sql"]);
         let first = run();
         assert!(first.status.success(), "{setting}: {first:?}");
         let second = run();
@@ -2250,7 +2284,7 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_above_the_package() {
             stdout(&second).contains("sql#db cached"),
             "{setting}: {second:?}"
         );
-        write(dir.path(), setting, &after);
+        write(&app, setting, &after);
         let third = run();
         assert!(!third.status.success(), "{setting}: {third:?}");
         assert!(
@@ -2258,6 +2292,28 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_above_the_package() {
             "{setting}: {third:?}"
         );
     }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_needs_no_signs_when_a_dialect_is_set() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[sql]\ndialect = \"postgres\"\n[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+        ("packages/db/m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    assert!(run().status.success());
+    write(
+        dir.path(),
+        "drizzle.config.ts",
+        "export default { dialect: \"mysql\", out: \"./packages/db/m\" };\n",
+    );
+    let second = run();
+    assert!(stdout(&second).contains("sql#db cached"), "{second:?}");
 }
 
 #[test]

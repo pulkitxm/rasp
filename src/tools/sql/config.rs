@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr as _;
 
@@ -32,6 +33,17 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
         }
     }
     Ok(settings)
+}
+
+pub(super) fn sorted(settings: &Settings) -> BTreeMap<&str, String> {
+    let written = |value: &Value| match value {
+        Value::Map(section) => format!("{:?}", sorted(section)),
+        value => format!("{value:?}"),
+    };
+    let settings = settings.iter();
+    settings
+        .map(|(key, value)| (key.as_str(), written(value)))
+        .collect()
 }
 
 pub(super) fn sets_dialect(settings: &Settings) -> bool {

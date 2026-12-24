@@ -88,11 +88,12 @@ fn read_in_a_dialect<T>(
         Ok((result, failed))
     };
     let is_set = config::sets_dialect(settings) || config::names_dialect(text);
+    let mut signs = None;
     let (result, failed) = if is_set {
         attempt(settings)?
     } else {
         let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
-        let signs = (used_for == Use::Fix || has_a_hash).then(|| dialect::choices(path, text));
+        signs = (used_for == Use::Fix || has_a_hash).then(|| dialect::choices(path, text));
         let may_be_another = used_for == Use::Fix
             && signs
                 .as_ref()
@@ -129,7 +130,7 @@ fn read_in_a_dialect<T>(
             setup.reads(path, pieces::statement_at(unmarked, setup.syntax(), line))
         })
     };
-    let signs = dialect::choices(path, text);
+    let signs = signs.unwrap_or_else(|| dialect::choices(path, text));
     let others = dialect::others(&signs)
         .filter(reads_the_statement)
         .take(MOST_OTHERS);

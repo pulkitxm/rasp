@@ -7,7 +7,7 @@ use sqruff_lib_core::parser::segments::ErasedSegment;
 use super::super::fixed::Setup;
 use super::hash::is_an_operator;
 
-const EXTENSIONS: &[&str] = &[
+pub(super) const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
     "ALTER INDEX",
     "ALTER SYSTEM",

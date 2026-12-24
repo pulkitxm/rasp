@@ -85,7 +85,8 @@ pub(crate) const fn say_sql_dialects() {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
-    super::sql::signs_of(folder, files)
+    let settings = crate::config::sql_settings(folder);
+    super::sql::signs_of(folder, files, settings.dialect.as_deref())
 }
 
 #[cfg(not(feature = "sql"))]
