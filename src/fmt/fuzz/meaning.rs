@@ -1156,8 +1156,11 @@ fn without_front_blanks(text: String) -> String {
         &text[line.len() + blank..]
     });
     match rest {
+        Some(rest) if rest.starts_with("---") => format!("---\n{rest}"),
         Some(rest)
-            if rest.starts_with(char::is_alphanumeric)
+            if rest
+                .trim_start_matches(' ')
+                .starts_with(char::is_alphanumeric)
                 && rest.lines().next().is_some_and(|line| line.contains(':')) =>
         {
             format!("---\n{rest}")
@@ -1167,12 +1170,112 @@ fn without_front_blanks(text: String) -> String {
 }
 
 #[derive(Default)]
+struct TagLines {
+    after: bool,
+    below: bool,
+}
+
+#[derive(Default)]
 struct Page {
     lines: Vec<String>,
     fence: Option<char>,
+    fence_column: usize,
+    fence_depth: usize,
+    fence_length: usize,
     in_table: bool,
-    after_tag: bool,
-    below_tag: bool,
+    tag: TagLines,
+    written: Option<(usize, String)>,
+    item: usize,
+    outer_item: usize,
+    in_code: bool,
+}
+
+fn item_width(inside: &str) -> usize {
+    let rest = inside.trim_start_matches(|c: char| c.is_ascii_digit());
+    let rest = if rest.len() < inside.len() {
+        rest.strip_prefix(['.', ')'])
+    } else {
+        rest.strip_prefix(['-', '*', '+'])
+    };
+    match rest {
+        Some(rest) if rest.trim().is_empty() => inside.len() - rest.len() + 1,
+        Some(rest) if rest.starts_with(' ') => {
+            let spaces = rest.len() - rest.trim_start_matches(' ').len();
+            inside.len() - rest.len() + if spaces > 4 { 1 } else { spaces }
+        }
+        _ => 0,
+    }
+}
+
+fn column_of(line: &str) -> usize {
+    line.chars()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .fold(0, |column, c| {
+            if c == '\t' {
+                (column + 4) & !3
+            } else {
+                column + 1
+            }
+        })
+}
+
+fn follows_a_quote_mark(before: &str) -> bool {
+    before
+        .strip_suffix('>')
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with([' ', '>']))
+}
+
+fn without_quoted_tabs(line: &str) -> String {
+    let mut plain = String::new();
+    for c in line.chars() {
+        if c == '\t'
+            && !plain.starts_with("    ")
+            && follows_a_quote_mark(plain.trim_end_matches(' '))
+        {
+            let width = 4 - plain.chars().count() % 4;
+            plain.extend(std::iter::repeat_n(' ', width));
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
+}
+
+fn with_plain_end(line: &str) -> String {
+    let feeds = line.trim_end_matches([' ', '\t']);
+    let broken_feed = if line.ends_with("  ") { "  " } else { "" };
+    let unfed = feeds.trim_end_matches(['\u{c}', ' ', '\t']).to_owned() + broken_feed;
+    let line = if feeds.ends_with('\u{c}') && feeds.len() < line.len() {
+        unfed.as_str()
+    } else {
+        line
+    };
+    let bare = line.trim_end_matches('\u{c}');
+    let marks = bare.len() < line.len()
+        && !bare.is_empty()
+        && !bare
+            .trim_start()
+            .contains(|c: char| c.is_alphanumeric() || c.is_whitespace());
+    let escaped = format!("\\{}", bare.trim_start());
+    let line = if marks { escaped.as_str() } else { bare };
+    let end = &line[line.trim_end_matches([' ', '\t']).len()..];
+    let breaks = end.contains('\t') && end.ends_with("  ");
+    let broken = format!("{}  ", line.trim_end());
+    if breaks {
+        broken
+    } else if end.contains('\t') || line.trim_start().starts_with("{%") {
+        line.trim_end().to_owned()
+    } else {
+        line.to_owned()
+    }
+}
+
+fn is_rule(line: &str) -> bool {
+    let line = line.trim_start_matches(['>', ' ']);
+    ['-', '*', '_'].iter().any(|mark| {
+        line.matches(*mark).count() >= 3
+            && line.chars().all(|c| c == *mark || matches!(c, ' ' | '\t'))
+    })
 }
 
 impl Page {
@@ -1181,14 +1284,42 @@ impl Page {
     }
 
     fn fenced(&mut self, line: &str) -> bool {
+        let depth = if column_of(line) < 4 {
+            line[..quotes(line)].matches('>').count()
+        } else {
+            0
+        };
+        let leaves_item = self.item > 0
+            && self.fence_column >= self.item
+            && column_of(line) < self.item
+            && !line.trim().is_empty()
+            && self.fence_depth == 0;
+        if self.fence.is_some() && (depth < self.fence_depth || leaves_item) {
+            self.fence = None;
+        }
         let content = line.trim_start().trim_start_matches(['>', ' ']);
-        let is_code = (line.starts_with("    ") || line.starts_with('\t')) && self.ends_blank();
+        let is_deep = column_of(line) >= 4;
+        let is_code = is_deep && (self.ends_blank() || self.in_code);
+        self.in_code = is_code && self.item == 0 || self.in_code && line.trim().is_empty();
         if ["```", "~~~"].iter().any(|run| content.starts_with(run)) && !is_code {
             let opener = content.chars().next();
             self.in_table = false;
+            let after = opener.map_or(content, |mark| content.trim_start_matches(mark));
+            let length = content.len() - after.len();
+            let closes = length >= self.fence_length && after.trim().is_empty();
             self.fence = match self.fence {
-                None => opener,
-                open if open == opener => None,
+                None => {
+                    self.fence_column = column_of(line);
+                    self.fence_depth = depth;
+                    self.fence_length = length;
+                    opener
+                }
+                open if open == opener
+                    && closes
+                    && column_of(line) < (self.fence_column | 3) + 1 =>
+                {
+                    None
+                }
                 open => open,
             };
             return true;
@@ -1197,19 +1328,57 @@ impl Page {
     }
 
     fn row(&mut self, line: String, indent: usize) -> String {
-        if indent >= 4 || !is_delimiter_row(&line) {
-            if self.in_table && (indent >= 4 || is_blank(&line)) {
-                self.in_table = false;
-                self.lines.push(String::new());
+        if self.in_table {
+            let inside = &line[quotes(&line)..];
+            let depth = |line: &str| line[..quotes(line)].matches('>').count();
+            let opens = self
+                .lines
+                .last()
+                .is_some_and(|last| depth(last) != depth(&line))
+                || item_width(inside) > 0
+                || is_rule(inside)
+                || inside.starts_with('#')
+                || inside.strip_prefix('<').is_some_and(|tag| {
+                    tag.contains('>')
+                        && tag.starts_with(|c: char| c.is_alphabetic() || "/!?".contains(c))
+                })
+                || ["```", "~~~"].iter().any(|fence| inside.starts_with(fence));
+            if indent < 4 && !is_blank(&line) && !opens {
+                return line;
             }
+            self.in_table = false;
+            if !opens || inside.starts_with('<') {
+                self.lines.push(line[..quotes(&line)].to_owned());
+            }
+        }
+        if !is_delimiter_row(&line) {
             return line;
         }
-        let Some(header) = self.lines.pop() else {
+        let inner = if quotes(&line) < self.item {
+            indent
+        } else {
+            indent.saturating_sub(self.item)
+        };
+        if inner >= 4 {
+            return if self.ends_blank() {
+                line
+            } else {
+                line.replace('|', "\\|")
+            };
+        }
+        let Some(shown) = self.lines.pop() else {
             return line;
         };
-        let name = header.trim();
-        let is_other =
-            matches!(name, "-" | "*" | "+") || name.starts_with('#') || header.starts_with("    ");
+        let header = match &self.written {
+            Some((at, written)) if *at == self.lines.len() => written.clone(),
+            _ => shown.clone(),
+        };
+        let name = header[quotes(&header)..].trim();
+        let is_other = matches!(name, "-" | "*" | "+")
+            || name.starts_with('#')
+            || header.starts_with("    ")
+            || is_rule(&header)
+            || (item_width(name) > 0 || quotes(&header) >= self.item) && quotes(&line) < self.item;
         let depth = |line: &str| line[..quotes(line)].matches('>').count();
         let is_lazy = self
             .lines
@@ -1220,41 +1389,65 @@ impl Page {
         if is_blank(&header)
             || is_other
             || is_lazy
+            || (item_width(name) == 0 && quotes(&header) < self.item && !self.ends_blank())
             || depth(&header) != depth(&line)
-            || cells(&header) != cells(&line)
+            || cells(&header[quotes(&header) + item_width(name).min(name.len())..]) != cells(&line)
         {
-            self.lines.push(header);
+            self.lines.push(shown);
             return line.replace('|', "\\|");
         }
         self.in_table = true;
-        if !self.ends_blank() {
-            self.lines.push(header[..quotes(&header)].to_owned());
+        let (start, name) = header.split_at(quotes(&header));
+        if !self.ends_blank() && !self.ends_in_empty_item() {
+            self.lines.push(start.to_owned());
         }
-        let bar = if header.contains('|') { "" } else { "|" };
-        self.lines.push(header + bar);
+        let bar = if name.starts_with('|') || item_width(name) > 0 {
+            ""
+        } else {
+            "|"
+        };
+        let end = if name.contains('|') { "" } else { "|" };
+        self.lines.push(format!("{start}{bar}{name}{end}"));
         line[..quotes(&line)].to_owned() + &"| - ".repeat(cells(&line)) + "|"
     }
 
     fn part_blocks(&mut self, line: &str, content: &str, indent: usize) {
-        let note = content.starts_with("!!!") || content.starts_with("???");
-        let item = content.starts_with("- ")
+        let note = ["!!! ", "??? ", "???+ "]
+            .iter()
+            .any(|mark| content.starts_with(mark));
+        let is_item = |line: &str| item_width(&line[quotes(line)..]) > 0;
+        let item = indent < 4
+            && self.outer_item == 0
+            && is_item(content)
+            && !content[quotes(content)..].starts_with(|c: char| c.is_ascii_digit() && c != '1')
             && content.contains('|')
-            && self.lines.last().is_some_and(|last| last.contains('|'));
-        let below_empty_item = indent < 2
             && self
                 .lines
                 .last()
-                .is_some_and(|last| matches!(last.trim(), "-" | "*" | "+"))
-            && content.starts_with('[');
+                .is_some_and(|last| last.contains('|') && !is_item(last));
+        let below_empty_item = indent < 2 && self.ends_in_empty_item() && content.starts_with('[');
         if (note && !self.ends_blank()) || item || below_empty_item {
             self.lines.push(line[..quotes(line)].to_owned());
         }
-        if self.below_tag && indent < 4 && !is_blank(line) {
+        if self.tag.below && indent < 4 && !is_blank(line) {
             self.lines.push(String::new());
         }
-        self.below_tag = indent >= 4 && (self.below_tag || self.after_tag);
-        self.after_tag =
-            content.starts_with("{%") && content.get(2..).is_some_and(|tag| tag.contains("%}"));
+        self.tag.below = indent >= 4 && (self.tag.below || self.tag.after);
+        self.tag.after = content.starts_with("{%")
+            && content
+                .get(2..)
+                .is_some_and(|tag| tag.trim_end().ends_with("%}"));
+    }
+
+    fn ends_in_empty_item(&self) -> bool {
+        let is_bare = |line: &str| matches!(line[quotes(line)..].trim(), "-" | "*" | "+");
+        let Some(last) = self.lines.last().filter(|last| is_bare(last)) else {
+            return false;
+        };
+        self.lines.iter().rev().nth(1).is_none_or(|above| {
+            let width = item_width(&above[quotes(above)..]);
+            is_blank(above) || is_bare(above) || width > 0 && quotes(last) < quotes(above) + width
+        })
     }
 
     fn joins_task(&self, content: &str, indent: usize) -> bool {
@@ -1267,10 +1460,14 @@ impl Page {
         else {
             return false;
         };
+        if !task.is_empty() && !task.starts_with(' ') {
+            return false;
+        }
         let opens_block = content.starts_with(['-', '*', '+', '>', '#', '`', '~', '|', '<']);
         match task.trim() {
             "" => {
-                indent > 0
+                indent > 1
+                    && self.ends_in_empty_item()
                     && ["[ ] ", "[x] "]
                         .iter()
                         .any(|task| content.starts_with(task))
@@ -1280,59 +1477,138 @@ impl Page {
         }
     }
 
+    fn note(&mut self, mut line: String, content: &str, indent: usize) -> Option<String> {
+        let inside = &content[quotes(content)..];
+        let label = inside
+            .strip_prefix("[^")
+            .and_then(|rest| rest.split_once("]:"));
+        let below_definition = self
+            .lines
+            .iter()
+            .rev()
+            .take_while(|above| !is_blank(above))
+            .map(|above| &above[quotes(above)..])
+            .any(|above| {
+                above.starts_with('[') && !above.starts_with("[^") && above.contains("]:")
+            });
+        let continues = !below_definition
+            && self.lines.last().is_some_and(|last| {
+                !is_blank(last)
+                    && !last.contains("]:")
+                    && !last.contains("-->")
+                    && !last.trim_start().starts_with("```")
+                    && !last.trim_start().starts_with("~~~")
+                    && !last[quotes(last)..].starts_with('#')
+                    && !is_rule(last)
+            });
+        if label.is_some_and(|(label, _)| label.contains('\u{c}')) {
+            line = line.replace('\u{c}', "f");
+        }
+        if label.is_some_and(|(label, _)| label.contains([' ', '\t'])) {
+            let mark = if label.is_some_and(|(label, _)| label.contains('[')) {
+                "\\[^"
+            } else {
+                "[x"
+            };
+            line = line.replacen("[^", mark, 1);
+        } else if label.is_some_and(|(label, _)| !label.is_empty())
+            && indent >= 4
+            && continues
+            && let Some(last) = self.lines.last_mut()
+        {
+            last.push(' ');
+            last.push_str(content);
+            return None;
+        } else if label.is_some_and(|(label, _)| !label.is_empty())
+            && indent >= 4
+            && below_definition
+            && !self
+                .lines
+                .last()
+                .is_some_and(|last| last.trim_end().ends_with("]:"))
+        {
+            line = line.replacen("[^", "\\[^", 1);
+            if label.is_some_and(|(_, target)| !target.trim().contains(char::is_whitespace)) {
+                line = line.replacen("]:", "]: ", 1);
+            }
+        }
+        Some(line)
+    }
+
+    fn track_item(&mut self, line: &str, inside: &str, indent: usize) {
+        let is_code =
+            indent >= 4 && self.item == 0 && self.lines.last().is_none_or(|l| is_blank(l));
+        let width = if is_code { 0 } else { item_width(inside) };
+        self.outer_item = self.item;
+        let depth = |line: &str| line[..quotes(line)].matches('>').count();
+        if indent < 4
+            && self
+                .lines
+                .last()
+                .is_none_or(|last| depth(last) < depth(line))
+        {
+            self.item = 0;
+        }
+        let below_bare_item = self.lines.last().is_some_and(|last| {
+            let last = last[quotes(last)..].trim_end();
+            item_width(last) > last.len()
+                || last
+                    .trim_start_matches(['-', '*', '+'])
+                    .starts_with("     ")
+        });
+        if below_bare_item && width == 0 && quotes(line) < self.item {
+            self.item = 0;
+        }
+        if width > 0 || (self.ends_blank() && !is_blank(line) && quotes(line) < self.item) {
+            self.item = if width > 0 { quotes(line) + width } else { 0 };
+        }
+    }
+
     fn add(&mut self, line: &str) {
-        let bare = line.trim_end_matches('\u{c}');
-        let marks = bare.len() < line.len()
-            && !bare.is_empty()
-            && !bare.contains(|c: char| c.is_alphanumeric() || c.is_whitespace());
-        let escaped = format!("\\{bare}");
-        let line = if marks { escaped.as_str() } else { bare };
-        let end = &line[line.trim_end_matches([' ', '\t']).len()..];
-        let line = if end.contains('\t') || line.trim_start().starts_with("{%") {
-            line.trim_end()
+        let spaced = if self.fence.is_none() {
+            without_quoted_tabs(line)
         } else {
-            line
+            line.to_owned()
         };
+        let line = spaced.as_str();
+        let ended = with_plain_end(line);
+        let line = ended.as_str();
         let content = line.trim_start_matches([' ', '\t']);
         let fenced = self.fenced(line);
-        if fenced && !line.starts_with("  ") {
+        let is_plain = self.item == 0 && self.fence_depth == 0;
+        if fenced && (is_plain || !line.starts_with("  ")) {
             self.lines.push(line.to_owned());
             return;
         }
-        let indent = line[..line.len() - content.len()]
-            .chars()
-            .fold(0, |column, c| {
-                if c == '\t' {
-                    (column + 4) & !3
-                } else {
-                    column + 1
-                }
-            });
-        let mut line = " ".repeat(indent) + content;
+        let indent = column_of(line);
+        let line = " ".repeat(indent) + content;
         if fenced {
             self.lines.push(line);
             return;
         }
         let inside = &content[quotes(content)..];
-        let label = inside
-            .strip_prefix("[^")
-            .and_then(|rest| rest.split_once("]:"));
-        if label.is_some_and(|(label, _)| label.contains(char::is_whitespace)) {
-            line = line.replacen("[^", "[", 1);
+        let Some(mut line) = self.note(line, content, indent) else {
+            return;
+        };
+        if !inside.is_empty() && inside.chars().all(|c| matches!(c, '\u{b}' | '\u{c}')) {
+            line = line.replace(['\u{b}', '\u{c}'], "x");
         }
+        let written = line.clone();
         let is_row = |c: char| matches!(c, '|' | '-' | ':') || c.is_whitespace();
         if !inside.starts_with("- ")
             && inside.contains('-')
             && inside.chars().all(is_row)
             && !is_delimiter_row(&line)
+            && !self.in_table
         {
             line = line.replace('|', "\\|");
         }
         let indent_inside = content[..quotes(content)]
             .rfind('>')
             .map_or(indent, |at| quotes(content).saturating_sub(at + 2));
+        self.track_item(&line, inside, indent);
         let line = self.row(line, indent_inside);
-        self.part_blocks(&line, content, indent);
+        self.part_blocks(&line, content, indent_inside);
         if self.joins_task(content, indent)
             && let Some(last) = self.lines.last_mut()
         {
@@ -1340,6 +1616,9 @@ impl Page {
             last.push(' ');
             last.push_str(content);
         } else {
+            if line != written {
+                self.written = Some((self.lines.len(), written));
+            }
             self.lines.push(line);
         }
     }
@@ -1348,6 +1627,8 @@ impl Page {
         for line in &mut self.lines {
             for (task, word) in [("[x]", "(x)"), ("[X]", "(x)"), ("[ ]", "( )")] {
                 if let Some(marker) = line.trim_end().strip_suffix(task)
+                    && marker.ends_with(' ')
+                    && !is_blank(marker)
                     && marker.trim_start_matches(['>', ' ']).trim_end().len() < 5
                 {
                     *line = marker.to_owned() + word;
@@ -1362,15 +1643,32 @@ fn page(text: &str) -> String {
     let text = text
         .replace("\r\n", "\n")
         .replace('\r', "\n")
-        .replace('\u{85}', "x");
+        .replace(['\u{b}', '\u{85}'], "x");
     let mut text = without_front_blanks(text);
-    if text.starts_with("+++") && text.lines().nth(1) == Some("+++") {
-        text = text.replacen("\n+++\n", "\n+++\n\n", 1);
+    if let Some(rest) = text
+        .strip_prefix("+++")
+        .map(|rest| rest.trim_start_matches([' ', '\t']))
+        .filter(|rest| rest.starts_with('\n'))
+        .and_then(|rest| rest.trim_start_matches('\n').strip_prefix("+++"))
+        .map(|rest| rest.trim_start_matches([' ', '\t']))
+        .filter(|rest| rest.is_empty() || rest.starts_with('\n'))
+    {
+        text = format!("+++\n\n+++\n{rest}");
     }
-    let text = text
-        .trim_start()
-        .strip_prefix('\u{feff}')
-        .map_or(text.as_str(), |rest| rest.trim_start_matches(' '));
+    let text = if column_of(text.trim_start_matches('\n')) < 4 {
+        text.trim_start()
+    } else {
+        ""
+    }
+    .strip_prefix('\u{feff}')
+    .map_or(text.as_str(), |rest| {
+        let rest = rest.trim_start_matches('\u{feff}');
+        if column_of(rest) < 4 {
+            rest.trim_start_matches(' ')
+        } else {
+            rest
+        }
+    });
     let mut page = Page::default();
     for line in text.lines() {
         page.add(line);
@@ -1400,12 +1698,16 @@ fn rendered(text: &str) -> Vec<String> {
         | Options::ENABLE_TASKLISTS;
     options.set(
         Options::ENABLE_YAML_STYLE_METADATA_BLOCKS,
-        text.starts_with("---") && !text.starts_with("---\n---"),
+        text.lines()
+            .next()
+            .is_some_and(|line| line.trim_end() == "---")
+            && !text.starts_with("---\n---"),
     );
     let mut units = Vec::new();
     let mut run = String::new();
     let mut code = false;
     let mut embedded = false;
+    let mut is_page = false;
     for event in Parser::new_ext(text, options) {
         match event {
             Event::Text(text) if code => run.push_str(&text),
@@ -1420,6 +1722,7 @@ fn rendered(text: &str) -> Vec<String> {
                 if let Tag::CodeBlock(kind) = &tag {
                     code = true;
                     embedded = matches!(kind, CodeBlockKind::Fenced(info) if !info.is_empty());
+                    is_page = matches!(kind, CodeBlockKind::Fenced(info) if matches!(info.trim(), "md" | "markdown"));
                 }
                 if matches!(tag, Tag::MetadataBlock(_)) {
                     code = true;
@@ -1445,7 +1748,9 @@ fn rendered(text: &str) -> Vec<String> {
             }
             Event::End(end) => {
                 if matches!(end, TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) {
-                    if embedded {
+                    if std::mem::take(&mut is_page) {
+                        units.extend(rendered(&page(&run)));
+                    } else if embedded {
                         units.extend(code_words_of(&run));
                     } else {
                         units.extend(
@@ -1464,6 +1769,10 @@ fn rendered(text: &str) -> Vec<String> {
                 units.extend(flushed(&mut run));
                 let html = html.split_whitespace().collect::<String>().replace('>', "");
                 units.extend((!html.is_empty()).then_some(html));
+            }
+            Event::FootnoteReference(label) => {
+                units.extend(flushed(&mut run));
+                units.push(format!("FootnoteReference {label}"));
             }
             other => {
                 units.extend(flushed(&mut run));
@@ -1708,5 +2017,52 @@ fn the_other_tool_checks_find_what_changes_the_code() {
     ];
     for &(check, before, after) in changed {
         assert!(check(before, after).is_err(), "{before:?}");
+    }
+}
+
+#[test]
+fn the_markdown_check_finds_what_changes_a_page() {
+    for (before, after) in [
+        ("g|h\n-|-\n1|2\n", "g|h\n\n-|-\n1|2\n"),
+        ("g|h\n-|-\n1|2\n", "| g | h |\n| - | - |\n\n1|2\n"),
+        ("g|h\n-|-\n<b\n", "| g | h |\n| - | - |\n\n<b\n"),
+        ("g|h\n-|-|-\n", "| g | h |\n| - | - |\n"),
+        ("e\\|f|g\n-|-\n", "| e | f |\n| - | - |\n"),
+        ("1. a\n{% x %}\nb\n2. c\n", "1. a\n   {% x %}\n   b 2. c\n"),
+        ("- a\n- b\n", "- a\n  - b\n"),
+        ("-     1\n-\n\n      a\n", "-     1\n  -\n\n      a\n"),
+        ("- > t\n  >\n  u\n", "- > t\n  > u\n"),
+        ("> a\n\nb\n", "> a\n> b\n"),
+        ("**t*>*>\n", "**t\\*>_>\n"),
+        ("*a* b\n", "a b\n"),
+        ("*a* b\n", "**a** b\n"),
+        ("a [^1]\n\n[^1]: b\n", "a [^1]\n\n[^1]: c\n"),
+        ("a [^1]\n\n[^1]: b\n", "a \\[^1]\n\n[^1]: b\n"),
+        ("[a](b)\n", "[a](c)\n"),
+        ("[a]\n\n[a]: b\n", "[a]\n\n[a]: c\n"),
+        ("```\n```\n    [^1]:\n", "```\n```\n\n[^1]:\n"),
+        ("```md\n*a*\n```\n", "```md\n**a**\n```\n"),
+        ("```md\n- a\n- b\n```\n", "```md\n- a b\n```\n"),
+        ("```\na\n```\nb\n", "```\na\nb\n```\n"),
+        ("- a\n  ```\n  b\n  ```\n", "- a\n\n```\nb\n```\n"),
+        ("a\n    ??? b\n", "a b\n"),
+        ("text\n***\n", "text\n---\n"),
+        ("{% x %}\n***\n", "{% x %}\n"),
+        ("+++\na = 1\n+++\nb\n", "+++\na = 2\n+++\nb\n"),
+        ("- [x] a\n", "- [ ] a\n"),
+        ("a  \nb\n", "a\nb\n"),
+        ("# a\n", "## a\n"),
+    ] {
+        assert!(markdown(before, after).is_err(), "{before:?} -> {after:?}");
+    }
+    for (before, after) in [
+        ("g|h\n-|-\n1|2\n", "| g | h |\n| - | - |\n| 1 | 2 |\n"),
+        ("- > t\n  >\n  u\n", "- > t\n  >\n  u\n"),
+        ("*a* b\n", "_a_ b\n"),
+        ("* a\n* b\n", "- a\n- b\n"),
+        ("```md\n*a*\n```\n", "```md\n_a_\n```\n"),
+        ("{% x %}\n***\n", "{% x %}\n***\n"),
+    ] {
+        assert_eq!(markdown(before, after), Ok(true), "{before:?} -> {after:?}");
     }
 }
