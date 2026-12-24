@@ -14,7 +14,7 @@ pub fn accepted(source: &str) -> Result<(), &'static str> {
     }
     if may_comment_a_conversion(source.as_bytes()) && comments_a_conversion(source) {
         return Err(
-            "a comment beside the conversion of an f-string field, move it out of the text",
+            "a comment beside a conversion with `=` or a format in an f-string field, move it out of the text",
         );
     }
     if switches_off(source)
@@ -74,14 +74,19 @@ fn switches_off(code: &str) -> bool {
 }
 
 fn may_comment_a_conversion(source: &[u8]) -> bool {
-    memchr::memchr_iter(b'!', source).any(|at| {
-        let (before, mark) = source.split_at(at);
-        let Some((b'r' | b's' | b'a', after)) = mark.get(1..).and_then(<[u8]>::split_first) else {
-            return false;
-        };
-        let above = before.trim_ascii_end();
-        let line = memchr::memrchr(b'\n', above).and_then(|start| above.get(start..));
-        after.trim_ascii_start().starts_with(b"#") || line.unwrap_or(above).contains(&b'#')
+    let marks: [&[u8]; 3] = [b"!r", b"!s", b"!a"];
+    let mut line_end = 0;
+    memchr::memchr_iter(b'#', source).any(|at| {
+        if at >= line_end {
+            let rest = source.get(at..).unwrap_or_default();
+            line_end = at + memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+        }
+        let before = source.get(..at).unwrap_or_default().trim_ascii_end();
+        let below = source.get(line_end..).unwrap_or_default();
+        let below = below.trim_ascii_start();
+        marks
+            .iter()
+            .any(|mark| before.ends_with(mark) || below.starts_with(mark))
     })
 }
 
@@ -127,11 +132,13 @@ fn comments_a_conversion(source: &str) -> bool {
             .map(|token| token.kind())
             .filter(|kind| *kind != TokenKind::NonLogicalNewline)
             .collect();
-        kinds.windows(3).any(|kinds| {
+        kinds.windows(4).any(|kinds| {
+            use TokenKind::{Colon, Comment, Equal, Exclamation};
             matches!(
                 kinds,
-                [TokenKind::Comment, TokenKind::Exclamation, _]
-                    | [TokenKind::Exclamation, _, TokenKind::Comment]
+                [Comment, Exclamation, _, Colon]
+                    | [Exclamation, _, Comment, Colon]
+                    | [Equal, Exclamation, _, Comment]
             )
         })
     })

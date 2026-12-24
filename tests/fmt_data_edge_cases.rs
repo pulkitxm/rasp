@@ -315,8 +315,6 @@ fn python_comments_that_would_disappear_are_errors() {
         &[
             "def f[*  # c\n    Ts]():\n    pass\n",
             "class A[\n    T,\n    **  # c\n    P,\n]:\n    pass\n",
-            "x = f\"{a!r  # c\n}\"\n",
-            "x = f\"{a  # c\n.e!r}\"\n",
             "def f[*\n    # c\n    Ts]():\n    pass\n",
         ],
     );
@@ -335,4 +333,34 @@ fn indented_markdown_code_below_an_ignore_comment_stays_code() {
 fn a_python_backslash_inside_a_text_is_fine_when_formatting_is_off() {
     let source = "# fmt: off\nx = \"\"\"a\\\n\nb\"\"\"\n";
     becomes("a.py", &[(source, source)]);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_comment_beside_a_plain_conversion_is_formatted() {
+    becomes(
+        "a.py",
+        &[
+            (
+                "f\"\"\"{x!r # c\n}\"\"\"\n",
+                "f\"\"\"{\n    x!r  # c\n}\"\"\"\n",
+            ),
+            (
+                "f\"\"\"{x # c\n!r}\"\"\"\n",
+                "f\"\"\"{\n    x!r  # c\n}\"\"\"\n",
+            ),
+            (
+                "x = f\"{a  # c\n.e!r}\"\n",
+                "x = f\"{\n    a.e!r  # c\n}\"\n",
+            ),
+        ],
+    );
+    refuses(
+        "a.py",
+        &[
+            "f\"\"\"{x=!r # c\n}\"\"\"\n",
+            "f\"\"\"{x!r # c\n:>3}\"\"\"\n",
+            "f\"\"\"{x # c\n!r:>3}\"\"\"\n",
+        ],
+    );
 }
