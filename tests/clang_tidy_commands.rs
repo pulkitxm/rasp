@@ -233,31 +233,31 @@ fn flags_that_only_another_compiler_knows_are_left_out() {
             b"#include \"dep.h\"\nint fine(void) { return DEP; }\n",
         ),
     ]);
-    let flags = ["-I", "inc", "-fno-such-pass", "--other-magic", "-mno-such"];
-    let entries = ["src/user.c", "src/fine.c"].map(|file| entry(&root, file, &flags));
-    write(&root, NAME, &entries);
-    let linted = lint(&root, &["."], None);
-    clean(&linted);
-    assert_eq!(places(&linted), [("src/user.c", 3)]);
+    for foreign in [
+        &["-fno-such-pass", "--other-magic", "-mno-such"][..],
+        &["-Werror", "-Wlogical-op", "-fno-gcse", "-stdlib=nothing"],
+    ] {
+        let flags = [&["-I", "inc", "-Wno-error=parentheses"], foreign].concat();
+        let entries = ["src/user.c", "src/fine.c"].map(|file| entry(&root, file, &flags));
+        write(&root, NAME, &entries);
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(places(&linted), [("src/user.c", 3)], "{foreign:?}");
+    }
 }
 
 #[test]
 fn a_command_clang_cannot_follow_is_named_beside_its_findings() {
     let (_dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", USER)]);
-    let flags = [
-        "-I",
-        "inc",
-        "--target=x86_64-linux-gnu",
-        "-mthumb-interwork",
-        "-march=nothing",
-    ];
+    let flags = ["-I", "inc", "-fsanitize=nothing"];
     write(&root, NAME, &[entry(&root, "src/user.c", &flags)]);
     let linted = lint(&root, &["src/user.c"], None);
-    assert_eq!(linted.failed.len(), 1, "{:?}", linted.found);
-    assert!(
-        linted.failed[0].starts_with("clang-tidy could not lint src/user.c: "),
-        "{:?}",
-        linted.failed
+    assert_eq!(places(&linted), [("src/user.c", 3)]);
+    assert_eq!(
+        linted.failed,
+        [
+            "clang-tidy could not lint src/user.c: unsupported argument 'nothing' to option '-fsanitize='"
+        ]
     );
     assert_eq!(linted.code, Some(2));
 }
@@ -404,7 +404,7 @@ fn a_found_header_that_does_not_fit_keeps_the_first_error() {
         ("tests/fake/config.h", b"#error only for the tests\n"),
         (
             "src/user.c",
-            b"#include \"config.h\"\nint user(void) { return 1; }\n",
+            b"#include \"config.h\"\n#include <gone.h>\nint user(void) { return 1; }\n",
         ),
     ]);
     let linted = lint(&root, &["src/user.c"], None);
@@ -432,4 +432,125 @@ fn a_source_that_another_source_includes_is_read_through_it() {
     let errors = linted.errors();
     assert_eq!(errors.len(), 1, "{:?}", linted.found);
     assert_eq!(errors[0].1, "src/alone.c");
+}
+
+#[test]
+fn a_file_with_many_errors_of_a_check_is_read_to_its_end() {
+    let wrong = "int *f(void) {\n  long a = 0;\n  return a;\n}\n";
+    let text: String = (0..30)
+        .map(|at| wrong.replace("f(void)", &format!("f{at}(void)")))
+        .chain([String::from_utf8(OTHER.to_vec()).unwrap()])
+        .collect();
+    let (_dir, root) = project(&[("many.c", text.as_bytes())]);
+    let linted = lint(&root, &["many.c"], None);
+    clean(&linted);
+    let conversions = linted.lines("clang-tidy/clang-diagnostic-int-conversion", "many.c");
+    assert_eq!(conversions.len(), 30);
+    assert_eq!(places(&linted), [("many.c", 122)]);
+}
+
+#[test]
+fn a_standard_in_compile_flags_txt_applies_to_its_language_only() {
+    let (_dir, root) = project(&[
+        ("compile_flags.txt", b"-std=c++17\n"),
+        ("old.c", OTHER),
+        ("new.cpp", OTHER),
+        ("plain.h", b"int f(int a);\n"),
+        ("shape.h", SHAPE),
+    ]);
+    let linted = lint(&root, &["."], None);
+    clean(&linted);
+    assert_eq!(
+        places(&linted),
+        [("new.cpp", 2), ("old.c", 2), ("shape.h", 7)]
+    );
+    std::fs::write(root.join("compile_flags.txt"), "-xc++\n").unwrap();
+    let linted = lint(&root, &["shape.h"], None);
+    clean(&linted);
+    assert!(
+        linted
+            .found
+            .iter()
+            .all(|(rule, _, _)| !rule.contains("pragma-once")),
+        "{:?}",
+        linted.found
+    );
+}
+
+#[test]
+fn a_build_folder_that_disappears_is_named_from_the_cache_too() {
+    let (dir, root) = project(&[("src/other.c", OTHER)]);
+    let build = dir.path().join("build");
+    std::fs::create_dir_all(&build).unwrap();
+    let file = root.join("src/other.c");
+    write(
+        &root,
+        NAME,
+        &[entry(&build, &file.to_string_lossy(), &["-DWITH"])],
+    );
+    let cache = dir.path().join("cache");
+    clean(&lint(&root, &["."], Some(&cache)));
+    std::fs::remove_dir_all(&build).unwrap();
+    for _ in 0..2 {
+        let linted = lint(&root, &["."], Some(&cache));
+        assert_eq!(linted.failed.len(), 1);
+        assert!(
+            linted.failed[0].contains("names the folder"),
+            "{:?}",
+            linted.failed
+        );
+    }
+}
+
+#[test]
+fn a_renamed_build_folder_does_not_move_findings_or_hide_changes() {
+    let (dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", USER)]);
+    for hidden in ["-ffile-compilation-dir=.", "-fdebug-compilation-dir=."] {
+        std::fs::write(root.join("inc/dep.h"), DEP).unwrap();
+        write(
+            &root,
+            "build/compile_commands.json",
+            &[entry(
+                &root.join("build"),
+                "../src/user.c",
+                &["-I../inc", hidden],
+            )],
+        );
+        let cache = dir.path().join("cache");
+        let linted = lint(&root, &["."], Some(&cache));
+        clean(&linted);
+        assert_eq!(places(&linted), [("src/user.c", 3)]);
+        std::fs::write(root.join("inc/dep.h"), "#define DEP 4\n#define if while\n").unwrap();
+        assert!(places(&lint(&root, &["."], Some(&cache))).is_empty());
+    }
+}
+
+#[test]
+fn a_broken_database_is_named_when_clang_tidy_would_take_other_flags() {
+    let (dir, root) = project(&[("other.c", OTHER), ("build/compile_commands.json", b"[{")]);
+    for beside in [
+        root.join("compile_flags.txt"),
+        dir.path().join("compile_flags.txt"),
+    ] {
+        std::fs::write(&beside, "-DWITH\n").unwrap();
+        let linted = lint(&root, &["."], None);
+        assert_eq!(places(&linted), [("other.c", 2)]);
+        assert_eq!(linted.failed.len(), 1);
+        assert!(
+            linted.failed[0].contains("build/compile_commands.json: it cannot be read"),
+            "{:?}",
+            linted.failed
+        );
+        std::fs::remove_file(beside).unwrap();
+    }
+}
+
+#[test]
+fn a_changed_response_file_is_seen() {
+    let (dir, root) = project(&[("other.c", OTHER), ("flags.rsp", b"-Dif=while\n")]);
+    write(&root, NAME, &[entry(&root, "other.c", &["@flags.rsp"])]);
+    let cache = dir.path().join("cache");
+    assert!(places(&lint(&root, &["."], Some(&cache))).is_empty());
+    std::fs::write(root.join("flags.rsp"), "-DWITH\n").unwrap();
+    assert_eq!(places(&lint(&root, &["."], Some(&cache))), [("other.c", 2)]);
 }

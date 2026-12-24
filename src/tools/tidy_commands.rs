@@ -10,13 +10,17 @@ use super::{FileFailure, Unusable};
 
 pub(super) const DATABASE: &str = "compile_commands.json";
 
+pub(super) const FLAGS: &str = "compile_flags.txt";
+
+const NOT_COMMANDS: &str = "it is not a list of compile commands";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Flags {
     Listed,
     Alone,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(super) enum Refusal {
     Unreadable(String),
     Unlisted,
@@ -33,7 +37,7 @@ impl Refusal {
             let detail = stderr
                 .lines()
                 .find_map(|line| line.strip_prefix("json-compilation-database: "))
-                .unwrap_or("it is not a list of compile commands");
+                .unwrap_or(NOT_COMMANDS);
             return Some(Self::Unreadable(
                 detail.trim().trim_end_matches('.').to_owned(),
             ));
@@ -70,10 +74,18 @@ pub(super) struct Database {
 
 impl Database {
     pub(super) fn new(dir: Option<PathBuf>) -> Self {
-        Self {
+        let database = Self {
             dir,
             ..Self::default()
+        };
+        if let Some(dir) = &database.dir
+            && has_a_stand_in(dir)
+            && !is_a_list(&dir.join(DATABASE))
+        {
+            let refusal = Refusal::Unreadable(NOT_COMMANDS.to_owned());
+            drop(database.unreadable.set(refusal));
         }
+        database
     }
 
     pub(super) fn dir(&self) -> Option<&Path> {
@@ -134,8 +146,26 @@ impl Database {
     }
 }
 
+fn has_a_stand_in(dir: &Path) -> bool {
+    dir.ancestors().any(|above| {
+        above.join(FLAGS).is_file() || (above != dir && above.join(DATABASE).is_file())
+    })
+}
+
+fn is_a_list(database: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(database) else {
+        return false;
+    };
+    serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&text).is_ok()
+        || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
+}
+
+pub(super) fn has_response_files(database: &Path) -> bool {
+    std::fs::read_to_string(database).is_ok_and(|text| text.contains("\"@") || text.contains(" @"))
+}
+
 pub(super) fn flags_file(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join("compile_flags.txt")).map_or_default(|text| {
+    std::fs::read_to_string(root.join(FLAGS)).map_or_default(|text| {
         text.lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -145,16 +175,21 @@ pub(super) fn flags_file(root: &Path) -> Vec<String> {
 }
 
 pub(super) fn unknown_flags(printed: &str) -> impl Iterator<Item = String> {
-    static UNKNOWN: LazyLock<Regex> =
-        LazyLock::new(|| compile(r"(?m)^error: unknown argument:? '([^'\n]+)'"));
-    UNKNOWN
-        .captures_iter(printed)
-        .filter_map(|caught| Some(caught.get(1)?.as_str().to_owned()))
+    static UNKNOWN: LazyLock<Regex> = LazyLock::new(|| {
+        compile(
+            r"(?m)^error: (?:(?:unknown argument:?|unknown warning option|optimization flag|argument unused during compilation:) '([^'\n]+)'|invalid argument '(-std=[^'\n]+)' not allowed with)",
+        )
+    });
+    UNKNOWN.captures_iter(printed).filter_map(|caught| {
+        let flag = caught.get(1).or_else(|| caught.get(2))?;
+        Some(flag.as_str().to_owned())
+    })
 }
 
 pub(super) struct Folders {
     root: PathBuf,
     run_in: Vec<PathBuf>,
+    relative: BTreeSet<String>,
 }
 
 impl Folders {
@@ -162,20 +197,35 @@ impl Folders {
         static COMPILATION_DIR: LazyLock<Regex> =
             LazyLock::new(|| compile(r#""-fdebug-compilation-dir=((?:[^"\\]|\\.)*)""#));
         let mut run_in: Vec<PathBuf> = Vec::new();
+        let mut relative = BTreeSet::new();
         for caught in COMPILATION_DIR.captures_iter(stderr) {
-            let folder = PathBuf::from(unescaped(caught.get(1).map_or("", |dir| dir.as_str())));
-            if !run_in.contains(&folder) {
+            let shown = unescaped(caught.get(1).map_or("", |dir| dir.as_str()));
+            let folder = PathBuf::from(&shown);
+            if !folder.is_absolute() {
+                _ = relative.insert(shown);
+            } else if !run_in.contains(&folder) {
                 run_in.push(folder);
             }
         }
         Self {
             root: root.to_path_buf(),
             run_in,
+            relative,
         }
     }
 
+    pub(super) fn renamed(&self) -> impl Iterator<Item = String> {
+        self.relative.iter().flat_map(|folder| {
+            ["file", "debug"].map(|kind| format!("-f{kind}-compilation-dir={folder}"))
+        })
+    }
+
     pub(super) fn known(&self) -> &[PathBuf] {
-        &self.run_in
+        if self.relative.is_empty() {
+            &self.run_in
+        } else {
+            &[]
+        }
     }
 
     pub(super) fn each(&self, printed: &str) -> impl Iterator<Item = PathBuf> {
@@ -232,6 +282,11 @@ mod tests {
     fn both_ways_to_name_an_unknown_flag_are_read() {
         let printed = "error: unknown argument: '-fa' [clang-diagnostic-error]\na.c:1:1: error: unknown argument: '-no'\nerror: unknown argument '-fb'; did you mean '-fc'? [clang-diagnostic-error]\n";
         assert_eq!(unknown_flags(printed).collect::<Vec<_>>(), ["-fa", "-fb"]);
+        let errors = "error: unknown warning option '-Wa'; did you mean '-Wb'? [clang-diagnostic-unknown-warning-option]\nerror: optimization flag '-fc' is not supported [clang-diagnostic-ignored-optimization-argument]\nerror: invalid argument '-std=c++17' not allowed with 'C' [clang-diagnostic-error]\nerror: invalid argument '-fno-rtti' not allowed with '-fsanitize=vptr' [clang-diagnostic-error]\n";
+        assert_eq!(
+            unknown_flags(errors).collect::<Vec<_>>(),
+            ["-Wa", "-fc", "-std=c++17"]
+        );
     }
 
     #[test]

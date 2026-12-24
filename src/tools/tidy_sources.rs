@@ -155,7 +155,10 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
 }
 
 #[derive(Default)]
-pub(super) struct Includers(OnceLock<Graph>);
+pub(super) struct Includers {
+    graph: OnceLock<Graph>,
+    tree: OnceLock<String>,
+}
 
 struct Include {
     name: String,
@@ -176,7 +179,7 @@ pub(super) struct Reach {
 
 const FOLDERS: usize = 64;
 
-fn is_header(rel: &str) -> bool {
+pub(super) fn is_header(rel: &str) -> bool {
     unknown_to_clang(rel).is_some()
         || rel
             .rsplit_once('.')
@@ -185,7 +188,7 @@ fn is_header(rel: &str) -> bool {
 
 impl Includers {
     pub(super) fn of(&self, root: &Path, part: &str) -> Vec<String> {
-        let index = &self.0.get_or_init(|| graph(root)).includers;
+        let index = &self.graph(root).includers;
         let mut seen = BTreeSet::from([part]);
         let mut queue = VecDeque::from([part]);
         let mut sources = Vec::new();
@@ -215,8 +218,19 @@ impl Includers {
         sources
     }
 
+    fn graph(&self, root: &Path) -> &Graph {
+        self.graph.get_or_init(|| {
+            _ = self.tree(root);
+            graph(root)
+        })
+    }
+
+    pub(super) fn tree(&self, root: &Path) -> &str {
+        self.tree.get_or_init(|| tree(root))
+    }
+
     pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {
-        let includes = &self.0.get_or_init(|| graph(root)).includes;
+        let includes = &self.graph(root).includes;
         let start = root.join(rel);
         let mut seen = BTreeSet::from([start.as_path()]);
         let mut queue = VecDeque::from([start.as_path()]);
@@ -257,6 +271,27 @@ impl Includers {
 fn from_root(root: &Path, folder: &Path) -> String {
     let rel = crate::engine::relative(root, folder);
     if rel.is_empty() { ".".to_owned() } else { rel }
+}
+
+fn tree(root: &Path) -> String {
+    let mut files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
+    files.sort_unstable();
+    let states: Vec<String> = files
+        .par_iter()
+        .map(|file| {
+            let state = super::cfamily::is_c_family(&file.to_string_lossy())
+                .then(|| std::fs::metadata(file).ok())
+                .flatten()
+                .map(|meta| (meta.len(), meta.modified().ok()));
+            format!("{}{state:?}", file.display())
+        })
+        .collect();
+    let mut hasher = twox_hash::XxHash3_128::new();
+    for state in states {
+        hasher.write(state.as_bytes());
+        hasher.write(&[0]);
+    }
+    format!("{:x}", hasher.finish_128())
 }
 
 fn beside(first: &Path, second: &Path) -> usize {

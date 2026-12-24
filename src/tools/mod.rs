@@ -1125,7 +1125,12 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
-    warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(cfamily::missing_headers(
+        root,
+        config,
+        files,
+        &outcome.diagnostics,
+    ));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
