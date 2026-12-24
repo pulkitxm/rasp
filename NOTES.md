@@ -24,3 +24,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
 - A pipeline that starts itself is stopped through the `RASP_RUNNING` variable.
+
+## Hooks (`rasp hooks install --local-ci`)
+
+- The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands whose name and text are the ones the install wrote.
+- pre-push compares with the commit the remote has. When that commit is unknown here, or the push brings a new root, the whole pipeline runs.
+- Pushed commits that are not checked out are named and not checked: rasp runs on the work tree and never checks out anything.

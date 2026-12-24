@@ -30,6 +30,10 @@ const guide: CommandGuide = {
               text: "Run one task of the pipeline and what it depends on, or every task that was imported from the hosted CI job of this name. Repeatable.",
             },
             {
+              flag: "--push",
+              text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this.",
+            },
+            {
               flag: "--verbose",
               text: "Print the output of every task, not only of those that fail.",
             },

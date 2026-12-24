@@ -114,6 +114,7 @@ Turn the CI you already have (GitHub Actions, GitLab CI, a Makefile, a justfile,
 ```bash
 rasp ci import
 rasp ci
+rasp hooks install --local-ci   # run it before every push
 ```
 
 Steps that need secrets, services or a deploy target stay on hosted CI, and the import lists them. See [Local CI](https://rasp.pulkit.page/docs/local-ci/).

@@ -49,6 +49,10 @@ const guide: CommandGuide = {
         {
           options: [
             {
+              flag: "--local-ci",
+              text: "Set the project up to run its CI on this machine: import the CI it has, as [`rasp ci import`](/docs/commands/ci/) does, and install the git hooks of [`rasp hooks install --local-ci`](/docs/commands/hooks/). Works together with `--agents`.",
+            },
+            {
               flag: "--ci <PROVIDER>",
               text: "Write a CI workflow that runs a rasp pipeline. `github` is the only provider.",
             },

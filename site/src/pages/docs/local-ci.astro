@@ -66,6 +66,41 @@ run = "npm ci"`;
     </li>
   </ol>
 
+  <h2 id="hooks">Run it before every push</h2>
+  <pre><code>rasp hooks install --local-ci</code></pre>
+  <p>
+    This adds two hooks to <code>rasp.toml</code> and installs them. To import
+    the CI and install the hooks in one go, run{" "}
+    <code>rasp init --local-ci</code>.
+  </p>
+  <ul>
+    <li>
+      <code>pre-commit</code> runs the quick checks on the staged files:{" "}
+      <code>rasp fmt --check</code>, <code>rasp lint</code>,{" "}
+      <code>rasp spell</code> and <code>rasp schema validate</code>.
+    </li>
+    <li>
+      <code>pre-push</code> runs <code>rasp ci --push</code>: the{" "}
+      <code>ci</code> pipeline, limited to what changed since the commit the
+      remote has. A pushed tag runs the <code>release</code> pipeline when{" "}
+      <code>rasp.toml</code> has one, and the whole <code>ci</code> pipeline
+      otherwise. A push that only deletes runs nothing.
+    </li>
+  </ul>
+  <p>
+    Cached tasks are not run again, so pushing the same files a second time
+    takes almost no time. rasp checks the files in your work tree: it says so
+    when they differ from the commit, and it names a pushed branch that is not
+    checked out instead of calling it checked.
+  </p>
+  <p>
+    <code>git</code> opens the connection before it runs the hook. When a long
+    first run makes the server hang up, run <code>rasp ci</code> first; the push
+    then finds the results in the cache. <code>RASP_SKIP_HOOKS=pre-push</code>{" "}
+    skips the hook once, and <code>rasp hooks uninstall --local-ci</code> takes
+    both hooks out again and leaves your own as they are.
+  </p>
+
   <h2>What is imported</h2>
   <table>
     <thead>
