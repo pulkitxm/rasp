@@ -990,9 +990,21 @@ fn a_link_neither_hides_findings_nor_leads_formatting_into_a_skipped_folder() {
         (".gitignore", "listed/\n"),
         ("gen/a.ts", text),
         ("listed/a.ts", text),
+        (".prettierignore", "pretty/\n"),
+        ("pretty/a.ts", text),
+        ("kept/a.ts", text),
     ]);
+    std::os::unix::fs::symlink("kept/a.ts", dir.path().join("k.ts")).unwrap();
     std::os::unix::fs::symlink("gen", dir.path().join("linked")).unwrap();
-    std::os::unix::fs::symlink("listed/a.ts", dir.path().join("b.ts")).unwrap();
+    let outside = project(&[("c.ts", text)]);
+    for (link, target) in [
+        ("b.ts", Path::new("listed/a.ts")),
+        ("p.ts", Path::new("pretty/a.ts")),
+        ("out.ts", &outside.path().join("c.ts")),
+        ("out", outside.path()),
+    ] {
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+    }
     let mut client = Client::start(dir.path(), &json!({}));
     let path = dir.path().join("linked/a.ts");
     client.open(&path, text);
@@ -1001,11 +1013,19 @@ fn a_link_neither_hides_findings_nor_leads_formatting_into_a_skipped_folder() {
         rules(&found).contains(&"oxlint/eslint/no-debugger"),
         "{found:?}"
     );
-    let path = dir.path().join("b.ts");
-    client.open(&path, text);
-    assert_eq!(client.format(&path).unwrap(), json!([]));
+    let skipped = ["b.ts", "p.ts", "out.ts", "out/c.ts"].map(|name| dir.path().join(name));
+    for path in &skipped {
+        client.open(path, text);
+        assert_eq!(client.format(path).unwrap(), json!([]), "{path:?}");
+    }
+    let kept = dir.path().join("k.ts");
+    client.open(&kept, text);
+    assert_ne!(client.format(&kept).unwrap(), json!([]));
     assert!(cli(dir.path(), &["fmt"]).status.success());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    for path in &skipped {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text, "{path:?}");
+    }
+    assert_ne!(std::fs::read_to_string(&kept).unwrap(), text);
 }
 
 #[cfg(unix)]

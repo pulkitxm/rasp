@@ -103,14 +103,13 @@ pub(super) fn run(kind: Kind) -> Result<ExitCode> {
 pub(super) const ASIDE: &str = "note: ";
 
 pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
-    let place = Place::real(job);
+    let folder = real(&job.folder);
+    let file = dunce::canonicalize(&job.file).unwrap_or_else(|_| Place::real(job).file);
+    let leads_out = job.inside && !file.starts_with(&folder);
+    let place = Place::of(folder, file, job.inside);
     std::env::set_current_dir(&place.folder)
         .with_context(|| format!("cannot open {}", place.folder.display()))?;
-    let target = real(&job.file);
-    let is_link = target != place.file;
-    if place.is_unformatted()
-        || is_link && Place::of(place.folder.clone(), target, job.inside).is_unformatted()
-    {
+    if leads_out || place.is_unformatted() {
         _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::stdout().lock())?;
         writeln!(
             std::io::stderr().lock(),
