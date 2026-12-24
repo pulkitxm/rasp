@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1733,20 +1733,51 @@ fn lint_format(rest: &[OsString]) -> Format {
 
 type Linted = (engine::Outcome, Vec<tools::EngineFailure>, Vec<String>);
 
+fn lint_group(
+    group: &config::Group,
+    options: tools::LintOptions,
+    parts: &mut Vec<(PathBuf, Linted)>,
+) -> Result<()> {
+    let home = &group.home;
+    let mut dirs: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut known: HashMap<tools::Linter, PathBuf> = HashMap::new();
+    for file in &group.files {
+        let Some(linter) = tools::linter(file) else {
+            continue;
+        };
+        let dir = known
+            .entry(linter)
+            .or_insert_with(|| tools::project_dir(linter, home));
+        dirs.entry(dir.clone()).or_default().push(file.clone());
+    }
+    for (dir, files) in dirs {
+        let project = tools::Project {
+            root: &dir,
+            base: &home.base,
+            config: &home.config,
+        };
+        parts.push((dir.clone(), tools::lint(project, &files, options)?));
+    }
+    Ok(())
+}
+
 fn lint_by_home(setup: &Setup, files: Vec<PathBuf>, options: tools::LintOptions) -> Result<Linted> {
     let mut merged = engine::Outcome::default();
     let mut failures: Vec<tools::EngineFailure> = Vec::new();
     let mut warnings = Vec::new();
+    let mut parts = Vec::new();
     for group in setup.tree.partition(files)? {
-        let home = &group.home;
-        let (outcome, failed, warned) =
-            tools::lint(&home.base, &home.config, &group.files, options)?;
-        merged.diagnostics.extend(
-            outcome
-                .diagnostics
-                .into_iter()
-                .map(|diagnostic| engine::rebased(&setup.root, home, diagnostic)),
-        );
+        lint_group(&group, options, &mut parts)?;
+    }
+    for (dir, (outcome, failed, warned)) in parts {
+        merged
+            .diagnostics
+            .extend(outcome.diagnostics.into_iter().map(|mut diagnostic| {
+                if dir != setup.root {
+                    diagnostic.path = engine::relative(&setup.root, &dir.join(&diagnostic.path));
+                }
+                diagnostic
+            }));
         for failure in outcome.failed {
             if !merged.failed.contains(&failure) {
                 merged.failed.push(failure);
@@ -2039,11 +2070,19 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            let mut worst = 0;
-            for run in ruff_runs(invocation, &prepared)? {
-                worst = worst.max(python::run(run)?);
+            let mut runs = ruff_runs(invocation, &prepared)?;
+            if runs.len() > 1 {
+                let captured = runs
+                    .iter()
+                    .map(|run| ruff_capture::run_captured(run, false))
+                    .collect::<Result<Vec<_>>>()?;
+                if let Some(merged) = ruff_capture::merge(captured) {
+                    merged.print(false)?;
+                    codes.push(merged.code);
+                }
+            } else if let Some(run) = runs.pop() {
+                codes.push(python::run(run)?);
             }
-            codes.push(worst);
         }
     }
     if let Some(text) = incomplete.filter(|_| codes.len() > 1 && !quiet) {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -411,30 +412,36 @@ struct Layer {
 #[derive(Debug)]
 pub(crate) struct Home {
     pub(crate) base: PathBuf,
+    pub(crate) top: PathBuf,
     pub(crate) config: Config,
     layers: Vec<Layer>,
     excludes: GlobSet,
 }
 
 impl Home {
-    fn new(base: PathBuf, layers: Vec<Layer>) -> Result<Self> {
+    fn new(base: PathBuf, top: PathBuf, layers: Vec<Layer>) -> Result<Self> {
         let config = match layers.last() {
             Some(nearest) => {
                 let anchored = layers.iter().rev().map(|layer| {
                     let mut table = layer.table.clone();
                     anchor(&mut table, &glob_prefix(&base, &layer.dir));
+                    anchor_tools(&mut table, &layer.dir);
                     table
                 });
                 Config::from_table(merged(anchored), &nearest.file)?
             }
             None => Config::default(),
         };
-        Self::with(base, config, layers)
+        Ok(Self {
+            top,
+            ..Self::with(base, config, layers)?
+        })
     }
 
     fn with(base: PathBuf, config: Config, layers: Vec<Layer>) -> Result<Self> {
         let excludes = globset(&config.files.exclude)?;
         Ok(Self {
+            top: base.clone(),
             base,
             config,
             layers,
@@ -446,6 +453,19 @@ impl Home {
         self.layers
             .last()
             .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
+    }
+
+    pub(crate) fn nearest_with(&self, holds: impl Fn(&Path) -> bool) -> PathBuf {
+        let nearest = self
+            .layers
+            .last()
+            .map_or(self.base.as_path(), |layer| &layer.dir);
+        nearest
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&self.top))
+            .find(|dir| holds(dir))
+            .unwrap_or(&self.top)
+            .to_path_buf()
     }
 
     pub(crate) fn rel(&self, path: &Path) -> String {
@@ -479,7 +499,7 @@ pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
     fallback: Arc<Home>,
-    homes: Mutex<FxHashMap<PathBuf, Arc<Home>>>,
+    homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
 }
 
 impl Tree {
@@ -488,7 +508,9 @@ impl Tree {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
-                let config = Config::from_table(table(&text, path)?, path)?;
+                let mut table = table(&text, path)?;
+                anchor_tools(&mut table, root);
+                let config = Config::from_table(table, path)?;
                 Some(Arc::new(Home::with(
                     root.to_path_buf(),
                     config,
@@ -527,7 +549,7 @@ impl Tree {
             .homes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(dir)
+            .get(dir.as_os_str())
         {
             return Ok(Arc::clone(found));
         }
@@ -543,16 +565,27 @@ impl Tree {
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
-                Arc::new(Self::layered(dir, file, above.as_deref())?)
+                let above = above.as_deref();
+                let top = above
+                    .map(|home| home.top.as_path())
+                    .filter(|top| dir.starts_with(top))
+                    .unwrap_or(dir);
+                Arc::new(Self::layered(dir, top, file, above)?)
             }
             (_, Some(above)) => above,
-            (_, None) => Arc::clone(&self.fallback),
+            (_, None) if dir == self.root || !dir.join(".git").exists() => {
+                Arc::clone(&self.fallback)
+            }
+            (_, None) => Arc::new(Home {
+                top: dir.to_path_buf(),
+                ..Home::with(self.root.clone(), Config::default(), Vec::new())?
+            }),
         };
         drop(
             self.homes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(dir.to_path_buf(), Arc::clone(&home)),
+                .insert(dir.as_os_str().to_owned(), Arc::clone(&home)),
         );
         Ok(home)
     }
@@ -565,8 +598,9 @@ impl Tree {
         !self.root.starts_with(dir)
     }
 
-    pub(crate) fn prepare(&self, dirs: &[PathBuf]) {
-        dirs.par_iter().for_each(|dir| drop(self.home(dir)));
+    pub(crate) fn prepare<P: AsRef<Path> + Sync>(&self, dirs: &[P]) {
+        dirs.par_iter()
+            .for_each(|dir| drop(self.home(dir.as_ref())));
     }
 
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
@@ -580,7 +614,7 @@ impl Tree {
             })
     }
 
-    fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+    fn layered(dir: &Path, top: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
         let text = crate::engine::read_text(&file)
             .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
@@ -597,7 +631,8 @@ impl Tree {
             file,
             table,
         });
-        Home::new(base, layers)
+        let top = if fresh { dir } else { top };
+        Home::new(base, top.to_path_buf(), layers)
     }
 
     pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
@@ -609,11 +644,8 @@ impl Tree {
     }
 
     fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
-        let mut dirs: Vec<PathBuf> = files
-            .iter()
-            .filter_map(|file| Some(file.parent()?.to_path_buf()))
-            .collect();
-        dirs.dedup();
+        let mut dirs: Vec<&Path> = files.iter().filter_map(|file| file.parent()).collect();
+        dirs.dedup_by(|next, dir| next.as_os_str() == dir.as_os_str());
         self.prepare(&dirs);
         let mut groups: Vec<Group> = Vec::new();
         let mut last: Option<(PathBuf, Arc<Home>)> = None;
@@ -650,17 +682,20 @@ fn glob_prefix(base: &Path, dir: &Path) -> String {
         return String::new();
     };
     rel.components()
-        .map(|part| globset::escape(&part.as_os_str().to_string_lossy()))
+        .map(|part| literal_glob(&part.as_os_str().to_string_lossy()))
         .collect::<Vec<_>>()
         .join("/")
 }
 
+fn literal_glob(text: &str) -> String {
+    globset::escape(text).replace('\\', "[\\]")
+}
+
 pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
-    let pattern = pattern.trim_start_matches("./");
     if prefix.is_empty() {
         pattern.to_owned()
     } else if pattern.contains('/') || pattern.starts_with("**") {
-        format!("{prefix}/{pattern}")
+        format!("{prefix}/{}", pattern.trim_start_matches("./"))
     } else {
         format!("{prefix}/**/{pattern}")
     }
@@ -683,6 +718,82 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
             anchor_list(entry, "files", prefix);
             anchor_list(entry, "exclude_files", prefix);
         }
+    }
+}
+
+const TOOL_PATHS: &[(&str, &str)] = &[
+    ("cpp", "compile_commands"),
+    ("java", "config"),
+    ("terraform", "config"),
+];
+
+const RUFF_PATHS: &[&str] = &[
+    "exclude",
+    "extend-exclude",
+    "extend-include",
+    "extend-per-file-ignores",
+    "include",
+    "namespace-packages",
+    "per-file-ignores",
+    "per-file-target-version",
+    "src",
+];
+
+fn anchor_tools(table: &mut toml::Table, dir: &Path) {
+    let Some(toml::Value::Table(lint)) = table.get_mut("lint") else {
+        return;
+    };
+    for (tool, key) in TOOL_PATHS {
+        if let Some(toml::Value::Table(tool)) = lint.get_mut(*tool)
+            && let Some(toml::Value::String(path)) = tool.get_mut(*key)
+        {
+            *path = dir.join(&*path).to_string_lossy().into_owned();
+        }
+    }
+    let Some(toml::Value::Table(python)) = lint.get_mut("python") else {
+        return;
+    };
+    let base = dunce::simplified(dir).to_string_lossy();
+    let base = if cfg!(windows) {
+        globset::escape(&base.replace('\\', "/"))
+    } else {
+        literal_glob(&base)
+    };
+    for key in RUFF_PATHS {
+        let anywhere = !matches!(*key, "src" | "namespace-packages");
+        match python.get_mut(*key) {
+            Some(toml::Value::Array(patterns)) => {
+                for pattern in patterns {
+                    if let toml::Value::String(text) = pattern {
+                        *text = ruff_pattern(&base, text, anywhere);
+                    }
+                }
+            }
+            Some(toml::Value::Table(rules)) => {
+                *rules = std::mem::take(rules)
+                    .into_iter()
+                    .map(|(pattern, rule)| (ruff_pattern(&base, &pattern, anywhere), rule))
+                    .collect();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn ruff_pattern(base: &str, pattern: &str, anywhere: bool) -> String {
+    let (not, path) = match pattern.strip_prefix('!') {
+        Some(path) if anywhere => ("!", path),
+        _ => ("", pattern),
+    };
+    let kept = (anywhere && !path.contains('/'))
+        || path.starts_with(['~', '$'])
+        || Path::new(path).is_absolute();
+    if kept {
+        return pattern.to_owned();
+    }
+    match path.trim_start_matches("./") {
+        "" | "." => format!("{not}{base}"),
+        path => format!("{not}{base}/{path}"),
     }
 }
 
@@ -859,7 +970,7 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
     } else {
         format!("**/{pattern}")
     };
-    if normalized.ends_with("/**") || normalized.contains('*') {
+    if pattern.replace("[*]", "").contains('*') {
         vec![normalized]
     } else {
         let below = format!("{normalized}/**");

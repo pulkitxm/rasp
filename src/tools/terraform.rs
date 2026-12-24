@@ -280,6 +280,10 @@ struct Position {
 
 const CONFIG: &str = ".tflint.hcl";
 
+pub(crate) fn has_config(dir: &Path) -> bool {
+    dir.join(CONFIG).is_file()
+}
+
 fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> {
     if let Some(value) = &options.config {
         let path = root.join(value);

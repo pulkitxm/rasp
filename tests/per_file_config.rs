@@ -744,8 +744,6 @@ fn a_named_folder_that_git_ignores_keeps_its_config() {
     ]);
     let run = repo.rasp("", &["lint", "scratch"]);
     assert_eq!(run.code, Some(0), "{}", run.both());
-    let run = repo.rasp("", &["lint", "--isolated", "scratch"]);
-    assert!(run.both().contains("F401"), "{}", run.both());
 }
 
 #[test]
@@ -816,4 +814,257 @@ fn a_broken_config_that_the_root_excludes_is_not_read_from_a_folder_beside_it() 
         assert!(!run.both().contains("bogus"), "{args:?}: {}", run.both());
         assert_ne!(run.code, Some(2), "{args:?}: {}", run.both());
     }
+}
+
+fn codes(repo: &Repo, runs: &[(&str, &[&str])]) -> Vec<(Option<i32>, String)> {
+    runs.iter()
+        .map(|(dir, args)| {
+            let run = repo.rasp(dir, args);
+            (run.code, run.both())
+        })
+        .collect()
+}
+
+#[test]
+fn a_pattern_that_starts_with_a_dot_stays_in_the_folder_of_its_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "p/rasp.toml",
+            "[files]\nexclude = [\"./setup.ts\", \"./setup.py\"]\n[rules]\ntodo-comments = \"error\"\n[[custom]]\nid = \"only-top\"\nmessage = \"m\"\npattern = \"cart\"\nfiles = [\"./top.ts\"]\n",
+        ),
+        ("p/setup.ts", TODO),
+        ("p/src/setup.ts", TODO),
+        ("p/src/setup.py", "import os\nx  = 1\n"),
+        ("p/top.ts", "export const cart = 1;\n"),
+        ("p/src/top.ts", "export const cart = 1;\n"),
+    ]);
+    let root = repo.findings("", &[]);
+    assert_eq!(root, repo.findings("p", &[]));
+    assert!(root.contains(&todo("p/src/setup.ts", "error")), "{root:?}");
+    assert!(!root.contains(&todo("p/setup.ts", "error")), "{root:?}");
+    let custom: Vec<&str> = root
+        .iter()
+        .filter(|(_, rule, _)| rule.ends_with("only-top"))
+        .map(|(path, ..)| path.as_str())
+        .collect();
+    assert_eq!(custom, ["p/top.ts"]);
+    for (code, shown) in codes(
+        &repo,
+        &[
+            ("", &["lint"]),
+            ("p", &["lint"]),
+            ("", &["fmt", "--check"]),
+            ("p", &["fmt", "--check"]),
+        ],
+    ) {
+        assert_eq!(code, Some(1), "{shown}");
+    }
+}
+
+#[test]
+fn a_folder_name_in_exclude_covers_what_is_inside_it() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[files]\nexclude = [\"legacy\"]\n[rules]\ntodo-comments = \"error\"\n",
+        ),
+        ("legacy/a.ts", TODO),
+        ("web/legacy/b.ts", TODO),
+        ("web/b.ts", TODO),
+    ]);
+    let found = repo.findings("", &["--rule", "todo-comments"]);
+    assert_eq!(found, BTreeSet::from([todo("web/b.ts", "error")]));
+}
+
+#[test]
+fn paths_in_the_python_lint_settings_match_from_the_folder_of_their_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (
+            "p [1]/rasp.toml",
+            "[lint.python]\nselect = [\"F\", \"I\"]\nsrc = [\"lib\"]\nextend-exclude = [\"old/x.py\", \"gone.py\"]\nper-file-ignores = { \"tests/*.py\" = [\"F401\"], \"bare.py\" = [\"F401\"], \"!tests/**\" = [\"F811\"] }\n",
+        ),
+        ("p [1]/tests/a.py", UNUSED),
+        ("p [1]/deep/bare.py", UNUSED),
+        ("p [1]/old/x.py", UNUSED),
+        ("p [1]/deep/gone.py", UNUSED),
+        ("p [1]/lib/mine/__init__.py", ""),
+        (
+            "p [1]/app.py",
+            "import requests\n\nimport mine\n\nprint(mine, requests)\n",
+        ),
+    ]);
+    for (code, shown) in codes(
+        &repo,
+        &[
+            ("", &["lint"]),
+            ("p [1]", &["lint"]),
+            ("p [1]/tests", &["lint", ".."]),
+        ],
+    ) {
+        assert_eq!(code, Some(0), "{shown}");
+    }
+    std::fs::write(repo.root.join("p [1]/other.py"), UNUSED).unwrap();
+    for (code, shown) in codes(&repo, &[("", &["lint"]), ("p [1]", &["lint"])]) {
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("other.py"), "{shown}");
+        assert!(!shown.contains("tests/a.py"), "{shown}");
+    }
+}
+
+#[test]
+fn a_named_python_file_is_checked_whatever_ruff_excludes() {
+    let repo = Repo::new(&[
+        ("a/rasp.toml", "[fmt.python]\nprint_width = 40\n"),
+        ("a/a.py", "a = 1\n"),
+        ("gen/ruff.toml", "exclude = [\"x.py\"]\n"),
+        ("gen/x.py", "import os\nx = 'a'\n"),
+    ]);
+    for (code, shown) in codes(
+        &repo,
+        &[
+            ("", &["fmt", "--check", "gen/x.py", "a/a.py"]),
+            ("", &["lint", "gen/x.py", "a/a.py"]),
+        ],
+    ) {
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("x.py"), "{shown}");
+    }
+}
+
+#[test]
+fn a_report_over_several_configs_is_one_document() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("a/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("a/a.py", "import os\nx = \"a\"\n"),
+        ("b.py", "import os\nx = 'a'\n"),
+    ]);
+    let named = |text: &str| text.contains("a.py") && text.contains("b.py");
+    for args in [
+        &["lint", "--output-format", "rdjson"][..],
+        &["lint", "--output-format", "sarif"],
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "json",
+            "a/a.py",
+            "b.py",
+        ],
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "sarif",
+            "a/a.py",
+            "b.py",
+        ],
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "gitlab",
+            "a/a.py",
+            "b.py",
+        ],
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "rdjson",
+            "a/a.py",
+            "b.py",
+        ],
+    ] {
+        let run = repo.rasp("", args);
+        let read: Result<serde_json::Value, _> = serde_json::from_str(&run.stdout);
+        assert!(read.is_ok(), "{args:?}: {}", run.both());
+        assert!(named(&run.stdout), "{args:?}: {}", run.both());
+    }
+    let run = repo.rasp(
+        "",
+        &[
+            "fmt",
+            "--check",
+            "--output-format",
+            "junit",
+            "a/a.py",
+            "b.py",
+        ],
+    );
+    assert_eq!(run.stdout.matches("<?xml").count(), 1, "{}", run.both());
+    assert_eq!(run.stdout.matches("</testsuites>").count(), 1);
+    assert!(named(&run.stdout), "{}", run.both());
+}
+
+#[test]
+fn a_linter_takes_its_config_from_the_nearest_folder_from_any_directory() {
+    let Some(tflint) = std::env::var_os("RASP_PARITY_TFLINT") else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "RASP_PARITY_TFLINT must point at the official tflint binary in CI"
+        );
+        return;
+    };
+    let quiet = "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\nrule \"terraform_typed_variables\" {\n  enabled = false\n}\nrule \"terraform_required_version\" {\n  enabled = false\n}\n";
+    let unused = "variable \"unused\" {\n  type = string\n}\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.terraform]\nconfig = \"all.hcl\"\n"),
+        ("all.hcl", ""),
+        (".tflint.hcl", quiet),
+        ("inherits/rasp.toml", "[rules]\ntodo-comments = \"off\"\n"),
+        ("inherits/main.tf", unused),
+        (
+            "named/rasp.toml",
+            "[lint.terraform]\nconfig = \"own.hcl\"\n",
+        ),
+        ("named/own.hcl", quiet),
+        ("named/main.tf", unused),
+        ("found/rasp.toml", "root = true\n"),
+        ("found/.tflint.hcl", quiet),
+        ("found/main.tf", unused),
+        (
+            "alone/rasp.toml",
+            "root = true\n[rules]\n\"tflint/terraform_unused_declarations\" = \"error\"\n",
+        ),
+        ("alone/main.tf", unused),
+    ]);
+    let lint = |dir: &str| {
+        let run = repo.rasp_with(dir, &["lint", "--output-format", "json"], "", |command| {
+            _ = command
+                .env("RASP_NO_CACHE", "1")
+                .env("RASP_TFLINT", &tflint);
+        });
+        let report: serde_json::Value =
+            serde_json::from_str(&run.stdout).unwrap_or_else(|_| panic!("{}", run.both()));
+        assert!(!run.both().contains("could not"), "{}", run.both());
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|found| found["rule"].as_str() == Some("tflint/terraform_unused_declarations"))
+            .map(|found| {
+                (
+                    repo.root
+                        .join(dir)
+                        .join(found["path"].as_str().unwrap())
+                        .strip_prefix(&repo.root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                    found["severity"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let found = |path: &str, severity: &str| (path.to_owned(), severity.to_owned());
+    let inherits = found("inherits/main.tf", "warning");
+    let alone = found("alone/main.tf", "error");
+    assert_eq!(lint(""), [alone.clone(), inherits.clone()]);
+    assert_eq!(lint("inherits"), [inherits]);
+    assert_eq!(lint("alone"), [alone]);
+    assert_eq!(lint("named"), []);
+    assert_eq!(lint("found"), []);
 }

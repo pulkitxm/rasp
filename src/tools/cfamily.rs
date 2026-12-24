@@ -163,16 +163,25 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
         }
         return Ok(Some(dir));
     }
+    Ok(built_commands(root))
+}
+
+pub(crate) fn has_compile_commands(dir: &Path) -> bool {
+    built_commands(dir).is_some()
+}
+
+fn built_commands(root: &Path) -> Option<PathBuf> {
     if root.join("compile_commands.json").is_file() {
-        return Ok(Some(root.to_path_buf()));
+        return Some(root.to_path_buf());
     }
-    let mut builds: Vec<PathBuf> = std::fs::read_dir(root)?
+    let mut builds: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|dir| dir.join("compile_commands.json").is_file())
         .collect();
     builds.sort();
-    Ok(builds.into_iter().next())
+    builds.into_iter().next()
 }
 
 pub(crate) fn missing_headers(

@@ -32,14 +32,12 @@ pub(crate) fn excluded(
     {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
-    excluded.folders = Folders {
-        base: root.to_path_buf(),
-        walked: kept
-            .into_iter()
-            .filter(|entry| entry.is_dir)
-            .map(|entry| entry.path)
-            .collect(),
-    };
+    let walked = kept
+        .into_iter()
+        .filter(|entry| entry.is_dir)
+        .map(|entry| entry.path)
+        .collect();
+    excluded.folders = Folders::new(root.to_path_buf(), walked);
     Ok(excluded)
 }
 

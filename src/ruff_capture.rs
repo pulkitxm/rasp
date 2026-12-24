@@ -1,3 +1,5 @@
+mod documents;
+
 use std::io::Write as _;
 
 use anyhow::Result;
@@ -13,12 +15,14 @@ pub(crate) fn merge(runs: Vec<Captured>) -> Option<Captured> {
         .flat_map(|run| run.stdout.lines())
         .find(|line| summary(line.trim_end()).is_some())
         .map(|line| line.contains("would be reformatted") || line.contains("already formatted"));
-    let mut stdout = String::new();
-    for line in runs.iter().flat_map(|run| run.stdout.split_inclusive('\n')) {
-        if summary(line.trim_end()).is_none() {
-            stdout.push_str(line);
-        }
-    }
+    let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
+    let mut stdout = documents::merged(&texts).unwrap_or_else(|| {
+        texts
+            .iter()
+            .flat_map(|text| text.split_inclusive('\n'))
+            .filter(|line| summary(line.trim_end()).is_none())
+            .collect()
+    });
     let tally = runs
         .iter()
         .filter_map(|run| run.tally)

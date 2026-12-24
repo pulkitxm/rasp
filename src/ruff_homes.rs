@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
 
@@ -12,26 +12,40 @@ use crate::python::{self, Blocks, Invocation, Mode};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Folders {
-    pub(crate) base: PathBuf,
-    pub(crate) walked: Vec<PathBuf>,
+    base: PathBuf,
+    walked: Vec<PathBuf>,
+    below: Arc<Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>>,
 }
 
 impl Folders {
-    fn below(&self, target: &Path, vendored: bool) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = if !self.walked.is_empty() && target.starts_with(&self.base) {
+    pub(crate) fn new(base: PathBuf, walked: Vec<PathBuf>) -> Self {
+        Self {
+            base,
+            walked,
+            ..Self::default()
+        }
+    }
+
+    fn below(&self, target: &Path, vendored: bool) -> Arc<[PathBuf]> {
+        let mut known = self.below.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known.get(target) {
+            return Arc::clone(found);
+        }
+        let is_below = |dir: &Path| dir.starts_with(target) && dir != target;
+        let found: Arc<[PathBuf]> = if !self.walked.is_empty() && target.starts_with(&self.base) {
             self.walked
                 .iter()
-                .filter(|dir| dir.starts_with(target))
+                .filter(|dir| is_below(dir))
                 .cloned()
                 .collect()
         } else {
             engine::walk_with(&[target.to_path_buf()], &[], true, true, vendored)
                 .into_iter()
-                .filter(|entry| entry.is_dir)
+                .filter(|entry| entry.is_dir && is_below(&entry.path))
                 .map(|entry| entry.path)
                 .collect()
         };
-        found.retain(|dir| dir != target);
+        drop(known.insert(target.to_path_buf(), Arc::clone(&found)));
         found
     }
 }
@@ -128,11 +142,11 @@ impl Homes<'_> {
             }
             let folders = self.folders.below(&target, start.config.files.vendored);
             self.tree.prepare(&folders);
-            for dir in folders {
-                let home = self.tree.home(&dir)?;
+            for dir in folders.iter() {
+                let home = self.tree.home(dir)?;
                 let above = self.tree.home(dir.parent().unwrap_or(self.root))?;
                 if !Arc::ptr_eq(&home, &above) && key(&home) != key(&above) {
-                    enter(&home, dir, false);
+                    enter(&home, dir.clone(), false);
                 }
             }
             enter(&self.tree.home(&target)?, target, true);

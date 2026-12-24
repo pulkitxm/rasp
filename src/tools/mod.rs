@@ -34,6 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -66,7 +67,7 @@ pub(crate) enum Formatter {
     Sqruff,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Linter {
     Shellcheck,
     Hadolint,
@@ -1011,9 +1012,28 @@ fn run_fixers(
     (fixed, notes)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Project<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) base: &'a Path,
+    pub(crate) config: &'a Config,
+}
+
+pub(crate) fn project_dir(linter: Linter, home: &crate::config::Home) -> PathBuf {
+    let holds = |names: &[&str], dir: &Path| names.iter().any(|name| dir.join(name).is_file());
+    home.nearest_with(|dir| match linter {
+        Linter::ClangTidy => cfamily::has_compile_commands(dir),
+        Linter::Hadolint => holds(&[".hadolint.yaml", ".hadolint.yml"], dir),
+        Linter::Java => java::has_rules(dir, &home.config.lint.java),
+        Linter::Lychee => holds(&["lychee.toml", ".lycheeignore"], dir),
+        Linter::Swiftlint => holds(&[".swiftlint.yml"], dir),
+        Linter::Tflint => terraform::has_config(dir),
+        _ => false,
+    })
+}
+
 pub(crate) fn lint(
-    root: &Path,
-    config: &Config,
+    Project { root, base, config }: Project<'_>,
     files: &[PathBuf],
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
@@ -1064,7 +1084,12 @@ pub(crate) fn lint(
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
+            let path = if root == base {
+                Cow::Borrowed(item.path.as_str())
+            } else {
+                Cow::Owned(engine::relative(base, &root.join(&item.path)))
+            };
+            plan.engine_level(&item.rule, &path)
         } else {
             item.severity
         };

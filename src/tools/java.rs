@@ -548,17 +548,27 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
+const fn rule_files(engine: Engine) -> &'static [&'static str] {
+    match engine {
+        Engine::Checkstyle => &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
+        Engine::Pmd => &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
+    }
+}
+
+pub(crate) fn has_rules(dir: &Path, options: &JavaLint) -> bool {
+    rule_files(options.engine)
+        .iter()
+        .any(|name| dir.join(name).is_file())
+        || (matches!(options.engine, Engine::Checkstyle)
+            && checkstyle_config::declared(dir).is_some())
+}
+
 fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
-    let (candidates, fallback): (&[&str], &str) = match engine {
-        Engine::Checkstyle => (
-            &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
-            "/google_checks.xml",
-        ),
-        Engine::Pmd => (
-            &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
-        ),
+    let candidates = rule_files(engine);
+    let fallback = match engine {
+        Engine::Checkstyle => "/google_checks.xml",
+        Engine::Pmd => "rulesets/java/quickstart.xml",
     };
     if let Some(path) = &options.config {
         let config = root.join(path).to_string_lossy().into_owned();
