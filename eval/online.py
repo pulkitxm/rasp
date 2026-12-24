@@ -14,6 +14,8 @@ VARIABLES = (
     "CARGO_TARGET_DIR",
     "CARGO_HOME",
     "GOMODCACHE",
+    "GOCACHE",
+    "GOTMPDIR",
     "GOFLAGS",
     "GEM_HOME",
     "GEM_PATH",
@@ -117,6 +119,16 @@ def go(path):
         attempt(["go", "mod", "tidy", "-diff"], folder)
 
 
+def build_go(path):
+    global _deadline
+    _deadline = time.monotonic() + LIMIT_S
+    try:
+        for name in tracked(path, *named("go.mod")):
+            attempt(["go", "vet", "./..."], path / Path(name).parent)
+    except OutOfTime:
+        pass
+
+
 def toolchains():
     listed, _ = attempt(["rustup", "toolchain", "list", "--quiet"], Path.home())
     if listed is None:
@@ -164,6 +176,9 @@ def prepare(path):
     os.environ["CARGO_TARGET_DIR"] = str(home / "build")
     os.environ["CARGO_HOME"] = str(home / "cargo")
     os.environ["GOMODCACHE"] = str(home / "go")
+    for name, folder in (("GOCACHE", "go-build"), ("GOTMPDIR", "go-tmp")):
+        (home / folder).mkdir(parents=True, exist_ok=True)
+        os.environ[name] = str(home / folder)
     os.environ["GOFLAGS"] = "-modcacherw"
     os.environ["GEM_HOME"] = str(home / "gems")
     if system:
@@ -171,11 +186,13 @@ def prepare(path):
     began = time.monotonic()
     _deadline = began + min(REPO_S, BUDGET_S - _spent)
     try:
-        return [
+        notes = [
             note for language in (go, rust, ruby) for note in language(path) if note
         ]
     finally:
         _spent += time.monotonic() - began
+    build_go(path)
+    return notes
 
 
 def clean(path):

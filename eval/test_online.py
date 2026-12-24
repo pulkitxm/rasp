@@ -91,6 +91,10 @@ class PrepareTest(unittest.TestCase):
                 self.assertEqual(
                     online.os.environ["CARGO_TARGET_DIR"], f"{path}-target/build"
                 )
+                for name in ("GOCACHE", "GOTMPDIR"):
+                    folder = Path(online.os.environ[name])
+                    self.assertTrue(folder.is_dir())
+                    self.assertEqual(folder.parent, online.target(path))
                 self.assertEqual(
                     online.os.environ["GEM_PATH"],
                     online.os.pathsep.join([f"{path}-target/gems", "/system"]),
@@ -107,6 +111,8 @@ class PrepareTest(unittest.TestCase):
                 ("rustup component add", "repo/a"),
                 ("cargo fetch", "repo"),
                 ("gem install --no-document", "."),
+                ("go vet ./...", "repo"),
+                ("go vet ./...", "repo/with space"),
             ],
         )
 
@@ -121,6 +127,31 @@ class PrepareTest(unittest.TestCase):
         with mock.patch.object(online, "_deadline", 0):
             with self.assertRaisesRegex(online.OutOfTime, "used up"):
                 online.attempt(["git"], Path(__file__).parent)
+
+    def test_a_slow_first_build_neither_fails_a_repo_nor_uses_up_its_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "repo"
+            path.mkdir()
+            (path / "go.mod").write_text("")
+            for command in (["init", "-q"], ["add", "-A"]):
+                subprocess.run(["git", *command], cwd=path, check=True)
+            now = [0]
+
+            def attempt(command, _):
+                if command[:2] == ["go", "vet"]:
+                    now[0] += 500
+                    raise online.OutOfTime(online.OUT_OF_TIME)
+                return "", None
+
+            with (
+                mock.patch.object(online, "attempt", side_effect=attempt),
+                mock.patch.object(online, "_spent", 0),
+                mock.patch.object(online.time, "monotonic", lambda: now[0]),
+                mock.patch.dict(online.os.environ),
+            ):
+                self.assertEqual(online.prepare(path), [])
+                self.assertEqual(now, [500])
+                self.assertEqual(online._spent, 0)
 
     def test_what_a_repo_added_is_removed_after_it(self):
         ran = []
