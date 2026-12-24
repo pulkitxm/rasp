@@ -677,8 +677,10 @@ fn unit_tests_that_were_not_built_are_never_clean() {
         stderr.contains("clippy could not lint src/lib.rs: its unit tests were not built: "),
         "{stdout}{stderr}"
     );
-    let (code, stdout, stderr) = lint(&root, &["src/shelf.rs"], &[]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for path in ["src/shelf.rs", "src/lib.rs"] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
+    }
 }
 
 #[test]
@@ -763,4 +765,45 @@ fn a_dev_dependency_that_does_not_build_hides_no_unit_tests() {
             "{path}: {stdout}{stderr}"
         );
     }
+}
+
+#[test]
+fn a_target_is_named_when_a_feature_that_another_manifest_asks_for_turns_it_on() {
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\ntools = []\nunused = []\n\n[dev-dependencies]\ncart = { path = \".\", features = [\"tools\"] }\n\n[[test]]\nname = \"on\"\nrequired-features = [\"tools\"]\n\n[[test]]\nname = \"off\"\nrequired-features = [\"unused\"]\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub const SIZE: usize = \"4\";\n"),
+        ("tests/on.rs", "fn main() {}\n"),
+        ("tests/off.rs", "fn main() {}\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["tests/on.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("could not lint tests/on.rs: "), "{stderr}");
+    let (code, stdout, stderr) = lint(&root, &["tests/off.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_library_whose_tests_break_another_rule_than_its_code_is_linted() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nwarnings = \"deny\"\n";
+    let library = "fn helper() -> usize {\n    4\n}\n\npub mod plain;\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() {\n        let unused = super::helper();\n    }\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/lib.rs"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("dead_code"), "{stdout}{stderr}");
+    assert!(stdout.contains("unused_variables"), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+    let wrong = library.replace("super::helper()", "\"4\" - 1");
+    std::fs::write(root.join("src/lib.rs"), wrong).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
 }

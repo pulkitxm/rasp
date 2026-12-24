@@ -12,11 +12,35 @@ use crate::diagnostic::Severity;
 pub(super) struct Target {
     #[serde(default)]
     kind: Vec<String>,
-    pub(super) src_path: PathBuf,
     #[serde(default)]
-    test: bool,
+    name: String,
+    pub(super) src_path: PathBuf,
     #[serde(default, rename = "required-features")]
     required_features: Vec<String>,
+}
+
+impl Target {
+    pub(super) fn unit(&self, package: &str) -> String {
+        let (folder, id) = package.split_once('#').unwrap_or(("", package));
+        let package = id.split_once('@').map_or_else(
+            || folder.rsplit('/').next().unwrap_or_default(),
+            |(name, _)| name,
+        );
+        let kind = match self.kind.first().map(String::as_str) {
+            Some(kind @ ("bin" | "test" | "bench" | "example")) => {
+                format!("{kind} \"{}\"", self.name)
+            }
+            Some("custom-build") => "build script".to_owned(),
+            _ => "lib".to_owned(),
+        };
+        format!("`{package}` ({kind}")
+    }
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -25,21 +49,28 @@ pub(super) struct Package {
     targets: Vec<Target>,
     #[serde(default)]
     features: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
 }
 
 impl Package {
-    fn default_features(&self) -> BTreeSet<&str> {
+    fn asked(&self) -> impl Iterator<Item = &str> {
+        let of_dependencies = self.dependencies.iter().flat_map(|found| &found.features);
+        let through_features = self
+            .features
+            .values()
+            .flatten()
+            .filter_map(|feature| Some(feature.split_once('/')?.1));
+        of_dependencies.map(String::as_str).chain(through_features)
+    }
+
+    fn features_that_can_be_on<'a>(&'a self, asked: &BTreeSet<&'a str>) -> BTreeSet<&'a str> {
         let mut on = BTreeSet::new();
-        let mut left = vec!["default"];
+        let mut left: Vec<&str> = asked.iter().copied().chain(["default"]).collect();
         while let Some(feature) = left.pop() {
             if on.insert(feature) {
-                left.extend(
-                    self.features
-                        .get(feature)
-                        .into_iter()
-                        .flatten()
-                        .map(String::as_str),
-                );
+                let more = self.features.get(feature).into_iter().flatten();
+                left.extend(more.map(String::as_str));
             }
         }
         on
@@ -56,13 +87,64 @@ static MODULE: Pattern = LazyLock::new(|| {
 });
 static PATH: Pattern = LazyLock::new(|| Regex::new(r#"\bpath\s*=\s*"([^"]+)""#).ok());
 static INCLUDE: Pattern = LazyLock::new(|| Regex::new(r#"\binclude!\s*[({\[]\s*"([^"]+)""#).ok());
-static TEST: Pattern = LazyLock::new(|| {
-    Regex::new(r"#\s*!?\[\s*(?:test\b|(?:\w+::)+test\b|cfg\b[^\]]*\btest\b)").ok()
-});
+static TEST: Pattern =
+    LazyLock::new(|| Regex::new(r"#\s*!?\[\s*(?:test\s*[\](]|(?:\w+::)+test\b|cfg\s*(\())").ok());
 
-fn is_test(attributes: &str) -> bool {
-    let attributes = attributes.replace("not(test)", "");
-    TEST.as_ref().is_some_and(|test| test.is_match(&attributes))
+fn needs_test(condition: &str) -> bool {
+    let mut opened = Vec::new();
+    let mut in_text = false;
+    let mut word = String::new();
+    for letter in condition.chars() {
+        if letter == '"' {
+            in_text = !in_text;
+        } else if !in_text && (letter == '_' || letter.is_alphanumeric()) {
+            word.push(letter);
+            continue;
+        }
+        let word = std::mem::take(&mut word);
+        if in_text {
+            continue;
+        }
+        if word == "test" && opened.iter().filter(|is_not| **is_not).count() % 2 == 0 {
+            return true;
+        }
+        match letter {
+            '(' => opened.push(word == "not"),
+            ')' => {
+                _ = opened.pop();
+                if opened.is_empty() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_test(text: &str) -> bool {
+    let code: Vec<&str> = text
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+        .collect();
+    let code = code.join("\n");
+    TEST.iter()
+        .flat_map(|test| test.captures_iter(&code))
+        .any(|found| {
+            found
+                .get(1)
+                .is_none_or(|start| needs_test(code.get(start.start()..).unwrap_or_default()))
+        })
+}
+
+fn has_test_code(text: &str) -> bool {
+    let without_declared_modules = MODULE.as_ref().map(|module| {
+        module.replace_all(text, |found: &regex::Captures<'_>| {
+            let is_declared = &found[3] == ";";
+            if is_declared { "" } else { &found[0] }.to_owned()
+        })
+    });
+    is_test(without_declared_modules.as_deref().unwrap_or(text))
 }
 
 struct Declared {
@@ -172,7 +254,7 @@ impl Sources {
         }
         let holds_tests = || {
             self.tests.contains(file)
-                || std::fs::read_to_string(file).is_ok_and(|text| is_test(&text))
+                || std::fs::read_to_string(file).is_ok_and(|text| has_test_code(&text))
         };
         if self.has_unit_tests && !checked.tested.contains(&self.root) && holds_tests() {
             Reach::WithoutTests
@@ -182,9 +264,9 @@ impl Sources {
     }
 }
 
-fn sources(package: &Package) -> Vec<Sources> {
+fn sources<'a>(package: &'a Package, asked: &BTreeSet<&'a str>) -> Vec<Sources> {
     const OTHER_KINDS: [&str; 4] = ["test", "bench", "example", "custom-build"];
-    let on = package.default_features();
+    let on = package.features_that_can_be_on(asked);
     let Ok(manifest) = dunce::canonicalize(&package.manifest_path) else {
         return Vec::new();
     };
@@ -202,11 +284,10 @@ fn sources(package: &Package) -> Vec<Sources> {
                     .required_features
                     .iter()
                     .all(|feature| on.contains(feature.as_str())),
-                has_unit_tests: target.test
-                    && !target
-                        .kind
-                        .iter()
-                        .any(|kind| OTHER_KINDS.contains(&kind.as_str())),
+                has_unit_tests: !target
+                    .kind
+                    .iter()
+                    .any(|kind| OTHER_KINDS.contains(&kind.as_str())),
                 package: manifest.clone(),
                 root,
             })
@@ -240,7 +321,11 @@ pub(super) fn unlinted(
     files: &[PathBuf],
     checked: &Checked,
 ) -> BTreeMap<String, bool> {
-    let targets: Vec<Sources> = packages.iter().flat_map(sources).collect();
+    let asked: BTreeSet<&str> = packages.iter().flat_map(Package::asked).collect();
+    let targets: Vec<Sources> = packages
+        .iter()
+        .flat_map(|package| sources(package, &asked))
+        .collect();
     let wrong: BTreeSet<PathBuf> = checked
         .found
         .iter()
@@ -292,7 +377,7 @@ pub(super) fn unlinted(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{is_test, modules};
+    use super::{has_test_code, is_test, modules};
 
     #[test]
     fn the_modules_of_a_target_are_found_as_rust_finds_them() {
@@ -350,15 +435,21 @@ mod tests {
             "#[tokio::test]\nasync fn a() {}",
             "#[cfg(any(test, feature = \"x\"))]",
             "#![cfg(test)]",
+            "#[cfg(all(unix, not(not(test))))]",
         ] {
             assert!(is_test(text), "{text}");
         }
         for text in [
             "#[cfg(not(test))]",
+            "#[cfg(not(any(test, miri)))]\nmod test;",
+            "#[cfg(feature = \"test\")]",
+            "/// Runs in a `#[test]` too.\nmod clock;",
             "fn test() {}",
             "#[cfg(unix)]\nfn test() {}",
         ] {
             assert!(!is_test(text), "{text}");
         }
+        assert!(!has_test_code("#[cfg(test)]\nmod tests;\n"));
+        assert!(has_test_code("#[cfg(test)]\nmod tests {\n}\n"));
     }
 }

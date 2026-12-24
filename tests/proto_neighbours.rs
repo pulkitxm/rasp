@@ -386,3 +386,27 @@ fn a_public_import_that_buf_does_not_find_is_missing_although_a_file_has_its_nam
     assert_eq!(failed.len(), 1, "{failed:?}");
     assert!(failed[0].contains("use.proto: it needs"), "{failed:?}");
 }
+
+#[test]
+fn an_import_with_public_in_its_path_is_not_a_public_import() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let folder = root.join("src/main/proto/x");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    for (name, body) in [
+        ("api", "import \"acme/public/base.proto\"; // public\n"),
+        (
+            "use",
+            "import \"x/api.proto\";\nmessage Use { Nonexistent money = 1; }\n",
+        ),
+    ] {
+        let text = format!("syntax = \"proto3\";\npackage x;\n{body}");
+        std::fs::write(folder.join(format!("{name}.proto")), text).unwrap();
+    }
+    let (found, _) = lint(root, &["."]);
+    assert!(
+        found.contains(&"src/main/proto/x/use.proto buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+}

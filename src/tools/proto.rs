@@ -477,10 +477,13 @@ fn without_a_public_import(dir: &Path, annotations: &[Annotation]) -> BTreeSet<S
         .filter(|found| found.message == NO_IMPORT)
         .filter(|found| {
             let text = std::fs::read_to_string(dir.join(&found.path)).unwrap_or_default();
-            text.lines()
+            let lines: Vec<&str> = text
+                .lines()
                 .skip(found.start_line.saturating_sub(1))
                 .take((found.end_line + 1).saturating_sub(found.start_line))
-                .any(|line| line.contains("public"))
+                .collect();
+            let lines = lines.join("\n");
+            all_imports(&lines).any(|(_, is_public)| is_public)
         })
         .map(|found| found.path.clone())
         .collect()
