@@ -558,7 +558,7 @@ fn every_report_format_names_an_unchecked_file() {
 #[test]
 fn a_very_large_file_in_another_encoding_is_named() {
     let line = b"let a = 1;\n";
-    let body = line.repeat(11 * 1024 * 1024 / line.len());
+    let body = line.repeat(1_100_000);
     let latin = [&b"// Ren\xe9\n"[..], &body].concat();
     let nul = [&b"\0\n"[..], &body].concat();
     let dir = project(&[
