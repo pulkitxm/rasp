@@ -121,8 +121,7 @@ impl LintCommandInfo {
             OxlintSuppressionFileAction::Updated => {
                 "Updated 'oxlint-suppressions.json'.\n".to_string()
             }
-            OxlintSuppressionFileAction::Malformed(error)
-            | OxlintSuppressionFileAction::UnableToPerformFsOperation(error) => {
+            OxlintSuppressionFileAction::Malformed(error) => {
                 format!("{}\n", error.message)
             }
         };

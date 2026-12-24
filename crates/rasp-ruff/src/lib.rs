@@ -25,17 +25,20 @@ use crate::args::{
 };
 use crate::printer::{Flags as PrinterFlags, Printer};
 
-pub use crate::commands::format::{Found, format_found, found_files};
+pub use crate::commands::format::{Found, format_found};
 pub use crate::diagnostics::refuse_sources_with;
 
 pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+pub mod notebook;
 mod printer;
 mod render;
 pub mod resolve;
 mod stdin;
+mod unchanged;
+mod unsaved;
 mod version;
 
 #[derive(Copy, Clone)]
@@ -469,7 +472,11 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
 
     let refused = (cli.diff || fix_only) && diagnostics::report_refused();
 
+    let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
+        if unsaved {
+            return Ok(ExitStatus::Failure);
+        }
         let max_severity = diagnostics
             .inner
             .iter()

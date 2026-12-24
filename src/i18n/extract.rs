@@ -782,6 +782,7 @@ pub(crate) struct Plan {
     pub(crate) findings: Vec<Finding>,
     pub(crate) additions: Vec<(String, Message)>,
     pub(crate) files: BTreeMap<PathBuf, Vec<usize>>,
+    pub(crate) sources: BTreeMap<PathBuf, String>,
     pub(crate) skipped: Vec<String>,
 }
 
@@ -809,6 +810,7 @@ pub(crate) fn plan(
     let mut findings = Vec::new();
     let mut additions = Vec::new();
     let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    let mut sources = BTreeMap::new();
     let mut skipped = Vec::new();
     for (path, rel) in files {
         let Some(syntax) = syntax_of(path) else {
@@ -906,11 +908,15 @@ pub(crate) fn plan(
                 reused,
             });
         }
+        if by_file.contains_key(path) {
+            drop(sources.insert(path.clone(), source));
+        }
     }
     Ok(Plan {
         findings,
         additions,
         files: by_file,
+        sources,
         skipped,
     })
 }
@@ -945,7 +951,11 @@ fn existing_parent(taken: &HashMap<String, String>, key: &str, separator: &str) 
 pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
     let mut written = 0;
     for (path, indexes) in &plan.files {
-        let mut source = std::fs::read_to_string(path)?;
+        let read = std::fs::read_to_string(path)?;
+        if plan.sources.get(path) != Some(&read) {
+            bail!("{} changed while extracting", path.display());
+        }
+        let mut source = read.clone();
         let mut edits: Vec<&Finding> = indexes
             .iter()
             .filter_map(|i| plan.findings.get(*i))
@@ -957,7 +967,8 @@ pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
             }
             source.replace_range(finding.start..finding.end, &finding.replacement);
         }
-        crate::write::replace(path, source)?;
+        crate::write::update(path, read, source)
+            .with_context(|| format!("cannot write {}", path.display()))?;
         written += 1;
     }
     Ok(written)

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -8,6 +9,8 @@ use quick_xml::reader::Reader;
 use regex::{Captures, Regex};
 
 const BUILT_IN: [&str; 2] = ["google_checks.xml", "sun_checks.xml"];
+
+const USUAL: &str = "config/checkstyle/checkstyle.xml";
 
 const GRADLE_DIRS: [&str; 3] = ["gradle", "buildSrc", "build-logic"];
 
@@ -24,6 +27,7 @@ pub(crate) struct Prepared {
     pub(crate) config: String,
     pub(crate) source: PathBuf,
     pub(crate) properties: Vec<String>,
+    pub(super) fails_on: Option<super::build_options::Level>,
     _dir: Option<tempfile::TempDir>,
 }
 
@@ -33,13 +37,142 @@ impl Prepared {
             source: PathBuf::from(&config),
             config,
             properties: Vec::new(),
+            fails_on: None,
             _dir: None,
         }
+    }
+
+    pub(super) fn with(mut self, build: &super::build_options::Options) -> Self {
+        let own = std::mem::take(&mut self.properties);
+        self.properties = build
+            .properties
+            .iter()
+            .map(|(name, value)| format!("-D{name}={value}"))
+            .chain(own)
+            .collect();
+        self.fails_on = build.fails_on;
+        self
     }
 }
 
 pub(crate) fn declared(root: &Path) -> Option<Declared> {
     maven(root).or_else(|| gradle(root))
+}
+
+fn checkstyle_scripts(root: &Path) -> impl Iterator<Item = String> {
+    gradle_files(root).into_iter().filter_map(|path| {
+        let text = std::fs::read_to_string(path).ok()?;
+        text.contains("heckstyle").then(|| for_all_files(&text))
+    })
+}
+
+fn for_all_files(text: &str) -> String {
+    let text = super::build_blocks::without_comments(text);
+    let text = OF_A_PROJECT.replace_all(&text, |found: &Captures<'_>| {
+        let part = |at| found.get(at).map_or("", |part| part.as_str());
+        format!("file({}{}/", part(2), part(1).replace(':', "/"))
+    });
+    let mut kept = String::with_capacity(text.len());
+    for (headers, text) in super::build_blocks::parts(&text) {
+        if headers.iter().any(|header| ONE_TASK.is_match(header)) {
+            continue;
+        }
+        for line in text.lines() {
+            for part in line
+                .split_inclusive(';')
+                .filter(|part| !SETS_ONE_TASK.is_match(part))
+            {
+                kept.push_str(part);
+            }
+            kept.push('\n');
+        }
+    }
+    with_variables(&kept).into_owned()
+}
+
+fn with_variables(text: &str) -> Cow<'_, str> {
+    if !USES_A_VARIABLE.is_match(text) {
+        return Cow::Borrowed(text);
+    }
+    let mut values: HashMap<&str, Option<&str>> = HashMap::new();
+    for set in SETS_A_VARIABLE.captures_iter(text) {
+        let part = |at: usize| set.get(at).map(|part| part.as_str().trim());
+        if let Some(name) = part(1) {
+            _ = values
+                .entry(name)
+                .and_modify(|known| *known = None)
+                .or_insert_with(|| part(2).filter(|value| A_LITERAL.is_match(value)));
+        }
+    }
+    USES_A_VARIABLE.replace_all(text, |found: &Captures<'_>| {
+        let part = |at: usize| found.get(at).map_or("", |part| part.as_str());
+        match values.get(part(2)) {
+            Some(Some(value)) => format!("{}{value}{}", part(1), part(3)),
+            _ => part(0).to_owned(),
+        }
+    })
+}
+
+pub(super) fn is_chosen(root: &Path) -> bool {
+    let is_usual = || {
+        !root.join("checkstyle.xml").exists()
+            && root.join(USUAL).is_file()
+            && !root.join("pom.xml").exists()
+            && !checkstyle_scripts(root).any(|text| NAMES_RULES.is_match(&text))
+    };
+    declared(root).is_some() || is_usual()
+}
+
+pub(super) fn names_the_same(root: &Path, build: &Path, text: &str) -> bool {
+    let used = declared(root).map_or_else(|| root.join(USUAL), |own| PathBuf::from(own.config));
+    let folder = build.parent().unwrap_or(root);
+    let mut named = GRADLE_NAMED.captures_iter(text).peekable();
+    named.peek().is_some()
+        && named.all(|found| {
+            [root, folder].iter().any(|dir| {
+                let path = named_path(dir, &found);
+                path.is_some_and(|path| path == used)
+            })
+        })
+}
+
+pub(super) fn missing(root: &Path) -> Option<String> {
+    let in_gradle = || {
+        checkstyle_scripts(root)
+            .find_map(|text| Some(NAMED_ANYWHERE.captures(&text)?.get(1)?.as_str().to_owned()))
+    };
+    let in_a_variable = || {
+        gradle_files(root).into_iter().find_map(|path| {
+            let text = std::fs::read_to_string(path).ok()?;
+            let text = super::build_blocks::without_comments(&text);
+            let blocks = super::build_blocks::parts(&text).into_iter();
+            let mut blocks = blocks
+                .filter(|(headers, _)| !headers.iter().any(|header| ONE_TASK.is_match(header)));
+            blocks.find_map(|(headers, text)| {
+                let mut own = headers.iter().rev();
+                let is_own = own
+                    .find(|header| !header.trim_start().starts_with("if"))
+                    .is_some_and(|header| {
+                        header.contains("heckstyle") && !WAITS_FOR_A_PLUGIN.is_match(header)
+                    });
+                let pattern = if is_own {
+                    &SETS_RULES
+                } else {
+                    &SETS_NAMED_RULES
+                };
+                let found = pattern.captures(&text)?;
+                Some(found.get(1)?.as_str().trim().to_owned())
+            })
+        })
+    };
+    let named = super::build_options::checkstyle_location(root)
+        .or_else(in_gradle)
+        .or_else(in_a_variable)?;
+    let here = root.to_string_lossy();
+    let shown = named.strip_prefix(here.as_ref()).unwrap_or(&named);
+    let shown = shown.trim_start_matches(['/', '\\']);
+    let shown = shown.strip_prefix("./").unwrap_or(shown);
+    declared(root).is_none().then(|| shown.to_owned())
 }
 
 impl Declared {
@@ -53,6 +186,7 @@ impl Declared {
                 source: PathBuf::from(&self.config),
                 config: self.config,
                 properties,
+                fails_on: None,
                 _dir: None,
             });
         };
@@ -65,6 +199,7 @@ impl Declared {
                 source: PathBuf::from(&self.config),
                 config: self.config,
                 properties,
+                fails_on: None,
                 _dir: None,
             });
         };
@@ -75,6 +210,7 @@ impl Declared {
             config: path.to_string_lossy().into_owned(),
             source: PathBuf::from(&self.config),
             properties,
+            fails_on: None,
             _dir: Some(dir),
         })
     }
@@ -238,6 +374,11 @@ fn record(
     }
 }
 
+pub(super) fn maven_value(root: &Path, pom: &str, value: &str) -> String {
+    let properties = read_pom(pom).unwrap_or_default().properties;
+    expand(value, root, &properties)
+}
+
 fn expand(value: &str, root: &Path, properties: &HashMap<String, String>) -> String {
     #[expect(
         clippy::expect_used,
@@ -270,7 +411,7 @@ fn expand(value: &str, root: &Path, properties: &HashMap<String, String>) -> Str
     value
 }
 
-fn existing(root: &Path, value: &str) -> Option<PathBuf> {
+pub(super) fn existing(root: &Path, value: &str) -> Option<PathBuf> {
     let value = value.strip_prefix("file:").unwrap_or(value);
     [
         root.join(value.trim_start_matches('/')),
@@ -299,21 +440,19 @@ fn from_root(root: &Path, value: &str) -> PathBuf {
 
 fn checks(root: &Path, value: &str) -> Option<String> {
     existing(root, value).map_or_else(
-        || BUILT_IN.contains(&value).then(|| format!("/{value}")),
+        || {
+            let name = value.strip_prefix('/').unwrap_or(value);
+            BUILT_IN.contains(&name).then(|| format!("/{name}"))
+        },
         |path| Some(path.to_string_lossy().into_owned()),
     )
 }
 
 fn gradle(root: &Path) -> Option<Declared> {
-    gradle_files(root).iter().find_map(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
-        text.contains("checkstyle")
-            .then(|| named_in_gradle(root, &text))
-            .flatten()
-    })
+    checkstyle_scripts(root).find_map(|text| named_in_gradle(root, &text))
 }
 
-fn gradle_files(root: &Path) -> Vec<PathBuf> {
+pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {
     let is_script = |path: &Path| {
         let name = path
             .file_name()
@@ -343,15 +482,25 @@ fn gradle_files(root: &Path) -> Vec<PathBuf> {
     top
 }
 
-fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
-    #[expect(
-        clippy::expect_used,
-        reason = "the pattern is a constant exercised by the tests"
-    )]
-    static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"\b(configFile|configDirectory|fromFile)\b[^\n"']*["']([^"'\n]+)["']"#)
-            .expect("valid gradle pattern")
-    });
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static GRADLE_NAMED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\b(configFile|configDirectory|fromFile)\b[^\n"']*["']([^"'\n]+)["']"#)
+        .expect("valid gradle pattern")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static NAMED_ANYWHERE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\b(?:configFile|configDirectory|fromFile|fromArchiveEntry)\b[^\n"']*(?:["'][^"'\n]*["'][^\n"']*)?["']([^"'\n]+)["']"#)
+        .expect("valid gradle pattern")
+});
+
+fn named_path(root: &Path, found: &Captures<'_>) -> Option<PathBuf> {
     #[expect(
         clippy::expect_used,
         reason = "the pattern is a constant exercised by the tests"
@@ -360,14 +509,18 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
         Regex::new(r"\$\{?(?:(?:project|rootProject)\.)?(?:rootDir|projectDir)\b\}?")
             .expect("valid gradle root pattern")
     });
-    NAMED.captures_iter(text).find_map(|caps| {
-        let value = caps.get(2)?.as_str();
-        let here = root.to_string_lossy();
-        let value = ROOT.replace_all(value, regex::NoExpand(&here));
-        let mut path = from_root(root, &value);
-        if caps.get(1)?.as_str() == "configDirectory" {
-            path.push("checkstyle.xml");
-        }
+    let here = root.to_string_lossy();
+    let value = ROOT.replace_all(found.get(2)?.as_str(), regex::NoExpand(&here));
+    let mut path = from_root(root, &value);
+    if found.get(1)?.as_str() == "configDirectory" {
+        path.push("checkstyle.xml");
+    }
+    Some(path)
+}
+
+fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
+    GRADLE_NAMED.captures_iter(text).find_map(|found| {
+        let path = named_path(root, &found)?;
         let is_config = std::fs::read_to_string(&path)
             .is_ok_and(|text| text.contains("<module") && text.contains("Checker"));
         is_config.then(|| Declared {
@@ -376,6 +529,45 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
         })
     })
 }
+
+#[expect(clippy::expect_used, reason = "the patterns are literals")]
+fn compile(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("the pattern is valid")
+}
+
+static OF_A_PROJECT: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r#"\b(?:rootProject\.)?project\(\s*["']:([\w.:\-]+)["']\s*\)\.file\(\s*(["'])"#)
+});
+static ONE_TASK: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r#"^[^"']*\bcheckstyle[A-Z]\w*|["']checkstyle[A-Z]\w*["']|\bproject\s*\(\s*["']:"#)
+});
+static SETS_ONE_TASK: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r#"^[^='"(]*\bcheckstyle[A-Z]\w*\s*[.{(]|["']checkstyle[A-Z]\w*["']|^[^='"]*\bproject\s*\(\s*["']:"#,
+    )
+});
+static USES_A_VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"(?m)(\b(?:config|configFile|configDirectory)\b[ \t]*(?:=|\.set[ \t]*\(|[ \t])[ \t]*(?:(?:project\.|rootProject\.)?file\s*\(\s*)?)(\w+)([ \t)]*(?:[;}]|$))",
+    )
+});
+static SETS_RULES: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"(?m)(?:^|;)[ \t]*(?:it\.|checkstyle\.)?(?:config(?:File|Directory)?\b[ \t]*(?:=|\.set\b|[ \t(])|setConfig(?:File|Directory)?[ \t]*\()[ \t]*([^\n;}]+)",
+    )
+});
+static SETS_NAMED_RULES: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"(?m)(?:^|;)[ \t]*checkstyle\.(?:config(?:File|Directory)?\b[ \t]*(?:=|\.set\b|[ \t(])|setConfig(?:File|Directory)?[ \t]*\()[ \t]*([^\n;}]+)",
+    )
+});
+static WAITS_FOR_A_PLUGIN: LazyLock<Regex> = LazyLock::new(|| compile(r"\bwith(?:Id|Plugin)\b"));
+static SETS_A_VARIABLE: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?m)\b(\w+)[ \t]*(?::[ \t]*\w+[ \t]*)?=[ \t]*([^=~\s;][^\n;]*)"));
+static A_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"^(?:[\w.]+\s*\(\s*)*["'][^"'\n]*["'][ \t)]*$"#));
+static NAMES_RULES: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"\b(?:config|configDirectory|configFile)\b\s*(?:=|\(|\.set\b)"));
 
 #[cfg(test)]
 mod tests {

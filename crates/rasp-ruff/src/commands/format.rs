@@ -82,23 +82,6 @@ pub fn format_found(found: Option<Found>) {
     *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = found;
 }
 
-/// The files that `format_found` was given and that are wanted, or `None` without such files.
-pub fn found_files(wanted: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
-    let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
-    let files = found
-        .as_ref()?
-        .paths
-        .iter()
-        .flatten()
-        .map(ResolvedFile::path);
-    Some(
-        files
-            .filter(|path| wanted(path))
-            .map(Path::to_path_buf)
-            .collect(),
-    )
-}
-
 /// Format a set of files, and return the exit status.
 pub(crate) fn format(
     cli: FormatArguments,
@@ -319,6 +302,7 @@ pub(crate) fn format_path(
         }
     }
 
+    let notebook = crate::unchanged::notebook(path, source_type);
     // Extract the sources from the file.
     let unformatted = match SourceKind::from_path(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -357,7 +341,11 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace(path, text).map_err(|err| {
+                let read = crate::unchanged::text(&unformatted, notebook.as_deref());
+                if unformatted.as_ipy_notebook().is_some() {
+                    text = crate::notebook::in_order(read, text);
+                }
+                rasp_write::update(path, read, text).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
 

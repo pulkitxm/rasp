@@ -94,6 +94,7 @@ end
 module KeepCode
   WRONG = %w[
     Lint/RedundantSplatExpansion
+    Lint/ScriptPermission
     Lint/UselessAccessModifier
     Lint/UselessAssignment
     Lint/Void

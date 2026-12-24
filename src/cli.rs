@@ -1749,6 +1749,7 @@ impl External {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
                     || tools::is_refused_fix(error)
+                    || tools::is_refused_run(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -1889,7 +1890,38 @@ fn finish_lint(
     unreadable
         .retain(|config| config.holds_python && ruff.as_ref().is_some_and(|python| !python.stdin));
     let root = setup.root.clone();
-    let code = lint_with(setup, ruff, script, to_file)?;
+    let asked = |names: &[&str]| {
+        let mut args = setup.extras.rest.iter().filter_map(|arg| arg.to_str());
+        args.any(|arg| names.contains(&arg.split('=').next().unwrap_or(arg)))
+    };
+    let targets = lint_targets(&setup);
+    let is_quiet = std::env::var_os(LINT_JSON).is_some() || asked(&["-q", "--quiet", "--silent"]);
+    let names_scripts = script
+        .as_ref()
+        .is_some_and(|scripts| !is_quiet && !scripts.standalone())
+        && !asked(&["-c", "--config"]);
+    let script_setups = || {
+        let unread =
+            names_scripts.then(|| tools::other_setups::script_setups_left_unread(&root, &targets));
+        unread
+            .filter(|unread| unread.is_empty() || languages(&targets).1)
+            .unwrap_or_default()
+    };
+    let reads_files = ruff
+        .as_ref()
+        .is_none_or(|python| !python.stdin && !python.standalone);
+    let stylelint = (!is_quiet && reads_files)
+        .then(|| tools::other_setups::stylelint_left_unread(&root, &targets))
+        .flatten();
+    let (code, script_setups) = std::thread::scope(|scope| {
+        let script_setups = scope.spawn(script_setups);
+        let code = lint_with(setup, ruff, script, to_file);
+        (code, script_setups.join().unwrap_or_default())
+    });
+    let code = code?;
+    for unread in script_setups.into_iter().chain(stylelint) {
+        writeln!(std::io::stderr().lock(), "warning: {unread}")?;
+    }
     if unreadable.is_empty() {
         return Ok(code);
     }
@@ -2673,7 +2705,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        write: !dry,
+        saves: (!dry).then(crate::write::formatted),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
@@ -2688,7 +2720,7 @@ fn native_report(
         rule_filter: Vec::new(),
         walked: &prepared.walked,
     };
-    fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
+    fmt::run(&request, &resolver, mode, &|_| {}).map(Native::Report)
 }
 
 fn format_stdin(

@@ -28,6 +28,7 @@ mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 #[cfg(test)]
@@ -37,6 +38,7 @@ mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod lenient_json;
 mod loc;
 mod migrate;
 mod nesting;
@@ -90,7 +92,9 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
+    let ran = cli::run();
+    write::name_left_texts();
+    match ran {
         Ok(code) => {
             footer::finish();
             if nesting::refused_under_a_memory_limit() {
@@ -102,7 +106,7 @@ fn main() -> ExitCode {
             }
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

@@ -4541,6 +4541,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2",
+ "shell-words",
  "signal-hook",
  "similar 3.3.0",
  "sqruff-lib",
@@ -4933,7 +4934,10 @@ name = "rasp-write"
 version = "0.1.6"
 dependencies = [
  "nix 0.32.0",
+ "rustix",
+ "similar 3.3.0",
  "tempfile",
+ "winapi-util",
  "winsafe",
  "xattr",
 ]

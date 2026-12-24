@@ -13,9 +13,10 @@ use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
 use crate::config;
+use crate::write::Seen;
 
 #[derive(Debug)]
-enum Source {
+pub(super) enum Source {
     Path(PathBuf),
     PackageKey(&'static str),
     PrepareScript,
@@ -27,15 +28,28 @@ pub(crate) struct Migration {
     pub(crate) hooks: Hooks,
     pub(crate) notes: Vec<String>,
     pub(crate) imported: Vec<String>,
-    sources: Vec<Source>,
+    pub(super) sources: Vec<Source>,
+    pub(super) calls_lint_staged: bool,
+    pub(super) kept: Vec<PathBuf>,
+    pub(super) lint_staged: Vec<Source>,
 }
 
 impl Migration {
-    fn hook(&mut self, name: &str) -> &mut HookConfig {
+    pub(super) fn keep_hook(&mut self, top: &Path, hook: &str) {
+        self.kept.push(top.join(".husky").join(hook));
+    }
+
+    pub(super) fn note(&mut self, note: String) {
+        if !self.notes.contains(&note) {
+            self.notes.push(note);
+        }
+    }
+
+    pub(super) fn hook(&mut self, name: &str) -> &mut HookConfig {
         self.hooks.entry(name.to_owned()).or_default()
     }
 
-    fn command(&mut self, hook: &str, command: HookCommand) {
+    pub(super) fn command(&mut self, hook: &str, command: HookCommand) {
         self.hook(hook).commands.push(command);
     }
 
@@ -45,18 +59,20 @@ impl Migration {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Mapped {
+pub(super) enum Mapped {
     Command(String),
-    LintStaged,
+    LintStaged(String),
     Conventional,
     Unknown,
 }
 
-const ESLINT_CONFIGS: &[&str] = &[
+pub(crate) const ESLINT_CONFIGS: &[&str] = &[
     "eslint.config.js",
     "eslint.config.mjs",
     "eslint.config.cjs",
     "eslint.config.ts",
+    "eslint.config.mts",
+    "eslint.config.cts",
     ".eslintrc.js",
     ".eslintrc.cjs",
     ".eslintrc.json",
@@ -127,7 +143,7 @@ fn with_files(base: &str, args: &[&str], files: &str) -> String {
     }
 }
 
-fn map_tool(line: &str, files: &str) -> Mapped {
+pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
     let tokens: Vec<&str> = line.split_whitespace().collect();
     let tokens = strip_runner(&tokens);
     let Some((tool, args)) = tokens.split_first() else {
@@ -135,7 +151,7 @@ fn map_tool(line: &str, files: &str) -> Mapped {
     };
     let tool = tool.rsplit('/').next().unwrap_or(tool);
     match tool {
-        "lint-staged" => Mapped::LintStaged,
+        "lint-staged" => Mapped::LintStaged(args.join(" ")),
         "commitlint" | "cz" | "commitizen" | "conventional-pre-commit" => Mapped::Conventional,
         "prettier" => {
             let check = has(args, &["--check", "-c", "--list-different", "-l"]);
@@ -218,7 +234,7 @@ fn map_tool(line: &str, files: &str) -> Mapped {
     }
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+pub(super) fn read(path: &Path) -> Result<Option<String>> {
     match crate::engine::read_text(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -226,102 +242,25 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-fn package_json(top: &Path) -> Result<Option<Json>> {
+pub(super) fn package_json(top: &Path) -> Result<Option<Json>> {
     read(&top.join("package.json"))?
         .map(|text| serde_json::from_str(&text).context("invalid package.json"))
         .transpose()
 }
 
-fn lint_staged_config(top: &Path, migration: &mut Migration) -> Result<Option<(Json, Source)>> {
-    if let Some(value) = package_json(top)?.and_then(|p| p.get("lint-staged").cloned()) {
-        return Ok(Some((value, Source::PackageKey("lint-staged"))));
-    }
-    for name in [
-        ".lintstagedrc",
-        ".lintstagedrc.json",
-        ".lintstagedrc.yaml",
-        ".lintstagedrc.yml",
-    ] {
-        let path = top.join(name);
-        if let Some(text) = read(&path)? {
-            let value: Json = serde_json::from_str(&text).or_else(|_| {
-                serde_yaml_ng::from_str(&text).with_context(|| format!("invalid {name}"))
-            })?;
-            return Ok(Some((value, Source::Path(path))));
-        }
-    }
-    for name in [
-        ".lintstagedrc.js",
-        ".lintstagedrc.mjs",
-        ".lintstagedrc.cjs",
-        "lint-staged.config.js",
-        "lint-staged.config.mjs",
-        "lint-staged.config.cjs",
-        "lint-staged.config.ts",
-    ] {
-        if top.join(name).exists() {
-            migration.notes.push(format!(
-                "{name} is JavaScript, which cannot be read statically; port its tasks by hand"
-            ));
-        }
-    }
-    Ok(None)
-}
-
-fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<()> {
-    let Some((config, source)) = lint_staged_config(top, migration)? else {
-        migration
-            .notes
-            .push("lint-staged is called but no lint-staged config was found".to_owned());
-        return Ok(());
-    };
-    let Some(map) = config.as_object() else {
-        migration
-            .notes
-            .push("the lint-staged config is not an object of glob to commands".to_owned());
-        return Ok(());
-    };
-    for (glob, tasks) in map {
-        let tasks: Vec<&str> = match tasks {
-            Json::String(task) => vec![task.as_str()],
-            Json::Array(items) => items.iter().filter_map(Json::as_str).collect(),
-            _ => {
-                migration.notes.push(format!(
-                    "lint-staged task for `{glob}` is not a command string; port it by hand"
-                ));
-                continue;
-            }
-        };
-        if glob.contains("!(") || glob.contains("+(") || glob.contains("@(") {
-            migration.notes.push(format!(
-                "lint-staged glob `{glob}` uses extglob syntax, which rasp globs do not support"
-            ));
-        }
-        for task in tasks {
-            let run = match map_tool(task, "{staged_files}") {
-                Mapped::Command(run) => run,
-                _ => format!("{task} {{staged_files}}"),
-            };
-            migration.command(
-                hook,
-                HookCommand {
-                    run,
-                    glob: vec![glob.clone()],
-                    ..HookCommand::default()
-                },
-            );
-        }
-    }
-    migration.hook(hook).stage_fixed = Some(true);
-    migration.imported.push("lint-staged".to_owned());
-    migration.sources.push(source);
-    Ok(())
-}
-
-fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> Result<()> {
+pub(super) fn shell_line(
+    top: &Path,
+    migration: &mut Migration,
+    hook: &str,
+    line: &str,
+) -> Result<()> {
+    let mut folder = None;
     for part in line.split("&&").map(str::trim).filter(|p| !p.is_empty()) {
+        folder = part.strip_prefix("cd ").map(str::trim).or(folder);
         match map_tool(part, "") {
-            Mapped::LintStaged => lint_staged(top, migration, hook)?,
+            Mapped::LintStaged(_) => {
+                super::lint_staged::call(top, migration, hook, part, folder)?;
+            }
             Mapped::Conventional => migration.conventional(hook),
             Mapped::Command(run) => migration.command(
                 hook,
@@ -346,6 +285,28 @@ const COMPOUND: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
     "function", "{", "}",
 ];
+
+fn helpers_in(husky: &Path) -> Result<Vec<String>> {
+    let mut others = Vec::new();
+    for (folder, before) in [(husky.to_path_buf(), ""), (husky.join("_"), "_/")] {
+        if !folder.is_dir() {
+            continue;
+        }
+        for entry in std::fs::read_dir(folder)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            let is_known = GIT_HOOKS.contains(&name.as_str())
+                || matches!(
+                    name.as_str(),
+                    "_" | "h" | "husky.sh" | ".gitignore" | ".DS_Store"
+                );
+            if !is_known {
+                others.push(format!("{before}{name}"));
+            }
+        }
+    }
+    others.sort_unstable();
+    Ok(others)
+}
 
 fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     let dir = top.join(".husky");
@@ -389,7 +350,18 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     }
     if found {
         migration.imported.push(".husky".to_owned());
-        migration.sources.push(Source::Path(dir));
+        let others = helpers_in(&dir)?;
+        if others.is_empty() {
+            migration.sources.push(Source::Path(dir));
+        } else {
+            let hooks = GIT_HOOKS.iter().map(|name| dir.join(name));
+            let hooks = hooks.filter(|path| path.is_file() && !dir.is_symlink());
+            migration.sources.extend(hooks.map(Source::Path));
+            migration.note(format!(
+                "kept .husky, which also holds {}",
+                others.join(", ")
+            ));
+        }
         if git::config(top, "core.hooksPath")
             .is_some_and(|p| p.trim_start_matches("./").starts_with(".husky"))
         {
@@ -442,6 +414,7 @@ fn simple_git_hooks(top: &Path, migration: &mut Migration) -> Result<()> {
     let Some(map) = value.as_object() else {
         bail!("simple-git-hooks config is not an object");
     };
+    let kept = migration.kept.len();
     for (hook, command) in map {
         if hook == "preserveUnused" {
             continue;
@@ -460,7 +433,9 @@ fn simple_git_hooks(top: &Path, migration: &mut Migration) -> Result<()> {
         }
     }
     migration.imported.push("simple-git-hooks".to_owned());
-    migration.sources.push(source);
+    if migration.kept.len() == kept {
+        migration.sources.push(source);
+    }
     migration.notes.push(
         "simple-git-hooks wrote scripts into the git hooks directory; run `rasp hooks install --force` to replace them".to_owned(),
     );
@@ -1296,12 +1271,24 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
     lefthook(top, &mut migration)?;
     pre_commit(top, &mut migration)?;
     simple_git_hooks(top, &mut migration)?;
-    if !migration.imported.iter().any(|i| i == "lint-staged")
-        && migration.hooks.is_empty()
-        && lint_staged_config(top, &mut Migration::default())?.is_some()
-    {
-        lint_staged(top, &mut migration, "pre-commit")?;
+    if !migration.calls_lint_staged && migration.hooks.is_empty() {
+        super::lint_staged::import_without_a_call(top, &mut migration)?;
     }
+    let mut lint_staged = std::mem::take(&mut migration.lint_staged);
+    let mut is_still_called = false;
+    for command in migration.hooks.values().flat_map(|hook| &hook.commands) {
+        is_still_called |= super::lint_staged::still_calls(top, &command.run)?;
+    }
+    if is_still_called && !lint_staged.is_empty() {
+        lint_staged.clear();
+        migration
+            .note("the lint-staged config is kept, since a hook still runs lint-staged".to_owned());
+    }
+    migration.sources.extend(lint_staged);
+    let kept = std::mem::take(&mut migration.kept);
+    migration.sources.retain(|source| {
+        !matches!(source, Source::Path(path) if kept.iter().any(|kept| kept.starts_with(path)))
+    });
     for hook in migration.hooks.values_mut() {
         if hook.stage_fixed == Some(true) {
             hook.stage_fixed = None;
@@ -1359,21 +1346,95 @@ pub(crate) fn render(hooks: &Hooks) -> Result<String> {
     Ok(toml::to_string(&Wrapper { hooks })?)
 }
 
-fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
+struct Snapshot {
+    files: Vec<(PathBuf, Seen)>,
+    folders: Vec<PathBuf>,
+}
+
+impl Snapshot {
+    fn of(sources: &[Source]) -> Self {
+        let mut taken = Self {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let mut left: Vec<PathBuf> = sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Path(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        while let Some(path) = left.pop() {
+            if path.is_dir() && !path.is_symlink() {
+                let entries = std::fs::read_dir(&path).into_iter().flatten().flatten();
+                left.extend(entries.map(|entry| entry.path()));
+                taken.folders.push(path);
+            } else {
+                let seen = Seen::at(&path);
+                taken.files.push((path, seen));
+            }
+        }
+        taken
+    }
+
+    fn remove(&self) -> BTreeMap<PathBuf, String> {
+        let mut left = BTreeMap::new();
+        for (path, seen) in &self.files {
+            if let Err(error) = seen.remove(path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                drop(left.insert(path.clone(), error.to_string()));
+            }
+        }
+        for folder in self.folders.iter().rev() {
+            let Err(error) = std::fs::remove_dir(folder) else {
+                continue;
+            };
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            let mut inside: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+            if inside.is_empty() && error.kind() != std::io::ErrorKind::NotFound {
+                drop(left.insert(folder.clone(), error.to_string()));
+            }
+            inside.retain(|path| !self.folders.contains(path) && !left.contains_key(path));
+            let new = "it was created while rasp was running";
+            left.extend(inside.into_iter().map(|path| (path, new.to_owned())));
+        }
+        left
+    }
+}
+
+fn cleanup(
+    top: &Path,
+    sources: &[Source],
+    snapshot: &Snapshot,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let left = snapshot.remove();
+    let unset = forget(top, sources, out);
+    if left.is_empty() {
+        return unset;
+    }
+    let left: Vec<String> = left
+        .iter()
+        .map(|(path, why)| format!("{} ({why})", shown(top, path)))
+        .collect();
+    let told = format!(
+        "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
+        left.join(", ")
+    );
+    match unset {
+        Ok(()) => bail!(told),
+        Err(error) => Err(error.context(told)),
+    }
+}
+
+fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
     let mut package_keys = Vec::new();
     let mut prepare = false;
     for source in sources {
         match source {
-            Source::Path(path) if path.is_dir() => {
-                std::fs::remove_dir_all(path)?;
-                writeln!(out, "removed {}", shown(top, path))?;
-            }
-            Source::Path(path) => {
-                if path.exists() {
-                    std::fs::remove_file(path)?;
-                    writeln!(out, "removed {}", shown(top, path))?;
-                }
-            }
+            Source::Path(path) if path.symlink_metadata().is_ok() => {}
+            Source::Path(path) => writeln!(out, "removed {}", shown(top, path))?,
             Source::PackageKey(key) => package_keys.push(*key),
             Source::PrepareScript => prepare = true,
             Source::HooksPath => {
@@ -1386,9 +1447,10 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(mut package) = package_json(top)? else {
+    let Some(read) = read(&path)? else {
         return Ok(());
     };
+    let mut package: Json = serde_json::from_str(&read).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
             if map.remove(key).is_some() {
@@ -1404,8 +1466,7 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     }
     let mut text = serde_json::to_string_pretty(&package)?;
     text.push('\n');
-    crate::write::replace(&path, text)?;
-    Ok(())
+    crate::write::amend(&path, Some(&read), &text).context("cannot write package.json")
 }
 
 fn shown(top: &Path, path: &Path) -> String {
@@ -1417,6 +1478,11 @@ fn shown(top: &Path, path: &Path) -> String {
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
+    let snapshot = Snapshot::of(&if remove_sources {
+        collect(&top)?.sources
+    } else {
+        Vec::new()
+    });
     let migration = collect(&top)?;
     let mut out = std::io::stdout().lock();
     if migration.hooks.is_empty() {
@@ -1452,7 +1518,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if dry_run {
         out.write_all(rendered.as_bytes())?;
     } else {
-        let existing = read(&target)?.unwrap_or_default();
+        let read = read(&target)?;
+        let existing = read.clone().unwrap_or_default();
         let parsed = config::Config::parse(&existing, &target)?;
         if !parsed.hooks.is_empty() {
             bail!(
@@ -1468,7 +1535,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::replace(&target, text)?;
+        crate::write::amend(&target, read.as_deref(), &text)
+            .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
         writeln!(
             out,
             "imported {} into {}",
@@ -1494,7 +1562,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
-        cleanup(&top, &migration.sources, &mut out)?;
+        cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(
             out,
@@ -1554,7 +1622,7 @@ mod tests {
         );
         assert_eq!(
             cmd("npx --no -- lint-staged"),
-            Mapped::LintStaged,
+            Mapped::LintStaged(String::new()),
             "lint-staged"
         );
         assert_eq!(

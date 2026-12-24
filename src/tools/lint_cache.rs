@@ -192,7 +192,10 @@ impl Prepared {
             }
         }
         for (rel, file, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            let is_left = |failure: &super::FileFailure| {
+                failure.path == "." || Path::new(&rel).starts_with(&failure.path)
+            };
+            if fresh.failed.iter().any(is_left) {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();
