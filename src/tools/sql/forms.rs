@@ -9,7 +9,7 @@ use sqruff_lib_core::parser::grammar::Ref;
 use sqruff_lib_core::parser::grammar::anyof::{AnyNumberOf, one_of};
 use sqruff_lib_core::parser::grammar::delimited::Delimited;
 use sqruff_lib_core::parser::grammar::sequence::{Bracketed, Sequence};
-use sqruff_lib_core::parser::lexer::Matcher;
+use sqruff_lib_core::parser::lexer::{Cursor, Matcher, Pattern};
 use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, MatchableTraitImpl};
 use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::meta::MetaSegment;
@@ -162,7 +162,10 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
             add_delimiters(dialect);
             MYSQL
         }
-        DialectKind::Sqlite => SQLITE,
+        DialectKind::Sqlite => {
+            end_comments_at_their_first_end(dialect);
+            SQLITE
+        }
         _ => return,
     };
     for (name, forms) in added {
@@ -175,6 +178,37 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
         let forms = known.into_iter().chain(forms).collect();
         dialect.replace_grammar(name, one_of(forms).to_matchable());
     }
+}
+
+fn flat_comment(cursor: &mut Cursor<'_>) -> bool {
+    if (cursor.shift(), cursor.shift()) != ('/', '*') {
+        return false;
+    }
+    loop {
+        match cursor.shift() {
+            '\0' => return true,
+            '*' if cursor.peek() == '/' => {
+                _ = cursor.shift();
+                return true;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn end_comments_at_their_first_end(dialect: &mut Dialect) {
+    let line_end = Pattern::legacy("newline", |_| true, r"\r\n|\n", SyntaxKind::Newline);
+    let blanks = Pattern::legacy(
+        "whitespace",
+        |_| true,
+        r"[^\S\r\n]+",
+        SyntaxKind::Whitespace,
+    );
+    let comment = Matcher::native("block_comment", flat_comment, SyntaxKind::BlockComment)
+        .subdivider(line_end)
+        .post_subdivide(blanks);
+    dialect.patch_lexer_matchers(vec![comment]);
+    dialect.expand();
 }
 
 pub(super) fn add_at_parameters(dialect: &mut Dialect) {

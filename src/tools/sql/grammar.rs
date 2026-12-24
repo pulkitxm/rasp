@@ -8,7 +8,7 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 use sqruff_lib_core::helpers::{Config as _, ToMatchable as _};
 use sqruff_lib_core::parser::grammar::Ref;
 use sqruff_lib_core::parser::grammar::anyof::one_of;
-use sqruff_lib_core::parser::lexer::{Cursor, Matcher, Pattern};
+use sqruff_lib_core::parser::lexer::Matcher;
 use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, MatchableTraitImpl};
 use sqruff_lib_core::parser::node_matcher::NodeMatcher;
 
@@ -112,43 +112,10 @@ fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
     if !tokens.is_empty() {
         dialect.insert_lexer_matchers(tokens, "whitespace");
     }
-    if dialect.name() == DialectKind::Sqlite {
-        end_comments_at_their_first_end(dialect);
-    }
     let rules = rules(dialect.name()).iter().copied();
     let found = rules.filter(|rule| add(dialect, rule).is_none()).collect();
     dialect.expand();
     found
-}
-
-fn flat_comment(cursor: &mut Cursor<'_>) -> bool {
-    if (cursor.shift(), cursor.shift()) != ('/', '*') {
-        return false;
-    }
-    loop {
-        match cursor.shift() {
-            '\0' => return true,
-            '*' if cursor.peek() == '/' => {
-                _ = cursor.shift();
-                return true;
-            }
-            _ => {}
-        }
-    }
-}
-
-fn end_comments_at_their_first_end(dialect: &mut Dialect) {
-    let line_end = Pattern::legacy("newline", |_| true, r"\r\n|\n", SyntaxKind::Newline);
-    let blanks = Pattern::legacy(
-        "whitespace",
-        |_| true,
-        r"[^\S\r\n]+",
-        SyntaxKind::Whitespace,
-    );
-    let comment = Matcher::native("block_comment", flat_comment, SyntaxKind::BlockComment)
-        .subdivider(line_end)
-        .post_subdivide(blanks);
-    dialect.patch_lexer_matchers(vec![comment]);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

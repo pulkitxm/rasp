@@ -336,10 +336,18 @@ fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
     votes
 }
 
-fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<DialectKind> {
-    let all: usize = votes.values().sum();
-    let (dialect, most) = votes.iter().max_by_key(|(_, files)| **files)?;
-    (most * 4 > all * 3).then_some(*dialect)
+fn neighbours(
+    votes: &BTreeMap<DialectKind, usize>,
+    own: Option<DialectKind>,
+) -> Option<DialectKind> {
+    let of_others = votes.iter().map(|(dialect, files)| {
+        let own = usize::from(own == Some(*dialect));
+        (*dialect, files.saturating_sub(own))
+    });
+    let of_others: Vec<_> = of_others.filter(|(_, files)| *files > 0).collect();
+    let all: usize = of_others.iter().map(|(_, files)| files).sum();
+    let (dialect, most) = of_others.into_iter().max_by_key(|(_, files)| *files)?;
+    (most * 4 > all * 3).then_some(dialect)
 }
 
 struct Project {
@@ -648,7 +656,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let named = choices.first().map(|choice| choice.dialect);
     let Scores { clear, all } = syntax::dialects(text);
     let mut near = project.folders.iter().take(2);
-    let around = near.find_map(|folder| neighbours(&folder.votes));
+    let around = near.find_map(|folder| neighbours(&folder.votes, clear));
     let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
