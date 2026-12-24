@@ -23,7 +23,7 @@ inputs:
     required: false
     default: .
   cache:
-    description: Restore and save the task cache (.rasp/cache), rasp's per-file results and ruff's cache between runs
+    description: Restore and save the task cache (.rasp/cache), rasp's per-file results, ruff's cache and the tools rasp downloaded between runs
     required: false
     default: "true"
   cache-key:
@@ -182,6 +182,19 @@ runs:
             *) root="$HOME/.cache/rasp" ;;
           esac
         fi
+        if [ -n "${RASP_TOOLS_DIR:-}" ]; then
+          case "$RASP_TOOLS_DIR" in
+            /* | [A-Za-z]:*) tools="$RASP_TOOLS_DIR" ;;
+            *) tools="$(pwd)/$RASP_TOOLS_DIR" ;;
+          esac
+        elif [ "$RUNNER_OS" = Windows ]; then
+          tools="${LOCALAPPDATA:-$USERPROFILE/AppData/Local}/rasp/tools"
+        else
+          case "${XDG_CACHE_HOME:-}" in
+            /*) tools="$XDG_CACHE_HOME/rasp/tools" ;;
+            *) tools="$HOME/.cache/rasp/tools" ;;
+          esac
+        fi
         scope="rasp-$RUNNER_OS-$RASP_PIPELINE"
         if [ -n "$RASP_CACHE_KEY" ]; then scope="$scope-$RASP_CACHE_KEY"; fi
         {
@@ -190,6 +203,10 @@ runs:
           echo "ruff=$root/ruff"
           echo "scope=$scope"
           echo "versioned=$scope-$RASP_INSTALLED"
+          echo "tools=$tools"
+          if [ -z "$(ls "$tools" 2>/dev/null)" ]; then
+            echo "toolset=rasp-tools-$RUNNER_OS-$RUNNER_ARCH-$RASP_INSTALLED"
+          fi
         } >> "$GITHUB_OUTPUT"
 
     - name: Restore the rasp cache
@@ -205,6 +222,15 @@ runs:
         restore-keys: |
           ${{ steps.cache-dir.outputs.versioned }}-
           ${{ steps.cache-dir.outputs.scope }}-
+
+    - name: Restore the tools rasp downloaded
+      id: tools-restore
+      if: inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-dir.outputs.tools }}
+        key: ${{ steps.cache-dir.outputs.toolset }}-
+        restore-keys: ${{ steps.cache-dir.outputs.toolset }}-
 
     - name: rasp run ${{ inputs.pipeline }}
       if: inputs.run == 'true'
@@ -226,6 +252,32 @@ runs:
         RASP_RESULTS: ${{ steps.cache-dir.outputs.results }}
         RASP_RUFF: ${{ steps.cache-dir.outputs.ruff }}
       run: mkdir -p "$RASP_TASKS" "$RASP_RESULTS" "$RASP_RUFF"
+
+    - name: List the tools rasp downloaded
+      id: tools-list
+      if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-dir.outputs.toolset != '' }}
+      shell: bash
+      env:
+        RASP_TOOLS: ${{ steps.cache-dir.outputs.tools }}
+        RASP_TOOLSET: ${{ steps.cache-dir.outputs.toolset }}
+        RASP_RESTORED: ${{ steps.tools-restore.outputs.cache-matched-key }}
+      run: |
+        set -euo pipefail
+        if [ ! -d "$RASP_TOOLS" ]; then exit 0; fi
+        if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+          rm -rf "$RASP_TOOLS"/.*.part "$RASP_TOOLS"/.*.blocks "$RASP_TOOLS"/.*.tmp "$RASP_TOOLS"/.*.lock
+        fi
+        names=$(ls "$RASP_TOOLS")
+        if [ -z "$names" ]; then exit 0; fi
+        key="$RASP_TOOLSET-$(printf '%s' "$names" | cksum | tr -d ' \t')"
+        if [ "$key" != "$RASP_RESTORED" ]; then echo "key=$key" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Save the tools rasp downloaded
+      if: ${{ !cancelled() && steps.tools-list.outputs.key != '' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.cache-dir.outputs.tools }}
+        key: ${{ steps.tools-list.outputs.key }}
 
     - name: Save the rasp cache
       if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}

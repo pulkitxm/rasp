@@ -122,10 +122,7 @@ pub(crate) fn missing_headers(
 ) -> Option<String> {
     let files: BTreeSet<&str> = found
         .iter()
-        .filter(|item| {
-            item.rule == "clang-tidy/clang-diagnostic-error"
-                && item.message.ends_with("file not found")
-        })
+        .filter(|item| item.rule == COMPILE_ERROR && item.message.ends_with("file not found"))
         .map(|item| item.path.as_str())
         .collect();
     if files.is_empty() || !matches!(compile_commands(root, &config.lint.cpp), Ok(None)) {
@@ -174,6 +171,90 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
     Ok((args, database.is_some()))
 }
 
+fn file_tail(file: &Path, tail: &[String], language: Option<&str>) -> Vec<String> {
+    let mut args = tail.to_vec();
+    if tail.is_empty() {
+        return args;
+    }
+    if let Some(language) = language {
+        args.extend(["-x".to_owned(), language.to_owned()]);
+    }
+    if is_cuda(file) {
+        args.extend(["-nogpulib", "-Wno-pragma-once-outside-header"].map(str::to_owned));
+    }
+    args
+}
+
+fn is_cuda(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|extension| extension == "cu" || extension == "cuh")
+}
+
+fn languages(file: &Path) -> Vec<Option<&'static str>> {
+    let extension = file.extension().and_then(std::ffi::OsStr::to_str);
+    match extension {
+        Some("cuh") => vec![Some("cuda")],
+        Some("h++") => vec![Some("c++-header")],
+        Some("h") if is_cpp_header(file) => vec![Some("c++-header"), None],
+        _ => vec![None],
+    }
+}
+
+fn is_part(file: &Path) -> bool {
+    file.extension().is_some_and(|extension| extension == "h++")
+}
+
+fn is_cpp_header(file: &Path) -> bool {
+    let has_twin = |extensions: &[&str]| {
+        extensions
+            .iter()
+            .any(|extension| file.with_extension(extension).is_file())
+    };
+    if has_twin(&["c"]) {
+        return false;
+    }
+    has_twin(&["cc", "cpp", "cxx", "c++"])
+        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static COMMENT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").expect("valid comment pattern")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+    )
+    .expect("valid C++ pattern")
+});
+
+fn reads_as_cpp(text: &str) -> bool {
+    let code = COMMENT.replace_all(text, " ");
+    let mut conditions = Vec::new();
+    for line in code.lines() {
+        let directive = line
+            .trim_start()
+            .strip_prefix('#')
+            .map_or("", str::trim_start);
+        if directive.starts_with("if") {
+            conditions.push(directive.contains("__cplusplus"));
+        } else if directive.starts_with("endif") {
+            _ = conditions.pop();
+        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
+            return true;
+        }
+    }
+    false
+}
+
 fn sysroot() -> Option<&'static str> {
     static SDK: OnceLock<Option<String>> = OnceLock::new();
     SDK.get_or_init(|| {
@@ -212,14 +293,32 @@ pub(crate) fn lint(
     } else {
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
-            merged.add(at, run.found);
-            Ok(run.failure)
+            let checked = check(root, file, &rel, &base, &tail, &[])?;
+            merged.add(at, checked.run.found);
+            Ok(checked.run.failure.or(checked.incomplete))
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures.into_iter().flatten().collect();
+    linted.failed = one_for_cuda(failures.into_iter().flatten().collect());
     Ok(linted)
+}
+
+fn one_for_cuda(mut failures: Vec<FileFailure>) -> Vec<FileFailure> {
+    failures.sort_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
+    let is_cuda = |failure: &FileFailure| failure.reason == WITHOUT_CUDA;
+    let more = failures.iter().filter(|failure| is_cuda(failure)).count();
+    let mut is_first = true;
+    failures.retain_mut(|failure| {
+        if !is_cuda(failure) || more < 2 {
+            return true;
+        }
+        if is_first {
+            let others = crate::style::plural(more - 1, "more file");
+            failure.path = format!("{} and {others}", failure.path);
+        }
+        std::mem::take(&mut is_first)
+    });
+    failures
 }
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
@@ -254,6 +353,7 @@ struct Cached {
     bases: Vec<PathBuf>,
     missing: Vec<String>,
     digest: String,
+    incomplete: Option<String>,
 }
 
 fn lint_cached(
@@ -266,14 +366,23 @@ fn lint_cached(
 ) -> Result<Vec<Option<FileFailure>>> {
     let stamps = Stamps::default();
     let mut misses = Vec::new();
+    let mut known = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
         match results.lookup(file, &rel, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
-            Lookup::Hit(cached) => merged.add(at, cached.found),
+            Lookup::Hit(cached) => {
+                merged.add(at, cached.found);
+                known.push(
+                    cached
+                        .incomplete
+                        .map(|reason| failure_of(&rel, reason, false)),
+                );
+            }
             Lookup::Miss(pending) => misses.push((
                 at,
+                file,
                 rel,
                 pending.map(|mut pending| {
                     pending.release_bytes();
@@ -283,21 +392,21 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let failures = bounded(misses, |(at, rel, pending)| {
-        let run = tidy(root, &rel, base, tail, &extra)?;
+    let failures = bounded(misses, |(at, file, rel, pending)| {
+        let Checked {
+            run,
+            missing,
+            incomplete,
+        } = check(root, file, &rel, base, tail, &extra)?;
         if run.failure.is_some() {
             merged.add(at, run.found);
             return Ok(run.failure);
         }
-        let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
+        let found = match (
+            pending.filter(|_| !run.needs_cuda),
+            watched(&run.stderr, &root.join(&rel)),
+        ) {
             (Some(pending), Some((deps, bases))) => {
-                let missing: Vec<String> = run
-                    .found
-                    .iter()
-                    .filter(|item| item.rule == "clang-tidy/clang-diagnostic-error")
-                    .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
-                    .map(|name| name.as_str().to_owned())
-                    .collect();
                 let digest = stamps.digest(&deps, &bases, &missing);
                 let cached = Cached {
                     found: run.found,
@@ -305,6 +414,7 @@ fn lint_cached(
                     bases,
                     missing,
                     digest,
+                    incomplete: incomplete.as_ref().map(|failure| failure.reason.clone()),
                 };
                 results.store(pending, &cached);
                 cached.found
@@ -312,10 +422,11 @@ fn lint_cached(
             _ => run.found,
         };
         merged.add(at, found);
-        Ok(None)
+        Ok(incomplete)
     })?;
     drop(results.save());
-    Ok(failures)
+    known.extend(failures);
+    Ok(known)
 }
 
 #[expect(
@@ -420,10 +531,123 @@ impl Stamps {
     }
 }
 
+const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+const MISSING_CODE: [&str; 3] = [
+    COMPILE_ERROR,
+    "clang-tidy/clang-diagnostic-implicit-function-declaration",
+    "clang-tidy/clang-diagnostic-implicit-int",
+];
+const AFTER_MISSING_CODE: [&str; 3] = [
+    "clang-tidy/clang-diagnostic-int-conversion",
+    "clang-tidy/clang-diagnostic-incompatible-pointer-types",
+    "clang-tidy/clang-diagnostic-incompatible-function-pointer-types",
+];
+const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+const NO_CUDA: &str = "error: cannot find CUDA installation;";
+
+type CompileError = (String, usize, usize, String);
+
 struct Run {
     found: Vec<Found>,
+    errors: BTreeSet<CompileError>,
+    needs_cuda: bool,
     stderr: String,
     failure: Option<FileFailure>,
+}
+
+impl Run {
+    fn is_better_than(&self, other: &Self) -> bool {
+        self.errors.len() < other.errors.len() && self.errors.is_subset(&other.errors)
+    }
+
+    fn missing(&self) -> Vec<String> {
+        self.errors
+            .iter()
+            .filter_map(|(.., message)| NOT_FOUND.captures(message)?.get(1))
+            .map(|name| name.as_str().to_owned())
+            .collect()
+    }
+
+    fn drop_errors(&mut self) {
+        self.found.retain(|item| {
+            !is_one_of(item, &MISSING_CODE) && !is_one_of(item, &AFTER_MISSING_CODE)
+        });
+    }
+}
+
+fn is_one_of(item: &Found, errors: &[&str]) -> bool {
+    item.severity == Severity::Error && errors.contains(&item.rule.as_str())
+}
+
+fn spot(item: &Found) -> CompileError {
+    (
+        item.path.clone(),
+        item.line,
+        item.column,
+        item.message.clone(),
+    )
+}
+
+struct Checked {
+    run: Run,
+    missing: Vec<String>,
+    incomplete: Option<FileFailure>,
+}
+
+fn failure_of(rel: &str, reason: String, stopped: bool) -> FileFailure {
+    FileFailure {
+        tool: CLANG_TIDY.name,
+        path: rel.to_owned(),
+        reason,
+        stopped,
+    }
+}
+
+fn check(
+    root: &Path,
+    file: &Path,
+    rel: &str,
+    base: &[String],
+    tail: &[String],
+    extra: &[String],
+) -> Result<Checked> {
+    let languages = if tail.is_empty() {
+        vec![None]
+    } else {
+        languages(file)
+    };
+    let tidied = |language| tidy(root, rel, base, &file_tail(file, tail, language), extra);
+    let mut run = tidied(languages.first().copied().flatten())?;
+    let mut missing = run.missing();
+    if let Some(other) = languages.get(1)
+        && !run.errors.is_empty()
+    {
+        let mut second = tidied(*other)?;
+        missing.extend(second.missing());
+        if second.failure.is_none() && second.is_better_than(&run) {
+            std::mem::swap(&mut run, &mut second);
+        }
+        run.stderr.push_str(&second.stderr);
+    }
+    let error = run
+        .errors
+        .iter()
+        .min_by_key(|(_, line, column, _)| (line, column));
+    let incomplete = error.and_then(|(.., message)| {
+        if run.needs_cuda {
+            return Some(WITHOUT_CUDA.to_owned());
+        }
+        (!tail.is_empty() && is_part(file))
+            .then(|| format!("it does not compile without the file that includes it: {message}"))
+    });
+    if incomplete.is_some() {
+        run.drop_errors();
+    }
+    Ok(Checked {
+        run,
+        missing,
+        incomplete: incomplete.map(|reason| failure_of(rel, reason, false)),
+    })
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -439,12 +663,6 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
     args.extend_from_slice(extra);
     args.push(rel.to_owned());
     args.extend_from_slice(tail);
-    let failure = |reason: String, stopped: bool| FileFailure {
-        tool: CLANG_TIDY.name,
-        path: rel.to_owned(),
-        reason,
-        stopped,
-    };
     let output = match run_tool(
         &CLANG_TIDY,
         &args,
@@ -457,14 +675,18 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             let stopped = error.downcast::<Stopped>()?;
             return Ok(Run {
                 found: Vec::new(),
+                errors: BTreeSet::new(),
+                needs_cuda: false,
                 stderr: String::new(),
-                failure: Some(failure(stopped.to_string(), true)),
+                failure: Some(failure_of(rel, stopped.to_string(), true)),
             });
         }
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let needs_cuda = stdout.lines().any(|line| line.starts_with(NO_CUDA));
     let mut found = Vec::new();
+    let mut errors = BTreeSet::new();
     for line in stdout.lines() {
         let Some(caps) = DIAGNOSTIC.captures(line) else {
             continue;
@@ -501,25 +723,35 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
             fixes: Vec::new(),
         });
+        errors.extend(
+            found
+                .last()
+                .filter(|item| is_one_of(item, &MISSING_CODE))
+                .map(spot),
+        );
     }
-    let reason = (found.is_empty() && !output.status.success()).then(|| {
-        stdout
-            .lines()
-            .chain(stderr.lines())
-            .find_map(|line| line.strip_prefix("error: "))
-            .map_or_else(
-                || super::reason(&output),
-                |error| {
-                    error
-                        .trim_end_matches(" [clang-diagnostic-error]")
-                        .to_owned()
-                },
-            )
+    let error = stdout
+        .lines()
+        .chain(stderr.lines())
+        .filter(|line| !line.starts_with(NO_CUDA))
+        .find_map(|line| line.strip_prefix("error: "));
+    let failed = !output.status.success() && (error.is_some() || !needs_cuda);
+    let reason = (found.is_empty() && failed).then(|| {
+        error.map_or_else(
+            || super::reason(&output),
+            |error| {
+                error
+                    .trim_end_matches(" [clang-diagnostic-error]")
+                    .to_owned()
+            },
+        )
     });
     Ok(Run {
         found,
+        errors,
+        needs_cuda,
         stderr,
-        failure: reason.map(|reason| failure(reason, false)),
+        failure: reason.map(|reason| failure_of(rel, reason, false)),
     })
 }
 
@@ -637,7 +869,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+    use std::path::Path;
+
+    use super::{
+        Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
+    };
 
     #[test]
     fn include_fragments_are_formatted_but_not_linted_on_their_own() {
@@ -683,5 +919,51 @@ mod tests {
             .map(|item| (item.line, item.severity))
             .collect();
         assert_eq!(kept, [(3, Severity::Warn), (7, Severity::Error)]);
+    }
+
+    #[test]
+    fn headers_clang_does_not_know_get_a_language() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
+        let (cpp, cuda) = (Some("c++-header"), Some("cuda"));
+        for (file, expected) in [
+            ("vec.h++", vec![cpp]),
+            ("vec.cuh", vec![cuda]),
+            ("vec.h", vec![None]),
+            ("table.h", vec![None]),
+            ("table.hpp", vec![None]),
+            ("table.c", vec![None]),
+        ] {
+            assert_eq!(
+                languages(&dir.path().join(Path::new(file))),
+                expected,
+                "{file}"
+            );
+        }
+        std::fs::write(dir.path().join("size.cpp"), "").unwrap();
+        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
+        std::fs::write(dir.path().join("size.c"), "").unwrap();
+        assert_eq!(languages(&dir.path().join("size.h")), [None]);
+    }
+
+    #[test]
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+        ] {
+            assert!(reads_as_cpp(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+        ] {
+            assert!(!reads_as_cpp(text), "{text}");
+        }
     }
 }

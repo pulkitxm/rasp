@@ -2217,6 +2217,16 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
+## Markdown links: a link from the root of a site is not an error
+
+`[Guide](/guide/)` in the page of a documentation site starts at the root of
+that site. lychee 0.24.2 cannot check it without a root folder and counts it as
+broken, so a project with a documentation site got thousands of errors for
+links that work. rasp leaves these links out until `root_dir` is set in
+`lychee.toml`, and then reports the ones whose file is missing. Test:
+`links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
+`tests/links_parity.rs`.
+
 ## Markdown: the line that opens a code block keeps its backslashes and entities
 
 Tools such as test runners and documentation generators read the text behind the opening fence themselves. Prettier 3.10.3 removes the backslash before a punctuation character there and replaces entities.

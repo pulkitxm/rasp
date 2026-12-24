@@ -274,7 +274,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.links]`",
-              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
+              '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check. A link such as `/guide/`, from the root of a site, is checked only when `root_dir` in `lychee.toml` names the folder it starts from.',
             ],
             [
               "`[rules]`",
@@ -323,7 +323,7 @@ const guide: CommandGuide = {
       blocks: [
         "Inside GitHub Actions the official tools' findings become annotations without any flag. The built-in `lint` step of [rasp run](/docs/commands/run/) runs `rasp lint` and collects ruff's and oxlint's findings into the run's reports as `ruff/<code>` and `oxlint/<rule>`.",
         { code: "rasp lint --output-format github" },
-        "Cache the managed tools between CI runs by caching the directory in `RASP_TOOLS_DIR`. A tool download that stalls fails within about two minutes after three attempts, naming the tool and URL with exit 2, instead of holding the job. In a pre-commit hook, lint only what you commit:",
+        "The rasp action keeps the managed tools between runs; on another CI, cache the directory in `RASP_TOOLS_DIR`. A download that sends no data for 30 seconds is tried three times, then rasp names the tool and URL and exits 2 instead of holding the job. In a pre-commit hook, lint only what you commit:",
         {
           code: '[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"',
         },
@@ -390,7 +390,7 @@ const guide: CommandGuide = {
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
             "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
-            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
+            "`dart analyze` runs per package. Dart files outside a folder with `pubspec.yaml` are analyzed one by one. Problems in `pubspec.yaml` and `analysis_options.yaml` are reported too.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

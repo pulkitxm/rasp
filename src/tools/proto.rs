@@ -10,7 +10,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
+use super::managed::{Archive, Asset, Tool, spare_cache};
 use super::{FileFailure, Found, run_tool_with};
 use crate::diagnostic::Severity;
 
@@ -21,38 +21,38 @@ pub(crate) static BUF: Tool = Tool {
     assets: &[
         Asset {
             target: "linux-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64",
-            sha256: "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
-            archive: Archive::Raw,
-            member: "",
+            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64.tar.gz",
+            sha256: "438d5cb18211b3109897eeb2b5665c4e34a649613cbec305f3088417a4e07f1d",
+            archive: Archive::TarGz,
+            member: "buf/bin/buf",
         },
         Asset {
             target: "linux-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64",
-            sha256: "fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49",
-            archive: Archive::Raw,
-            member: "",
+            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64.tar.gz",
+            sha256: "bf15ce48679360f6294238e62d2414ae6144d95f73ccc76e2b48c2edc3c10595",
+            archive: Archive::TarGz,
+            member: "buf/bin/buf",
         },
         Asset {
             target: "macos-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64",
-            sha256: "53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6",
-            archive: Archive::Raw,
-            member: "",
+            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64.tar.gz",
+            sha256: "48fa91fba8f3c252ddc8d36ccda57c7e3521eff496a9ef1d63ecc4e869982415",
+            archive: Archive::TarGz,
+            member: "buf/bin/buf",
         },
         Asset {
             target: "macos-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64",
-            sha256: "e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c",
-            archive: Archive::Raw,
-            member: "",
+            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64.tar.gz",
+            sha256: "07731b0eb0043094255d25ebc984993ad893ce7fd3f6fad6d3a30a3bab9f2c13",
+            archive: Archive::TarGz,
+            member: "buf/bin/buf",
         },
         Asset {
             target: "windows-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.exe",
-            sha256: "afa9d3ec29d0cfe48b6e93470b77391fe2416c24ed6428a39840fe55f1361a74",
-            archive: Archive::Raw,
-            member: "",
+            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.zip",
+            sha256: "383ed15e8687fc8fded6632923c29472380f075c1812691e86c30743a74cc2f7",
+            archive: Archive::Zip,
+            member: "buf/bin/buf.exe",
         },
     ],
 };
@@ -112,6 +112,11 @@ fn own_folder() -> Option<PathBuf> {
         .map(Path::to_path_buf)
         .into_iter()
         .chain(cached)
+        .chain(
+            std::iter::once_with(spare_cache)
+                .flatten()
+                .map(Path::to_path_buf),
+        )
         .find(|dir| writable(dir))
 }
 

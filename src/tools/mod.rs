@@ -6,6 +6,7 @@ pub(crate) mod dart;
 mod dart_fix;
 mod docker;
 pub(crate) mod golang;
+mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -26,6 +27,7 @@ mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
+mod unchecked;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
@@ -213,6 +215,7 @@ fn run_tool_with(
     }
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", binary.display()))
+        .map_err(|error| tool.without_loader(&binary, error))
 }
 
 pub(crate) struct Corrected {
@@ -490,7 +493,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) {
+    if dart::is_dart(name) || dart::is_dart_config(name) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
@@ -620,6 +623,10 @@ fn collect(
         }
         drop(prepared.insert(linter, ready));
     }
+    managed::prefetch(
+        work.iter()
+            .flat_map(|(linter, files, _)| linter_tools(*linter, root, config, files)),
+    );
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
         run_linter(linter, root, config, &files, options, track)
@@ -841,6 +848,42 @@ fn run_linter(
     Ok(found.into())
 }
 
+fn linter_tools(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+) -> Vec<&'static managed::Tool> {
+    match linter {
+        Linter::Shellcheck
+            if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
+        {
+            vec![&shell::SHELLCHECK]
+        }
+        Linter::Hadolint => vec![&docker::HADOLINT],
+        Linter::Actionlint => vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
+        Linter::Swiftlint if !swift::in_scope(root, files).is_empty() => vec![&swift::SWIFTLINT],
+        Linter::Ktlint if kotlin::available() => vec![&kotlin::KTLINT],
+        Linter::Buf => vec![&proto::BUF],
+        Linter::Mago => vec![&php::MAGO],
+        Linter::Lychee => vec![&links::LYCHEE],
+        Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
+        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+            .into_iter()
+            .collect(),
+        Linter::Tflint => vec![&terraform::TFLINT],
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
+    match formatter {
+        Formatter::Shfmt => Some(&shell::SHFMT),
+        Formatter::Mago => Some(&php::MAGO),
+        _ => None,
+    }
+}
+
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
 struct Requirement {
@@ -1006,7 +1049,11 @@ fn run_fixers(
             swift::fix(root, files).into()
         }),
         (Linter::Ktlint, &kotlin::fix),
-        (Linter::Dart, &dart_fix::fix),
+        (Linter::Dart, &|root, files| {
+            let is_code = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "dart");
+            let code: Vec<PathBuf> = files.iter().filter(is_code).cloned().collect();
+            dart_fix::fix(root, &code)
+        }),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
     ];
@@ -1075,6 +1122,9 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
+    let unchecked = unchecked::take(&mut found, |tool, path| {
+        plan.engine_level(tool, path) != Severity::Off
+    });
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
@@ -1116,6 +1166,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
+    warnings.extend(unchecked);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
@@ -1325,7 +1376,9 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
-    for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
+    let tools = ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name));
+    managed::prefetch(tools.clone().flat_map(|eco| eco.tools.iter().copied()));
+    for eco in tools {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
             let path = tool.binary()?;
             writeln!(
