@@ -1009,7 +1009,12 @@ fn dedented(text: &str) -> String {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let shared = lines().map(indent).min().unwrap_or(0);
     let mut parts = vec![text.lines().next().unwrap_or_default()];
-    parts.extend(lines().map(|line| line.get(shared..).unwrap_or(line)));
+    let all = text.lines().skip(1);
+    parts.extend(all.map(|line| {
+        let is_blank = line.trim().is_empty();
+        line.get(shared..)
+            .unwrap_or(if is_blank { "" } else { line })
+    }));
     parts.join("\n")
 }
 
@@ -1047,30 +1052,37 @@ fn with_sorted_imports(text: &str) -> String {
     format!("{}\n{}", imports.join("\n"), rest.join("\n"))
 }
 
-fn with_imports_on_their_lines(text: &str) -> String {
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        let mut rest = line;
-        while let Some(behind) = rest.trim_start().strip_prefix("import") {
-            if !behind.starts_with([' ', '\t']) || behind.contains('/') {
-                break;
+fn take_imports(tokens: Vec<Token>) -> (Vec<Token>, std::collections::BTreeSet<String>) {
+    let mut kept = Vec::new();
+    let mut imports = std::collections::BTreeSet::new();
+    let mut open: Option<Vec<String>> = None;
+    for token in tokens {
+        let word = match &token {
+            Token::Comment(_) => {
+                kept.push(token);
+                continue;
             }
-            let mut end = rest.len() - behind.len();
-            let mut last = ".";
-            for word in behind.split_whitespace() {
-                let goes_on = last.ends_with('.') || word.starts_with('.');
-                if !(goes_on || word == "as" || last == "as") {
-                    break;
-                }
-                end += rest[end..].find(word).unwrap_or(0) + word.len();
-                last = word;
-            }
-            lines.push(&rest[..end]);
-            rest = &rest[end..];
+            Token::Code(word) => word.as_str(),
+            _ => "",
+        };
+        let joins = |last: &str| matches!(last, "import" | "." | "as");
+        let goes_on = open
+            .as_ref()
+            .and_then(|words| words.last())
+            .is_some_and(|last| !word.is_empty() && (joins(last) || matches!(word, "." | "as")));
+        if let Some(words) = open.as_mut().filter(|_| goes_on) {
+            words.push(word.to_owned());
+            continue;
         }
-        lines.push(rest);
+        imports.extend(open.take().map(|words| words.concat()));
+        if word == "import" {
+            open = Some(vec![word.to_owned()]);
+        } else {
+            kept.push(token);
+        }
     }
-    lines.join("\n")
+    imports.extend(open.map(|words| words.concat()));
+    (kept, imports)
 }
 
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
@@ -1078,9 +1090,7 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
         .lines()
         .any(|line| line.contains("import") && line.contains('/'));
     compare(before, after, |text| {
-        let text = text.replace("*/import", "*/\nimport");
-        let text = with_imports_on_their_lines(&text);
-        let mut tokens = lex(&with_sorted_imports(&text), &KOTLIN)?;
+        let (mut tokens, imports) = take_imports(lex(&text.replace("\r\n", "\n"), &KOTLIN)?);
         for at in 0..tokens.len() {
             let trims = tokens
                 .get(at + 2)
@@ -1092,12 +1102,13 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
                 let quotes = value.trim_end_matches('"').len();
                 let blank = value[..quotes].trim_end_matches(' ').len();
                 if value[..blank].ends_with('\n') {
-                    value.replace_range(blank..quotes, "");
+                    value.replace_range(blank - 1..quotes, "");
                 }
                 *text = value;
             }
         }
         let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
+        units.extend(imports);
         let mut comments = comment_words(&tokens);
         if comments_an_import {
             comments.sort_unstable();
@@ -2519,6 +2530,21 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (kotlin, "import a.c\timport a.b", "import a.b\nimport a.c\n"),
     (
         kotlin,
+        "package a\timport c\nimport b",
+        "package a\timport b\nimport c\n",
+    ),
+    (
+        kotlin,
+        "import a \n.c\nimport a/* b */.b import a.a",
+        "import a.a\nimport a/* b */.b\nimport a\n    .c\n",
+    ),
+    (
+        kotlin,
+        "a = \"\"\"\r\nb{}\"\"\".trimIndent()",
+        "a =\n    \"\"\"\n    b{}\n    \"\"\".trimIndent()\n",
+    ),
+    (
+        kotlin,
         "import a// b\n.c\nimport a.b",
         "import a.b\nimport a // b\n    .c\n",
     ),
@@ -2657,6 +2683,11 @@ fn the_other_tool_checks_find_what_changes_the_code() {
     }
     let changed: &[(Check, &str, &str)] = &[
         (kotlin, "import a.b\nimport a.c", "import a.b\n"),
+        (
+            kotlin,
+            "a = \"\"\"\nb\n\n\"\"\".trimIndent()",
+            "a = \"\"\"\nb\n\"\"\".trimIndent()\n",
+        ),
         (
             kotlin,
             "fun a(): B // c\n= d(e)",
