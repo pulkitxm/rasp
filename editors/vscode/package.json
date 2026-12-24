@@ -68,7 +68,11 @@
         },
         "rasp.trace.server": {
           "type": "string",
-          "enum": ["off", "messages", "verbose"],
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
           "default": "off",
           "scope": "window",
           "description": "Write the messages between VS Code and rasp to the log."

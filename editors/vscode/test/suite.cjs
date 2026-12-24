@@ -35,7 +35,11 @@ async function open(name) {
 async function replace(document, text) {
   const edit = new vscode.WorkspaceEdit();
   const end = document.lineAt(document.lineCount - 1).range.end;
-  edit.replace(document.uri, new vscode.Range(0, 0, end.line, end.character), text);
+  edit.replace(
+    document.uri,
+    new vscode.Range(0, 0, end.line, end.character),
+    text,
+  );
   assert.ok(await vscode.workspace.applyEdit(edit));
 }
 
@@ -76,7 +80,10 @@ const steps = {
     const edit = new vscode.WorkspaceEdit();
     edit.set(document.uri, edits);
     assert.ok(await vscode.workspace.applyEdit(edit));
-    assert.ok(document.getText().includes('x = {"a": 1}\n'), document.getText());
+    assert.ok(
+      document.getText().includes('x = {"a": 1}\n'),
+      document.getText(),
+    );
   },
   async "a quick fix is applied"() {
     const document = await open("main.py");
@@ -122,6 +129,6 @@ const steps = {
 exports.run = async () => {
   for (const [name, step] of Object.entries(steps)) {
     await step();
-    console.log(`ok: ${name}`);
+    process.stdout.write(`ok: ${name}\n`);
   }
 };

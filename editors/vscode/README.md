@@ -22,12 +22,12 @@ The extension needs the `rasp` program, version 0.1.7 or newer. [Install it](htt
 
 ## Settings and commands
 
-| Name | What it does |
-| --- | --- |
-| `rasp.path` | The program to run. The default is `rasp`, found on your `PATH`. |
-| `rasp.trace.server` | Writes the messages between VS Code and rasp to the log. |
-| `rasp: Restart the Language Server` | Starts rasp again, for example after an update. |
-| `rasp: Show the Log` | Opens the log of the extension. |
+| Name                                | What it does                                                     |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `rasp.path`                         | The program to run. The default is `rasp`, found on your `PATH`. |
+| `rasp.trace.server`                 | Writes the messages between VS Code and rasp to the log.         |
+| `rasp: Restart the Language Server` | Starts rasp again, for example after an update.                  |
+| `rasp: Show the Log`                | Opens the log of the extension.                                  |
 
 rasp runs the linters and the config of a project, so the extension stays off until you trust the workspace.
 
