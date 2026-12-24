@@ -558,7 +558,7 @@ fn every_profile_of_a_run_is_whole() {
 }
 
 #[cfg(target_os = "linux")]
-fn helpers_in(dir: &Path) -> usize {
+fn helpers_in(dir: &Path) -> Vec<String> {
     let helps = |process: &std::fs::DirEntry| {
         std::fs::read(process.path().join("cmdline"))
             .is_ok_and(|line| line.ends_with(b"--sql-helper\0"))
@@ -568,11 +568,12 @@ fn helpers_in(dir: &Path) -> usize {
         .unwrap()
         .filter_map(Result::ok)
         .filter(helps)
-        .count()
+        .map(|process| process.file_name().into_string().unwrap())
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
-fn wait_for(what: impl Fn() -> bool) -> bool {
+fn wait_for(mut what: impl FnMut() -> bool) -> bool {
     (0..1000).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(10));
         what()
@@ -590,12 +591,44 @@ fn no_helper_outlives_rasp() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    assert!(wait_for(|| helpers_in(&root) == 1));
+    assert!(wait_for(|| helpers_in(&root).len() == 1));
     std::thread::sleep(std::time::Duration::from_secs(1));
-    assert_eq!(helpers_in(&root), 1);
+    assert_eq!(helpers_in(&root).len(), 1);
     child.kill().unwrap();
     _ = child.wait().unwrap();
-    assert!(wait_for(|| helpers_in(&root) == 0));
+    assert!(wait_for(|| helpers_in(&root).len() == 0));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helper_that_something_else_kills_costs_no_file() {
+    let names: Vec<_> = (0..40).map(|number| format!("{number}.sql")).collect();
+    let before = "SELECT  a FROM t WHERE a IN (1, 2) AND (b = 'x' OR c = 'y');\n".repeat(150);
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), before.as_str()))
+        .collect();
+    let dir = project(&files);
+    let root = dir.path().canonicalize().unwrap();
+    let mut child = rasp(&root, &["lint", "--fix"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(wait_for(|| {
+        read(&root, "0.sql") != before || child.try_wait().unwrap().is_some()
+    }));
+    for helper in helpers_in(&root) {
+        assert!(Command::new("kill").args(["-9", &helper]).status().is_ok());
+    }
+    let output = child.wait_with_output().unwrap();
+    let text = shown(&output);
+    assert!(!text.contains("sqruff"), "{text}");
+    assert!(output.status.success(), "{text}");
+    for name in names {
+        let after = read(&root, &name);
+        assert_eq!(after, before.replace("  ", " "), "{name}: {text}");
+    }
 }
 
 #[cfg(target_os = "linux")]

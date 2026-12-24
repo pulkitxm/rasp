@@ -343,11 +343,15 @@ fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
                 after: after.into_bytes(),
             }]);
             if let Some(difference) = later {
-                fixed.fail(refused(would_damage(&difference)));
+                fixed.fail(refused(format!(
+                    "more fixes of sqruff would damage {difference}, so only those before them were applied"
+                )));
             }
         }
         Reply::Unparsed(reason) => return (fixed, Some(reason)),
-        Reply::Refused(difference) => fixed.fail(refused(would_damage(&difference))),
+        Reply::Refused(difference) => fixed.fail(refused(format!(
+            "the fixes of sqruff would damage {difference}, so none of them was applied"
+        ))),
         Reply::Crashed(reason) => {
             fixed.fail(refused(format!("no fix was applied, because {reason}")));
         }
@@ -361,10 +365,6 @@ fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
         }
     }
     (fixed, None)
-}
-
-fn would_damage(difference: &str) -> String {
-    format!("the fixes of sqruff would damage {difference}, so none of them was applied")
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
