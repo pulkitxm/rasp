@@ -20,9 +20,14 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn lint(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    lint_with(root, args, &[])
+}
+
+fn lint_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("lint")
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env_remove("CARGO_TARGET_DIR")
@@ -649,4 +654,85 @@ fn a_module_with_a_dash_in_its_name_beside_a_compile_error_is_not_clean() {
     }
     let (code, stdout, stderr) = lint(&root, &["src/part.rs"]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn the_reason_is_the_same_when_cargo_is_set_to_colors_and_details() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"good\", \"stuck\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "good/Cargo.toml",
+            "[package]\nname = \"good\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("good/src/lib.rs", LIBRARY),
+        (
+            "stuck/Cargo.toml",
+            "[package]\nname = \"stuck\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "stuck/build.rs",
+            "fn main() {\n    std::process::exit(3);\n}\n",
+        ),
+        ("stuck/src/lib.rs", LIBRARY),
+        ("wrong/Cargo.toml", "[package]\nname = \n"),
+        ("wrong/src/lib.rs", LIBRARY),
+    ]);
+    let (code, _, stderr) = lint_with(
+        &root,
+        &["--output-format", "concise", "."],
+        &[
+            ("CARGO_TERM_COLOR", "always"),
+            ("CARGO_TERM_VERBOSE", "true"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml: error: failed to run custom build command for `stuck v0.1.0"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("clippy could not lint wrong/Cargo.toml: error: "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains('\u{1b}'), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_error_line_of_a_compiler_wrapper_does_not_make_the_run_incomplete() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"wrong\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub fn size() -> usize {\n    \"text\"\n}\n"),
+        (
+            "wrapper.txt",
+            "#!/bin/sh\n\"$@\" && exit 0\necho \"error: process didn't exit successfully: \\`$1\\`\" >&2\nexit 1\n",
+        ),
+    ]);
+    let wrapper = root.join("wrapper.txt");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let args = ["--output-format", "concise", "src/lib.rs"];
+    let (plain, _, without) = lint(&root, &args);
+    let (code, stdout, stderr) = lint_with(
+        &root,
+        &args,
+        &[("RUSTC_WRAPPER", &wrapper.display().to_string())],
+    );
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, plain, "{stdout}{stderr}{without}");
+    assert!(stdout.contains("[rustc/E0308]"), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stderr}");
 }
