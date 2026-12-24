@@ -2807,9 +2807,7 @@ fn native_report(
     let discovery = if flags.no_config {
         fmt::Discovery::Off
     } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(
-            &std::env::current_dir()?.join(path),
-        )?)
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(&crate::canonical::named(path)?)?)
     } else {
         fmt::Discovery::Auto
     };
@@ -2858,6 +2856,12 @@ fn native_report(
     fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }
 
+fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8]) -> Result<bool> {
+    let text = String::from_utf8_lossy(bytes);
+    Ok(resolver.ignored(path)
+        || tools::in_scope(root, vec![path.to_path_buf()], true, Some(&text))?.is_empty())
+}
+
 fn format_stdin(
     flags: &WebFlags,
     resolver: &fmt::Resolver,
@@ -2871,16 +2875,11 @@ fn format_stdin(
     let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let absolute = std::env::current_dir()?.join(path);
+    let absolute = crate::canonical::named(path)?;
     let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(
-            root,
-            vec![absolute.clone()],
-            true,
-            Some(&String::from_utf8_lossy(&bytes)),
-        )?
-        .is_empty();
+    let written = crate::canonical::as_written(root, path)?;
+    let ignored = is_left_out(resolver, root, &absolute, &bytes)?
+        || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
     if let Some(reason) = fmt::not_text(&rel, &bytes) {
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;

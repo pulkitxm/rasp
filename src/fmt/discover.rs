@@ -399,7 +399,7 @@ impl Resolver {
         };
         for path in paths {
             let path = if path.is_absolute() {
-                path.clone()
+                crate::canonical::named(path)?
             } else {
                 root.join(path)
             };
