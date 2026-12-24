@@ -13,6 +13,7 @@ use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, Matchab
 use sqruff_lib_core::parser::node_matcher::NodeMatcher;
 
 use self::notation::Notation;
+use super::engine::completed;
 
 mod ansi;
 mod duckdb;
@@ -93,7 +94,7 @@ fn fresh(config: &FluffConfig) -> (Dialect, Vec<&'static str>) {
     drop(own.override_dialect(config.dialect_kind()));
     let mut dialect = own.get_dialect().clone();
     let broken = broken(&mut dialect);
-    (dialect, broken)
+    (completed(dialect), broken)
 }
 
 fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
@@ -106,14 +107,6 @@ fn broken(dialect: &mut Dialect) -> Vec<&'static str> {
     }
     let rules = rules(dialect.name()).iter().copied();
     let found = rules.filter(|rule| add(dialect, rule).is_none()).collect();
-    let missing: Vec<_> = dialect
-        .validation_errors()
-        .iter()
-        .map(|error| error.missing_reference().to_owned())
-        .collect();
-    for word in missing {
-        dialect.add_keyword_to_set("unreserved_keywords", word.leak());
-    }
     dialect.expand();
     found
 }

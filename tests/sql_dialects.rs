@@ -1029,7 +1029,7 @@ fn read_only_and_linked_files_are_read_and_kept() {
 }
 
 #[test]
-fn a_set_dialect_that_would_crash_names_the_file() {
+fn a_file_that_the_set_dialect_cannot_read_is_named() {
     let text = "CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();\n";
     let inline = format!("-- sqlfluff:dialect:bigquery\n{text}");
     let set = "[sql]\ndialect = \"bigquery\"\n";

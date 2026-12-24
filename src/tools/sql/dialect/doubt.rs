@@ -2,7 +2,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-pub(crate) fn doubt(
+pub(in crate::tools::sql) fn doubt(
     tree: &ErasedSegment,
     dialect: DialectKind,
     reads_more: bool,

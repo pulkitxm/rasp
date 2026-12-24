@@ -503,7 +503,9 @@ formats a file as a whole, and a very large one not at all, when the file has
 
 - a `noqa` comment, a setting inside it or a templater,
 - both Windows and Unix line endings,
-- a backslash, if the dialect is ANSI, Athena or Redshift, or
+- a backslash, if the dialect is ANSI, Athena or Redshift,
+- a statement or a client command that only the second reading below can read
+  (at most 1 MiB, and for most files a few hundred kilobytes), or
 - a config that sets `maximum_empty_lines_between_statements` or
   `maximum_empty_lines_between_batches` to 0, or
   `minimum_empty_lines_between_statements` above 0.
@@ -573,9 +575,8 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   because in some databases `Orders` and `orders` are two names.
 
 In some dialects, such as `bigquery`, a few statements need a keyword that
-sqruff never defined, and sqruff ends there with a crash. rasp does not choose
-such a dialect for the file, and when a config sets it, rasp names the file as
-one it could not check.
+sqruff never defined, and sqruff ends there with a crash. rasp defines the
+missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
 
 ## SQL: a file that sqruff cannot parse gets a second reading
 
@@ -599,9 +600,8 @@ second reading, so its findings and its formatting stay those of sqruff.
   bracket, outside its quotes, or a line of a PL/SQL block before its `/`.
 
 In a script with a `DELIMITER` other than `;` the second reading does two more
-things. sqruff
-takes `BEGIN` for a statement of its own and accepts a routine without its `END`,
-so rasp matches the blocks itself. When they do not match, or when a routine is in
+things. sqruff takes `BEGIN` for a statement of its own and accepts a routine
+without its `END`, so rasp matches the blocks itself. When they do not match, or when a routine is in
 a `/*!50003 ... */` comment that sqruff would skip, the file counts as unread and
 the message gives the line. sqruff also has no indentation for these blocks and
 would move every line of them to the left. Inside such a routine rasp therefore
@@ -618,9 +618,8 @@ because their grammars read even more of it.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading
 rasp makes that check with the added rules, so such a statement is formatted too.
-The loop that applies the fixes there, `src/tools/sql/extended.rs`, is ported from
-sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0) and
-changed to use the added rules and to never fix a statement that is not parsed.
+The loop that applies the fixes, `src/tools/sql/engine.rs`, follows that of
+sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0).
 
 A file that still cannot be parsed is named, and `rasp lint` exits with code 1
 even when nothing else is wrong. When it holds a tag such

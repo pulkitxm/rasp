@@ -128,6 +128,21 @@ pub(super) fn parse(
     }
 }
 
+pub(super) fn unread_line(parsed: &ParsedString) -> Option<usize> {
+    let lines = parsed.violations.iter().map(|problem| problem.line_no);
+    (!is_read(parsed)).then(|| lines.min().unwrap_or_default())
+}
+
+fn is_read(parsed: &ParsedString) -> bool {
+    let is_read = |tree: &ErasedSegment| {
+        !tree.is_type(SyntaxKind::Unparsable)
+            && !tree.descendant_type_set().contains(SyntaxKind::Unparsable)
+    };
+    parsed.violations.is_empty()
+        && parsed.alternate_variants.is_empty()
+        && parsed.tree.as_ref().is_some_and(is_read)
+}
+
 fn wrong_escape(tokens: &[ErasedSegment]) -> Option<ErasedSegment> {
     let code: Vec<_> = tokens.iter().filter(|token| token.is_code()).collect();
     let is_character = |text: &str| {

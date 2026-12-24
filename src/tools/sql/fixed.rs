@@ -15,7 +15,6 @@ use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::dialect;
 use super::engine::{self, Fixer};
-use super::extended;
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
 use super::lexer::Syntax;
@@ -93,7 +92,7 @@ pub(super) struct Setup {
     layout: Independent,
     linter: Linter,
     rules: Vec<ErasedRule>,
-    dialect: Dialect,
+    dialect: Arc<Dialect>,
     no_grammar: Dialect,
     config: FluffConfig,
     reads_more: bool,
@@ -234,9 +233,9 @@ impl Setup {
         }
         let reads_more = config::reads_more(&config);
         let dialect = if reads_more {
-            grammar::extended(&config).as_ref().clone()
+            grammar::extended(&config)
         } else {
-            config.get_dialect().clone()
+            Arc::new(engine::completed(config.get_dialect().clone()))
         };
         Ok(Self {
             shapes: Shapes::new(
@@ -252,7 +251,7 @@ impl Setup {
                 .rules()
                 .map_err(|error| anyhow!("{}", error.value))?
                 .to_vec(),
-            dialect: engine::completed(dialect),
+            dialect,
             no_grammar: Dialect::new(),
             linter,
             config,
@@ -422,7 +421,7 @@ impl Setup {
     pub(super) fn unread_line(&self, path: &Path, source: &str) -> Result<Option<usize>> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         Ok(match self.parse(&Tables::default(), path, text) {
-            Ok((parsed, _)) => extended::unread_line(&parsed),
+            Ok((parsed, _)) => engine::unread_line(&parsed),
             Err(error) => {
                 drop(error.downcast::<Left>()?);
                 Some(usize::MAX)
@@ -454,7 +453,7 @@ impl Setup {
             return Err(Left(doubt).into());
         }
         match script.problem {
-            Some(problem) if extended::unread_line(&parsed).is_none() => Err(Left(problem).into()),
+            Some(problem) if engine::unread_line(&parsed).is_none() => Err(Left(problem).into()),
             _ => Ok((parsed, has_commands)),
         }
     }
@@ -494,7 +493,7 @@ impl Setup {
         let fixed = if is_raw {
             tree.raw().replace('\n', ending)
         } else {
-            let patches = extended::patches(&tree, &file);
+            let patches = tree.iter_patches(&file);
             let map = parsed.newline_map;
             let file =
                 LintedFile::new(parsed.filename, patches, file, map, Vec::new(), false, None);

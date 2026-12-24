@@ -24,7 +24,6 @@ mod client;
 mod config;
 mod dialect;
 mod engine;
-mod extended;
 mod fixed;
 mod grammar;
 mod guard;
@@ -110,8 +109,12 @@ impl Reader<'_> {
         let hint = template::hint(text);
         let sign = choices.first().map_or(Sign::Syntax, |choice| choice.sign);
         let is_a_guess = !is_set && sign != Sign::Proof;
+        let is_too_large = used_for == Use::Format && text.len() > pieces::LARGEST_WHOLE;
         let mut furthest: Option<(usize, Settings, Option<DialectKind>)> = None;
         let mut read_more = |choice: Option<&Choice>| -> Result<Option<T>> {
+            if is_too_large {
+                return Ok(None);
+            }
             let settings = choice.map_or_else(|| settings.clone(), |choice| chosen(choice.dialect));
             let settings = config::read_more(settings);
             let setup = Setup::of(settings.clone(), text, used_for)?;
@@ -146,19 +149,20 @@ impl Reader<'_> {
                 }
             }
         }
-        let tried = if let Some((_, settings, choice)) = furthest {
-            if let Some(found) = choice.and_then(|choice| reasons.remove(&choice)) {
-                reason = found;
-            }
-            if let Err((_, found)) = attempt(settings)?
-                && !found.contains(TOO_LARGE)
-            {
-                reason = found;
-            }
-            choice
-        } else {
-            None
+        let first = choices.first().map(|choice| choice.dialect);
+        let tried = match &furthest {
+            Some((.., choice)) => *choice,
+            None => first.filter(|_| is_too_large),
         };
+        if let Some(found) = tried.and_then(|tried| reasons.remove(&tried)) {
+            reason = found;
+        }
+        if let Some((_, settings, _)) = furthest
+            && let Err((_, found)) = attempt(settings)?
+            && !found.contains(TOO_LARGE)
+        {
+            reason = found;
+        }
         if !is_set {
             dialect::remember_failure(path, tried, choices.first());
         }
@@ -183,7 +187,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         settings,
         used_for: Use::Format,
     };
-    let read = |_: &Setup, settings: &Settings| pieces::format(path, settings, text);
+    let read = |setup: &Setup, settings: &Settings| pieces::format(setup, settings, path, text);
     let failure = |_: &Setup, rewritten: &Rewritten| rewritten.failure();
     match crate::fmt::on_large_stacks(|| reader.read(read, failure))?? {
         (_, Some(reason)) => Err(Left(reason).into()),
