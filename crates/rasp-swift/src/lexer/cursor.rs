@@ -336,23 +336,29 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    pub(super) fn lex_misplaced(&mut self) -> LexResult<'a> {
+        let start = self.position;
+        self.advance_scalar();
+        LexResult::failing(TokenKind::Unknown, DiagnosticKind::InvalidCharacter, start)
+    }
+
     pub(super) const fn bytes(&self) -> &'a [u8] {
         self.source.as_bytes()
     }
 
     pub(super) fn starts_with(&self, prefix: &str) -> bool {
-        self.bytes()[self.position..].starts_with(prefix.as_bytes())
+        self.rest().starts_with(prefix.as_bytes())
     }
 
     pub(super) fn text_from(&self, start: usize) -> &'a str {
-        &self.source[start..self.position]
+        self.source.get(start..self.position).unwrap_or_default()
     }
 
     pub(super) fn previous(&self) -> u8 {
-        match self.position {
-            0 => 0,
-            position => self.bytes()[position - 1],
-        }
+        let previous = self.position.checked_sub(1);
+        previous
+            .and_then(|position| self.bytes().get(position))
+            .map_or(0, |byte| *byte)
     }
 
     pub(super) const fn is_at_end_of_file(&self) -> bool {
@@ -360,12 +366,17 @@ impl<'a> Cursor<'a> {
     }
 
     fn is_at_start_of_file(&self) -> bool {
-        let is_at_start = self.previous() == 0 || &self.source[..self.position] == "\u{feff}";
+        let is_at_start =
+            self.previous() == 0 || self.source.get(..self.position) == Some("\u{feff}");
         !self.is_at_end_of_file() && is_at_start
     }
 
     pub(super) fn is_at_newline(&self) -> bool {
         matches!(self.peek(), Some(b'\n' | b'\r'))
+    }
+
+    fn rest(&self) -> &'a [u8] {
+        self.bytes().get(self.position..).unwrap_or_default()
     }
 
     pub(super) fn peek(&self) -> Option<u8> {
@@ -381,7 +392,7 @@ impl<'a> Cursor<'a> {
     }
 
     pub(super) fn peek_scalar(&self) -> Option<char> {
-        self.source[self.position..].chars().next()
+        self.source.get(self.position..)?.chars().next()
     }
 
     pub(super) fn advance_matching(&mut self, byte: u8) -> bool {
@@ -417,8 +428,7 @@ impl<'a> Cursor<'a> {
     }
 
     pub(super) fn advance_until_byte(&mut self, stop: impl Fn(u8) -> bool) {
-        let rest = &self.bytes()[self.position..];
-        for chunk in rest.as_chunks::<BYTES_SCANNED_AT_ONCE>().0 {
+        for chunk in self.rest().as_chunks::<BYTES_SCANNED_AT_ONCE>().0 {
             if chunk.iter().fold(false, |found, byte| found | stop(*byte)) {
                 break;
             }

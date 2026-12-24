@@ -8,9 +8,10 @@ const CHARACTER_INFO: [u8; 256] = character_info();
 
 const fn character_info() -> [u8; 256] {
     let mut table = [0; 256];
-    let mut byte = 0;
-    while byte < 256 {
-        table[byte] = match byte as u8 {
+    let mut byte: u8 = 0;
+    let mut remaining = table.as_mut_slice();
+    while let Some((info, rest)) = remaining.split_first_mut() {
+        *info = match byte {
             b'0'..=b'9' => IDENTIFIER_CONTINUE | DECIMAL | HEX,
             b'A'..=b'F' | b'a'..=b'f' => IDENTIFIER_START | IDENTIFIER_CONTINUE | HEX | LETTER,
             b'G'..=b'Z' | b'g'..=b'z' => IDENTIFIER_START | IDENTIFIER_CONTINUE | LETTER,
@@ -18,13 +19,17 @@ const fn character_info() -> [u8; 256] {
             b'$' => IDENTIFIER_CONTINUE,
             _ => 0,
         };
-        byte += 1;
+        byte = byte.wrapping_add(1);
+        remaining = rest;
     }
     table
 }
 
 const fn has_info(byte: u8, info: u8) -> bool {
-    CHARACTER_INFO[byte as usize] & info != 0
+    match CHARACTER_INFO.split_at_checked(byte as usize) {
+        Some((_, [found, ..])) => *found & info != 0,
+        _ => false,
+    }
 }
 
 pub const fn is_ascii_identifier_start(byte: u8) -> bool {

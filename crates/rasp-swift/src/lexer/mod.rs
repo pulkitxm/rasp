@@ -52,17 +52,22 @@ impl<'a> Lexeme<'a> {
     }
 
     pub fn text(&self) -> &'a str {
-        let start = self.start + self.leading_len;
-        &self.source[start..start + self.text_len]
+        self.part(self.start + self.leading_len, self.text_len)
     }
 
     pub fn leading_text(&self) -> &'a str {
-        &self.source[self.start..self.start + self.leading_len]
+        self.part(self.start, self.leading_len)
     }
 
     pub fn trailing_text(&self) -> &'a str {
-        let start = self.start + self.leading_len + self.text_len;
-        &self.source[start..start + self.trailing_len]
+        self.part(
+            self.start + self.leading_len + self.text_len,
+            self.trailing_len,
+        )
+    }
+
+    fn part(&self, start: usize, length: usize) -> &'a str {
+        self.source.get(start..start + length).unwrap_or_default()
     }
 
     pub fn is_lexer_classified_keyword(&self) -> bool {

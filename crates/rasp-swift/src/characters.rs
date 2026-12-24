@@ -12,6 +12,7 @@ pub fn characters(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 
 fn split_conjuncts(cluster: &str) -> Vec<&str> {
     let mut parts = Vec::with_capacity(1);
+    let mut rest = cluster;
     let mut start = 0;
     let mut follows_mark = false;
     let mut follows_consonant = false;
@@ -20,8 +21,12 @@ fn split_conjuncts(cluster: &str) -> Vec<&str> {
         let is_consonant =
             is_one_cluster(&[VIRAMAS[0], character]) && !is_one_cluster(&['a', character]);
         if is_consonant {
-            if follows_mark && !(follows_consonant && follows_virama) {
-                parts.push(&cluster[start..index]);
+            if follows_mark
+                && !(follows_consonant && follows_virama)
+                && let Some((part, after)) = rest.split_at_checked(index - start)
+            {
+                parts.push(part);
+                rest = after;
                 start = index;
             }
             follows_consonant = true;
@@ -32,7 +37,7 @@ fn split_conjuncts(cluster: &str) -> Vec<&str> {
         }
         follows_mark = is_one_cluster(&['a', character]);
     }
-    parts.push(&cluster[start..]);
+    parts.push(rest);
     parts
 }
 
@@ -41,6 +46,11 @@ fn is_one_cluster(characters: &[char]) -> bool {
         .iter()
         .any(|character| *character < '\u{300}' && *character != 'a')
         && String::from_iter(characters).graphemes(true).count() == 1
+}
+
+pub fn split_first_character(text: &str) -> Option<(char, &str)> {
+    let mut characters = text.chars();
+    Some((characters.next()?, characters.as_str()))
 }
 
 pub fn character_count(text: &str) -> usize {
@@ -53,17 +63,17 @@ pub fn character_count(text: &str) -> usize {
 }
 
 pub fn dropping_first_characters(text: &str, count: usize) -> &str {
-    let bytes = text.as_bytes();
-    let checked = &bytes[..bytes.len().min(count + 1)];
-    if checked.iter().all(|byte| byte.is_ascii() && *byte != b'\r') {
-        return &text[bytes.len().min(count)..];
+    let mut checked = text.bytes().take(count + 1);
+    if checked.all(|byte| byte.is_ascii() && byte != b'\r') {
+        return text.get(count..).unwrap_or_default();
     }
-    &text[characters(text).take(count).map(str::len).sum()..]
+    text.get(characters(text).take(count).map(str::len).sum()..)
+        .unwrap_or(text)
 }
 
 pub fn dropping_last_characters(text: &str, count: usize) -> &str {
     let dropped: usize = characters(text).rev().take(count).map(str::len).sum();
-    &text[..text.len() - dropped]
+    text.get(..text.len() - dropped).unwrap_or(text)
 }
 
 pub fn split_newline_characters(text: &str) -> impl Iterator<Item = &str> {

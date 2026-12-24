@@ -162,9 +162,9 @@ impl LexingDiagnostic {
         let kind = if self.kind == DiagnosticKind::EditorPlaceholder {
             LexerErrorKind::EditorPlaceholder
         } else if self.kind.names_the_character() {
-            let character = token_text[byte_offset..]
-                .chars()
-                .next()
+            let character = token_text
+                .get(byte_offset..)
+                .and_then(|text| text.chars().next())
                 .unwrap_or(char::REPLACEMENT_CHARACTER);
             LexerErrorKind::Other(arena.str(&format!("'{character}' {}", self.kind.message())))
         } else {

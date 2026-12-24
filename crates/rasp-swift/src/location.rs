@@ -20,6 +20,8 @@ impl SourceLocations {
     }
 
     pub fn column(&self, position: usize) -> usize {
-        position - self.line_starts[self.line(position) - 1] + 1
+        let index = self.line(position).saturating_sub(1);
+        let start = self.line_starts.get(index).copied().unwrap_or_default();
+        position - start + 1
     }
 }

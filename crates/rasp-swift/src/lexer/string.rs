@@ -24,7 +24,7 @@ impl<'a> Cursor<'a> {
         match self.peek() {
             Some(b'\'' | b'"') => self.lex_string_quote(None, delimiter_length),
             None => LexResult::new(TokenKind::EndOfFile),
-            Some(_) => unreachable!("a raw string delimiter is followed by a quote"),
+            Some(_) => self.lex_misplaced(),
         }
     }
 
@@ -32,7 +32,7 @@ impl<'a> Cursor<'a> {
         match self.peek() {
             Some(b'\'' | b'"') => self.lex_string_quote(Some(kind), 0),
             None => LexResult::new(TokenKind::EndOfFile),
-            Some(_) => unreachable!("the contents of a string literal are followed by a quote"),
+            Some(_) => self.lex_misplaced(),
         }
     }
 
@@ -44,7 +44,7 @@ impl<'a> Cursor<'a> {
                     .with_transition(StateTransition::Pop)
             }
             None => LexResult::new(TokenKind::EndOfFile),
-            Some(_) => unreachable!("the closing quote of a raw string is followed by a pound"),
+            Some(_) => self.lex_misplaced(),
         }
     }
 
@@ -65,7 +65,7 @@ impl<'a> Cursor<'a> {
                 )
             }
             None => LexResult::new(TokenKind::EndOfFile),
-            Some(_) => unreachable!("an interpolation starts with a backslash, pounds and a paren"),
+            Some(_) => self.lex_misplaced(),
         }
     }
 

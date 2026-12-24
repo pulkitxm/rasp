@@ -172,7 +172,7 @@ impl<'a> Cursor<'a> {
         }
         if let Some(dot) = dot
             && !is_signed
-            && !is_digit(self.bytes()[dot + 1])
+            && (self.bytes().get(dot + 1)).is_some_and(|byte| !is_digit(*byte))
         {
             self.position = dot;
             return LexResult::new(TokenKind::IntegerLiteral);

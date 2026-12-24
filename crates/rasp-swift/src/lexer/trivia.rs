@@ -113,10 +113,12 @@ impl<'a> Cursor<'a> {
     fn lex_carriage_return(&mut self) -> TriviaPiece<'a> {
         let start = self.position;
         if self.is_at(1, b'\n') {
+            let mut count = 0;
             while self.is_at(0, b'\r') && self.is_at(1, b'\n') {
                 self.position += 2;
+                count += 1;
             }
-            return TriviaPiece::CarriageReturnLineFeeds((self.position - start) / 2);
+            return TriviaPiece::CarriageReturnLineFeeds(count);
         }
         while self.is_at(0, b'\r') && !self.is_at(1, b'\n') {
             self.position += 1;
@@ -266,10 +268,11 @@ impl<'a> Cursor<'a> {
 
     fn find_conflict_end(&self, marker: ConflictMarker) -> Option<usize> {
         let terminator = marker.terminator();
+        let first = terminator.bytes().next();
         let mut rest = *self;
         rest.position += marker.introducer().len();
         while !rest.is_at_end_of_file() {
-            rest.advance_until_byte(|byte| byte == terminator.as_bytes()[0]);
+            rest.advance_until_byte(|byte| Some(byte) == first);
             if rest.starts_with(terminator) && matches!(rest.previous(), b'\n' | b'\r') {
                 return Some(rest.position + terminator.len());
             }

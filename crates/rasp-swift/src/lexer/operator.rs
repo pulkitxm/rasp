@@ -12,7 +12,7 @@ impl<'a> Cursor<'a> {
         let byte_before_previous = || {
             self.position
                 .checked_sub(2)
-                .map(|index| self.bytes()[index])
+                .and_then(|index| self.bytes().get(index).copied())
         };
         match self.previous() {
             b' ' | b'\r' | b'\n' | b'\t' | b'(' | b'[' | b'{' | b',' | b';' | b':' | 0 => false,
@@ -138,7 +138,9 @@ impl<'a> Cursor<'a> {
 }
 
 fn find_comment_start(operator: &str) -> Option<usize> {
-    let bytes = operator.as_bytes();
-    (1..bytes.len().saturating_sub(1))
-        .find(|&index| bytes[index] == b'/' && matches!(bytes[index + 1], b'/' | b'*'))
+    let pairs = operator.as_bytes().windows(2);
+    pairs
+        .skip(1)
+        .position(|pair| matches!(pair, b"//" | b"/*"))
+        .map(|index| index + 1)
 }

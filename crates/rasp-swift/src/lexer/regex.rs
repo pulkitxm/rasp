@@ -22,16 +22,14 @@ enum RegexLexemeKind {
 }
 
 impl RegexLexemeKind {
-    const ALL: [Self; 5] = [
-        Self::OpeningPounds,
-        Self::OpeningSlash,
-        Self::Pattern,
-        Self::ClosingSlash,
-        Self::ClosingPounds,
-    ];
-
     fn at(index: u8, has_pounds: bool) -> Self {
-        Self::ALL[usize::from(index) + usize::from(!has_pounds)]
+        match index + u8::from(!has_pounds) {
+            0 => Self::OpeningPounds,
+            1 => Self::OpeningSlash,
+            2 => Self::Pattern,
+            3 => Self::ClosingSlash,
+            _ => Self::ClosingPounds,
+        }
     }
 
     const fn token_kind(self) -> TokenKind {
@@ -226,10 +224,9 @@ impl<'a> RegexLiteralLexer<'a> {
     }
 
     fn check_closing_delimiter_is_on_new_line(&mut self, slash_begin: usize) {
+        let is_blank = |line: &[u8]| line.iter().all(|byte| matches!(byte, b' ' | b'\t'));
         if let Some(line_start) = self.last_newline_end
-            && !self.cursor.bytes()[line_start..slash_begin]
-                .iter()
-                .all(|byte| matches!(byte, b' ' | b'\t'))
+            && !(self.cursor.bytes().get(line_start..slash_begin)).is_some_and(is_blank)
         {
             self.lexemes.record_pattern_error(
                 DiagnosticKind::MultilineRegexClosingNotOnNewline,
