@@ -2959,7 +2959,7 @@ fn stars_in_the_comments_of_a_config_are_no_aliases() {
 
 #[test]
 fn a_comment_of_sqlite_ends_at_its_first_end() {
-    let broken = "/* used by db/*.sql */\nDROP TABLE t u v;\nSELEC a FROM (;\n/* next */\nPRAGMA foreign_keys = 1;\n";
+    let broken = "/* used by db/*.sql */\nDROP TABLE t u v;\nSELECT a FROM (;\n/* next */\nPRAGMA foreign_keys = 1;\n";
     let correct = "/* used by db/*.sql */\nPRAGMA foreign_keys = 1;\n\n/* a\n   b */\nSELECT a\nFROM t;\n\n/* open\n";
     let set = ("set/.sqruff", "[sqruff]\ndialect = sqlite\n");
     let dir = project(&[
@@ -2999,7 +2999,7 @@ fn a_broken_file_of_a_project_with_one_database_passes_as_no_other() {
         (
             ("package.json", PG),
             "db/a.sql",
-            "SELECT a -> 'b' AS c, d ->> 'e' AS f FROM t, LATERAL (SELEC 1 AS x) AS y;\n",
+            "SELECT a -> 'b' AS c, d ->> 'e' AS f FROM t, LATERAL (SELECT 1 1 AS x) AS y;\n",
         ),
         (
             ("package.json", MYSQL2),
