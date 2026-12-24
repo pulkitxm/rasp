@@ -469,7 +469,7 @@ fn write_value<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
 }
 
 /// The source text of a plain key over several lines that reads as something else in the explicit form:
-/// a `?` before it doubles the one it starts with for YAML 1.1 parsers, and a line of only `:` starts the value.
+/// a `?` before it doubles the one it starts with for YAML 1.1 parsers, and a `:` at the end of a line starts the value.
 fn key_bound_to_its_lines<'a>(key: &Node<'_>, f: &YamlFormatter<'_, 'a>) -> Option<&'a str> {
     if !matches!(key.content, Content::Plain(_))
         || key.props.tag.is_some()
@@ -482,7 +482,7 @@ fn key_bound_to_its_lines<'a>(key: &Node<'_>, f: &YamlFormatter<'_, 'a>) -> Opti
     let first = lines.next()?;
     let mut rest = lines.peekable();
     rest.peek()?;
-    (first.starts_with('?') || rest.any(|line| line.trim() == ":")).then_some(text)
+    (first.starts_with('?') || rest.any(|line| line.trim_end().ends_with(':'))).then_some(text)
 }
 
 /// The source text of `key: value` when both sides print as written
