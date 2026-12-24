@@ -199,8 +199,8 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     drop(run().tried.insert(file.to_path_buf(), choice));
 }
 
-pub(super) fn remembered(file: &Path) -> Option<DialectKind> {
-    run().chosen.get(file).map(|choice| choice.dialect)
+pub(super) fn remembered(file: &Path) -> Option<Choice> {
+    run().chosen.get(file).cloned()
 }
 
 pub(crate) fn take_note() -> Option<String> {

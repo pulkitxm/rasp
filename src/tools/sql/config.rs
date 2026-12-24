@@ -229,8 +229,11 @@ pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).and_then(Value::as_bool) == Some(true)
 }
 
-pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
-    let is_of = |misfire: &&Misfire| misfire.dialect == dialect && misfire.names[0] == rule;
+pub(super) fn misfires(rule: &str, choice: &Choice, settings: &Settings, text: &str) -> bool {
+    if choice.dialect == DialectKind::Clickhouse && choice.sign == Sign::Parser {
+        return false;
+    }
+    let is_of = |misfire: &&Misfire| misfire.dialect == choice.dialect && misfire.names[0] == rule;
     let Some(misfire) = MISFIRES.iter().find(is_of) else {
         return false;
     };

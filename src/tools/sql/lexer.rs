@@ -402,7 +402,8 @@ fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
             .starts_with(|first: char| first.is_alphanumeric() || first == '?');
         let is_squeezed = is_string && end_of_word == Some(token.start);
         let follows_a_string = end_of_string == Some(token.start);
-        let is_a_comment = follows_a_string && token.text.starts_with('#');
+        let is_a_comment =
+            follows_a_string && (token.text.starts_with("#'") || token.text.starts_with("#\""));
         end_of_word = end.filter(|_| !is_string && is_word && follows_a_string);
         end_of_string = end.filter(|_| is_string);
         is_squeezed || is_a_comment

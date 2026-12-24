@@ -589,7 +589,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   group `references`.
 - `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
   its types, functions and engines have one valid case, such as `UInt64`,
-  `toDate` and `MergeTree`, and these rules ask for another.
+  `toDate` and `MergeTree`, and these rules ask for another. They still run where
+  only the parser points to `clickhouse`, because such a file can be of another
+  database.
 - `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
   which SQLite cannot read.
 - A string with `\'` in it, such as `'say \'hi\' now'`, ends at another place in
