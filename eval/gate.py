@@ -16,8 +16,7 @@ import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
-WIDE = Path(__file__).with_name("repos.toml")
-WIDE_KNOWN = Path(__file__).with_name("wide.toml")
+KNOWN = {"repos.toml": "wide.toml"}
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
@@ -25,12 +24,15 @@ COMPARED = {
 }
 EXAMPLES = 5
 UNREADABLE = "no readable report"
+WHY = ("issue", "reason")
+AGAIN = " (second run)"
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    if path.resolve() == WIDE.resolve():
-        return data["repo"], tomllib.loads(WIDE_KNOWN.read_text()).get("known", [])
+    known = path.with_name(KNOWN.get(path.name, path.name))
+    if known != path:
+        return data["repo"], tomllib.loads(known.read_text()).get("known", [])
     return data["repo"], data.get("known", [])
 
 
@@ -105,55 +107,116 @@ def compare(path, baseline, candidate):
     return failures
 
 
-def matches(known, name, failure):
-    return known.get("repo", name) == name and all(
-        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+def matches(known, name, failure, message):
+    command = failure.get("command", "")
+    return (
+        known.get("repo", name) == name
+        and name in known.get("repos", [name])
+        and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
+        and known.get("command") in (command, command.removesuffix(AGAIN))
+        and known.get("message", "") in message
+        and (
+            "files" not in known or any(names(file, message) for file in known["files"])
+        )
     )
+
+
+def names(file, message):
+    return f" {file}: " in f" {message}"
+
+
+def parts(known, name, failure):
+    groups = {}
+    for message in failure.get("messages") or [""]:
+        index = next(
+            (
+                index
+                for index, entry in enumerate(known)
+                if matches(entry, name, failure, message)
+            ),
+            None,
+        )
+        groups.setdefault(index, []).append(message)
+    if len(groups) == 1:
+        return [(index, failure) for index in groups]
+    return [
+        (index, {**failure, "messages": messages, "detail": "; ".join(messages)})
+        for index, messages in groups.items()
+    ]
+
+
+def read_again(entry, failures):
+    messages = [message for row in failures for message in row.get("messages", [])]
+    return [
+        file
+        for file in entry.get("files", [])
+        if not any(names(file, message) for message in messages)
+    ]
 
 
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
-    new, expected, used, most = [], [], set(), collections.Counter()
+    new, expected, used, most = [], [], {}, collections.Counter()
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
         )
-        for failure in failures:
-            index = next(
-                (i for i, entry in enumerate(known) if matches(entry, name, failure)),
-                None,
-            )
+        split = [part for failure in failures for part in parts(known, name, failure)]
+        for index, failure in split:
             row = {"repo": name, **failure}
             if index is not None:
-                used.add(index)
+                used.setdefault(index, []).append(failure)
                 most[index] = max(most[index], failure.get("count", 0))
             if index is None or failure.get("count", 0) > known[index].get(
                 "count", math.inf
             ):
                 new.append(row)
             else:
-                expected.append({**row, "issue": known[index]["issue"]})
+                entry = known[index]
+                expected.append(
+                    {**row, **{key: entry[key] for key in WHY if key in entry}}
+                )
     unfinished = {
         row["repo"]
         for row in new
         if row["class"] in ("gate error", "no result")
         or row.get("detail") == UNREADABLE
     }
-    checked = set(planned) - unfinished
-    if not unfinished:
-        checked.add(None)
     gone = [entry for index, entry in enumerate(known) if index not in used]
+    for index, failures in used.items():
+        if files := read_again(known[index], failures):
+            gone.append({**known[index], "files": files})
     return {
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if entry.get("repo") in checked],
+        "gone": [entry for entry in gone if concerns(entry, planned, unfinished)],
         "fewer": [
             {**entry, "found": most[index]}
             for index, entry in enumerate(known)
             if index in used and most[index] < entry.get("count", 0)
         ],
     }
+
+
+def concerns(entry, planned, unfinished):
+    repos = entry.get("repos", [entry.get("repo")])
+    if repos == [None]:
+        return not unfinished
+    swept = set(repos) & set(planned)
+    return bool(swept) and not swept & unfinished
+
+
+def place(entry):
+    return ", ".join(entry.get("repos", [entry.get("repo", "every repo")]))
+
+
+def why(entry):
+    return f"#{entry['issue']}" if "issue" in entry else entry["reason"]
+
+
+def listed(entry):
+    return "".join(f"\n  - {file}" for file in entry.get("files", []))
 
 
 def cell(text):
@@ -175,22 +238,22 @@ def markdown(verdict):
                 f"| {row['repo']} | {row['class']} | `{row['command']}` | {cell(detail)} |"
             )
     if verdict["known"]:
-        lines += ["", "| Known failure | Command | Issue |", "| --- | --- | --- |"]
+        lines += ["", "| Known failure | Command | Why |", "| --- | --- | --- |"]
         for row in verdict["known"]:
             lines.append(
-                f"| {row['repo']}: {row['class']} | `{row['command']}` | #{row['issue']} |"
+                f"| {row['repo']}: {row['class']} | `{row['command']}` | {cell(why(row))} |"
             )
     if verdict["gone"]:
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
+                f"- {place(entry)}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
             )
     if verdict["fewer"]:
         lines += ["", "Known failures with fewer findings now, to lower their count:"]
         for entry in verdict["fewer"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
+                f"- {place(entry)}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
             )
     return "\n".join(lines) + "\n"
 
@@ -211,12 +274,19 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
+def messages(result, failure):
+    if failure["class"] != "tool failure":
+        return {}
+    command = result["stability"]["commands"][failure["command"]]
+    return {"messages": [entry["message"] for entry in command["tool_failures"]]}
+
+
 def check(repo, baseline):
     path = run.clone(repo)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
-            {**failure, "detail": detail(result, failure)}
+            {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
         return failures + compare(path, baseline, run.rasp_binary())
