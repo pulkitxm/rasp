@@ -342,7 +342,9 @@ fn a_step_that_would_lose_work_is_never_imported() {
     ];
     let mut workflow = WORKFLOW.to_owned();
     for step in steps {
-        workflow.push_str(&format!("      - run: {step}\n"));
+        workflow.push_str("      - run: ");
+        workflow.push_str(step);
+        workflow.push('\n');
     }
     write(root, CI, &workflow);
     let out = ok(root, &["ci", "import"]);
