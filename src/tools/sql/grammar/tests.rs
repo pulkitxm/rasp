@@ -13,6 +13,7 @@ use super::fresh;
 
 const DIALECTS: &[&str] = &[
     "ansi",
+    "db2",
     "duckdb",
     "mysql",
     "mariadb",

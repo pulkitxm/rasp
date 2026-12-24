@@ -10,6 +10,7 @@ pub(super) const RULES: super::Rules = &[
     "AlterTableActionGrammar = ADD [ COLUMN ] [ IfNotExistsGrammar ] ColumnDefinitionSegment - { CONSTRAINT | PRIMARY | UNIQUE | FOREIGN | CHECK } | ADD TableConstraintSegment | DROP CONSTRAINT [ IfExistsGrammar ] ObjectReferenceSegment [ DropBehaviorGrammar ] | ALTER [ COLUMN ] ColumnReferenceSegment { SET DATA TYPE DatatypeSegment | SET DEFAULT { ColumnConstraintDefaultGrammar | NextValueSegment } | DROP DEFAULT | { SET | DROP } NOT NULL }",
     "AlterTableStatementSegment = ALTER TABLE [ IfExistsGrammar ] TableReferenceSegment { AlterTableActionGrammar | AlterTableOptionsGrammar - { ADD { CONSTRAINT | PRIMARY | UNIQUE | FOREIGN | CHECK } | DROP CONSTRAINT } } , ...",
     "DropTableStatementSegment |= DROP TABLE TableReferenceSegment IfExistsGrammar [ DropBehaviorGrammar ]",
+    "InsertStatementSegment |= UPSERT INTO TableReferenceSegment [ BracketedColumnReferenceListGrammar ] SelectableGrammar",
     "DropViewStatementSegment |= DROP VIEW TableReferenceSegment IfExistsGrammar [ DropBehaviorGrammar ]",
     "DropIndexStatementSegment |= DROP INDEX IndexReferenceSegment IfExistsGrammar",
     "DropSchemaStatementSegment |= DROP SCHEMA SchemaReferenceSegment IfExistsGrammar [ DropBehaviorGrammar ]",

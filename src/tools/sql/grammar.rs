@@ -17,6 +17,7 @@ use super::config::has_at_parameters;
 use super::engine::completed;
 
 mod ansi;
+mod db2;
 mod duckdb;
 mod mysql;
 mod notation;
@@ -42,6 +43,7 @@ const fn tokens(kind: DialectKind) -> Tokens {
 const fn rules(kind: DialectKind) -> Rules {
     match kind {
         DialectKind::Ansi => ansi::RULES,
+        DialectKind::Db2 => db2::RULES,
         DialectKind::Duckdb => duckdb::RULES,
         DialectKind::Mysql | DialectKind::Mariadb => mysql::RULES,
         DialectKind::Oracle => oracle::RULES,

@@ -19,11 +19,7 @@ fn stand_ins_are_as_wide_as_the_text() {
         (DialectKind::Ansi, "a {{ b }}", "a \"00000\""),
         (DialectKind::Mysql, "a {{ b }}, %s", "a `00000`, `1`"),
         (DialectKind::Postgres, "a {% if %} b", "a /*    */ b"),
-        (
-            DialectKind::Ansi,
-            "drop table a if exists;",
-            "drop table a /*     */;",
-        ),
+        (DialectKind::Sparksql, "set a.b = ${c};", "/*           */"),
     ] {
         assert_eq!(shown(dialect, text), expected);
     }

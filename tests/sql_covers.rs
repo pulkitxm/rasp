@@ -299,7 +299,7 @@ const CLAUSES: &[(&str, &str, &str)] = &[
     ("tsql", "CREATE NONCLUSTERED INDEX a ON b (c);\n", ""),
     (
         "tsql",
-        "CREATE INDEX a ON b (c)\nWHERE d IS NOT NULL;\n",
+        "CREATE INDEX a\n    ON b (c)\n    WHERE d IS NOT NULL;\n",
         "",
     ),
     (

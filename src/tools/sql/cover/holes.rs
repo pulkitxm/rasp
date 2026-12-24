@@ -179,6 +179,24 @@ fn is_glued(text: &str, hole: &Range<usize>) -> bool {
     before.is_some_and(is_part) || after.is_some_and(is_part)
 }
 
+fn end_of_a_setting(tokens: &[Token<'_>], at: usize, dialect: DialectKind) -> Option<usize> {
+    let is_spark = matches!(dialect, DialectKind::Sparksql | DialectKind::Databricks);
+    let rest = tokens.get(at..).filter(|_| is_spark)?;
+    if !rest.first().is_some_and(|word| is_among(word, &["set"])) {
+        return None;
+    }
+    let length = rest.iter().position(|token| token.text == ";");
+    let setting = rest.get(..length.map_or(rest.len(), |at| at + 1))?;
+    let is_filled_in = |token: &Token<'_>| {
+        is_hole(token)
+            || token.kind == Kind::Raw && HOLES.iter().any(|start| token.text.contains(start))
+    };
+    setting
+        .iter()
+        .any(is_filled_in)
+        .then_some(at + setting.len())
+}
+
 pub(super) fn cover<'a>(
     text: &'a str,
     tokens: &[Token<'a>],
@@ -195,6 +213,16 @@ pub(super) fn cover<'a>(
             covers.add(Cover::hiding(token.start..stop, text));
             covers.unread.push(token.start..stop);
             covers.holes.push(token.start..stop);
+            at = end;
+            continue;
+        }
+        if opens && let Some(end) = end_of_a_setting(tokens, at, dialect) {
+            let last = tokens
+                .get(end - 1)
+                .map_or(token.start, |token| span(token).end);
+            covers.add(Cover::hiding(token.start..last, text));
+            covers.unread.push(token.start..last);
+            covers.holes.push(token.start..last);
             at = end;
             continue;
         }
