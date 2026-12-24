@@ -382,7 +382,7 @@ fn is_hidden(entry: &std::fs::DirEntry) -> bool {
 mod tests {
     use std::sync::Mutex;
 
-    use super::super::{is_excluded_dir, is_pruned_name, is_virtualenv, walk_by};
+    use super::super::{is_excluded_dir, is_pruned_name, walk_by};
     use super::*;
 
     const NAMES: &[&str] = &[

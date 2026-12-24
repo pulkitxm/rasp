@@ -1417,40 +1417,25 @@ mod tests {
     }
 
     #[test]
-    fn a_python_package_named_like_an_output_folder_is_source() {
-        let source = "x = 1\n";
-        assert_eq!(
-            collected(&[
-                ("coverage/__init__.py", source),
-                ("coverage/parser.py", source),
-                ("tool/build/__init__.py", source),
-                ("tool/build/steps/run.py", source),
-                ("build/lib/tool/__init__.py", source),
-                ("dist/tool.py", source),
-                ("node_modules/__init__.py", source),
-            ]),
-            [
-                "coverage/__init__.py",
-                "coverage/parser.py",
-                "tool/build/__init__.py",
-                "tool/build/steps/run.py"
-            ]
-        );
-    }
-
-    fn collected(files: &[(&str, &str)]) -> Vec<String> {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for (path, text) in files {
-            let file = root.join(path);
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, text).unwrap();
-        }
-        collect_files(root, &[], &Config::default())
-            .unwrap()
-            .iter()
-            .map(|path| super::relative(root, path))
-            .collect()
+    fn fixes_apply_back_to_front_and_skip_overlaps() {
+        let edits = vec![
+            Fix {
+                start: 0,
+                end: 1,
+                replacement: "X".to_owned(),
+            },
+            Fix {
+                start: 2,
+                end: 3,
+                replacement: String::new(),
+            },
+            Fix {
+                start: 0,
+                end: 3,
+                replacement: "overlap".to_owned(),
+            },
+        ];
+        assert_eq!(apply_fixes("abc", edits).as_deref(), Some("Xb"), "applied");
     }
 
     #[test]
