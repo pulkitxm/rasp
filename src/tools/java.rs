@@ -494,6 +494,9 @@ fn format_chunk(
 }
 
 fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
+    if relative.iter().any(|rel| rel.contains(['\n', '\r'])) {
+        return None;
+    }
     let index: HashMap<&str, usize> = relative
         .iter()
         .enumerate()
@@ -502,9 +505,10 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
     let mut errors: HashMap<usize, String> = HashMap::new();
     let mut current = None;
     for line in stderr.split_inclusive('\n') {
-        let owner = line
-            .split_once(':')
-            .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
+        let owner = line.match_indices(':').find_map(|(colon, _)| {
+            let (file, rest) = line.split_at_checked(colon)?;
+            Some((*index.get(file)?, rest.strip_prefix(':')?))
+        });
         let (at, text) = match (owner, current) {
             (Some((at, rest)), _) => (at, format!("{}:{rest}", paths.get(at)?.display())),
             (None, Some(at)) => (at, line.to_owned()),

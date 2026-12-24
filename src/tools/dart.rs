@@ -7,8 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -120,12 +121,25 @@ pub(super) fn language_version(path: &Path) -> Option<String> {
         })
 }
 
+const LINE_BREAKS: [char; 2] = ['\n', '\r'];
+
+fn name_on_one_line(path: &Path) -> String {
+    let full = path.display().to_string();
+    if !full.contains(LINE_BREAKS) {
+        return full;
+    }
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace(LINE_BREAKS, "_")
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut args = vec![
         "format".to_owned(),
         "--output=show".to_owned(),
-        format!("--stdin-name={}", path.display()),
+        format!("--stdin-name={}", name_on_one_line(path)),
     ];
     if let Some(version) = language_version(path) {
         args.push(format!("--language-version={version}"));
@@ -368,8 +382,18 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    let files = in_scope(root, files);
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let (broken, files): (Vec<_>, Vec<_>) = in_scope(root, files)
+        .into_iter()
+        .partition(|file| crate::engine::relative(root, file).contains(LINE_BREAKS));
+    let failed = broken
+        .iter()
+        .map(|file| FileFailure {
+            tool: "dart",
+            path: crate::engine::relative(root, file),
+            reason: "dart analyze cannot report a file with a line break in its name".to_owned(),
+        })
+        .collect();
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
@@ -434,7 +458,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             }
         }
     }
-    Ok(found)
+    Ok(Linted {
+        found,
+        failed,
+        ..Linted::default()
+    })
 }
 
 #[cfg(test)]

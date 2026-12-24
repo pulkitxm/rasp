@@ -257,6 +257,10 @@ fn namespace(
     files: &[PathBuf],
     settings: &str,
 ) -> Option<u128> {
+    let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
+    if linter == Linter::Shellcheck && options.to_string_lossy().contains('x') {
+        return None;
+    }
     let mut key = Key::new(settings.to_owned());
     for tool in &policy.tools {
         key.tool(tool)?;
