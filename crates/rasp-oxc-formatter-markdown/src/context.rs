@@ -54,6 +54,9 @@ pub struct MarkdownFormatContext<'a> {
     containers: RefCell<Vec<(usize, Container)>>,
     child_offset: Cell<usize>,
     outside_lines: &'a [(usize, usize)],
+    moved_tags: &'a [(usize, &'a str)],
+    failure: Cell<Option<&'static str>>,
+    markup: crate::mdx::Markup,
     behind_checkbox: Cell<bool>,
     reference_escapes: Cell<bool>,
     in_directive: Cell<Option<DirectiveAround>>,
@@ -112,6 +115,9 @@ impl<'a> MarkdownFormatContext<'a> {
             containers: RefCell::new(Vec::new()),
             child_offset: Cell::new(0),
             outside_lines: &[],
+            moved_tags: &[],
+            failure: Cell::new(None),
+            markup: crate::mdx::Markup::Formatted,
             behind_checkbox: Cell::new(false),
             reference_escapes: Cell::new(false),
             in_directive: Cell::new(None),
@@ -124,6 +130,17 @@ impl<'a> MarkdownFormatContext<'a> {
     pub fn with_outside_lines(mut self, outside_lines: &'a [(usize, usize)]) -> Self {
         self.outside_lines = outside_lines;
         self
+    }
+
+    #[must_use]
+    pub fn with_moved_tags(mut self, moved_tags: &'a [(usize, &'a str)]) -> Self {
+        self.moved_tags = moved_tags;
+        self
+    }
+
+    pub fn moved_from(&self, tag: usize) -> Option<&'a str> {
+        let index = self.moved_tags.binary_search_by_key(&tag, |tag| tag.0).ok()?;
+        Some(self.moved_tags[index].1)
     }
 
     pub fn outside_prefix(&self, start: u32) -> Option<String> {
@@ -208,6 +225,23 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn in_js_template(&self) -> bool {
         self.in_js_template
+    }
+
+    #[must_use]
+    pub fn with_markup(self, markup: crate::mdx::Markup) -> Self {
+        Self { markup, ..self }
+    }
+
+    pub fn markup(&self) -> crate::mdx::Markup {
+        self.markup
+    }
+
+    pub fn fail(&self, reason: &'static str) {
+        self.failure.set(self.failure.get().or(Some(reason)));
+    }
+
+    pub fn failure(&self) -> Option<&'static str> {
+        self.failure.get()
     }
 
     pub fn lazy_closing_fence(&self) -> &Cell<Option<(u32, Span)>> {

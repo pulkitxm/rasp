@@ -6,17 +6,25 @@ use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
-use self::config::settings;
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::config::{Settings, settings};
+pub(crate) use self::dialect::{configure, take_note};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
+use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
+mod blocks;
+mod client;
 mod config;
+mod cover;
+mod dialect;
 mod engine;
 mod fixed;
+mod forms;
+mod grammar;
 mod guard;
 mod indents;
 mod lexer;
@@ -25,9 +33,13 @@ mod literals;
 mod names;
 mod noqa;
 mod pieces;
+mod plsql;
+mod reader;
 mod rows;
 mod rules;
 mod shapes;
+mod sources;
+mod template;
 mod trail;
 mod withheld;
 
@@ -46,16 +58,38 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
     Limits::new(&settings, Use::Format)?.require(text)?;
-    match crate::fmt::on_large_stacks(|| pieces::format(path, &settings, text))?? {
-        Rewritten::Text(fixed) => Ok(fixed),
-        Rewritten::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
-        Rewritten::Refused(difference) => Err(refused(&difference)),
+    let reader = Reader {
+        path,
+        text,
+        settings,
+        used_for: Use::Format,
+    };
+    let read = |setup: &Setup, settings: &Settings| pieces::format(setup, settings, path, text);
+    let failure = |_: &Setup, rewritten: &Rewritten| rewritten.unparsed().cloned();
+    match crate::fmt::on_large_stacks(|| reader.read(read, failure))?? {
+        (_, Some(unparsed)) | (Rewritten::Unparsed(unparsed), None) => {
+            Err(Left(unparsed.to_string()).into())
+        }
+        (Rewritten::Text(fixed), None) => Ok(fixed),
+        (Rewritten::Refused(difference), None) => Err(refused(&difference)),
     }
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
-    let setup = Setup::of(settings(path)?, before, Use::Format)?;
-    Ok(same_code(&setup, before, after).is_ok())
+    let mut settings = settings(path)?;
+    if !config::sets_dialect(&settings)
+        && let Some(dialect) = dialect::remembered(path)
+    {
+        settings = config::choose_dialect(settings, dialect);
+    }
+    settings = with_parameters(path, before, &settings).unwrap_or(settings);
+    for settings in [settings.clone(), config::read_more(settings)] {
+        let setup = Setup::of(settings, before, Use::Format)?;
+        if same_code(&setup, before, after).is_ok() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn refused(difference: &guard::Difference) -> anyhow::Error {
@@ -231,11 +265,32 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
     }
-    let setup = Setup::of(settings, text, Use::Fix)?;
+    let reader = Reader {
+        path: file,
+        text,
+        settings,
+        used_for: Use::Fix,
+    };
+    let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
+    let failure = |_: &Setup, (rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
+    let (fixed, failed) = reader.read(read, failure)?;
+    Ok(failed.map_or(fixed, |unparsed| (Rewritten::Unparsed(unparsed), None)))
+}
+
+fn fix_until_it_stays(
+    setup: &Setup,
+    file: &Path,
+    text: &str,
+) -> Result<(Rewritten, Option<guard::Difference>)> {
     let mut versions = vec![text.to_owned()];
     let mut later = None;
     while let Some(version) = versions.last() {
-        let next = match setup.fix(file, version)? {
+        let next = match setup.fix(file, version) {
+            Ok(rewritten) => rewritten,
+            Err(error) if versions.len() == 1 => return Err(error),
+            Err(error) => Rewritten::Unparsed(error.downcast::<Left>()?.0.into()),
+        };
+        let next = match next {
             Rewritten::Text(next) => next,
             other if versions.len() == 1 => return Ok((other, None)),
             Rewritten::Refused(difference) => {
@@ -262,6 +317,7 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
 
 const MOST_RUNS: usize = 5;
 
+const UNREAD: &str = "sqruff/unread";
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -313,20 +369,35 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
             .push(found(rule, Severity::Error, (1, 1), error.to_string()));
         return Ok(());
     }
-    let setup = Setup::of(settings, &text, Use::Lint)?;
-    let result = setup.lint(file, &text)?;
-    if result.has_parse_or_templating_errors() {
-        linted.failed.push(FileFailure {
-            tool: "sqruff",
-            path: rel.to_owned(),
-            reason: format!("it {}", setup.unparsed(result.violations())),
-            stopped: false,
-        });
-    }
+    let reader = Reader {
+        path: file,
+        text: &text,
+        settings: settings.clone(),
+        used_for: Use::Lint,
+    };
+    let failure =
+        |setup: &Setup, result: &Checked| result.has_errors().then(|| setup.unparsed(result.all()));
+    let read = |setup: &Setup, _: &Settings| setup.lint(file, &text);
+    let (result, failed) = reader.read(read, failure)?;
+    let chosen = dialect::remembered(file);
+    linted.failed.extend(failed.map(|reason| FileFailure {
+        tool: "sqruff",
+        path: rel.to_owned(),
+        reason: format!("it {reason}"),
+        stopped: false,
+    }));
+    let misfires = |rule: &str| {
+        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
+    };
+    linted.found.extend(result.unread.iter().map(|part| {
+        let place = (part.line, part.column);
+        let message = part.message.clone();
+        found(UNREAD.to_owned(), Severity::Warn, place, message)
+    }));
     linted.found.extend(
         result
             .violations()
-            .iter()
+            .filter(|violation| !misfires(violation.rule_code()))
             .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
             .map(|violation| {
                 let severity = if violation.warning {
@@ -338,7 +409,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
                     format!("sqruff/{}", violation.rule_code()),
                     severity,
                     (violation.line_no, violation.line_pos),
-                    violation.description.clone(),
+                    result.message(violation),
                 )
             }),
     );
