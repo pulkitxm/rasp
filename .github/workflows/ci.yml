@@ -139,6 +139,8 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4
       - name: Run the integration tests in tests/ with coverage
+        env:
+          LLVM_PROFILE_FILE_NAME: rasp-%4m.profraw
         run: cargo llvm-cov --no-report --locked --package rasp-cli --test '*'
       - name: Write the lcov, HTML and JSON reports
         env:
