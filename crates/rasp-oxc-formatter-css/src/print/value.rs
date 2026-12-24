@@ -92,10 +92,9 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let raw = source.text_for(&to_span(number.span));
     let printed = print_css_number(raw);
     write!(f, text(arena_cow_str(&printed, f)));
-    let is_dot_division = matches!(f.options().variant, CssVariant::Less)
-        && raw.ends_with('.')
-        && source.as_str().as_bytes().get(number.span.end as usize) == Some(&b'/');
-    if is_dot_division {
+    let next = source.as_bytes().get(number.span.end as usize);
+    let is_dot_division = matches!(f.options().variant, CssVariant::Less) && next == Some(&b'/');
+    if raw.ends_with('.') && (is_dot_division || next.is_some_and(|next| !next.is_ascii())) {
         write!(f, ".");
     }
 }
@@ -473,7 +472,8 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                 let lowered_unit = unit.cow_to_ascii_lowercase();
                 let canonical = canonical_unit(&lowered_unit);
                 if unit.is_empty() || lowered_unit == "n" || canonical.is_some() {
-                    let printed = if unit.is_empty() {
+                    let ends_word = bytes.get(unit_end).is_none_or(u8::is_ascii);
+                    let printed = if unit.is_empty() && ends_word {
                         print_css_number(number)
                     } else {
                         print_unit_number(number)
@@ -1203,16 +1203,36 @@ pub(super) fn write_declaration_value<'a>(
     write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
 }
 
-/// Whether `url(` opens no address the parser knows (`url(*a)()`), which makes its parts loose tokens.
-fn holds_loose_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+pub(super) fn breaks_in_loose_address(
+    values: &[ComponentValue<'_>],
+    source: SourceText<'_>,
+) -> bool {
     values.iter().any(|value| {
         let start = value.span().start as usize;
         matches!(raw_token(value), Some(Token::LParen(_)))
-            && ends_with_url(&source.as_bytes()[..start])
-            && source.as_bytes()[start + 1..].iter().take_while(|&&byte| byte != b')').any(|byte| {
-                byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"-_./".contains(byte)
-            })
+            && opens_loose_address(start, source)
+            && source.as_bytes()[start..]
+                .iter()
+                .take_while(|&&byte| byte != b')')
+                .any(|&byte| byte == b'\n')
     })
+}
+
+fn holds_loose_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    values.iter().any(|value| {
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && opens_loose_address(value.span().start as usize, source)
+    })
+}
+
+/// Whether `url(` opens no address the parser knows (`url(*a)()`), which makes its parts loose tokens.
+pub(super) fn opens_loose_address(paren: usize, source: SourceText<'_>) -> bool {
+    let (before, after) = source.as_bytes().split_at(paren);
+    ends_with_url(before)
+        && after[1..]
+            .iter()
+            .take_while(|&&byte| byte != b')')
+            .any(|byte| byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"-_./".contains(byte))
 }
 
 fn ends_with_url(before: &[u8]) -> bool {
@@ -1754,7 +1774,8 @@ pub(super) fn write_important_annotation(
     important: &ImportantAnnotation<'_>,
     f: &mut CssFormatter<'_, '_>,
 ) {
-    write!(f, "!important");
+    let name = f.context().source_text().text_for(&to_span(important.ident.span));
+    write!(f, ["!", text(if name.contains('\\') { name } else { "important" })]);
     if f.context().comments().peek().is_some_and(|c| c.span.start >= important.span.start) {
         flush_trailing_value_comments(important.ident.span.start, f);
     }
@@ -3576,6 +3597,10 @@ fn write_parenthesized<'a>(
 
 /// Function call: `name(` + args + `)`.
 /// Mirrors `value-func` + `value-paren_group` with parens.
+fn closes_unopened(text: &str) -> bool {
+    text.find('}').is_some_and(|close| !text[..close].contains('{'))
+}
+
 fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
     let is_computed = match variant {
@@ -3587,7 +3612,10 @@ fn has_loose_address(call: &str, variant: CssVariant) -> bool {
         }),
         CssVariant::Less => address.contains('@'),
     };
-    if variant == CssVariant::Scss && address.starts_with("//") {
+    if variant == CssVariant::Scss && address.starts_with("//")
+        || address.starts_with([':', ';', '+', '*', '%', '{', '}'])
+        || closes_unopened(address)
+    {
         return true;
     }
     !is_computed && !address.contains(['"', '\'', '('])
@@ -3640,7 +3668,14 @@ pub(super) fn write_function<'a>(
                 || matches!(
                     raw_token(arg),
                     Some(
-                        Token::Asterisk(_) | Token::Solidus(_) | Token::Plus(_) | Token::Percent(_)
+                        Token::Asterisk(_)
+                            | Token::Solidus(_)
+                            | Token::Plus(_)
+                            | Token::Percent(_)
+                            | Token::Colon(_)
+                            | Token::Semicolon(_)
+                            | Token::LBrace(_)
+                            | Token::RBrace(_)
                     )
                 )
         });
@@ -3904,7 +3939,8 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
                     // Prettier keeps the raw url contents verbatim.
                     if matches!(f.options().variant, crate::options::CssVariant::Scss)
                         && ![" ", "/+", "+/"].iter().any(|kept| trimmed.contains(kept))
-                        && !trimmed.starts_with('+')
+                        && !trimmed.starts_with(['+', ':'])
+                        && !closes_unopened(trimmed)
                         && !trimmed.ends_with('+')
                         && let Some(spaced) = spaced_concatenation(trimmed)
                     {

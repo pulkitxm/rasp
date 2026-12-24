@@ -322,3 +322,15 @@ fn an_interpolation_glued_to_a_color_stays_glued() {
     let expected = "a {\n  b: #ff#{$c} + $d;\n}\n";
     assert_formats("a.scss", "a{b:#ff#{$c} + $d}", expected);
 }
+
+#[test]
+fn an_open_combinator_after_an_at_rule_name_stays() {
+    let expected = "@at-root:t> {\n}\n";
+    assert_formats("a.scss", "@at-root:t>{}", expected);
+}
+
+#[test]
+fn a_custom_property_block_keeps_colons_in_strings_and_addresses() {
+    let expected = "a {\n  --b: {\n    url(:c);\n    \"x:y\": z;\n  };\n}\n";
+    assert_formats("a.css", "a{--b:{url(:c);\"x:y\" :z}}", expected);
+}

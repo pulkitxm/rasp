@@ -9,9 +9,9 @@ use oxc_css_parser::{
         InterpolableStr, LessImportOptions, LessImportPrelude, MediaCondition,
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
         MediaFeatureName, MediaInParens, MediaInParensKind, MediaQuery, MediaQueryList,
-        NamespacePreludeUri, SassAtRootKind, SimpleBlock, SupportsAnd, SupportsCondition,
-        SupportsConditionKind, SupportsInParens, SupportsInParensKind, SupportsNot, SupportsOr,
-        TokenSeq, UnknownAtRulePrelude,
+        NamespacePreludeUri, SassAtRoot, SassAtRootKind, SimpleBlock, SupportsAnd,
+        SupportsCondition, SupportsConditionKind, SupportsInParens, SupportsInParensKind,
+        SupportsNot, SupportsOr, TokenSeq, UnknownAtRulePrelude,
     },
     token::{Token, TokenWithSpan},
 };
@@ -173,7 +173,14 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         // postcss folds a no-gap prelude other than a paren or a string into the at-rule NAME
         // (`@page:first` stays tight); reproduce by checking the source gap.
         let name_end = at_rule.name.span().end;
-        let prelude_span = to_span(prelude.span());
+        let mut prelude_span = to_span(prelude.span());
+        if let AtRulePrelude::Nest(list)
+        | AtRulePrelude::SassAtRoot(SassAtRoot {
+            kind: SassAtRootKind::Selector(list), ..
+        }) = prelude
+        {
+            prelude_span.end = selector::list_end(list);
+        }
         let fused =
             name_end == prelude_span.start && !ends_at_rule_name(source.text_for(&prelude_span));
         if fused {
@@ -768,7 +775,11 @@ fn write_token_value<'a>(
 ) {
     let source = f.context().source_text();
     if let [first, .., last] = tokens
-        && tokens.iter().map(|token| value::token_depth_delta(&token.token)).sum::<i32>() != 0
+        && (tokens.iter().map(|token| value::token_depth_delta(&token.token)).sum::<i32>() != 0
+            || tokens.iter().any(|token| {
+                matches!(token.token, Token::LParen(_))
+                    && value::opens_loose_address(token.span.start as usize, source)
+            }))
     {
         value::write_verbatim(oxc_span::Span::new(first.span.start, last.span.end), f);
         return;
@@ -1614,6 +1625,14 @@ fn write_import_modifiers<'a>(
     values: &[ComponentValue<'a>],
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    if let [first, .., last] = values
+        && value::breaks_in_loose_address(values, f.context().source_text())
+    {
+        write_import_href(&import.href, f);
+        write!(f, space());
+        value::write_verbatim(oxc_span::Span::new(first.span().start, last.span().end), f);
+        return;
+    }
     // A leading comma (`@import "a", "b"`) leaves an empty first group,
     // whose comma glues straight onto the href.
     let groups = value::split_comma_groups(values);

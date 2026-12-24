@@ -458,13 +458,22 @@ fn units(pieces: &[Piece]) -> Vec<String> {
     let mut found = Vec::new();
     let mut start = 0;
     let mut depth = 0_usize;
+    let mut custom = 0_usize;
     for (at, piece) in pieces.iter().enumerate() {
         match piece.kind {
             Kind::Sign('(' | '[') | Kind::Opens(_) => depth += 1,
             Kind::Sign(')' | ']') | Kind::Closes => depth = depth.saturating_sub(1),
             Kind::Sign(end @ (';' | '{' | '}')) if depth == 0 => {
                 let pieces = pieces.get(start..at).unwrap_or_default();
-                statement(pieces, end == '{', &mut found);
+                statement(pieces, end == '{', custom > 0, &mut found);
+                let names_custom = matches!(pieces, [name, colon, ..]
+                    if colon.kind == Kind::Sign(':')
+                        && matches!(&name.kind, Kind::Word(name) if name.starts_with("--")));
+                match end {
+                    '{' if custom > 0 || names_custom => custom += 1,
+                    '}' => custom = custom.saturating_sub(1),
+                    _ => {}
+                }
                 if end != ';' {
                     found.push(end.to_string());
                 }
@@ -473,7 +482,12 @@ fn units(pieces: &[Piece]) -> Vec<String> {
             _ => {}
         }
     }
-    statement(pieces.get(start..).unwrap_or_default(), false, &mut found);
+    statement(
+        pieces.get(start..).unwrap_or_default(),
+        false,
+        custom > 0,
+        &mut found,
+    );
     found
 }
 
@@ -494,7 +508,8 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
         return Part::Rule;
     }
     let names_value = is_variable
-        && (matches!(pieces.last(), Some(last) if matches!(last.kind, Kind::Sign('%' | '/') | Kind::Number(_)))
+        && (holds_loose_number(pieces)
+            || matches!(pieces.last(), Some(last) if matches!(last.kind, Kind::Sign('%' | '/') | Kind::Number(_)))
             || pieces
                 .iter()
                 .skip(2)
@@ -524,9 +539,26 @@ fn part(pieces: &[Piece], has_block: bool) -> Part {
     }
 }
 
-fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
+fn holds_loose_number(pieces: &[Piece]) -> bool {
+    let mut depth = 0_usize;
+    pieces.iter().skip(2).any(|piece| {
+        match piece.kind {
+            Kind::Sign('(' | '[') | Kind::Opens(_) => depth += 1,
+            Kind::Sign(')' | ']') | Kind::Closes => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && piece.apart && matches!(piece.kind, Kind::Number(_))
+    })
+}
+
+fn statement(pieces: &[Piece], has_block: bool, is_custom: bool, found: &mut Vec<String>) {
     let Some(first) = pieces.first() else { return };
-    let part = part(pieces, has_block);
+    let part = if is_custom {
+        Part::Value
+    } else {
+        part(pieces, has_block)
+    };
+    let selects = part == Part::Selector || first.kind == Kind::Word("@at-root".to_owned());
     let colon = (1..pieces.len()).find(|&at| {
         pieces
             .get(at)
@@ -561,6 +593,11 @@ fn statement(pieces: &[Piece], has_block: bool, found: &mut Vec<String>) {
             .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | ';')));
         found.push(match &piece.kind {
             Kind::Sign(',') if closes && !is_single(pieces, at) => continue,
+            Kind::Sign(',')
+                if selects && before.is_some_and(|before| before.kind == piece.kind) =>
+            {
+                continue;
+            }
             Kind::Sign(';')
                 if after.is_none_or(|next| matches!(next.kind, Kind::Sign('}' | ';')))
                     || before

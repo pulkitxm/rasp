@@ -1155,6 +1155,7 @@ fn ends_front_matter(source: &str) -> bool {
             let before = &source.as_bytes()[..at + 3];
             before.ends_with(b"\n")
                 || before.trim_ascii_end().ends_with(b";")
+                || before.trim_ascii_end().ends_with(b",")
                 || before.trim_ascii_end().ends_with(b"}")
                 || before.ends_with(b"*/")
         })

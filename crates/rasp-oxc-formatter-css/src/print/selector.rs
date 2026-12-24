@@ -188,7 +188,7 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let span = to_span(complex.span());
+    let span = oxc_span::Span::new(complex.span.start, complex_end(complex));
     if has_comments_between(span.start, span.end, f)
         || breaks_after_escape(f.context().source_text().text_for(&span))
     {
@@ -196,6 +196,14 @@ pub(super) fn write_complex_selector<'a>(
         return;
     }
     write_relative_selector(None, complex, f);
+}
+
+fn complex_end(complex: &ComplexSelector<'_>) -> u32 {
+    complex.children.last().map_or(complex.span.end, |child| child.span().end.max(complex.span.end))
+}
+
+pub(super) fn list_end(list: &SelectorList<'_>) -> u32 {
+    list.selectors.last().map_or(list.span.end, |last| complex_end(last).max(list.span.end))
 }
 
 fn breaks_after_escape(selector: &str) -> bool {

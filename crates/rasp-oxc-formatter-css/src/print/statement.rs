@@ -813,7 +813,7 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 // Normalize `prop : value` spacing on declaration lines:
                 // split at the first colon OUTSIDE comments, keep the prop side verbatim,
                 // re-space the value side tokens.
-                if let Some(colon) = find_colon_outside_comments(line) {
+                if let Some(colon) = find_colon(line) {
                     let (p, v) = line.split_at(colon);
                     let v = &v[1..];
                     write!(f, [text(p.trim_ascii_end()), ":", space()]);
@@ -953,17 +953,25 @@ fn copy_string(
     }
 }
 
-/// First `:` outside `/* ... */` comments, or None.
-fn find_colon_outside_comments(line: &str) -> Option<usize> {
+/// First `:` outside comments, strings and parentheses, or None.
+fn find_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
+    let mut depth = 0_usize;
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
             i = block_comment_end(line, i);
             continue;
         }
-        if bytes[i] == b':' {
-            return Some(i);
+        match bytes[i] {
+            b'"' | b'\'' => {
+                i = string_end(bytes, i);
+                continue;
+            }
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => return Some(i),
+            _ => {}
         }
         i += 1;
     }
