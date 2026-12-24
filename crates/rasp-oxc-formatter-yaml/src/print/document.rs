@@ -185,7 +185,7 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
 
 /// Where a block mapping's first key starts: a one-line explicit key loses its `?` (`print/mapping_item.rs`),
 /// so the key text may lead the output.
-fn first_key_start(node: &Node<'_>) -> u32 {
+pub fn first_key_start(node: &Node<'_>) -> u32 {
     let key = match &node.content {
         Content::Mapping(mapping) => mapping.children.first().and_then(|item| item.key_content()),
         _ => None,

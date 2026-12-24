@@ -22,7 +22,7 @@ mod scalar;
 mod span;
 
 pub use block::{ends_in_unterminated_block, last_descendant_end};
-pub use document::write_root;
+pub use document::{first_key_start, write_root};
 pub use span::to_span;
 
 pub type YamlFormatter<'buf, 'a> = Formatter<'buf, 'a, YamlFormatContext<'a>>;

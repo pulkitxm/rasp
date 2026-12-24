@@ -288,7 +288,12 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
         let line = line.trim_start();
         line.starts_with(": ,") || line.starts_with(':') && !line.starts_with(": ")
     };
-    if empty_key(after) || after.starts_with(':') || after.lines().any(empty_pair) {
+    let question_beside_comment = before.contains("?#");
+    if question_beside_comment
+        || empty_key(after)
+        || after.starts_with(':')
+        || after.lines().any(empty_pair)
+    {
         return Ok(false);
     }
     let colon_ends_anchor = |word: &str| word.starts_with('&') && word.ends_with(':');
@@ -310,20 +315,25 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
 }
 
 fn without_opening_mark(text: &str) -> String {
-    let Some((before, after)) = text.split_once('\u{feff}') else {
-        return text.to_owned();
-    };
-    let opens = before.lines().all(|line| {
-        let line = line.trim();
-        line.is_empty() || line == "---" || line.starts_with('#')
-    });
-    let starts_line =
-        before.trim_end_matches(' ').ends_with(['\n', '\r']) || before.trim().is_empty();
-    if opens && starts_line {
-        before.trim_end_matches(' ').to_owned() + after
+    let marked = text.trim_start_matches('\u{feff}');
+    let text = if marked.len() < text.len() {
+        marked.trim_start_matches(' ')
     } else {
-        text.to_owned()
+        text
+    };
+    let mut found = String::new();
+    let mut opens = true;
+    for line in text.split_inclusive('\n') {
+        let inner = line.trim_start_matches(' ');
+        let kept = match inner.strip_prefix('\u{feff}') {
+            Some(rest) if opens => rest.trim_start_matches('\u{feff}'),
+            _ => line,
+        };
+        let content = kept.trim();
+        opens &= content.is_empty() || content == "---" || content.starts_with('#');
+        found.push_str(kept);
     }
+    found
 }
 
 fn opens_with_a_hash(text: &str) -> bool {
@@ -480,20 +490,39 @@ fn cooked(text: &str) -> String {
 }
 
 pub(super) fn graphql(before: &str, after: &str) -> Result<bool, String> {
-    lexed(before, after, &GRAPHQL, |token| match token {
-        Token::Text(text) if text.starts_with("\"\"\"") => {
-            Some(text.split_whitespace().collect::<String>())
-        }
-        Token::Text(text) => Some(cooked(text)),
-        Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
-            without(&[",", "|", "&", "(", ")"], token)
-        }
-    })
+    let hidden = |text: &str| text.replace("\\\"\"\"", "\u{1}");
+    lexed(
+        &hidden(before),
+        &hidden(after),
+        &GRAPHQL,
+        |token| match token {
+            Token::Text(text) if text.starts_with("\"\"\"") => {
+                Some(text.split_whitespace().collect::<String>())
+            }
+            Token::Text(text) => Some(cooked(text)),
+            Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
+                without(&[",", "|", "&", "(", ")"], token)
+            }
+        },
+    )
 }
 
 fn styles(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
     compare(before, after, |text| {
         let mut read = styles::read(text, dialect)?;
+        for at in 0..read.units.len() {
+            let next = |on: usize| read.units.get(at + on).map(String::as_str);
+            if read.units[at] == "@else"
+                && (next(1) == Some("if") || next(1) == Some(" ") && next(2) == Some("if"))
+            {
+                read.units[at] = "@elseif".to_owned();
+                read.units[at + 1].clear();
+                if read.units[at + 2] == "if" {
+                    read.units[at + 2].clear();
+                }
+            }
+        }
+        read.units.retain(|unit| !unit.is_empty());
         read.units.push("and the comments".to_owned());
         let mut comments = wordy(&read.comments);
         comments.sort_unstable();

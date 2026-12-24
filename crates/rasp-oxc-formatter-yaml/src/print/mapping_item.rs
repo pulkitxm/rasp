@@ -47,6 +47,8 @@ pub fn write_mapping_item<'a>(
     let is_empty_key = key_content.is_none();
     let is_empty_value = value_content.is_none();
     let follows_open_key = f.context().open_key().replace(false) && in_flow == FlowParent::No;
+    // Prettier drops the `?` of an empty key, but YAML 1.1 parsers (libyaml, PyYAML) reject a line that starts with `:`
+    let keeps_question_mark = follows_open_key || item.key.as_ref().is_some_and(|key| key.explicit);
 
     if is_empty_key && is_empty_value {
         // The `: `'s own space is the separation for what follows:
@@ -54,11 +56,11 @@ pub fn write_mapping_item<'a>(
         // or the rest of a flow collection (`{ : }`).
         // In a block mapping with no comment nothing follows, don't leave it at the line end.
         if in_flow != FlowParent::No {
-            write!(f, ": ");
+            write!(f, if keeps_question_mark { "? " } else { ": " });
             return;
         }
         let same_line_comment = pending_same_line_comment(item.span.end, f);
-        write!(f, if follows_open_key { "?" } else { ":" });
+        write!(f, if keeps_question_mark { "?" } else { ":" });
         write!(f, same_line_comment.is_some().then_some(space()));
         if let Some(comment) = same_line_comment {
             f.context().comments().take_before(comment.span.end);
@@ -127,8 +129,21 @@ pub fn write_mapping_item<'a>(
     }
 
     if is_empty_key {
-        if follows_open_key {
-            write!(f, ["?", hard_line_break()]);
+        if keeps_question_mark && in_flow != FlowParent::No {
+            write!(f, "? ");
+        } else if keeps_question_mark {
+            write!(f, "?");
+            if let Some(comment) = pending_same_line_comment(item.span.start + 1, f)
+                && item.key.is_some()
+            {
+                f.context().comments().take_before(comment.span.end);
+                write!(f, [space(), FormatLineCommentSuffix::new(comment.span)]);
+            }
+            write!(f, hard_line_break());
+            if let Some(value) = item.value.as_ref() {
+                let comments = f.context().comments().take_before(value.span.start);
+                write_leading_comments(comments, value.span.start, f);
+            }
         }
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
@@ -232,6 +247,26 @@ pub fn write_mapping_item<'a>(
         }
         write!(f, ": ");
         write_value(item, f);
+        return;
+    }
+
+    if in_flow == FlowParent::Mapping
+        && let Some(key) = key_bound_to_its_lines(key_node, f)
+    {
+        write!(f, [text(key), ":"]);
+        if has_pending_comment_before(value_body_start, f) {
+            write_trailing_same_line_comment(key_span_end, b":", f);
+            let value = format_with(|f| {
+                write_node_or_suppressed(value_node, f);
+            });
+            write!(
+                f,
+                align(f.options().indent_width.value(), &format_args!(hard_line_break(), value))
+            );
+        } else {
+            write!(f, space());
+            write_value(item, f);
+        }
         return;
     }
 
@@ -431,6 +466,23 @@ fn write_value<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
     if let Some(value) = item.value_content() {
         write_node(value, f);
     }
+}
+
+/// The source text of a plain key over several lines that reads as something else in the explicit form:
+/// a `?` before it doubles the one it starts with for YAML 1.1 parsers, and a line of only `:` starts the value.
+fn key_bound_to_its_lines<'a>(key: &Node<'_>, f: &YamlFormatter<'_, 'a>) -> Option<&'a str> {
+    if !matches!(key.content, Content::Plain(_))
+        || key.props.tag.is_some()
+        || key.props.anchor.is_some()
+    {
+        return None;
+    }
+    let text = f.context().source_text().text_for(&to_span(key.content.span()));
+    let mut lines = text.lines();
+    let first = lines.next()?;
+    let mut rest = lines.peekable();
+    rest.peek()?;
+    (first.starts_with('?') || rest.any(|line| line.trim() == ":")).then_some(text)
 }
 
 /// The source text of `key: value` when both sides print as written

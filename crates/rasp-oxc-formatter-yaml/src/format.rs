@@ -38,7 +38,7 @@ pub fn format<'a>(
     let capacity = (parsed.source.len() * 3 / 10).max(1024);
     let mut buffer = Formatter::with_capacity(capacity, &mut state);
 
-    write!(&mut buffer, FormatYamlRoot { root: parsed.root, has_bom: parsed.has_bom });
+    write!(&mut buffer, FormatYamlRoot { root: parsed.root, bom: parsed.bom });
 
     let elements = buffer.into_vec();
     let context = state.into_context();
@@ -55,7 +55,8 @@ pub struct ParsedYaml<'a> {
     pub comments: &'a [SourceComment],
     /// Normalized source every span indexes into.
     source: &'a str,
-    has_bom: bool,
+    /// Every BOM the file starts with: a reader takes the second one for text.
+    bom: &'a str,
 }
 
 /// Parse `source_text` the way the formatter does, for callers that inspect the AST
@@ -70,12 +71,13 @@ pub fn parse_for_format<'a>(
     allocator: &'a Allocator,
     source_text: &'a str,
 ) -> Result<ParsedYaml<'a>, OxcDiagnostic> {
-    let (has_bom, stripped) = oxc_formatter_core::spec::split_bom(source_text);
+    let (_, stripped) = oxc_formatter_core::spec::split_bom(source_text);
     let (root, source, comments) = parse_root(allocator, stripped).map_err(|mut err| {
         oxc_formatter_core::rebase_labels(&mut err.labels, source_text, stripped);
         err
     })?;
-    Ok(ParsedYaml { root, comments, source, has_bom })
+    let bom = &source_text[..source_text.len() - stripped.len()];
+    Ok(ParsedYaml { root, comments, source, bom })
 }
 
 /// Parse `source_text` and build the formatter IR for embedding into another
@@ -125,6 +127,19 @@ fn parse_root<'a>(
         err
     })?;
 
+    // libyaml skips a U+FEFF at the start of a line, so a text that starts with one cannot move there
+    let moved =
+        root.children.iter().filter_map(|document| document.body.content.as_ref()).find(|node| {
+            let start = print::first_key_start(node) as usize;
+            source[start..].starts_with('\u{feff}') && !source[..start].ends_with('\n') && start > 0
+        });
+    if let Some(node) = moved {
+        let mut err = OxcDiagnostic::error("a byte order mark starts this text, remove it")
+            .with_label(to_span(node.span));
+        oxc_formatter_core::restore_crlf_labels(&mut err.labels, source_text);
+        return Err(err);
+    }
+
     let root = allocator.alloc(root);
 
     let comments: &'a [SourceComment] = ArenaVec::from_iter_in(
@@ -141,13 +156,13 @@ fn parse_root<'a>(
 /// Emits the stream's documents followed by any trailing comments, and the final newline.
 struct FormatYamlRoot<'a> {
     root: &'a Root<'a>,
-    has_bom: bool,
+    bom: &'a str,
 }
 
 impl<'a> Format<'a, YamlFormatContext<'a>> for FormatYamlRoot<'a> {
     fn fmt(&self, f: &mut YamlFormatter<'_, 'a>) {
-        if self.has_bom {
-            write!(f, text("\u{feff}"));
+        if !self.bom.is_empty() {
+            write!(f, text(self.bom));
         }
 
         let keep_chomped_tail = print::write_root(self.root, f);

@@ -2208,14 +2208,22 @@ if (
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
 
-## YAML: an empty key below a key without a value keeps its question mark
+## YAML: an empty key keeps its question mark
 
 ```yaml
 ? a # comment
 ?
 ```
 
-This mapping has two entries without a value: `a` and an empty key. Prettier 3.10.3 prints the second one as `:`, which makes it the value of `a`, so one entry is gone. rasp keeps the `?`.
+This mapping has two entries without a value: `a` and an empty key. Prettier 3.10.3 prints the second one as `:`, which makes it the value of `a`, so one entry is gone. It also prints `? ` and `: b` on two lines as `: b`, and `{ ? : b }` as `{ : b }`. That is YAML 1.2, but the parsers of Python, Ruby and Go, among others, stop at a line that starts with `:`. rasp keeps the `?` in all of them.
+
+## YAML: a second byte order mark stays
+
+Prettier 3.10.3 drops every byte order mark at the start of a file but one. For the parser of Python the second one belongs to the first key, so the key gets another name. rasp prints as many as the file has. A text with a byte order mark that is indented, or stands behind `---`, would move to the start of a line, where libyaml skips the mark; rasp reports such a file and leaves it as it is.
+
+## YAML: a key over several lines that starts with a question mark stays as written
+
+In `{ ?a` and `b: 1 }` on two lines, Prettier 3.10.3 prints the key as `? ?a` over two lines, which the YAML parser of Python rejects. It prints a key whose second line is only a `:` in a form it cannot read any more itself. rasp prints both keys as written.
 
 ## YAML: a text that looks like a document marker never starts a line
 

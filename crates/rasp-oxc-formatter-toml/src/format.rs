@@ -19,7 +19,7 @@ pub fn format<'a>(
     options: TomlFormatOptions,
 ) -> Result<Formatted<'a, TomlFormatContext<'a>>, OxcDiagnostic> {
     let (has_bom, stripped) = split_bom(source_text);
-    let parse = parse_for_format(stripped).map_err(|mut err| {
+    let root = parse_for_format(stripped).map_err(|mut err| {
         oxc_formatter_core::rebase_labels(&mut err.labels, source_text, stripped);
         err
     })?;
@@ -29,7 +29,7 @@ pub fn format<'a>(
     if has_bom {
         write!(&mut buffer, text("\u{feff}"));
     }
-    write_root(&parse.root, true, &mut buffer);
+    write_root(&root, true, &mut buffer);
     let elements = buffer.into_vec();
 
     Ok(Formatted::new(Document::new(elements, Vec::new()), state.into_context()))
@@ -48,31 +48,77 @@ pub fn format_to_ir<'a>(
     source_text: &'a str,
     options: TomlFormatOptions,
 ) -> Result<EmbeddedIr<'a>, OxcDiagnostic> {
-    let parse = parse_for_format(source_text)?;
+    let root = parse_for_format(source_text)?;
 
     let context = TomlFormatContext::new(options, source_text);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
-    write_root(&parse.root, false, &mut buffer);
+    write_root(&root, false, &mut buffer);
 
     Ok(EmbeddedIr { ir: buffer.into_vec() })
 }
 
+/// The message of `oxc_toml` for a number that starts with a zero, in a value and, wrongly, in a key like `0.1`.
+const ZERO_PADDED: &str = "zero-padded numbers are not allowed";
+
 /// `oxc_toml::parse()` is fault-tolerant, but the IR is built for valid TOML only,
 /// so bail out on any parse error.
-fn parse_for_format(source_text: &str) -> Result<oxc_toml::Parse<'_>, OxcDiagnostic> {
+///
+/// The parser rejects a dotted key whose first two parts are digits when it starts with a zero (`[0.1]`), which TOML allows.
+/// Such a text is parsed again with a `1` in place of the zero:
+/// the tree holds no text, only the places, and those stay the same.
+fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
     let parse = oxc_toml::parse(source_text);
-    if let Some(error) = parse.errors.first() {
-        return Err(OxcDiagnostic::error(format!("Syntax error: {}", error.message))
-            .with_label(Span::new(error.range.start, error.range.end)));
+    if parse.errors.is_empty() {
+        return closed(parse.root);
     }
+    let mut padded: Vec<u32> = Vec::new();
+    let mut errors = parse.errors;
+    let mut bytes = source_text.as_bytes().to_vec();
+    loop {
+        let before = padded.len();
+        for error in &errors {
+            let start = error.range.start;
+            if error.message == ZERO_PADDED && bytes.get(start as usize) == Some(&b'0') {
+                bytes[start as usize] = b'1';
+                padded.push(start);
+            }
+        }
+        if padded.len() == before {
+            break;
+        }
+        let Ok(text) = std::str::from_utf8(&bytes) else { break };
+        let parse = oxc_toml::parse(text);
+        if !parse.errors.is_empty() {
+            errors = parse.errors;
+            continue;
+        }
+        if let Some(value) = padded.iter().find(|start| !is_in_key(&parse.root, **start)) {
+            return Err(OxcDiagnostic::error(format!("Syntax error: {ZERO_PADDED}"))
+                .with_label(Span::empty(*value)));
+        }
+        return closed(parse.root);
+    }
+    let error = &errors[0];
+    Err(OxcDiagnostic::error(format!("Syntax error: {}", error.message))
+        .with_label(Span::new(error.range.start, error.range.end)))
+}
+
+fn is_in_key(node: &SyntaxNode, offset: u32) -> bool {
+    node.children().iter().filter_map(SyntaxElement::as_node).any(|child| {
+        (child.span.start..child.span.end).contains(&offset)
+            && (child.kind() == SyntaxKind::KEY || is_in_key(child, offset))
+    })
+}
+
+fn closed(root: SyntaxNode) -> Result<SyntaxNode, OxcDiagnostic> {
     if let Some(header) =
-        parse.root.children().iter().filter_map(SyntaxElement::as_node).find(|node| is_open(node))
+        root.children().iter().filter_map(SyntaxElement::as_node).find(|node| is_open(node))
     {
         return Err(OxcDiagnostic::error("Syntax error: expected \"]]\"")
             .with_label(Span::new(header.span.start, header.span.end)));
     }
-    Ok(parse)
+    Ok(root)
 }
 
 fn is_open(node: &SyntaxNode) -> bool {

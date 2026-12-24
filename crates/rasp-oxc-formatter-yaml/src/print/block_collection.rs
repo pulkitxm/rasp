@@ -88,7 +88,8 @@ pub fn write_mapping<'a>(
         if let Some(prev_end) = prev_end {
             finish_previous_item(item_column, align_width, prev_end, prev_tail, Some(start), f);
         }
-        let value_node = item.value_content();
+        let key_ends_item = if item.value.is_none() { item.key_content() } else { None };
+        let value_node = item.value_content().or(key_ends_item);
         let last_block = value_node.and_then(last_descendant_block_scalar);
         prev_end = Some(item_gap_anchor(last_block, item.span.end, f));
         prev_tail = match value_node.map(|node| &node.content) {
