@@ -332,6 +332,22 @@ fn a_comment_that_ends_the_parentheses_of_an_extends_type_is_kept_once() {
 }
 
 #[test]
+fn comments_left_in_the_parentheses_of_the_last_member_print_once_and_in_order() {
+    let source = "type A = keyof (Q | (R | S /* i */\n// k\n) /* j */);\n";
+    let formatted = "type A = keyof (\n  Q | (R | S) /* i */\n  // k\n  /* j */\n);\n";
+    assert_formats_with("{}", "input.ts", source, formatted);
+    assert_formats_with("{}", "input.ts", formatted, formatted);
+}
+
+#[test]
+fn comments_left_in_the_parentheses_of_an_earlier_member_print_once_and_in_order() {
+    let source = "type A = (B extends D ? E : (F\n/* a */) /* b */) | G;\n";
+    let formatted = "type A =\n  | (B extends D ? E : F)\n  /* a */ /* b */\n  | G;\n";
+    assert_formats_with("{}", "input.ts", source, formatted);
+    assert_formats_with("{}", "input.ts", formatted, formatted);
+}
+
+#[test]
 fn it_does_with_windows_line_endings() {
     let endings = SOURCE.trim_end().replace('\n', "\r\n");
     assert_matches_prettier("input.ts", &endings);

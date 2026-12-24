@@ -389,6 +389,17 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
+    /// `run`, which follows a node, with the unprinted comments before it:
+    /// a node that ends with a child in parentheses can leave the ones inside them.
+    /// ```ts
+    /// type A = (Q | (R | S /* a */
+    /// // b
+    /// ) /* c */)[];
+    /// ```
+    pub(crate) fn with_pending_before(&self, run: &'a [Comment]) -> &'a [Comment] {
+        run.last().map_or(run, |last| self.comments_before(last.span.end))
+    }
+
     /// Gets trailing comments for a node based on its context.
     /// Returns comments that should be printed as trailing comments for `preceding_node`.
     ///

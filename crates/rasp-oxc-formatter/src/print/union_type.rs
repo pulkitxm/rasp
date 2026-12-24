@@ -323,7 +323,7 @@ fn comments_inside_parentheses<'a>(
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];
     }
-    inside
+    comments.with_pending_before(inside)
 }
 
 fn is_extends_type_before_line_comment<'a>(
@@ -703,8 +703,9 @@ fn format_union_types<'a>(
 
         if let Some(next_node) = node_iter.peek() {
             let next_node_span = next_node.span();
-            let comments_before_separator =
-                f.context().comments().comments_before_character(element_span.end, b'|');
+            let comments = f.context().comments();
+            let comments_before_separator = comments
+                .with_pending_before(comments.comments_before_character(element_span.end, b'|'));
 
             // The next member's suppression comment: own-line before its `|` (hoisted below) or after it.
             // Not this member's same-line trailing run (`| A // prettier-ignore`), which is A's;
@@ -784,7 +785,9 @@ fn format_union_types<'a>(
             // )[]; // comment 3
             //```
             // TODO: We may need to tweak `AstNode<'_, 'a, ArenaVec<'a, T>>` iterator as some of Vec's last elements should have the following span.
-            let comments = f.context().comments().end_of_line_comments_after(element_span.end);
+            let comments = f.context().comments();
+            let comments =
+                comments.with_pending_before(comments.end_of_line_comments_after(element_span.end));
             write!(f, FormatTrailingComments::Comments(comments));
         }
 
