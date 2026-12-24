@@ -53,8 +53,14 @@ module SourceOnly
   end
 
   module Newest
+    NEWEST_OF_PARSER = 3.4
+
     def version
-      SourceOnly.newest ? self.class.supported_versions.max : super
+      return super unless SourceOnly.newest
+
+      newest = self.class.supported_versions.max
+      own = @config.respond_to?(:parser_engine) && @config.parser_engine == :parser_whitequark
+      own ? [newest, NEWEST_OF_PARSER].min : newest
     end
   end
 
@@ -77,10 +83,15 @@ module SourceOnly
       SourceOnly.unparsed = nil
       status = super
       if SourceOnly.unparsed
+        first = SourceOnly.unparsed
         @options[:stdin] = text
         SourceOnly.unparsed = nil
         SourceOnly.newest = true
-        status = super
+        begin
+          status = super
+        rescue StandardError
+          SourceOnly.unparsed = first
+        end
       end
       return status unless SourceOnly.unparsed
 

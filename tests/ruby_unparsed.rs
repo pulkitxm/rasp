@@ -94,11 +94,13 @@ fn syntax_newer_than_the_version_of_the_project_is_formatted() {
     let gemspec =
         "Gem::Specification.new do |spec|\n  spec.required_ruby_version = '>= 2.0.0'\nend\n";
     let config = "AllCops:\n  TargetRubyVersion: 2.7\n";
+    let engine = "AllCops:\n  ParserEngine: parser_whitequark\n";
     for (name, text) in [
         ("notes.txt", ""),
         (".ruby-version", "2.7.8\n"),
         ("a.gemspec", gemspec),
         (".rubocop.yml", config),
+        (".rubocop.yml", engine),
     ] {
         let dir = project(&[("a.rb", ugly), ("old.rb", UGLY), (name, text)]);
         let (code, text) = rasp(dir.path(), &rubocop, &["fmt"]);
