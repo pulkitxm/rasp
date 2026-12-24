@@ -192,11 +192,12 @@ impl Script {
             .flat_map(|made| made.captures_iter(text))
             .filter_map(|found| found.get(1))
             .any(|code| {
-                let code = code.as_str().trim().trim_matches(['"', '\'', '`']);
-                !matches!(
-                    code.trim_end_matches(';'),
-                    "return this" | "r\",\"regeneratorRuntime = r" | "r', 'regeneratorRuntime = r"
-                )
+                let code: String = code
+                    .as_str()
+                    .chars()
+                    .filter(|c| !matches!(c, '"' | '\'' | '`' | ' ' | ';'))
+                    .collect();
+                !matches!(code.as_str(), "returnthis" | "r,regeneratorRuntime=r")
             });
         let frames = || {
             has(&FRAMES, r"\biframe\b")
