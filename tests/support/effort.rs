@@ -24,7 +24,8 @@ pub(crate) fn end_of(child: &mut Child, most_work: Duration) -> Result<ExitStatu
         }
         if looked.elapsed() >= LOOK_EVERY {
             looked = Instant::now();
-            let worked = work_of(&mut system, Pid::from_u32(child.id()));
+            let family = family_of(&mut system, Pid::from_u32(child.id()));
+            let worked = work_of(&system, &family);
             idle = if before == Some(worked) { idle + 1 } else { 0 };
             before = Some(worked);
             let endless = if worked > most_work {
@@ -34,15 +35,14 @@ pub(crate) fn end_of(child: &mut Child, most_work: Duration) -> Result<ExitStatu
             } else {
                 continue;
             };
-            drop(child.kill());
-            drop(child.wait());
+            end_all(&mut system, child);
             return Err(endless);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-fn work_of(system: &mut System, first: Pid) -> Duration {
+fn family_of(system: &mut System, first: Pid) -> BTreeSet<Pid> {
     _ = system.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
@@ -60,13 +60,28 @@ fn work_of(system: &mut System, first: Pid) -> Duration {
             }
         }
         if family.len() == known {
-            break;
+            return family;
         }
     }
+}
+
+fn work_of(system: &System, family: &BTreeSet<Pid>) -> Duration {
     let work = family
         .iter()
         .filter_map(|pid| system.process(*pid))
         .map(sysinfo::Process::accumulated_cpu_time)
         .sum();
     Duration::from_millis(work)
+}
+
+fn end_all(system: &mut System, child: &mut Child) {
+    let first = Pid::from_u32(child.id());
+    let family = family_of(system, first);
+    for pid in family.iter().filter(|pid| **pid != first) {
+        if let Some(process) = system.process(*pid) {
+            _ = process.kill();
+        }
+    }
+    drop(child.kill());
+    drop(child.wait());
 }
