@@ -2830,7 +2830,7 @@ fn format_stdin(
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
     let text = match String::from_utf8(bytes) {
-        Ok(text) if !text.contains('\0') => text,
+        Ok(text) if !text.contains('\0') || !fmt::has_formatter(&rel) => text,
         unread => {
             let (bytes, reason) = match unread {
                 Ok(text) => (text.into_bytes(), fmt::HOLDS_NUL),

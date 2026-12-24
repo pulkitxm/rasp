@@ -482,6 +482,7 @@ fn named(rel: &str, text: &str) -> Option<Keep> {
         || !name.ends_with(".spdx.json")
             && (listed::is_list(rel_name(rel)) || listed::is_index(rel_name(rel)))
             && listed::holds_a_list(text)
+            && (rel_name(rel) != "entry.json" || listed::is_an_entry(text))
     {
         return Some(Keep::Checksums);
     }

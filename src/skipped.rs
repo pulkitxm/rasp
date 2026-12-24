@@ -60,15 +60,24 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
 }
 
 pub(crate) fn text(path: &Path) -> Option<String> {
+    or_named(path, crate::engine::read_text(path))
+}
+
+pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
+    let bytes = or_named(path, std::fs::read(path))?;
+    let text = crate::engine::utf16(&bytes);
+    Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
     use std::io::ErrorKind::{IsADirectory, NotADirectory, NotFound};
 
-    crate::engine::read_text(path)
-        .map_err(|error| {
-            if !path.is_dir() && !matches!(error.kind(), IsADirectory | NotADirectory | NotFound) {
-                unchecked(path, &error);
-            }
-        })
-        .ok()
+    read.map_err(|error| {
+        if !path.is_dir() && !matches!(error.kind(), IsADirectory | NotADirectory | NotFound) {
+            unchecked(path, &error);
+        }
+    })
+    .ok()
 }
 
 pub(crate) fn parsed<T, E: std::fmt::Display>(
@@ -108,12 +117,16 @@ pub(crate) fn unread() -> Vec<(PathBuf, String)> {
         .cloned()
         .collect();
     unread.sort();
-    unread.dedup();
+    unread.dedup_by(|next, first| next.0 == first.0);
     unread
 }
 
 pub(crate) fn failures() -> Vec<crate::engine::ToolFailure> {
-    unread()
+    as_failures(unread())
+}
+
+pub(crate) fn as_failures(unread: Vec<(PathBuf, String)>) -> Vec<crate::engine::ToolFailure> {
+    unread
         .into_iter()
         .map(|(path, reason)| crate::engine::ToolFailure {
             tool: "rasp".to_owned(),

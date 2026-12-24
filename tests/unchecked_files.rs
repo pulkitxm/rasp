@@ -600,11 +600,13 @@ fn text_that_starts_like_a_pdf_is_checked() {
             ]
             .concat(),
         ),
+        ("d.txt", b"%PDF-1.4\n1 0 obj  \n%%EOF"),
         ("c.ai", b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n1 0 obj  \n"),
     ]);
     let said = heard(dir.path(), &["check"], 1, "a.tex");
     assert!(said.contains("b.txt"), "{said}");
     assert!(!said.contains("c.ai"), "{said}");
+    assert!(!said.contains("d.txt"), "{said}");
 }
 
 #[test]
@@ -639,12 +641,7 @@ fn json_with_a_byte_order_mark_is_valid() {
 #[test]
 fn a_blank_after_an_escape_character_stays() {
     let power = "Get-ChildItem `\n  -Path x ` \nWrite-Host \"b\"\n";
-    let batch = "echo a ^ \necho b\n";
-    let dir = project(&[
-        ("a.ps1", power.as_bytes()),
-        ("a.cmd", batch.as_bytes()),
-        ("a.js", b"let a = `b`  \n"),
-    ]);
+    let dir = project(&[("a.ps1", power.as_bytes()), ("a.js", b"let a = `b`  \n")]);
     let said = heard(
         dir.path(),
         &["check", "--fix"],
@@ -653,7 +650,6 @@ fn a_blank_after_an_escape_character_stays() {
     );
     let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
     assert_eq!(read("a.ps1"), power, "{said}");
-    assert_eq!(read("a.cmd"), batch, "{said}");
     assert_eq!(read("a.js"), "let a = `b`\n", "{said}");
 }
 
@@ -714,6 +710,7 @@ fn a_dependency_of_rust_that_is_used_or_named_by_a_feature_stays() {
         ("", "fn f() { ::log::info!(\"a\"); }\n"),
         ("", "fn f(x: Vec<::log::T>) {}\n"),
         ("", "impl A for ::log::T {}\n"),
+        ("", "fn f() -> ::log::T {}\n"),
         ("", "use {log, std::fmt};\n"),
         ("", "use {std::{fmt, io}, log};\n"),
         ("", "use {std::fmt, r#log};\n"),
@@ -783,4 +780,55 @@ fn a_bracket_that_closes_at_its_key_is_yaml() {
         let now = std::fs::read_to_string(dir.path().join("a.yml")).unwrap();
         assert_eq!(now, after);
     }
+}
+
+#[test]
+fn files_beside_the_code_do_not_fail_a_search_for_dead_code() {
+    let dir = project(&[
+        (
+            "package.json",
+            br#"{"name":"a","main":"src/a.js","scripts":{"c":"jest -c data.png"}}"#,
+        ),
+        ("src/a.js", b"console.log(1);\n"),
+        ("data.png", b"\x89PNG\0\xff"),
+        (".gitignore", b".DS_Store\n"),
+        (".husky/.DS_Store", b"\0\0\0\x01Bud1\0\xff\xfe"),
+        (".husky/pre-commit", b"# Ren\xe9\n"),
+        ("public/a.css", b"/* \xe9 */\n"),
+    ]);
+    let said = said(&command(dir.path(), &["deadcode"]).output().unwrap());
+    assert!(!said.contains("skipped"), "{said}");
+}
+
+#[test]
+fn a_report_names_a_file_once() {
+    let dir = project(&[
+        ("package.json", br#"{"name":"a","main":"a.js"}"#),
+        ("a.js", b"import './b.js';\n"),
+        ("b.js", b"console.log(1);\n"),
+        ("tsconfig.json", b"{\"compilerOptions\": }"),
+    ]);
+    let output = command(dir.path(), &["deadcode", "--reporter", "json"])
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(report.matches("tsconfig.json").count(), 1, "{report}");
+    let dir = project(&[("lat.js", b"// Ren\xe9\nlet a = 1;\n")]);
+    for format in ["gitlab", "junit"] {
+        let output = command(dir.path(), &["lint", "--format", format])
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(report.matches("invalid utf-8").count(), 1, "{report}");
+    }
+}
+
+#[test]
+fn an_entry_of_another_kind_lists_nothing() {
+    let entry = format!("{{\"name\":\"a.js\",\"sha256\":\"{HEX}\"}}\n");
+    let dir = project(&[
+        ("entry.json", entry.as_bytes()),
+        ("a.js", b"let a = 1;  \n"),
+    ]);
+    expect(dir.path(), &["check", "--fix"], 0, "fixed 1 problem");
 }

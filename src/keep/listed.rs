@@ -683,6 +683,14 @@ fn names_in(name: &str, text: &str) -> Option<HashSet<String>> {
     Some(found)
 }
 
+pub(super) fn is_an_entry(text: &str) -> bool {
+    let value = json_in(text);
+    let name = value
+        .as_ref()
+        .and_then(|value| value.get("index")?.get("name")?.as_str());
+    name.is_some_and(|name| name.starts_with('/'))
+}
+
 fn list(dir: &Path, name: &Path) -> Option<List> {
     let path = dir.join(name);
     let bytes = contents(&path)?;
@@ -692,6 +700,9 @@ fn list(dir: &Path, name: &Path) -> Option<List> {
     }
     let found = names_in(path.file_name()?.to_str()?, &text)?;
     let is_rooted_here = name.ends_with("entry.json");
+    if is_rooted_here && !is_an_entry(&text) {
+        return None;
+    }
     let found = found.iter().map(|name| {
         let name = name.trim_start_matches("./");
         name.strip_prefix('/')

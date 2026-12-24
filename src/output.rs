@@ -51,7 +51,18 @@ pub(crate) fn render(
 }
 
 fn with_unread(outcome: &Outcome, format: Format) -> Option<Outcome> {
-    let unread = crate::skipped::unread();
+    if format == Format::Json {
+        let mut whole = outcome.clone();
+        whole.failed.extend(crate::skipped::failures());
+        return Some(whole);
+    }
+    let is_reported = |path: &Path, reason: &str| {
+        let rel = crate::skipped::shown(path);
+        let mut found = outcome.diagnostics.iter();
+        found.any(|item| item.path == rel && item.message.contains(reason))
+    };
+    let mut unread = crate::skipped::unread();
+    unread.retain(|(path, reason)| !is_reported(path, reason));
     if unread.is_empty() {
         return None;
     }
@@ -63,7 +74,7 @@ fn with_unread(outcome: &Outcome, format: Format) -> Option<Outcome> {
                 .map(|(path, reason)| crate::engine::unread(&crate::skipped::shown(path), reason)),
         );
     }
-    whole.failed.extend(crate::skipped::failures());
+    whole.failed.extend(crate::skipped::as_failures(unread));
     Some(whole)
 }
 

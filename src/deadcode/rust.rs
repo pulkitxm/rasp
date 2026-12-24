@@ -211,7 +211,7 @@ fn grouped_uses(code: &str) -> BTreeSet<&str> {
                     }
                 }
                 "," => starts = true,
-                ";" => break,
+                ";" | "use" => break,
                 "::" => {}
                 word if word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => {
                     if starts && roots.last() == Some(&true) {
@@ -311,7 +311,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .collect::<Vec<_>>()
             .join("|");
         let path_use = Regex::new(&format!(
-            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]):: *)({alternation})\s*(?:::|\bas\s)"
+            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({alternation})\s*(?:::|\bas\s)"
         ))?;
         let item_use = Regex::new(&format!(
             r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"

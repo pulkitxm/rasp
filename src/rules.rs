@@ -939,7 +939,6 @@ fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
 }
 
 const PATCHES: &[&str] = &["patch", "diff"];
-const BATCH: &[&str] = &["bat", "cmd"];
 const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
 const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
@@ -960,8 +959,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     start + content.len(),
                     "trailing whitespace",
                 );
-                let is_escape = ctx.lang == Lang::PowerShell && kept.ends_with('`')
-                    || kept.ends_with('^') && has_extension(ctx, BATCH);
+                let is_escape = ctx.lang == Lang::PowerShell && kept.ends_with('`');
                 out.push(if is_escape {
                     finding.without_fix(ESCAPED_BLANK)
                 } else if ctx.literals().keeps_blank(ctx.text, start + kept.len()) {

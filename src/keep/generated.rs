@@ -129,12 +129,18 @@ pub(super) fn says_so(rel: &str, text: &str) -> bool {
 fn speaks_of_the_file(header: &str) -> bool {
     static SUBJECT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         pattern(
-            r"\b(?:this (?:source |header )?(?:file|header|module|schema)|the following) (?:is|was|has been) (?:[\w-]+ )?(?:[\w-]+-)?generated\b|\b(?:edit|modify|change|touch|alter) this file\b",
+            r"\b(?:this (?:source |header )?(?:file|header|module|schema)|the following) (?:is|was|has been) (?:[\w-]+ )?(?:auto-?|[\w-]+-)?generated\b|\b(?:edit|modify|change|touch|alter) this file\b",
         )
     });
-    SUBJECT
-        .as_ref()
-        .is_some_and(|subject| subject.is_match(header))
+    static WARNED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        pattern(
+            r"\bthis (?:code|class|script) (?:is|was|has been) (?:automatically )?(?:auto-?)?generated\b|\bthis is an? (?:[\w-]+ )?(?:auto-?)?generated (?:source |header )?(?:file|code|class|module)\b|(?m:^)(?:automatically )?(?:auto-?)?generated (?:source |header )?(?:file|code)\b|(?:^|\s)@generated\b",
+        )
+    });
+    let says = |regex: &LazyLock<Option<Regex>>| {
+        regex.as_ref().is_some_and(|regex| regex.is_match(header))
+    };
+    says(&SUBJECT) || says(&WARNED) && says(&FORBIDDEN)
 }
 
 fn follows_the_go_convention(text: &str) -> bool {

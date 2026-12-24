@@ -924,12 +924,15 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
             (None, None) => Contents::Binary,
         };
     }
+    if is_pdf(&bytes) && Lang::detect(rel) == Lang::Text {
+        return Contents::Binary;
+    }
     match String::from_utf8(bytes) {
         Ok(text) => Contents::Text(text),
         Err(error) => {
             let bytes = error.into_bytes();
             let is_binary = if Lang::detect(rel) == Lang::Text {
-                is_pdf(&bytes) || looks_like_data(&bytes) && !is_named_as_text(rel)
+                looks_like_data(&bytes) && !is_named_as_text(rel)
             } else {
                 is_video(&bytes)
             };
@@ -946,7 +949,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     }
 }
 
-fn utf16(bytes: &[u8]) -> Option<String> {
+pub(crate) fn utf16(bytes: &[u8]) -> Option<String> {
     let (order, body): (fn([u8; 2]) -> u16, _) = match bytes {
         [0xff, 0xfe, body @ ..] => (u16::from_le_bytes, body),
         [0xfe, 0xff, body @ ..] => (u16::from_be_bytes, body),
@@ -1216,7 +1219,9 @@ impl FilePlan<'_> {
         for (rule, _, finding) in &mut found {
             finding.lose_fix(crate::keep::Keep::Foreign.note());
             if matches!(rule.as_str(), "json-syntax" | "toml-syntax") {
-                "it is not UTF-8 text, so it cannot be parsed".clone_into(&mut finding.message);
+                finding
+                    .message
+                    .push_str(" (the file is in another encoding than UTF-8)");
             }
         }
         to_diagnostics(rel, text, found)

@@ -1307,7 +1307,7 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         if path
             .extension()
             .is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
-            && let Some(text) = crate::skipped::text(path)
+            && let Some(text) = crate::skipped::text_in_any_encoding(path)
         {
             out.extend(
                 regex
@@ -1731,7 +1731,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .chain(named.iter().map(|(_, path)| path))
         .collect();
     for path in configs {
-        let Some(text) = crate::skipped::text(path) else {
+        let Some(text) = crate::skipped::text_in_any_encoding(path) else {
             continue;
         };
         let near = path.parent().unwrap_or(&ws.dir);
@@ -1916,8 +1916,10 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
         for entry in read.flatten() {
-            if entry.file_type().is_ok_and(|t| !t.is_dir())
-                && let Some(text) = crate::skipped::text(&entry.path())
+            let is_hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            if !is_hidden
+                && entry.file_type().is_ok_and(|t| !t.is_dir())
+                && let Some(text) = crate::skipped::text_in_any_encoding(&entry.path())
             {
                 out.push(text);
             }
@@ -2760,7 +2762,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
-                    let text = crate::skipped::text(path).unwrap_or_default();
+                    let text = crate::skipped::text_in_any_encoding(path).unwrap_or_default();
                     config_texts.extend(
                         implied_dependencies(&plugin.name, &text)
                             .into_iter()
@@ -2778,7 +2780,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path.clone());
                 } else if path.file_name().is_some_and(|n| n != "package.json")
-                    && let Some(text) = crate::skipped::text(path)
+                    && let Some(text) = crate::skipped::text_in_any_encoding(path)
                 {
                     entries.extend(json_scripts(&ws.dir, path, &text));
                     config_texts.push((index, text));
@@ -2788,7 +2790,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let base = base_dir(pattern);
                 if !base.is_empty() && base == pattern.as_str() && !is_script(Path::new(base)) {
                     let path = ws.dir.join(base);
-                    if let Some(text) = crate::skipped::text(&path) {
+                    if let Some(text) = crate::skipped::text_in_any_encoding(&path) {
                         config_texts.push((index, text));
                     }
                 }
@@ -2857,7 +2859,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.is_file()
-                    && let Some(text) = crate::skipped::text(&path)
+                    && let Some(text) = crate::skipped::text_in_any_encoding(&path)
                 {
                     config_texts.push((index, text));
                 }
