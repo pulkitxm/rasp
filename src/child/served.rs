@@ -302,9 +302,9 @@ mod tests {
 
     use super::{Limits, ROOM_TO_START, Served, TIME_TO_START};
 
-    fn served(program: &str, argument: &str) -> Served {
+    fn served(program: &str, argument: &str) -> std::io::Result<Served> {
         let mut command = Command::new(program);
-        Served::start(command.arg(argument), "test").unwrap().0
+        Served::start(command.arg(argument), "test").map(|(served, _)| served)
     }
 
     #[test]
@@ -323,10 +323,10 @@ mod tests {
 
     #[test]
     fn a_process_ends_by_itself_and_one_that_hangs_is_killed() {
-        let ended = served("cat", "-").end().unwrap();
+        let ended = served("cat", "-").unwrap().end().unwrap();
         assert!(ended.success(), "{ended}");
         let asked = Instant::now();
-        let hangs = served("sleep", "60");
+        let hangs = served("sleep", "60").unwrap();
         let ended = hangs.end().unwrap();
         assert!(ended.to_string().contains("signal: 9"), "{ended}");
         assert!(asked.elapsed() < Duration::from_secs(10));
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn only_the_question_that_took_too_long_is_told_so() {
-        let process = served("sleep", "60");
+        let process = served("sleep", "60").unwrap();
         let ask = |time| {
             let limits = Limits {
                 time: Some(time),
@@ -350,13 +350,13 @@ mod tests {
             let patient = scope.spawn(|| ask(Duration::from_secs(60)));
             let hasty = ask(Duration::from_millis(50)).unwrap_err();
             assert!(hasty.ran_out_of_time());
-            assert!(patient.join().unwrap().is_ok());
+            patient.join().unwrap().unwrap();
         });
     }
 
     #[test]
     fn the_time_of_a_question_counts_from_its_start() {
-        let process = served("cat", "-");
+        let process = served("cat", "-").unwrap();
         let limits = Limits {
             time: Some(Duration::from_millis(200)),
             memory: None,
@@ -365,7 +365,7 @@ mod tests {
         early.start();
         process.wait_for_the_end();
         assert!(early.finish().is_err());
-        assert!(late.finish().is_ok());
+        late.finish().unwrap();
     }
 
     impl Served {

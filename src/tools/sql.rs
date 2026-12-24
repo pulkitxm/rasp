@@ -35,6 +35,7 @@ mod noqa;
 mod pieces;
 mod rows;
 mod rules;
+mod seats;
 mod shapes;
 mod trail;
 mod withheld;

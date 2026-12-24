@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use hashbrown::HashMap;
-use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
@@ -11,21 +10,10 @@ use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
+use super::seats::each;
 
 const LARGEST_WHOLE: usize = 1 << 20;
 const LARGEST_ON_ONE_THREAD: usize = 4096;
-
-fn each<T: Send>(
-    count: usize,
-    side_by_side: bool,
-    work: impl Fn(usize) -> Result<T> + Send + Sync,
-) -> Result<Vec<T>> {
-    if side_by_side && count > 1 {
-        crate::fmt::on_large_stacks(|| (0..count).into_par_iter().map(work).collect())?
-    } else {
-        (0..count).map(work).collect()
-    }
-}
 
 pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rewritten> {
     let setup = Setup::of(settings.clone(), text, Use::Format)?;

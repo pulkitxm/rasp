@@ -273,7 +273,9 @@ fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Er
         let Ok(Asked { id, request }) = next else {
             return Ok(());
         };
+        let seat = super::seats::Seat::take();
         let reply = super::answer(&request);
+        drop(seat);
         send(&Answer::Told { id, reply })?;
     }
 }

@@ -72,6 +72,6 @@ mod tests {
         let place = |of: &Path| started.iter().position(|file| file == of).unwrap();
         assert!(place(&files[99]) < place(&files[0]));
         let none: [PathBuf; 0] = [];
-        assert!(largest_first(&none, PathBuf::as_path, |_| ()).is_empty());
+        assert_eq!(largest_first(&none, PathBuf::as_path, |_| 1), [0; 0]);
     }
 }
