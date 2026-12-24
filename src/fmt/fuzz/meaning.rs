@@ -330,7 +330,9 @@ pub(super) fn graphql(before: &str, after: &str) -> Result<(), String> {
 
 fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<(), String> {
     compare(before, after, |text| {
-        let tokens = lex(text, syntax)?;
+        let text = without_bare_dots(&without_escaped_openers(text));
+        let text = with_quoted_urls_apart(&text);
+        let tokens = lex(&text, syntax)?;
         let joined = code(&tokens, verbatim).concat().to_lowercase();
         let dropped =
             |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | ';' | ',' | '.');
@@ -343,6 +345,50 @@ fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<(), String> {
         units.extend(comment_words(&tokens));
         Some(units)
     })
+}
+
+fn without_escaped_openers(text: &str) -> String {
+    let mut found = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (c == '\\').then(|| chars.next()).flatten() {
+            Some('/') => found.push('\u{2215}'),
+            Some('"' | '\'') => {}
+            Some(escaped) => found.extend([c, escaped]),
+            None => found.push(c),
+        }
+    }
+    found
+}
+
+fn with_quoted_urls_apart(text: &str) -> String {
+    let mut found = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (at, name) in text.match_indices("url(") {
+        let open = at + name.len() - 1;
+        let address = text[open..].split(')').next().unwrap_or_default();
+        if address.contains(['"', '\'']) {
+            found.push_str(&text[copied..open]);
+            found.push(' ');
+            copied = open;
+        }
+    }
+    found.push_str(&text[copied..]);
+    found
+}
+
+fn without_bare_dots(text: &str) -> String {
+    let is_bare = |at: usize| {
+        let power = text[at + 1..]
+            .strip_prefix(['e', 'E'])
+            .map(|power| power.strip_prefix(['+', '-']).unwrap_or(power));
+        text[..at].ends_with(|c: char| c.is_ascii_digit())
+            && power.is_some_and(|power| power.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    text.char_indices()
+        .filter(|&(at, c)| c != '.' || !is_bare(at))
+        .map(|(_, c)| c)
+        .collect()
 }
 
 pub(super) fn css(before: &str, after: &str) -> Result<(), String> {
