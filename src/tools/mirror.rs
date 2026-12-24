@@ -40,8 +40,20 @@ impl Mirror {
         })
     }
 
+    pub(crate) fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
     pub(crate) fn cwd(&self) -> PathBuf {
         self.dir.path().join(&self.common)
+    }
+
+    pub(crate) fn copy(&self, file: &Path) -> Result<()> {
+        write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
+    }
+
+    pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
+        write(&self.dir.path().join(target), text.as_bytes())
     }
 
     pub(crate) fn batches(&self) -> Vec<Range<usize>> {
