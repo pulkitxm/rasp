@@ -88,6 +88,17 @@ pub(super) fn is_single_item_list(list: &SassList<'_>) -> bool {
     list.elements.len() == 1 && list.comma_spans.is_some_and(|s| !s.is_empty())
 }
 
+/// Where the last element of a value ends: the span of a list takes in its trailing comma,
+/// and a comment before that comma follows the value (`@if $a, $b /* c */, {`).
+pub(super) fn end_before_trailing_comma(value: &ComponentValue<'_>) -> u32 {
+    match value {
+        ComponentValue::SassList(list) => {
+            list.elements.last().map_or(list.span.end, end_before_trailing_comma)
+        }
+        _ => value.span().end,
+    }
+}
+
 /// Start offset of the source comma after element `i` (for [`value::write_group_comma`]).
 pub(super) fn list_comma_start(list: &SassList<'_>, i: usize) -> Option<u32> {
     list.comma_spans.and_then(|s| s.get(i)).map(|sp| sp.start)
@@ -1006,7 +1017,7 @@ pub(super) fn write_control_condition<'a>(
     if matches!(condition, ComponentValue::SassParenthesizedExpression(_)) {
         value::flush_value_comments(condition.span().start, f);
         write_condition_operand(condition, f);
-        value::write_comments_before_block(condition.span().end, block_start, f);
+        value::write_comments_before_block(end_before_trailing_comma(condition), block_start, f);
         write!(f, space());
         return;
     }
@@ -1021,7 +1032,7 @@ pub(super) fn write_control_condition<'a>(
         } else {
             value::write_list_element(condition, ValueContext::default(), f);
         }
-        value::write_comments_before_block(condition.span().end, block_start, f);
+        value::write_comments_before_block(end_before_trailing_comma(condition), block_start, f);
         write!(f, soft_line_break_or_space());
     });
     write!(f, group(&body));
@@ -1227,7 +1238,7 @@ fn write_condition_parts<'a>(
         write!(f, group(&indent(&inner)));
     }
     if let Some(block_start) = block_start {
-        value::write_comments_before_block(condition.span().end, block_start, f);
+        value::write_comments_before_block(end_before_trailing_comma(condition), block_start, f);
     }
 }
 

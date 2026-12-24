@@ -187,7 +187,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write!(f, space());
                     write_at_rule_prelude(prelude, f);
-                    value::write_comments_before_block(prelude_span.end, region_end, f);
+                    value::write_comments_before_block(printed_end(prelude), region_end, f);
                     write!(f, soft_line_break_or_space());
                 });
                 write!(f, group(&body));
@@ -209,8 +209,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     // Whatever the prelude printer left pending (before `region_end`: the `{` or the `;`)
     // is written here, so nothing inside the prelude is lost to the statement loop's cursor guard.
     if let Some(block) = &at_rule.block {
-        let prelude_end =
-            at_rule.prelude.as_ref().map_or(name_span.end, |prelude| prelude.span().end);
+        let prelude_end = at_rule.prelude.as_ref().map_or(name_span.end, printed_end);
         value::write_comments_before_block(prelude_end, region_end, f);
         if !is_control_directive {
             write!(f, space());
@@ -578,6 +577,22 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         // Sass/Less and not-yet-ported preludes: verbatim
         _ => value::write_verbatim(to_span(prelude.span()), f),
     }
+}
+
+/// Where a prelude ends without the trailing comma that does not print: a comment before that comma
+/// follows the prelude (`@each $a in b, c /* d */, {`).
+fn printed_end(prelude: &AtRulePrelude<'_>) -> u32 {
+    let last = match prelude {
+        AtRulePrelude::SassEach(each) => return scss::end_before_trailing_comma(&each.expr),
+        AtRulePrelude::Unknown(unknown) => match &**unknown {
+            UnknownAtRulePrelude::TokenSeq(seq) => {
+                seq.tokens.iter().rfind(|token| !matches!(token.token, Token::Comma(_)))
+            }
+            UnknownAtRulePrelude::ComponentValue(_) => None,
+        },
+        _ => None,
+    };
+    last.map_or(prelude.span().end, |token| token.span.end)
 }
 
 fn write_prelude_selectors<'a>(
