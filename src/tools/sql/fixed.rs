@@ -30,6 +30,8 @@ use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
+pub(super) const UNCLEAR_HASH: &str =
+    "a `#` in it may start a comment or mean something else, so set the dialect";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone)]

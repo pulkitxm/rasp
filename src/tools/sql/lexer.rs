@@ -112,6 +112,17 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
+    pub(super) const fn may_hide_code_behind_a_hash(self) -> bool {
+        !matches!(
+            self.dialect,
+            DialectKind::Postgres
+                | DialectKind::Greenplum
+                | DialectKind::Materialize
+                | DialectKind::Redshift
+                | DialectKind::Tsql
+        )
+    }
+
     pub(super) const fn dialect(self) -> DialectKind {
         self.dialect
     }

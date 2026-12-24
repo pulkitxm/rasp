@@ -8,8 +8,8 @@ use sqruff_lib::ignore::IgnoreFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
-pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
+pub(crate) use self::dialect::{configure, signs_of, take_note};
+use self::fixed::{Checked, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
 use super::lint_cache::Linted;
@@ -262,22 +262,9 @@ fn rewrite(file: &Path) -> Result<Outcome> {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
-    let mut settings = settings(file)?;
+    let settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
-    }
-    let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
-    if !is_set {
-        let signs = dialect::choices(file, text).choices;
-        if !signs.is_empty() {
-            settings = config::as_a_guess(settings);
-        }
-        if signs
-            .iter()
-            .any(|sign| sign.dialect == DialectKind::Clickhouse)
-        {
-            settings = config::as_perhaps_clickhouse(settings);
-        }
     }
     let reader = Reader {
         path: file,
@@ -410,7 +397,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         result
             .violations()
             .filter(|violation| !misfires(violation.rule_code()))
-            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .filter(|violation| {
+                violation.rule.is_some()
+                    || ![UNPARSABLE, UNCLEAR_HASH].contains(&violation.description.as_str())
+            })
             .map(|violation| {
                 let severity = if violation.warning {
                     Severity::Warn

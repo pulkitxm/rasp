@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::fixed::BYTE_ORDER_MARK;
 use super::text::{Piece, lines, pieces, values};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -189,11 +190,33 @@ fn nests_deeply(text: &str) -> bool {
 }
 
 fn aliases(text: &str) -> usize {
-    let starts = |byte: &u8| byte.is_ascii_whitespace() || b"[,{:".contains(byte);
-    let pairs = text.as_bytes().windows(2);
-    pairs
-        .filter(|pair| matches!(pair, [before, b'*'] if starts(before)))
-        .count()
+    let may_precede = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
+    let is_a_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    text.lines()
+        .map(|line| {
+            let code = without_a_comment(line).as_bytes();
+            let stars = memchr::memchr_iter(b'*', code);
+            stars
+                .filter(|at| {
+                    let before = at.checked_sub(1).and_then(|before| code.get(before));
+                    before.is_none_or(|before| may_precede(*before))
+                        && code.get(at + 1).is_some_and(|next| is_a_name(*next))
+                })
+                .count()
+        })
+        .sum()
+}
+
+fn without_a_comment(line: &str) -> &str {
+    if line.contains(['"', '\'', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        return line;
+    }
+    let comment = line.char_indices().find(|(at, letter)| {
+        let before = line.get(..*at).unwrap_or_default();
+        *letter == '#' && (before.is_empty() || before.ends_with(char::is_whitespace))
+    });
+    let end = comment.map_or(line.len(), |(at, _)| at);
+    line.get(..end).unwrap_or(line)
 }
 
 fn repeats_too_much(text: &str) -> bool {
@@ -219,7 +242,7 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let mut found = None;
     for line in text.lines() {
         if line.starts_with('[') {
-            inside = line.trim_end() == "[sqlfluff]";
+            inside = matches!(line.trim_end(), "[sqlfluff]" | "[sqruff]");
         } else if inside
             && !line.starts_with(char::is_whitespace)
             && let Some((key, value)) = line.split_once(['=', ':'])
@@ -231,8 +254,9 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     found.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
 }
 
-fn config(path: &Path) -> Option<String> {
-    read(path, LARGEST_CONFIG)
+pub(super) fn config(path: &Path) -> Option<String> {
+    let text = read(path, LARGEST_CONFIG)?;
+    Some(text.trim_start_matches(BYTE_ORDER_MARK).to_owned())
 }
 
 struct Folder<'a> {

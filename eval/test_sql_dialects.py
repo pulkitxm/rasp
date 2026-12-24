@@ -17,8 +17,8 @@ import json, pathlib, sys
 files = sys.argv[sys.argv.index("--") + 1:]
 ansi = "ansi" in pathlib.Path("rasp.toml").read_text()
 if sys.argv[1:3] == ["fmt", "--check"]:
-    how = ": no closing bracket" if ansi else " as x at line 1"
-    print(f"failed large.sql  the file could not be parsed{{how}}, so it was not checked")
+    for name, why in zip(files, [" as x at line 1", ": no closing bracket"]):
+        print(f"failed {{name}}  the file could not be parsed{{why}}, so it was not checked")
     sys.exit(2)
 if sys.argv[1] == "fmt":
     for name in files:
@@ -72,9 +72,9 @@ class Measuring(unittest.TestCase):
             self.assertEqual(row[key], [], key)
 
     def test_a_file_that_is_too_large_for_the_lint_is_read_by_the_formatter(self):
-        row = self.row("a.sql", "large.sql")
-        self.assertEqual((row["files"], row["only_formatted"]), (2, 1))
-        self.assertEqual((row["unread_before"], row["unread_after"]), (1, 1))
+        row = self.row("a.sql", "large.sql", "very_large.sql")
+        self.assertEqual((row["files"], row["only_formatted"]), (3, 2))
+        self.assertEqual((row["unread_before"], row["unread_after"]), (2, 2))
 
     def test_a_second_format_that_changes_a_file_fails_the_report(self):
         row = self.row("mysql_unstable.sql")

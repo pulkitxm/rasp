@@ -93,6 +93,32 @@ pub(super) fn moved_cover(before: &str, after: &str, dialect: DialectKind) -> Op
     })
 }
 
+pub(super) fn keeps_order(before: &str, after: &str) -> Result<(), Difference> {
+    let letters = |text: &str| {
+        let letters = text
+            .char_indices()
+            .filter(|(_, letter)| !letter.is_whitespace());
+        letters
+            .map(|(at, letter)| (at, letter.to_ascii_lowercase()))
+            .collect::<Vec<_>>()
+    };
+    let (old, new) = (letters(before), letters(after));
+    let mut pairs = old.iter().zip(&new);
+    let changed = pairs.find(|((_, old), (_, new))| old != new);
+    let place = changed.map(|((at, _), _)| *at);
+    if place.is_none() && old.len() == new.len() {
+        return Ok(());
+    }
+    let head = before
+        .get(..place.unwrap_or(before.len()))
+        .unwrap_or_default();
+    Err(Difference {
+        line: memchr::memchr_iter(b'\n', head.as_bytes()).count() + 1,
+        before: None,
+        after: None,
+    })
+}
+
 pub(super) fn merged(text: &str, token: Token<'_>) -> Difference {
     let mut found = difference(text, Some(token), None);
     found.after = found.before.take();

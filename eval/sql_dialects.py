@@ -154,7 +154,7 @@ def measure(repo, before, after):
     if "folder" in repo:
         with tempfile.TemporaryDirectory(prefix="rasp-sql-") as parent:
             folder = Path(parent) / "repo"
-            shutil.copytree(repo["folder"], folder)
+            shutil.copytree(repo["folder"], folder, symlinks=True)
             git(folder, "init", "-q")
             return {**row, **compare(folder, before, after)}
     with tempfile.TemporaryDirectory(prefix="rasp-sql-") as parent:

@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr as _;
 
-use super::fixed::BYTE_ORDER_MARK;
+use super::dialect::{self, Choice, Sign, Signs};
+use super::fixed::{BYTE_ORDER_MARK, Use};
 use anyhow::{Result, anyhow, bail};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
@@ -14,6 +16,10 @@ pub(super) type Settings = HashMap<String, Value>;
 const GUESS: &str = "rasp_chose_the_dialect";
 const MORE: &str = "rasp_reads_more";
 const COVERS: &str = "rasp_covers_what_it_cannot_read";
+const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
+const NO_HASH_COMMENTS: &str = "rasp_found_no_comments_with_a_hash";
+const POSTGRES_IS_POSSIBLE: &str = "rasp_found_signs_of_postgres";
+const SHOWN: &str = "rasp_found_a_sign_of";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
 
@@ -57,6 +63,17 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
+pub(super) fn sorted(settings: &Settings) -> BTreeMap<&str, String> {
+    let written = |value: &Value| match value {
+        Value::Map(section) => format!("{:?}", sorted(section)),
+        value => format!("{value:?}"),
+    };
+    let settings = settings.iter();
+    settings
+        .map(|(key, value)| (key.as_str(), written(value)))
+        .collect()
+}
+
 pub(super) fn sets_dialect(settings: &Settings) -> bool {
     core(settings, "dialect").is_some_and(|dialect| !dialect.is_none())
 }
@@ -71,9 +88,7 @@ pub(super) fn reads_postgres(settings: &Settings) -> bool {
 }
 
 pub(super) fn with_at_parameters(mut settings: Settings) -> Settings {
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(AT_PARAMETERS.to_owned(), Value::Bool(true)));
-    }
+    mark(&mut settings, AT_PARAMETERS);
     settings
 }
 
@@ -103,26 +118,74 @@ pub(super) fn guess_dialect(
     marked(settings, GUESS, only_the_parser_chose)
 }
 
-pub(super) fn as_a_guess(settings: Settings) -> Settings {
-    marked(settings, GUESS, false)
+pub(super) fn guess(settings: Settings, choice: &Choice) -> Settings {
+    let only_the_parser_chose = choice.sign == Sign::Parser;
+    let settings = guess_dialect(settings, choice.dialect, only_the_parser_chose);
+    match choice.shown {
+        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
+        None => settings,
+    }
 }
 
-pub(super) fn as_perhaps_clickhouse(settings: Settings) -> Settings {
-    marked(settings, CLICKHOUSE, true)
+pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Settings {
+    let settings = marked(settings, NO_DIALECT_IS_SET, true);
+    if may_be_wrong {
+        marked(settings, GUESS, false)
+    } else {
+        settings
+    }
 }
 
-fn marked(mut settings: Settings, mark: &str, value: bool) -> Settings {
+pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
+    let found = [
+        (NO_HASH_COMMENTS, dialect::has_no_comments_with_a_hash(signs)),
+        (POSTGRES_IS_POSSIBLE, dialect::may_be_postgres(signs)),
+        (
+            CLICKHOUSE,
+            used_for == Use::Fix && dialect::may_be_clickhouse(signs),
+        ),
+    ];
+    for (mark, is_found) in found {
+        if is_found {
+            settings = marked(settings, mark, true);
+        }
+    }
+    settings
+}
+
+fn marked(settings: Settings, mark: &str, value: bool) -> Settings {
+    noted(settings, mark, Value::Bool(value))
+}
+
+fn noted(mut settings: Settings, name: &str, value: Value) -> Settings {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(mark.to_owned(), Value::Bool(value)));
+        drop(core.insert(name.to_owned(), value));
     }
     settings
 }
 
 pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
     config.dialect_kind() == DialectKind::Clickhouse || core(&config.raw, CLICKHOUSE).is_some()
+}
+
+pub(super) fn has_no_comments_with_a_hash(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_HASH_COMMENTS).is_some()
+}
+
+pub(super) fn may_be_postgres(config: &FluffConfig) -> bool {
+    core(&config.raw, POSTGRES_IS_POSSIBLE).is_some()
+}
+
+pub(super) fn shown(config: &FluffConfig) -> Option<DialectKind> {
+    let shown = core(&config.raw, SHOWN)?.as_string()?;
+    DialectKind::from_str(shown).ok()
+}
+
+pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_DIALECT_IS_SET).is_some()
 }
 
 pub(super) fn read_more(settings: Settings) -> Settings {
