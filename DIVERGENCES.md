@@ -432,6 +432,47 @@ do {} while (a); // one
 // two
 ```
 
+## JavaScript and TypeScript: a comment does not leave its method or its `import()`
+
+With the source:
+
+```text
+x = {
+  load
+  // from the cache
+  () {},
+};
+type A = import(
+  "a"
+  // the local copy
+).B;
+```
+
+Prettier 3.10.3 moves the first comment behind the method, where it reads as a comment on what follows, and the second one between the `.` and the name:
+
+```text
+x = {
+  load() {},
+  // from the cache
+};
+type A = import("a").// the local copy
+B;
+```
+
+rasp keeps the first one in the body of its method and the second one inside the parentheses:
+
+```text
+x = {
+  load() {
+    // from the cache
+  },
+};
+type A = import(
+  "a"
+  // the local copy
+).B;
+```
+
 ## TypeScript: a comment does not split a class member
 
 With the source:

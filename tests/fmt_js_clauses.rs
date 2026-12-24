@@ -1297,3 +1297,17 @@ fn two_comments_around_the_end_of_a_loop_stay_apart() {
         "do {} while (a); // one\n// two\nb();\n",
     );
 }
+
+#[test]
+fn a_comment_does_not_leave_its_method_or_its_import() {
+    assert_formats_to(
+        "method.js",
+        "x = {\n  load\n  // from the cache\n  () {},\n};\n",
+        "x = {\n  load() {\n    // from the cache\n  },\n};\n",
+    );
+    assert_formats_to(
+        "import.ts",
+        "type A = import(\n  \"a\"\n  // the local copy\n).B;\n",
+        "type A = import(\n  \"a\"\n  // the local copy\n).B;\n",
+    );
+}

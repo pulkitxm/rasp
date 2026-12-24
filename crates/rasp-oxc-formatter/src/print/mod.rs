@@ -2384,7 +2384,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
         let closing = if qualifier.is_some() { b'.' } else { b')' };
         let trailing_end = comments.position_after_character(arguments_end, closing);
         let trailing = comments.comments_in_range(arguments_end, trailing_end);
-        let has_line_comment = trailing.iter().any(|comment| comment.is_line());
+        let has_line_comment = trailing.iter().any(Comment::is_line);
         let has_comment = has_line_comment || comments.has_comment_before(source.span().start);
         let format_inner = format_with(|f| {
             if let Some(options) = &options {

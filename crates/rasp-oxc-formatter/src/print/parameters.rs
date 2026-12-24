@@ -68,7 +68,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it
-            if kept.iter().any(|comment| comment.is_multiline_block()) {
+            if kept.iter().any(Comment::is_multiline_block) {
                 let parameters = format_with(|f| self.write_parentheses(f));
                 let should_break = class::should_break_function_parameters(self);
                 return write!(f, group(&parameters).should_expand(should_break));
