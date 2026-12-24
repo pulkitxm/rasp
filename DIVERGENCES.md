@@ -353,6 +353,233 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## JavaScript: a chain of two calls prints as in Prettier's second run
+
+With the source:
+
+```text
+res.status(401).json({ message: "The session has expired, sign in again", code: "SESSION_EXPIRED" });
+```
+
+Prettier 3.10.3 breaks the chain on its first run:
+
+```text
+res
+  .status(401)
+  .json({
+    message: "The session has expired, sign in again",
+    code: "SESSION_EXPIRED",
+  });
+```
+
+The object now starts with a line break, so a second run of Prettier joins the chain again. `rasp fmt` formats until the result stops changing, so one run writes that last result:
+
+```text
+res.status(401).json({
+  message: "The session has expired, sign in again",
+  code: "SESSION_EXPIRED",
+});
+```
+
+## JavaScript: a comment never ends up inside another comment
+
+With the source:
+
+```text
+interface Props {
+  zone? // first
+  : string; /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Prettier 3.10.3 prints the first comment into the second one:
+
+```text
+interface Props {
+  zone?: string; /** // first
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way. rasp starts the second comment on a line of its own:
+
+```text
+interface Props {
+  zone?: string; // first
+  /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Two line comments around the end of a statement stay two comments as well. With the source:
+
+```text
+do {} // one
+while (a); // two
+```
+
+Prettier 3.10.3 prints `do {} while (a); // one // two`, where the second comment is text of the first. `rasp fmt` prints the second one on the next line:
+
+```text
+do {} while (a); // one
+// two
+```
+
+## JavaScript and TypeScript: a comment does not leave its method or its `import()`
+
+With the source:
+
+```text
+x = {
+  load
+  // from the cache
+  () {},
+};
+type A = import(
+  "a"
+  // the local copy
+).B;
+```
+
+On its first run, Prettier 3.10.3 moves the comment of a method without statements behind the method, where it reads as a comment on what follows. The second comment lands between the `.` and the name, and the next run moves it back:
+
+```text
+x = {
+  load() {},
+  // from the cache
+};
+type A = import("a").// the local copy
+B;
+```
+
+rasp keeps the first one in the body of its method and the second one inside the parentheses:
+
+```text
+x = {
+  load() {
+    // from the cache
+  },
+};
+type A = import(
+  "a"
+  // the local copy
+).B;
+```
+
+## JavaScript and TypeScript: comments in front of a body keep their order
+
+With the source:
+
+```text
+function load() // prettier-ignore
+/* cached */ { read ( ) }
+```
+
+Prettier 3.10.3 puts the second comment in front of the first one:
+
+```text
+function load() /* cached */ {
+  // prettier-ignore
+  read ( );
+}
+```
+
+rasp moves both into the body, in the order they were written:
+
+```text
+function load() {
+  // prettier-ignore
+  /* cached */ read ( );
+}
+```
+
+## TypeScript: a comment does not split a class member
+
+With the source:
+
+```text
+class A {
+  static /* one
+two */ readonly b = 1;
+}
+```
+
+Prettier 3.10.3 prints the following. A line break behind `readonly` ends the member, so the class now has a member named `readonly` and a second one that is not static:
+
+```text
+class A {
+  static readonly /* one
+two */ b = 1;
+}
+```
+
+rasp leaves the comment in front of `readonly`.
+
+## JavaScript and TypeScript: a file stays as it is when a comment would change the code
+
+rasp counts the statements and members again when a comment of several lines could move to where a line break ends one of them. If the count differs, it reports the comment and does not write the file. The same goes for a Markdown code block and for a script of a Vue, Svelte, Astro or HTML file.
+
+## JavaScript: a `#__PURE__` comment stays with its value
+
+With the source:
+
+```text
+const a = {
+  b: /* #__PURE__ */
+    c(),
+};
+```
+
+Prettier 3.10.3 moves the comment in front of the key. Bundlers then no longer see that they can drop the call:
+
+```text
+const a = {
+  /* #__PURE__ */
+  b: c(),
+};
+```
+
+rasp keeps it in front of the value, and `#__NO_SIDE_EFFECTS__` too:
+
+```text
+const a = {
+  b: /* #__PURE__ */ c(),
+};
+```
+
+## TypeScript: comments on both sides of the `]` of a mapped type stay there
+
+With the source:
+
+```text
+type A = {
+  [
+    K in U // one
+  ]: // two
+  string;
+};
+```
+
+Prettier 3.10.3 moves the second comment into the brackets, on its next run out of them again, and so on with every run:
+
+```text
+type A = {
+  [
+    K in U // one
+    // two
+  ]: string;
+};
+```
+
+rasp prints the source as it is.
+
 ## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
 
 oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
@@ -2409,12 +2636,161 @@ type Id // from the API
   = Brand<string>;
 ```
 
-Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. rasp prints that at once:
+Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. One run of `rasp fmt` writes the second result:
 
 ```ts
 type Id =
   // from the API
   Brand<string>;
+```
+
+## JavaScript: a comment in front of an argument list makes no type cast
+
+```js
+node = new Node /** @type {Options} */({ value });
+```
+
+Prettier 3.10.3 moves the comment into the parentheses:
+
+```js
+node = new Node(/** @type {Options} */ { value });
+```
+
+rasp leaves the comment in front of the `(`, so formatting adds no cast of the first argument.
+
+## TypeScript: a comment of several lines inside two pairs of parentheses
+
+With the source:
+
+```text
+type A = ((B | C) /* one
+ two */)[];
+```
+
+Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
+
+## TypeScript: a block comment on one line inside the parentheses of a later union member stays there
+
+With the source:
+
+```text
+type T = X | (// c
+ /* d */ A | B);
+```
+
+Prettier 3.10.3 moves both comments in front of the parentheses:
+
+```text
+type T =
+  | X // c
+  /* d */
+  | (A | B);
+```
+
+rasp moves only the line comment, and leaves the other one next to its type:
+
+```text
+type T =
+  | X // c
+  | (/* d */ A | B);
+```
+
+## TypeScript: a lone comment that starts its line before a later union member stays behind the bar
+
+With the source:
+
+```text
+type T = X |
+ /*
+  * d
+  */ A;
+```
+
+Prettier 3.10.3 prints the comment on lines of its own above the `|`:
+
+```text
+type T =
+  | X
+  /*
+   * d
+   */
+  | A;
+```
+
+rasp prints it behind the `|`, next to the member it stands in front of:
+
+```text
+type T =
+  | X
+  | /*
+     * d
+     */ A;
+```
+
+When a comment before it ends its line, rasp prints both above the `|`, as Prettier does.
+
+## TypeScript: a comment inside a negative number type stays there
+
+With the source:
+
+```text
+type Unset = - /* no value */ 1;
+```
+
+Prettier 3.10.3 puts the comment and the number into parentheses, which is no valid TypeScript, so a second run fails:
+
+```text
+type Unset = -(/* no value */ 1);
+```
+
+rasp leaves the type as written.
+
+## JSX: a tag without attributes that has a line comment in its name stays as written
+
+```text
+page = <Menu. // rows
+  Item></Menu.Item>;
+```
+
+rasp keeps the source of such a tag. Prettier 3.10.3 prints the comment behind the `>`. In a tag inside another one, that is text that the page shows. A tag with attributes prints as in Prettier.
+
+## JSX: a line comment behind the `=` of an attribute stays in the tag
+
+```text
+page = (
+  <p>
+    <code title= // from the shop
+      "Offers">
+      name
+    </code>
+  </p>
+);
+```
+
+Prettier 3.10.3 moves the comment behind the `>`, where it is text that the page shows:
+
+```text
+page = (
+  <p>
+    <code title="Offers"> // from the shop
+      name
+    </code>
+  </p>
+);
+```
+
+rasp keeps it in the tag:
+
+```jsx
+page = (
+  <p>
+    <code
+      title="Offers" // from the shop
+    >
+      name
+    </code>
+  </p>
+);
 ```
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
@@ -2451,13 +2827,16 @@ class Shop {
 type Id = Shop[/*
  */
 "id"];
+
+type Sizes = number[/* one
+ */];
 ```
 
 Prettier 3.10.3 prints `static async // from the API` with `load() {}` on the next line, which is a property `async` and a method `load`. The same happens behind `static` with `override`, `readonly`, `accessor` and `abstract`. A comment behind `async *` or `async [` stays there, as in Prettier.
 
 Prettier prints the comment of the type in front of the `[`. The code is then a type `Shop` and a separate array. In front of `extends` in a conditional type and `is` in a type predicate without `asserts`, the result does not parse.
 
-The same happens to a multi-line comment in the brackets of an array type, as in `Shop[/* ... */][]`.
+The same happens to a multi-line comment in the brackets of an array type: Prettier prints `type Sizes = number /* one */[];` over two lines. A `[` on a later line does not continue the type, so `Sizes` is then a plain `number`.
 
 rasp leaves these comments where they are, also where Prettier's result would be valid.
 

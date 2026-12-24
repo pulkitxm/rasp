@@ -127,8 +127,11 @@ fn format_trailing_comments<'a>(
         let source_text = f.context().source_text();
         let mut index_before_operator = None;
         for (index, comment) in comments.iter().enumerate() {
-            // This comment is after the `end` position, so we stop here and return the comments before this comment
-            if comment.span.end > end {
+            // This comment is after the `end` position, or a type cast comment that stays with its parentheses,
+            // so we stop here and return the comments before this comment
+            if comment.span.end > end
+                || f.comments().is_type_cast_comment_followed_by_paren(comment)
+            {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
