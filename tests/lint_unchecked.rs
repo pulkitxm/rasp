@@ -2229,7 +2229,7 @@ fn half_built() -> Vec<(&'static str, String)> {
 }
 
 const LOOSE: &str = "1 Rust file is outside every crate, so clippy did not check it: script.rs";
-const UNREAD: &str = "3 Rust files are read by no target that cargo builds here, so clippy did not check them: app/src/none.rs, app/tests/...";
+const UNREAD: &str = "3 Rust files are in no target that cargo could build here, so clippy did not check them: app/src/none.rs, app/tests/...";
 
 #[test]
 fn rust_files_that_no_target_reads_are_told() {
@@ -2249,12 +2249,15 @@ fn rust_files_that_no_target_reads_are_told() {
             assert_eq!(report.code, Some(i32::from(finding)), "{}", report.stderr);
         }
     }
-    let report = go_project(&files[1..5]).lint(&[]);
-    assert!(
-        !report.stderr.contains("read by no target"),
-        "{}",
-        report.stderr
-    );
+    let whole = [
+        ("Cargo.toml", package("app", "")),
+        ("src/lib.rs", "mod a;\n#[cfg(test)]\nmod b;\n".to_owned()),
+        ("src/a.rs", String::new()),
+        ("src/b.rs", String::new()),
+    ];
+    let report = go_project(&whole).lint(&[]);
+    assert_eq!(report.stderr, "");
+    assert_eq!(report.code, Some(0));
 }
 
 #[cfg(unix)]

@@ -1017,7 +1017,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         root,
         files,
         &unread,
-        "read by no target that cargo builds here",
+        "in no target that cargo could build here",
     ));
     linted
 }
