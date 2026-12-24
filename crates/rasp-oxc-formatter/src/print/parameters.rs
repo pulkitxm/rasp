@@ -11,11 +11,14 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
     },
     options::{FormatTrailingCommas, TrailingSeparator},
-    utils::call_expression::{is_angular_test_wrapper, is_test_call_expression},
+    utils::{
+        call_expression::{is_angular_test_wrapper, is_test_call_expression},
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    },
     write,
 };
 
-use super::FormatWrite;
+use super::{FormatTypeAnnotation, FormatWrite};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -151,17 +154,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
                 if self.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                write!(f, self.pattern());
+                let type_annotation = self.type_annotation();
+                if type_annotation.is_some() {
+                    write!(f, FormatNodeWithoutTrailingComments(&self.pattern()));
+                } else {
+                    write!(f, self.pattern());
+                }
                 if self.optional {
                     write!(f, "?");
                 }
 
-                if let Some(type_ann) = self.type_annotation() {
-                    if f.comments().has_comment_before(type_ann.span().start) {
-                        write!(f, space());
-                    }
-                    write!(f, type_ann);
-                }
+                write!(f, FormatTypeAnnotation(type_annotation));
             })
             .memoized();
 
@@ -202,7 +205,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSThisParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, ["this", self.type_annotation()]);
+        write!(f, ["this", FormatTypeAnnotation(self.type_annotation())]);
     }
 }
 
@@ -399,12 +402,18 @@ fn line_comment_before_return_type<'a>(
 ) -> &'a [Comment] {
     let (return_type, has_name) = match params.parent() {
         AstNodes::Function(function) => {
-            (&function.return_type, function.id.is_some() || function.body.is_none())
+            (function.return_type.as_deref(), function.id.is_some() || function.body.is_none())
         }
-        AstNodes::ArrowFunctionExpression(arrow) => (&arrow.return_type, false),
-        AstNodes::TSMethodSignature(signature) => (&signature.return_type, true),
-        AstNodes::TSCallSignatureDeclaration(signature) => (&signature.return_type, false),
-        AstNodes::TSConstructSignatureDeclaration(signature) => (&signature.return_type, false),
+        AstNodes::ArrowFunctionExpression(arrow) => (arrow.return_type.as_deref(), false),
+        AstNodes::TSMethodSignature(signature) => (signature.return_type.as_deref(), true),
+        AstNodes::TSCallSignatureDeclaration(signature) => {
+            (signature.return_type.as_deref(), false)
+        }
+        AstNodes::TSConstructSignatureDeclaration(signature) => {
+            (signature.return_type.as_deref(), false)
+        }
+        AstNodes::TSFunctionType(function) => (Some(&*function.return_type), false),
+        AstNodes::TSConstructorType(constructor) => (Some(&*constructor.return_type), false),
         _ => return &[],
     };
     let Some(return_type) = return_type else { return &[] };

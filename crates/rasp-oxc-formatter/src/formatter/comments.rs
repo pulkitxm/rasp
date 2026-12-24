@@ -120,6 +120,7 @@ use oxc_formatter_core::SourceText;
 use oxc_span::{GetSpan, SourceType, Span};
 
 use super::trivia::is_jsdoc_comment;
+use crate::utils::statement_body::is_own_line_or_end_of_line_comment;
 
 /// Saved comment cursor state for [`Comments::snapshot`] / [`Comments::restore`].
 #[derive(Clone, Copy)]
@@ -453,6 +454,20 @@ impl<'a> Comments<'a> {
             gap_end = comment.span.start;
         }
         (&[], comments)
+    }
+
+    /// The pending comments before the first type of a heritage clause: those that print in front of the keyword, then the others.
+    /// All print in front of it when one behind it ends its line or has a line of its own (`class A extends // c`).
+    pub(crate) fn split_at_heritage_keyword(
+        &self,
+        first_type_start: u32,
+    ) -> (&'a [Comment], &'a [Comment]) {
+        let (before, behind) = self.split_at_token_before(first_type_start);
+        let moves = behind.iter().any(is_own_line_or_end_of_line_comment)
+            && !behind.iter().any(|comment| {
+                self.is_suppression_comment(comment) || self.is_type_cast_comment(comment)
+            });
+        if moves { (self.comments_before(first_type_start), &[]) } else { (before, behind) }
     }
 
     /// Comments sitting between `pos` and a closing source paren (a lexical byte scan, see the module doc).

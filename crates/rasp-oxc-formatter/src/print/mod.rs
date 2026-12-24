@@ -1262,8 +1262,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BindingPattern<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameterRest<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = format_with(|f| {
-            write!(f, [self.rest()]);
-            write!(f, self.type_annotation());
+            write!(f, [self.rest(), FormatTypeAnnotation(self.type_annotation())]);
         });
         // Decorators are laid out as on `FormalParameter`, an undecorated rest parameter stays ungrouped
         let decorators = self.decorators();
@@ -1545,6 +1544,18 @@ fn line_comment_behind_colon<'a>(
             comments
         }
         _ => &[],
+    }
+}
+
+/// The type of a variable, a parameter or a member, with a space in front of a comment before its `:`.
+pub struct FormatTypeAnnotation<'b, 'a>(pub Option<AstNode<'b, 'a, TSTypeAnnotation<'a>>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatTypeAnnotation<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if let Some(annotation) = &self.0 {
+            let is_behind_comment = f.comments().has_comment_before(annotation.span.start);
+            write!(f, [maybe_space(is_behind_comment), annotation]);
+        }
     }
 }
 
@@ -1892,10 +1903,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
                 return;
             };
 
-            // Those before the keyword trail the id; the ones after it lead the first type
-            // (`extends // c` + break + `B`), so `B` still starts the line after an own-line one
             let (before_keyword, after_keyword) =
-                f.context().comments().split_at_token_before(first_extend.span().start);
+                f.context().comments().split_at_heritage_keyword(first_extend.span().start);
             write!(f, FormatTrailingComments::Comments(before_keyword));
             let own_line_block = class::has_own_line_block(after_keyword);
 
@@ -1983,7 +1992,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
         if self.optional() {
             write!(f, "?");
         }
-        write!(f, self.type_annotation());
+        write!(f, FormatTypeAnnotation(self.type_annotation()));
     }
 }
 

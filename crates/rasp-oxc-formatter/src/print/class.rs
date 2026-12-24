@@ -48,7 +48,7 @@ use crate::{
 };
 
 use super::{
-    FormatWrite,
+    FormatTypeAnnotation, FormatWrite,
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
 };
 
@@ -242,7 +242,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
                 "[",
                 group(&soft_block_indent(&self.parameter())),
                 "]",
-                self.type_annotation(),
+                FormatTypeAnnotation(Some(self.type_annotation())),
                 is_class.then_some(OptionalSemicolon)
             ]
         );
@@ -251,7 +251,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignatureName<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [text_without_whitespace(self.name().as_str()), self.type_annotation()]);
+        let name = text_without_whitespace(self.name().as_str());
+        write!(f, [name, FormatTypeAnnotation(Some(self.type_annotation()))]);
     }
 }
 
@@ -376,14 +377,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
             //
             // The logic here ensures these comments are formatted as trailing comments
             // after the class name, maintaining their position before the extends clause.
-            // Only those before the first heritage keyword: the ones after it lead the heritage (`extends // c` + break + `B`),
-            // so `B` still starts the line after an own-line one (FORMATTER_POLICY "Comment placement")
+            // Of those behind the first heritage keyword, only a run with a line break in it comes along
+            // (`class A extends // c` + break + `B`), and only when there is a name to trail.
             let first_heritage = super_class
                 .as_ref()
                 .map(|super_class| super_class.span().start)
                 .or_else(|| implements.first().map(|implements| implements.span().start));
             if let Some(first_heritage) = first_heritage {
-                let (comments, _) = f.context().comments().split_at_token_before(first_heritage);
+                let comments = f.context().comments();
+                let (comments, _) = if self.id.is_some() {
+                    comments.split_at_heritage_keyword(first_heritage)
+                } else {
+                    comments.split_at_token_before(first_heritage)
+                };
                 if comments.iter().any(Comment::preceded_by_newline) {
                     indent(&FormatTrailingComments::Comments(comments)).fmt(f);
                 } else {

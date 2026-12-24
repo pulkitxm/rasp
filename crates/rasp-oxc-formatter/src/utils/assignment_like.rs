@@ -16,8 +16,9 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, is_alignable_block_comment},
     },
     print::{
-        BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
-        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
+        BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
+        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
+        type_alias_left_end, write_static,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -175,17 +176,21 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                         f,
                         [
                             FormatNodeWithoutTrailingComments(&declarator.id()),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                     format_left_trailing_comments(declarator.id.span().end, f);
                 } else {
+                    if declarator.type_annotation.is_some() {
+                        write!(f, FormatNodeWithoutTrailingComments(&declarator.id()));
+                    } else {
+                        write!(f, declarator.id());
+                    }
                     write!(
                         f,
                         [
-                            declarator.id(),
                             declarator.definite.then_some("!"),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                 }
@@ -285,8 +290,13 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.definite {
                     write!(f, "!");
                 }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
+                if property.value.is_some() {
+                    let left_end = property
+                        .type_annotation
+                        .as_ref()
+                        .map_or(property.key.span().end, |annotation| annotation.span.end);
+                    format_left_trailing_comments(left_end, f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -311,8 +321,13 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.definite {
                     write!(f, "!");
                 }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
+                if property.value.is_some() {
+                    let left_end = property
+                        .type_annotation
+                        .as_ref()
+                        .map_or(property.key.span().end, |annotation| annotation.span.end);
+                    format_left_trailing_comments(left_end, f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -1064,7 +1079,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 .comments()
                 .printed_line_comment_after(self.left_end())
                 .is_some_and(|comment| last_printed_comment != Some(comment.span));
-            let mut flushes_past_right = is_assignment_like_node
+            let is_class_property = matches!(
+                self,
+                AssignmentLike::PropertyDefinition(_) | AssignmentLike::AccessorProperty(_)
+            );
+            let mut flushes_past_right = (is_assignment_like_node || is_class_property)
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
                 && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
