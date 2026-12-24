@@ -85,6 +85,33 @@ impl Project {
         }
     }
 
+    fn piped(&self, args: &[&str], text: &str) -> Shown {
+        use std::io::Write as _;
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(&self.root)
+            .env("RASP_RUBOCOP", &self.rubocop)
+            .env("NO_COLOR", "1")
+            .env_remove("BUNDLE_GEMFILE")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(text.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let text = [&output.stdout, &output.stderr]
+            .map(|part| String::from_utf8_lossy(part))
+            .concat();
+        Shown {
+            text,
+            code: output.status.code(),
+        }
+    }
+
     fn read(&self, rel: &str) -> String {
         std::fs::read_to_string(self.root.join(rel)).unwrap()
     }
@@ -899,51 +926,227 @@ fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
     );
 }
 
-#[test]
-fn a_cached_result_ends_when_a_gem_is_installed_updated_or_removed() {
-    const CLEAN: &str = "def one\n  1\nend\n";
-    let config = "inherit_gem:\n  acme-style: rubocop.yml\n";
-    let Some(project) = Project::new(&[&[("sub/.rubocop.yml", config), ("sub/a.rb", CLEAN)]])
-    else {
-        return;
-    };
-    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
-    let source = project.root.join("sub/a.rb");
-    let source = std::fs::File::options().write(true).open(source).unwrap();
-    source.set_modified(then).unwrap();
-    let gems = project.root.with_file_name("gems");
-    let cache = project.root.with_file_name("cache");
-    let inherited = std::env::var_os("GEM_PATH").unwrap_or_default();
-    let paths = std::iter::once(gems.clone()).chain(std::env::split_paths(&inherited));
-    let paths = std::env::join_paths(paths).unwrap();
-    let variables = [
-        ("GEM_PATH", paths.to_str().unwrap()),
-        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
-        ("RASP_NO_CACHE", ""),
-    ];
-    let spec = |version: &str| gems.join(format!("specifications/acme-style-{version}.gemspec"));
-    let install = |version: &str, width: usize| {
+const CLEAN: &str = "def one\n  1\nend\n";
+
+struct Cached {
+    project: Project,
+    gems: PathBuf,
+    variables: Vec<(&'static str, String)>,
+}
+
+impl Cached {
+    fn new(files: Files<'_>) -> Option<Self> {
+        let project = Project::new(&[files])?;
+        let gems = project.root.with_file_name("gems");
+        let cache = project.root.with_file_name("cache");
+        let inherited = std::env::var_os("GEM_PATH").unwrap_or_default();
+        let paths = std::iter::once(gems.clone()).chain(std::env::split_paths(&inherited));
+        let paths = std::env::join_paths(paths).unwrap();
+        let variables = vec![
+            ("GEM_PATH", paths.into_string().unwrap()),
+            ("RASP_CACHE_DIR", cache.to_str().unwrap().to_owned()),
+            ("RASP_NO_CACHE", String::new()),
+        ];
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for (rel, _) in files.iter().filter(|(rel, _)| rel.ends_with("a.rb")) {
+            let mut writable = std::fs::File::options();
+            let source = writable.write(true).open(project.root.join(rel)).unwrap();
+            source.set_modified(then).unwrap();
+        }
+        Some(Self {
+            project,
+            gems,
+            variables,
+        })
+    }
+
+    fn spec(&self, version: &str) -> PathBuf {
+        let name = format!("specifications/acme-style-{version}.gemspec");
+        self.gems.join(name)
+    }
+
+    fn install(&self, version: &str, width: usize) {
         let text = format!(
             "Gem::Specification.new do |s|\n  s.name = 'acme-style'\n  s.version = '{version}'\n  s.summary = 'style'\n  s.authors = ['acme']\nend\n"
         );
-        write(&spec(version), &text);
-        write(
-            &gems.join(format!("gems/acme-style-{version}/rubocop.yml")),
-            &format!("{QUIET}Layout/IndentationWidth:\n  Width: {width}\n"),
-        );
-    };
-    let check = |code: i32| {
-        let shown = project.rasp_with(&["fmt", "--check", "."], &variables);
-        assert_eq!(shown.code, Some(code), "{}", shown.text);
-    };
-    check(2);
-    install("1.0.0", 2);
-    check(0);
-    check(0);
-    install("1.1.0", 6);
-    check(1);
-    for version in ["1.0.0", "1.1.0"] {
-        std::fs::remove_file(spec(version)).unwrap();
+        write(&self.spec(version), &text);
+        let config = format!("gems/acme-style-{version}/rubocop.yml");
+        let width = format!("{QUIET}Layout/IndentationWidth:\n  Width: {width}\n");
+        write(&self.gems.join(config), &width);
     }
-    check(2);
+
+    fn rasp(&self, args: &[&str]) -> Shown {
+        let variables = self.variables.iter();
+        let variables: Vec<_> = variables.map(|(name, value)| (*name, &**value)).collect();
+        self.project.rasp_with(args, &variables)
+    }
+
+    fn check(&self, file: &str, code: i32) {
+        let shown = self.rasp(&["fmt", "--check", file]);
+        assert_eq!(shown.code, Some(code), "{}", shown.text);
+    }
+}
+
+const ACME: &str = "inherit_gem:\n  acme-style: rubocop.yml\n";
+
+#[test]
+fn a_cached_result_ends_when_a_gem_is_installed_updated_or_removed() {
+    let Some(cached) = Cached::new(&[("sub/.rubocop.yml", ACME), ("sub/a.rb", CLEAN)]) else {
+        return;
+    };
+    cached.check(".", 2);
+    cached.install("1.0.0", 2);
+    cached.check(".", 0);
+    cached.check(".", 0);
+    cached.install("1.1.0", 6);
+    cached.check(".", 1);
+    for version in ["1.0.0", "1.1.0"] {
+        std::fs::remove_file(cached.spec(version)).unwrap();
+    }
+    cached.check(".", 2);
+}
+
+#[test]
+fn a_cached_result_ends_when_the_code_of_the_project_changes() {
+    const MINE: &str = "require 'lint_roller'\n\nclass Mine < LintRoller::Plugin\n  def about\n    LintRoller::About.new(name: 'mine', version: '1', homepage: '', description: '')\n  end\n\n  def supported?(_context)\n    true\n  end\n\n  def rules(_context)\n    LintRoller::Rules.new(type: :object, config_format: :rubocop, value: {})\n  end\nend\n";
+    const WIDER: &str =
+        "RuboCop::ConfigLoader.default_configuration['Layout/IndentationWidth']['Width'] = 6\n";
+    for named in [
+        "require: ./lib/mine\n",
+        "require:\n  - ./lib/mine\n",
+        "plugins:\n  - mine:\n      plugin_class_name: Mine\n      require_path: ./lib/mine\n",
+    ] {
+        let config = format!("{named}{QUIET}");
+        let files = [
+            (".rubocop.yml", &*config),
+            ("lib/mine.rb", MINE),
+            ("a.rb", CLEAN),
+        ];
+        let Some(cached) = Cached::new(&files) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        let code = cached.project.root.join("lib/mine.rb");
+        write(&code, &format!("{MINE}{WIDER}"));
+        cached.check("a.rb", 1);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_result_ends_when_the_ruby_of_a_folder_gets_another_gem() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(mut cached) = Cached::new(&[
+        ("sub/.rubocop.yml", ACME),
+        ("sub/.ruby-version", "3.4.0\n"),
+        ("sub/a.rb", CLEAN),
+    ]) else {
+        return;
+    };
+    let (_, gems) = cached.variables.remove(0);
+    let chosen = cached.project.root.with_file_name("rubocop");
+    let script = format!(
+        "#!/bin/sh\nif [ -f .ruby-version ]; then export GEM_PATH='{gems}'; fi\nexec '{}' \"$@\"\n",
+        cached.project.rubocop.display()
+    );
+    write(&chosen, &script);
+    std::fs::set_permissions(&chosen, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cached.project.rubocop = chosen;
+    cached.install("1.0.0", 2);
+    cached.check(".", 0);
+    cached.install("1.1.0", 6);
+    cached.check(".", 1);
+}
+
+#[test]
+fn a_gem_that_is_there_but_holds_no_code_is_not_to_be_installed() {
+    let config = format!("require: acme-style\n{QUIET}");
+    let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
+        return;
+    };
+    cached.install("1.0.0", 2);
+    let shown = cached.rasp(&["fmt", "--check", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    assert!(
+        shown.text.contains("acme-style did not load"),
+        "{}",
+        shown.text
+    );
+    assert!(!shown.text.contains("gem install"), "{}", shown.text);
+}
+
+#[test]
+fn a_gem_that_conflicts_with_another_is_named_with_the_reason() {
+    let needs = "Gem::Specification.new do |s|\n  s.name = 'rubocop-graphql'\n  s.version = '9.0.0'\n  s.summary = 'cops'\n  s.authors = ['acme']\n  s.add_dependency 'rubocop-ast', '< 0.1'\nend\n";
+    for (key, style) in [("require", ""), ("plugins", ""), ("require", ACME)] {
+        let config = format!("{style}{key}: rubocop-graphql\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            ("a.rb", UGLY),
+            ("bad.rb", "def x(\n"),
+        ]) else {
+            return;
+        };
+        let gems = &cached.gems;
+        write(
+            &gems.join("specifications/rubocop-graphql-9.0.0.gemspec"),
+            needs,
+        );
+        write(
+            &gems.join("gems/rubocop-graphql-9.0.0/lib/rubocop-graphql.rb"),
+            "",
+        );
+        let shown = cached.rasp(&["lint", "."]);
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        for told in [
+            "rubocop-graphql (Unable to activate rubocop-graphql-9.0.0, because rubocop-ast",
+            "Lint/Syntax",
+        ] {
+            assert!(shown.text.contains(told), "{told} {}", shown.text);
+        }
+        let ran = shown.text.contains("Layout/ExtraSpacing");
+        assert_eq!(ran, style.is_empty(), "{}", shown.text);
+        let install = shown.text.contains("gem install rubocop-graphql");
+        assert!(!install, "{}", shown.text);
+    }
+}
+
+#[test]
+fn a_missing_style_is_told_when_a_gemfile_has_no_lock() {
+    let config =
+        format!("{ACME}{QUIET}").replace("AllCops:\n", "AllCops:\n  Exclude:\n    - left/*\n");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("Gemfile", "source 'https://rubygems.org'\n"),
+    ]]) else {
+        return;
+    };
+    for (file, code) in [("a.rb", 2), ("left/a.rb", 0)] {
+        write(&project.root.join(file), UGLY);
+        let shown = project.piped(&["fmt", "--stdin-filepath", file], UGLY);
+        assert_eq!(shown.code, Some(code), "{}", shown.text);
+        let told = shown.text.contains("acme-style did not load");
+        assert_eq!(told, code == 2, "{}", shown.text);
+    }
+}
+
+#[test]
+fn gems_that_rubocop_rspec_brings_along_are_not_to_be_listed() {
+    let config = format!(
+        "require:\n  - rubocop/rspec\n  - rubocop-rspec\nFactoryBot/CreateList:\n  Enabled: false\n{QUIET}"
+    );
+    let Some(project) = with(&config) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(!shown.text.contains("in that config"), "{}", shown.text);
+    assert!(
+        shown.text.contains("run `gem install rubocop-rspec`"),
+        "{}",
+        shown.text
+    );
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
 }

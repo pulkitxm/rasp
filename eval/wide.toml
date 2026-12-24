@@ -2,14 +2,14 @@
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint"
-message = "rubocop-minitest did not load"
+message = "rubocop-minitest did not load, so 12 files were not checked by its cops"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint (second run)"
-message = "rubocop-minitest did not load"
+message = "rubocop-minitest did not load, so 12 files were not checked by its cops"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
 [[known]]

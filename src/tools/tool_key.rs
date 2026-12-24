@@ -37,9 +37,11 @@ impl Key {
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = Command::new(binary)
-            .args(args)
-            .current_dir(dir)
+        self.answer(Command::new(binary).args(args).current_dir(dir))
+    }
+
+    pub(crate) fn answer(&mut self, command: &mut Command) -> Option<()> {
+        let output = command
             .stdin(Stdio::null())
             .output()
             .ok()
@@ -112,10 +114,9 @@ impl Key {
             for key in keys {
                 let references = match map.get(*key) {
                     Some(serde_yaml_ng::Value::String(one)) => vec![one.clone()],
-                    Some(serde_yaml_ng::Value::Sequence(many)) => many
-                        .iter()
-                        .filter_map(|item| item.as_str().map(str::to_owned))
-                        .collect(),
+                    Some(serde_yaml_ng::Value::Sequence(many)) => {
+                        many.iter().filter_map(reference).collect()
+                    }
                     _ => Vec::new(),
                 };
                 for reference in references {
@@ -124,6 +125,9 @@ impl Key {
                     }
                     if reference.starts_with("package:") {
                         continue;
+                    }
+                    if RUBY_CODE.contains(key) {
+                        self.file(dir.join(format!("{reference}.rb")));
                     }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
@@ -164,6 +168,16 @@ impl Key {
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
     }
+}
+
+const RUBY_CODE: [&str; 2] = ["require", "plugins"];
+
+fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
+    let path = item.as_str().or_else(|| {
+        let (_, settings) = item.as_mapping()?.iter().next()?;
+        settings.get("require_path")?.as_str()
+    });
+    path.map(str::to_owned)
 }
 
 pub(crate) fn stamp(path: &Path) -> Option<String> {

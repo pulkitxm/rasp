@@ -199,7 +199,7 @@ fn namespace(
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {
-            tools::ruby::format_identity(&mut key, root)?;
+            tools::ruby::format_identity(&mut key, root, files)?;
             key.ancestors(files, RUBOCOP_FILES)?;
             key.files(tools::ruby::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);

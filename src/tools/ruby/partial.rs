@@ -36,16 +36,17 @@ pub(super) struct Missing {
     blockers: Vec<String>,
 }
 
-pub(super) fn lacks_a_gem(told: &str) -> bool {
+pub(super) fn lacks_a_gem(told: &str) -> Option<&'static str> {
     [
         "cannot load such file -- ",
         "Unable to find gem ",
+        "Unable to activate ",
         "Failed to load plugin ",
         "unrecognized cop or department ",
         " been extracted to the ",
     ]
-    .iter()
-    .any(|reason| told.contains(reason))
+    .into_iter()
+    .find(|reason| told.contains(reason))
 }
 
 #[derive(Clone, Copy)]

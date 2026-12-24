@@ -94,6 +94,14 @@ module Partial
       @local ||= []
     end
 
+    def without_code
+      @without_code ||= []
+    end
+
+    def conflicts
+      @conflicts ||= {}
+    end
+
     def required
       @required ||= []
     end
@@ -104,7 +112,8 @@ module Partial
 
     def note_unlisted(name)
       return if missing.any? { |known| own_path?(name, known) }
-      return if (required & missing).include?(BROUGHT_ALONG[name])
+      along = BROUGHT_ALONG[name]
+      return if along && (required & missing).any? { |known| own_path?(along, known) }
 
       unlisted << name
       note(name)
@@ -137,6 +146,10 @@ module Partial
 
       present << name if plugin && Gem.loaded_specs.key?(name)
       wanted = e.path.to_s if e.is_a?(::LoadError)
+      conflict = [e, e.cause].find { |cause| cause.is_a?(Gem::ConflictError) }
+      conflicts[name] = conflict.message.lines.first.strip if conflict
+      gem_name = name.to_s.tr('/', '-')
+      without_code << gem_name if wanted == name && Gem::Specification.stubs_for(gem_name).any?
       note(wanted) if own_cops(wanted)
       named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
       note(named ? name : "#{name} (#{e.message.lines.first.to_s.strip})")
@@ -174,6 +187,15 @@ module Partial
       (present & missing - local).reject do |name|
         Gem.loaded_specs[name].metadata.key?('default_lint_roller_plugin')
       end
+    end
+
+    def installable
+      names = (gems & missing).map { |name| name.tr('/', '-') }.uniq
+      names - unlisted - present - local - without_code - conflicts.keys.map { |name| name.tr('/', '-') }
+    end
+
+    def told(names)
+      names.map { |name| conflicts.key?(name) ? "#{name} (#{conflicts[name]})" : name }
     end
 
     def outdated
@@ -214,7 +236,9 @@ module Partial
     def absent?(error)
       return error.message.start_with?('cannot load such file') unless error.is_a?(Gem::LoadError)
 
-      [error, error.cause].any?(Gem::MissingSpecError)
+      [error, error.cause].any? do |cause|
+        cause.is_a?(Gem::MissingSpecError) || cause.is_a?(Gem::ConflictError)
+      end
     end
 
     def save
@@ -223,15 +247,15 @@ module Partial
 
     def report
       {
-        'missing' => missing,
-        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - present - local,
+        'missing' => told(missing),
+        'gems' => installable,
         'outdated' => outdated,
         'no_plugins' => no_plugins - outdated,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => skipped,
         'syntax_only' => syntax_only?,
-        'blockers' => blockers
+        'blockers' => told(blockers)
       }
     end
 

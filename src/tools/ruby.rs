@@ -101,20 +101,33 @@ fn anywhere(program: PathBuf) -> PathBuf {
     std::path::absolute(&program).unwrap_or(program)
 }
 
-pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
+const VERSIONS: [&str; 4] = [".ruby-version", ".tool-versions", "mise.toml", ".mise.toml"];
+
+pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> Option<()> {
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
-    let dir = tempfile::tempdir().ok()?;
-    let script = dir.path().join("gems.rb");
+    let own = tempfile::tempdir().ok()?;
+    let script = own.path().join("list.rb");
     std::fs::write(&script, LIST_GEMS).ok()?;
-    let mut args = vec!["--require", script.to_str()?, "--version"];
-    if asks_for_a_server(root) {
-        args.push("--no-server");
+    let mut known = HashMap::new();
+    let folders = files
+        .iter()
+        .filter_map(|file| nearest(file, &mut known, |dir| holds(dir, &VERSIONS)))
+        .filter(|dir| dir.starts_with(root));
+    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
+    for dir in folders {
+        let mut command = Command::new(rubocop);
+        _ = command.arg("--require").arg(&script).arg("--version");
+        if asks_for_a_server(dir) {
+            _ = command.arg("--no-server");
+        }
+        _ = command.env("RUBOCOP_CACHE_ROOT", own.path());
+        key.answer(command.current_dir(dir))?;
     }
-    key.probe(rubocop, &args, root)
+    Some(())
 }
 
-const LIST_GEMS: &str = "puts Gem::Specification.stubs.map(&:full_name).sort\n";
+const LIST_GEMS: &str = include_str!("rubocop_gems.rb");
 
 pub(crate) fn available() -> bool {
     rubocop().is_some()
@@ -219,7 +232,12 @@ fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     let partial = plugins.partial()?;
     let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits)?;
     if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+        let told = String::from_utf8_lossy(&output.stderr);
+        let reason = lacks_a_gem(&told).map_or_else(
+            || super::reason(&output),
+            |marker| super::reason_from(&output, marker),
+        );
+        bail!("{reason}");
     }
     let missing = partial.as_ref().and_then(Partial::missing);
     if let Some(reason) = missing.and_then(|missing| missing.unformatted()) {
@@ -232,7 +250,7 @@ fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<String>]) {
     let mut refused: BTreeMap<&Path, Vec<usize>> = BTreeMap::new();
     for (index, (result, (path, _))) in results.iter().zip(files).enumerate() {
         if let Err(error) = result
-            && lacks_a_gem(&error.to_string())
+            && lacks_a_gem(&error.to_string()).is_some()
         {
             refused.entry(run_folder(path).0).or_default().push(index);
         }
@@ -1006,7 +1024,7 @@ fn crashed_file(place: &str) -> &str {
 }
 
 fn wants_a_gem(output: &Output) -> bool {
-    lacks_a_gem(&String::from_utf8_lossy(&output.stderr))
+    lacks_a_gem(&String::from_utf8_lossy(&output.stderr)).is_some()
 }
 
 fn inspect_group(root: &Path, dir: &Path, files: &[&PathBuf], plain: Option<Run>) -> Inspected {
