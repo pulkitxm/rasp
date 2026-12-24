@@ -154,7 +154,7 @@ fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
             "{}",
             told(&output)
         );
-        assert_eq!(project.read("endless.rb"), "def f(x) = {x:}\nputs 'é'\n");
+        assert_eq!(project.read("endless.rb"), "def f(x) = { x: }\nputs 'é'\n");
         assert_eq!(project.read("it.rb"), "p([1].map { it + 1 })\n");
         assert_eq!(project.read("old.rb"), "x = 1\n");
         assert_eq!(project.read("broken.rb"), BROKEN);

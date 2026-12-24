@@ -709,7 +709,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             outside_work: false,
             platform: OnceLock::new(),
         };
-        let vet = || vet_module(module.clone(), files, &folders, &mut unreadable);
+        let mut vet = || vet_module(module.clone(), files, &folders, &mut unreadable);
         let ask = || rayon::join(|| tidy(&module), || module.platform());
         let ((mut vetted, used), (tidied, _)) = if vet_writes(&module) {
             (vet(), ask())

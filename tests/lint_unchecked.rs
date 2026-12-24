@@ -2335,7 +2335,7 @@ fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
     let wanted = "clippy did not check them: app/src/none.rs, app/tests/ui/a.rs";
     assert!(report.stderr.contains(wanted), "{}", report.stderr);
     let report = project.lint_paths(&["app/tests"], &[]);
-    let wanted = "clippy did not check them: app/tests/...";
+    let wanted = "clippy did not check them: app/tests/ui/...";
     assert!(report.stderr.contains(wanted), "{}", report.stderr);
 }
 
