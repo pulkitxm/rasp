@@ -299,6 +299,7 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
     let failed = child.wait_with_output().unwrap();
     let told = String::from_utf8_lossy(&failed.stderr)
         .trim()
+        .replace("\r\n", "\n")
         .replace("<stdin>", &broken_path.display().to_string());
     let (message, excerpt) = told.split_once('\n').unwrap();
     assert!(
@@ -315,7 +316,7 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
             &format!("{deep}/Broken.java"),
         ],
     );
-    let verbose = String::from_utf8_lossy(&output.stdout);
+    let verbose = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
     assert!(
         verbose.contains(&format!("failed {deep}/Broken.java  {told}")),
         "{verbose}"

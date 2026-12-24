@@ -102,6 +102,16 @@ mod tests {
     }
 
     #[test]
+    fn windows_line_endings_leave_no_carriage_return() {
+        assert_eq!(
+            summary(
+                "Broken.java:3:11: error: illegal start of expression\r\n  int x = ;\r\n          ^\r\n"
+            ),
+            "Broken.java:3:11: error: illegal start of expression"
+        );
+    }
+
+    #[test]
     fn a_rustfmt_error_keeps_its_place_and_drops_the_shuffled_warning() {
         let text = |set: &str| {
             format!(
