@@ -1,22 +1,7 @@
 mod common;
 
-use common::formatted;
-use rasp_cfamily::budget::Limits;
+use common::{becomes, stays};
 use std::fmt::Write as _;
-
-fn becomes(options: &str, name: &str, code: &str, wanted: &str) {
-    let config = format!("BasedOnStyle: LLVM\n{options}");
-    let result = formatted(&config, name, code, Limits::default());
-    assert_eq!(
-        result.map_err(|failure| failure.to_string()),
-        Ok(wanted.to_owned()),
-        "{code}"
-    );
-}
-
-fn stays(options: &str, code: &str) {
-    becomes(options, "x.cpp", code, code);
-}
 
 const SEPARATOR: &str = "IntegerLiteralSeparator: {Decimal: 3}\n";
 const CASE: &str = "NumericLiteralCase: {HexDigit: Upper, Suffix: Upper}\n";

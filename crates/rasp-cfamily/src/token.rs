@@ -408,6 +408,128 @@ fn skip_a_declarator(codes: &mut Codes<'_, '_>) -> bool {
     }
 }
 
+pub fn is_a_declaration<'t>(codes: impl Iterator<Item = &'t str>) -> bool {
+    let mut codes = codes.take(NEARBY).peekable();
+    let is_specifier = |code: &str| {
+        matches!(
+            code,
+            "const"
+                | "volatile"
+                | "restrict"
+                | "static"
+                | "extern"
+                | "register"
+                | "auto"
+                | "typedef"
+                | "inline"
+                | "__inline"
+                | "__inline__"
+                | "constexpr"
+                | "thread_local"
+                | "_Thread_local"
+                | "__thread"
+                | "_Noreturn"
+                | "struct"
+                | "union"
+                | "enum"
+                | "void"
+                | "char"
+                | "short"
+                | "int"
+                | "long"
+                | "float"
+                | "double"
+                | "signed"
+                | "unsigned"
+                | "bool"
+                | "_Bool"
+                | "_Complex"
+                | "_Atomic"
+                | "_BitInt"
+                | "typeof"
+                | "typeof_unqual"
+                | "__typeof"
+                | "__typeof__"
+                | "__auto_type"
+                | "__int128"
+                | "alignas"
+                | "_Alignas"
+                | "static_assert"
+                | "_Static_assert"
+                | "__attribute__"
+                | "__attribute"
+                | "__extension__"
+        )
+    };
+    let Some(first) = codes.next() else {
+        return false;
+    };
+    if is_specifier(first) {
+        return true;
+    }
+    if !is_word(first) || is_a_statement_word(first) {
+        return false;
+    }
+    let is_grouped = codes.next_if(|code| *code == "(").is_some();
+    let mut is_pointer = false;
+    while let Some(code) = codes.next_if(|code| *code == "*" || is_specifier(code)) {
+        is_pointer |= code == "*";
+    }
+    if is_grouped && !is_pointer
+        || !codes
+            .next()
+            .is_some_and(|name| is_word(name) && !is_a_statement_word(name))
+    {
+        return false;
+    }
+    if is_grouped {
+        return codes.next() == Some(")") && codes.next() == Some("(");
+    }
+    matches!(codes.next(), Some("=" | ";" | "," | "[" | "(" | ":")) || !is_pointer
+}
+
+fn is_a_statement_word(code: &str) -> bool {
+    matches!(
+        code,
+        "if" | "else"
+            | "for"
+            | "while"
+            | "do"
+            | "switch"
+            | "case"
+            | "default"
+            | "break"
+            | "continue"
+            | "return"
+            | "goto"
+            | "asm"
+            | "__asm"
+            | "__asm__"
+            | "sizeof"
+            | "try"
+            | "throw"
+            | "delete"
+            | "new"
+            | "using"
+            | "co_return"
+            | "co_yield"
+            | "co_await"
+            | "and"
+            | "or"
+            | "not"
+            | "xor"
+            | "bitand"
+            | "bitor"
+            | "compl"
+            | "and_eq"
+            | "or_eq"
+            | "xor_eq"
+            | "not_eq"
+            | "is"
+            | "as"
+    )
+}
+
 pub fn starts_a_declaration<'t>(backwards: impl Iterator<Item = Option<&'t str>>) -> bool {
     let mut backwards = backwards.take(NEARBY).map(Option::unwrap_or_default);
     let backwards: &mut dyn Iterator<Item = &'t str> = &mut backwards;

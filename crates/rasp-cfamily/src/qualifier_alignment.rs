@@ -292,6 +292,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                     || previous.closes_requires_clause.get());
             }
             previous.is((TT::PointerOrReference, Kind::Identifier, Kind::KwAuto))
+                || previous.is((Kind::Star, Kind::Amp, Kind::Ampamp))
         });
 
         let mut last_qualifier = tok;
@@ -448,6 +449,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
         let mut type_token = match type_token {
             Some(type_token)
                 if !(type_token.is_pointer_or_reference()
+                    || type_token.is((Kind::Star, Kind::Amp, Kind::Ampamp))
                     || type_token.closes_requires_clause.get()
                     || type_token.closes_template_declaration.get()
                     || type_token.is(Kind::RSquare)) =>

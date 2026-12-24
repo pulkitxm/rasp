@@ -8,8 +8,8 @@ use crate::style::{
     SortUsingDeclarationsOptions,
 };
 use crate::token::{
-    follows_a_result_type, holds_an_angle, is_in_angles, may_name_a_macro, names_a_macro,
-    starts_a_declaration,
+    follows_a_result_type, holds_an_angle, is_a_declaration, is_in_angles, may_name_a_macro,
+    names_a_macro, starts_a_declaration,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -31,7 +31,8 @@ pub(super) fn difference<'a>(
             braced(style, left, names),
             braced(style, right, names),
         ) {
-            (Some(left), Some(right)) => compared(&left, &right),
+            (Some((left, bare)), Some((right, now_bare))) => compared(&left, &right)
+                .or_else(|| (now_bare > bare).then(|| "a declaration lost its braces".to_owned())),
             _ => Some("the braces are nested too deep".to_owned()),
         };
         return compared(&without_braces(&left), &without_braces(&right))
@@ -376,7 +377,7 @@ fn without_trailing_commas<'a>(
             mark(&mut is_dropped, comma);
         }
     }
-    kept(items, &is_dropped)
+    with_joined_comments(kept(items, &is_dropped))
 }
 
 fn ends_with_a_list_macro(items: &[Item<'_>], names: &Names<'_>) -> bool {
@@ -433,7 +434,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let returns = style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement;
     let deduced = bodies_that_deduce_references(&items, &partners);
     let lambdas = bodies_with_their_own_results(&items, &partners);
-    let local = function_macros(&items);
+    let local = defined_macros(&items);
     let is_argument_of_a_macro = arguments_of(&items, &partners, |name| {
         names_a_macro(name) || local.contains(name)
     });
@@ -444,6 +445,9 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         let Some(close) = *close else {
             continue;
         };
+        if is_spent() {
+            break;
+        }
         let Some(content) = items.get(open + 1..close) else {
             continue;
         };
@@ -538,12 +542,10 @@ fn names_a_variable(items: &[Item<'_>]) -> bool {
     starts_a_declaration(codes_backwards(items))
 }
 
-fn function_macros<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
-    items
-        .iter()
-        .zip(items.iter().skip(1))
-        .filter(|(_, next)| **next == Item::FunctionMacro)
-        .filter_map(|(name, _)| name.code())
+fn defined_macros<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
+    (0..items.len())
+        .filter(|&at| is_at(items, at, "#") && is_at(items, at + 1, "define"))
+        .filter_map(|at| code_at(items, at + 2))
         .collect()
 }
 
@@ -985,7 +987,11 @@ fn pieces<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Piece<'i>> {
     })
 }
 
-fn braced<'a>(style: &FormatStyle, items: &[Item<'a>], names: &Names<'_>) -> Option<Vec<Item<'a>>> {
+fn braced<'a>(
+    style: &FormatStyle,
+    items: &[Item<'a>],
+    names: &Names<'_>,
+) -> Option<(Vec<Item<'a>>, usize)> {
     let items: Vec<Item<'a>> = items
         .iter()
         .filter(|item| !matches!(item, Item::Comment(_)))
@@ -996,13 +1002,15 @@ fn braced<'a>(style: &FormatStyle, items: &[Item<'a>], names: &Names<'_>) -> Opt
         statements: Statements::read(pieces(&items), names, &loops),
         loops,
         out: vec_for(items.len()),
+        bare_declarations: 0,
+        may_be_c: style.may_be_c,
         items: &items,
         at: 0,
     };
     while braces.at < braces.items.len() {
         braces.token()?;
     }
-    Some(braces.out)
+    Some((braces.out, braces.bare_declarations))
 }
 
 struct Braces<'i, 'a> {
@@ -1011,6 +1019,8 @@ struct Braces<'i, 'a> {
     items: &'i [Item<'a>],
     at: usize,
     out: Vec<Item<'a>>,
+    bare_declarations: usize,
+    may_be_c: bool,
 }
 
 impl Braces<'_, '_> {
@@ -1136,7 +1146,9 @@ impl Braces<'_, '_> {
         if self.sees(";") && self.out.last().is_some_and(|last| last.is("}")) {
             self.copy();
         }
+        let codes = self.items.iter().skip(start).filter_map(Item::code);
         if !self.statements.may_be_several(&(start..self.at)) {
+            self.bare_declarations += usize::from(self.may_be_c && is_a_declaration(codes));
             self.out.push(Item::new("}"));
         } else if let Some(brace) = self.out.get_mut(opened) {
             *brace = Item::Unbraced;

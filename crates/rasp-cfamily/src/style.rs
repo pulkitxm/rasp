@@ -829,6 +829,7 @@ pub struct FormatStyle {
     pub penalty_indented_whitespace: u32,
     pub penalty_return_type_on_its_own_line: u32,
     pub pointer_alignment: PointerAlignmentStyle,
+    pub may_be_c: bool,
     pub pp_indent_width: i32,
     pub qualifier_alignment: QualifierAlignmentStyle,
     pub qualifier_order: Vec<String>,

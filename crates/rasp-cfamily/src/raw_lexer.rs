@@ -616,7 +616,7 @@ impl<'a> RawLexer<'a> {
     }
 
     fn lex_lower_u(&mut self, cur: usize) -> RawToken {
-        if self.lang.cplusplus11 || self.lang.c11 {
+        if self.lang.reads_new_literals {
             let (next, size) = self.peek(cur);
             let cur = cur + size;
             match next {
@@ -653,7 +653,7 @@ impl<'a> RawLexer<'a> {
     }
 
     fn lex_upper_u(&mut self, cur: usize) -> RawToken {
-        if self.lang.cplusplus11 || self.lang.c11 {
+        if self.lang.reads_new_literals {
             return self.lex_prefixed(cur, Kind::Utf32StringLiteral, Kind::Utf32CharConstant);
         }
         self.identifier(cur)
@@ -883,7 +883,7 @@ impl<'a> RawLexer<'a> {
                     continue;
                 }
             }
-            if byte == b'\'' && self.lang.allow_literal_digit_separator {
+            if byte == b'\'' && self.lang.reads_new_literals {
                 let (next, next_size) = self.peek(cur + size);
                 if is_identifier_continue(next) {
                     cur += size + next_size;
@@ -940,13 +940,11 @@ impl<'a> RawLexer<'a> {
             }
             consumed = true;
         }
-        if !self.lang.cplusplus11 {
+        if !self.lang.cplusplus {
             return cur;
         }
         if !consumed {
-            if byte != b'_'
-                && !(is_string && self.lang.cplusplus14 && self.has_standard_suffix(cur))
-            {
+            if byte != b'_' && !(is_string && self.has_standard_suffix(cur)) {
                 return cur;
             }
             cur += size;

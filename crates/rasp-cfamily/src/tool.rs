@@ -91,7 +91,11 @@ pub fn resolve(path: &Path, code: &str) -> Result<Option<FormatStyle>, String> {
     if path.as_os_str().is_empty() {
         return Err("error: empty filenames are not allowed".to_owned());
     }
-    let style = style_for_file(path, code)?;
+    let mut style = style_for_file(path, code)?;
+    style.may_be_c = style.language == LanguageKind::C
+        || path
+            .extension()
+            .is_some_and(|extension| extension == "h" || extension == "m");
     if !style.disable_format
         && !matches!(
             style.language,

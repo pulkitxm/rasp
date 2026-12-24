@@ -93,12 +93,13 @@ pub struct UnwrappedLineParser<'a, 's> {
     declaration_scopes: Vec<bool>,
     tokens: TokenSource<'a>,
     statements: Statements,
-    called_macros: FxHashSet<&'a str>,
+    defined_macros: FxHashSet<&'a str>,
     all_tokens: Vec<Tok<'a>>,
     nested_too_deep: Vec<bool>,
     nested_lambdas: Vec<bool>,
     is_in_a_declaration: bool,
     is_in_a_call: bool,
+    is_in_a_macro_call: bool,
     saw_a_comma: bool,
     is_decltype_auto_function: bool,
     pp_stack: Vec<Branch>,
@@ -156,7 +157,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             target: Target::Lines,
             declaration_scopes: Vec::new(),
             statements: Statements::default(),
-            called_macros: FxHashSet::default(),
+            defined_macros: FxHashSet::default(),
+            is_in_a_macro_call: false,
             tokens: TokenSource::new(arenas, tokens.clone()),
             all_tokens: tokens,
             nested_too_deep: Vec::new(),
@@ -187,8 +189,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     }
 
     #[must_use]
-    pub fn with_called_macros(mut self, names: FxHashSet<&'a str>) -> Self {
-        self.called_macros = names;
+    pub fn with_defined_macros(mut self, names: FxHashSet<&'a str>) -> Self {
+        self.defined_macros = names;
         self
     }
 

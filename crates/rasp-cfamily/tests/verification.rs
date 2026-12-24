@@ -246,3 +246,24 @@ fn comments_beside_parentheses_do_not_hide_a_second_pair() {
         "if (/* a */ a) || b) c();",
     );
 }
+
+#[test]
+fn a_declaration_may_gain_braces_and_not_lose_them() {
+    let config = "InsertBraces: true\nRemoveBracesLLVM: true";
+    let mut in_c = style(config);
+    in_c.may_be_c = true;
+    let (before, after) = ("if (a) { int x = 1; }", "if (a) int x = 1;");
+    assert!(first_difference(&in_c, before, after).is_some());
+    assert_eq!(first_difference(&in_c, after, before), None);
+    same(config, before, after);
+    same(config, "if (a) int x = 1;", "if (a) { int x = 1; }");
+    same(config, "if (a) { x = 1; }", "if (a) x = 1;");
+}
+
+#[test]
+fn a_string_without_a_prefix_can_be_split_after_one_with_a_prefix() {
+    let config = "BreakStringLiterals: true";
+    same(config, "a = L\"b\" \"cd\";", "a = L\"b\" \"c\" \"d\";");
+    differs(config, "a = L\"b\" \"cd\";", "a = L\"bcd\";");
+    differs(config, "a = L\"b\" \"cd\";", "a = L\"b\" L\"cd\";");
+}

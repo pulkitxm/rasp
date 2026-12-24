@@ -365,7 +365,7 @@ impl<'a> Source<'a> {
             open.extend(pasting.map(|definition| definition.name));
         }
         Names {
-            defined: self.by_name.keys().copied().collect(),
+            defined: self.defined(),
             unlike_a_type: self.unlike_a_type(),
             ending_a_list: self.ending_a_list(),
             open: self.with_users(open),
@@ -393,12 +393,8 @@ impl<'a> Source<'a> {
     }
 
     #[must_use]
-    pub fn called(&self) -> FxHashSet<&'a str> {
-        self.definitions
-            .iter()
-            .filter(|definition| definition.is_called())
-            .map(|definition| definition.name)
-            .collect()
+    pub fn defined(&self) -> FxHashSet<&'a str> {
+        self.by_name.keys().copied().collect()
     }
 
     fn starting_with(&self, words: &[&'a str]) -> FxHashSet<&'a str> {

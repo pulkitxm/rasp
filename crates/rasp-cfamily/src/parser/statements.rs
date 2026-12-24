@@ -12,7 +12,7 @@ use crate::style::{
     BraceBreakingStyle, BraceWrappingAfterControlStatementStyle, IndentGotoLabelStyle,
     LanguageKind, LanguageStandard, NamespaceIndentationKind,
 };
-use crate::token::{OptTok, Tok};
+use crate::token::{OptTok, Tok, is_a_declaration};
 
 use super::blocks::should_break_before_brace;
 use super::{IfStmtKind, UnwrappedLineParser};
@@ -148,6 +148,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             .may_be_several(&(start..self.tokens.position()));
         let range = start..self.tokens.position();
         if (may_be_several
+            || self.format_tok.is(Kind::Semi)
             || self.ends_inside_a_condition(&range)
             || self.may_lose_its_else(&range))
             && let Some(tok) = tok.take()
@@ -172,6 +173,17 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
 
         self.decrease_level();
+    }
+
+    pub(super) fn declares_a_name(&self, start: usize) -> bool {
+        let tokens = self.all_tokens.get(start..).unwrap_or_default();
+        is_a_declaration(
+            tokens
+                .iter()
+                .filter(|tok| tok.is_not(Kind::Comment))
+                .map(|tok| tok.text.get())
+                .skip_while(|code| *code == "{"),
+        )
     }
 
     fn ends_inside_a_condition(&self, body: &Range<usize>) -> bool {

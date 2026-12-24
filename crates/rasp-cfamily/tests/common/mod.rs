@@ -11,3 +11,19 @@ pub fn formatted(config: &str, name: &str, code: &str, limits: Limits) -> Result
         Outcome::Ignored => Err(Failure::Refused("ignored".to_owned())),
     }
 }
+
+#[allow(dead_code)]
+pub fn becomes(options: &str, name: &str, code: &str, wanted: &str) {
+    let config = format!("BasedOnStyle: LLVM\n{options}");
+    let result = formatted(&config, name, code, Limits::default());
+    assert_eq!(
+        result.map_err(|failure| failure.to_string()),
+        Ok(wanted.to_owned()),
+        "{code}"
+    );
+}
+
+#[allow(dead_code)]
+pub fn stays(options: &str, code: &str) {
+    becomes(options, "x.cpp", code, code);
+}

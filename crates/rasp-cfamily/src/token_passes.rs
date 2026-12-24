@@ -349,12 +349,14 @@ fn ends_with_a_list_macro(last: Tok<'_>, names: &Names<'_>) -> bool {
     })
 }
 
-fn includes_a_file(gap: &str) -> bool {
+fn ends_with_other_code(gap: &str) -> bool {
     gap.lines()
         .filter_map(|line| line.trim_start().strip_prefix('#'))
         .any(|directive| {
             let word = directive.trim_start();
-            word.starts_with("include") || word.starts_with("import")
+            ["include", "import", "else", "elif"]
+                .iter()
+                .any(|name| word.starts_with(name))
         })
 }
 
@@ -385,7 +387,7 @@ fn edit_enum_trailing_comma(
                 continue;
             };
             let gap = before.end_loc() as usize..tok.loc.get() as usize;
-            if includes_a_file(code.get(gap).unwrap_or_default()) {
+            if ends_with_other_code(code.get(gap).unwrap_or_default()) {
                 before_r_brace = None;
                 continue;
             }

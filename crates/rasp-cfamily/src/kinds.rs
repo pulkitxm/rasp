@@ -3616,6 +3616,7 @@ pub struct LangOpts {
     pub c23: bool,
     pub char8: bool,
     pub allow_literal_digit_separator: bool,
+    pub reads_new_literals: bool,
     pub digraphs: bool,
 }
 
@@ -3646,6 +3647,7 @@ impl LangOpts {
         }
         opts.char8 = standard >= LanguageStandard::Cpp20;
         opts.allow_literal_digit_separator = opts.cplusplus14 || opts.c23;
+        opts.reads_new_literals = opts.cplusplus || opts.c11;
         opts.digraphs = standard >= LanguageStandard::Cpp11;
         opts
     }

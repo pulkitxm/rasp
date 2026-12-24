@@ -370,6 +370,7 @@ struct Scan<'a> {
     directive: Directive,
     assembly: Assembly,
     last_piece: usize,
+    last_prefix: Cow<'a, str>,
     wide_piece: usize,
 }
 
@@ -524,8 +525,9 @@ impl<'a> Scan<'a> {
         );
         let last_piece = self.last_piece;
         self.last_piece = 0;
+        let last_prefix = std::mem::replace(&mut self.last_prefix, prefix.clone());
         let text = if let Some(Item::Text(last)) = self.items.last_mut() {
-            if last.prefix != prefix {
+            if last_prefix != prefix {
                 last.content.push(BOUNDARY);
                 last.content.push_str(&prefix);
                 last.content.push(BOUNDARY);

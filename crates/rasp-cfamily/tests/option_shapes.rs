@@ -1,0 +1,182 @@
+mod common;
+
+use common::{becomes, formatted};
+use rasp_cfamily::budget::Limits;
+#[test]
+fn a_declaration_keeps_its_braces() {
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    int x = f(1);\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    int x = f(1);\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    static int x;\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    static int x;\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    foo_t *x = f(1);\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    foo_t *x = f(1);\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    struct s x;\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    struct s x;\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    foo_t x[2];\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    foo_t x[2];\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  if (a) {\n    int (*x)(void) = g;\n  }\n}\n",
+        "void f(int a) {\n  if (a) {\n    int (*x)(void) = g;\n  }\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.c",
+        "void f(int a) {\n  while (a) {\n    a = b * c;\n  }\n}\n",
+        "void f(int a) {\n  while (a)\n    a = b * c;\n}\n",
+    );
+}
+
+#[test]
+fn a_qualifier_of_a_pointer_stays_behind_a_macro() {
+    becomes(
+        "QualifierAlignment: Right\n",
+        "x.cpp",
+        "#define FAR\nvoid f(char * * FAR * const x);\n",
+        "#define FAR\nvoid f(char * * FAR * const x);\n",
+    );
+    becomes(
+        "QualifierAlignment: Left\n",
+        "x.cpp",
+        "#define FAR\nvoid f(char * * FAR * const x);\n",
+        "#define FAR\nvoid f(char * * FAR * const x);\n",
+    );
+}
+
+#[test]
+fn literals_of_a_newer_standard_stay_in_one_piece() {
+    becomes(
+        "Standard: c++03\n",
+        "x.cpp",
+        "auto a = u8\"d\", b = U\"x\", c = u'x', d = u8R\"(a  +b)\", e = \"a\"_s;\nint f = 1'000'000;\n",
+        "auto a = u8\"d\", b = U\"x\", c = u'x', d = u8R\"(a  +b)\", e = \"a\"_s;\nint f = 1'000'000;\n",
+    );
+}
+
+#[test]
+fn arguments_of_a_macro_keep_their_parentheses_in_nested_blocks() {
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.cpp",
+        "void f() {\n  CHECK([](int x) { return (x > 0); });\n  EXPECT_DEATH({ return (a); }, \"x\");\n}\n",
+        "void f() {\n  CHECK([](int x) { return (x > 0); });\n  EXPECT_DEATH({ return (a); }, \"x\");\n}\n",
+    );
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "void f() {\n  T_X([&] { g((a)); });\n}\n",
+        "void f() {\n  T_X([&] { g((a)); });\n}\n",
+    );
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "#define dt decltype\ndt((x)) y = x;\n",
+        "#define dt decltype\ndt((x)) y = x;\n",
+    );
+    becomes(
+        "RemoveParentheses: MultipleParentheses\n",
+        "x.cpp",
+        "void f() {\n  g((a));\n  h();\n}\n",
+        "void f() {\n  g(a);\n  h();\n}\n",
+    );
+}
+
+#[test]
+fn strings_after_a_prefixed_one_can_be_split() {
+    becomes(
+        "",
+        "x.cpp",
+        "const wchar_t *s = L\"short\" \"this narrow text is long enough to be split by clang-format into two pieces of text\";\n",
+        "const wchar_t *s = L\"short\"\n                   \"this narrow text is long enough to be split by \"\n                   \"clang-format into two pieces of text\";\n",
+    );
+}
+
+#[test]
+fn a_stray_semicolon_after_a_body_is_no_reason_to_stop() {
+    becomes(
+        "InsertBraces: true\n",
+        "x.cpp",
+        "void f() {\n  if (x)\n    if (c)\n      f(1);\n  ;\n}\n",
+        "void f() {\n  if (x)\n    if (c)\n      f(1);\n  ;\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\nRemoveSemicolon: true\n",
+        "x.cpp",
+        "void f() {\n  if (a) {\n    g();\n  };\n}\n",
+        "void f() {\n  if (a) {\n    g();\n  };\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f() {\n  if (a) { while (b) { f(); } };\n}\n",
+        "void f() {\n  if (a) {\n    while (b)\n      f();\n  };\n}\n",
+    );
+}
+
+#[test]
+fn a_space_that_keeps_a_comment_plain_stays() {
+    becomes(
+        "SpacesInLineCommentPrefix: {Minimum: 0, Maximum: 0}\n",
+        "x.cpp",
+        "// ::testing::x\n// :a\n// ! foo\n// b\nint a;\n",
+        "// ::testing::x\n// :a\n// ! foo\n//b\nint a;\n",
+    );
+}
+
+#[test]
+fn commas_stay_in_front_of_another_branch() {
+    becomes(
+        "EnumTrailingComma: Remove\n",
+        "x.cpp",
+        "enum class E {\n#if A\n  a = 1,\n#else\n  a = 2\n#endif\n};\n",
+        "enum class E {\n#if A\n  a = 1,\n#else\n  a = 2\n#endif\n};\n",
+    );
+    becomes(
+        "EnumTrailingComma: Remove\n",
+        "x.cpp",
+        "enum class E { a, b /* c */, /* d */ };\n",
+        "enum class E { a, b /* c */ /* d */ };\n",
+    );
+}
+
+#[test]
+fn a_long_comment_never_turns_into_a_documentation_comment() {
+    for length in 40..90 {
+        let code = format!(
+            "//(see {} !foo /bar :baz end\nint a;\n",
+            "a ".repeat(length / 2)
+        );
+        for shift in ["", "b", "bb"] {
+            let code = code.replacen("see", &format!("see{shift}"), 1);
+            let out = formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default());
+            let text = out.unwrap_or_default();
+            assert!(
+                !text.is_empty()
+                    && !text.contains("\n//!")
+                    && !text.contains("\n///")
+                    && !text.contains("\n//:")
+            );
+        }
+    }
+}

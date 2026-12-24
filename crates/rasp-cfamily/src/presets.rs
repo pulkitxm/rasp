@@ -327,6 +327,7 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
     style.remove_braces_llvm = false;
     style.remove_empty_lines_in_unwrapped_lines = false;
     style.remove_parentheses = RemoveParenthesesStyle::Leave;
+    style.may_be_c = false;
     style.remove_semicolon = false;
     style.requires_clause_position = RequiresClausePositionStyle::OwnLine;
     style.requires_expression_indentation = RequiresExpressionIndentationKind::OuterScope;

@@ -500,6 +500,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             && !starts_with_a_macro(tok);
 
         if simple_block
+            && !self.tokens.peek_next_token().is(Kind::Semi)
+            && !(self.style.may_be_c && self.declares_a_name(body))
             && !self
                 .statements
                 .may_be_several(&(body..self.tokens.position() + 1))

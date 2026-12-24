@@ -306,11 +306,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 name.is(TT::FunctionLikeMacro)
                     || name.is(Kind::Identifier)
                         && (names_a_macro(name.text.get())
-                            || self.called_macros.contains(name.text.get()))
+                            || self.defined_macros.contains(name.text.get()))
             })
         {
             in_macro_call = true;
         }
+        in_macro_call |= self.is_in_a_macro_call;
+        let is_in_a_macro_call = std::mem::replace(&mut self.is_in_a_macro_call, in_macro_call);
         loop {
             match self.format_tok.kind.get() {
                 Kind::LParen => {
@@ -331,6 +333,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                             .is((Kind::RParen, Kind::RSquare));
                     self.is_in_a_declaration = is_argument_of_a_declaration;
                     self.is_in_a_call = is_in_a_call;
+                    self.is_in_a_macro_call = is_in_a_macro_call;
                     let holds_a_comma = std::mem::replace(&mut self.saw_a_comma, saw_a_comma);
                     let closes_at = self.tokens.position();
                     self.next_token();
@@ -353,6 +356,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 }
                 Kind::RBrace => {
                     self.is_in_a_call = is_in_a_call;
+                    self.is_in_a_macro_call = is_in_a_macro_call;
                     self.saw_a_comma |= saw_a_comma;
                     return seen_equal;
                 }

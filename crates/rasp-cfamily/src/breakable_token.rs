@@ -204,12 +204,17 @@ fn line_comment_known_prefix(comment: &str, style: &FormatStyle) -> &'static str
         .unwrap_or("")
 }
 
+fn changes_a_prefix(content: &[u8]) -> bool {
+    matches!(content.first(), Some(b'!' | b'/' | b':'))
+}
+
 fn comment_split(
     text: &str,
     content_start_column: u32,
     column_limit: u32,
     style: &FormatStyle,
     decoration_ends_with_star: bool,
+    joins_the_prefix: bool,
 ) -> Option<Split> {
     if column_limit <= content_start_column.wrapping_add(1) {
         return None;
@@ -245,7 +250,8 @@ fn comment_split(
         }
         let rest = bytes.get(offset..).unwrap_or_default();
         let word = first_non_blank(rest).and_then(|start| rest.get(start..));
-        if word.and_then(numbered_list_item).is_some() {
+        let would_mark = joins_the_prefix && word.is_some_and(changes_a_prefix);
+        if would_mark || word.and_then(numbered_list_item).is_some() {
             space_offset = last_blank_before(bytes, offset);
             continue;
         }
@@ -907,6 +913,7 @@ impl<'a, 's> BreakableBlockComment<'a, 's> {
             column_limit,
             self.style,
             self.decoration.ends_with('*'),
+            false,
         )
     }
 
@@ -1174,6 +1181,9 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             } else {
                 original_spaces
             };
+            if spaces == 0 && original_spaces > 0 && changes_a_prefix(rest.as_bytes()) {
+                spaces = 1;
+            }
         }
 
         let content = line.skip(indent_prefix_len);
@@ -1213,7 +1223,8 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
         content_start_column: u32,
         comment_pragmas: &PosixRegex,
     ) -> Option<Split> {
-        let content = self.lines.get(index)?.content();
+        let line = self.lines.get(index)?;
+        let content = line.content();
         if self.style.reflow_comments != ReflowCommentsStyle::Always
             || comment_pragmas.is_match(content)
         {
@@ -1225,6 +1236,7 @@ impl<'a, 's> BreakableLineCommentSection<'a, 's> {
             column_limit,
             self.style,
             false,
+            line.spaces == 0,
         )
     }
 

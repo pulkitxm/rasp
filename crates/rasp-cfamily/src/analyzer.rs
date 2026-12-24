@@ -151,7 +151,7 @@ fn process_in<'a>(
     }
     if style.remove_parentheses != RemoveParenthesesStyle::Leave {
         let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
-        parser = parser.with_called_macros(source.called());
+        parser = parser.with_defined_macros(source.defined());
     }
     let runs = parser.parse();
     let mut result = Replacements::default();
