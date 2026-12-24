@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use super::intent;
+use super::known::locks_anew;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
 use super::shell::{Command, SHELLS, commands, joined, program};
@@ -753,6 +754,30 @@ impl Project {
         })
     }
 
+    pub(super) fn words(&self, command: &Command) -> Vec<String> {
+        let mut runs = filled(&command.words, &self.values);
+        if runs.len() == 1 {
+            runs.pop().unwrap_or_default()
+        } else {
+            command.words.clone()
+        }
+    }
+
+    pub(super) fn folder(&self, name: &str) -> Option<String> {
+        let Spot::Inside(path) = self.spot(name) else {
+            return None;
+        };
+        let path = path.to_string_lossy().replace('\\', "/");
+        let is_plain = |c: char| c.is_alphanumeric() || " ./_-+@".contains(c);
+        (path.chars().all(is_plain) && !path.starts_with('-')).then_some(path)
+    }
+
+    pub(super) fn can_start_afresh(&self, folder: &str, keeps: &[&str]) -> bool {
+        !keeps
+            .iter()
+            .any(|name| self.is_tracked(&format!("$RASP_ROOT/{folder}/{name}")))
+    }
+
     fn is_ignored(&self, name: &str) -> bool {
         let (Some(root), Some(path)) = (&self.root, self.path(name)) else {
             return false;
@@ -1214,9 +1239,11 @@ fn unpacks(name: &str, words: &[String]) -> bool {
     let first = words.first().map_or_default(String::as_str);
     let has = |flags: &[&str]| words.iter().any(|word| flags.contains(&word.as_str()));
     match name {
-        "unzip" => !['l', 't', 'p', 'Z', 'v', 'z']
+        "unzip" => !words
             .iter()
-            .any(|flag| has_short(words, *flag)),
+            .filter_map(|word| word.strip_prefix('-'))
+            .filter_map(|flags| flags.split('d').next())
+            .any(|flags| flags.contains(['l', 't', 'p', 'Z', 'v', 'z'])),
         "7z" | "7za" | "7zz" | "7zr" => matches!(first, "x" | "e"),
         _ => {
             let is_bundled = !first.starts_with('-') && first.contains('x');
@@ -1400,6 +1427,8 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             let glued = words.iter().find_map(|word| {
                 word.strip_prefix("--directory=")
                     .or_else(|| word.strip_prefix("-o").filter(|_| name.starts_with('7')))
+                    .or_else(|| word.strip_prefix("-d").filter(|_| name == "unzip"))
+                    .filter(|folder| !folder.is_empty())
             });
             let target = glued
                 .map(str::to_owned)
@@ -1875,7 +1904,12 @@ fn risk_of_a_tool(
                     .iter()
                     .any(|word| matches!(word.as_str(), "--keep" | "--stdout" | "--rm=false"));
             let mut files = plain(rest).filter(|_| !keeps && name != "zstd");
-            files.find_map(|file| risk_of_writing(file, project))
+            files.find_map(|file| {
+                let unpacked = [".gz", ".bz2", ".xz"]
+                    .iter()
+                    .find_map(|end| file.strip_suffix(end));
+                risk_of_writing(file, project).or_else(|| risk_of_writing(unpacked?, project))
+            })
         }
         "openssl" => ["-out", "-keyout"]
             .iter()
@@ -1891,6 +1925,12 @@ fn risk_of_a_tool(
             .or_else(|| risk_in_a_container(name, rest))
             .or_else(|| risk_of_files(name, rest, project)),
     }
+}
+
+fn risk_of_uv(rest: &[String], project: &Project) -> Option<String> {
+    let cause = locks_anew(rest, |name| project.values.contains_key(name))?;
+    (!project.is_ignored("uv.lock"))
+        .then(|| format!("writes uv.lock anew because of {cause}, and git tracks that file"))
 }
 
 fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
@@ -1916,6 +1956,9 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             .then_some(RUNS_RASP)
             .or_else(|| edits.then_some(TRACKED))
             .map(str::to_owned);
+    }
+    if let Some(why) = (name == "uv").then(|| risk_of_uv(rest, project)).flatten() {
+        return Some(why);
     }
     if let Some(inner) = known::wrapped(name, rest) {
         return risk_of_words(inner, project);
@@ -2031,6 +2074,12 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
     if let Some(why) = risk_to_the_machine(command) {
         return Some(why.to_owned());
     }
+    if let Some(given) = &command.given_to_uv {
+        let given = [&["run".to_owned()], given.as_slice()].concat();
+        if let Some(why) = risk_of_uv(&given, project) {
+            return Some(why);
+        }
+    }
     let removes = words
         .first()
         .is_some_and(|word| matches!(program(word), "rm" | "unlink" | "shred"));
@@ -2042,6 +2091,24 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         && known::edits_sources(program(first), &[rest, &["a-file".to_owned()]].concat())
     {
         return Some(TRACKED.to_owned());
+    }
+    let is_an_archive = command.is_module
+        && matches!(
+            words.first().map(String::as_str),
+            Some("zipfile" | "tarfile")
+        );
+    if is_an_archive {
+        let mut given = words
+            .iter()
+            .skip_while(|word| !matches!(word.as_str(), "-e" | "--extract"));
+        let target = given.nth(2).map_or(".", String::as_str);
+        let is_unpacked = words
+            .iter()
+            .any(|word| matches!(word.as_str(), "-e" | "--extract"));
+        let is_over = project.folder(target).is_none_or(|folder| {
+            folder.is_empty() || project.is_tracked(&format!("$RASP_ROOT/{folder}"))
+        });
+        return (is_unpacked && is_over).then(|| UNPACKS.to_owned());
     }
     if command.is_module
         && let Some(module) = words.first()
@@ -2272,7 +2339,26 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     if project.depth == 0 {
         project.seen = Rc::default();
     }
-    let found = commands(&script);
+    let mut found = None;
+    walk(&script, &project, |command, project| {
+        if found.is_none() {
+            found = risk_of(command, project).map(|why| {
+                let words: Vec<&str> = command.words.iter().take(4).map(String::as_str).collect();
+                let shown = match (words.as_slice(), command.writes.first()) {
+                    ([], Some(file)) => format!("> {file}"),
+                    (_, Some(file)) => format!("{} > {file}", words.join(" ")),
+                    _ => words.join(" "),
+                };
+                format!("`{}` {why}", places::shown(&shown))
+            });
+        }
+    });
+    found
+}
+
+pub(super) fn walk(script: &str, project: &Project, mut each: impl FnMut(&Command, &Project)) {
+    let found = commands(&with_known_folders(script));
+    let mut project = project.clone();
     project.values = Rc::new(places::values_in(&found, &project.values));
     project
         .seen
@@ -2280,7 +2366,7 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
         .functions
         .extend(found.iter().filter_map(|command| command.defines.clone()));
     let mut outer: Vec<(usize, Project)> = Vec::new();
-    found.iter().find_map(|command| {
+    for command in &found {
         let shared = outer
             .iter()
             .zip(&command.scope)
@@ -2297,16 +2383,8 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
         } else {
             project.change_folder(&["cd".to_owned(), "$".to_owned()]);
         }
-        let why = risk_of(command, &project)?;
-        let words: Vec<&str> = command.words.iter().take(4).map(String::as_str).collect();
-        let file = command.writes.first();
-        let shown = match (words.as_slice(), file) {
-            ([], Some(file)) => format!("> {file}"),
-            (_, Some(file)) => format!("{} > {file}", words.join(" ")),
-            _ => words.join(" "),
-        };
-        Some(format!("`{}` {why}", places::shown(&shown)))
-    })
+        each(command, &project);
+    }
 }
 
 #[cfg(test)]

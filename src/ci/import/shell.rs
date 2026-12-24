@@ -13,10 +13,30 @@ pub(super) struct Command {
     pub(super) scope: Vec<usize>,
     pub(super) sets: Vec<(String, String)>,
     pub(super) defines: Option<String>,
+    pub(super) given_to_uv: Option<Words>,
 }
 
 pub(super) fn joined(script: &str) -> String {
-    script.replace("\\\r\n", " ").replace("\\\n", " ")
+    let mut whole = String::with_capacity(script.len());
+    let mut goes_on = false;
+    for line in script.split_inclusive('\n') {
+        let is_comment = !goes_on && line.trim_start().starts_with('#');
+        let text = line
+            .strip_suffix('\n')
+            .map(|text| text.strip_suffix('\r').unwrap_or(text));
+        let marks = text.map_or(0, |text| text.len() - text.trim_end_matches('\\').len());
+        goes_on = !is_comment && marks % 2 == 1;
+        if let Some(text) = text
+            .and_then(|text| text.strip_suffix('\\'))
+            .filter(|_| goes_on)
+        {
+            whole.push_str(text);
+            whole.push(' ');
+        } else {
+            whole.push_str(line);
+        }
+    }
+    whole
 }
 
 const DEEPEST: usize = 60;
@@ -582,23 +602,7 @@ fn values_of(wrapper: &str) -> &'static [&'static str] {
             "-C",
             "--dir",
         ],
-        "uv" | "uvx" => &[
-            "--with",
-            "--with-requirements",
-            "--with-editable",
-            "--from",
-            "-p",
-            "--python",
-            "--extra",
-            "--group",
-            "--only-group",
-            "--project",
-            "--package",
-            "--directory",
-            "--env-file",
-            "--index",
-            "--index-url",
-        ],
+        "uv" | "uvx" => super::known::UV_VALUES,
         "pipx" => &["--spec", "--python"],
         "poetry" => &["-C", "--directory", "-P", "--project"],
         "pdm" => &["-p", "--project"],
@@ -653,6 +657,9 @@ fn unwrapped(words: &[String]) -> Command {
         command.through_xargs |= *wrapper == ["xargs"];
         values = wrapper.first().map_or(&[], |name| values_of(name));
         rest = rest.get(wrapper.len()..).unwrap_or_default();
+        if *wrapper == ["uv", "run"] {
+            command.given_to_uv = Some(rest.to_vec());
+        }
         if *wrapper == ["flock"] {
             let options = rest.iter().take_while(|word| word.starts_with('-')).count();
             rest = rest.get(options + 1..).unwrap_or_default();

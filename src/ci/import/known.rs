@@ -1711,6 +1711,93 @@ const EDIT: &[(&str, &[&str])] = &[
 const ADD_WHAT_THEY_ARE_GIVEN: &[&str] = &["npm", "pnpm", "bun", "pipenv"];
 const LOCK: &[&str] = &["poetry", "uv", "pdm"];
 
+pub(super) const UV_VALUES: &[&str] = &[
+    "--from",
+    "--upgrade-package",
+    "-P",
+    "--resolution",
+    "--prerelease",
+    "--exclude-newer",
+    "--fork-strategy",
+    "--python",
+    "-p",
+    "--with",
+    "--with-editable",
+    "--with-requirements",
+    "--extra",
+    "--no-extra",
+    "--group",
+    "--no-group",
+    "--only-group",
+    "--package",
+    "--directory",
+    "--project",
+    "--env-file",
+    "--index",
+    "--default-index",
+    "--index-url",
+    "-i",
+    "--extra-index-url",
+    "--index-strategy",
+    "--find-links",
+    "-f",
+    "--link-mode",
+    "--python-platform",
+    "--config-setting",
+    "-C",
+    "--config-file",
+    "--cache-dir",
+    "--color",
+    "--refresh-package",
+    "--reinstall-package",
+    "--no-binary-package",
+    "--no-build-package",
+];
+
+pub(super) fn locks_anew(rest: &[String], is_set: impl Fn(&str) -> bool) -> Option<String> {
+    const CAUSES: &[(&str, &str)] = &[
+        ("--upgrade", ""),
+        ("-U", ""),
+        ("--upgrade-package", ""),
+        ("-P", ""),
+        ("--resolution", "UV_RESOLUTION"),
+        ("--prerelease", "UV_PRERELEASE"),
+        ("--exclude-newer", "UV_EXCLUDE_NEWER"),
+        ("--fork-strategy", "UV_FORK_STRATEGY"),
+    ];
+    let mut words = rest.iter().map(String::as_str);
+    let mut verb = "";
+    let mut flags = Vec::new();
+    while let Some(word) = words.next() {
+        if word.starts_with('-') {
+            let flag = word.split('=').next().unwrap_or(word);
+            flags.push(flag);
+            if UV_VALUES.contains(&word) {
+                _ = words.next();
+            }
+        } else if verb.is_empty() {
+            verb = word;
+        } else if verb == "run" {
+            break;
+        }
+    }
+    if !matches!(verb, "sync" | "run") {
+        return None;
+    }
+    let keeps = ["--frozen", "--locked", "--no-project"]
+        .iter()
+        .any(|flag| flags.contains(flag));
+    if keeps || is_set("UV_FROZEN") || is_set("UV_LOCKED") {
+        return None;
+    }
+    CAUSES.iter().find_map(|(flag, name)| {
+        if flags.contains(flag) {
+            return Some((*flag).to_owned());
+        }
+        (!name.is_empty() && is_set(name)).then(|| (*name).to_owned())
+    })
+}
+
 pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
     let is_hidden = rest.iter().any(|word| word.starts_with('$'));
     let has = |flags: &[&str]| {

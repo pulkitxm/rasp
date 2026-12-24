@@ -206,6 +206,8 @@ fn merge(base: &mut Yaml, over: &Yaml) {
     }
 }
 
+const NOT_QUOTED: &str = "is a YAML mapping, not a command; quote it";
+
 struct Variables {
     values: BTreeMap<String, String>,
     literal: BTreeSet<String>,
@@ -587,11 +589,7 @@ impl Reader<'_> {
         let is_safe = risk::risk_in(&whole.join("\n"), &project).is_none();
         for line in lines {
             let Some(line) = line else {
-                found.leave_out(
-                    name,
-                    "a line of its script",
-                    "is a YAML mapping, not a command; quote it",
-                );
+                found.leave_out(name, "a line of its script", NOT_QUOTED);
                 continue;
             };
             let step = Step {
@@ -611,7 +609,6 @@ impl Reader<'_> {
             let why = (!is_safe)
                 .then(judged)
                 .flatten()
-                .or_else(|| commands::relocks(&step.run, |name| values.contains_key(name)))
                 .or_else(|| {
                     of_the_runner(&step)
                         .or_else(|| script::host_variable(&step))
@@ -640,7 +637,11 @@ impl Reader<'_> {
             let is_empty = found.has_left_out(name) && commands::only_prepares(&step.run);
             !step.run.trim().is_empty() && !is_empty
         }) else {
-            found.leave_out(name, "", "has no command to run on this machine");
+            found.leave_out(
+                name,
+                "",
+                "has no command to run on this machine but installs",
+            );
             return None;
         };
         let reports = job.get("artifacts").and_then(|made| made.get("reports"));
