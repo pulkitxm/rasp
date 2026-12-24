@@ -3,6 +3,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 const NEAREST: usize = 16;
+const LONGEST_PATH: usize = 1000;
 
 struct Script {
     path: PathBuf,
@@ -148,7 +149,7 @@ fn sourced_paths(text: &str) -> Vec<String> {
 fn known_end_of_word(text: &str) -> String {
     let mut known = String::new();
     let mut quote = None;
-    let mut chars = text.chars().peekable();
+    let mut chars = text.chars().take(LONGEST_PATH).peekable();
     while let Some(c) = chars.next() {
         match c {
             '\n' => break,
