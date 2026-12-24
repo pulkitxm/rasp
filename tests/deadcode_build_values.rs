@@ -490,3 +490,45 @@ fn a_module_used_only_as_text_still_names_the_files_it_works_on() {
         assert!(!text.contains("values.js"), "{settings}: {text}");
     }
 }
+
+#[test]
+fn a_file_that_a_module_works_on_in_an_export_is_used() {
+    let page = "{\"name\":\"s\",\"scripts\":{\"b\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\",\"esbuild\":\"*\"}}";
+    for module in [
+        "import { buildSync } from 'esbuild';\nexport const values = buildSync({ entryPoints: ['page.js'], write: false }).outputFiles[0].text;\n",
+        "import { readFileSync } from 'node:fs';\nexport const values = readFileSync('./page.js', 'utf8');\n",
+        "import { build } from 'esbuild';\nexport const values = '1';\nexport async function run() { await build({ entryPoints: ['page.js'] }); }\nawait run();\n",
+        "import { build } from 'esbuild';\nexport const values = './page.js';\nexport const run = () => build({ entryPoints: [values] });\nrun();\n",
+    ] {
+        let files = [
+            (
+                "vite.config.js",
+                "import { values } from './values.js';\nexport default { define: { V: JSON.stringify(values) } };\n",
+            ),
+            ("values.js", module),
+            ("page.js", "export {};\n"),
+        ];
+        let text = unused(page, &files).concat();
+        assert!(!text.contains("page.js"), "{module}: {text}");
+    }
+}
+
+#[test]
+fn a_name_that_a_config_uses_for_a_file_is_not_only_text() {
+    let page = "{\"name\":\"s\",\"scripts\":{\"b\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\",\"esbuild\":\"*\"}}";
+    let module = "export const values = { hero: './page.js' };\nexport const more = '1';\n";
+    for config in [
+        "import { values } from './values.js';\nexport default { build: { rollupOptions: { input: { banner: values.hero } } } };\n",
+        "import { values } from './values.js';\nimport { buildSync } from 'esbuild';\nexport default { define: { V: buildSync({ entryPoints: [values.hero] }).outputFiles[0].text } };\n",
+        "import { more } from './values.js';\nconst { values } = await import('./values.js');\nexport default { define: { more }, build: { rollupOptions: { input: values } } };\n",
+        "import { more } from './values.js';\nexport { values } from './values.js';\nexport default { define: { more } };\n",
+    ] {
+        let files = [
+            ("vite.config.js", config),
+            ("values.js", module),
+            ("page.js", "export {};\n"),
+        ];
+        let text = unused(page, &files).concat();
+        assert!(!text.contains("page.js"), "{config}: {text}");
+    }
+}

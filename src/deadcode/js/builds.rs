@@ -237,7 +237,10 @@ fn named_in(configs: Configs, root: &Path, patterns: bool, runs_tasks: bool) -> 
         let counts = |group: &&Group| {
             let is_named = group.is_entry || group.is_exported || runs_tasks;
             !is_imported
-                || (is_named && !(is_text && (group.is_exported || group.is_only_exported)))
+                || (is_named
+                    && (!is_text
+                        || group.is_in_call
+                        || !(group.is_exported || group.is_only_exported)))
         };
         let patterns_of = |group: &Group| {
             let is_task = runs_tasks && (group.is_exported || named.runs_tasks);

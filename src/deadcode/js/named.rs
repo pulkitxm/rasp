@@ -26,6 +26,7 @@ pub(super) struct Group {
     pub(super) is_entry: bool,
     pub(super) is_exported: bool,
     pub(super) is_only_exported: bool,
+    pub(super) is_in_call: bool,
     pub(super) is_globbed: bool,
     pub(super) is_guess: bool,
 }
@@ -56,6 +57,7 @@ struct Place {
     is_entry: bool,
     is_exported: bool,
     is_only_exported: bool,
+    is_in_call: bool,
     is_piped: bool,
     keeps_patterns: bool,
     keeps_guesses: bool,
@@ -198,10 +200,13 @@ pub(super) fn read(path: &Path, source: String) -> Named {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &source, source_type(path)).parse();
     let mut uses = Uses::default();
-    uses.visit_program(&parsed.program);
+    let runs_tasks = source.contains("gulp") || source.contains("grunt");
+    if !runs_tasks {
+        uses.visit_program(&parsed.program);
+    }
     let mut constants = Constants(Named {
         uses,
-        runs_tasks: source.contains("gulp") || source.contains("grunt"),
+        runs_tasks,
         package: package_beside(path, &source),
         place: start(),
         ..Named::default()
@@ -223,6 +228,8 @@ pub(super) fn read(path: &Path, source: String) -> Named {
         }
     }
     let mut named = constants.0;
+    let Named { texts, imports, .. } = &mut named;
+    texts.retain(|text| imports.iter().filter(|import| *import == text).count() == 1);
     named.folders.clear();
     named.visit_program(&parsed.program);
     named.add_forgotten();
@@ -235,6 +242,7 @@ struct Uses {
     elsewhere: HashSet<String>,
     as_text: HashSet<String>,
     is_text: bool,
+    is_file: bool,
 }
 
 impl Uses {
@@ -245,16 +253,25 @@ impl Uses {
 
 impl<'a> Visit<'a> for Uses {
     fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
-        let was_text = self.is_text;
-        self.is_text |= HOLDS_NO_FILE.contains(&key_of(it).as_str());
+        let (was_text, was_file) = (self.is_text, self.is_file);
+        let key = key_of(it);
+        let key = key.as_str();
+        self.is_file |= ENTRIES.contains(&key) || SOURCES.contains(&key) || key == "alias";
+        self.is_text = !self.is_file && (was_text || HOLDS_NO_FILE.contains(&key));
         walk::walk_object_property(self, it);
-        self.is_text = was_text;
+        (self.is_text, self.is_file) = (was_text, was_file);
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         let was_text = self.is_text;
-        self.is_text &= !names_a_file(it);
+        self.is_text &= gives_text(it);
         walk::walk_call_expression(self, it);
+        self.is_text = was_text;
+    }
+
+    fn visit_import_expression(&mut self, it: &oxc_ast::ast::ImportExpression<'a>) {
+        let was_text = std::mem::take(&mut self.is_text);
+        walk::walk_import_expression(self, it);
         self.is_text = was_text;
     }
 
@@ -268,13 +285,14 @@ impl<'a> Visit<'a> for Uses {
     }
 }
 
-fn names_a_file(call: &CallExpression<'_>) -> bool {
+fn gives_text(call: &CallExpression<'_>) -> bool {
     let callee = dotted(&call.callee).unwrap_or_default();
-    let name = callee.rsplit('.').next().unwrap_or_default();
-    [READS_A_FILE, GLOBS, NAMES_OF_GLOB]
-        .iter()
-        .any(|names| names.contains(&name))
-        || callee.ends_with("file.read")
+    callee.starts_with("Object.")
+        || matches!(callee.as_str(), "JSON.stringify" | "Number" | "String")
+        || matches!(
+            callee_name(&call.callee),
+            Some("join" | "replace" | "toString" | "trim")
+        )
 }
 
 fn package_beside(path: &Path, source: &str) -> serde_json::Value {
@@ -370,10 +388,8 @@ impl<'a> Visit<'a> for Constants {
             && names
                 .clone()
                 .all(|name| self.0.uses.only_as_text(&name.name()));
-        if holds_no_file && !self.0.imports.contains(&package) {
+        if holds_no_file {
             _ = self.0.texts.insert(package.clone());
-        } else {
-            _ = self.0.texts.remove(&package);
         }
         self.0.imports.push(package.clone());
         for name in names.clone() {
@@ -935,6 +951,7 @@ impl Named {
             is_entry: group.is_entry || self.place.is_entry,
             is_exported: group.is_exported || self.place.is_exported,
             is_only_exported: group.is_only_exported || self.place.is_only_exported,
+            is_in_call: group.is_in_call || self.place.is_in_call,
             is_globbed: group.is_globbed,
             is_guess: group.is_guess,
         };
@@ -1245,6 +1262,49 @@ fn imported_by<'b, 'a>(entry: &'b Expression<'a>) -> &'b Expression<'a> {
         .unwrap_or(entry)
 }
 
+impl Named {
+    fn visit_call(&mut self, it: &CallExpression<'_>) {
+        let name = callee_name(&it.callee);
+        if self.reads(it) {
+            return;
+        }
+        let pipes = name == Some("pipe") && !self.place.is_piped;
+        let checks = pipes && self.only_checks(it);
+        let settings = it.arguments.iter().find_map(|argument| {
+            match argument.as_expression()?.get_inner_expression() {
+                Expression::ObjectExpression(object) => Some(&**object),
+                _ => None,
+            }
+        });
+        self.leaving_out(checks, |named| {
+            named.placed(
+                |place| place.is_piped |= pipes,
+                |named| named.visit_expression(&it.callee),
+            );
+            let adds = name.is_some_and(|name| ADDS_ENTRY.contains(&name));
+            if adds && let Some(entry) = it.arguments.get(1).and_then(Argument::as_expression) {
+                named.visit_entry(entry);
+                return;
+            }
+            if sets_tasks(it)
+                && let Some(tasks) = settings
+            {
+                named.visit_tasks(tasks);
+                return;
+            }
+            let names_nothing =
+                name.is_some_and(|name| is_left_out(name) || NAMES_NOTHING.contains(&name));
+            named.placed(
+                |place| {
+                    place.is_left_out |= names_nothing;
+                    place.keeps_guesses |= name == Some("src");
+                },
+                |named| named.working_in(settings, |named| named.visit_arguments(&it.arguments)),
+            );
+        });
+    }
+}
+
 impl<'a> Visit<'a> for Named {
     fn visit_import_declaration(&mut self, _: &oxc_ast::ast::ImportDeclaration<'a>) {}
 
@@ -1401,44 +1461,10 @@ impl<'a> Visit<'a> for Named {
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
-        let name = callee_name(&it.callee);
-        if self.reads(it) {
-            return;
-        }
-        let pipes = name == Some("pipe") && !self.place.is_piped;
-        let checks = pipes && self.only_checks(it);
-        let settings = it.arguments.iter().find_map(|argument| {
-            match argument.as_expression()?.get_inner_expression() {
-                Expression::ObjectExpression(object) => Some(&**object),
-                _ => None,
-            }
-        });
-        self.leaving_out(checks, |named| {
-            named.placed(
-                |place| place.is_piped |= pipes,
-                |named| named.visit_expression(&it.callee),
-            );
-            let adds = name.is_some_and(|name| ADDS_ENTRY.contains(&name));
-            if adds && let Some(entry) = it.arguments.get(1).and_then(Argument::as_expression) {
-                named.visit_entry(entry);
-                return;
-            }
-            if sets_tasks(it)
-                && let Some(tasks) = settings
-            {
-                named.visit_tasks(tasks);
-                return;
-            }
-            let names_nothing =
-                name.is_some_and(|name| is_left_out(name) || NAMES_NOTHING.contains(&name));
-            named.placed(
-                |place| {
-                    place.is_left_out |= names_nothing;
-                    place.keeps_guesses |= name == Some("src");
-                },
-                |named| named.working_in(settings, |named| named.visit_arguments(&it.arguments)),
-            );
-        });
+        self.placed(
+            |place| place.is_in_call = true,
+            |named| named.visit_call(it),
+        );
     }
 
     fn visit_template_element(&mut self, it: &oxc_ast::ast::TemplateElement<'a>) {
