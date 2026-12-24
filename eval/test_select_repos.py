@@ -1,3 +1,4 @@
+import collections
 import tempfile
 import tomllib
 import unittest
@@ -6,6 +7,8 @@ from pathlib import Path
 from unittest import mock
 
 import select_repos
+
+FILLED = 0.8
 
 
 def found(name, stars=1000, **more):
@@ -48,24 +51,17 @@ class ExcludedTest(unittest.TestCase):
 
 
 class PickTest(unittest.TestCase):
-    def test_known_and_excluded_repos_do_not_count(self):
-        known = {"a/known"}
+    def test_known_and_excluded_repos_are_left_out(self):
         log = []
-        picked = select_repos.pick(
-            [
-                found("A/Known"),
-                found("a/old", archived=True),
-                found("a/b"),
-                found("a/c"),
-            ],
-            1,
-            known,
+        allowed = select_repos.eligible(
+            [found("A/Known"), found("a/old", archived=True), found("a/b")],
+            {"a/known"},
             log,
             "Go",
         )
-        self.assertEqual([repo["name"] for repo in picked], ["a/b"])
-        self.assertEqual(picked[0]["category"], "go")
-        self.assertIn("a/b", known)
+        self.assertEqual(
+            [(repo["name"], repo["category"]) for repo in allowed], [("a/b", "go")]
+        )
         self.assertEqual(log, ["skip a/old (Go, 1,000 stars): archived"])
 
     def test_a_stress_repo_needs_the_proof_in_its_files(self):
@@ -151,6 +147,85 @@ class LookupTest(unittest.TestCase):
             select_repos.lookup(["a/a"])
 
 
+class SearchTest(unittest.TestCase):
+    def test_only_public_repos_that_are_no_copy_are_searched(self):
+        with mock.patch.object(
+            select_repos, "get", return_value={"items": [found("a/a")]}
+        ) as get:
+            self.assertEqual(select_repos.search("topic:x", 3), [found("a/a")])
+            select_repos.lookup(["a/a"])
+        searched, looked_up = [call.args[1]["q"].split() for call in get.call_args_list]
+        self.assertIn("topic:x", searched)
+        for word in ("is:public", "archived:false", "fork:false", "mirror:false"):
+            self.assertIn(word, searched)
+        self.assertIn("is:public", looked_up)
+
+
+class SelectTest(unittest.TestCase):
+    def row(self, name, language, category, stars):
+        return {
+            "name": name,
+            "language": language,
+            "category": category,
+            "stars": stars,
+        }
+
+    def test_what_is_missing_is_added_and_everything_is_sorted(self):
+        kept = [
+            {**self.row("k/ts", "TypeScript", "js", 5), "group": 1},
+            {**self.row("k/go", "Go", "go", 50), "group": 1},
+            {**self.row("k/module", "Go", "bazel", 9), "group": 1},
+            {**self.row("k/less", "Less", "css", 7), "group": 1},
+        ]
+        asked = {}
+
+        def pick_stress(name, stress, pages, known, log):
+            asked[name] = stress["wanted"]
+            return [self.row(f"s/{name}", "Go", name, 1)]
+
+        def pick_language(language, wanted, pages, known, log):
+            asked[language] = wanted
+            category = select_repos.LANGUAGES[language]
+            return [
+                self.row(f"b/{language}", language, category, 60),
+                self.row(f"a/{language}", language, category, 60),
+            ]
+
+        with (
+            mock.patch.object(select_repos, "refresh", return_value=(kept, set())),
+            mock.patch.object(select_repos, "pick_stress", side_effect=pick_stress),
+            mock.patch.object(select_repos, "pick_language", side_effect=pick_language),
+            mock.patch.object(
+                select_repos, "pin", side_effect=lambda added, log: added
+            ),
+            mock.patch.object(
+                select_repos, "LANGUAGES", {"Go": "go", "Less": "css", "Nix": "nix"}
+            ),
+            mock.patch.object(select_repos, "QUOTAS", {"Less": 1, "Nix": 6}),
+            mock.patch.object(
+                select_repos, "STRESS", {"bazel": {"wanted": 3}, "dbt": {"wanted": 2}}
+            ),
+        ):
+            repos = select_repos.select(4, 1, [])
+        self.assertEqual(asked, {"bazel": 2, "dbt": 2, "Go": 3, "Nix": 6})
+        self.assertEqual(
+            [repo["name"] for repo in repos],
+            [
+                "k/module",
+                "s/bazel",
+                "k/less",
+                "s/dbt",
+                "a/Go",
+                "b/Go",
+                "k/go",
+                "k/ts",
+                "a/Nix",
+                "b/Nix",
+            ],
+        )
+        self.assertTrue(all(repo["group"] == 1 for repo in repos))
+
+
 class GetTest(unittest.TestCase):
     def test_an_incomplete_answer_is_asked_again_and_never_cached(self):
         cut = {"incomplete_results": True, "items": []}
@@ -207,7 +282,7 @@ class RefreshTest(unittest.TestCase):
         ]
 
         def lookup(names):
-            stars = {"New/Name": 77, "x/copy": 3}
+            stars = {"New/Name": 77, "x/copy": 3, "x/fork": 900}
             return {
                 name.lower(): found(name, stars[name])
                 for name in names
@@ -264,7 +339,9 @@ class ManifestTest(unittest.TestCase):
         self.repos = tomllib.loads(self.text)["repo"]
 
     def test_the_manifest_is_written_as_the_script_writes_it(self):
-        self.assertEqual(select_repos.render(self.repos), self.text)
+        self.assertEqual(
+            select_repos.render(select_repos.in_order(self.repos)), self.text
+        )
 
     def test_more_than_a_thousand_repos_are_pinned_once(self):
         self.assertGreater(len(self.repos), 1000)
@@ -276,11 +353,14 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(len(names), len(self.repos))
         self.assertEqual(names & select_repos.UNSAFE, set())
 
-    def test_every_language_and_stress_has_repos(self):
-        languages = {repo["language"] for repo in self.repos}
-        self.assertEqual(set(select_repos.LANGUAGES) - languages, set())
-        categories = {repo["category"] for repo in self.repos}
-        self.assertEqual(set(select_repos.STRESS) - categories, set())
+    def test_every_language_and_stress_has_enough_repos(self):
+        languages = collections.Counter(repo["language"] for repo in self.repos)
+        categories = collections.Counter(repo["category"] for repo in self.repos)
+        for name in select_repos.LANGUAGES:
+            wanted = select_repos.QUOTAS.get(name, select_repos.PER_LANGUAGE)
+            self.assertGreaterEqual(languages[name], FILLED * wanted, name)
+        for name, stress in select_repos.STRESS.items():
+            self.assertGreaterEqual(categories[name], FILLED * stress["wanted"], name)
 
     def test_no_stress_shares_its_category_with_a_language(self):
         self.assertEqual(

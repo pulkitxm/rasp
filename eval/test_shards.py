@@ -6,6 +6,7 @@ import shards
 LIMIT_MINUTES = 90
 ESTIMATE_FACTOR = 3
 MIN_MEASURED = 400
+MOST_JOBS_IN_A_MATRIX = 256
 
 
 def repo(name, size=1000, language="Go", **more):
@@ -89,6 +90,9 @@ class WideSweepTest(unittest.TestCase):
                 for repo in shard
             )
             self.assertLess(seconds / 60, LIMIT_MINUTES)
+
+    def test_one_matrix_holds_every_shard(self):
+        self.assertLessEqual(shards.workflow_shards(), MOST_JOBS_IN_A_MATRIX)
 
     def test_every_repo_is_in_one_shard(self):
         names = [repo["name"] for shard in self.packed for repo in shard]

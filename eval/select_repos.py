@@ -458,6 +458,12 @@ def render(repos):
     return "\n".join(lines)
 
 
+def in_order(repos):
+    return sorted(
+        repos, key=lambda repo: (repo["category"], -repo["stars"], repo["name"])
+    )
+
+
 def assign_groups(kept, added):
     groups = max(
         math.ceil((len(kept) + len(added)) / GROUP_SIZE),
@@ -491,11 +497,9 @@ def refresh(current, log):
     return kept, names
 
 
-def pick(candidates, wanted, known, log, label, category=None):
-    picked = []
+def eligible(candidates, known, log, label, category=None):
+    allowed = []
     for repo in candidates:
-        if len(picked) >= wanted:
-            break
         if repo["full_name"].lower() in known:
             continue
         reason = excluded(repo)
@@ -504,9 +508,8 @@ def pick(candidates, wanted, known, log, label, category=None):
                 f"skip {repo['full_name']} ({label}, {repo['stargazers_count']:,} stars): {reason}"
             )
             continue
-        picked.append(entry(repo, category))
-        known.add(repo["full_name"].lower())
-    return picked
+        allowed.append(entry(repo, category))
+    return allowed
 
 
 def pool(stress, pages):
@@ -519,9 +522,9 @@ def pool(stress, pages):
 
 def pick_stress(name, stress, pages, known, log):
     candidates = pool(stress, pages)
-    eligible = pick(candidates, len(candidates), set(known), log, name, name)
+    allowed = eligible(candidates, known, log, name, name)
     picked = []
-    for batch in batches(eligible, LOOKUP_BATCH):
+    for batch in batches(allowed, LOOKUP_BATCH):
         if len(picked) >= stress["wanted"]:
             break
         with_proof = proven([repo["name"] for repo in batch], stress)
@@ -534,9 +537,9 @@ def pick_stress(name, stress, pages, known, log):
 
 def pick_language(language, wanted, pages, known, log):
     candidates = search(f'language:"{language}"', pages)
-    eligible = pick(candidates, len(candidates), set(known), log, language)
+    allowed = eligible(candidates, known, log, language)
     picked = []
-    for batch in batches(eligible, LOOKUP_BATCH):
+    for batch in batches(allowed, LOOKUP_BATCH):
         if len(picked) >= wanted:
             break
         enough = filled([repo["name"] for repo in batch], language)
@@ -583,9 +586,7 @@ def select(per_language, pages, log):
         )
         log.append(f"{language}: {counts[language]} kept, {len(picked)} added")
         added += picked
-    return assign_groups(
-        kept, sorted(pin(added, log), key=lambda r: (r["category"], -r["stars"]))
-    )
+    return in_order(assign_groups(kept, in_order(pin(added, log))))
 
 
 def main():
