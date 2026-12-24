@@ -55,12 +55,17 @@ module SourceOnly
     private
 
     def maybe_print_corrected_source
-      before = $stdout
-      $stdout = SourceOnly.target
-      super
-    ensure
-      $stdout = before
+      return unless @options[:stdin]
+
+      $stderr.puts '', '=' * 20
+      SourceOnly.target.print @options[:stdin]
     end
+  end
+
+  module OneProcess
+    private
+
+    def warm_cache(*); end
   end
 end
 
@@ -68,6 +73,7 @@ SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
+RuboCop::Runner.prepend(SourceOnly::OneProcess)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
 
@@ -109,6 +115,56 @@ module KeepCode
   end
 end
 
+module SyntaxErrors
+  MARK = 'rasp-syntax-error: '.freeze
+  OTHER = 'needs Ruby '.freeze
+  UNREADABLE = 'unreadable: '.freeze
+
+  class << self
+    attr_accessor :first
+
+    def note(source)
+      return if first || source.valid_syntax?
+
+      error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = error&.location
+      message = (error || source.parser_error).message.gsub(/\s+/, ' ')
+      version = version_of(source)
+      self.first = if !error
+                     "#{UNREADABLE}#{message}"
+                   elsif version
+                     "#{OTHER}#{version}"
+                   else
+                     [place.line, place.column + 1, " #{message}"].join(':')
+                   end
+      $stderr.puts "#{MARK}#{first}"
+    end
+
+    private
+
+    def version_of(source)
+      older, newer = RuboCop::TargetRuby.supported_versions.partition do |version|
+        version <= source.ruby_version
+      end
+      (newer + older.reverse).find do |version|
+        version != source.ruby_version &&
+          source.class.new(source.raw_source, version, source.path).valid_syntax?
+      rescue StandardError, LoadError
+        false
+      end
+    end
+  end
+end
+
+module NoteSyntaxErrors
+  private
+
+  def inspect_file(processed_source, *)
+    SyntaxErrors.note(processed_source)
+    super
+  end
+end
+
 module KeepValidSyntax
   def collate_corrections(report, **options)
     @corrections_on_their_own = false
@@ -140,8 +196,28 @@ module KeepValidSyntax
   end
 end
 
+module OwnOptions
+  OTHERS = %i[
+    autocorrect_all auto_correct_all disable_uncorrectable fail_fast regenerate_todo
+    auto_gen_config exclude_limit offense_counts auto_gen_timestamp auto_gen_enforced_style
+    auto_gen_only_exclude
+    display_only_fail_level_offenses display_only_correctable display_only_safe_correctable
+  ].freeze
+
+  def validate_compatibility
+    OTHERS.each { |name| @options.delete(name) }
+    if @options[:fix_layout]
+      @options[:only] = ['Layout']
+      @options.delete(:safe_autocorrect)
+    end
+    super
+  end
+end
+
+RuboCop::OptionsValidator.prepend(OwnOptions)
 RuboCop::Cop::Base.prepend(KeepCode)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)
 RuboCop::Cop::Team.prepend(KeepValidSyntax)
+RuboCop::Runner.prepend(NoteSyntaxErrors)

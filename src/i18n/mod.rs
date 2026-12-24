@@ -269,7 +269,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
-    let report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
+    let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
@@ -281,6 +281,10 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         crate::footer::say("Found no locale files");
         return Ok(ExitCode::SUCCESS);
     }
+    report.outcome.failed = crate::skipped::failures("i18n");
+    for failure in &report.outcome.failed {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     if args.quiet {
         output::render_quiet(
             &mut out,
@@ -291,7 +295,12 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     } else if format == Format::Pretty {
         output::findings(&mut out, &report.outcome, style)?;
         print_stats(&mut out, &report, style)?;
-        output::summary(&mut out, &report.outcome, style)?;
+        output::summary(
+            &mut out,
+            &report.outcome,
+            &ctx.root.to_string_lossy(),
+            style,
+        )?;
     } else {
         output::render(
             &mut out,
@@ -302,7 +311,9 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     let failed = report.outcome.count(Severity::Error) > 0
         || (args.deny_warnings && report.outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !report.outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -775,7 +786,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
     };
     let mut items = translate::collect(&report.bundles, &i18n, &ctx.root, scope);
     if !args.keys.is_empty() {
-        let keys = crate::config::globset(
+        let keys = crate::config::key_globset(
             &args
                 .keys
                 .iter()
@@ -1008,7 +1019,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         )?;
         if !args.dry_run && total.written > 0 {
             let after = check::run(&ctx.root, &ctx.config, false)?;
-            output::summary(&mut out, &after.outcome, style)?;
+            output::summary(&mut out, &after.outcome, &ctx.root.to_string_lossy(), style)?;
         }
     }
     Ok(if total.rejected.is_empty() {

@@ -61,11 +61,18 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
         || crate::cache::disabled()
         || request.paths.iter().any(|path| path != request.root)
         || request.only.is_some()
+        || names_an_excluded_project(request)
     {
         return None;
     }
     let top = place::top(request.root)?;
     Some((top, Place::of(top)?))
+}
+
+fn names_an_excluded_project(request: &Request<'_>) -> bool {
+    !request.paths.is_empty()
+        && crate::config::globset(&request.config.files.exclude)
+            .is_ok_and(|excludes| crate::config::covers_folder(&excludes, ""))
 }
 
 fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<Outcome>> {
@@ -113,7 +120,11 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
         Reply::Known {
             mut outcome,
             changed,
+            left_out,
         } => {
+            for folder in &left_out {
+                crate::left_out::add(folder);
+            }
             if !changed.is_empty() {
                 let names: std::collections::HashSet<String> = changed
                     .iter()
@@ -122,8 +133,16 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
                 outcome
                     .diagnostics
                     .retain(|d| d.rule == LOCKFILE_CONFLICT || !names.contains(&d.path));
+                let skipped_before = outcome.skipped.len();
+                outcome.skipped.retain(|file| !names.contains(&file.path));
+                let kept = outcome.files_checked + skipped_before - outcome.skipped.len();
+                let fresh = check(&changed)?;
+                outcome.files_checked = kept.saturating_sub(changed.len()) + fresh.files_checked;
+                outcome.skipped.extend(fresh.skipped);
+                outcome.skipped.sort();
+                outcome.failed.extend(fresh.failed);
                 outcome.diagnostics.extend(
-                    check(&changed)?
+                    fresh
                         .diagnostics
                         .into_iter()
                         .filter(|d| d.rule != LOCKFILE_CONFLICT),

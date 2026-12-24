@@ -85,6 +85,7 @@ impl Scene {
             outcome: RawValue::from_string("{}".to_owned()).unwrap(),
             files: files.iter().map(|name| self.top.join(name)).collect(),
             dirs: vec![self.top.clone()],
+            left_out: Vec::new(),
             large: false,
         }
     }

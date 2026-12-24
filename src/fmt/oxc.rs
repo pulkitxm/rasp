@@ -1,7 +1,9 @@
+use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
@@ -26,8 +28,9 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+use super::block::{Own, Place};
 use super::depth::{Syntax, is_too_deep};
-use super::options::Options;
+use super::options::{EndOfLine, Options};
 use super::template;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +123,7 @@ impl Language {
 
 #[derive(Debug)]
 pub(crate) struct Settings {
+    line_ending: &'static str,
     pub(super) js: JsFormatOptions,
     js_fragment: JsFormatOptions,
     css: [CssFormatOptions; 3],
@@ -137,6 +141,11 @@ impl Settings {
         let core = options.core(options.line_ending_for(text));
         let js = options.js(core);
         Self {
+            line_ending: match options.line_ending_for(text) {
+                EndOfLine::Crlf => "\r\n",
+                EndOfLine::Cr => "\r",
+                _ => "\n",
+            },
             js_fragment: js.clone(),
             js,
             css: [CssVariant::Css, CssVariant::Scss, CssVariant::Less]
@@ -197,11 +206,19 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
 }
 
 pub(super) fn session<'a>(settings: &Arc<Settings>, allocator: &'a Allocator) -> FormatSession<'a> {
+    session_noting(settings, allocator, &Broken::default())
+}
+
+fn session_noting<'a>(
+    settings: &Arc<Settings>,
+    allocator: &'a Allocator,
+    broken: &Broken,
+) -> FormatSession<'a> {
     FormatSession::with_services(
         allocator,
         InputKind::PhysicalFile,
         SessionServices {
-            dispatcher: Some(dispatcher(Arc::clone(settings))),
+            dispatcher: Some(dispatcher(Arc::clone(settings), Arc::clone(broken))),
             string_embedder: None,
             tailwind_sorter: None,
             embedded_languages_off: !settings.embedded,
@@ -213,8 +230,21 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
     if text.trim().is_empty() {
         return Ok(String::new());
     }
+    if matches!(language, Language::Html(HtmlishVariant::Astro))
+        && let Some((above, rest)) = super::block::above_front(text)
+    {
+        let alone = super::block::blanked(above) + rest;
+        let formatted = format_with(settings, language, &alone)?;
+        let line_ending = settings.line_ending;
+        let above = above
+            .trim()
+            .replace("\r\n", "\n")
+            .replace('\n', line_ending);
+        return Ok(format!("{above}{line_ending}{formatted}"));
+    }
     let allocator = Allocator::default();
-    let session = || session(settings, &allocator);
+    let broken = Broken::default();
+    let session = || session_noting(settings, &allocator, &broken);
     let result = match language {
         Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
             let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
@@ -261,7 +291,74 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         )
         .and_then(print),
     };
-    result.map_err(|error| anyhow!("{}", describe(&error, text)))
+    let formatted = result.map_err(|error| anyhow!("{}", describe(&error, text)))?;
+    if matches!(
+        language,
+        Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro)
+    ) && let Some(message) = first_broken(&broken, text)
+    {
+        bail!("{message}");
+    }
+    Ok(formatted)
+}
+
+type Broken = Arc<BrokenBlocks>;
+
+#[derive(Default)]
+struct BrokenBlocks {
+    found: Mutex<Vec<BrokenBlock>>,
+    depth: AtomicUsize,
+}
+
+struct BrokenBlock {
+    error: OxcDiagnostic,
+    code: String,
+}
+
+impl BrokenBlock {
+    fn message(&self, own: &Own<'_>, text: &str) -> Option<String> {
+        match (own.place(&self.code), offset(&self.error)) {
+            (Place::Elsewhere, _) => None,
+            (Place::At(start), Some(offset)) => {
+                Some(located(&self.error.message, start + offset, text))
+            }
+            _ => Some(self.error.message.to_string()),
+        }
+    }
+}
+
+fn note_broken(broken: &BrokenBlocks, error: &OxcDiagnostic, code: &str) {
+    broken
+        .found
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(BrokenBlock {
+            error: error.clone(),
+            code: code.to_owned(),
+        });
+}
+
+fn first_broken(broken: &BrokenBlocks, text: &str) -> Option<String> {
+    let blocks = std::mem::take(&mut *broken.found.lock().unwrap_or_else(PoisonError::into_inner));
+    if blocks.is_empty() {
+        return None;
+    }
+    let text = text.replace("\r\n", "\n");
+    let own = Own::of(&text);
+    let mut known = HashSet::new();
+    blocks
+        .iter()
+        .filter(|block| known.insert(block.code.as_str()))
+        .find_map(|block| block.message(&own, &text))
+}
+
+fn is_block(request: &DispatchRequest<'_, '_>, language: Language) -> bool {
+    let is_code = match language {
+        Language::Js(_) | Language::Css(_) => true,
+        Language::Json(_) => !request.text.trim().is_empty(),
+        _ => false,
+    };
+    is_code && request.parent_context.is_none()
 }
 
 fn body_start(text: &str) -> usize {
@@ -294,7 +391,7 @@ fn header(text: &str) -> &str {
     }
 }
 
-fn has_flow_pragma(text: &str) -> bool {
+pub(super) fn has_flow_pragma(text: &str) -> bool {
     let header = header(text);
     header.match_indices('@').any(|(at, _)| {
         let after = header.get(at + 1..).unwrap_or_default();
@@ -303,7 +400,7 @@ fn has_flow_pragma(text: &str) -> bool {
             !rest
                 .chars()
                 .next()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
         })
     })
 }
@@ -337,21 +434,26 @@ fn unterminated_quote(error: &OxcDiagnostic) -> Option<usize> {
 }
 
 fn describe(error: &OxcDiagnostic, text: &str) -> String {
-    let message = error.message.to_string();
-    let Some(offset) = error
-        .labels
-        .iter()
-        .next()
-        .map(|label| usize::try_from(label.offset()).unwrap_or(usize::MAX))
-    else {
-        return message;
-    };
+    offset(error).map_or_else(
+        || error.message.to_string(),
+        |offset| located(&error.message, offset, text),
+    )
+}
+
+fn offset(error: &OxcDiagnostic) -> Option<usize> {
+    let label = error.labels.iter().next()?;
+    Some(usize::try_from(label.offset()).unwrap_or(usize::MAX))
+}
+
+fn located(message: &str, offset: usize, text: &str) -> String {
     let before = text
         .as_bytes()
         .get(..offset.min(text.len()))
         .unwrap_or_default();
     let line = memchr::memchr_iter(b'\n', before).count() + 1;
-    let column = before.len() - memchr::memrchr(b'\n', before).map_or(0, |at| at + 1) + 1;
+    let line_start = memchr::memrchr(b'\n', before).map_or(0, |at| at + 1);
+    let on_line = before.get(line_start..).unwrap_or_default();
+    let column = String::from_utf8_lossy(on_line).chars().count() + 1;
     format!("{message} at {line}:{column}")
 }
 
@@ -362,17 +464,81 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
 
-fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+fn dispatcher(settings: Arc<Settings>, broken: Broken) -> FormatDispatcher {
+    Arc::new(move |session, request| {
+        let depth = broken.depth.fetch_add(1, Ordering::Relaxed);
+        let own = (depth == 0).then_some(&broken);
+        let response = dispatch(&settings, own.map(Arc::as_ref), session, &request);
+        _ = broken.depth.fetch_sub(1, Ordering::Relaxed);
+        Ok(response)
+    })
+}
+
+fn js_ir<'a>(
+    settings: &Settings,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+    source_type: SourceType,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    let (root, embedded_in) = js_root_of(request);
+    let options = if matches!(
+        root,
+        JsRoot::Program {
+            layout: ProgramLayout::Bare,
+            ..
+        }
+    ) {
+        settings.js.clone()
+    } else {
+        settings.js_fragment.clone()
+    };
+    let format = |source_type| {
+        oxc_formatter::format_to_ir(
+            session,
+            request.text,
+            source_type,
+            options.clone(),
+            root,
+            embedded_in,
+            request.preformatted,
+        )
+    };
+    let casts_types = source_type.is_typescript()
+        && source_type.is_jsx()
+        && is_block(request, Language::Js(source_type));
+    format(source_type).or_else(|error| {
+        if casts_types {
+            format(SourceType::ts()).map_err(|plain| further(error, plain))
+        } else {
+            Err(error)
+        }
+    })
+}
+
+fn further(one: EmbeddedError, other: EmbeddedError) -> EmbeddedError {
+    let place = |error: &EmbeddedError| match error {
+        EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error) => offset(error),
+    };
+    if place(&other) > place(&one) {
+        other
+    } else {
+        one
+    }
 }
 
 fn dispatch<'a>(
     settings: &Arc<Settings>,
+    broken: Option<&BrokenBlocks>,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
-    let Some(language) = Language::embedded(request.language).filter(|language| {
-        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
+    let Some(language) = Language::embedded(request.language).filter(|language| match language {
+        Language::Html(variant) => {
+            let has_text_above = matches!(variant, HtmlishVariant::Astro)
+                && super::block::above_front(request.text).is_some();
+            !has_text_above && !super::server_tags::has(request.text)
+        }
+        _ => true,
     }) else {
         return DispatchResponse::PreserveOriginal;
     };
@@ -381,29 +547,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
-        Language::Js(source_type) => {
-            let (root, embedded_in) = js_root_of(request);
-            let options = if matches!(
-                root,
-                JsRoot::Program {
-                    layout: ProgramLayout::Bare,
-                    ..
-                }
-            ) {
-                settings.js.clone()
-            } else {
-                settings.js_fragment.clone()
-            };
-            oxc_formatter::format_to_ir(
-                session,
-                text,
-                source_type,
-                options,
-                root,
-                embedded_in,
-                request.preformatted,
-            )
-        }
+        Language::Js(source_type) => js_ir(settings, session, request, source_type),
         Language::Css(variant) => {
             let (variant, embedded_in) = if request.parent_context_as::<CssInJsTemplate>().is_some()
             {
@@ -477,6 +621,12 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
     };
+    if let Err(EmbeddedError::Syntax(error) | EmbeddedError::Unformattable(error)) = &ir
+        && is_block(request, language)
+        && let Some(broken) = broken
+    {
+        note_broken(broken, error, text);
+    }
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),

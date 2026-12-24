@@ -108,6 +108,7 @@ fn within_limits(
         }
         check_ignore_files(root, &file, &mut readable)?;
         if ignored(root, &ignore, &file) {
+            crate::skipped::leave_out(&file, "is listed in .sqruffignore");
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);
@@ -187,7 +188,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
                     fixed.fail(refused_fix(file, &difference));
                 }
             }
-            Ok(Outcome::Skipped(reason)) => crate::skipped::report(file, &reason),
             Ok(Outcome::Refused(difference)) => fixed.fail(refused_fix(file, &difference)),
             Ok(Outcome::Unchanged) => {}
             Err(error) => {
@@ -201,7 +201,6 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
 
 enum Outcome {
     Corrected(Corrected, Option<guard::Difference>),
-    Skipped(String),
     Refused(guard::Difference),
     Unchanged,
 }
@@ -221,7 +220,7 @@ fn rewrite(file: &Path) -> Result<Outcome> {
             },
             later,
         ),
-        Rewritten::Unparsed(unparsed) => Outcome::Skipped(format!("it {unparsed}")),
+        Rewritten::Unparsed(_) => Outcome::Unchanged,
         Rewritten::Refused(difference) => Outcome::Refused(difference),
     })
 }

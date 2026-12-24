@@ -50,6 +50,7 @@ struct Base {
     version: u64,
     members: Vec<u64>,
     outcome: Box<RawValue>,
+    left_out: Vec<PathBuf>,
 }
 
 impl Base {
@@ -282,6 +283,7 @@ impl Server {
         let reply = Reply::Known {
             outcome: &base.outcome,
             changed,
+            left_out: base.left_out.clone(),
         };
         let mut line = serde_json::to_vec(&reply)?;
         line.push(b'\n');
@@ -579,6 +581,7 @@ fn base(shadow: Shadow<Box<RawValue>>, world: &World, version: u64) -> Option<Ba
         version,
         members,
         outcome: shadow.outcome,
+        left_out: shadow.left_out,
     })
 }
 

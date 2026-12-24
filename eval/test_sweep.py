@@ -175,6 +175,13 @@ class OutcomeTest(unittest.TestCase):
         self.assertEqual(
             sweep.outcome("fmt --check", report)["unformattable"], ["/r/stream.json"]
         )
+        wrapped = self.result(
+            exit=2,
+            stdout='{"diagnostics": [{"code": "failed-to-format", "filename": "/r/a.ts"}], "skipped": []}',
+        )
+        self.assertEqual(
+            sweep.outcome("fmt --check", wrapped)["unformattable"], ["/r/a.ts"]
+        )
         python = self.result(
             exit=2, stdout='[{"code": "invalid-syntax", "filename": "/r/bad.py"}]'
         )

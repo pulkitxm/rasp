@@ -500,6 +500,36 @@ fn an_unreadable_file_is_reported_as_in_a_cold_run() {
 }
 
 #[test]
+fn what_was_not_checked_is_named_as_in_a_cold_run() {
+    let project = Project::new();
+    project.write("vendor/lib.ts", "export const lib = 1;\n");
+    project.write("data.bin", "\u{0}\u{1}");
+    project.write("notes.txt", "notes\n");
+    let all: &[&[&str]] = &[
+        &["check"],
+        &["check", "--strict"],
+        &["check", "--format", "json"],
+        &["check", "."],
+    ];
+    project.warm_up(&["check"]);
+    for args in all {
+        let run = project.assert_served(args, "left out and skipped");
+        assert!(run.stdout.contains("vendor"), "{run:?}");
+        assert!(run.stdout.contains("binary"), "{run:?}");
+    }
+    project.write("notes.txt", "a\u{0}b\n");
+    project.write("data.bin", "text\n");
+    for args in all {
+        drop(project.assert_served(args, "text and binary files swapped"));
+    }
+    project.write("rasp.toml", "[files]\nexclude = [\"**\"]\n");
+    project.warm_up(&["check"]);
+    for args in all {
+        drop(project.assert_right(args, "everything is excluded"));
+    }
+}
+
+#[test]
 fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
     let project = Project::warmed(&["check"]);
     let moved = project.home.path().join("moved");
@@ -887,6 +917,7 @@ fn text(random: &mut Random) -> String {
         "\t",
         "zero\u{200b}width",
         "// rasp-ignore",
+        "nul \u{0} byte",
     ];
     let mut text = String::new();
     if random.next(12) == 0 {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -55,6 +55,7 @@ impl Dialect {
     }
 }
 use crate::diagnostic::{Fix, Severity};
+use crate::skipped::Skipped;
 
 pub(crate) static SHFMT: Tool = Tool {
     name: "shfmt",
@@ -147,6 +148,8 @@ pub(crate) fn is_shell(name: &str) -> bool {
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
+use crate::skipped::SHADER;
+
 fn is_shader(text: &str) -> bool {
     if text.starts_with("#!") {
         return false;
@@ -199,7 +202,7 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
     if is_shader(text) {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because(SHADER);
     }
     let formatted = run_shfmt(path, text, options, true)?;
     if !formatted.is_empty() || text.trim().is_empty() {
@@ -296,14 +299,18 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
-        .iter()
-        .filter(|file| {
-            !std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
-        })
-        .cloned()
-        .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+    let (shaders, scripts): (Vec<PathBuf>, Vec<PathBuf>) =
+        files.iter().cloned().partition(|file| {
+            std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
+        });
+    let mut linted =
+        super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))?;
+    linted.skipped.extend(
+        shaders
+            .iter()
+            .map(|file| Skipped::new(&crate::engine::relative(root, file), SHADER)),
+    );
+    Ok(linted)
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
@@ -319,8 +326,7 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
-    let report: Report =
-        serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
+    let report: Report = super::report("shellcheck", &output)?;
     let mut found = Vec::new();
     for comment in report.comments {
         let severity = match comment.level.as_str() {

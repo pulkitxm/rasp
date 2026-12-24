@@ -57,7 +57,11 @@ pub(super) enum Ask {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply<O> {
-    Known { outcome: O, changed: Vec<PathBuf> },
+    Known {
+        outcome: O,
+        changed: Vec<PathBuf>,
+        left_out: Vec<PathBuf>,
+    },
     Miss,
     Status(Status),
     Stopping,
@@ -83,6 +87,7 @@ pub(super) struct Shadow<O> {
     pub(super) outcome: O,
     pub(super) files: Vec<PathBuf>,
     pub(super) dirs: Vec<PathBuf>,
+    pub(super) left_out: Vec<PathBuf>,
     pub(super) large: bool,
 }
 

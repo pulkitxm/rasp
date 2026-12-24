@@ -510,7 +510,10 @@ fn a_ruff_user_keeps_show_settings_extension_and_their_cache_dir() {
     );
 
     let skipped = lab.rasp(&["lint", "notebooks/cell.ipy"], 0);
-    assert!(!skipped.contains("cell.ipy"), "{skipped}");
+    assert!(
+        skipped.contains("cell.ipy has no linter in rasp"),
+        "{skipped}"
+    );
     let mapped = ["--extension", "ipy:python", "notebooks/cell.ipy"];
     let linted = lab.rasp(&["lint", mapped[0], mapped[1], mapped[2]], 1);
     assert!(linted.contains("notebooks/cell.ipy"), "{linted}");

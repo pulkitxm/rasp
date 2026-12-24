@@ -74,7 +74,7 @@ fn run(
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", dart.display()))
+        .map_err(|error| crate::child::blame(error, "dart", dart))
 }
 
 #[derive(Default, Deserialize)]
@@ -400,12 +400,36 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             crate::child::Limits::per_file(files.len()),
         )?;
         let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
-        );
+        let findings: Vec<Found> = text
+            .lines()
+            .filter_map(|line| finding(root, line))
+            .collect();
+        if findings.is_empty() && !output.status.success() {
+            let hint = if output.stderr.trim_ascii().is_empty() {
+                "; `dart analyze` without a format shows why, often a broken analysis_options.yaml"
+            } else {
+                ""
+            };
+            bail!("dart analyze failed: {}{hint}", super::reason(&output));
+        }
+        for item in findings {
+            if wanted.contains(&item.path) {
+                if seen.insert((
+                    item.path.clone(),
+                    item.line,
+                    item.column,
+                    item.rule.clone(),
+                    item.message.clone(),
+                )) {
+                    found.push(item);
+                }
+            } else if item.path.ends_with("analysis_options.yaml") {
+                super::note(format!(
+                    "dart analyze does not use all of {}:{}: {}",
+                    item.path, item.line, item.message
+                ));
+            }
+        }
     }
     Ok(found)
 }

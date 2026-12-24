@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 
 use super::mcp::{
-    CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, limited, path_args,
-    paths_schema, project, read_only, shorten,
+    CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
+    limited, path_args, paths_schema, project, read_only, shorten, skipped_schema,
 };
 use crate::{child, engine};
 
@@ -24,9 +24,11 @@ pub(super) fn tools() -> Vec<Value> {
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
             "fixed": { "type": "integer", "description": "Fixes written to files" },
-            "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
+            "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
+            "skipped": skipped_schema(),
+            "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
     });
     vec![
         json!({
@@ -72,6 +74,7 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "message"]
                         }
                     },
+                    "skipped": skipped_schema(),
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
                 "required": ["dry_run", "files", "omitted", "failed"]
@@ -120,9 +123,10 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "kind", "name"]
                         }
                     },
-                    "omitted": { "type": "integer", "description": "Entries left out of `unused`" }
+                    "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
+                    "failed": failed_schema("What could not be read, so `unused` can be wrong")
                 },
-                "required": ["unused", "omitted"]
+                "required": ["unused", "omitted", "failed"]
             },
             "annotations": read_only()
         }),
@@ -202,6 +206,12 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     };
     let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
+    let mut left_out = items(report.get("leftOut"));
+    left_out.extend(
+        items(report.get("partlyLeftOut"))
+            .iter()
+            .filter_map(|part| part.get("path").cloned()),
+    );
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
@@ -209,7 +219,9 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
         "fixed": count("/summary/fixesApplied"),
-        "failed": items(report.get("failed"))
+        "failed": items(report.get("failed")),
+        "skipped": limited(items(report.get("skipped"))).0,
+        "left_out": limited(left_out).0
     }))
 }
 
@@ -220,7 +232,11 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
-    for entry in items(Some(&report)) {
+    let mut skipped = Vec::new();
+    for entry in items(report.get("skipped")) {
+        skipped.push(json!({ "path": entry.get("path"), "reason": entry.get("reason") }));
+    }
+    for entry in items(report.get("diagnostics")) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));
         if text("code") != "unformatted" {
@@ -229,7 +245,7 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed });
+    let mut result = json!({ "dry_run": dry_run, "failed": failed, "skipped": limited(skipped).0 });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)
@@ -278,7 +294,7 @@ pub(super) fn deadcode(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         }
     }
     let (unused, omitted) = limited(unused);
-    Ok(json!({ "unused": unused, "omitted": omitted }))
+    Ok(json!({ "unused": unused, "omitted": omitted, "failed": items(report.get("failed")) }))
 }
 
 fn unused_entry(path: Option<&Value>, kind: Option<&Value>, entry: &Value) -> Value {

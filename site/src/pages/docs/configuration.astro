@@ -273,10 +273,11 @@ todo-comments = "error"`}</code></pre>
       <tr>
         <td>
           <a href="#command-tables">
-            <code>[fmt]</code>, <code>[lint]</code>, <code>[loc]</code>,{" "}
-            <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
-            , <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-            <code>[audit]</code>, <code>[doctor]</code>
+            <code>[check]</code>, <code>[spell]</code>, <code>[fmt]</code>,{" "}
+            <code>[lint]</code>, <code>[loc]</code>, <code>[hooks]</code>,{" "}
+            <code>[tasks]</code>, <code>[pipelines]</code>, <code>[env]</code>,{" "}
+            <code>[schema]</code>, <code>[i18n]</code>, <code>[audit]</code>,{" "}
+            <code>[doctor]</code>
           </a>
         </td>
         <td>tables</td>
@@ -354,9 +355,17 @@ todo-comments = "error"`}</code></pre>
       <code>exclude</code>
     </dt>
     <dd>
-      A list of globs, relative to the project root, for files to skip. ruff
-      skips them too when <code>rasp fmt</code> and <code>rasp lint</code> run
-      it on Python.
+      A list of globs, relative to the project root, for files to skip. A name
+      without a slash, such as <code>data</code> or <code>data/</code>, counts
+      at any depth, and <code>/data</code> or <code>/*.js</code> only at the
+      root. After such a slash a star stays in one folder:{" "}
+      <code>/lib/*.js</code> leaves <code>lib/deep/a.js</code> alone, and{" "}
+      <code>lib/*.js</code> matches it. A folder takes everything below it
+      along. A file or folder that you name on the command line and that is left
+      out here is counted as skipped, with this reason. There are two
+      exceptions: <code>rasp lint</code> uses these globs only for Python, and
+      checks a file that you name, and <code>rasp fmt</code> formats a Python
+      file that you name, unless you pass <code>--force-exclude</code>.
     </dd>
     <dt>
       <code>vendored</code>
@@ -418,10 +427,9 @@ todo-comments = "error"`}</code></pre>
 exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code></pre>
   <Alert>
     <p>
-      A bare name such as <code>"legacy"</code> matches files named{" "}
-      <code>legacy</code>, not the contents of a folder with that name. Write{" "}
-      <code>"**/legacy/**"</code> or a <code>.raspignore</code> line{" "}
-      <code>legacy/</code> to skip a folder.
+      A slash at the end means a folder: <code>"legacy/"</code> skips everything
+      in the folders with that name, and leaves a file named <code>legacy</code>{" "}
+      alone. <code>"legacy"</code> skips both.
     </p>
   </Alert>
   <p>
@@ -444,15 +452,16 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     rasp runs official tools such as clang-format, shfmt, ktlint and clang-tidy
     as child processes. A pathological input can make one of them run for hours
     or grow without bound, so each one is watched and stopped when it passes a
-    limit. The file is then reported as{" "}
-    <code>skipped: path (clang-format timed out after 120s)</code> and the run
-    goes on; a skip does not fail <code>--check</code>. In{" "}
-    <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
-    run is incomplete, and a linter that checks a batch runs the batch's other
-    files again, the Java linters by halving the batch until the file is found.
-    A Dockerfile that crashes hadolint is listed the same way. When rasp itself
-    is interrupted or terminated, it stops these processes and their children
-    first.
+    limit. <code>rasp fmt</code> then reports the file as failed, for example{" "}
+    <code>failed big.c clang-format timed out after 120s</code>, formats the
+    others and exits <code>2</code>. In <code>rasp lint</code>, the file is
+    listed under <code>failed</code>, so the run is incomplete, and a linter
+    that checks a batch runs the batch's other files again, the Java linters by
+    halving the batch until the file is found. A Dockerfile that crashes
+    hadolint is listed the same way. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first. Only{" "}
+    <code>go vet</code> and <code>cargo clippy</code> run without these limits,
+    because they build whole projects.
   </p>
   <dl>
     <dt>
@@ -705,6 +714,7 @@ level = "warn"`}</code></pre>
           <code>[fmt.toml]</code>, <code>[fmt.graphql]</code>,{" "}
           <code>[fmt.shell]</code>, <code>[fmt.go]</code>,{" "}
           <code>[fmt.java]</code>, and <code>[[fmt.overrides]]</code> per glob.
+          <code>strict = true</code> fails a run that left a file unformatted.
         </td>
       </tr>
       <tr>
@@ -718,7 +728,20 @@ level = "warn"`}</code></pre>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code> and <code>[lint.links]</code> for those
-          engines.
+          engines. <code>strict = true</code> fails a run that left a file
+          unchecked.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[check]</code>, <code>[spell]</code>
+        </td>
+        <td>
+          <a href="/docs/commands/check/">rasp check</a>,{" "}
+          <a href="/docs/commands/spell/">rasp spell</a>
+        </td>
+        <td>
+          <code>strict = true</code> fails a run that left a file unchecked.
         </td>
       </tr>
       <tr>

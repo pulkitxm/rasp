@@ -23,6 +23,7 @@ use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::skipped::Skipped;
 #[cfg(unix)]
 pub(crate) use tracked::{forget as forget_index, index_file};
 use walk::Walk;
@@ -112,6 +113,8 @@ impl Request<'_> {
 pub(crate) struct Outcome {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) files_checked: usize,
+    #[serde(default)]
+    pub(crate) files_failed: usize,
     pub(crate) files_fixed: usize,
     pub(crate) fixes_applied: usize,
     pub(crate) duration: Duration,
@@ -119,6 +122,8 @@ pub(crate) struct Outcome {
     pub(crate) notes: Vec<String>,
     #[serde(default)]
     pub(crate) failed: Vec<ToolFailure>,
+    #[serde(default)]
+    pub(crate) skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -127,6 +132,7 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unread,
     FixFailed,
     Unsaved,
 }
@@ -189,6 +195,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unread, "could not read every file"),
         (Problem::FixFailed, "could not fix every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {
@@ -450,7 +457,11 @@ fn collect_within(
     within: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
-    kept_files(root, project_entries(root, paths, within, config), config)
+    let entries = project_entries(root, paths, within, config);
+    if within.is_empty() {
+        name_excluded(root, paths, config)?;
+    }
+    kept_files(root, entries, config)
 }
 
 pub(crate) fn project_entries(
@@ -464,7 +475,32 @@ pub(crate) fn project_entries(
     } else {
         paths.to_vec()
     };
-    walk_with(&starts, within, true, true, config.files.vendored)
+    walk_by(
+        &starts,
+        within,
+        ALL_FILES,
+        true,
+        config.files.vendored,
+        true,
+    )
+}
+
+pub(crate) fn name_excluded(root: &Path, paths: &[PathBuf], config: &Config) -> Result<()> {
+    let excludes = config::globset(&config.files.exclude)?;
+    if excludes.is_empty() {
+        return Ok(());
+    }
+    for path in paths {
+        let rel = relative(root, path);
+        if path.is_dir() {
+            if config::covers_folder(&excludes, &rel) {
+                crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
+            }
+        } else if excludes.is_match(&rel) {
+            crate::skipped::asked(path, crate::skipped::EXCLUDED_FILE);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn kept_files(
@@ -597,6 +633,14 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
         && !is_jvm_package(dir)
 }
 
+pub(crate) fn is_installed(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name == "site-packages")
+}
+
+pub(crate) fn is_not_linted(dir: &Path) -> bool {
+    is_installed(dir) || is_vendored(dir)
+}
+
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
     let (Ok(start), Ok(dir)) = (std::path::absolute(start), std::path::absolute(dir)) else {
         return false;
@@ -660,6 +704,13 @@ pub(crate) struct IgnoreRules {
     pub(crate) parents: bool,
 }
 
+const ALL_FILES: IgnoreRules = IgnoreRules {
+    hidden: false,
+    dot_ignore: true,
+    git: true,
+    parents: true,
+};
+
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
@@ -669,11 +720,9 @@ pub(crate) fn walk_with(
 ) -> Vec<WalkEntry> {
     let rules = IgnoreRules {
         hidden: !include_hidden,
-        dot_ignore: true,
-        git: true,
-        parents: true,
+        ..ALL_FILES
     };
-    walk_by(starts, within, rules, raspignore, vendored)
+    walk_by(starts, within, rules, raspignore, vendored, false)
 }
 
 pub(crate) fn walk_by(
@@ -682,6 +731,7 @@ pub(crate) fn walk_by(
     rules: IgnoreRules,
     raspignore: bool,
     vendored: bool,
+    chooses_files: bool,
 ) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
@@ -694,11 +744,16 @@ pub(crate) fn walk_by(
                         path: start.clone(),
                         is_dir: false,
                     });
+                } else {
+                    crate::skipped::unread(
+                        start,
+                        &std::io::Error::other("it is not a regular file"),
+                    );
                 }
                 continue;
             }
             Err(error) => {
-                crate::skipped::report(start, &error);
+                crate::skipped::read_error(start, &error);
                 continue;
             }
         }
@@ -706,10 +761,14 @@ pub(crate) fn walk_by(
             start,
             rules,
             raspignore,
+            chooses_files,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };
         found.append(&mut walk.run());
+    }
+    if chooses_files {
+        crate::left_out::were_named(starts);
     }
     found
 }
@@ -745,11 +804,14 @@ pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
+    path.strip_prefix(dir)
+        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
+        .ok()
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
-    let rel = path
-        .strip_prefix(root)
-        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
-        .unwrap_or(path);
+    let rel = below(root, path).unwrap_or(path);
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()
@@ -759,22 +821,29 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
 }
 
 pub(crate) fn skip_by_name(rel: &str) -> bool {
+    name_skip(rel).is_some()
+}
+
+pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if SKIPPED_NAMES.contains(&name) {
-        return true;
+        return Some("lock file");
     }
     let lower = name.to_ascii_lowercase();
-    if lower.contains(".min.")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext == "map" || ext == "snap")
-    {
-        return true;
+    let ext = lower
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(_, ext)| ext);
+    if lower.contains(".min.") {
+        Some("minified")
+    } else if ext.is_some_and(|ext| ext == "map" || ext == "snap") {
+        Some("generated")
+    } else if is_encrypted(&lower) {
+        Some("encrypted")
+    } else {
+        ext.is_some_and(|ext| BINARY_EXTENSIONS.contains(&ext))
+            .then_some("binary")
     }
-    is_encrypted(&lower)
-        || lower
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| BINARY_EXTENSIONS.contains(&ext))
 }
 
 pub(crate) fn is_encrypted(rel: &str) -> bool {
@@ -830,9 +899,13 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         .ok()
 }
 
+pub(crate) fn is_binary(bytes: &[u8]) -> bool {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(bytes);
+    memchr::memchr(0, probe).is_some()
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
-    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
-    if memchr::memchr(0, probe).is_some() {
+    if is_binary(&bytes) {
         return None;
     }
     String::from_utf8(bytes).ok()
@@ -879,7 +952,9 @@ pub(crate) fn check_files(
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
+    let unread = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
+    let skipped = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
         .par_chunk_by(|a, b| a.parent() == b.parent())
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
@@ -892,7 +967,14 @@ pub(crate) fn check_files(
                 progress(done);
             }
             match result {
-                Some(file) => {
+                Checked::Skipped(reason) => {
+                    skipped
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(Skipped::new(&rel, reason));
+                    Vec::new()
+                }
+                Checked::File(file) => {
                     if file.fixes > 0 {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
@@ -905,18 +987,31 @@ pub(crate) fn check_files(
                     }
                     file.diagnostics
                 }
-                None => Vec::new(),
+                Checked::Unread => {
+                    _ = unread.fetch_add(1, Ordering::Relaxed);
+                    Vec::new()
+                }
             }
         })
         .collect();
     diagnostics.extend(lockfile_conflicts(request.root, files, plan));
     diagnostics.sort();
     progress(files.len());
+    let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let files_checked = files
+        .len()
+        .saturating_sub(skipped.len() + unread.into_inner());
+    skipped.extend(crate::skipped::reported(request.root));
+    skipped.sort();
+    let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
+    failed.extend(crate::skipped::failures("check"));
     Outcome {
         notes: Vec::new(),
-        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
+        failed,
+        skipped,
         diagnostics,
-        files_checked: files.len(),
+        files_checked,
+        files_failed: 0,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: Duration::ZERO,
@@ -930,50 +1025,79 @@ struct FileResult {
     unsaved: Option<Unsaved>,
 }
 
+enum Checked {
+    File(FileResult),
+    Skipped(&'static str),
+    Unread,
+}
+
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
     rel: &str,
     plan: &Plan,
     fix: bool,
-) -> Option<FileResult> {
-    if skip_by_name(rel) {
-        return None;
+) -> Checked {
+    if let Some(reason) = name_skip(rel) {
+        return Checked::Skipped(reason);
     }
-    let state = state
-        .map_err(|error| crate::skipped::read_error(path, &error))
-        .ok()?;
+    let state = match state {
+        Ok(state) => state,
+        Err(error) => return unreadable(path, &error),
+    };
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
+    let large = state.len > file.options.max_bytes;
+    if large && file.level("max-file-size") == Severity::Off {
+        return Checked::Skipped("over the size limit");
+    }
+    let found = if large {
         file.oversized(rel, state.len)
     } else {
-        results.get_or_compute_known(path, rel, &state, |bytes| {
+        let read = results.get_or_compute_known(path, rel, &state, |bytes| {
+            let bytes = bytes?;
+            let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+            let binary = !utf16 && is_binary(&bytes);
             Some(Computed::keep(
-                bytes
-                    .and_then(decode)
-                    .map_or_else(Vec::new, |text| file.check(rel, &text)),
+                decode(bytes)
+                    .map(|text| file.check(rel, &text))
+                    .ok_or(binary),
             ))
-        })?
+        });
+        match read {
+            Some(Ok(found)) => found,
+            Some(Err(binary)) => return Checked::Skipped(not_text(rel, binary)),
+            None => {
+                return match std::fs::read(path) {
+                    Err(error) => unreadable(path, &error),
+                    Ok(_) => Checked::Skipped("changed while rasp was running"),
+                };
+            }
+        }
     };
     if fix
         && found.iter().any(|d| d.fixable)
         && let Some(fixed) = file.fix(path, rel)
     {
-        return Some(fixed);
+        return Checked::File(fixed);
     }
-    Some(FileResult {
+    Checked::File(FileResult {
         diagnostics: found,
         fixes: 0,
         unsaved: None,
     })
 }
 
+fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return Checked::Skipped("removed while rasp was running");
+    }
+    crate::skipped::read_error(path, error);
+    Checked::Unread
+}
+
 impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
         let severity = self.level("max-file-size");
-        if severity == Severity::Off {
-            return Vec::new();
-        }
         vec![Diagnostic {
             rule: "max-file-size".to_owned(),
             severity,
@@ -1153,11 +1277,26 @@ impl FilePlan<'_> {
     }
 }
 
+fn not_text(rel: &str, is_binary: bool) -> &'static str {
+    if is_binary && crate::fmt::Kind::detect(rel).is_some() {
+        "contains a NUL byte"
+    } else if is_binary {
+        "binary"
+    } else {
+        "not UTF-8 text"
+    }
+}
+
 pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String, String)> {
     if skip_by_name(rel) {
         return None;
     }
-    let text = std::fs::read_to_string(path).ok()?;
+    let bytes = read_bytes(path)?;
+    let is_binary = is_binary(&bytes);
+    let Some(text) = decode(bytes) else {
+        crate::skipped::asked(path, not_text(rel, is_binary));
+        return None;
+    };
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
     if edits.is_empty() {

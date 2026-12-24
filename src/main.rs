@@ -30,12 +30,14 @@ mod engine;
 mod env;
 mod files;
 mod fmt;
+mod fmt_output;
 mod footer;
 mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod left_out;
 mod loc;
 mod migrate;
 mod output;
@@ -61,6 +63,7 @@ mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
 mod tools;
 mod workspaces;
@@ -88,9 +91,9 @@ fn main() -> ExitCode {
         enter_real_folder();
     }
     match cli::run() {
-        Ok(code) => {
+        Ok(finished) => {
             footer::finish();
-            code
+            with_unread(finished.code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
@@ -98,6 +101,27 @@ fn main() -> ExitCode {
             drop(writeln!(err, "rasp: {error:#}"));
             ExitCode::from(2)
         }
+    }
+}
+
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let unread = skipped::failures("rasp");
+    if unread.is_empty() {
+        return code;
+    }
+    let mut err = std::io::stderr().lock();
+    for failure in &unread {
+        drop(writeln!(
+            err,
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
+            failure.message
+        ));
+    }
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+        ExitCode::from(2)
+    } else {
+        code
     }
 }
 

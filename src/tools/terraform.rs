@@ -369,15 +369,27 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             Ok(module) => {
                 linted.found.extend(module.found);
                 linted.failed.extend(module.failed);
+                linted.unlinted.extend(module.unlinted);
             }
-            Err(error) => linted.failed.push(FileFailure {
-                tool: TFLINT.name,
-                path: format!("{dir}/{CONFIG}"),
-                reason: format!("{error:#}"),
-            }),
+            Err(error) => {
+                linted.unlinted.extend(files_in(&selected, dir));
+                linted.failed.push(FileFailure {
+                    tool: TFLINT.name,
+                    path: format!("{dir}/{CONFIG}"),
+                    reason: format!("{error:#}"),
+                });
+            }
         }
     }
     Ok(linted)
+}
+
+fn files_in(selected: &HashSet<String>, dir: &str) -> Vec<String> {
+    selected
+        .iter()
+        .filter(|path| dir_of(path) == dir)
+        .cloned()
+        .collect()
 }
 
 fn lint_modules(
@@ -427,11 +439,14 @@ fn lint_modules(
         let errors = self::report(root, config, Some(failed), 1)?.errors;
         match errors.iter().find(|error| error.place().is_none()) {
             None if !errors.is_empty() => problems.extend(errors),
-            error => linted.failed.push(FileFailure {
-                tool: TFLINT.name,
-                path: module,
-                reason: error.unwrap_or(&problem).message.trim().to_owned(),
-            }),
+            error => {
+                linted.unlinted.extend(files_in(selected, known));
+                linted.failed.push(FileFailure {
+                    tool: TFLINT.name,
+                    reason: error.unwrap_or(&problem).message.trim().to_owned(),
+                    path: module,
+                });
+            }
         }
     }
     for problem in problems {
@@ -440,9 +455,17 @@ fn lint_modules(
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
-            let stops = modules.contains(&dir_of(&path))
-                || config.is_some_and(|config| crate::engine::relative(root, config) == path);
-            if stops && linted.failed.iter().all(|failed| failed.path != path) {
+            let is_config =
+                config.is_some_and(|config| crate::engine::relative(root, config) == path);
+            let stopped: Vec<&str> = modules
+                .iter()
+                .copied()
+                .filter(|dir| is_config || *dir == dir_of(&path))
+                .collect();
+            linted
+                .unlinted
+                .extend(stopped.iter().flat_map(|dir| files_in(selected, dir)));
+            if !stopped.is_empty() && linted.failed.iter().all(|failed| failed.path != path) {
                 linted.failed.push(FileFailure {
                     tool: TFLINT.name,
                     reason: format!("line {line}: {}", problem.text()),

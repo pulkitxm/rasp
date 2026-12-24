@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_json::value::{RawValue, to_raw_value};
 
 use super::place;
@@ -31,6 +31,7 @@ pub(super) fn run() -> Result<ExitCode> {
             outcome: to_raw_value(&Outcome::default())?,
             files: Vec::new(),
             dirs: Vec::new(),
+            left_out: Vec::new(),
             large: false,
         });
     }
@@ -45,6 +46,9 @@ pub(super) fn run() -> Result<ExitCode> {
     let files = engine::kept_files(request.root, entries, request.config)?;
     let results = engine::result_cache(&request, "check").by_content();
     let mut outcome = engine::check_files(&request, &plan, &files, &results, &|_| {});
+    if !outcome.failed.is_empty() || outcome.skipped.iter().any(|file| file.said) {
+        bail!("a file could not be read");
+    }
     outcome.duration = started.elapsed();
     let outcome = to_raw_value(&outcome)?;
     if outcome.get().len() > MAX_OUTCOME {
@@ -54,6 +58,7 @@ pub(super) fn run() -> Result<ExitCode> {
             outcome: to_raw_value(&Outcome::default())?,
             files: Vec::new(),
             dirs: Vec::new(),
+            left_out: Vec::new(),
             large: true,
         });
     }
@@ -63,6 +68,7 @@ pub(super) fn run() -> Result<ExitCode> {
         outcome,
         files,
         dirs,
+        left_out: crate::left_out::folders(),
         large: false,
     })
 }

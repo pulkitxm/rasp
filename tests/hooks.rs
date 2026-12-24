@@ -1326,3 +1326,23 @@ fn hooks_list_prints_an_unnamed_command_once() {
     assert!(!listed.contains("echo one: echo one"), "{listed}");
     assert!(listed.contains("\n  two: echo 2\n"), "{listed}");
 }
+
+#[test]
+fn files_a_hook_selects_need_no_formatter_but_named_ones_do() {
+    let dir = repo(
+        r#"
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt --check {staged_files}"
+"#,
+    );
+    install(dir.path());
+    write(dir.path(), "LICENSE", "text\n");
+    write(dir.path(), "logo.png", "png\n");
+    write(dir.path(), "a.ts", "export const a = 1;\n");
+    drop(git(dir.path(), &["add", "."]));
+    let out = commit(dir.path(), "feat: add");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let named = rasp(dir.path(), &["fmt", "--check", "LICENSE"]);
+    assert_eq!(named.status.code(), Some(2), "{}", text(&named.stdout));
+}

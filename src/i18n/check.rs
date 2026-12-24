@@ -385,7 +385,12 @@ pub(crate) fn load(
             let doc = match doc {
                 Ok(doc) => doc,
                 Err(error) => {
-                    errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    let closed = error
+                        .downcast_ref()
+                        .is_some_and(|error| crate::skipped::is_closed(&file.path, error));
+                    if !closed {
+                        errors.push((file.rel.clone(), 1, format!("{error:#}")));
+                    }
                     continue;
                 }
             };
@@ -880,7 +885,7 @@ pub(crate) fn run(
     }
     let checker = Checker {
         config: i18n,
-        allow_keys: crate::config::globset(&i18n.allow_untranslated_keys)?,
+        allow_keys: crate::config::key_globset(&i18n.allow_untranslated_keys)?,
         key_pattern: i18n.key_pattern.as_deref().map(Regex::new).transpose()?,
     };
     let mut stats = Vec::new();
@@ -900,11 +905,13 @@ pub(crate) fn run(
         outcome: Outcome {
             diagnostics,
             files_checked,
+            files_failed: 0,
             files_fixed: 0,
             fixes_applied: 0,
             duration: started.elapsed(),
             notes: Vec::new(),
             failed: Vec::new(),
+            skipped: Vec::new(),
         },
         stats,
         bundles,
@@ -1480,7 +1487,7 @@ fn check_usage(
     if !matched_any {
         return Ok(scanned);
     }
-    let ignore = crate::config::globset(&i18n.usage.ignore_unused)?;
+    let ignore = crate::config::key_globset(&i18n.usage.ignore_unused)?;
     let unused: Vec<&(String, String, Located)> = entries
         .par_iter()
         .filter(|(namespace, key, _)| {

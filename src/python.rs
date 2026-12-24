@@ -318,6 +318,13 @@ fn command(mode: Mode) -> clap::Command {
                             ),
                     )
                     .arg(
+                        clap::Arg::new("rasp_ignore_unknown")
+                            .short('u')
+                            .long("ignore-unknown")
+                            .action(clap::ArgAction::SetTrue)
+                            .help("Do not fail for a named file that has no formatter"),
+                    )
+                    .arg(
                         clap::Arg::new("rasp_stdin_filepath")
                             .long("stdin-filepath")
                             .value_name("PATH")
@@ -379,6 +386,14 @@ fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
                 .long("staged")
                 .action(clap::ArgAction::SetTrue)
                 .help(format!("Only {verb} files staged in git")),
+        )
+        .arg(
+            clap::Arg::new("rasp_strict")
+                .long("strict")
+                .action(clap::ArgAction::SetTrue)
+                .help(format!(
+                    "Exit 2 when a file that rasp should {verb} was not"
+                )),
         )
         .arg(
             clap::Arg::new("rasp_changed")
@@ -560,6 +575,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         path.components()
             .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
     });
+    let others: Vec<PathBuf> = others.into_iter().map(|(path, _)| path).collect();
     Ok(Discovered {
         blocks: Blocks(
             markdown
@@ -569,7 +585,7 @@ pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result
         ),
         others: (!below_markdown_dir).then(|| Others {
             user_args: user_args.to_vec(),
-            paths: others.into_iter().map(|(path, _)| path).collect(),
+            paths: others,
         }),
     })
 }
@@ -589,9 +605,14 @@ pub(crate) fn without_markdown(
 }
 
 fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
-    let mut args = user_args.to_vec();
-    args.extend(["--extend-exclude".into(), "*.md".into()]);
-    args
+    let (flags, paths) = user_args.split_at(
+        user_args
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(user_args.len()),
+    );
+    let markdown = ["--extend-exclude".into(), "*.md".into()];
+    [flags, &markdown, paths].concat()
 }
 
 fn discover<T>(
@@ -663,6 +684,7 @@ pub(crate) fn formattable(
         })?,
     };
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
+    crate::left_out::read_by_ruff(&candidates, user_args);
     let results = ResultCache::open(
         root,
         "python-depth",
@@ -817,6 +839,14 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
+pub(crate) fn places_read() -> [std::collections::BTreeSet<PathBuf>; 2] {
+    [ruff::folders_read(), ruff::named_read()]
+}
+
+pub(crate) fn linted_files() -> usize {
+    ruff::linted_files()
+}
+
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
     let before = notebooks(&invocation)?;
@@ -824,6 +854,13 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
         Mode::Check => ruff::run(invocation.args)?,
     });
+    for (path, undone) in ruff::undone::take() {
+        let path = path.canonicalize().unwrap_or(path);
+        match undone {
+            ruff::undone::Undone::Read(error) => crate::skipped::unread(&path, &error),
+            ruff::undone::Undone::Write(error) => crate::skipped::unsaved(&path, &error),
+        }
+    }
     for Notebook {
         path,
         digest,

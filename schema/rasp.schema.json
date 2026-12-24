@@ -125,6 +125,12 @@
     },
     "daemon": {
       "$ref": "#/$defs/Daemon"
+    },
+    "check": {
+      "$ref": "#/$defs/Gate"
+    },
+    "spell": {
+      "$ref": "#/$defs/Gate"
     }
   },
   "title": "rasp.toml",
@@ -303,6 +309,10 @@
           "items": {
             "$ref": "#/$defs/FmtOverride"
           }
+        },
+        "strict": {
+          "type": "boolean",
+          "default": false
         },
         "print_width": {
           "type": [
@@ -1531,6 +1541,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
+        },
         "python": {
           "type": "object",
           "additionalProperties": true,
@@ -3192,6 +3206,16 @@
         "enabled": {
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "Gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

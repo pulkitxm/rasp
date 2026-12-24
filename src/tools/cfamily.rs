@@ -278,17 +278,35 @@ pub(crate) fn lint(
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = failures
-        .into_iter()
-        .flatten()
-        .map(|(path, reason)| super::FileFailure {
-            tool: CLANG_TIDY.name,
-            path,
-            reason,
-        })
-        .collect();
+    for (path, reason) in failures.into_iter().flatten() {
+        if let Some((_, sdk)) = SDKS.iter().find(|(sign, _)| reason.contains(sign)) {
+            linted.skipped.push(crate::skipped::Skipped::new(
+                &path,
+                format!("waiting for {sdk}, which it is written for"),
+            ));
+        } else {
+            linted.failed.push(super::FileFailure {
+                tool: CLANG_TIDY.name,
+                path,
+                reason,
+            });
+        }
+    }
     Ok(linted)
 }
+
+const NO_CUDA: &str = "cannot find CUDA installation";
+fn needs_the_toolkit(message: &str) -> bool {
+    message.ends_with(" file not found")
+        || message.starts_with("use of undeclared identifier ")
+        || message.starts_with("unknown type name ")
+        || message.contains("'__")
+}
+
+const SDKS: [(&str, &str); 2] = [
+    (NO_CUDA, "the CUDA toolkit"),
+    ("cannot find ROCm device library", "ROCm"),
+];
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
     let mut key = Key::new(format!("{base:?}{DEFAULT_CHECKS}{:?}", sysroot()));
@@ -562,6 +580,16 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             end_column: column,
             message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
             fixes: Vec::new(),
+        });
+    }
+    if Path::new(rel).extension().is_some_and(|ext| ext == "cu")
+        && (stdout.contains(NO_CUDA) || stderr.contains(NO_CUDA))
+        && found.iter().any(|item| needs_the_toolkit(&item.message))
+    {
+        return Ok(Run {
+            found: Vec::new(),
+            stderr,
+            failure: Some(NO_CUDA.to_owned()),
         });
     }
     let failure = (found.is_empty() && !output.status.success()).then(|| {

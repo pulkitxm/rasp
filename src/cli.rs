@@ -1,8 +1,9 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -10,10 +11,11 @@ use clap::{Args, Parser, Subcommand};
 use crate::agents::{self, hook};
 use crate::config;
 use crate::daemon;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
+use crate::fmt_output;
 use crate::hooks;
 use crate::i18n;
 use crate::loc::{self, LocArgs};
@@ -24,7 +26,9 @@ use crate::progress::Spinner;
 use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
+use crate::skipped::Skipped;
 use crate::spell;
+use crate::strict;
 use crate::style::{Style, plural, thousands};
 use crate::tools;
 use crate::workspaces;
@@ -266,14 +270,40 @@ pub(crate) struct CheckArgs {
     deny_warnings: bool,
     #[arg(
         long,
+        help = "Exit 2 when a file that should have been checked was not"
+    )]
+    strict: bool,
+    #[arg(
+        long,
         short,
         help = "Print only the problem count; machine formats print in full"
     )]
     quiet: bool,
 }
 
-pub(crate) fn run() -> Result<ExitCode> {
+impl Command {
+    const fn is_gate(&self) -> bool {
+        match self {
+            Self::Check(_) | Self::Lint { .. } | Self::Spell(_) | Self::Fmt { .. } => true,
+            Self::Deadcode(args) => !args.no_exit_code,
+            Self::I18n { command } => matches!(command, i18n::I18nCommand::Check(_)),
+            _ => false,
+        }
+    }
+}
+
+pub(crate) struct Finished {
+    pub(crate) code: ExitCode,
+    pub(crate) gate: bool,
+}
+
+pub(crate) fn run() -> Result<Finished> {
     let cli = Cli::parse();
+    let gate = cli.command.as_ref().is_none_or(Command::is_gate);
+    dispatch(cli).map(|code| Finished { code, gate })
+}
+
+fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, daemon::check),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, daemon::check),
@@ -365,7 +395,7 @@ pub(crate) fn grep(args: Vec<OsString>) -> ExitCode {
 }
 
 fn project_root() -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, None)?;
     Ok(loaded.root.canonicalize().unwrap_or(loaded.root))
 }
@@ -634,10 +664,11 @@ fn staged_on_disk(
     }
     let entries = hooks::git::index(&top)?;
     if hooks::git::is_elsewhere(&top, &entries) {
-        crate::skipped::report(
-            &top,
-            &"files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
-        );
+        writeln!(
+            std::io::stderr().lock(),
+            "warning: {}: files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
+            crate::skipped::shown(&top)
+        )?;
         return Ok(());
     }
     let mut missed = None;
@@ -670,6 +701,19 @@ fn staged_on_disk(
 }
 
 fn selection(
+    root: &Path,
+    staged: bool,
+    changed: Option<&str>,
+    affected: Option<&str>,
+) -> Result<Option<HashSet<PathBuf>>> {
+    let selected = select(root, staged, changed, affected)?;
+    if let Some(selected) = &selected {
+        crate::skipped::limit_to(selected);
+    }
+    Ok(selected)
+}
+
+fn select(
     root: &Path,
     staged: bool,
     changed: Option<&str>,
@@ -721,7 +765,7 @@ fn scope(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Scope> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, config_path)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let mut canonical = crate::canonical::Canonical::default();
@@ -748,6 +792,7 @@ fn scope(
 type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcome>;
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
+    refuse_special(&args.paths)?;
     let scope = scope(
         gone,
         args.config.as_deref(),
@@ -789,7 +834,13 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     }
     out.flush()?;
-    if !outcome.failed.is_empty() {
+    let configured = match gone {
+        Gone::Spell => scope.config.spell.strict,
+        _ => scope.config.check.strict,
+    };
+    let strict = strict::requested(args.strict, configured);
+    let unchecked = strict::conclude(&outcome.skipped, strict, args.quiet)?;
+    if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
     let failed = outcome.count(Severity::Error) > 0
@@ -807,6 +858,7 @@ struct Extras {
     changed: Option<String>,
     affected: Option<String>,
     online: bool,
+    strict: bool,
     rest: Vec<OsString>,
 }
 
@@ -834,6 +886,7 @@ fn extras(raw: Vec<OsString>) -> Extras {
             }
             Some("--staged") => out.staged = true,
             Some("--online") => out.online = true,
+            Some("--strict") => out.strict = true,
             Some("--changed") => out.changed = Some(optional_ref(&mut args)),
             Some(text) if let Some(base) = text.strip_prefix("--changed=") => {
                 out.changed = Some(base.to_owned());
@@ -875,6 +928,17 @@ impl Setup {
         self.extras.rest.iter().any(|arg| arg == name)
     }
 
+    fn add_reported(&self, skipped: &mut Vec<Skipped>) {
+        skipped.extend(crate::skipped::reported(&self.root));
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+    }
+
+    fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
+        let strict = strict::requested(self.extras.strict, self.config.lint.strict);
+        strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
+    }
+
     fn forgiven(&self, code: u8) -> u8 {
         if code == 1 && self.flag("--exit-zero") {
             0
@@ -894,7 +958,7 @@ impl Setup {
 
 fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
     let extras = extras(raw);
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, None)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let mut canonical = crate::canonical::Canonical::default();
@@ -1040,6 +1104,7 @@ fn combine(codes: &[u8]) -> ExitCode {
 const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1064,13 +1129,12 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     let setup = setup(raw, Gone::Lint)?;
+    refuse_special(&named(&setup.extras.rest, &setup.cwd))?;
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    if !setup.config.files.vendored {
-        oxlint::skip_vendored();
-    }
+    oxlint::leave_out(setup.config.files.vendored);
     let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
@@ -1113,6 +1177,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
+    tell_unlintable(&setup)?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1154,6 +1219,92 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
+fn refuse_special(paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir()) {
+            bail!(
+                "{} is not a regular file, so rasp cannot check it",
+                crate::skipped::shown(path)
+            );
+        }
+    }
+    Ok(())
+}
+
+fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
+    crate::left_out::linted_by_ruff();
+    let mut canonical = crate::canonical::Canonical::default();
+    let here = [setup.cwd.clone()];
+    for path in if paths.is_empty() { &here } else { paths } {
+        let path = canonical
+            .path(&setup.cwd.join(path))
+            .unwrap_or_else(|_| path.clone());
+        let expected = path.is_file()
+            && python::is_python(&path)
+            && only.is_none_or(|only| only.contains(&path));
+        if expected && !crate::left_out::was_read(&path) {
+            crate::skipped::asked(&path, crate::skipped::passed_over_by_ruff(&path));
+        }
+        if path.is_dir()
+            && path != setup.root
+            && crate::skipped::is_excluded(&path)
+            && !crate::left_out::holds_read(&path)
+            && tools::paths(std::slice::from_ref(&path), |_| {})
+                .any(|file| python::is_python(&file))
+        {
+            crate::skipped::asked(&path, crate::skipped::EXCLUDED_PYTHON);
+        }
+    }
+}
+
+const NAMED_AT_ONCE: usize = 3;
+
+fn tell_unlintable(setup: &Setup) -> Result<()> {
+    let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
+        .into_iter()
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            tools::linter(path).is_none()
+                && !oxlint::is_lintable(path)
+                && !python::is_python(path)
+                && !python::is_named(path, python::Mode::Check)
+                && matches!(python_script(path), Ok(false))
+        })
+        .collect();
+    for path in &unlintable {
+        crate::skipped::asked(path, crate::skipped::NO_LINTER);
+    }
+    if setup.flag("--quiet") || setup.flag("-q") {
+        return Ok(());
+    }
+    let names: Vec<String> = unlintable
+        .iter()
+        .take(NAMED_AT_ONCE)
+        .map(|path| engine::relative(&setup.root, path))
+        .collect();
+    let names = names.join(", ");
+    let mut err = std::io::stderr().lock();
+    match unlintable.len() {
+        0 => {}
+        1 => writeln!(
+            err,
+            "warning: {names} {}, so it was not linted",
+            crate::skipped::NO_LINTER
+        )?,
+        many => {
+            let more = match many.saturating_sub(NAMED_AT_ONCE) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            writeln!(
+                err,
+                "warning: {many} files have no linter in rasp, so they were not linted: {names}{more}"
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
     targets(&setup.extras.rest, &setup.cwd)
 }
@@ -1187,7 +1338,7 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(text).components().collect());
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -1196,15 +1347,24 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
-    Ok(scan(setup, false, false)?.external)
+    Ok(scan(setup, false)?.external)
 }
 
 struct Scan {
     external: Vec<PathBuf>,
-    checked: usize,
+    beside_python: usize,
 }
 
-fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
+impl Scan {
+    fn checked(&self, found: &engine::Outcome) -> usize {
+        let not_read = crate::skipped::of_linted(&found.skipped)
+            + found.files_failed
+            + crate::skipped::unread_files();
+        (self.beside_python + python::linted_files()).saturating_sub(not_read)
+    }
+}
+
+fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let only = selection(
         &setup.root,
         setup.extras.staged,
@@ -1212,15 +1372,22 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.affected.as_deref(),
     )?;
     let targets = lint_targets(setup);
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
-    for path in tools::walk_lintable(&targets, setup.config.files.vendored) {
+    let left_out = Arc::new(Mutex::new(BTreeSet::new()));
+    for path in tools::walk_lintable(&targets, setup.config.files.vendored, &left_out) {
         let linted = tools::linter(&path).is_some();
-        let lintable = linted
-            || (python && python::is_python(&path))
-            || (scripts && oxlint::is_lintable(&path));
+        let lintable = linted || (scripts && oxlint::is_lintable(&path));
+        if python::is_python(&path)
+            && only.as_ref().is_none_or(|only| {
+                only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
+            })
+        {
+            crate::left_out::python_file(&starts, &path);
+        }
         if !lintable || !path.is_file() {
             continue;
         }
@@ -1239,11 +1406,15 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             _ = checked.insert(path);
         }
     }
+    crate::left_out::of_lint(
+        std::mem::take(&mut *left_out.lock().unwrap_or_else(PoisonError::into_inner)),
+        &targets,
+    );
     external.sort();
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        beside_python: checked.len(),
     })
 }
 
@@ -1433,6 +1604,9 @@ impl Reports {
         let mut outcome = self.external.unwrap_or_default();
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         outcome.diagnostics.extend(found);
+        outcome
+            .diagnostics
+            .retain(|found| !is_unread(&setup.root, found));
         outcome.diagnostics.sort();
         outcome.failed.extend(failed);
         Ok(outcome)
@@ -1445,6 +1619,27 @@ impl Reports {
         out.write_all(self.json.as_bytes())?;
         Ok(())
     }
+}
+
+fn is_unread(root: &Path, found: &Diagnostic) -> bool {
+    let may_be = match found.rule.as_str() {
+        "ruff/E902" => true,
+        "oxlint/oxlint" => found.message.starts_with("Failed to open file"),
+        _ => false,
+    };
+    if !may_be {
+        return false;
+    }
+    let path = root.join(&found.path);
+    let path = path.canonicalize().unwrap_or(path);
+    let closed = std::fs::File::open(&path).err().filter(|error| {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        !matches!(error.kind(), NotFound | NotADirectory) && !path.is_dir()
+    });
+    if let Some(error) = &closed {
+        crate::skipped::unread(&path, error);
+    }
+    closed.is_some()
 }
 
 fn engine_reports(
@@ -1485,7 +1680,10 @@ fn engine_reports(
             file.clone().into_os_string(),
         ];
         let with_flags = |args: &[OsString]| -> Vec<OsString> {
-            flags.iter().cloned().chain(without_format(args)).collect()
+            let loud = without_format(args)
+                .into_iter()
+                .filter(|arg| !is_silent(arg));
+            flags.iter().cloned().chain(loud).collect()
         };
         let first = python::parse(
             python::Mode::Check,
@@ -1494,11 +1692,13 @@ fn engine_reports(
         )?;
         let mut ruff_setup = setup.clone();
         ruff_setup.extras.rest = with_flags(&engine_args(&setup.extras.rest).0);
+        let named_python = first.files.clone();
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             match python::run(invocation) {
                 Ok(code) => {
                     codes.push(code);
+                    note_python_read(setup, &named_python, only.as_ref());
                     if let Ok(mut found) = std::fs::File::open(&file) {
                         _ = std::io::copy(&mut found, &mut json)?;
                     }
@@ -1542,13 +1742,27 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
+fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
+    let unread = crate::skipped::failures("lint");
+    for failure in &unread {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
+    let code = if unread.is_empty() { code } else { 2 };
+    failed.extend(unread);
+    Ok(code)
+}
+
+fn is_silent(arg: &OsString) -> bool {
+    arg == "-s" || arg == "--silent"
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let scan = scan(setup, ruff.is_some(), script.is_some())?;
+    let scan = scan(setup, script.is_some())?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
@@ -1565,11 +1779,15 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
+    let files_checked = scan.checked(&found);
+    let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked,
         duration: started.elapsed(),
         failed: found.failed,
+        skipped: found.skipped,
         ..engine::Outcome::default()
     };
     let format = lint_format(&setup.extras.rest);
@@ -1579,16 +1797,26 @@ fn merged_lint(
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet");
     let root = setup.root.to_string_lossy();
+    let is_text = matches!(format, Format::Pretty | Format::Compact);
+    if is_text && setup.extras.rest.iter().any(is_silent) {
+        return Ok(ExitCode::from(code));
+    }
     match format {
         _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
         Format::Pretty => {
             output::findings(&mut out, &outcome, Style::stdout())?;
             output::counts(&mut out, &outcome, Style::stdout())?;
+            output::skipped(&mut out, &outcome, &root, Style::stdout())?;
             crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
         }
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     out.flush()?;
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 
@@ -1636,8 +1864,8 @@ fn lint_to_file(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let (python, scripts) = languages(&lint_targets(setup));
-    let scan = scan(setup, python, scripts)?;
+    let (_, scripts) = languages(&lint_targets(setup));
+    let scan = scan(setup, scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
@@ -1649,23 +1877,38 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
+    let files_checked = scan.checked(&found);
+    let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked,
         duration: started.elapsed(),
         failed: found.failed,
+        skipped: found.skipped,
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
+    let root = setup.root.to_string_lossy();
     let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
-        output::pretty(&mut report, &outcome, Style { color: false })?;
+        output::pretty(&mut report, &outcome, &root, Style { color: false })?;
     } else {
-        output::render(&mut report, format, &outcome, &setup.root.to_string_lossy())?;
+        output::render(&mut report, format, &outcome, &root)?;
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    output::summary(
+        &mut std::io::stdout().lock(),
+        &outcome,
+        &root,
+        Style::stdout(),
+    )?;
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 
@@ -1701,16 +1944,27 @@ fn external_into(
     format: Format,
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
-    let Some(external) = run_external(setup, files)? else {
+    let Some(mut external) = run_external(setup, files)? else {
         return Ok((0, None));
     };
+    let unread = add_unread(&mut external.outcome.failed, 0)?;
     let outcome = &external.outcome;
-    output::render(out, format, outcome, &setup.root.to_string_lossy())?;
+    let root = setup.root.to_string_lossy();
+    if setup.flag("--quiet") || setup.flag("-q") {
+        output::render_quiet(out, format, outcome, &root)?;
+    } else {
+        output::render(out, format, outcome, &root)?;
+    }
     let incomplete = (!outcome.failed.is_empty()
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
     let code = external.settle(setup)?;
-    Ok((code, incomplete))
+    let strict = if setup.refuses(&external.outcome.skipped)? {
+        2
+    } else {
+        0
+    };
+    Ok((code.max(unread).max(strict), incomplete))
 }
 
 struct External {
@@ -1737,44 +1991,24 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
-            .iter()
-            .filter(|target| target.is_file())
-            .filter_map(|target| tools::linter(target))
-            .collect();
-        let (fatal, skipped): (Vec<_>, Vec<_>) =
-            self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
-                    || error.is::<engine::Unsaved>()
-                    || tools::is_refused_fix(error)
-                    || error
-                        .downcast_ref::<tools::managed::NotInstalled>()
-                        .is_some()
-            });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
         }
-        for (linter, failure) in &skipped {
-            if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
-                writeln!(err, "warning: {}", first_line(&file.to_string()))?;
-                continue;
+        for (linter, failure) in &self.failures {
+            let said = first_line(&format!("{failure:#}"));
+            let named = failure.is::<tools::FileFailure>()
+                || failure.is::<tools::FixFailure>()
+                || failure.is::<engine::Unsaved>()
+                || tools::is_refused_fix(failure)
+                || said.starts_with(linter.tool());
+            if named {
+                writeln!(err, "rasp: {said}")?;
+            } else {
+                writeln!(err, "rasp: {}: {said}", linter.tool())?;
             }
-            if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
-                writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
-                continue;
-            }
-            writeln!(
-                err,
-                "warning: {} could not run, so its files were not linted: {}",
-                linter.tool(),
-                first_line(&format!("{failure:#}"))
-            )?;
         }
-        for (_, failure) in &fatal {
-            writeln!(err, "rasp: {failure:#}")?;
-        }
-        if !fatal.is_empty() {
+        if !self.failures.is_empty() {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
@@ -1889,6 +2123,27 @@ fn lint_with(
     {
         return lint_to_file(&path, format, &setup, ruff, script);
     }
+    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+        let skipped = crate::skipped::reported(&setup.root);
+        if !skipped.is_empty() {
+            let outcome = engine::Outcome {
+                skipped,
+                ..engine::Outcome::default()
+            };
+            let render = if setup.flag("--quiet") || setup.flag("-q") {
+                output::render_quiet
+            } else {
+                output::render
+            };
+            render(
+                &mut std::io::stdout().lock(),
+                lint_format(&setup.extras.rest),
+                &outcome,
+                &setup.root.to_string_lossy(),
+            )?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     if merges(&setup.extras.rest)
         && ruff
             .as_ref()
@@ -1923,8 +2178,8 @@ fn lint_with(
             Format::Pretty | Format::Compact
         ))
     .then(|| {
-        let (python, scripts) = languages(&lint_targets(&setup));
-        scan(&setup, python, scripts).map(|scan| scan.checked)
+        let (_, scripts) = languages(&lint_targets(&setup));
+        scan(&setup, scripts).map(|scan| scan.beside_python)
     })
     .transpose()?;
     let mut codes = vec![external];
@@ -1954,7 +2209,10 @@ fn lint_with(
         writeln!(out, "{} lint incomplete: {text}", Style::stdout().red("✗"))?;
     }
     if let Some(linted) = linted.filter(|_| codes.len() > 1) {
-        crate::footer::say_beside_data(format!("Linted {}", plural(linted, "file")));
+        crate::footer::say_beside_data(format!(
+            "Linted {}",
+            plural(linted + python::linted_files(), "file")
+        ));
     }
     Ok(combine(&codes))
 }
@@ -1964,9 +2222,17 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
+    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let is_below = |path: &Path, leaves_out: fn(&Path) -> bool| {
+        path.ancestors()
+            .take_while(|dir| !starts.contains(dir))
+            .skip(1)
+            .any(leaves_out)
+    };
     for path in missing.into_iter().chain(tools::walk_sources(&present)) {
-        python |= python::is_python(&path);
-        scripts |= oxlint::is_lintable(&path);
+        python = python
+            || (python::is_python(&path) && !is_below(&path, crate::left_out::is_hidden_from_ruff));
+        scripts = scripts || (oxlint::is_lintable(&path) && !is_below(&path, engine::is_installed));
         if python && scripts {
             return (true, true);
         }
@@ -2001,6 +2267,8 @@ struct WebFlags {
     formatter_config: Option<PathBuf>,
     ignore_path: Vec<PathBuf>,
     log_level: Option<LogLevel>,
+    strict: bool,
+    ignore_unknown: bool,
 }
 
 impl WebFlags {
@@ -2069,7 +2337,7 @@ fn parse_offset(flag: &str, value: &str) -> Result<usize> {
 fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     let mut flags = WebFlags::default();
     let mut rest = Vec::with_capacity(raw.len());
-    let mut args = raw.into_iter();
+    let mut args = fmt_output::apart(raw, fmt_output::FMT_LETTERS).into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str().map(str::to_owned) else {
             rest.push(arg);
@@ -2097,6 +2365,8 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
         match name.as_str() {
             "-l" | "--list-different" => flags.list_different = true,
             "--no-config" => flags.no_config = true,
+            "--strict" => flags.strict = true,
+            "-u" | "--ignore-unknown" => flags.ignore_unknown = true,
             "--stdin-filepath" | "--stdin-filename" => {
                 flags.stdin_filepath = Some(PathBuf::from(value(&name)?));
             }
@@ -2145,19 +2415,18 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
-fn python_script(path: &Path) -> bool {
+pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
     if path.extension().is_some() {
-        return false;
+        return Ok(false);
     }
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
+    std::fs::File::open(path).and_then(starts_python)
+}
+
+fn starts_python(file: std::fs::File) -> std::io::Result<bool> {
     let mut head = Vec::new();
-    if file.take(256).read_to_end(&mut head).is_err() {
-        return false;
-    }
+    _ = file.take(256).read_to_end(&mut head)?;
     let Some(command) = head.strip_prefix(b"#!") else {
-        return false;
+        return Ok(false);
     };
     let line = command
         .split(|byte| *byte == b'\n')
@@ -2174,7 +2443,7 @@ fn python_script(path: &Path) -> bool {
     } else {
         program
     };
-    interpreter.is_some_and(|name| name.starts_with("python"))
+    Ok(interpreter.is_some_and(|name| name.starts_with("python")))
 }
 
 fn python_only(
@@ -2192,7 +2461,7 @@ fn python_only(
                 || file.is_dir()
                 || python::is_python(file)
                 || python::is_named(file, mode)
-                || python_script(file)
+                || python_script(file).unwrap_or(false)
         });
     if kept.is_empty() {
         return None;
@@ -2267,6 +2536,8 @@ fn without_too_deep(
 struct Ruff {
     captured: Option<ruff_capture::Captured>,
     others: Option<output::Others>,
+    unexplained: bool,
+    files: usize,
 }
 
 enum Native {
@@ -2292,7 +2563,11 @@ fn python_tally(
             duration: std::time::Duration::ZERO,
         });
     };
-    let tally = captured.tally?;
+    let tally = match captured.tally {
+        Some(tally) => tally,
+        None if captured.code >= 2 => captured.counted(files.formattable),
+        None => return None,
+    };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
         files.formattable.saturating_sub(accounted).max(1)
@@ -2316,6 +2591,8 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
+    } else if flags.stdin_filepath.is_some() {
+        rest.retain(|arg| arg != "-");
     }
     if flags.no_config {
         rest.insert(0, "--isolated".into());
@@ -2323,12 +2600,19 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if flags.list_different && !flags.check && !flags.diff {
         rest.insert(0, "--check".into());
     }
+    refuse_special(&named(&rest, &crate::canonical::working_folder()?))?;
     let mut prepared = prepare(python::Mode::Format, rest.clone())?;
     let stdin = flags.stdin_filepath.is_some()
         || prepared
             .invocation
             .as_ref()
             .is_some_and(|invocation| invocation.stdin);
+    if !stdin && prepared.only.is_none() && prepared.paths.is_empty() {
+        let here = crate::canonical::Canonical::default().path(&std::env::current_dir()?)?;
+        if here != prepared.root {
+            prepared.paths.push(here);
+        }
+    }
     let only_plain_files = !prepared.paths.is_empty()
         && prepared
             .paths
@@ -2361,6 +2645,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             match format_python(invocation, &prepared, others, &flags, summarized) {
                 Ok((code, python)) => {
                     codes.push(code);
+                    note_python_left(&prepared);
                     ruff = python;
                 }
                 Err(error) => {
@@ -2376,6 +2661,8 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                             files: 1,
                             duration: std::time::Duration::ZERO,
                         }),
+                        unexplained: false,
+                        files: 0,
                     });
                 }
             }
@@ -2389,14 +2676,56 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     Ok(combine(&codes))
 }
 
+const MANY_SKIPPED: usize = 10;
+
 fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
         for note in &report.notes {
             writeln!(err, "warning: {note}")?;
         }
+        let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
+        let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
+        for file in report.skipped.iter().filter(to_say) {
+            by_reason
+                .entry(crate::skipped::kind(&file.reason))
+                .or_default()
+                .push(file);
+        }
+        for files in by_reason.into_values() {
+            let named = if files.len() > MANY_SKIPPED {
+                1
+            } else {
+                files.len()
+            };
+            for Skipped { path, reason, .. } in files.iter().take(named) {
+                writeln!(err, "warning: {}", fmt::left_unformatted(path, reason))?;
+            }
+            if files.len() > named {
+                writeln!(
+                    err,
+                    "warning: the same holds for {}; `rasp fmt --check --output-format json` names each",
+                    plural(files.len() - named, "more file")
+                )?;
+            }
+        }
     }
     Ok(())
+}
+
+fn note_python_left(prepared: &Prepared) {
+    if prepared.only.is_some() {
+        return;
+    }
+    for path in &prepared.paths {
+        if path.is_file()
+            && python::is_python(path)
+            && !prepared.unreadable.iter().any(|config| config.covers(path))
+            && !crate::left_out::was_read(path)
+        {
+            crate::skipped::asked(path, crate::skipped::passed_over_by_ruff(path));
+        }
+    }
 }
 
 fn format_python(
@@ -2413,6 +2742,14 @@ fn format_python(
             .unwrap_or_else(|error| error.exit())
     });
     let mut codes = vec![code];
+    let own_format = invocation
+        .as_ref()
+        .filter(|_| summarized && flags.dry())
+        .and_then(|invocation| fmt_output::for_ruff(&invocation.user_args));
+    let invocation = match (invocation, own_format) {
+        (Some(invocation), Some(own)) => Some(invocation.with_args(&own)?),
+        (invocation, _) => invocation,
+    };
     let captured = match invocation {
         Some(invocation) if summarized => {
             let captured = ruff_capture::run_captured(&invocation, terse)?;
@@ -2427,7 +2764,14 @@ fn format_python(
     };
     let ruff = summarized.then(|| Ruff {
         others: python_tally(files, captured.as_ref()),
+        unexplained: captured.as_ref().is_some_and(|captured| {
+            captured.code >= 2
+                && captured
+                    .tally
+                    .is_some_and(|tally| tally.changed + tally.unchanged >= files.formattable)
+        }),
         captured,
+        files: files.formattable,
     });
     Ok((codes.into_iter().max().unwrap_or(0), ruff))
 }
@@ -2439,9 +2783,19 @@ fn format_web(
     ruff: Option<&Ruff>,
     blocks: python::Blocks,
 ) -> Result<u8> {
-    let native = native_report(prepared, flags, range, blocks);
     let captured = ruff.and_then(|ruff| ruff.captured.as_ref());
-    if let Some(style) = ruff_json(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff) {
+    let native = native_report(prepared, flags, range, blocks).map(|native| match native {
+        Native::Report(mut report) if captured.is_some() => {
+            report.failed.retain(|failed| {
+                !failed.unread || !python::is_python(&prepared.root.join(&failed.path))
+            });
+            Native::Report(report)
+        }
+        native => native,
+    });
+    if let Some(style) =
+        fmt_output::style(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff)
+    {
         return match native? {
             Native::Stdin(code) => {
                 if let Some(captured) = captured {
@@ -2451,12 +2805,25 @@ fn format_web(
             }
             Native::Report(report) => {
                 warn_notes(&report, flags.level())?;
-                fmt_json(&prepared.root, captured, &report, style)
+                let python = fmt_output::Python {
+                    captured,
+                    files: ruff.map_or(0, |ruff| ruff.files),
+                    stopped: captured.is_none()
+                        && ruff
+                            .and_then(|ruff| ruff.others)
+                            .is_some_and(|others| others.failed > 0),
+                };
+                let code = fmt_output::write(&prepared.root, &python, &report, style)?;
+                Ok(if refuses(prepared, flags, &report)? {
+                    2
+                } else {
+                    code
+                })
             }
         };
     }
     let others = match &native {
-        Ok(Native::Report(report)) if report.files > 0 => ruff.and_then(|ruff| ruff.others),
+        Ok(Native::Report(report)) if report.has_summary() => ruff.and_then(|ruff| ruff.others),
         _ => None,
     };
     let level = flags.level();
@@ -2471,6 +2838,13 @@ fn format_web(
         Native::Stdin(code) => return Ok(code),
         Native::Report(report) => report,
     };
+    let explained = ruff.is_some_and(|ruff| ruff.unexplained)
+        && report.failed.iter().any(|failed| failed.unread);
+    let others = others.map(|others| output::Others {
+        failed: others.failed - usize::from(explained),
+        files: others.files - usize::from(explained),
+        ..others
+    });
     let dry = flags.dry();
     warn_notes(&report, level)?;
     let mut out = std::io::stdout().lock();
@@ -2491,7 +2865,7 @@ fn format_web(
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if report.files > 0 {
+    } else if report.has_summary() {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -2502,121 +2876,25 @@ fn format_web(
         output::fmt_report(
             &mut out,
             &report,
+            &prepared.root.to_string_lossy(),
             others.unwrap_or_default(),
             dry,
             Style::stdout(),
         )?;
+    } else if !flags.diff {
+        output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
-    Ok(if report.failed.is_empty() {
+    let unchecked = refuses(prepared, flags, &report)?;
+    Ok(if report.failed.is_empty() && !unchecked {
         u8::from(dry && !report.changed.is_empty())
     } else {
         2
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum JsonStyle {
-    Array,
-    Lines,
-}
-
-fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
-    let mut value = None;
-    let mut iter = args.iter().filter_map(|arg| arg.to_str());
-    while let Some(arg) = iter.next() {
-        if arg == "--output-format" {
-            value = iter.next();
-        } else if let Some(v) = arg.strip_prefix("--output-format=") {
-            value = Some(v);
-        }
-    }
-    match value {
-        Some("json") => Some(JsonStyle::Array),
-        Some("json-lines") => Some(JsonStyle::Lines),
-        _ => None,
-    }
-}
-
-fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json::Value {
-    let start = serde_json::json!({ "column": 1, "row": 1 });
-    serde_json::json!({
-        "cell": null,
-        "code": code,
-        "end_location": start,
-        "filename": crate::slash::path(&dunce::simplified(root).join(path)),
-        "fix": null,
-        "location": start,
-        "message": message,
-        "name": code,
-        "noqa_row": null,
-        "severity": "error",
-        "url": null,
-    })
-}
-
-fn fmt_json(
-    root: &Path,
-    captured: Option<&ruff_capture::Captured>,
-    report: &fmt::Report,
-    style: JsonStyle,
-) -> Result<u8> {
-    let mut items: Vec<serde_json::Value> = captured.map_or_else(Vec::new, |captured| {
-        serde_json::Deserializer::from_str(&captured.stdout)
-            .into_iter::<serde_json::Value>()
-            .map_while(Result::ok)
-            .flat_map(|value| match value {
-                serde_json::Value::Array(found) => found,
-                other => vec![other],
-            })
-            .collect()
-    });
-    for changed in &report.changed {
-        items.push(unformatted(
-            root,
-            &changed.path,
-            "unformatted",
-            "File would be reformatted",
-        ));
-    }
-    let mut err = std::io::stderr().lock();
-    for failed in &report.failed {
-        writeln!(err, "error: {}: {}", failed.path, failed.message)?;
-        items.push(unformatted(
-            root,
-            &failed.path,
-            "failed-to-format",
-            &failed.message,
-        ));
-    }
-    let base = dunce::simplified(root);
-    items.sort_by_cached_key(|item| {
-        let filename = Path::new(item["filename"].as_str().unwrap_or_default());
-        let simple = dunce::simplified(filename);
-        simple
-            .strip_prefix(base)
-            .unwrap_or(simple)
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    });
-    let mut out = std::io::stdout().lock();
-    match style {
-        JsonStyle::Array => {
-            serde_json::to_writer_pretty(&mut out, &items)?;
-            writeln!(out)?;
-        }
-        JsonStyle::Lines => {
-            for item in &items {
-                serde_json::to_writer(&mut out, item)?;
-                writeln!(out)?;
-            }
-        }
-    }
-    Ok(if report.failed.is_empty() {
-        u8::from(!report.changed.is_empty())
-    } else {
-        2
-    })
+fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
+    let strict = strict::requested(flags.strict, prepared.config.fmt.strict);
+    strict::conclude(&report.skipped, strict, flags.level() < LogLevel::Error)
 }
 
 fn native_report(
@@ -2629,9 +2907,7 @@ fn native_report(
     let discovery = if flags.no_config {
         fmt::Discovery::Off
     } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(
-            &std::env::current_dir()?.join(path),
-        )?)
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(&crate::canonical::named(path)?)?)
     } else {
         fmt::Discovery::Auto
     };
@@ -2646,7 +2922,8 @@ fn native_report(
         .as_ref()
         .filter(|path| !python::is_python(path))
     {
-        return format_stdin(flags, &resolver, &prepared.root, path, range, level)
+        let configured = prepared.config.fmt.strict;
+        return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
     let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
@@ -2659,6 +2936,13 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
+        unknown: if flags.ignore_unknown
+            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some()
+        {
+            fmt::Unknown::Ignored
+        } else {
+            fmt::Unknown::Fails
+        },
         python_blocks: blocks,
     };
     let request = Request {
@@ -2672,47 +2956,69 @@ fn native_report(
     fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }
 
+fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8]) -> Result<bool> {
+    let text = String::from_utf8_lossy(bytes);
+    Ok(resolver.ignored(path)
+        || tools::in_scope(root, vec![path.to_path_buf()], true, Some(&text))?.is_empty())
+}
+
 fn format_stdin(
     flags: &WebFlags,
     resolver: &fmt::Resolver,
     root: &Path,
     path: &Path,
     range: Option<fmt::Span>,
-    level: LogLevel,
+    strict: bool,
 ) -> Result<u8> {
+    let level = flags.level();
+    let strict = strict::requested(flags.strict, strict);
+    let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
+    let absolute = crate::canonical::named(path)?;
+    let rel = engine::relative(root, &absolute);
+    let written = crate::canonical::as_written(root, path)?;
+    let ignored = is_left_out(resolver, root, &absolute, &bytes)?
+        || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
+    if let Some(reason) = fmt::not_text(&rel, &bytes) {
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
         }
-    };
-    let absolute = std::env::current_dir()?.join(path);
-    let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
+        if level >= LogLevel::Warn {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: {}",
+                fmt::left_unformatted(&path.display().to_string(), reason)
+            )?;
+        }
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
+        return Ok(if fails { 2 } else { 0 });
+    }
+    let text = String::from_utf8(bytes)?;
+    let mut skipped = crate::skipped::reported(root);
     let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
+            Err(error) if error.is::<fmt::LeftAlone>() => {
+                skipped.push(Skipped::new(&rel, error.to_string()));
+                resolver.warn(fmt::left_unformatted(
+                    &path.display().to_string(),
+                    &error.to_string(),
+                ));
+                None
+            }
             Err(error) => {
                 if level >= LogLevel::Error {
                     writeln!(
                         std::io::stderr().lock(),
-                        "error: {}: {error:#}",
-                        path.display()
+                        "error: {}: {}",
+                        path.display(),
+                        fmt::problem(&error)
                     )?;
                 }
                 return Ok(2);
@@ -2730,6 +3036,9 @@ fn format_stdin(
             )?;
         }
         return Ok(2);
+    }
+    if let Some(reason) = resolver.untouched() {
+        skipped.push(Skipped::new(&rel, reason));
     }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
@@ -2752,6 +3061,10 @@ fn format_stdin(
         }
     } else {
         out.write_all(formatted.as_bytes())?;
+    }
+    drop(out);
+    if strict::conclude(&skipped, strict, quiet)? {
+        return Ok(2);
     }
     Ok(u8::from(flags.dry() && differs))
 }

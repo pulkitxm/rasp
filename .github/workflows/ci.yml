@@ -98,6 +98,8 @@ jobs:
       - name: The second run is served from the cache
         shell: bash
         working-directory: tests/fixtures/action
+        env:
+          RASP_STRICT: "true"
         run: |
           rasp run smoke | tee run.log
           grep -q "3 passed (3 cached)" run.log

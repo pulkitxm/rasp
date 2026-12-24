@@ -196,7 +196,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     let text = rasp(&root, &rubocop, &["fmt"]);
     let took = started.elapsed();
     assert!(
-        text.contains("lib/m/m.rb (rubocop") && text.contains("timed out after 8s)"),
+        text.contains("failed lib/m/m.rb  rubocop") && text.contains("timed out after 8s"),
         "{text}"
     );
     assert!(took >= Duration::from_secs(8), "{took:?}\n{text}");
@@ -238,4 +238,169 @@ fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
     let names = ["gems/a/lib/a.rb", "gems/b/lib/b.rb", "gems/b/lib/c.rb"];
     assert_like_alone(&root, &rubocop, &names);
     assert_ne!(read(&root, "gems/b/lib/b.rb"), short_hash);
+}
+
+#[test]
+fn a_file_with_a_syntax_error_fails_and_names_the_place() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("start.rb", "def {{{\nx = 1\n"),
+        ("middle.rb", "x  =  1\ndef {{{\ny = 2\n"),
+        ("end.rb", "x  =  1\nputs(x\n"),
+        ("fine.rb", UGLY),
+        ("endless.rb", "def x = 1\n"),
+        (
+            "ascii.rb",
+            "# encoding: US-ASCII\n# \u{e9}t\u{e9}\nputs  1\n",
+        ),
+        ("not/configured.rb", "def x = 1\n"),
+        ("not/.rubocop.yml", "AllCops:\n  TargetRubyVersion: 3.3\n"),
+    ]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--no-config"]] {
+        let text = rasp(&root, &rubocop, args);
+        for name in ["start.rb", "middle.rb", "end.rb"] {
+            assert!(
+                text.contains(&format!("failed {name}  rubocop cannot parse it: ")),
+                "{name}: {text}"
+            );
+        }
+        assert!(text.contains("3 files could not be formatted"), "{text}");
+        assert!(
+            text.contains("warning: endless.rb is written for Ruby 3.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains("warning: ascii.rb names another encoding than UTF-8"),
+            "{text}"
+        );
+        assert!(!text.contains("configured.rb"), "{text}");
+    }
+    assert_eq!(read(&root, "fine.rb"), NEAT);
+    assert_eq!(read(&root, "middle.rb"), "x  =  1\ndef {{{\ny = 2\n");
+}
+
+#[test]
+fn options_of_the_project_do_not_change_what_is_formatted() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let layout = "def a\n    1\nend\n";
+    let broken = "def a(\n";
+    for options in ["--parallel\n", "--format json\n", ""] {
+        let (_dir, root) = project(&[("a.rb", layout), ("b.rb", broken), (".rubocop", options)]);
+        let text = rasp(&root, &rubocop, &["fmt", "--check"]);
+        assert!(
+            text.contains("1 file needs formatting, 1 file could not be formatted"),
+            "{options:?}: {text}"
+        );
+        for (name, wanted) in [("a.rb", Some("def a\n  1\nend\n")), ("b.rb", None)] {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "--stdin-filepath", name])
+                .current_dir(&root)
+                .env("RASP_RUBOCOP", &rubocop)
+                .env("RUBYOPT", "-W0")
+                .stdin(std::fs::File::open(root.join(name)).unwrap())
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            let text = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+            match wanted {
+                Some(wanted) => assert_eq!(text, wanted, "{options:?}: {said}"),
+                None => assert_eq!(output.status.code(), Some(2), "{options:?}: {text}{said}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn options_of_the_project_do_not_make_lint_stop_early_or_write() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let layout = "x = 1\nputs  \"a\"\n";
+    for options in [
+        "--fail-fast\n",
+        "-F\n",
+        "-A\n",
+        "'--autocorrect'\n",
+        "--auto\\correct\n",
+        "--\"autocorrect-all\"\n",
+        "--auto-gen-config\n",
+        "-x\n",
+        "--display-only-fail-level-offenses\n--fail-level F\n",
+    ] {
+        let (_dir, root) = project(&[
+            ("a.rb", layout),
+            ("b.rb", "def f(\n"),
+            (".rubocop", options),
+        ]);
+        let text = rasp(&root, &rubocop, &["lint"]);
+        for rule in ["rubocop/Lint/Syntax", "rubocop/Layout/ExtraSpacing"] {
+            assert!(text.contains(rule), "{options}: {rule}: {text}");
+        }
+        assert_eq!(read(&root, "a.rb"), layout, "{options}: {text}");
+        assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");
+    }
+}
+
+#[test]
+fn options_of_the_project_do_not_change_what_formatting_does() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    for options in [
+        "--display-only-correctable\n",
+        "--display-only-safe-correctable\n",
+        "--auto-gen-config\n",
+        "--auto-gen-config --exclude-limit 3\n",
+        "--regenerate-todo\n",
+        "--fail-fast\n",
+        "-A\n",
+        "--only Style\n",
+    ] {
+        for files in [&["a.rb"][..], &["a.rb", "b.rb"]] {
+            let texts = files
+                .iter()
+                .map(|name| (*name, "if x\n  puts  \"b\"\nend\n"));
+            let all: Vec<_> = texts.chain([(".rubocop", options)]).collect();
+            let (_dir, root) = project(&all);
+            let text = rasp(&root, &rubocop, &["fmt"]);
+            for name in files {
+                let wanted = "if x\n  puts \"b\"\nend\n";
+                assert_eq!(read(&root, name), wanted, "{options}: {text}");
+            }
+            assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");
+        }
+    }
+}
+
+#[test]
+fn a_change_of_the_options_of_the_project_is_noticed() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[
+        ("a.rb", "if x\n  puts  1\nend\n"),
+        (".rubocop", "--except Layout\n"),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    let check = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(&root)
+            .env("RASP_RUBOCOP", &rubocop)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("RASP_NO_CACHE")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let text = check();
+    assert!(!text.contains("would reformat"), "{text}");
+    std::fs::remove_file(root.join(".rubocop")).unwrap();
+    let text = check();
+    assert!(text.contains("would reformat a.rb"), "{text}");
 }

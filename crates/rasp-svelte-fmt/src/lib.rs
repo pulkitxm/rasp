@@ -59,6 +59,12 @@ pub struct SvelteOptions {
     pub sections: Vec<Section>,
 }
 
+impl SvelteOptions {
+    pub(crate) fn width(&self) -> IndentWidth {
+        IndentWidth::try_from(self.indent_width).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SvelteError {
     pub message: String,
@@ -169,7 +175,7 @@ pub fn format_svelte<'a>(
         ignore_range: false,
     };
     let doc = printer.root(root);
-    let indent_width = IndentWidth::try_from(options.indent_width).unwrap_or_default();
+    let indent_width = options.width();
     let mut elements = Vec::new();
     doc.lower(
         indent_width,

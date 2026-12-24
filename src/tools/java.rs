@@ -252,6 +252,7 @@ pub(crate) enum Engine {
 }
 
 fn run_java(
+    tool: &str,
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
@@ -262,7 +263,7 @@ fn run_java(
     let mut command = super::kotlin::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, tool, java))
 }
 
 fn format_on_jvm(
@@ -285,7 +286,7 @@ fn format_on_jvm(
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
+    run_java("google-java-format", &command, stdin, dir, limits)
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -353,19 +354,16 @@ fn run_format(
     }
 }
 
-fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
+fn styled(path: &Path, options: &JavaFormat) -> Result<JavaFormat> {
     let style = super::project_formatter::java_style(path, options.style)?;
-    Some(JavaFormat {
+    Ok(JavaFormat {
         style: Some(style),
         ..options.clone()
     })
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    styled(path, options).map_or_else(
-        || Ok(text.to_owned()),
-        |options| format_styled(path, text, &options),
-    )
+    format_styled(path, text, &styled(path, options)?)
 }
 
 fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
@@ -398,7 +396,7 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        |path| styled(path, options).and_then(|options| options.style),
+        |path| Ok(super::project_formatter::java_style(path, options.style)?),
         |files, style| {
             let options = JavaFormat {
                 style: Some(style),
@@ -803,6 +801,7 @@ fn run_checkstyle(
     ]);
     args.extend(sources.iter().cloned());
     run_java(
+        "checkstyle",
         &args,
         None,
         root,
@@ -884,17 +883,16 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     ];
     args.extend(sources.iter().cloned());
     let output = run_java(
+        "pmd",
         &args,
         None,
         root,
         crate::child::Limits::per_batch(sources.len()),
     )?;
     let crash = crashed(&String::from_utf8_lossy(&output.stderr));
-    let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crash) = crash {
-            return Err(crash.into());
-        }
-        bail!("pmd failed: {}", super::reason(&output));
+    let report: PmdReport = match super::report("pmd", &output) {
+        Ok(report) => report,
+        Err(error) => return Err(crash.map_or(error, Into::into)),
     };
     if report.processing_errors.is_empty()
         && let Some(crash) = crash

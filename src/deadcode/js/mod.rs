@@ -208,7 +208,7 @@ fn find_manifest(start: &Path, root: &Path, package: &str) -> Option<Json> {
             .join("node_modules")
             .join(package)
             .join("package.json");
-        if let Ok(text) = crate::engine::read_text(&path) {
+        if let Ok(text) = crate::deadcode::read_text(&path) {
             return serde_json::from_str(&text).ok();
         }
         if current == root {
@@ -559,7 +559,7 @@ impl Graph<'_> {
                 .unwrap_or("")
                 .trim_start_matches('/');
             if sub.is_empty() {
-                let manifest = crate::engine::read_text(dir.join("package.json"))
+                let manifest = crate::deadcode::read_text(dir.join("package.json"))
                     .ok()
                     .and_then(|t| serde_json::from_str::<Json>(&t).ok())
                     .unwrap_or(Json::Null);
@@ -993,7 +993,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
         .into_iter()
         .map(|(rel, dir)| {
             let manifest_text =
-                crate::engine::read_text(dir.join("package.json")).unwrap_or_default();
+                crate::deadcode::read_text(dir.join("package.json")).unwrap_or_default();
             let manifest: Json = serde_json::from_str(&manifest_text).unwrap_or(Json::Null);
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
@@ -1112,7 +1112,7 @@ fn expand(patterns: &[String], production: bool) -> Vec<String> {
 }
 
 fn is_own_project(manifest: &Path) -> bool {
-    crate::engine::read_text(manifest)
+    crate::deadcode::read_text(manifest)
         .ok()
         .and_then(|text| serde_json::from_str::<Json>(&text).ok())
         .is_some_and(|manifest| {
@@ -1278,7 +1278,7 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         if path
             .extension()
             .is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
-            && let Ok(text) = std::fs::read_to_string(path)
+            && let Ok(text) = crate::deadcode::read_text(path)
         {
             out.extend(
                 regex
@@ -1795,7 +1795,7 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         if !path.extension().is_some_and(|e| e == "yml" || e == "yaml") {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(&path) else {
+        let Ok(text) = crate::deadcode::read_text(&path) else {
             continue;
         };
         let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) else {
@@ -1878,7 +1878,7 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
         for entry in read.flatten() {
             if entry.file_type().is_ok_and(|t| !t.is_dir())
-                && let Ok(text) = std::fs::read_to_string(entry.path())
+                && let Ok(text) = crate::deadcode::read_text(entry.path())
             {
                 out.push(text);
             }
@@ -1890,7 +1890,7 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         ".lefthook.yml",
         "lefthook-local.yml",
     ] {
-        if let Ok(text) = crate::engine::read_text(root.join(name))
+        if let Ok(text) = crate::deadcode::read_text(root.join(name))
             && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
         {
             let mut runs = Runs::new();
@@ -2031,7 +2031,7 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(entry.path()) else {
+        let Ok(text) = crate::deadcode::read_text(entry.path()) else {
             continue;
         };
         let Ok(value) = json5::from_str::<Json>(&text) else {
@@ -2440,7 +2440,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .iter()
                 .filter(|path| is_script(path))
                 .filter_map(|path| {
-                    let text = crate::engine::read_text(path).ok()?;
+                    let text = crate::deadcode::read_text(path).ok()?;
                     parse::config_object(path, &text)
                 })
                 .collect();
@@ -2559,7 +2559,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         pages::Pages::default()
     };
     let is_module = |path: &Path| {
-        crate::engine::read_text(path).is_ok_and(|source| parse::is_module(path, &source))
+        crate::deadcode::read_text(path).is_ok_and(|source| parse::is_module(path, &source))
     };
 
     let used_by_files: Vec<BTreeSet<&str>> = workspaces
@@ -2718,7 +2718,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
-                    let text = crate::engine::read_text(path).unwrap_or_default();
+                    let text = crate::deadcode::read_text(path).unwrap_or_default();
                     config_texts.extend(
                         implied_dependencies(&plugin.name, &text)
                             .into_iter()
@@ -2736,7 +2736,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path.clone());
                 } else if path.file_name().is_some_and(|n| n != "package.json")
-                    && let Ok(text) = crate::engine::read_text(path)
+                    && let Ok(text) = crate::deadcode::read_text(path)
                 {
                     entries.extend(json_scripts(&ws.dir, path, &text));
                     config_texts.push((index, text));
@@ -2746,7 +2746,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let base = base_dir(pattern);
                 if !base.is_empty() && base == pattern.as_str() && !is_script(Path::new(base)) {
                     let path = ws.dir.join(base);
-                    if let Ok(text) = std::fs::read_to_string(&path) {
+                    if let Ok(text) = crate::deadcode::read_text(&path) {
                         config_texts.push((index, text));
                     }
                 }
@@ -2961,7 +2961,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
             let name = path.to_string_lossy();
             if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
-                let source = std::fs::read_to_string(path).unwrap_or_default();
+                let source = crate::deadcode::read_text(path).unwrap_or_default();
                 let module = parse::parse(path, &source, false);
                 if is_ambient(&module, &source) {
                     continue;

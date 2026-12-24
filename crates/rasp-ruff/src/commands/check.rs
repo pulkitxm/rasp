@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -15,10 +18,9 @@ use rustc_hash::FxHashMap;
 
 use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
-use ruff_linter::registry::Rule;
 use ruff_linter::settings::flags;
 use ruff_linter::settings::types::UnsafeFixes;
-use ruff_linter::{IOError, Violation, fs, warn_user_once};
+use ruff_linter::{IOError, Violation, warn_user_once};
 use ruff_source_file::SourceFileBuilder;
 use ruff_text_size::TextRange;
 use ruff_workspace::resolver::{
@@ -28,6 +30,42 @@ use ruff_workspace::resolver::{
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+
+static LINTED: AtomicUsize = AtomicUsize::new(0);
+static FOLDERS_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED_READ: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn remember(path: &Path, named: bool) {
+    let (kept, places) = if named {
+        (Some(path), &NAMED_READ)
+    } else {
+        (path.parent(), &FOLDERS_READ)
+    };
+    let mut read = places.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(kept) = kept
+        && !read.contains(kept)
+    {
+        read.insert(kept.to_path_buf());
+    }
+}
+
+pub fn folders_read() -> BTreeSet<PathBuf> {
+    FOLDERS_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+pub fn named_read() -> BTreeSet<PathBuf> {
+    NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+pub fn linted_files() -> usize {
+    LINTED.load(Ordering::Relaxed)
+}
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -100,6 +138,12 @@ pub(crate) fn check(
                 {
                     return None;
                 }
+                if resolved_file.is_root()
+                    || matches!(SourceType::from(path), SourceType::Python(_))
+                {
+                    LINTED.fetch_add(1, Ordering::Relaxed);
+                    remember(path, resolved_file.is_root());
+                }
 
                 let cache_root = package
                     .map(PackageRoot::path)
@@ -140,24 +184,12 @@ pub(crate) fn check(
 
         Some(result.unwrap_or_else(|(path, message)| {
             if let Some(path) = &path {
-                let settings = resolver.resolve(path);
-                if settings.linter.rules.enabled(Rule::IOError) {
-                    let dummy =
-                        SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
+                let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
 
-                    Diagnostics::new(
-                        vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
-                        FxHashMap::default(),
-                    )
-                } else {
-                    warn!(
-                        "{}{}{} {message}",
-                        "Failed to lint ".bold(),
-                        fs::relativize_path(path).bold(),
-                        ":".bold()
-                    );
-                    Diagnostics::default()
-                }
+                Diagnostics::new(
+                    vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
+                    FxHashMap::default(),
+                )
             } else {
                 warn!("{} {message}", "Encountered error:".bold());
                 Diagnostics::default()

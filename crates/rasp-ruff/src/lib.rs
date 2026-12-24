@@ -32,7 +32,10 @@ mod diagnostics;
 mod printer;
 pub mod resolve;
 mod stdin;
+pub mod undone;
 mod version;
+
+pub use commands::check::{folders_read, linted_files, named_read};
 
 #[derive(Copy, Clone)]
 pub enum ExitStatus {

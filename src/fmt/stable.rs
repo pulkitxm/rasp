@@ -1,6 +1,8 @@
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 
+use super::LeftAlone;
+
 pub(crate) const MAX_PASSES: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,6 +10,7 @@ pub(crate) enum Settled {
     Clean,
     Becomes { text: String, seen: Vec<u128> },
     Never,
+    LeftAlone(String),
     Left(String),
 }
 
@@ -109,13 +112,9 @@ pub(crate) fn first(
         Ok(first) => Ok(Ok(first)),
         Err(error) => match error.downcast::<Left>() {
             Ok(Left(reason)) => Ok(Err(Settled::Left(reason))),
-            Err(error) => Err(error),
+            Err(error) => LeftAlone::settled(error).map(Err),
         },
     }
-}
-
-pub(crate) fn left(rel: &str, reason: &str) -> String {
-    format!("{rel} {reason}, so it was left unformatted")
 }
 
 pub(crate) fn unchecked(reason: &str) -> String {
@@ -138,10 +137,8 @@ pub(crate) fn resume(
     }
 }
 
-pub(crate) fn unsettled(rel: &str) -> String {
-    format!(
-        "{rel} was left as it was: its formatter still changes its own output after {MAX_PASSES} runs"
-    )
+pub(crate) fn never() -> String {
+    format!("still changes after {MAX_PASSES} runs of its formatter")
 }
 
 #[cfg(test)]
@@ -163,7 +160,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never | Settled::Left(_)) => None,
+            Ok(Settled::Never | Settled::LeftAlone(_) | Settled::Left(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)
