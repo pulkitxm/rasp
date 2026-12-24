@@ -592,6 +592,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
+        root.join("src/table.cuh"),
+        "static const int table[] = {1, 2, 3};\n",
+    )
+    .unwrap();
+    std::fs::write(
         root.join("src/table.inl"),
         "static const int table[] = {1, 2, 3};\n",
     )
@@ -614,7 +619,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(failed.len(), 1, "{value}");
         assert_eq!(
             failed[0]["message"],
-            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
+            "clang-tidy could not lint src/table.cuh: unable to handle compilation, expected exactly one compiler job in ''",
             "{value}"
         );
     }
@@ -1059,7 +1064,8 @@ fn a_fragment_of_a_header_is_not_linted_on_its_own() {
     }
     let value = lint_json(&root, &tidy, false);
     assert_eq!(value["diagnostics"].as_array().unwrap().len(), 0, "{value}");
-    assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{value}");
+    assert_eq!(value["failed"].as_array().map_or(0, Vec::len), 0, "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
 }
 
 #[test]
