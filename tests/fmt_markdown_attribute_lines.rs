@@ -126,3 +126,12 @@ fn many_list_items_with_attribute_lines_cost_no_time() {
         started.elapsed()
     );
 }
+
+#[test]
+fn a_list_with_indented_text_below_its_attribute_line_stays_as_written() {
+    let list = concat!("* TOC\n{", ":toc}\n\n    Some *text*  here\n");
+    assert_eq!(
+        formatted(&format!("# A *b*\n\n{list}\n## C *d*\n")),
+        format!("# A _b_\n\n{list}\n## C _d_\n")
+    );
+}
