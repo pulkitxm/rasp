@@ -835,6 +835,10 @@ impl Sources {
         own: Option<usize>,
         belongs: &dyn Fn(usize, usize) -> bool,
     ) -> Located {
+        if let Some((file, tag)) = own.and_then(|own| self.at_home(own, wanted, ignoring, belongs))
+        {
+            return Located::One(file, tag);
+        }
         let mut certain: Vec<(usize, usize)> = Vec::new();
         let mut possible: Vec<(usize, usize)> = Vec::new();
         for (file, tag, found) in self.candidates(&wanted.name, wanted, ignoring) {
@@ -861,7 +865,7 @@ impl Sources {
             );
         }
         if !SINGLE.contains(&wanted.name.as_str())
-            && let Some((file, tag)) = self.surest(&certain, wanted, ignoring, own)
+            && let Some((file, tag)) = self.surest(&certain, wanted, ignoring)
             && self.speakers(wanted).is_empty()
         {
             return Located::One(file, tag);
@@ -885,15 +889,41 @@ impl Sources {
         }
     }
 
+    fn at_home(
+        &self,
+        own: usize,
+        wanted: &Wanted,
+        ignoring: &[&str],
+        belongs: &dyn Fn(usize, usize) -> bool,
+    ) -> Option<(usize, usize)> {
+        let all = &self.by_name.get(&wanted.name)?.all;
+        let from = all.partition_point(|(file, _)| *file < own);
+        let mut found = all
+            .get(from..)?
+            .iter()
+            .take_while(|(file, _)| *file == own)
+            .filter(|(file, tag)| {
+                self.get(*file, *tag).is_some_and(|(_, tag)| {
+                    evidence(tag, wanted, ignoring).is_some_and(|evidence| evidence > 0)
+                })
+            });
+        let (file, tag) = *found.next()?;
+        let single = SINGLE.contains(&wanted.name.as_str());
+        let mut written = self.get(file, tag)?.1.attrs.iter();
+        (found.next().is_none()
+            && (single || written.all(|attr| attr.value != Value::Dynamic))
+            && belongs(file, tag)
+            && (single || self.speakers(wanted).is_empty()))
+        .then_some((file, tag))
+    }
+
     fn surest(
         &self,
         certain: &[(usize, usize)],
         wanted: &Wanted,
         ignoring: &[&str],
-        own: Option<usize>,
     ) -> Option<(usize, usize)> {
-        let only = |mut found: Vec<(usize, usize)>| found.pop().filter(|_| found.is_empty());
-        let literal: Vec<(usize, usize)> = certain
+        let mut literal: Vec<(usize, usize)> = certain
             .iter()
             .copied()
             .filter(|(file, tag)| {
@@ -918,16 +948,7 @@ impl Sources {
                 })
             })
             .collect();
-        let here = own.and_then(|own| {
-            only(
-                certain
-                    .iter()
-                    .copied()
-                    .filter(|(file, _)| *file == own)
-                    .collect(),
-            )
-        });
-        here.or_else(|| only(literal))
+        literal.pop().filter(|_| literal.is_empty())
     }
 
     pub(crate) fn closed_to(&self, wanted: &Wanted) -> Option<String> {

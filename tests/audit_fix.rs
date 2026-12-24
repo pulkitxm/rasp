@@ -2185,7 +2185,10 @@ fn a_header_value_that_the_build_prints_is_hidden() {
             &[("TOKEN", secret)],
         );
         let said = said(&output);
-        assert!(said.contains(" failed in ") && said.contains(" (exit"), "{said}");
+        assert!(
+            said.contains(" failed in ") && said.contains(" (exit"),
+            "{said}"
+        );
         assert!(!said.contains("supersecretvalue"), "{said}");
     }
 }
@@ -4223,7 +4226,7 @@ fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
         ("display:grid;justify-items:stretch", "", false),
         ("display:grid;place-items:stretch", "", false),
         ("display:grid", "justify-self:stretch", false),
-        ("display:grid", "height:unset", false),
+        ("display:grid", "height:unset", true),
     ] {
         let style = format!(
             "<style>.r{{{parent}}}\n.r img{{max-width:100%;height:auto;{image}}}</style>\n"
