@@ -86,12 +86,47 @@ fn found_by<'a>(
         .collect()
 }
 
+fn runs_an_address(text: &str) -> bool {
+    const SHOWN: [&str; 7] = [
+        "audio", "embed", "iframe", "img", "source", "track", "video",
+    ];
+    const START: &str = "[\"$\",\"";
+    static ADDRESS: OnceLock<Option<Regex>> = OnceLock::new();
+    let Some(address) = ADDRESS.get_or_init(|| Regex::new(r#""src":\s*"([^"]*)""#).ok()) else {
+        return true;
+    };
+    address.captures_iter(text).any(|found| {
+        let at = found.get_match().start();
+        let url = found.get(1).map_or("", |url| url.as_str());
+        let before = text.get(..at).unwrap_or_default();
+        let start = before.rfind(START).map(|start| start + START.len());
+        let kind = start
+            .and_then(|start| before.get(start..)?.split('"').next())
+            .unwrap_or_default();
+        if SHOWN.contains(&kind) || url.is_empty() || super::scripts::only_measures(url) {
+            return false;
+        }
+        let props = text.get(start.unwrap_or(at)..).unwrap_or_default();
+        let props = props.split(START).next().unwrap_or_default();
+        let shown = Path::new(url.split(['?', '#']).next().unwrap_or_default())
+            .extension()
+            .is_some_and(|extension| {
+                [
+                    "avif", "gif", "jpeg", "jpg", "mp4", "png", "svg", "webm", "webp",
+                ]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+            });
+        kind == "script" || !(shown || props.contains("\"alt\":"))
+    })
+}
+
 pub(crate) fn read_payload(text: &str) -> Payload {
     static FILES: OnceLock<Option<Regex>> = OnceLock::new();
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
     let code = found_by(
         &CODE,
-        r#"(=>|\bfunction\b|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"src":\s*"[^"]*(?:\.m?js["?]|//[^"/]+/(?:[^"]*/)?[^"./?]*["?]))"#,
+        r#"(=>|\bfunction\b|\b(?:document|window|globalThis|self|location)(?:\.\w|\[)|dangerouslySetInnerHTML|"strategy"|"children":\s*"[^"]*[\w$]\([^"\s]*\);?")"#,
         text,
     );
     let mut files: Vec<String> = found_by(&FILES, r#"(static/[^"\\\s]+\.(?:js|css))"#, text)
@@ -102,7 +137,7 @@ pub(crate) fn read_payload(text: &str) -> Payload {
     files.dedup();
     Payload {
         files,
-        holds_code: !code.is_empty(),
+        holds_code: !code.is_empty() || runs_an_address(text),
     }
 }
 
@@ -156,8 +191,21 @@ mod tests {
             r#"{"id":"r","children":"document.title=1"}"#,
             r#"{"src":"/resize.js"}"#,
             r#"{"src":"https://a.example/widget?x=1"}"#,
+            r#"["$","$L5",null,{"src":"/embed/widget"}]"#,
+            r#"["$","$L5",null,{"src":"https://x.example/embed.php"}]"#,
+            r#"["$","script",null,{"src":"/run"}],["$","img",null,{"src":"/a.png","alt":""}]"#,
+            r#"["$","$L5",null,{"id":"x","children":"resizeAll()"}]"#,
         ] {
             assert!(read_payload(code).holds_code, "{code}");
+        }
+        for data in [
+            r#"["$","img",null,{"src":"https://cdn.example/photo"}]"#,
+            r#"["$","$L5",null,{"src":"https://cdn.example/photo?w=1","alt":"A fox"}]"#,
+            r#"["$","$L5",null,{"src":"/a.webp?v=1"}]"#,
+            r#"["$","script",null,{"src":"https://www.googletagmanager.com/gtag/js?id=1"}]"#,
+            r#"["$","p",null,{"children":"A fox (red)"}]"#,
+        ] {
+            assert!(!read_payload(data).holds_code, "{data}");
         }
         let files =
             read_payload(r#"4:I[9,["55","/_next/static/chunks/55-a.js"],""] static/css/a.css"#);

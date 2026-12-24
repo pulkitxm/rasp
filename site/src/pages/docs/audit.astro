@@ -550,14 +550,14 @@ const S = {
     its generator, such as Hugo or TypeDoc, counts as generated. A folder counts
     as built when git ignores it, when a build script, a Makefile, a workflow or
     another program of the project writes it, when its pages load scripts or
-    styles that a bundler names, when a template outside it has only tags that
-    all its pages have, or when the text of its pages is also in other files.
-    rasp then needs the build command. Set <code>built = false</code> when it
-    takes pages for built that you write by hand, and <code>built = true</code>{" "}
-    when it misses a build. In a folder that you write by hand, a part that a
-    program writes, such as <code>docs/api</code>, stays as it is. In a layout
-    that other packages of a monorepo use too, rasp sets no language, title,
-    description, alt or image size.
+    styles that a bundler names, when a template outside it holds most of what
+    its pages have in common, or when the text of its pages is also in other
+    files. rasp then needs the build command. Set <code>built = false</code>{" "}
+    when it takes pages for built that you write by hand, and{" "}
+    <code>built = true</code> when it misses a build. In a folder that you write
+    by hand, a part that a program writes, such as <code>docs/api</code>, stays
+    as it is. In a layout that other packages of a monorepo use too, rasp sets
+    no language, title, description, alt or image size.
   </p>
   <p>
     Compression is a setting of your server or host, so rasp reports it and

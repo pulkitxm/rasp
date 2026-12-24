@@ -27,13 +27,27 @@ const ONLY_MEASURE: [&str; 13] = [
     "//www.googletagmanager.com/gtag/",
 ];
 
+#[derive(Debug, Default)]
+pub(crate) struct Memo(RefCell<HashMap<String, bool>>);
+
+impl Memo {
+    pub(crate) fn recall(&self, question: &str, answer: impl FnOnce() -> bool) -> bool {
+        if let Some(known) = self.0.borrow().get(question) {
+            return *known;
+        }
+        let found = answer();
+        _ = self.0.borrow_mut().insert(question.to_owned(), found);
+        found
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Script {
     text: String,
     words: OnceCell<HashSet<String>>,
     imports: OnceCell<Vec<Import>>,
-    parts: RefCell<HashMap<String, bool>>,
-    known: RefCell<HashMap<String, bool>>,
+    parts: Memo,
+    known: Memo,
 }
 
 #[derive(Debug, Clone)]
@@ -66,7 +80,7 @@ pub(super) fn data_key(name: &str) -> String {
     out
 }
 
-fn only_measures(url: &str) -> bool {
+pub(super) fn only_measures(url: &str) -> bool {
     ONLY_MEASURE.iter().any(|known| url.contains(known))
 }
 
@@ -76,8 +90,8 @@ impl Script {
             text,
             words: OnceCell::new(),
             imports: OnceCell::new(),
-            parts: RefCell::new(HashMap::new()),
-            known: RefCell::new(HashMap::new()),
+            parts: Memo::default(),
+            known: Memo::default(),
         }
     }
 
@@ -86,7 +100,7 @@ impl Script {
         self.imports.get_or_init(|| {
             pattern(
                 &IMPORTS,
-                r#"\b(?:(import\s*\()|import|from)\s*["'`]([^"'`\s]+)["'`]"#,
+                r#"\b(?:(import\s*\()|import|from)(?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*["'`]([^"'`\s]+)["'`]"#,
             )
             .into_iter()
             .flat_map(|imports| imports.captures_iter(&self.text))
@@ -101,12 +115,7 @@ impl Script {
     }
 
     pub(crate) fn recall(&self, question: &str, answer: impl FnOnce() -> bool) -> bool {
-        if let Some(known) = self.known.borrow().get(question) {
-            return *known;
-        }
-        let found = answer();
-        _ = self.known.borrow_mut().insert(question.to_owned(), found);
-        found
+        self.known.recall(question, answer)
     }
 
     fn loads_from_elsewhere(&self) -> bool {
@@ -116,7 +125,7 @@ impl Script {
         let text = self.text.as_str();
         let any = pattern(
             &ANY,
-            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|\bimport\(\s*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
+            r#"\bsrc:\s*["'`][^"'`\s]+\.m?js["'`?]|\bgetScript\(|<script\b|\bimport\((?:\s|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:[^"'`\s)/]|`[^`]*\$\{)"#,
         );
         if any.is_none_or(|any| any.is_match(text)) {
             return true;
@@ -143,12 +152,8 @@ impl Script {
     }
 
     fn puts_together(&self, name: &str) -> bool {
-        if let Some(known) = self.parts.borrow().get(name) {
-            return *known;
-        }
-        let found = is_put_together(&self.text, name);
-        _ = self.parts.borrow_mut().insert(name.to_owned(), found);
-        found
+        self.parts
+            .recall(name, || is_put_together(&self.text, name))
     }
 
     fn says(&self, name: &str) -> bool {
@@ -520,6 +525,16 @@ mod tests {
         assert_eq!(of("<script src=gone.js></script>"), (0, true));
         assert_eq!(of("<script>import('./g.js')</script>"), (3, false));
         assert_eq!(of("<script>import('./gone.js')</script>"), (1, true));
+        assert_eq!(of("<script>import(/* a */ './g.js')</script>"), (3, false));
+        for code in [
+            "import(u)",
+            "import(/* @vite-ignore */ u)",
+            "import(/* a * b *//* c */u)",
+            "import( // a\n u)",
+            "import(`./${u}.js`)",
+        ] {
+            assert_eq!(of(&format!("<script>{code}</script>")), (1, true), "{code}");
+        }
         assert!(of("<script type=importmap>{}</script>").1);
         let tag = |url: &str| {
             format!("<script>j=d.createElement('script');j.async=true;j.src='{url}?id='+i</script>")

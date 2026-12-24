@@ -5097,17 +5097,25 @@ fn a_file_named_error_is_not_the_error_of_a_build() {
         noise("early"),
         noise("late")
     );
-    let output = rasp(
-        dir.path(),
-        &["dist", "--static-only", "--fix", "--build", &command],
-        &[],
-    );
-    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
-    assert!(
-        said(&output).contains(": TypeError: boom\nlate") && !said(&output).contains("\nearly"),
-        "{}",
-        said(&output)
-    );
+    let quiet =
+        "echo '0 errors in lint'; echo 'error TS1: boom'; echo 'npm error code 2' >&2; exit 2";
+    for (command, first) in [
+        (command.as_str(), "TypeError: boom"),
+        (quiet, "error TS1: boom"),
+    ] {
+        let output = rasp(
+            dir.path(),
+            &["dist", "--static-only", "--fix", "--build", command],
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains(&format!("{first}\n")),
+            "{}",
+            said(&output)
+        );
+        assert!(!said(&output).contains("\nearly"), "{}", said(&output));
+    }
 }
 
 #[test]

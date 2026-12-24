@@ -12,7 +12,7 @@ use super::journal::below;
 use super::origin::{Facts, Nature, as_told, classify};
 use super::page::{Page, Sheets, has_scheme, runs_as_script};
 use super::remedies::spoken;
-use super::scripts::{Script, Scripts, may_switch, takes_classes};
+use super::scripts::{Memo, Script, Scripts, may_switch, takes_classes};
 use super::sources::{SIZE_LIMIT, may_hold_text, squeeze};
 use super::styles::{reads_attribute, selects_attribute};
 use crate::audit::config::StaticConfig;
@@ -40,7 +40,7 @@ pub(crate) struct SitePage {
     switches: OnceCell<Option<Vec<Selector>>>,
     boxed: OnceCell<Option<Vec<Selector>>>,
     takes_classes: OnceCell<bool>,
-    known: RefCell<HashMap<String, bool>>,
+    known: Memo,
 }
 
 #[derive(Debug)]
@@ -189,7 +189,7 @@ impl Site {
                     switches: OnceCell::new(),
                     boxed: OnceCell::new(),
                     takes_classes: OnceCell::new(),
-                    known: RefCell::default(),
+                    known: Memo::default(),
                 });
             }
         }
@@ -424,12 +424,7 @@ fn uses(script: &str, attribute: &str) -> bool {
 
 impl SitePage {
     pub(crate) fn recall(&self, question: &str, answer: impl FnOnce() -> bool) -> bool {
-        if let Some(known) = self.known.borrow().get(question) {
-            return *known;
-        }
-        let found = answer();
-        _ = self.known.borrow_mut().insert(question.to_owned(), found);
-        found
+        self.known.recall(question, answer)
     }
 
     pub(crate) fn scripts_select(&self, attribute: &str) -> bool {

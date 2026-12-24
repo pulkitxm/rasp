@@ -336,10 +336,11 @@ pub(crate) fn build(command: &str, root: &Path, journal: Option<&Journal>) -> Re
     if finished.status.success() {
         return Ok(());
     }
-    let mut said = String::from_utf8_lossy(&finished.stderr).into_owned();
-    if said.trim().is_empty() {
-        said = String::from_utf8_lossy(&finished.stdout).into_owned();
-    }
+    let said = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&finished.stdout),
+        String::from_utf8_lossy(&finished.stderr)
+    );
     let tail = telling(&said);
     bail!(
         "{command} failed in {} ({}){}{tail}",
@@ -364,7 +365,9 @@ fn telling(said: &str) -> String {
         line.match_indices("error").any(|(at, word)| {
             let after = line.get(at + word.len()..).unwrap_or_default();
             let before = line.get(..at).unwrap_or_default();
-            !before.ends_with(['/', '\\', '-', '_', '.'])
+            let count = before.split_whitespace().next_back();
+            !matches!(count, Some("0" | "no" | "without"))
+                && !before.ends_with(['/', '\\', '-', '_', '.'])
                 && !after.starts_with(['/', '\\', '-', '_', '.'])
         })
     };

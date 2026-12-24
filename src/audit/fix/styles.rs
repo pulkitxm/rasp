@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use regex::Regex;
 use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
@@ -319,12 +321,8 @@ fn is_length(value: &str) -> bool {
     if WORDS.contains(&value) {
         return true;
     }
-    if let Some((name, inside)) = value.split_once('(') {
-        let known = matches!(
-            name,
-            "calc" | "clamp" | "env" | "fit-content" | "max" | "min" | "var"
-        );
-        return known && inside.ends_with(')') && is_a_sum(inside);
+    if value.contains('(') {
+        return is_a_sum(value);
     }
     let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
     let unit = value.get(number.len()..).unwrap_or_default();
@@ -347,29 +345,79 @@ fn is_unit(unit: &str) -> bool {
 }
 
 fn is_a_sum(text: &str) -> bool {
-    let mut plain = String::new();
+    const FUNCTIONS: [&str; 9] = [
+        "calc", "clamp", "env", "max", "min", "mod", "rem", "round", "var",
+    ];
+    const WORDS: [&str; 8] = [
+        "down", "e", "infinity", "nan", "nearest", "pi", "to-zero", "up",
+    ];
+    static TOKEN: OnceLock<Option<Regex>> = OnceLock::new();
+    let shape =
+        r"^(?:(\s+)|(\d*\.?\d+(?:e[+-]?\d+)?)([a-z%]*)|(-{0,2}[a-z_][\w-]*)(\(?)|([(),*/])|([+-]))";
+    let Some(token) = TOKEN.get_or_init(|| Regex::new(shape).ok()) else {
+        return false;
+    };
+    let (mut depth, mut operand, mut spaced) = (0_usize, false, true);
     let mut rest = text;
-    while let Some((before, name)) = rest.split_once("var(") {
-        plain.push_str(before);
-        plain.push('0');
-        rest = name.split_once(')').map_or("", |(_, after)| after);
-    }
-    plain.push_str(rest);
-    let mut operand = false;
-    let mut spaced = true;
-    let mut letters = plain.chars().peekable();
-    while let Some(c) = letters.next() {
-        if matches!(c, '+' | '-') && operand {
-            if !spaced || !letters.peek().is_some_and(|next| next.is_whitespace()) {
+    while let Some(found) = token.captures(rest) {
+        rest = rest.get(found.get_match().len()..).unwrap_or_default();
+        if found.get(1).is_some() {
+            spaced = true;
+            continue;
+        }
+        let opens = found.get(5).is_some_and(|open| !open.is_empty());
+        if let Some(name) = found.get(4) {
+            if operand
+                || !(if opens { &FUNCTIONS[..] } else { &WORDS[..] }).contains(&name.as_str())
+            {
+                return false;
+            }
+            if matches!(name.as_str(), "env" | "var") {
+                let Some(end) = closing(rest) else {
+                    return false;
+                };
+                rest = rest.get(end + 1..).unwrap_or_default();
+                operand = true;
+            } else {
+                depth += usize::from(opens);
+                operand = !opens;
+            }
+        } else if let Some(unit) = found.get(3) {
+            if operand || !(unit.is_empty() || is_unit(unit.as_str())) {
+                return false;
+            }
+            operand = true;
+        } else if let Some(mark) = found.get(6) {
+            match mark.as_str() {
+                "(" if !operand => depth += 1,
+                ")" if operand && depth > 0 => depth -= 1,
+                "," | "*" | "/" if operand => operand = false,
+                _ => return false,
+            }
+        } else if operand {
+            if !spaced || !rest.starts_with(char::is_whitespace) {
                 return false;
             }
             operand = false;
-        } else if !c.is_whitespace() {
-            operand = !matches!(c, '(' | ',' | '*' | '/' | '+' | '-');
+        } else if !rest.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            return false;
         }
-        spaced = c.is_whitespace();
+        spaced = false;
     }
-    true
+    rest.is_empty() && depth == 0 && operand
+}
+
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    text.char_indices().find_map(|(at, c)| {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(at),
+            ')' => depth -= 1,
+            _ => {}
+        }
+        None
+    })
 }
 
 fn without_blocks(body: &str) -> String {
@@ -762,16 +810,13 @@ impl Sheet {
         let Some(selector) = selector else {
             return;
         };
-        let found = if nested {
-            declarations(&without_blocks(body))
+        let own = if nested {
+            Cow::Owned(without_blocks(body))
         } else {
-            declarations(body)
+            Cow::Borrowed(body)
         };
-        self.partly |= has_escaped_name(&if nested {
-            without_blocks(body)
-        } else {
-            body.to_owned()
-        });
+        let found = declarations(&own);
+        self.partly |= has_escaped_name(&own);
         if found.is_empty() {
             return;
         }
@@ -898,36 +943,85 @@ fn names_in_capitals(selector: &str) -> bool {
 }
 
 fn may_be_dropped(selector: &str) -> bool {
-    const PARTS: [&str; 14] = [
-        "after",
+    split_top(selector, b',').into_iter().any(is_odd)
+}
+
+fn is_odd(part: &str) -> bool {
+    const LEGACY: [&str; 4] = ["after", "before", "first-letter", "first-line"];
+    const PLAIN: [&str; 7] = [
         "backdrop",
-        "before",
         "cue",
         "details-content",
         "file-selector-button",
-        "first-letter",
-        "first-line",
-        "highlight",
         "marker",
-        "part",
         "placeholder",
         "selection",
-        "slotted",
     ];
-    selector.contains(">>>")
-        || selector.contains("/deep/")
-        || selector.replace("::", ":").contains(":-")
-        || selector.split("::").skip(1).any(|part| {
-            let (name, after) = first_name(part);
-            !PARTS.contains(&name.to_ascii_lowercase().as_str()) || is_misplaced(after)
-        })
-        || selector.split(':').skip(1).any(|part| {
-            let (name, _) = first_name(part);
-            ["after", "before", "first-letter", "first-line"].contains(&name)
-                && selector
-                    .split_once(&format!(":{name}:"))
-                    .is_some_and(|(_, after)| is_misplaced(&format!(":{after}")))
-        })
+    const FILLED: [&str; 4] = ["cue", "highlight", "part", "slotted"];
+    const FOLLOW: [&str; 5] = ["active", "focus", "focus-visible", "focus-within", "hover"];
+    let bytes = part.as_bytes();
+    let starts_name = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|c| c.is_ascii_alphabetic() || !c.is_ascii() || b"-_\\".contains(c))
+    };
+    if part.contains(">>>") || part.contains("/deep/") {
+        return true;
+    }
+    let (mut at, mut depth) = (0, 0_usize);
+    while let Some(byte) = bytes.get(at) {
+        match byte {
+            b'"' | b'\'' => {
+                at = string_end(bytes, at);
+                continue;
+            }
+            b'\\' => at += 1,
+            b'[' => {
+                while bytes.get(at).is_some_and(|c| *c != b']') {
+                    at = if matches!(bytes.get(at), Some(b'"' | b'\'')) {
+                        string_end(bytes, at)
+                    } else {
+                        at + 1
+                    };
+                }
+            }
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b'.' | b'#' if !starts_name(at + 1) => return true,
+            b':' => {
+                let double = bytes.get(at + 1) == Some(&b':');
+                let from = at + 1 + usize::from(double);
+                let (name, mut after) = first_name(part.get(from..).unwrap_or_default());
+                let name = name.to_ascii_lowercase();
+                if name.is_empty() || name.starts_with('-') {
+                    return true;
+                }
+                if !double && !LEGACY.contains(&name.as_str()) {
+                    at = from;
+                    continue;
+                }
+                let filled = after
+                    .strip_prefix('(')
+                    .and_then(|inside| Some((inside, closing(inside)?)));
+                let known = if let Some((inside, end)) = filled {
+                    after = inside.get(end + 1..).unwrap_or_default();
+                    double && end > 0 && FILLED.contains(&name.as_str())
+                } else {
+                    LEGACY.contains(&name.as_str()) || PLAIN.contains(&name.as_str())
+                };
+                let states = after.trim_end();
+                return !known
+                    || depth > 0
+                    || !(states.is_empty()
+                        || states.strip_prefix(':').is_some_and(|states| {
+                            states.split(':').all(|state| FOLLOW.contains(&state))
+                        }));
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    false
 }
 
 fn first_name(text: &str) -> (&str, &str) {
@@ -935,13 +1029,6 @@ fn first_name(text: &str) -> (&str, &str) {
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .unwrap_or(text.len());
     text.split_at(end)
-}
-
-fn is_misplaced(after: &str) -> bool {
-    const FOLLOW: [&str; 5] = ["active", "focus", "focus-visible", "focus-within", "hover"];
-    after
-        .strip_prefix(':')
-        .is_some_and(|after| !FOLLOW.contains(&first_name(after).0))
 }
 
 fn is_a_layer(prelude: &str) -> bool {
@@ -1345,6 +1432,12 @@ mod tests {
             "calc(var(--a-b) + 1px)",
             "min(100%, 20rem)",
             "var(--h)",
+            "var(--h, calc(1px + 2px))",
+            "env(safe-area-inset-bottom)",
+            "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+            "calc(1e-1px + 2px)",
+            "calc(100vh - -2px)",
+            "round(up, 10px, 3px)",
         ] {
             assert!(is_length(value), "{value}");
         }
@@ -1358,6 +1451,13 @@ mod tests {
             "calc(10px- 2rem)",
             "theme(spacing.4)",
             "calc(1px",
+            "calc(1px))",
+            "calc(10rm + 1px)",
+            "calc()",
+            "calc(1px + )",
+            "calc(1px 2px)",
+            "fit-content(20rem)",
+            "spin(1px)",
         ] {
             assert!(!is_length(value), "{value}");
         }
@@ -1401,6 +1501,18 @@ mod tests {
             ".r /deep/ p,.r",
             ".r:before:after,.r",
             ".r,p::after:hoverr",
+            "a::before .x,.r",
+            "b::before>i,.r",
+            "a::before.x,.r",
+            "b::before(x),.r",
+            "b::part(),.r",
+            "b::slotted,.r",
+            "::selection::before,.r",
+            "b::after:hover:foo,.r",
+            "b:not(:hover..x),.r",
+            "b:not(i::before),.r",
+            ".5x,.r",
+            "a:,.r",
         ] {
             assert!(may_be_dropped(selector), "{selector}");
         }
