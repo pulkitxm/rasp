@@ -78,7 +78,54 @@ fn rules_without_types_run_when_the_type_aware_linter_is_not_installed() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("eqeqeq"), "{text}");
     assert!(text.contains(LEFT_OUT), "{text}");
+    assert!(!text.contains("could not run"), "{text}");
     assert_ne!(output.status.code(), Some(0), "{text}");
+}
+
+#[test]
+fn a_nested_config_counts_only_when_its_rules_need_types() {
+    let root_config = "{\"options\":{\"typeAware\":true},\"categories\":{\"correctness\":\"off\"},\"rules\":{\"eqeqeq\":\"error\"}}";
+    for (nested, incomplete) in [
+        ("\"no-debugger\": \"error\"", false),
+        ("\"typescript/await-thenable\": \"error\"", true),
+    ] {
+        let nested = format!(
+            "{{\"plugins\":[\"typescript\"],\"categories\":{{\"correctness\":\"off\"}},\"rules\":{{{nested}}}}}"
+        );
+        let (_dir, root) = project(&[
+            (".oxlintrc.json", root_config),
+            ("a.ts", "export const a = 1;\n"),
+            ("pkg/.oxlintrc.json", &nested),
+            ("pkg/b.ts", "export const b = 1;\n"),
+        ]);
+        let (code, _, failed) = report(&root, &["."]);
+        assert_eq!(!failed.is_empty(), incomplete, "{failed:?}");
+        assert_eq!(code, Some(if incomplete { 2 } else { 0 }));
+    }
+}
+
+#[test]
+fn an_override_that_adds_a_plugin_counts_when_the_plugin_brings_type_aware_rules() {
+    let nested = |rules: &str| {
+        format!(
+            "{{\"plugins\":[\"import\"],\"overrides\":[{{\"files\":[\"**/*.ts\"],\"plugins\":[{rules}]}}]}}"
+        )
+    };
+    for (plugin, incomplete) in [("\"typescript\"", true), ("\"unicorn\"", false)] {
+        let config = nested(plugin);
+        let (_dir, root) = project(&[
+            (
+                ".oxlintrc.json",
+                "{\"options\":{\"typeAware\":true},\"plugins\":[],\"categories\":{\"correctness\":\"off\"}}",
+            ),
+            ("a.js", "export const a = 1;\n"),
+            ("pkg/.oxlintrc.json", &config),
+            ("pkg/b.ts", "export const b = 1;\n"),
+        ]);
+        let (code, _, failed) = report(&root, &["."]);
+        assert_eq!(!failed.is_empty(), incomplete, "{failed:?}");
+        assert_eq!(code, Some(if incomplete { 2 } else { 0 }));
+    }
 }
 
 #[test]
@@ -91,6 +138,19 @@ fn a_config_whose_rules_need_no_types_is_complete_without_the_type_aware_linter(
     assert_eq!(rules, ["oxlint/eslint/eqeqeq"]);
     assert_eq!(failed, Vec::<String>::new());
     assert_eq!(code, Some(1));
+}
+
+#[test]
+fn a_type_check_that_did_not_run_is_named_without_rules_that_need_none() {
+    let config = "{\"options\":{\"typeAware\":true,\"typeCheck\":true},\"categories\":{\"correctness\":\"off\"},\"rules\":{\"eqeqeq\":\"error\"}}";
+    let (_dir, root) = project(&[(".oxlintrc.json", config), ("index.ts", SOURCE)]);
+    let (_, rules, failed) = report(&root, &["index.ts"]);
+    assert_eq!(rules, ["oxlint/eslint/eqeqeq"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains(&format!("oxlint left out the type check: {LEFT_OUT}")),
+        "{failed:?}"
+    );
 }
 
 #[test]

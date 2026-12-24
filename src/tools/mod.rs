@@ -18,12 +18,14 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_cycles;
 mod proto_names;
 mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
+mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;
@@ -137,6 +139,13 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
+    matches!(
+        linter,
+        Linter::Buf | Linter::Dart | Linter::Shellcheck | Linter::Actionlint
+    ) && !error.is::<FixFailure>()
+}
 
 #[derive(Debug)]
 pub(crate) struct Unusable {
@@ -632,6 +641,8 @@ fn collect(
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
         };
         found.append(&mut ready.hits);
+        let failed = ready.failed.drain(..);
+        failures.extend(failed.map(|failure| (linter, anyhow::Error::new(failure))));
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
             work.push((linter, misses, ready.caching()));
@@ -681,6 +692,12 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+}
+
+fn shown(root: &Path, dir: &Path) -> String {
+    Some(engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned())
 }
 
 fn reason(output: &Output) -> String {
@@ -825,6 +842,7 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         _ => String::new(),
     }
 }

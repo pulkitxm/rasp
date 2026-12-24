@@ -384,7 +384,6 @@ pub(crate) fn lint(
     Ok(Linted {
         found,
         deps,
-        failed: Vec::new(),
-        unusable: Vec::new(),
+        ..Linted::default()
     })
 }

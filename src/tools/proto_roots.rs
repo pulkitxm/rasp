@@ -4,21 +4,32 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use rayon::prelude::*;
+use serde_yaml_ng::Value as Yaml;
 
-use super::proto::is_proto;
+use super::proto::{CONFIGS, Module, is_proto};
 use super::proto_names::{self, Import, Memo, Source, Sources as Copies, stays_inside};
+use super::tidy_sources::cleaned;
 
-const BUILT_IN: [&str; 11] = [
+const BUILT_IN: [&str; 20] = [
     "google/protobuf/any.proto",
     "google/protobuf/api.proto",
+    "google/protobuf/c_sharp_features.proto",
     "google/protobuf/compiler/plugin.proto",
+    "google/protobuf/cpp_features.proto",
+    "google/protobuf/cpp_file_options.proto",
+    "google/protobuf/cpp_options.proto",
     "google/protobuf/descriptor.proto",
     "google/protobuf/duration.proto",
     "google/protobuf/empty.proto",
     "google/protobuf/field_mask.proto",
+    "google/protobuf/go_features.proto",
+    "google/protobuf/java_features.proto",
+    "google/protobuf/json_enumvalue_options.proto",
+    "google/protobuf/json_options.proto",
     "google/protobuf/source_context.proto",
     "google/protobuf/struct.proto",
     "google/protobuf/timestamp.proto",
+    "google/protobuf/type.proto",
     "google/protobuf/wrappers.proto",
 ];
 
@@ -95,6 +106,11 @@ pub(super) struct Group {
     files: BTreeMap<PathBuf, String>,
 }
 
+pub(super) struct Part {
+    pub(super) group: Group,
+    pub(super) clashing: Option<[PathBuf; 2]>,
+}
+
 impl Group {
     fn takes(&self, names: &Names) -> bool {
         names.iter().all(|(name, file)| {
@@ -119,7 +135,7 @@ impl Group {
         group
     }
 
-    pub(super) fn split(mut self, roots: &Roots) -> Vec<Self> {
+    pub(super) fn split(mut self, roots: &Roots) -> Vec<Part> {
         let copies = roots.in_several_folders(self.names.values());
         let mut names: BTreeMap<String, Names> = self.members.iter().cloned().collect();
         let runs = proto_names::apart(self.targets(), |target| {
@@ -128,22 +144,56 @@ impl Group {
                 .filter_map(|file| Some((file.clone(), Arc::clone(copies.get(file)?))))
                 .collect()
         });
-        let clashing = runs.clashing.into_iter().map(|(_, run)| run);
-        let runs: Vec<Vec<String>> = runs.apart.into_iter().chain(clashing).collect();
-        if runs.len() < 2 {
+        let apart = runs.apart.into_iter().map(|run| (run, None));
+        let clashing = runs.clashing.into_iter();
+        let runs: Vec<(Vec<String>, Option<[PathBuf; 2]>)> = apart
+            .chain(clashing.map(|(pair, run)| (run, Some(pair))))
+            .collect();
+        if runs.len() < 2 && runs.iter().all(|(_, clashing)| clashing.is_none()) {
             let rest = self.members.split_off(self.members.len().div_ceil(2));
-            return vec![Self::of(self.members), Self::of(rest)];
+            return [self.members, rest]
+                .map(|members| Part {
+                    group: Self::of(members),
+                    clashing: None,
+                })
+                .into();
         }
         runs.into_iter()
-            .map(|run| {
+            .map(|(run, clashing)| {
                 let members = run.into_iter();
-                Self::of(
-                    members
-                        .filter_map(|target| names.remove_entry(&target))
-                        .collect(),
-                )
+                Part {
+                    group: Self::of(
+                        members
+                            .filter_map(|target| names.remove_entry(&target))
+                            .collect(),
+                    ),
+                    clashing,
+                }
             })
             .collect()
+    }
+
+    pub(super) fn take(&mut self, wanted: impl Fn(&Names) -> bool) -> Vec<PathBuf> {
+        let members = std::mem::take(&mut self.members);
+        let (taken, kept) = members
+            .into_iter()
+            .partition(|(_, names): &(String, Names)| wanted(names));
+        *self = Self::of(kept);
+        let taken: Vec<(String, Names)> = taken;
+        taken
+            .into_iter()
+            .filter_map(|(target, mut names)| names.remove(&target))
+            .collect()
+    }
+
+    pub(super) fn halves(mut self) -> [Self; 2] {
+        let rest = self.members.split_off(self.members.len().div_ceil(2));
+        [Self::of(self.members), Self::of(rest)]
+    }
+
+    pub(super) fn split_first(mut self) -> (Self, Self) {
+        let rest = self.members.split_off(self.members.len().min(1));
+        (Self::of(self.members), Self::of(rest))
     }
 
     pub(super) fn without(self, settled: &BTreeSet<String>) -> Self {
@@ -204,6 +254,8 @@ pub(super) struct Roots {
     files: OnceLock<BTreeMap<String, Vec<PathBuf>>>,
     sources: OnceLock<Sources>,
     read: Memo<PathBuf, Source>,
+    modules: Memo<PathBuf, Module>,
+    folders: Memo<PathBuf, Vec<PathBuf>>,
     closures: Memo<(PathBuf, PathBuf), BTreeSet<PathBuf>>,
 }
 
@@ -228,6 +280,8 @@ impl Roots {
             files: OnceLock::new(),
             sources: OnceLock::new(),
             read: Memo::new(),
+            modules: Memo::new(),
+            folders: Memo::new(),
             closures: Memo::new(),
         }
     }
@@ -239,6 +293,44 @@ impl Roots {
         })
     }
 
+    pub(super) fn module(&self, file: &Path, find: impl FnOnce() -> Module) -> Arc<Module> {
+        self.modules.get(&file.to_path_buf(), find)
+    }
+
+    pub(super) fn imported(&self, dir: &Path, file: &Path, import: &str) -> Option<PathBuf> {
+        if !stays_inside(import) {
+            return None;
+        }
+        let folders = self.folders.get(&dir.to_path_buf(), || named_folders(dir));
+        let above = file.ancestors().skip(1);
+        let mut found = folders
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([dir])
+            .chain(above.take_while(|folder| folder.starts_with(dir)))
+            .map(|folder| folder.join(import))
+            .filter(|imported| imported.is_file());
+        let first = found.next()?;
+        if !self.read(&first).imports_itself_as(import) {
+            return Some(first);
+        }
+        let meant = found.find(|other| !self.read(other).imports_itself_as(import));
+        meant.or(Some(first))
+    }
+
+    pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
+        let imported = folder.join(import);
+        imported.is_file()
+            && (!self.read(&imported).imports_itself_as(import)
+                || self.named(import).contains(&&imported))
+    }
+
+    pub(super) fn is_nowhere(&self, file: &Path, line: usize) -> bool {
+        let read = self.read(file);
+        let mut imports = read.imports.iter().filter(|import| import.line == line);
+        imports.all(|import| self.named(&import.name).is_empty())
+    }
+
     fn graph(&self, dir: &Path, files: &[PathBuf]) -> Graph {
         let mut graph = Graph::default();
         let mut queue = files.to_vec();
@@ -246,7 +338,7 @@ impl Roots {
         while let Some(file) = queue.pop() {
             for import in &self.read(&file).imports {
                 let imported = dir.join(&import.name);
-                if stays_inside(&import.name) && imported.is_file() {
+                if stays_inside(&import.name) && self.holds(dir, &import.name) {
                     if graph.files.insert(imported.clone()) {
                         queue.push(imported.clone());
                     }
@@ -282,7 +374,13 @@ impl Roots {
         one.parent() == other.parent() || source.is_some() && source == self.proven_source(other)
     }
 
-    pub(super) fn partners(&self, root: &Path, dir: &Path, wanted: &[String]) -> BTreeSet<PathBuf> {
+    pub(super) fn partners(
+        &self,
+        root: &Path,
+        dir: &Path,
+        wanted: &[String],
+        packages: bool,
+    ) -> BTreeSet<PathBuf> {
         let mut partners: BTreeSet<PathBuf> = wanted.iter().map(|file| root.join(file)).collect();
         let folders: BTreeSet<PathBuf> = partners
             .iter()
@@ -292,13 +390,51 @@ impl Roots {
             .iter()
             .filter_map(|file| self.proven_source(file))
             .collect();
-        partners.extend(every(dir).into_iter().filter(|file| {
+        let every = every(dir);
+        let packages = if packages {
+            self.packages_needed(dir, &partners, &every)
+        } else {
+            BTreeSet::new()
+        };
+        partners.extend(every.into_iter().filter(|file| {
             file.parent().is_some_and(|folder| folders.contains(folder))
+                || packages.contains(self.read(file).package_or_none())
                 || self
                     .proven_source(file)
                     .is_some_and(|source| sources.contains(&source))
         }));
         partners
+    }
+
+    fn packages_needed(
+        &self,
+        dir: &Path,
+        files: &BTreeSet<PathBuf>,
+        every: &BTreeSet<PathBuf>,
+    ) -> BTreeSet<String> {
+        let mut holding: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        for file in every {
+            holding
+                .entry(self.read(file).package_or_none().to_owned())
+                .or_default()
+                .push(file.clone());
+        }
+        let mut packages = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut queue: Vec<PathBuf> = files.iter().cloned().collect();
+        while let Some(file) = queue.pop() {
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            let source = self.read(&file);
+            let imports = source.imports.iter();
+            queue.extend(imports.filter_map(|import| self.imported(dir, &file, &import.name)));
+            let package = source.package_or_none();
+            if packages.insert(package.to_owned()) {
+                queue.extend(holding.remove(package).into_iter().flatten());
+            }
+        }
+        packages
     }
 
     fn in_several_folders<'file>(&self, files: impl IntoIterator<Item = &'file PathBuf>) -> Copies {
@@ -370,6 +506,10 @@ impl Roots {
         crate::engine::relative(&self.root, file)
     }
 
+    pub(super) fn every(&self) -> impl Iterator<Item = &PathBuf> {
+        self.files().values().flatten()
+    }
+
     fn files(&self) -> &BTreeMap<String, Vec<PathBuf>> {
         self.files.get_or_init(|| {
             let mut files: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
@@ -396,7 +536,7 @@ impl Roots {
     }
 
     fn sources(&self) -> Sources {
-        let files: Vec<&PathBuf> = self.files().values().flatten().collect();
+        let files: Vec<&PathBuf> = self.every().collect();
         let read: Vec<Arc<Source>> = files.par_iter().map(|file| self.read(file)).collect();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for import in read.iter().flat_map(|source| &source.imports) {
@@ -435,13 +575,15 @@ impl Roots {
         sources
     }
 
-    fn named(&self, import: &str) -> impl Iterator<Item = &PathBuf> {
+    fn named(&self, import: &str) -> Vec<&PathBuf> {
         let name = import.rsplit('/').next().unwrap_or(import);
-        self.files()
-            .get(name)
-            .into_iter()
-            .flatten()
-            .filter(move |file| file.ends_with(import))
+        let files = self.files().get(name).into_iter().flatten();
+        let named: Vec<&PathBuf> = files.filter(|file| file.ends_with(import)).collect();
+        let meant = named.iter().copied();
+        let meant: Vec<&PathBuf> = meant
+            .filter(|file| !self.read(file).imports_itself_as(import))
+            .collect();
+        if meant.is_empty() { named } else { meant }
     }
 
     fn find(&self, import: &str, wanted: &[Import]) -> Result<PathBuf, Missing> {
@@ -451,7 +593,7 @@ impl Roots {
             let source = source_root(file, import);
             let resolved = wanted
                 .iter()
-                .filter(|import| source.join(&import.name).is_file())
+                .filter(|import| self.holds(&source, &import.name))
                 .count();
             if resolved > most {
                 best.clear();
@@ -500,7 +642,7 @@ impl Roots {
                 let inside = stays_inside(name);
                 let near = [dir, &source]
                     .into_iter()
-                    .find(|folder| inside && folder.join(name).is_file());
+                    .find(|folder| inside && self.holds(folder, name));
                 let found = match near {
                     Some(folder) => Ok(folder.join(name)),
                     None if BUILT_IN.contains(&name.as_str()) => continue,
@@ -544,4 +686,23 @@ fn source_root(file: &Path, import: &str) -> PathBuf {
         .nth(Path::new(import).components().count())
         .unwrap_or(file)
         .to_path_buf()
+}
+
+pub(super) fn named_folders(dir: &Path) -> Vec<PathBuf> {
+    let [module, workspace] = CONFIGS.map(|config| {
+        let text = std::fs::read_to_string(dir.join(config)).unwrap_or_default();
+        serde_yaml_ng::from_str::<Yaml>(&text).unwrap_or_default()
+    });
+    let listed = |value: Option<&Yaml>| value.and_then(Yaml::as_sequence).cloned();
+    let build = module.get("build");
+    let modules = listed(module.get("modules")).unwrap_or_default();
+    let paths = modules.iter().filter_map(|module| module.get("path"));
+    let named = paths
+        .cloned()
+        .chain(listed(build.and_then(|build| build.get("roots"))).unwrap_or_default())
+        .chain(listed(workspace.get("directories")).unwrap_or_default());
+    named
+        .filter_map(|name| Some(cleaned(&dir.join(name.as_str()?))))
+        .filter(|folder| folder.is_dir())
+        .collect()
 }

@@ -3,6 +3,7 @@ use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[derive(Clone)]
 pub(super) struct Import {
     pub(super) line: usize,
     pub(super) name: String,
@@ -14,6 +15,7 @@ pub(super) struct Source {
     package: String,
     pub(super) message_set: bool,
     names: BTreeSet<String>,
+    numbers: BTreeSet<String>,
     twice: BTreeSet<String>,
 }
 
@@ -137,10 +139,14 @@ pub(super) fn read(text: &str) -> Source {
         let mut opened = Block::Other;
         match (blocks.last(), words) {
             (None, [Token::Word("import"), rest @ ..]) => {
-                if let Some(Token::Text(name)) = rest.last() {
+                let parts = rest.iter().filter_map(|part| match part {
+                    Token::Text(text) => Some(*text),
+                    _ => None,
+                });
+                if matches!(rest.last(), Some(Token::Text(_))) {
                     source.imports.push(Import {
                         line: started,
-                        name: (*name).to_owned(),
+                        name: parts.collect(),
                     });
                 }
             }
@@ -199,23 +205,34 @@ pub(super) fn read(text: &str) -> Source {
         }
     });
     let declared = names.into_iter().map(|name| format!("{package}.{name}"));
-    for name in declared.chain(numbers) {
+    for name in declared {
         if !source.names.insert(name.clone()) {
             _ = source.twice.insert(name);
+        }
+    }
+    for number in numbers {
+        if !source.numbers.insert(number.clone()) {
+            _ = source.twice.insert(number);
         }
     }
     source
 }
 
 impl Source {
+    pub(super) fn package_or_none(&self) -> &str {
+        &self.package
+    }
+
     pub(super) fn package(&self) -> Option<&str> {
         Some(self.package.as_str()).filter(|package| !package.is_empty())
     }
 
     pub(super) fn declares_as_well(&self, other: &Self, named: &str) -> bool {
-        self.names
-            .intersection(&other.names)
-            .any(|name| is_named(name, named))
+        let shares = |own: &BTreeSet<String>, others: &BTreeSet<String>| {
+            own.intersection(others).any(|name| is_named(name, named))
+        };
+        shares(&self.names, &other.names)
+            || !self.names.is_disjoint(&other.names) && shares(&self.numbers, &other.numbers)
     }
 
     pub(super) fn declares(&self, name: &str) -> bool {
@@ -223,7 +240,20 @@ impl Source {
     }
 
     pub(super) fn declares_named(&self, named: &str) -> bool {
-        self.names.iter().any(|name| is_named(name, named))
+        let mut own = self.names.iter().chain(&self.numbers);
+        own.any(|name| is_named(name, named))
+    }
+
+    pub(super) fn shares(&self, other: &Self, named: &str) -> bool {
+        let both = |one: &BTreeSet<String>, two: &BTreeSet<String>| {
+            let mut shared = one.intersection(two);
+            shared.any(|name| is_named(name, named))
+        };
+        both(&self.names, &other.names) || both(&self.numbers, &other.numbers)
+    }
+
+    pub(super) fn imports_itself_as(&self, import: &str) -> bool {
+        self.imports.iter().any(|own| own.name == import)
     }
 
     pub(super) fn is_inside(&self, package: &str) -> bool {
@@ -374,16 +404,17 @@ mod tests {
         assert_eq!(
             source.names.iter().map(String::as_str).collect::<Vec<_>>(),
             [
-                "a.b.E",
-                "a.b.L",
-                "a.b.LOW",
-                "a.b.M",
-                "a.b.N",
-                "a.b.ONE",
-                "a.b.S",
-                "a.b.X",
-                "a.b.ZERO",
-                "a.b.s",
+                "a.b.E", "a.b.L", "a.b.LOW", "a.b.M", "a.b.N", "a.b.ONE", "a.b.S", "a.b.X",
+                "a.b.ZERO", "a.b.s",
+            ]
+        );
+        assert_eq!(
+            source
+                .numbers
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            [
                 "google.protobuf.EnumOptions=322",
                 "google.protobuf.FileOptions=501",
             ]
@@ -405,6 +436,19 @@ mod tests {
         assert!(one.declares_as_well(&two, "same"));
         assert!(!one.declares_as_well(&two, "ame"));
         assert!(!one.declares_as_well(&other, "7"));
+        let same = read("package a; extend Foo { string more = 7; }");
+        assert!(!one.declares_as_well(&same, "7"));
+        let copy = read("package a; extend Foo { string same = 7; }");
+        assert!(one.declares_as_well(&copy, "7"));
+    }
+
+    #[test]
+    fn an_import_in_several_strings_is_one_name() {
+        let source = read("import \"a/\" 'b/' /* c */\n\"d.proto\"; import public \"e.proto\";");
+        let names: Vec<&str> = source.imports.iter().map(|one| &*one.name).collect();
+        assert_eq!(names, ["a/b/d.proto", "e.proto"]);
+        assert!(source.imports_itself_as("e.proto"));
+        assert!(!source.imports_itself_as("d.proto"));
     }
 
     #[test]
@@ -416,6 +460,7 @@ mod tests {
             "message {",
             "}}}};",
             "import",
+            "import weak",
             "enum 日本 { 日 =",
         ] {
             assert!(read(text).imports.is_empty(), "{text}");

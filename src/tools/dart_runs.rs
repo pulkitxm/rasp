@@ -42,7 +42,9 @@ pub(super) fn dot_folder(package: &Path, file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-const LONGEST: usize = 24_000;
+const LONGEST: usize = if cfg!(windows) { 7_500 } else { 24_000 };
+
+const GIVE_UP: usize = 8;
 
 fn fits(run: &[Target]) -> bool {
     let long: usize = run
@@ -93,7 +95,16 @@ fn children(target: &Target) -> Option<Vec<Target>> {
                     .collect(),
             );
         }
-        folder = parts.into_keys().next()?;
+        let (path, files) = parts.into_iter().next()?;
+        if files.len() == 1 && files.contains(&path) {
+            return (path != target.path).then(|| {
+                vec![Target {
+                    files,
+                    ..Target::new(path, false)
+                }]
+            });
+        }
+        folder = path;
     }
 }
 
@@ -133,7 +144,7 @@ fn around(target: Target) -> Vec<Target> {
 pub(super) fn merged(
     targets: BTreeMap<PathBuf, Target>,
     most: usize,
-    mut hidden: impl FnMut(&Target) -> bool,
+    mut hidden: impl FnMut(&Path, &Target) -> bool,
 ) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
     for (path, target) in targets {
@@ -142,7 +153,9 @@ pub(super) fn merged(
             || holder
                 .as_ref()
                 .is_some_and(|holder| dot_folder(&holder.path, &path.join("a")).is_some())
-            || hidden(&target);
+            || holder
+                .as_ref()
+                .is_some_and(|holder| hidden(&holder.path, &target));
         match holder {
             Some(holder) if !apart => {
                 holder.files.extend(target.files);
@@ -215,13 +228,22 @@ pub(super) fn analyze(
         stopped: Vec::new(),
     };
     let mut most = usize::MAX;
+    let mut failing = 0;
     while let Some(mut run) = queue.pop_front() {
+        if let Some((_, reason)) = analyzed.stopped.last().filter(|_| failing >= GIVE_UP) {
+            let reason = format!("rasp gave up after {GIVE_UP} runs in a row failed; {reason}");
+            let left = std::iter::once(run).chain(queue).flatten();
+            let left = left.map(|target| (target.path, reason.clone()));
+            analyzed.stopped.extend(left);
+            break;
+        }
         let files = size(&run);
         let mut stopped = None;
         if files <= most && fits(&run) {
             match analyze(&run) {
                 Ok(text) => {
                     analyzed.texts.push(text);
+                    failing = 0;
                     continue;
                 }
                 Err(error) => stopped = Some(error.downcast::<Stopped>()?),
@@ -229,9 +251,9 @@ pub(super) fn analyze(
             most = files.div_ceil(2);
         }
         match halves(run) {
-            Ok([first, rest]) => {
-                queue.push_front(rest);
-                queue.push_front(first);
+            Ok(parts) => {
+                let parts = parts.into_iter().rev().filter(|part| !part.is_empty());
+                parts.for_each(|part| queue.push_front(part));
                 continue;
             }
             Err(whole) => {
@@ -244,11 +266,13 @@ pub(super) fn analyze(
             None => match analyze(&run) {
                 Ok(text) => {
                     analyzed.texts.push(text);
+                    failing = 0;
                     continue;
                 }
                 Err(error) => error.downcast::<Stopped>()?,
             },
         };
+        failing += 1;
         analyzed.stopped.extend(run.into_iter().map(|target| {
             let whole = if target.whole { PLUGINS } else { "" };
             (target.path, format!("{stopped}{whole}"))
@@ -343,7 +367,7 @@ mod tests {
             .into()
         };
         let sizes = |most| {
-            super::merged(targets(), most, |target| target.path.ends_with("hidden"))
+            super::merged(targets(), most, |_, target| target.path.ends_with("hidden"))
                 .iter()
                 .map(|target| {
                     let path = target.path.to_string_lossy().replace('\\', "/");
@@ -381,7 +405,7 @@ mod tests {
             target("app/packages/hidden", &["1"], false),
         ]
         .map(|target| (target.path.clone(), target));
-        let merged = super::merged(targets.into(), 2000, |target| {
+        let merged = super::merged(targets.into(), 2000, |_, target| {
             target.path.ends_with("hidden")
         });
         let paths: Vec<PathBuf> = merged.into_iter().map(|target| target.path).collect();
@@ -400,6 +424,31 @@ mod tests {
         for run in done {
             assert!(run.iter().map(|path| path.len() + 3).sum::<usize>() <= 24_000);
         }
+    }
+
+    #[test]
+    fn a_dart_that_never_ends_is_given_up_and_the_rest_is_named() {
+        let names: Vec<String> = (0..1024).map(|at| format!("{at:04}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let runs = RefCell::new(0);
+        let targets = vec![target("app", &names, false), target("other", &["1"], false)];
+        let analyzed = analyze(vec![targets], |_| {
+            *runs.borrow_mut() += 1;
+            Err(Limits::per_file(1).timed_out("dart".as_ref()))
+        })
+        .unwrap();
+        assert!(runs.into_inner() < 30);
+        let paths: std::collections::BTreeSet<&PathBuf> =
+            analyzed.stopped.iter().map(|(path, _)| path).collect();
+        assert!(paths.len() > 8, "{paths:?}");
+        let covered = |file: &str| {
+            let file = PathBuf::from("app").join(file);
+            paths.iter().any(|path| file.starts_with(path))
+        };
+        assert!(names.iter().all(|name| covered(name)));
+        assert!(paths.contains(&PathBuf::from("other")));
+        let (_, reason) = analyzed.stopped.last().unwrap();
+        assert!(reason.starts_with("rasp gave up after 8 runs in a row failed; dart timed out"));
     }
 
     #[test]

@@ -16,6 +16,7 @@ issue = 794
 repo = "233boy/v2ray"
 class = "tool failure"
 command = "lint"
+tools = ["shellcheck"]
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
 issue = 794
 
@@ -23,6 +24,7 @@ issue = 794
 repo = "233boy/v2ray"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["shellcheck"]
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on src/core.sh; the rules that work without it run"
 issue = 794
 
@@ -44,6 +46,7 @@ issue = 794
 repo = "acmesh-official/acme.sh"
 class = "tool failure"
 command = "lint"
+tools = ["shellcheck"]
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
 issue = 794
 
@@ -51,6 +54,7 @@ issue = 794
 repo = "acmesh-official/acme.sh"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["shellcheck"]
 reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on acme.sh; the rules that work without it run"
 issue = 794
 
@@ -58,6 +62,7 @@ issue = 794
 repo = "alibaba/nacos"
 class = "tool failure"
 command = "lint"
+tools = ["buf lint"]
 reason = "the named files import google/rpc/status.proto and google/api/field_behavior.proto, which are not in the project"
 issue = 794
 
@@ -65,6 +70,7 @@ issue = 794
 repo = "alibaba/nacos"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["buf lint"]
 reason = "the named files import google/rpc/status.proto and google/api/field_behavior.proto, which are not in the project"
 issue = 794
 
@@ -290,6 +296,7 @@ issue = 794
 repo = "bluesky-social/social-app"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
 issue = 794
 
@@ -297,6 +304,7 @@ issue = 794
 repo = "bluesky-social/social-app"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
 issue = 794
 
@@ -672,6 +680,7 @@ issue = 794
 repo = "flutter/flutter"
 class = "tool failure"
 command = "lint"
+tools = ["dart analyze"]
 reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
 issue = 794
 
@@ -679,6 +688,7 @@ issue = 794
 repo = "flutter/flutter"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["dart analyze"]
 reason = "packages/flutter/test turns on an analyzer plugin, so it is analyzed in one run, which needs about 4096 MiB"
 issue = 794
 
@@ -1064,6 +1074,7 @@ issue = 794
 repo = "grpc/grpc"
 class = "tool failure"
 command = "lint"
+tools = ["buf lint"]
 reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
 issue = 794
 
@@ -1071,6 +1082,7 @@ issue = 794
 repo = "grpc/grpc"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["buf lint"]
 reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
 issue = 794
 
@@ -1284,6 +1296,7 @@ issue = 794
 repo = "lichess-org/lila"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -1291,6 +1304,7 @@ issue = 794
 repo = "lichess-org/lila"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -1720,14 +1734,32 @@ issue = 794
 repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint"
-reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+tools = ["actionlint", "shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which install.sh, update_test_mocks.sh and two workflows read; the rules that work without it run"
 issue = 794
 
 [[known]]
 repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint (second run)"
-reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+tools = ["actionlint", "shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which install.sh, update_test_mocks.sh and two workflows read; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+reason = "update_test_mocks.sh is linted with nvm.sh, which it reads, so nothing is left unfollowed"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2329"
+reason = "update_test_mocks.sh reads nvm.sh, whose data flow needs too much memory, so the file is named as not fully checked"
 issue = 794
 
 [[known]]
@@ -2130,6 +2162,7 @@ issue = 794
 repo = "protocolbuffers/protobuf"
 class = "tool failure"
 command = "lint"
+tools = ["buf lint"]
 reason = "the named files use or import message_set_wire_format, which buf cannot read"
 issue = 794
 
@@ -2137,6 +2170,7 @@ issue = 794
 repo = "protocolbuffers/protobuf"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["buf lint"]
 reason = "the named files use or import message_set_wire_format, which buf cannot read"
 issue = 794
 
@@ -2580,6 +2614,7 @@ issue = 794
 repo = "software-mansion/react-native-reanimated"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -2587,6 +2622,7 @@ issue = 794
 repo = "software-mansion/react-native-reanimated"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -2728,6 +2764,7 @@ issue = 794
 repo = "TanStack/query"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
 issue = 794
 
@@ -2735,6 +2772,7 @@ issue = 794
 repo = "TanStack/query"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = "oxlint.config.ts loads the npm package @tanstack/oxlint-config, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
 issue = 794
 
@@ -2860,6 +2898,7 @@ issue = 794
 repo = "trpc/trpc"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -2867,6 +2906,7 @@ issue = 794
 repo = "trpc/trpc"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 issue = 794
 
@@ -2998,6 +3038,7 @@ issue = 794
 repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint"
+tools = ["buf lint", "oxlint"]
 reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
 issue = 794
 
@@ -3005,6 +3046,7 @@ issue = 794
 repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["buf lint", "oxlint"]
 reason = ".oxlintrc.json extends the npm package ultracite, which is not installed in a fresh clone, and a buf.yaml names a dependency that its buf.lock lacks"
 issue = 794
 
@@ -3034,6 +3076,7 @@ issue = 794
 repo = "vitejs/vite"
 class = "tool failure"
 command = "lint"
+tools = ["oxlint"]
 reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
 issue = 794
 
@@ -3041,6 +3084,7 @@ issue = 794
 repo = "vitejs/vite"
 class = "tool failure"
 command = "lint (second run)"
+tools = ["oxlint"]
 reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
 issue = 794
 

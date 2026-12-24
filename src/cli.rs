@@ -1519,6 +1519,7 @@ fn engine_reports(
 }
 
 fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
+    let mut is_partial = false;
     let error = match oxlint::run_into(script, out) {
         Ok(oxlint::Ran {
             code,
@@ -1527,12 +1528,19 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         Ok(oxlint::Ran {
             incomplete: Some(incomplete),
             ..
-        }) => anyhow::anyhow!(incomplete),
+        }) => {
+            is_partial = true;
+            anyhow::anyhow!(incomplete)
+        }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    let mut failure = engine::ToolFailure::new("oxlint", &error);
+    if is_partial {
+        failure.problem = engine::Problem::RulesLeftOut;
+    }
     let outcome = engine::Outcome {
-        failed: vec![engine::ToolFailure::new("oxlint", &error)],
+        failed: vec![failure],
         ..engine::Outcome::default()
     };
     output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
@@ -1778,6 +1786,9 @@ impl External {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
+            || skipped
+                .iter()
+                .any(|(linter, error)| tools::left_unchecked(*linter, error))
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }

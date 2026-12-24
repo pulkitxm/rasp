@@ -18,6 +18,17 @@ esac
 if [ -n "$greedy" ]; then
   exec python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)'
 fi
+for target; do
+  case "$target" in
+  *analysis_options.yaml) echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
+  esac
+  for options in $(cd "$target" && find . -name analysis_options.yaml); do
+    if grep -q broken "$target/$options"; then
+      echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target/${options#./}|2|1|0|Expected a key."
+      echo "WARNING|STATIC_WARNING|INCLUDE_FILE_NOT_FOUND|$target/${options#./}|1|1|0|Not found."
+    fi
+  done
+done
 echo "$list" | while read -r file; do
   echo "INFO|LINT|PREFER_SINGLE_QUOTES|$file|1|1|2|Use single quotes."
 done
@@ -28,6 +39,10 @@ done
 }
 
 fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
+    lint_only(files, ".")
+}
+
+fn lint_only(files: &[(&str, &str)], only: &str) -> (Vec<String>, Vec<String>, String) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -40,7 +55,7 @@ fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
     let tools = tempfile::tempdir().unwrap();
     let runs = tools.path().join("runs");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--no-cache", "--output-format", "json", "."])
+        .args(["lint", "--no-cache", "--output-format", "json", only])
         .current_dir(&root)
         .env("RASP_DART", fake_dart(tools.path()))
         .env("RUNS", &runs)
@@ -48,6 +63,9 @@ fn lint(files: &[(&str, &str)]) -> (Vec<String>, Vec<String>, String) {
         .output()
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let complete = report["failed"].as_array().unwrap().is_empty();
+    let has_errors = report["summary"]["errors"] != 0;
+    assert_eq!(output.status.success(), complete && !has_errors, "{report}");
     let texts = |list: &str, key: &str| -> Vec<String> {
         report[list]
             .as_array()
@@ -201,4 +219,156 @@ fn a_dot_folder_below_analyzer_plugins_is_a_target_of_its_own() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(runs.lines().count(), 2, "{runs}");
     assert!(runs.lines().any(|run| run == "app/.tool"), "{runs}");
+}
+
+#[test]
+fn one_file_beside_a_hungry_one_is_analyzed_alone() {
+    let files = [
+        ("pubspec.yaml", "name: demo\n"),
+        ("lib/a.dart", ""),
+        ("lib/hungry.dart", ""),
+    ];
+    let (found, failed, runs) = lint_only(&files, "lib/a.dart");
+    assert_eq!(found, ["lib/a.dart"], "{runs}");
+    assert!(failed.is_empty(), "{failed:?}");
+    let (found, failed, runs) = lint_only(&files, "lib/hungry.dart");
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(
+        failed,
+        ["dart could not lint lib/hungry.dart: dart used more than 100 MiB of memory"],
+        "{runs}"
+    );
+}
+
+#[test]
+fn a_whole_project_that_needs_too_much_memory_is_named() {
+    let (_, failed, _) = lint(&[
+        ("analysis_options.yaml", "plugins:\n  house: any\n"),
+        ("pubspec.yaml", "name: demo\n"),
+        ("lib/hungry.dart", ""),
+    ]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("dart could not lint the project: dart used more than 100 MiB"),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn options_that_dart_cannot_read_are_an_error() {
+    let (found, failed, _) = lint(&[
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/analysis_options.yaml", "broken:\n"),
+        ("app/lib/a.dart", ""),
+        ("app/fixture/analysis_options.yaml", "broken:\n"),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["app/analysis_options.yaml", "app/lib/a.dart"]);
+    let (found, failed, runs) = lint(&[
+        ("app/pubspec.yaml", "name: demo\n"),
+        ("app/analysis_options.yaml", "broken: [\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    let expected = [
+        "app/.tool/b.dart",
+        "app/analysis_options.yaml",
+        "app/lib/a.dart",
+    ];
+    assert_eq!(found, expected, "{runs}");
+}
+
+#[test]
+fn a_file_that_an_included_config_leaves_out_is_not_analyzed_after_a_split() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        (
+            "base.yaml",
+            "analyzer:\n  exclude: [lib/gen/**, \"**/*.g.dart\"]\n",
+        ),
+        ("bin/d.dart", ""),
+        ("lib/a.dart", ""),
+        ("lib/b.dart", ""),
+        ("lib/c.g.dart", ""),
+        ("lib/gen/x.dart", ""),
+        ("lib/own/analysis_options.yaml", "linter:\n"),
+        ("lib/own/e.g.dart", ""),
+        ("lib/own/f.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    let expected = ["bin/d.dart", "lib/a.dart", "lib/b.dart", "lib/own/f.dart"];
+    assert_eq!(found, expected, "{runs}");
+}
+
+#[test]
+fn a_file_that_an_included_config_leaves_out_stays_out_beside_a_folder_that_runs_apart() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        (
+            "base.yaml",
+            "analyzer:\n  exclude: [packages/**, \"lib/**.g.dart\"]\n",
+        ),
+        ("main.dart", ""),
+        ("lib/a.g.dart", ""),
+        ("lib/m/b.g.dart", ""),
+        ("packages/tool.dart", ""),
+        ("packages/q/pubspec.yaml", "name: q\n"),
+        ("packages/q/c.g.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["main.dart", "packages/q/c.g.dart"], "{runs}");
+}
+
+#[test]
+fn a_broken_file_that_a_config_includes_is_reported_after_a_split() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        ("base.yaml", "analyzer: [\n"),
+        ("bin/a.dart", ""),
+        ("bin/b.dart", ""),
+        ("lib/c.dart", ""),
+        ("lib/d.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    let expected = [
+        "analysis_options.yaml",
+        "bin/a.dart",
+        "bin/b.dart",
+        "lib/c.dart",
+        "lib/d.dart",
+    ];
+    assert_eq!(found, expected, "{runs}");
+}
+
+#[test]
+fn a_package_in_a_folder_that_an_included_config_leaves_out_stays_out() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        ("base.yaml", "analyzer:\n  exclude: [packages]\n"),
+        ("main.dart", ""),
+        ("packages/q/pubspec.yaml", "name: q\n"),
+        ("packages/q/lib/a.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["main.dart"], "{runs}");
+}
+
+#[test]
+fn a_package_with_options_of_its_own_is_analyzed_beside_any_other() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        ("base.yaml", "analyzer:\n  exclude: [packages]\n"),
+        ("main.dart", ""),
+        ("packages/q/pubspec.yaml", "name: q\n"),
+        ("packages/q/analysis_options.yaml", "linter:\n"),
+        ("packages/q/lib/a.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["main.dart", "packages/q/lib/a.dart"], "{runs}");
 }

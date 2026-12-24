@@ -415,11 +415,13 @@ impl CliRunner {
             && let Some(slot) = &self.left_out
             && try_find_tsgolint_executable(&self.cwd).is_err()
         {
+            let has_typed_rules = config_store.has_tsgolint_rules();
             let rules = config_store
                 .number_of_rules(true)
                 .zip(config_store.number_of_rules(false))
-                .map(|(all, untyped)| all.saturating_sub(untyped));
-            if type_check || rules != Some(0) {
+                .map(|(all, untyped)| all.saturating_sub(untyped))
+                .filter(|rules| *rules > 0 || !has_typed_rules);
+            if type_check || has_typed_rules {
                 left_out = true;
                 let unused_directives = config_store
                     .report_unused_disable_directives()
