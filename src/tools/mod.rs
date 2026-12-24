@@ -168,7 +168,7 @@ pub(crate) fn is_fatal(named: &BTreeSet<Linter>, (linter, error): &EngineFailure
         || error.is::<NotBuilt>()
         || error
             .downcast_ref::<FileFailure>()
-            .is_some_and(|file| file.excused);
+            .is_some_and(|file| file.excused || file.leaves_sql_unread());
     named.contains(linter) || !excused
 }
 

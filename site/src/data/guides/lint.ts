@@ -311,11 +311,11 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, or oxlint found more warnings than `--max-warnings` allows.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file that lint found by itself could not be checked.",
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a file that a linter could not check: it does not parse, it hit the time or memory limit, or the tool refused it or crashed. The file or the tool is named, and the other tools still report their findings. `go vet` and `cargo clippy` need a project that builds, so on files lint found by itself a failed build, for example without the module downloads, is only a warning naming the tool and its first error line. When clippy builds only a part of a workspace, rasp names each library, program or test that it did not reach. Go files with a syntax error are errors even then. In the reports each entry of `failed` has `fatal`, which is `false` for such a warning. So is a Protobuf import that only the build provides. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a file that a linter could not check: it does not parse (a SQL file only when it is named on the command line), it hit the time or memory limit, or the tool refused it or crashed. The file or the tool is named, and the other tools still report their findings. `go vet` and `cargo clippy` need a project that builds, so on files lint found by itself a failed build, for example without the module downloads, is only a warning naming the tool and its first error line. When clippy builds only a part of a workspace, rasp names each library, program or test that it did not reach. Go files with a syntax error are errors even then. In the reports each entry of `failed` has `fatal`, which is `false` for such a warning. So is a Protobuf import that only the build provides. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },

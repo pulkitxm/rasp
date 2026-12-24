@@ -1568,7 +1568,7 @@ fn an_unread_file_fails_the_run_even_without_a_finding() {
     let output = rasp(dir.path(), &["lint", "."]);
     let said = stderr(&output);
     assert!(said.contains("could not lint a.sql"), "{said}");
-    assert_eq!(output.status.code(), Some(2), "{}\n{said}", stdout(&output));
+    assert_eq!(output.status.code(), Some(1), "{}\n{said}", stdout(&output));
 }
 
 #[test]
