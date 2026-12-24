@@ -2353,14 +2353,14 @@ fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
     let wanted = "clippy did not check them: app/src/none.rs, app/tests/ui/a.rs";
     assert!(report.stderr.contains(wanted), "{}", report.stderr);
     let report = project.lint_paths(&["app/tests"], &[]);
-    let wanted = "clippy did not check them: app/tests/ui/...";
+    let wanted = "clippy did not check them: app/tests/...";
     assert!(report.stderr.contains(wanted), "{}", report.stderr);
 }
 
 #[test]
 fn loose_rust_files_beside_an_excluded_one_are_named_one_by_one() {
     let project = Project::new(&[
-        ("rasp.toml", "exclude = [\"more/c.rs\"]\n"),
+        ("rasp.toml", "[files]\nexclude = [\"more/c.rs\"]\n"),
         ("more/a.rs", ""),
         ("more/b.rs", ""),
         ("more/c.rs", ""),
