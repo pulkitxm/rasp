@@ -25,3 +25,4 @@ jobs:
       manifest: eval/repos.toml
       shards: 64
       minutes: 150
+      online: true

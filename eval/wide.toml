@@ -1,4 +1,277 @@
 [[known]]
+repo = "junegunn/fzf"
+class = "tool failure"
+command = "lint"
+message = "rubocop-minitest did not load, so 12 files were not checked by its cops"
+reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
+
+[[known]]
+repo = "fatedier/frp"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
+
+[[known]]
+repo = "astral-sh/uv"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it; rasp names it"
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
+
+[[known]]
+repo = "ruvnet/RuView"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
+
+[[known]]
+repo = "topjohnwu/Magisk"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
+
+[[known]]
+repo = "Homebrew/brew"
+class = "tool failure"
+command = "lint"
+message = "HOMEBREW_BUNDLER_VERSION"
+reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
+
+[[known]]
+repo = "rogchap/wombat"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
+
+[[known]]
+repo = "zsh-users/zsh-autosuggestions"
+class = "tool failure"
+command = "lint"
+message = "The `Metrics/LineLength` cop has been moved"
+reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
+
+[[known]]
+repo = "bannedbook/fanqiang"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
+
+[[known]]
+repo = "golang/go"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "its modules need the Go version under development, which cannot be downloaded"
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+
+[[known]]
+repo = "tiny-craft/tiny-rdm"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
+
+[[known]]
+repo = "tw93/Mole"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "a test of 11-cometbls does not compile, so go vet cannot type check that package; rasp names it"
+
+[[known]]
+repo = "syncthing/syncthing"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
+
+[[known]]
+repo = "chatwoot/chatwoot"
+class = "tool failure"
+command = "lint"
+message = "RuboCop itself failed in Style/OneClassPerFile"
+reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/ExtraSpacing"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Layout/SpaceAroundOperators"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/EmptyBlock"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Lint/Syntax"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/ExpandPathArguments"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "lint"
+rule = "rubocop/Style/StringLiterals"
+reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
+
+[[known]]
 repo = "apache/spark"
 class = "tool failure"
 command = "lint"
