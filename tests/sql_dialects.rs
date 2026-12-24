@@ -2207,6 +2207,11 @@ fn a_string_with_escaped_quotes_is_never_changed() {
         "\\u db\nSELECT 'say \\'hello\\' now';",
         "SELECT 'say \\'hello\\' now';\n\\! ls",
         r"SELECT 'say \'hello\' now'; // it's",
+        r"SELECT 'say \'hello\' now', `a FROM t;",
+        r"SELECT 'say \'hello\' now'\;",
+        r"SELECT 'say \'hello\' now', a\1 FROM t;",
+        r"SELECT 'say \'hello\' now'; \\",
+        "SELECT 'say \\'hello\\' now';\n\\- x",
     ];
     let starts = [
         "SET time_zone = '+00:00';",

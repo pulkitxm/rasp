@@ -267,13 +267,16 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
 }
 
 fn is_whole(text: &str, syntax: Syntax) -> bool {
-    let may_be_a_command = |token: &Token<'_>| {
-        let next = text.as_bytes().get(token.start + 1);
-        syntax.escapes
-            && next.is_some_and(|next| next.is_ascii_alphabetic() || b".!#?".contains(next))
-    };
-    Lexer::new(text, syntax)
-        .all(|token| token.complete && (!token.text.starts_with('\\') || may_be_a_command(&token)))
+    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
+    Lexer::new(text, syntax).all(|token| {
+        let is_stray = token.text.starts_with('\\');
+        if syntax.escapes {
+            (token.complete || token.text.starts_with('`'))
+                && !(is_stray && is_quote(token.start + 1))
+        } else {
+            token.complete && !is_stray
+        }
+    })
 }
 
 pub(super) struct Lexer<'a> {
