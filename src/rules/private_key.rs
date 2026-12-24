@@ -24,11 +24,11 @@ static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+
 static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt])(?:(",
-        "(?:MII[A-P][A-Za-z0-9+/][AQgw]IBA(?:D[AC]|A[JK]|QQ)",
+        "(?:MII[A-Za-z][A-Za-z0-9+/][AQgw]IBA(?:D[A-D]|A[JK]|Q[QR])",
         "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
-        "|M[C-H][A-Za-z0-9+/]CAQEE[GHIM]",
+        "|M[C-H][A-Za-z0-9+/]CAQEE[GHIMQ]",
         "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C)",
-        "|MII[A-P][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
+        "|MII[A-Za-z][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
         "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM])",
         r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*)"#,
         r"|(b3BlbnNzaC1rZXktdjEA",
@@ -38,7 +38,7 @@ static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
-const END: &str = "-----END";
+const END: &str = "END";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
 const LONG_PIECE: usize = 16;
@@ -73,15 +73,20 @@ fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
                 body: end.map_or(Some(after), |end| after.get(..end))?,
                 closed: end
                     .and_then(|end| after.get(end..))
-                    .is_some_and(|fence| fence.starts_with(END)),
+                    .is_some_and(|fence| fence.trim_start_matches('-').starts_with(END)),
             })
         })
 }
 
-fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
-    let possible =
-        text.len() >= SHORTEST_DETACHED && DETACHED_PARTS.iter().any(|part| text.contains(part));
-    possible
+struct Detached {
+    first_line: Range<usize>,
+    is_whole: bool,
+}
+
+fn detached(text: &str) -> impl Iterator<Item = Detached> {
+    DETACHED_PARTS
+        .iter()
+        .any(|part| text.contains(part))
         .then(|| DETACHED.as_ref())
         .flatten()
         .into_iter()
@@ -92,7 +97,10 @@ fn detached(text: &str) -> impl Iterator<Item = Range<usize>> {
                 .map(|key| (key, SHORTEST_DETACHED))
                 .or_else(|| Some((found.get(2)?, SHORTEST_DETACHED_OPENSSH)))?;
             let line = key.as_str().lines().next()?;
-            (key.len() >= shortest).then(|| key.start()..key.start() + line.len())
+            Some(Detached {
+                first_line: key.start()..key.start() + line.len(),
+                is_whole: key.len() >= shortest,
+            })
         })
 }
 
@@ -102,21 +110,28 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         .into_iter()
         .flatten()
         .map(|block| block.header.start..block.end())
-        .chain(detached(text))
+        .chain(detached(text).map(|key| key.first_line))
 }
 
 pub(super) fn find(text: &str) -> Vec<Range<usize>> {
-    let (keys, headers): (Vec<_>, Vec<_>) = blocks(text).partition(Block::holds_a_key);
-    let mut found: Vec<_> = keys.iter().map(|key| key.header.clone()).collect();
-    if !(keys.is_empty() && headers.is_empty()) {
-        found.extend(detached(text).filter(|key| {
-            !keys.iter().any(|block| {
-                (block.header.end..block.end().min(block.header.end + FIRST_GAP))
-                    .contains(&key.start)
-            })
-        }));
+    let mut blocks: Vec<_> = blocks(text).collect();
+    if blocks.is_empty() {
+        return Vec::new();
     }
-    found
+    blocks.retain(Block::holds_a_key);
+    let follows_a_header = |key: usize| {
+        blocks.iter().any(|block| {
+            (block.header.end..block.end().min(block.header.end + FIRST_GAP)).contains(&key)
+        })
+    };
+    let apart = detached(text)
+        .filter(|key| key.is_whole && !follows_a_header(key.first_line.start))
+        .map(|key| key.first_line);
+    blocks
+        .iter()
+        .map(|block| block.header.clone())
+        .chain(apart)
+        .collect()
 }
 
 impl Block<'_> {

@@ -249,6 +249,10 @@ fn a_key_in_pieces_is_found_and_hidden() {
             "cut.log",
             format!("{start}\n{}\n", pieces(&key, 38).join("\n")),
         ),
+        (
+            "removed.diff",
+            format!("-{start}\n-{}\n-{close}\n", pieces(&key, 32).join("\n-")),
+        ),
         ("list.js", wrapped("EC ", 12, "\",\n  \"")),
         ("fields.txt", wrapped("EC ", 12, " ")),
         ("nine.rb", wrapped("EC ", 9, "\" <<\n  \"")),
@@ -418,8 +422,12 @@ fn code_after_a_header_is_no_key() {
     assert!(!report.contains("private key"), "{report}");
 }
 
-const KEY_STARTS: [(&str, &str); 16] = [
+const KEY_STARTS: [(&str, &str); 20] = [
     ("rsa", "MIIEowIBAAKCAQEA"),
+    ("rsa_8192", "MIISKQIBAAKCBAEA"),
+    ("rsa_8192_pkcs8", "MIISQwIBADANBgkqhkiG"),
+    ("rsa_pss", "MIIE8AIBADBBBgkq"),
+    ("p521_short", "MFACAQEEQg"),
     ("rsa_512", "MIIBOgIBAAJBAL"),
     ("rsa_pkcs8", "MIICdwIBADANBgkqhkiG9w0BAQEFAASC"),
     ("p256", "MHcCAQEEI"),
@@ -539,8 +547,9 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
                 "{format} {file}: {report}"
             );
         }
-        for piece in pieces(&secret, 16) {
-            assert!(!report.contains(piece), "{format}: {report}");
+        let parts = pieces(&key, 4).into_iter().chain(pieces(&secret, 4));
+        for part in parts.filter(|part| *part != "MIIE") {
+            assert!(!report.contains(part), "{format} {part}: {report}");
         }
     }
     let report = check(dir.path(), "compact");

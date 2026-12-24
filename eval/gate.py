@@ -184,7 +184,7 @@ def markdown(verdict):
         lines += ["", "Known failures with fewer findings now, to lower their count:"]
         for entry in verdict["fewer"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['rule']} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
+                f"- {entry.get('repo', 'every repo')}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
             )
     return "\n".join(lines) + "\n"
 
