@@ -209,6 +209,10 @@ fn a_macro_above_a_function_is_no_reason_to_keep_its_semicolon() {
 
 #[test]
 fn braces_behind_a_directive_stay() {
+    let config = "BreakBeforeBraces: Allman\nRemoveBracesLLVM: true\n";
+    let code = "void f()\n{\n#define A\n  if (a)\n  {\n    b();\n  }\n}\n";
+    let wanted = "void f()\n{\n#define A\n  if (a)\n    b();\n}\n";
+    becomes(config, "x.cpp", code, wanted);
     for style in ["LLVM", "Microsoft"] {
         let config = format!("BasedOnStyle: {style}\nRemoveBracesLLVM: true\nIndentWidth: 4\n");
         for header in ["if (c)", "while (c)", "else"] {

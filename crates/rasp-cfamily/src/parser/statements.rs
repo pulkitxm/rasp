@@ -187,13 +187,17 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     pub(super) fn follows_a_directive(&self, at: usize) -> bool {
-        let before = self.all_tokens.get(..at).unwrap_or_default();
-        before
-            .iter()
-            .rev()
-            .skip_while(|tok| tok.is(Kind::Comment))
-            .find(|tok| tok.has_unescaped_newline.get() || tok.is_first.get())
-            .is_some_and(|first| first.is(Kind::Hash))
+        let starts_a_line = |tok: &Tok<'a>| tok.has_unescaped_newline.get() || tok.is_first.get();
+        let before = self.all_tokens.get(..=at).unwrap_or_default();
+        let mut before = before.iter().rev().peekable();
+        let mut is_on_a_new_line = before.next().is_some_and(starts_a_line);
+        while let Some(comment) = before.next_if(|tok| tok.is(Kind::Comment)) {
+            is_on_a_new_line |= starts_a_line(comment);
+        }
+        is_on_a_new_line
+            && before
+                .find(|tok| starts_a_line(tok))
+                .is_some_and(|first| first.is(Kind::Hash))
     }
 
     fn ends_inside_a_condition(&self, body: &Range<usize>) -> bool {
