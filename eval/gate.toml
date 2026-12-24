@@ -422,3 +422,51 @@ class = "lost finding"
 command = "lint"
 rule = "links/broken"
 issue = 753
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "tool failure"
+command = "lint (second run)"
+issue = 788
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "tool failure"
+command = "lint (second run)"
+issue = 788
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "pgvector/pgvector"
+class = "tool failure"
+command = "lint (second run)"
+issue = 788
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "tool failure"
+command = "lint"
+issue = 788
+
+[[known]]
+repo = "chinnonsantos/sql-paises-estados-cidades"
+class = "tool failure"
+command = "lint (second run)"
+issue = 788
