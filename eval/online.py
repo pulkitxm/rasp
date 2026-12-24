@@ -127,6 +127,9 @@ def build_go(path):
             attempt(["go", "vet", "./..."], path / Path(name).parent)
     except OutOfTime:
         pass
+    temporary = Path(os.environ["GOTMPDIR"])
+    shutil.rmtree(temporary, ignore_errors=True)
+    temporary.mkdir(exist_ok=True)
 
 
 def toolchains():

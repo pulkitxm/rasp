@@ -140,6 +140,9 @@ class PrepareTest(unittest.TestCase):
             def attempt(command, _):
                 if command[:2] == ["go", "vet"]:
                     now[0] += 500
+                    left = Path(online.os.environ["GOTMPDIR"]) / "go-build1" / "b001"
+                    left.mkdir(parents=True)
+                    (left / "vet.cfg").write_text("")
                     raise online.OutOfTime(online.OUT_OF_TIME)
                 return "", None
 
@@ -152,6 +155,8 @@ class PrepareTest(unittest.TestCase):
                 self.assertEqual(online.prepare(path), [])
                 self.assertEqual(now, [500])
                 self.assertEqual(online._spent, 0)
+                temporary = Path(online.os.environ["GOTMPDIR"])
+                self.assertEqual(list(temporary.iterdir()), [])
 
     def test_what_a_repo_added_is_removed_after_it(self):
         ran = []
