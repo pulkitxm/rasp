@@ -826,6 +826,7 @@ fn autocorrect(
     let output = run_correction(&args, None, folder, partial, limits)?;
     let failed = output.status.code().is_none_or(|code| code > 1);
     let lacks_a_gem = failed && partial.is_none() && wants_a_gem(&output);
+    let mut corrections = Vec::new();
     let reports = std::fs::read_dir(&reports)?;
     for report in reports.filter(|_| !lacks_a_gem) {
         let report = report?.path();
@@ -836,12 +837,13 @@ fn autocorrect(
                         "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
                         crate::engine::relative(root, &correction.path)
                     )),
-                    None => fixed.save([correction]),
+                    None => corrections.push(correction),
                 },
                 Err(error) => fixed.fail(error),
             }
         }
     }
+    fixed.save(corrections);
     for (path, before) in texts.into_values() {
         if std::fs::read(&path).is_ok_and(|now| now != before) {
             let path = crate::engine::relative(root, &path);

@@ -101,6 +101,7 @@ impl Module<'_> {
     fn command(&self) -> Command {
         let mut command = Command::new(self.go);
         _ = command.current_dir(self.dir).env_remove("PWD");
+        super::cache_home::give(&mut command);
         if !self.online {
             _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
         }
