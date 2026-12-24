@@ -314,7 +314,7 @@ fn the_line_break_before_the_last_text_of_an_astro_page_stays() {
         "<b>x</b>\n.\n<style></style>\n",
         "<b>x</b>\n.\n<style></style>\n",
     );
-    assert_formats("a.astro", "<b>x</b>\n.<i>y</i>\n", "<b>x</b>.<i>y</i>\n");
+    assert_formats("a.astro", "<b>x</b>\n.<i>y</i>\n", "<b>x</b>\n.<i>y</i>\n");
 }
 
 #[test]
@@ -384,4 +384,24 @@ fn empty_lines_before_the_last_text_of_an_astro_page_go() {
         "<p>x</p>\n\nLast words here.\n",
         "<p>x</p>\nLast words here.\n",
     );
+}
+
+#[test]
+fn a_line_break_beside_a_single_character_stays_in_astro() {
+    for page in [
+        "<a href=\"/\">Home</a>\n|\n<a href=\"/b\">About</a>\n",
+        "<b>You</b>\nI <i>e</i>\n",
+        "<nav>\n  <a>x</a>\n  |\n  <a>y</a>\n</nav>\n",
+        "<p>\n  <b>x</b>\n  , <i>y</i>\n</p>\n",
+        "<p>\n  <b>x</b>,<i>y</i>\n</p>\n",
+    ] {
+        assert_formats("a.astro", page, page);
+    }
+}
+
+#[test]
+fn a_page_with_only_a_byte_order_mark_keeps_it() {
+    for name in ["a.html", "a.vue", "a.astro", "a.svelte"] {
+        assert_formats(name, "\u{feff}", "\u{feff}");
+    }
 }

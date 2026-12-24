@@ -90,6 +90,7 @@ impl FormatJsxChildList {
             });
         }
 
+        let keeps_line_breaks = whitespace_sensitive || f.context().markup_children().is_some();
         let mut flat = FlatBuilder::new(force_multiline);
         let mut multiline = MultilineBuilder::new(multiline_layout);
 
@@ -174,7 +175,7 @@ impl FormatJsxChildList {
 
                 // A new line between some JSX text and an element
                 JsxChild::Newline => {
-                    let is_soft_break = !whitespace_sensitive && {
+                    let is_soft_break = !keeps_line_breaks && {
                         // Prettier's single-character heuristic: a single character
                         // adjacent to a JSX element uses a soft break.
                         //

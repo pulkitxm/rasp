@@ -866,6 +866,16 @@ With a space on both sides of the comment, rasp may break the line after the com
 
 Astro 7 drops a line break between a tag and a text, but not before the last text at the top level of a page: there it shows as a space. prettier-plugin-astro 1.1.2 prints `<b>x</b>.` and the space is gone. It also starts a new line between a long `<b>…</b>` and a long word that touches it, which adds a space. rasp keeps the line break of the first and prints the second on one line, even if that line is too long.
 
+## Astro: a line break beside a single character stays
+
+```astro
+<a href="/">Home</a>
+|
+<a href="/about">About</a>
+```
+
+prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About</a>`, as Prettier does in JSX for a text of one character. Astro 7 shows the two alike, but Astro 3 to 6, and `compressHTML: true` or `false` in any version, show a space for each line break, and the words then touch. rasp keeps the line breaks, as it does beside a longer text.
+
 ## Astro: a comment before the name of an end tag is refused
 
 ```astro

@@ -925,7 +925,8 @@ impl Walk {
     }
 
     fn visible(&mut self, free_before: bool, unit: String, free_after: bool) {
-        if self.open.iter().any(|name| name == "datalist") {
+        let never_shown = |name: &String| matches!(name.as_str(), "datalist" | "script" | "style");
+        if self.open.iter().any(never_shown) {
             self.units.push(unit);
             self.gap = false;
             return;
@@ -1226,9 +1227,55 @@ impl Walk {
 }
 
 enum Read {
-    Units(Vec<String>),
+    Units(Vec<String>, Vec<bool>),
     Rejected,
     Unsure,
+}
+
+fn gaps_beside_inline(pieces: &[Piece<'_>]) -> Vec<bool> {
+    let is_inline = |name: &str| matches!(display(name), Display::Inline | Display::InlineBlock);
+    let (mut gaps, mut gap) = (Vec::new(), false);
+    let mut previous: Option<&Piece<'_>> = None;
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) if text.chars().all(is_space) => {
+                gap = true;
+                continue;
+            }
+            Piece::Code("\" \"" | "' '") => {
+                gap = true;
+                continue;
+            }
+            _ => {}
+        }
+        let ends = match previous {
+            Some(Piece::Text(text)) => {
+                gap |= text.ends_with(is_space);
+                !matches!(piece, Piece::Text(_))
+            }
+            Some(Piece::Code(_)) => true,
+            Some(Piece::Close(name)) => is_inline(name),
+            Some(Piece::Open(tag)) => {
+                (tag.closed || VOID.contains(&tag.name)) && is_inline(tag.name)
+            }
+            _ => false,
+        };
+        let starts = match piece {
+            Piece::Text(text) => {
+                gap |= text.starts_with(is_space);
+                true
+            }
+            Piece::Code(_) => true,
+            Piece::Open(tag) => is_inline(tag.name),
+            _ => false,
+        };
+        if ends && starts {
+            gaps.push(gap);
+        }
+        gap = false;
+        previous = Some(piece);
+    }
+    gaps
 }
 
 fn units(text: &str, dialect: Dialect) -> Read {
@@ -1280,6 +1327,10 @@ fn units(text: &str, dialect: Dialect) -> Read {
         page: dialect == Dialect::Vue && text.to_ascii_lowercase().contains("<html"),
         rejected: false,
     };
+    let gaps = pieces
+        .as_deref()
+        .filter(|_| dialect == Dialect::Astro)
+        .map_or_default(gaps_beside_inline);
     let walked = pieces.and_then(|pieces| {
         let mut previous = None;
         for (at, piece) in pieces.iter().enumerate() {
@@ -1304,7 +1355,7 @@ fn units(text: &str, dialect: Dialect) -> Read {
     }
     walk.sections.sort_unstable();
     walk.units.append(&mut walk.sections);
-    Read::Units(walk.units)
+    Read::Units(walk.units, gaps)
 }
 
 fn may_stay_open(name: &str) -> bool {
@@ -1329,6 +1380,15 @@ fn may_stay_open(name: &str) -> bool {
 fn comments_last(text: &str) -> String {
     let (mut code, mut comments, mut rest) = (String::new(), String::new(), text);
     while let Some((before, comment)) = rest.split_once("/*") {
+        if let Some(line) = before
+            .find("//")
+            .or(before.ends_with('/').then_some(before.len()))
+        {
+            let end = rest[line..].find('\n').map_or(rest.len(), |end| line + end);
+            code.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
         let (comment, after) = comment.split_once("*/").unwrap_or((comment, ""));
         code.extend([before, " "]);
         comments.extend([" ", comment]);
@@ -1408,7 +1468,14 @@ fn is_kept(name: &str) -> bool {
 
 fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
     match (units(before, dialect), units(after, dialect)) {
-        (Read::Units(before), Read::Units(after)) => first_difference(&before, &after),
+        (Read::Units(before, gaps), Read::Units(after, gaps_after)) => {
+            let compared = first_difference(&before, &after)?;
+            let lost = gaps.iter().zip(&gaps_after).position(|(a, b)| *a && !*b);
+            match lost.filter(|_| gaps.len() == gaps_after.len()) {
+                Some(at) => Err(format!("the gap {at} beside an inline element was lost")),
+                None => Ok(compared && gaps.len() == gaps_after.len()),
+            }
+        }
         (Read::Rejected, _) => Ok(false),
         _ => sorted_markup(before, after).map(|_| false),
     }
@@ -1462,4 +1529,12 @@ pub(super) fn astro(before: &str, after: &str) -> Result<bool, String> {
 
 pub(super) fn svelte(before: &str, after: &str) -> Result<bool, String> {
     check(before, after, Dialect::Svelte)
+}
+
+#[test]
+fn a_lost_gap_beside_an_inline_element_of_astro_is_found() {
+    let page = "<a>x</a>\n|\n<a>y</a>\n";
+    assert!(astro(page, "<a>x</a>|<a>y</a>\n").is_err());
+    assert_eq!(astro(page, page), Ok(true));
+    assert_eq!(astro("<a>x</a><a>y</a>", "<a>x</a>\n<a>y</a>\n"), Ok(true));
 }

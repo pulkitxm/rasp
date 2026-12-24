@@ -290,8 +290,13 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         let end = after[blank..]
             .find(|c| !name(c))
             .map_or(after.len(), |end| blank + end);
-        let start_tag = format!("<{}", &after[blank..end]).to_ascii_lowercase();
-        if !text.to_ascii_lowercase().contains(&start_tag) {
+        let closed = after[blank..end].to_ascii_lowercase();
+        let is_opened = text
+            .to_ascii_lowercase()
+            .split('<')
+            .any(|tag| tag.trim_start().starts_with(&closed));
+        let ends = [' ', '\t', '\n', '\r', '\u{c}', '/', '>', '"', '\''];
+        if !is_opened || !after[end..].is_empty() && !after[end..].starts_with(ends) {
             at = start + 2;
             continue;
         }
