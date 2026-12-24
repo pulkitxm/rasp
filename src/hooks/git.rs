@@ -189,6 +189,7 @@ pub(crate) fn text(dir: &Path, args: &[&str]) -> Result<String> {
 
 pub(crate) fn succeeds(dir: &Path, args: &[&str]) -> bool {
     git(dir)
+        .arg("--literal-pathspecs")
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

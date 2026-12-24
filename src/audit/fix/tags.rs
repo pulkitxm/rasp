@@ -159,6 +159,7 @@ struct Scanner<'s> {
     frames: Vec<Frame>,
     varied: usize,
     full: usize,
+    comment: Range<usize>,
 }
 
 pub(crate) fn scan(source: &str, dialect: Dialect) -> Vec<Tag> {
@@ -182,13 +183,15 @@ fn run(source: &str, dialect: Dialect, texts: bool) -> Vec<Tag> {
         frames: Vec::new(),
         varied: 0,
         full: 0,
+        comment: 0..0,
     };
     scanner.all();
     scanner.tags
 }
 
 pub(crate) fn front_matter_end(source: &str) -> usize {
-    let start = source.len() - source.trim_start().len();
+    let blank = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let start = source.len() - source.trim_start_matches(blank).len();
     let Some(body) = source
         .get(start..)
         .and_then(|rest| rest.strip_prefix("---"))
@@ -250,6 +253,41 @@ const ENDS_PARAGRAPH: [&str; 36] = [
     "tr",
     "ul",
 ];
+
+fn item_text(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches([' ', '\t', '>']);
+    let marker = line.strip_prefix(['-', '*', '+']).or_else(|| {
+        line.trim_start_matches(|c: char| c.is_ascii_digit())
+            .strip_prefix(['.', ')'])
+            .filter(|_| line.starts_with(|c: char| c.is_ascii_digit()))
+    })?;
+    (marker.is_empty() || marker.starts_with([' ', '\t'])).then_some(marker)
+}
+
+fn opens_a_line(before: &str) -> bool {
+    let mut left = before;
+    while let Some(rest) = item_text(left) {
+        left = rest;
+    }
+    left.trim_start_matches([' ', '\t', '>']).is_empty()
+}
+
+fn below_item(before: &str) -> bool {
+    const FAR: usize = 200;
+    let mut left_margin = false;
+    for line in before.lines().rev().take(FAR) {
+        if line.trim().is_empty() {
+            if left_margin {
+                return false;
+            }
+        } else if item_text(line).is_some() {
+            return true;
+        } else {
+            left_margin |= !line.starts_with([' ', '\t']);
+        }
+    }
+    before.lines().nth(FAR).is_some()
+}
 
 const fn is_name(byte: u8) -> bool {
     !byte.is_ascii_whitespace() && byte != b'/' && byte != b'>'
@@ -420,6 +458,10 @@ impl Scanner<'_> {
                 self.vary();
                 self.braces_end(at)
             }
+            Some(b'\\') if self.dialect == Dialect::Markdown && self.at(at + 1, "`") => {
+                self.say(at + 1..at + 2);
+                at + 2
+            }
             Some(b'`') if self.dialect == Dialect::Markdown => self.code_end(at),
             _ => {
                 let end = self
@@ -427,7 +469,8 @@ impl Scanner<'_> {
                     .get(at + 1..)
                     .and_then(|rest| {
                         rest.iter().position(|b| {
-                            matches!(b, b'<' | b'{') || (matches!(b, b'`' | b'\n') && self.ticks())
+                            matches!(b, b'<' | b'{')
+                                || (matches!(b, b'`' | b'\n' | b'\\') && self.ticks())
                         })
                     })
                     .map_or(self.bytes.len(), |next| at + 1 + next);
@@ -461,7 +504,7 @@ impl Scanner<'_> {
             .rsplit('\n')
             .next()
             .is_none_or(|line| line.trim().is_empty());
-        if !blank_before || !indented(line) || line.trim().is_empty() {
+        if !blank_before || !indented(line) || line.trim().is_empty() || below_item(before) {
             return None;
         }
         let length: usize = rest
@@ -478,17 +521,39 @@ impl Scanner<'_> {
     }
 
     fn code_end(&self, at: usize) -> usize {
-        let run = self
-            .bytes
-            .get(at..)
-            .map_or(1, |rest| rest.iter().take_while(|b| **b == b'`').count());
-        let fence = "`".repeat(run);
-        let end = self.after(at + run, &fence);
-        if end == self.bytes.len() && !self.source.ends_with(&fence) {
-            at + run
-        } else {
-            end
+        let ticks = |text: &str| text.bytes().take_while(|b| *b == b'`').count();
+        let rest = self.source.get(at..).unwrap_or_default();
+        let run = ticks(rest);
+        let inner = rest.get(run..).unwrap_or_default();
+        let line = self.source.get(..at).unwrap_or_default().rsplit('\n');
+        let fenced = run >= 3
+            && line.take(1).all(opens_a_line)
+            && !inner.lines().next().unwrap_or_default().contains('`');
+        let mut next = at + run;
+        for (number, line) in inner.split_inclusive('\n').enumerate() {
+            if fenced {
+                let text = line.trim_start_matches([' ', '\t', '>']);
+                let closing = ticks(text);
+                next += line.len();
+                if number > 0 && closing >= run && text.trim().len() == closing {
+                    return next - line.len() + line.trim_end().len();
+                }
+                continue;
+            }
+            if number > 0 && line.trim().is_empty() {
+                break;
+            }
+            let mut from = 0;
+            while let Some(found) = line.get(from..).and_then(|line| line.find('`')) {
+                let closing = ticks(line.get(from + found..).unwrap_or_default());
+                from += found + closing;
+                if closing == run {
+                    return next + from;
+                }
+            }
+            next += line.len();
         }
+        if fenced { self.bytes.len() } else { at + run }
     }
 
     fn angle(&mut self, at: usize) -> usize {
@@ -921,8 +986,8 @@ impl Scanner<'_> {
         };
         match byte {
             b'"' | b'\'' | b'`' => self.string_end(at),
-            b'/' if self.at(at, "/*") => self.after(at + 2, "*/"),
-            b'/' if self.at(at, "//") => self.after(at + 2, "\n"),
+            b'/' if self.at(at, "/*") => self.comment(at, "*/"),
+            b'/' if self.at(at, "//") => self.comment(at, "\n"),
             b'{' => {
                 if let Some(Frame::Expression { depth }) = self.frames.last_mut() {
                     *depth += 1;
@@ -947,8 +1012,27 @@ impl Scanner<'_> {
         }
     }
 
+    fn before_comments(&self, at: usize) -> usize {
+        let between = self.source.get(self.comment.end..at).unwrap_or_default();
+        if self.comment.is_empty() || !between.trim().is_empty() {
+            at
+        } else {
+            self.comment.start
+        }
+    }
+
+    fn comment(&mut self, at: usize, close: &str) -> usize {
+        let end = self.after(at + 2, close);
+        self.comment = self.before_comments(at)..end;
+        end
+    }
+
     fn starts_element(&self, at: usize) -> bool {
-        let before = self.source.get(..at).unwrap_or_default().trim_end();
+        let before = self
+            .source
+            .get(..self.before_comments(at))
+            .unwrap_or_default()
+            .trim_end();
         before.ends_with("return")
             || before
                 .chars()

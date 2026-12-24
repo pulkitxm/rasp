@@ -22,8 +22,6 @@ use crate::style::plural;
 struct Entry {
     before: String,
     written: BTreeSet<String>,
-    #[serde(default)]
-    back: bool,
 }
 
 impl Entry {
@@ -77,12 +75,7 @@ pub(crate) fn unfinished(root: &Path) -> bool {
         below,
         file: dir.join("fix.journal"),
     };
-    record.entries().map_or(true, |entries| {
-        entries.iter().any(|(name, entry)| {
-            !entry.back
-                || std::fs::read(record.path_of(name).1).is_ok_and(|found| entry.wrote(&found))
-        })
-    })
+    record.entries().map_or(true, |entries| !entries.is_empty())
 }
 
 impl Journal {
@@ -259,18 +252,7 @@ impl Record {
         let mut stuck = Entries::new();
         let mut why = Vec::new();
         let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
-        let entries = self.entries()?;
-        if stopping {
-            let back = entries.iter().map(|(name, entry)| {
-                let entry = Entry {
-                    back: true,
-                    ..entry.clone()
-                };
-                (name.clone(), entry)
-            });
-            self.save(&back.collect(), write)?;
-        }
-        for (name, entry) in entries {
+        for (name, entry) in self.entries()? {
             let inside = Path::new(&name)
                 .components()
                 .all(|part| matches!(part, Component::Normal(_)));
@@ -283,9 +265,6 @@ impl Record {
                 Ok(found) if found == entry.before.as_bytes() => continue,
                 Ok(found) => {
                     if !entry.wrote(&found) {
-                        if entry.back {
-                            continue;
-                        }
                         notes.push(format!(
                             "{shown} may hold a fix of an earlier run that was stopped, and it changed since; look at it with git diff"
                         ));
@@ -300,9 +279,6 @@ impl Record {
                     write(&path, &entry.before)
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {
-                    if entry.back {
-                        continue;
-                    }
                     notes.push(format!(
                         "{shown} held a fix of an earlier run that was stopped, and the file is gone now"
                     ));
@@ -341,9 +317,7 @@ impl Record {
                 named(&back)
             ));
         }
-        if !stopping {
-            self.clear();
-        }
+        self.clear();
         Ok(notes)
     }
 
@@ -367,7 +341,6 @@ impl Record {
                 .or_insert_with(|| Entry {
                     before: before.clone(),
                     written: BTreeSet::new(),
-                    back: false,
                 });
             if text != before {
                 _ = entry.written.insert(digest(&[text]));

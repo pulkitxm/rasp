@@ -451,6 +451,47 @@ fn split_top(text: &str, separator: u8) -> Vec<&str> {
     parts
 }
 
+const LONGEST_SELECTOR: usize = 20_000;
+
+fn nested(parent: &str, prelude: &str) -> Option<String> {
+    let parent = format!(":is({parent})");
+    let mut whole = String::new();
+    for part in split_top(prelude, b',') {
+        if !whole.is_empty() {
+            whole.push_str(", ");
+        }
+        let start = whole.len();
+        let bytes = part.as_bytes();
+        let (mut from, mut at, mut named) = (0, 0, false);
+        while let Some(byte) = bytes.get(at) {
+            match byte {
+                b'"' | b'\'' => at = string_end(bytes, at),
+                b'\\' => at += 2,
+                b'&' => {
+                    whole.push_str(part.get(from..at).unwrap_or_default());
+                    whole.push_str(&parent);
+                    if whole.len() > LONGEST_SELECTOR {
+                        return None;
+                    }
+                    named = true;
+                    at += 1;
+                    from = at;
+                }
+                _ => at += 1,
+            }
+        }
+        whole.push_str(part.get(from..).unwrap_or_default().trim_end());
+        if !named {
+            whole.insert(start, ' ');
+            whole.insert_str(start, &parent);
+        }
+        if whole.len() > LONGEST_SELECTOR {
+            return None;
+        }
+    }
+    Some(whole)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Key {
     Id(String),
@@ -573,14 +614,14 @@ impl Sheet {
             }
             return;
         }
-        let selector = match parent {
-            Some(parent) if prelude.contains('&') => {
-                prelude.replace('&', &format!(":is({parent})"))
-            }
-            Some(parent) => format!(":is({parent}) {prelude}"),
-            None => prelude.to_owned(),
-        };
-        self.inside(body, screens, Some(&selector));
+        let selector = parent.map_or_else(
+            || Some(prelude.to_owned()),
+            |parent| nested(parent, prelude),
+        );
+        match selector {
+            Some(selector) => self.inside(body, screens, Some(&selector)),
+            None => self.too_deep = true,
+        }
     }
 
     fn moves(&mut self, prelude: &str, body: &str) {

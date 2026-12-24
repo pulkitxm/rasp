@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use scraper::ElementRef;
 
+use super::bundled::bundle_of;
 use super::journal::below;
 use super::languages::{COMMON_WORDS, LANGUAGES};
 use super::makers::{Makers, Place, names_as_output};
@@ -250,7 +251,21 @@ pub(crate) fn classify(
         return (Nature::Built, why, BTreeMap::new());
     }
     if !tracked.is_empty() {
-        return (Nature::Itself(tracked), String::new(), makers.parts);
+        let mut parts = makers.parts;
+        for page in pages {
+            let Some(bundle) = bundle_of(page) else {
+                continue;
+            };
+            let path = below(root, &page.display);
+            if path.parent() == Some(folder) {
+                let why = format!("{} loads {bundle}, which a bundler names", page.display);
+                return (Nature::Built, why, BTreeMap::new());
+            }
+            _ = parts
+                .entry(path)
+                .or_insert_with(|| "the bundler that names its scripts".to_owned());
+        }
+        return (Nature::Itself(tracked), String::new(), parts);
     }
     if project.is_some() && is_ignored(folder, top) {
         return (Nature::Built, "git ignores it".to_owned(), BTreeMap::new());

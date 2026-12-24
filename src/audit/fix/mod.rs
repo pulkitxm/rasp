@@ -1,5 +1,6 @@
 mod aria;
 mod assets;
+mod bundled;
 mod edit;
 mod image_size;
 mod journal;
@@ -159,8 +160,10 @@ pub(crate) fn refuse_without_build(folders: &[Folder], root: &Path, web: &WebCon
         return Ok(());
     };
     let folder = &home.folder;
-    let hint = build_command(&folder.dir, root).unwrap_or_else(|| "npm run build".into());
-    let hint = format!("\"{}\"", hint.replace('"', "\\\""));
+    let hint = build_command(&folder.dir, root).map_or_else(
+        || "with the command that builds it".to_owned(),
+        |hint| format!("\"{}\"", hint.replace('"', "\\\"")),
+    );
     bail!(
         "{} looks like a built folder ({}), so rasp has to build it again to check its fixes; pass --build {hint}, or set build under [audit.web] in rasp.toml, or use --dry-run to see the fixes it would make; if its pages are written by hand, set built = false there",
         super::discover::relative(&folder.dir, root),

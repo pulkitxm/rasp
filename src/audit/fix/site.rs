@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use rayon::prelude::*;
 use scraper::{ElementRef, Selector};
 
@@ -147,9 +147,8 @@ impl Site {
                 if !seen.insert(path.clone()) {
                     continue;
                 }
-                let Ok(bytes) = std::fs::read(&path) else {
-                    continue;
-                };
+                let bytes = std::fs::read(&path)
+                    .with_context(|| format!("cannot read {}", relative(&path, root)))?;
                 let foreign = std::str::from_utf8(&bytes).is_err();
                 let page = Page::parse(
                     &relative(&path, root),

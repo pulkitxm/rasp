@@ -1978,6 +1978,20 @@ done
     }
 
     #[test]
+    fn a_stop_puts_the_files_back_before_it_waits_for_chrome() {
+        let dir = setup("0.95", "1");
+        let slow = FAKE.replace(
+            "echo x >>",
+            "if grep -q defer \"$page\"; then trap '' TERM; kill -TERM $PPID; sleep 1; cp \"$page\" \"$here/seen\"; sleep 1; exit; fi\necho x >>",
+        );
+        write(dir.path(), "fake", slow);
+        let output = run(&dir);
+        assert_eq!(output.status.code(), None, "{}", said(&output));
+        assert_eq!(read(dir.path(), "seen"), PAGE, "{}", said(&output));
+        assert_eq!(read(dir.path(), "site/index.html"), PAGE);
+    }
+
+    #[test]
     fn a_fix_that_lowers_a_score_is_undone_and_the_others_stay() {
         for (speed, access, gone, kept, reason) in [
             (
@@ -3357,8 +3371,10 @@ fn a_run_that_is_asked_to_stop_puts_the_files_back() {
         let late = read(dir.path(), "late");
         assert!(late.contains("noopener"), "{late}");
         write(dir.path(), "src/index.html", &late);
-        assert!(next().contains("so rasp put 1 file back"), "{signal}");
-        assert_eq!(read(dir.path(), "src/index.html"), page, "{signal}");
+        let text = next();
+        assert!(!text.contains("so rasp put"), "{signal}: {text}");
+        assert_eq!(read(dir.path(), "src/index.html"), late, "made by hand");
+        write(dir.path(), "src/index.html", &page);
         std::fs::remove_file(dir.path().join("late")).unwrap();
     }
 }
@@ -3761,4 +3777,232 @@ fn a_build_that_asks_on_the_terminal_does_not_wait_for_ever() {
         text.contains("waits for an answer on the terminal"),
         "{text}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_leaves_something_running_does_not_hold_rasp() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    let started = std::time::Instant::now();
+    let output = rasp(
+        dir.path(),
+        &[
+            "dist",
+            "--static-only",
+            "--fix",
+            "--build",
+            "cp src/index.html dist/; sleep 40 </dev/null & true",
+        ],
+        &[],
+    );
+    assert!(started.elapsed().as_secs() < 30, "{}", said(&output));
+    assert!(said(&output).contains("1 fix made"), "{}", said(&output));
+}
+
+#[test]
+fn a_fix_that_renames_a_large_stylesheet_stays() {
+    let large = format!(
+        "@font-face{{font-family:Acme;src:url(acme.woff2)}}\nbody{{font-family:Acme}}\n{}",
+        ".a{color:red}\n".repeat(12_000)
+    );
+    let source = whole(
+        "<link rel=\"stylesheet\" href=\"a-NAME.css\">\n",
+        "<p>x</p>",
+    );
+    let page = source.replace("NAME", "one1one1");
+    let dir = built(&[("src/index.html", &source), ("src/a.css", &large)], &page);
+    write(dir.path(), "dist/a-one1one1.css", &large);
+    write(dir.path(), "dist/acme.woff2", "x");
+    let build = "rm -f dist/a-*.css; name=one1one1; if grep -q font-display src/a.css; then name=two2two2; fi; cp src/a.css dist/a-$name.css; sed s/NAME/$name/ src/index.html > dist/index.html";
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    let css = read(dir.path(), "src/a.css");
+    assert!(css.contains("font-display:swap"), "{}", said(&output));
+    assert!(said(&output).contains("two2two2.css"), "{}", said(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_committed_fix_in_a_file_with_brackets_stays() {
+    let page = whole("", LINK);
+    let dir = built(
+        &[("src/[i]ndex.html", &page), ("src/index.html", "x\n")],
+        &page,
+    );
+    let build = "cp 'src/[i]ndex.html' dist/index.html; if grep -q noopener dist/index.html; then kill -9 $PPID; fi";
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", build],
+        &[],
+    );
+    assert_eq!(output.status.code(), None, "{}", said(&output));
+    let edited = read(dir.path(), "src/[i]ndex.html");
+    assert!(edited.contains("noopener"), "{}", said(&output));
+    track(dir.path());
+    git(dir.path(), &["commit", "-qm", "x"]);
+    write(dir.path(), "src/index.html", "y\n");
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", "false"],
+        &[],
+    );
+    assert!(
+        said(&output).contains("committed since"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), "src/[i]ndex.html"), edited);
+}
+
+#[test]
+fn a_list_of_nested_selectors_stays_below_its_parent() {
+    let page = |css: &str| {
+        whole(
+            &format!("<style>\nimg{{max-width:100%}}\n{css}\n</style>\n"),
+            "<img src=\"a.png\" alt=\"x\">",
+        )
+    };
+    for (css, sized) in [
+        (".card { svg, img { width: 100%; height: auto } }", false),
+        (".card { &:hover, img { height: auto } }", false),
+        (".card { p, & img { height: auto } }", false),
+        ("body { svg, img { height: auto } }", true),
+        ("img { .x, & { height: auto } }", true),
+    ] {
+        let page = page(css);
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        let now = read(dir.path(), "site/index.html");
+        assert_eq!(
+            now.contains("width=\"300\""),
+            sized,
+            "{css}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn deep_nesting_and_many_fonts_take_little_time() {
+    use std::fmt::Write as _;
+
+    let deep = format!("a{{{}width:1px{}}}", "& &{".repeat(45), "}".repeat(45));
+    let mut fonts = String::new();
+    for number in 0..1500 {
+        write!(fonts, "@font-face{{font-family:F{number};src:url(f{number}.woff2)}}.f{number}{{font-family:F{number}}}").unwrap();
+    }
+    for css in [deep, fonts] {
+        let page = whole(
+            &format!("<style>{css}</style>\n"),
+            "<img src=\"a.png\" alt=\"x\">",
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let started = std::time::Instant::now();
+        let output = rasp(
+            dir.path(),
+            &["site", "--static-only", "--fix", "--dry-run"],
+            &[],
+        );
+        assert!(started.elapsed().as_secs() < 20, "{}", said(&output));
+        assert!(output.status.code().is_some(), "{}", said(&output));
+    }
+}
+
+#[test]
+fn code_and_comments_are_no_source_and_the_real_tag_is_found() {
+    let image = "<img src=\"/a.png\" title=\"A fox\">";
+    let after_comment =
+        format!("---\n---\n{{true && (\n  // the hero\n  /* big */\n  {image}\n)}}\n");
+    let stray = format!("It`s an example `{image}` here.\n\n{image}\n");
+    let listed = format!("Write `{image}` here.\n\n- item\n\n    {image}\n");
+    let fenced =
+        format!("1. Do\n   ````html\n   {image}\n   ```\n   {image}\n   ````\n\n{image}\n");
+    let escaped = format!("A \\` tick {image} and `x`\n");
+    let marked =
+        format!("\u{feff}---\nconst s = `<img src=\"/b.png\" title=\"Bird\">`;\n---\n{image}\n");
+    for (path, source, line) in [
+        ("src/pages/index.astro", &after_comment, 6),
+        ("src/pages/index.astro", &marked, 4),
+        ("src/pages/index.md", &listed, 5),
+        ("src/pages/index.md", &fenced, 8),
+        ("src/pages/index.md", &escaped, 1),
+    ] {
+        let page = whole("", &format!("<p>{image}</p>"));
+        let dir = built(&[(path, source)], &page);
+        let output = proposed(&dir, "dist");
+        let lines: Vec<u64> = report(&output)["fixes"]["repairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|repair| repair["file"] == path)
+            .filter_map(|repair| repair["line"].as_u64())
+            .collect();
+        assert!(!lines.is_empty(), "{source}: {}", said(&output));
+        assert!(
+            lines.iter().all(|at| *at == line),
+            "{source}: {lines:?}: {}",
+            said(&output)
+        );
+    }
+    let page = whole("", &format!("<p>{image}</p>"));
+    let dir = built(&[("src/pages/index.md", &stray)], &page);
+    let output = proposed(&dir, "dist");
+    let diff = report(&output)["fixes"]["diff"].to_string();
+    assert!(!diff.contains("+It`s"), "{diff}");
+    let held = format!("---\nconst html = `{image}`;\n---\n<p set:html={{html}} />\n");
+    let dir = built(
+        &[
+            ("src/pages/index.astro", &held),
+            ("src/components/Old.astro", image),
+        ],
+        &page,
+    );
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+}
+
+#[test]
+fn a_page_that_loads_what_a_bundler_names_is_built() {
+    let page = |src: &str| whole(&format!("<script src=\"{src}\"></script>\n"), LINK);
+    let bundled = page("/assets/index-DuzSrAbW.js");
+    let dir = project(&[
+        ("web/index.html", &bundled),
+        ("web/assets/index-DuzSrAbW.js", "x()"),
+        (
+            "frontend/vite.config.js",
+            "export default { build: { outDir: resolve(import.meta.dirname, '..', 'web') } }",
+        ),
+        ("frontend/index.html", &page("/src/m.js")),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["web", "--static-only", "--fix"], &[]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("which a bundler names"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(read(dir.path(), "web/index.html"), bundled);
+    write(dir.path(), "rasp.toml", "[audit.web]\nbuilt = false\n");
+    let output = rasp(dir.path(), &["web", "--static-only", "--fix"], &[]);
+    assert!(said(&output).contains("1 fix made"), "{}", said(&output));
+
+    let own = whole("", LINK);
+    let dir = project(&[
+        ("site/index.html", &own),
+        ("site/demo/index.html", &bundled),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    assert!(said(&output).contains("1 fix made"), "{}", said(&output));
+    assert_eq!(read(dir.path(), "site/demo/index.html"), bundled);
+    assert!(read(dir.path(), "site/index.html").contains("noopener"));
 }

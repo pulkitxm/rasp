@@ -87,19 +87,44 @@ pub(crate) fn without_comments(css: &str) -> String {
 const ICON_FONT: &str = "an icon font would show its letters while it loads";
 const GENERATED: &str = "its stylesheet says that it is generated";
 
-fn names_of(lower: &str, family: &str) -> Vec<String> {
-    let family = family.to_ascii_lowercase();
-    let mut names = Vec::new();
-    for piece in lower.split([';', '{', '}']) {
-        if let Some((name, value)) = piece.split_once(':')
-            && name.trim().starts_with("--")
-            && value.contains(&family)
-        {
-            names.push(format!("var({}", name.trim()));
-        }
+#[derive(Debug, Default)]
+struct FontUses {
+    names: Vec<(String, String)>,
+    rules: Vec<(String, String)>,
+}
+
+impl FontUses {
+    fn of(css: &str) -> Self {
+        let lower = css.to_ascii_lowercase();
+        let names = lower
+            .split([';', '{', '}'])
+            .filter_map(|piece| piece.split_once(':'))
+            .filter(|(name, _)| name.trim().starts_with("--"))
+            .map(|(name, value)| (format!("var({}", name.trim()), value.to_owned()))
+            .collect();
+        let rules = css
+            .split('}')
+            .filter_map(|piece| piece.rsplit_once('{'))
+            .filter(|(selector, _)| !selector.to_ascii_lowercase().contains("@font-face"))
+            .map(|(selector, body)| (selector.to_owned(), body.to_ascii_lowercase()))
+            .filter(|(_, body)| body.contains("font"))
+            .collect();
+        Self { names, rules }
     }
-    names.push(family);
-    names
+
+    fn rules_for(&self, family: &str) -> impl Iterator<Item = &(String, String)> {
+        let family = family.to_ascii_lowercase();
+        let mut names: Vec<String> = self
+            .names
+            .iter()
+            .filter(|(_, value)| value.contains(&family))
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.push(family);
+        self.rules
+            .iter()
+            .filter(move |(_, body)| sets_family(body, &names))
+    }
 }
 
 fn sets_family(body: &str, names: &[String]) -> bool {
@@ -111,22 +136,12 @@ fn sets_family(body: &str, names: &[String]) -> bool {
     })
 }
 
-fn only_for_icons(lower: &str, family: &str) -> bool {
-    let names = names_of(lower, family);
+fn only_for_icons(fonts: &FontUses, family: &str) -> bool {
     let mut used = false;
-    let pieces = lower
-        .split('}')
-        .filter(|piece| names.iter().any(|name| piece.contains(name.as_str())));
-    for piece in pieces {
-        let Some((selector, body)) = piece.rsplit_once('{') else {
-            continue;
-        };
-        if !sets_family(body, &names) || selector.contains("@font-face") {
-            continue;
-        }
+    for (selector, body) in fonts.rules_for(family) {
         used = true;
         let icons = body.contains("liga")
-            || selector.split(',').all(|part| {
+            || selector.to_ascii_lowercase().split(',').all(|part| {
                 part.split_whitespace().last().is_some_and(|last| {
                     [":before", ":after", "icon", "glyph", "symbol", "[class"]
                         .iter()
@@ -158,7 +173,7 @@ fn draws_icons(css: &str) -> bool {
     })
 }
 
-fn slow_faces(css: &str, all: &str) -> Vec<Face> {
+fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
     let found = faces(css);
     let named = found.iter().any(|face| names_icons(&face.family));
     let drawn = draws_icons(css) && !named;
@@ -399,16 +414,9 @@ fn is_symbol(text: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn only_classes(css: &str, family: &str) -> Option<Selector> {
-    let names = names_of(&css.to_ascii_lowercase(), family);
+fn only_classes(uses: &FontUses, family: &str) -> Option<Selector> {
     let mut found: Vec<&str> = Vec::new();
-    for piece in css.split('}') {
-        let Some((selector, body)) = piece.rsplit_once('{') else {
-            continue;
-        };
-        if !sets_family(&body.to_ascii_lowercase(), &names) || selector.contains("@font-face") {
-            continue;
-        }
+    for (selector, _) in uses.rules_for(family) {
         let selector = selector.rsplit([';', '{']).next().unwrap_or_default();
         for part in selector.split(',') {
             let last = part.split_whitespace().last().unwrap_or_default();
@@ -426,8 +434,8 @@ fn only_classes(css: &str, family: &str) -> Option<Selector> {
 }
 
 impl Assets<'_> {
-    fn draws_symbols(&self, css: &str, family: &str) -> bool {
-        only_classes(css, family).is_some_and(|selector| {
+    fn draws_symbols(&self, uses: &FontUses, family: &str) -> bool {
+        only_classes(uses, family).is_some_and(|selector| {
             self.site.pages.iter().any(|entry| {
                 entry.page.elements().any(|element| {
                     matches!(element.value().name(), "i" | "span")
@@ -462,8 +470,7 @@ impl Assets<'_> {
                 .filter(|entry| entry.examined && entry.page.source.contains("@font-face"))
                 .map(|entry| entry.path.clone()),
         );
-        let all = self.all_styles();
-        let lower = all.to_ascii_lowercase();
+        let all = FontUses::of(&self.all_styles());
         paths
             .into_iter()
             .filter(|path| self.only.is_none_or(|only| only.contains(path)))
@@ -472,7 +479,7 @@ impl Assets<'_> {
                 let slow = if text.contains("@font-face") {
                     let css = only_styles(&path, &text);
                     let mut symbols: BTreeMap<String, bool> = BTreeMap::new();
-                    let mut slow = slow_faces(&css, &lower);
+                    let mut slow = slow_faces(&css, &all);
                     for face in slow.iter_mut().filter(|face| face.stays.is_none()) {
                         if *symbols
                             .entry(face.family.clone())
@@ -684,7 +691,7 @@ pub(crate) fn names_icons(text: &str) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{Edit, faces, only_styles, slow_faces};
+    use super::{Edit, FontUses, faces, only_styles, slow_faces};
 
     #[test]
     fn only_a_style_element_holds_css() {
@@ -714,7 +721,7 @@ mod tests {
     fn icon_fonts_comments_and_generated_files_are_left_out() {
         let face = "@font-face{font-family:Acme;src:url(acme.woff2)}";
         let count = |css: &str| {
-            slow_faces(css, &css.to_ascii_lowercase())
+            slow_faces(css, &FontUses::of(css))
                 .iter()
                 .filter(|face| face.stays.is_none())
                 .count()

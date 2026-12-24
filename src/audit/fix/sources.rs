@@ -255,6 +255,14 @@ impl SourceFile {
         }
     }
 
+    fn script(&self) -> &str {
+        if self.dialect == Dialect::Astro {
+            let end = tags::front_matter_end(&self.text);
+            return self.text.get(..end).unwrap_or_default();
+        }
+        &self.text
+    }
+
     pub(crate) fn place(&self, tag: usize) -> Place {
         Place {
             file: self.display.clone(),
@@ -667,15 +675,18 @@ impl Sources {
             return Rc::clone(known);
         }
         let open = format!("<{name}");
-        let hidden_in_script = |file: &SourceFile| {
-            file.dialect == Dialect::Jsx
-                && file
-                    .text
-                    .split(&open)
-                    .skip(1)
-                    .filter(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
-                    .count()
-                    > file.tags.iter().filter(|tag| tag.name == name).count()
+        let opened = |text: &str| {
+            text.split(&open)
+                .skip(1)
+                .filter(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
+                .count()
+        };
+        let hidden_in_script = |file: &SourceFile| match file.dialect {
+            Dialect::Jsx => {
+                opened(&file.text) > file.tags.iter().filter(|tag| tag.name == name).count()
+            }
+            Dialect::Astro => opened(file.script()) > 0,
+            _ => false,
         };
         let found = Rc::new(Talkers {
             files: (0..)
@@ -839,12 +850,12 @@ impl Sources {
             .files
             .iter()
             .filter_map(|at| self.files.get(*at))
-            .map(|file| (&file.display, &file.text));
+            .map(|file| (&file.display, file.script()));
         talkers
             .unread
             .iter()
             .filter_map(|at| self.unread.get(*at))
-            .map(|file| (&file.display, &file.text))
+            .map(|file| (&file.display, file.text.as_str()))
             .chain(scripts)
             .filter(|(_, text)| speaks_of(text, wanted))
             .take(SHOWN)

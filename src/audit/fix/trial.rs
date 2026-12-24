@@ -118,6 +118,33 @@ fn statics(report: &Report) -> Counts {
     counts
 }
 
+fn new_finding(before: &Report, after: &Report) -> Option<String> {
+    let kind = |rule: &str, path: &str| {
+        let ending = Path::new(path).extension()?.to_str()?;
+        (rule == "large-asset").then(|| ending.to_owned())
+    };
+    let by_kind = |report: &Report| {
+        let mut counts = Counts::new();
+        for ((rule, path), count) in statics(report) {
+            let about = kind(&rule, &path).unwrap_or(path);
+            *counts.entry((rule, about)).or_default() += count;
+        }
+        counts
+    };
+    let was = by_kind(before);
+    let (rule, about) = by_kind(after)
+        .into_iter()
+        .find(|(key, count)| *count > was.get(key).copied().unwrap_or_default())
+        .map(|(key, _)| key)?;
+    let known = statics(before);
+    let place = statics(after)
+        .into_keys()
+        .filter(|(own, path)| *own == rule && kind(own, path).as_ref().unwrap_or(path) == &about)
+        .min_by_key(|key| known.contains_key(key))
+        .map_or(about, |(_, path)| path);
+    Some(format!("{place} got a new {rule} finding"))
+}
+
 fn unminified(report: &Report) -> usize {
     report
         .results
@@ -632,15 +659,8 @@ impl<'a> Trial<'a> {
         if let Some(page) = self.signs.pages.difference(&signs.pages).next() {
             return Ok(Some(format!("{page} is gone")));
         }
-        let before = statics(self.first);
-        for ((rule, page), count) in statics(report) {
-            let was = before
-                .get(&(rule.clone(), page.clone()))
-                .copied()
-                .unwrap_or_default();
-            if count > was {
-                return Ok(Some(format!("{page} got a new {rule} finding")));
-            }
+        if let Some(new) = new_finding(self.first, report) {
+            return Ok(Some(new));
         }
         let key = |failure: &Failure| (failure.target.clone(), failure.form_factor);
         let failed: Vec<_> = self.first.failed.iter().map(key).collect();
