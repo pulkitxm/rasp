@@ -498,14 +498,14 @@ fn a_rust_file_that_is_not_utf8_fails_the_run() {
         let errors = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{errors}");
         assert!(
-            errors.contains("error: bad.rs could not be read as UTF-8 text"),
+            errors.contains("error: bad.rs: could not be read as UTF-8 text"),
             "{errors}"
         );
 
         std::fs::remove_file(root.join("bad.rs")).unwrap();
         let (code, printed) = fmt(&root, &["--check"]);
-        assert_eq!(code, Some(0), "{printed}");
-        assert!(printed.contains("warning: README.md"), "{printed}");
+        assert_eq!(code, Some(2), "{printed}");
+        assert!(printed.contains("failed README.md"), "{printed}");
     }
 }
 
@@ -916,7 +916,7 @@ fn a_rust_file_over_the_size_limit_is_named_and_fails_the_check() {
     assert_eq!(printed.matches(reason).count(), 1, "{printed}");
     assert!(printed.contains("big.rs"), "{printed}");
     let (code, printed) = fmt(&root, &[]);
-    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(code, Some(2), "{printed}");
     assert!(printed.contains(reason), "{printed}");
     assert_eq!(
         std::fs::metadata(root.join("big.rs")).unwrap().len(),

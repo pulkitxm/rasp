@@ -353,26 +353,24 @@ fn with_tool(dir: &Path, name: &str, script: &str) -> std::path::PathBuf {
 #[test]
 fn source_that_its_linter_silently_skips_fails() {
     let tools = tempfile::tempdir().unwrap();
-    let swiftlint = with_tool(tools.path(), "swiftlint", "#!/bin/sh\necho '[]'\n");
     let go = with_tool(
         tools.path(),
         "go",
         "#!/bin/sh\necho 'a.go:1:7: illegal UTF-8 encoding' >&2\nexit 1\n",
     );
-    for (name, more) in [
-        ("a.swift", None),
-        ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..]))),
+    for (name, more, code) in [
+        ("a.swift", None, 2),
+        ("a.go", Some(("go.mod", &b"module a\n\ngo 1.21\n"[..])), 1),
     ] {
         let mut files = vec![(name, &b"// Ren\xe9\n"[..])];
         files.extend(more);
         let dir = project(&files);
         let output = command(dir.path(), &["lint"])
-            .env("RASP_SWIFTLINT", &swiftlint)
             .env("RASP_GO", &go)
             .output()
             .unwrap();
         let said = said(&output);
-        assert_eq!(output.status.code(), Some(2), "{name}: {said}");
+        assert_eq!(output.status.code(), Some(code), "{name}: {said}");
         assert!(said.contains(name), "{said}");
     }
 }
