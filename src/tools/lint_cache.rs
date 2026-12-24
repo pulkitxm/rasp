@@ -8,7 +8,7 @@ use serde_yaml_ng::Value as Yaml;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
-use super::tool_key::Key;
+use super::tool_key::{Key, contents};
 use super::{Found, Linter, actions, docker, kotlin, links, shell, step_sources};
 use crate::cache::{Lookup, Pending, ResultCache};
 
@@ -84,6 +84,8 @@ enum State {
     Dir,
     File,
     Content(String),
+    Real(PathBuf),
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,7 +100,7 @@ impl Dependency {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(meta) if content && meta.is_file() => std::fs::read(&path)
+            Ok(meta) if content && meta.is_file() => contents(&path)
                 .map_or(State::Missing, |bytes| {
                     State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
                 }),
@@ -111,8 +113,29 @@ impl Dependency {
         }
     }
 
+    pub(crate) fn real(path: PathBuf) -> Self {
+        let state = std::fs::canonicalize(&path).map_or(State::Missing, State::Real);
+        Self {
+            path,
+            content: false,
+            state,
+        }
+    }
+
+    pub(crate) const fn unknown() -> Self {
+        Self {
+            path: PathBuf::new(),
+            content: false,
+            state: State::Unknown,
+        }
+    }
+
     fn holds(&self) -> bool {
-        Self::observe(self.path.clone(), self.content).state == self.state
+        match &self.state {
+            State::Unknown => false,
+            State::Real(real) => std::fs::canonicalize(&self.path).is_ok_and(|now| now == *real),
+            state => Self::observe(self.path.clone(), self.content).state == *state,
+        }
     }
 }
 
@@ -353,13 +376,19 @@ fn add_uses(value: &Yaml, targets: &mut BTreeSet<String>) {
 }
 
 fn run_by(action: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(action).unwrap_or_default();
+    let text = step_sources::read(action).unwrap_or_default();
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let action: Yaml = serde_yaml_ng::from_str(text).unwrap_or_default();
-    let runs = action.get("runs").and_then(Yaml::as_mapping);
-    let runs = runs.into_iter().flat_map(serde_yaml_ng::Mapping::values);
-    runs.filter_map(|file| file.as_str().map(str::to_owned))
-        .collect()
+    let mut run = Vec::new();
+    for document in serde_yaml_ng::Deserializer::from_str(text) {
+        let Ok(mut action) = Yaml::deserialize(document) else {
+            break;
+        };
+        drop(action.apply_merge());
+        let runs = action.get("runs").and_then(Yaml::as_mapping);
+        let runs = runs.into_iter().flat_map(serde_yaml_ng::Mapping::values);
+        run.extend(runs.filter_map(|file| file.as_str().map(str::to_owned)));
+    }
+    run
 }
 
 fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
@@ -396,6 +425,19 @@ fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 mod tests {
     use super::local_references;
 
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_place_of_an_action_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("w.yml");
+        std::fs::write(&file, "- uses: ./act\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("act")).unwrap();
+        let pipe = dir.path().join("act/action.yml");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        assert!(local_references(dir.path(), &[file]).contains(&pipe));
+    }
+
     #[test]
     fn a_local_action_is_found_in_every_way_yaml_can_name_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -429,6 +471,8 @@ mod tests {
                 "end.js",
             ),
             ("runs:\n  using: docker\n  image: Dockerfile", "Dockerfile"),
+            ("runs: {main: a.js}\n---\nruns: {main: b.js}", "b.js"),
+            ("x: &x {main: c.js}\nruns: {<<: *x}", "c.js"),
         ] {
             std::fs::write(dir.path().join("act/action.yml"), action).unwrap();
             std::fs::write(&file, "- uses: ./act\n").unwrap();

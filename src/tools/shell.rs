@@ -318,9 +318,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut ran = false;
     let links = Links::read(root, &rels);
     for (script, through) in links.through() {
-        let through = through.iter().cloned();
-        let through = through.map(|link| Dependency::observe(link, true));
-        drop(linted.deps.insert(script.to_owned(), through.collect()));
+        let through = through.map_or_else(
+            || vec![Dependency::unknown()],
+            |through| through.iter().cloned().map(Dependency::real).collect(),
+        );
+        drop(linted.deps.insert(script.to_owned(), through));
     }
     for (chunk, beside) in grouped(&links, &rels) {
         match check(root, chunk, &beside, Flow::Followed) {

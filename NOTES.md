@@ -4,7 +4,7 @@ Decisions of this lane, each made without asking:
 
 - `wide-tools-g4` continues `wide-tools-g3`, which already holds `wide-tools`, `wide-tools-g2` and `wide-tools-clang`. The work on Checkstyle and PMD stays on `wide-tools-java-g3`, which has a pull request of its own.
 - Commits carry the git identity of the machine they were made on, as the lane asks.
-- With more than 256 scripts, ShellCheck gets the scripts that a batch reads from other batches as further inputs. They are found by the end of the path on a line with `source` or `.`. Of more than 64 that fit, the ones the path names from the script and from the root are taken, and up to 64 of the nearest. A script behind a symbolic link is found through the link. A batch whose command would be too long is halved, down to 32 scripts, and then takes as many as fit.
+- With more than 256 scripts, ShellCheck gets the scripts that a batch reads from other batches as further inputs. They are found by the end of the path on a line with `source` or `.`. Of more than 64 that fit, the ones the path names from the script and from the root are taken, and up to 64 of the nearest. A script behind a symbolic link is found through the link. The cache of ShellCheck keeps where each path of a `source` line leads, so it sees a link that comes, goes or points elsewhere. A batch whose command would be too long is halved, down to 32 scripts, and then takes as many as fit.
 - The cache of actionlint covers the scripts that a step reads. They are read from the lines of the workflow and from its parsed YAML, and nothing is kept for a workflow that is not valid YAML, that names more than 20,000 paths on such lines or that names a script of more than 16 MiB. Only regular files are read: a step may name a device or a pipe.
 - The result cache is off for ShellCheck and actionlint when `SHELLCHECK_OPTS` names files that rasp does not list. `.editorconfig` is part of the key for ShellCheck, which reads `shellcheck.*` settings from it since 0.12.0.
 - A `dart analyze` that ends with an error is split like one that needs too much memory, so one file is named and the others keep their findings. When no run of Dart works, the linter fails as a whole.
@@ -12,6 +12,7 @@ Decisions of this lane, each made without asking:
 
 Known and left as they are:
 
+- With `source-path=SCRIPTDIR`, a script that is read by another looks up its own `source` lines from the folder of the other. The cache of ShellCheck does not see a symbolic link in that folder that points elsewhere.
 - A file that hadolint, ktlint, mago, RuboCop, SwiftLint, tflint, Clippy, `go vet` or lychee could not check is a warning, and `rasp lint .` exits 0. The honest-safe lane changes it.
 - The known list has no `files` for a lost finding, because the report of the gate names at most five places for each rule.
 - ShellCheck reads a script again for each script that sources it. More than 256 scripts that source each other in many ways take as long as ShellCheck does over all of them, which can be minutes. rasp 0.1.6 was faster there because it did not follow scripts across batches and gave false SC1091 and SC2154 findings.

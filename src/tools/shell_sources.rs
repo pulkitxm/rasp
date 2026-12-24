@@ -26,7 +26,7 @@ pub(super) struct Sources<'a> {
 }
 
 #[derive(Default)]
-struct Personal {
+pub(super) struct Personal {
     folders: Vec<String>,
     has_options: bool,
     configs: Vec<PathBuf>,
@@ -34,7 +34,7 @@ struct Personal {
 }
 
 impl Personal {
-    fn read() -> Self {
+    pub(super) fn read() -> Self {
         let home = std::env::home_dir();
         let shared = std::env::var_os("XDG_CONFIG_HOME")
             .or_else(|| std::env::var_os("APPDATA").filter(|_| cfg!(windows)))
@@ -152,6 +152,21 @@ impl<'a> Sources<'a> {
         }
         reached
     }
+}
+
+pub(super) fn folders(personal: &Personal, root: &Path, script: &str, text: &str) -> Vec<String> {
+    let config = configured(&personal.configs, root, script)
+        + &from_editor(personal.editor.as_deref(), root, script);
+    let settings = config
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'));
+    let named = named_paths(settings.chain(text.lines().filter_map(directive)));
+    named
+        .iter()
+        .chain(&personal.folders)
+        .map(|folder| from_script(script, folder))
+        .map(|folder| folder.to_string_lossy().replace('\\', "/"))
+        .collect()
 }
 
 fn looked_up(path: &Path, folders: &BTreeSet<PathBuf>) -> Vec<PathBuf> {

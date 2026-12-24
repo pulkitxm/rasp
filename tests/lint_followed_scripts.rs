@@ -201,6 +201,40 @@ fn a_link_that_points_to_another_script_is_seen() {
     std::fs::remove_file(root.join("env.sh")).unwrap();
     std::os::unix::fs::symlink("lib/b.sh", root.join("env.sh")).unwrap();
     assert_ne!(lint(&root, Some(&cache), ""), []);
+    std::fs::remove_file(root.join("env.sh")).unwrap();
+    assert_ne!(lint(&root, Some(&cache), ""), []);
+    std::os::unix::fs::symlink("lib/a.sh", root.join("env.sh")).unwrap();
+    assert_eq!(lint(&root, Some(&cache), ""), []);
+    write(&root, "lib/a.inc", "#!/bin/sh\nexport v=1\n");
+    std::fs::remove_file(root.join("env.sh")).unwrap();
+    std::os::unix::fs::symlink("lib/a.inc", root.join("env.sh")).unwrap();
+    assert_ne!(lint(&root, Some(&cache), ""), []);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_source_path_or_through_a_folder_is_seen() {
+    let (dir, root) = project();
+    let cache = dir.path().join("cache");
+    write(&root, "src/a.sh", "#!/bin/sh\nexport v=1\n");
+    write(&root, "src/b.sh", "#!/bin/sh\nexport w=1\n");
+    write(&root, ".shellcheckrc", "source-path=lib\n");
+    write(&root, "lib/README", "");
+    write(&root, "bin/run.sh", "#!/bin/sh\n. env.sh\necho \"$v\"\n");
+    let link = |to: &str, at: &str| {
+        drop(std::fs::remove_file(root.join(at)));
+        std::os::unix::fs::symlink(to, root.join(at)).unwrap();
+    };
+    link("../src/a.sh", "lib/env.sh");
+    assert_eq!(lint(&root, Some(&cache), ""), []);
+    link("../src/b.sh", "lib/env.sh");
+    assert_ne!(lint(&root, Some(&cache), ""), []);
+
+    write(&root, "bin/run.sh", "#!/bin/sh\n. ./up/a.sh\necho \"$v\"\n");
+    link("gone", "up");
+    assert_ne!(lint(&root, Some(&cache), ""), []);
+    link("src", "up");
+    assert_eq!(lint(&root, Some(&cache), ""), []);
 }
 
 #[cfg(unix)]

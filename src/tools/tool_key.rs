@@ -151,9 +151,9 @@ impl Key {
         reject: impl Fn(&Path, &[u8]) -> bool,
     ) -> Option<u128> {
         for candidate in std::mem::take(&mut self.candidates) {
-            if candidate.is_file()
-                && let Ok(bytes) = std::fs::read(&candidate)
-            {
+            if candidate.is_dir() {
+                self.parts.push(format!("{}/", candidate.display()));
+            } else if let Some(bytes) = contents(&candidate) {
                 if reject(&candidate, &bytes) {
                     return None;
                 }
@@ -166,6 +166,15 @@ impl Key {
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
+    }
+}
+
+pub(crate) fn contents(path: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path).ok()?;
+    match meta.len() {
+        _ if !meta.is_file() => None,
+        0 => Some(Vec::new()),
+        _ => std::fs::read(path).ok(),
     }
 }
 
