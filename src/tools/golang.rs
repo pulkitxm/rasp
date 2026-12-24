@@ -117,6 +117,7 @@ impl Module<'_> {
 }
 
 const COMPILE: &str = "govet/compile";
+const NOTHING_BUILT: &str = "matched no packages";
 pub(super) const TIDY: &str = "go mod tidy";
 
 #[derive(Default)]
@@ -566,6 +567,7 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut found = Vec::new();
     let mut failures = Vec::new();
     let mut unread = Vec::new();
+    let mut unreadable = Vec::new();
     for dir in module_roots(files) {
         let mut module = Module {
             go: &go,
@@ -582,6 +584,14 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         let vetted = match vetted {
             Ok(vetted) if vetted.is_whole() => vetted,
             Ok(vetted) => partial::vet_importers(&module, files, vetted),
+            Err(error) if error.to_string().contains(NOTHING_BUILT) => {
+                let (found, failed) = loose::vet_module(root, &dir, files);
+                unreadable.extend(failed);
+                Vetted {
+                    found,
+                    broken: None,
+                }
+            }
             Err(error) => partial::vet(&module, files, &error),
         };
         found.extend(
@@ -620,7 +630,8 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         }
     };
     let vet = failures.into_iter().map(failure(Linter::Govet.tool()));
-    linted.failed = vet.chain(unread.into_iter().map(failure(TIDY))).collect();
+    let tidy = unread.into_iter().map(failure(TIDY));
+    linted.failed = vet.chain(unreadable).chain(tidy).collect();
     linted
 }
 

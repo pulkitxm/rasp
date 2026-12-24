@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::partial::{covering, shown};
-use super::{Found, is_go, reported};
+use super::{Found, is_go, package_dirs, reported};
 use crate::tools::{FileFailure, Linter};
 
 type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
@@ -90,10 +90,9 @@ fn vet_folder(
     (reported(root, dir, findings), failed)
 }
 
-pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
-    let vetted: Vec<_> = folders(files)
+fn vet_folders(root: &Path, folders: Folders<'_>) -> (Vec<Found>, Vec<FileFailure>) {
+    let vetted: Vec<_> = folders
         .into_par_iter()
-        .filter(|(dir, _)| !is_left_out(root, dir))
         .map(|(dir, files)| vet_folder(super::platform(), root, dir, &files))
         .collect();
     let (found, failed): (Vec<_>, Vec<_>) = vetted.into_iter().unzip();
@@ -101,6 +100,29 @@ pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailur
         found.into_iter().flatten().collect(),
         failed.into_iter().flatten().collect(),
     )
+}
+
+pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
+    let mut folders = folders(files);
+    folders.retain(|dir, _| !is_left_out(root, dir));
+    vet_folders(root, folders)
+}
+
+pub(super) fn vet_module(
+    root: &Path,
+    module: &Path,
+    files: &[PathBuf],
+) -> (Vec<Found>, Vec<FileFailure>) {
+    let dirs = package_dirs(files);
+    let mut folders = Folders::new();
+    for file in files.iter().filter(|file| is_go(&name(file))) {
+        if let Some(dir) = file.parent()
+            && dirs.contains(&(module, dir))
+        {
+            folders.entry(dir).or_default().push(file);
+        }
+    }
+    vet_folders(root, folders)
 }
 
 pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {

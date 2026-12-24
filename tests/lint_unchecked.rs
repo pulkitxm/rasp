@@ -529,6 +529,27 @@ fn a_project_reached_through_a_link_keeps_its_paths() {
     );
 }
 
+#[test]
+fn a_module_with_nothing_to_build_here_is_checked_file_by_file() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let tools = "//go:build tools\n\npackage tools\n\nimport _ \"fmt\"\n";
+    let mut files = vec![
+        ("go.mod", "module example.com/tools\n\ngo 1.21\n"),
+        ("tools.go", tools),
+    ];
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    let report = Project::new(&files).lint(&env);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    files.push(("b/a.go", "//go:build tools\n\npackage b\n\nfunc {\n"));
+    let report = Project::new(&files).lint(&env);
+    assert_eq!(report.rules, ["b/a.go:5 govet/compile"]);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+}
+
 fn loose_files() -> Vec<(&'static str, String)> {
     let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
     vec![
