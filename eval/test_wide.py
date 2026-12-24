@@ -489,6 +489,11 @@ class ReportTest(unittest.TestCase):
             wide_report.markdown(summary),
         )
 
+    def test_results_mix_only_when_their_settings_have_the_same_value(self):
+        self.assertEqual(wide_report.one([10.0, 10], "limit_s", "linux"), 10)
+        with self.assertRaisesRegex(SystemExit, "different limit_s: 10 and 5"):
+            wide_report.one([10, 10, 5], "limit_s", "linux")
+
     def test_a_warm_run_says_whether_the_tool_had_a_cache(self):
         rows = wide_report.compare(
             [

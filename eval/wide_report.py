@@ -228,10 +228,12 @@ def progress(group, seconds):
 
 
 def one(values, what, runner):
-    distinct = {json.dumps(value, sort_keys=True) for value in values}
-    if len(distinct) != 1:
-        raise SystemExit(f"{runner} mixes results with different {what}: {distinct}")
-    return json.loads(distinct.pop())
+    other = next((value for value in values if value != values[0]), None)
+    if other is not None:
+        raise SystemExit(
+            f"{runner} mixes results with different {what}: {values[0]} and {other}"
+        )
+    return values[0]
 
 
 def summarize(results, planned):
