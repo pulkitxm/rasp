@@ -1524,7 +1524,7 @@ fn resizes(script: &str) -> bool {
                 r"|\.(?:cssText|insertRule|adoptedStyleSheets|attributeStyleMap|setProperty|replaceSync)\b",
                 r"|\.(?:css|width|height|animate)\(",
                 r#"|\[\s*["'`](?:max|min)?(?:[wW]idth|[hH]eight)["'`]\s*\]\s*=[^=]"#,
-                r#"|\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`]style"#,
+                r#"|\b(?:createElement|jsxs?|jsxDEV)\)?\(\s*["'`](?i:style)"#,
                 r"|<style|\bpreinit\b|::slotted|:host\b|\.innerHTML\b.*\bstyle=",
                 r#"|setAttribute\(\s*["'`](?:style|width|height)"#,
             ))
@@ -1815,6 +1815,7 @@ fn reaches_inside(script: &Script) -> bool {
             r"\.(?:childNodes|(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling)\b",
             r"|\b(?:extract|surround)Contents\b|\.children(?:\[|\.item\b)",
             r"|(?:\.\.\.|\b(?:from|call|apply)\()[\w$.]+\.children\b",
+            r"|\.(?:append|prepend|before|after|appendChild)\([^()]*\.(?:parentElement|parentNode|offsetParent)\)",
         ),
     )
 }
@@ -1932,11 +1933,10 @@ fn acts_on(
                         if name.starts_with("on") {
                             return says(code, "this") || says(code, "event");
                         }
-                        let own = !matches!(name, "alt" | "class" | "id" | "src" | "style");
-                        own && (selected(name)
+                        selected(name)
                             || name
                                 .strip_prefix("data-")
-                                .is_some_and(|key| named(&data_key(key))))
+                                .is_some_and(|key| named(&data_key(key)))
                     })
             })
 }

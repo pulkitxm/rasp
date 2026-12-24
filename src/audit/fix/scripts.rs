@@ -375,7 +375,7 @@ fn has_text_in(scripts: &[Rc<Script>]) -> bool {
     any(&FETCHES, r"\bfetch\b|\bXMLHttpRequest\b")
         && any(
             &READS,
-            r"\.text\(\)|\bresponseText\b|\bresponseXML\b|\.response\b",
+            r"\.text\s*\(\s*\)|\bresponseText\b|\bresponseXML\b|\.response\b",
         )
         && any(
             &WRITES,
@@ -405,6 +405,7 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str, off: bool) -> bool 
                 || attribute
                     .strip_prefix("data-")
                     .is_some_and(|key| says(&data_key(key)))
+                || attribute.starts_with("aria-") && says(&data_key(attribute))
         }
         None if name.starts_with('#') => {
             let any = |sets: fn(&Script) -> bool| scripts.iter().any(|script| sets(script));

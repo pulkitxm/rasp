@@ -4766,6 +4766,7 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             "document.querySelector(\"[data-other]\").src=u",
             true,
         ),
+        ("", "document.querySelector(\"[alt=x]\").src=u", false),
         ("data-main", "console.log(\"[data-main]\")", true),
     ] {
         let page = whole(
