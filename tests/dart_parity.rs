@@ -116,6 +116,94 @@ fn fmt_matches_dart_format() {
     }
 }
 
+#[test]
+fn fmt_of_many_files_matches_dart_format() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let (_expected_dir, expected) = project();
+    let names: Vec<String> = (0..80)
+        .map(|index| format!("lib/part{}/f{index}.dart", index % 3))
+        .collect();
+    for (index, name) in names.iter().enumerate() {
+        for root in [&root, &expected] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = format!(
+                "void  f{index}( ) {{ print(\"aaaaaaaaaaaaaaaaaaaa\", \"é😀 {index}\"); }}\n"
+            );
+            std::fs::write(path, text).unwrap();
+        }
+    }
+    let output = rasp(&root, &dart, &["fmt", "lib"]);
+    assert!(output.status.success(), "{output:?}");
+    let official = Command::new(&dart)
+        .args(["format", "--language-version=3.10", "lib"])
+        .current_dir(&expected)
+        .output()
+        .unwrap();
+    assert!(official.status.success(), "{official:?}");
+    for name in &names {
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            std::fs::read_to_string(expected.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dart_that_depends_on_the_folder_never_formats_two_folders_at_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const SHIM: &str = r#"#!/bin/sh
+own="// $(basename "$PWD")"
+case "$*" in
+*--output=json*)
+    for path in "$@"; do
+        case "$path" in
+        /*)
+            text=$(cat "$path")
+            [ "$text" = "// new" ] && text=$own
+            printf '{"path":"%s","source":"%s\\n"}\n' "$path" "$text"
+            ;;
+        esac
+    done
+    ;;
+*)
+    text=$(cat)
+    [ "$text" = "// new" ] && text=$own
+    printf '%s\n' "$text"
+    ;;
+esac
+"#;
+    let outside = tempfile::tempdir().unwrap();
+    let dart = outside.path().join("dart");
+    std::fs::write(&dart, SHIM).unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let names: Vec<(&str, String)> = (0..200)
+        .map(|index| {
+            let folder = if index % 3 == 0 { "one" } else { "two" };
+            (folder, format!("{folder}/f{index}.dart"))
+        })
+        .collect();
+    for (_, name) in &names {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "// new\n").unwrap();
+    }
+    let output = rasp(&root, &dart, &["fmt", "."]);
+    assert!(output.status.success(), "{output:?}");
+    for (folder, name) in &names {
+        let got = std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(got, format!("// {folder}\n"), "{name}");
+    }
+}
+
 const FIXABLE: &[(&str, &str)] = &[
     (
         "app/pubspec.yaml",
