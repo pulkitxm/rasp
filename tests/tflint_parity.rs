@@ -439,3 +439,38 @@ fn a_module_in_a_folder_whose_name_starts_with_a_dot_is_linted() {
         assert!(!stdout.contains(".terraform"), "{stdout}");
     }
 }
+
+#[test]
+fn a_module_that_tflint_cannot_load_in_a_dot_folder_keeps_the_findings_of_the_others() {
+    let Some(_) = official() else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    for (name, text) in [
+        ("a/main.tf", "variable \"a\" {}\n"),
+        (
+            ".hidden/main.tf",
+            "module \"n\" {\n  source = \"file:///%%BASE%%/child\"\n}\n",
+        ),
+        (".other/main.tf", "variable \"b\" {}\n"),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise", "."])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for path in ["a/main.tf:1:1: ", ".other/main.tf:1:1: "] {
+        assert!(stdout.contains(path), "{stdout}{stderr}");
+    }
+    assert!(
+        stderr.contains("tflint could not lint .hidden: "),
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
+}

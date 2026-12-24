@@ -357,7 +357,22 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             .partition(|dir| dir.split('/').any(|part| part.starts_with('.')));
         let mut runs: Vec<Result<Linted>> = hidden
             .par_iter()
-            .map(|dir| lint_modules(root, config.as_deref(), Some(dir), &selected, &[dir]))
+            .map(|dir| {
+                lint_modules(root, config.as_deref(), Some(dir), &selected, &[dir]).or_else(
+                    |error| {
+                        if error.is::<super::managed::NotInstalled>() {
+                            return Err(error);
+                        }
+                        let mut linted = Linted::default();
+                        linted.failed.push(FileFailure {
+                            tool: TFLINT.name,
+                            path: (*dir).to_owned(),
+                            reason: format!("{error:#}"),
+                        });
+                        Ok(linted)
+                    },
+                )
+            })
             .collect();
         if !seen.is_empty() {
             runs.push(lint_modules(

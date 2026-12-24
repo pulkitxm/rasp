@@ -264,8 +264,35 @@ pub(crate) struct CheckArgs {
     quiet: bool,
 }
 
+fn names_first(mut args: Vec<OsString>) -> Vec<OsString> {
+    let is_option = |arg: &OsString| arg.as_encoded_bytes().starts_with(b"-");
+    let Some(command) = args.iter().skip(1).position(|arg| !is_option(arg)) else {
+        return args;
+    };
+    let first = command + 2;
+    if !args
+        .get(command + 1)
+        .is_some_and(|name| name == "fmt" || name == "lint")
+    {
+        return args;
+    }
+    let Some(end) = args.iter().skip(first).position(|arg| arg == "--") else {
+        return args;
+    };
+    let mut names = args.split_off(first + end);
+    for name in &mut names {
+        if is_option(name) && name != "-" {
+            let mut path = OsString::from("./");
+            path.push(&name);
+            *name = path;
+        }
+    }
+    drop(args.splice(first..first, names.into_iter().skip(1)));
+    args
+}
+
 pub(crate) fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(names_first(std::env::args_os().collect()));
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -817,11 +844,6 @@ fn extras(raw: Vec<OsString>) -> Extras {
     let mut args = raw.into_iter().peekable();
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--") => {
-                out.rest.push(arg);
-                out.rest.extend(args);
-                break;
-            }
             Some("--staged") => out.staged = true,
             Some("--online") => out.online = true,
             Some("--changed") => out.changed = Some(optional_ref(&mut args)),
@@ -1103,6 +1125,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
+    refuse_lost_names(&setup)?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1144,6 +1167,30 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
+fn refuse_lost_names(setup: &Setup) -> Result<()> {
+    if let Some(path) = lint_targets(setup)
+        .iter()
+        .find(|path| path.is_file() && loses_its_name(path, &setup.root))
+    {
+        bail!(
+            "{} was not linted, because its name is not Unicode",
+            engine::relative(&setup.root, path)
+        );
+    }
+    Ok(())
+}
+
+fn loses_its_name(path: &Path, root: &Path) -> bool {
+    if path.to_str().is_some() || python::is_python(path) {
+        return false;
+    }
+    let shown = PathBuf::from(&*path.to_string_lossy());
+    if oxlint::is_lintable(&shown) {
+        return path.file_name().is_some_and(|name| name.to_str().is_none());
+    }
+    tools::linter(&shown).is_some() && path.strip_prefix(root).unwrap_or(path).to_str().is_none()
+}
+
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
     targets(&setup.extras.rest, &setup.cwd)
 }
@@ -1151,9 +1198,6 @@ fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
 fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = named(rest, cwd);
     targets.retain(|path| path.exists());
-    if targets.is_empty() {
-        targets.push(cwd.to_path_buf());
-    }
     targets
 }
 
@@ -1161,14 +1205,11 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
         if skip_value {
             skip_value = false;
             continue;
         }
-        if text == "--" {
-            continue;
-        }
+        let text = &*arg.to_string_lossy();
         if text.starts_with('-') {
             skip_value = !text.contains('=')
                 && (FORMAT_FLAGS.contains(&text)
@@ -1177,7 +1218,7 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        targets.push(cwd.join(arg));
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -1289,11 +1330,6 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             oxlint.push(arg.clone());
             continue;
         };
-        if text == "--" {
-            ruff.extend(std::iter::once(arg).chain(args.clone()).cloned());
-            oxlint.extend(std::iter::once(arg).chain(args).cloned());
-            break;
-        }
         let (name, inline) = text
             .split_once('=')
             .map_or((text, None), |(name, value)| (name, Some(value)));
@@ -2064,11 +2100,6 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             rest.push(arg);
             continue;
         };
-        if text == "--" {
-            rest.push(arg);
-            rest.extend(args.by_ref());
-            break;
-        }
         let (name, inline) = match text.split_once('=') {
             Some((name, value)) if name.starts_with("--") => {
                 (name.to_owned(), Some(value.to_owned()))
@@ -2318,20 +2349,31 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .invocation
             .as_ref()
             .is_some_and(|invocation| invocation.stdin);
+    let Prepared {
+        ruff_args,
+        overrides,
+        unreadable,
+        ..
+    } = &mut prepared;
+    unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = !prepared.paths.is_empty()
         && prepared
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let (discovered, unread) = if stdin || only_plain_files {
-        (python::Discovered::default(), None)
+    let python::Discovered { mut blocks, others } = if stdin || only_plain_files {
+        python::Discovered::default()
     } else {
-        match python::discovered(&prepared.ruff_args, &prepared.overrides) {
-            Ok(discovered) => (discovered, None),
-            Err(error) => (python::Discovered::default(), Some(error)),
-        }
+        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_else(|error| {
+            python::Discovered::each(
+                &error,
+                &prepared.paths,
+                &prepared.ruff_args,
+                &prepared.overrides,
+            )
+        })
     };
-    let python::Discovered { blocks, others } = discovered;
+    blocks.skip(&prepared.root, &prepared.unreadable);
     let range = flags.span()?;
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
@@ -2358,15 +2400,21 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 }
                 Err(error) => {
                     codes.push(2);
-                    let failed = python_failed(&error, &flags)?;
-                    ruff = summarized.then_some(failed);
+                    if flags.level() >= LogLevel::Error {
+                        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                    }
+                    ruff = summarized.then_some(Ruff {
+                        captured: None,
+                        others: Some(output::Others {
+                            changed: 0,
+                            failed: 1,
+                            files: 1,
+                            duration: std::time::Duration::ZERO,
+                        }),
+                    });
                 }
             }
         }
-    } else if let Some(error) = unread.filter(|_| has_python_blocks(&prepared.paths)) {
-        codes.push(2);
-        let failed = python_failed(&error, &flags)?;
-        ruff = (!flags.diff).then_some(failed);
     }
     if native {
         codes.push(format_web(&prepared, &flags, range, ruff.as_ref(), blocks)?);
@@ -2384,29 +2432,6 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn python_failed(error: &anyhow::Error, flags: &WebFlags) -> Result<Ruff> {
-    if flags.level() >= LogLevel::Error {
-        writeln!(std::io::stderr().lock(), "error: {error:#}")?;
-    }
-    Ok(Ruff {
-        captured: None,
-        others: Some(output::Others {
-            changed: 0,
-            failed: 1,
-            files: 1,
-            duration: std::time::Duration::ZERO,
-        }),
-    })
-}
-
-fn has_python_blocks(paths: &[PathBuf]) -> bool {
-    paths
-        .iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .filter_map(|path| Some((path, std::fs::read_to_string(path).ok()?)))
-        .any(|(path, text)| python::formats_blocks(path, &text))
 }
 
 fn format_python(

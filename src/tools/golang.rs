@@ -165,12 +165,25 @@ fn is_excerpt(line: &str) -> bool {
         || line.trim_start().starts_with("from ")
 }
 
+fn is_remark(line: &str) -> bool {
+    line.split_once(": ").is_some_and(|(_, message)| {
+        message.starts_with("warning: ") || message.starts_with("note: ")
+    })
+}
+
 fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, Option<String>) {
     let mut found: Vec<Found> = Vec::new();
     let mut unread = None;
     let mut heading = None;
+    let mut remark = false;
     for line in lines {
-        if line.starts_with('#') {
+        if line.starts_with(char::is_whitespace) && remark {
+            continue;
+        }
+        remark = is_remark(line);
+        if remark {
+            heading = None;
+        } else if line.starts_with('#') {
             unread = unread.or_else(|| heading.take());
         } else if let Some(error) = compile_error(root, module, line) {
             heading = None;

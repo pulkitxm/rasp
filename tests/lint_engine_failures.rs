@@ -440,3 +440,41 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
     );
     assert!(stdout.contains("incomplete"), "{stdout}");
 }
+
+#[test]
+fn c_warnings_of_a_clean_go_vet_are_not_errors() {
+    let (_dir, root, _) = go_project();
+    let warned = r#"if [ "$1" = vet ]; then
+  echo '# example.com/app' >&2
+  echo "./main.go:7:39: warning: incompatible pointer types initializing 'int *' with an expression of type 'long *' [-Wincompatible-pointer-types]" >&2
+  echo '    7 | long l = 5; int *p = &l;' >&2
+  echo '      |                      ^~' >&2
+  echo './main.go:3:2: warning: "careful here" [-W#warnings]' >&2
+  echo './main.go:2:1: note: expanded from here' >&2
+  echo '1 warning generated.' >&2
+  echo '{}' >&2
+fi
+"#;
+    let go = script(&root, "warning-go", warned);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert!(!stdout.contains("govet/compile"), "{stdout}{stderr}");
+    assert!(!stderr.contains("go vet failed"), "{stdout}{stderr}");
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_c_warning_next_to_a_go_error_is_not_an_error() {
+    let (_dir, root, _) = go_project();
+    let mixed = r#"if [ "$1" = vet ]; then
+  echo '# example.com/app' >&2
+  echo './main.go:7:39: warning: unused variable [-Wunused-variable]' >&2
+  echo 'vet: ./main.go:3:2: undefined: missing' >&2
+  exit 1
+fi
+"#;
+    let go = script(&root, "mixed-go", mixed);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert!(stdout.contains("undefined: missing"), "{stdout}{stderr}");
+    assert!(!stdout.contains("unused variable"), "{stdout}{stderr}");
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+}
