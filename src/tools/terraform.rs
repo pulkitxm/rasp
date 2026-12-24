@@ -375,15 +375,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let mut linted = if shared.is_empty() {
         Linted::default()
     } else {
-        drop(TFLINT.binary()?);
         let config = config_file(root, options)?;
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
         }
-        let seen: Vec<&str> = shared
+        let mut seen: Vec<&str> = shared
             .into_iter()
             .filter(|dir| is_recursed(root, dir))
             .collect();
+        if seen.is_empty() {
+            seen.push("");
+        }
         lint_modules(root, config.as_deref(), false, &selected, &modules, &seen)?
     };
     let ready: Vec<Result<PathBuf>> = own

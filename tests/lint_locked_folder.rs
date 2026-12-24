@@ -40,7 +40,7 @@ fn a_folder_that_lists_but_does_not_open_hides_no_other_finding() {
     std::fs::write(shut.join("inner.sh"), "echo $x\n").unwrap();
     std::fs::write(shut.join("other.sh"), "echo $x\n").unwrap();
     let links = root.join("links");
-    std::fs::create_dir(&links).unwrap();
+    std::fs::create_dir_all(&links).unwrap();
     std::os::unix::fs::symlink("../open.sh", links.join("open.sh")).unwrap();
     set_mode(&links, 0o444);
     set_mode(&shut, 0o444);
