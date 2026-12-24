@@ -1,0 +1,58 @@
+5 1 5 36 UnnecessaryImport 4 Unused import 'java.util.function.Supplier'
+21 18 21 21 UnusedLocalVariable 3 Avoid unused local variables such as 'all'.
+22 55 22 67 UselessParentheses 4 Useless parentheses around `number + 1`.
+22 87 22 99 UselessParentheses 4 Useless parentheses around `number + 1`.
+23 41 23 53 UselessParentheses 4 Useless parentheses around `number + 1`.
+23 55 23 65 UselessParentheses 4 Useless parentheses around `text + 1`.
+23 83 23 93 UselessParentheses 4 Useless parentheses around `text + 1`.
+23 104 23 115 UselessParentheses 4 Useless parentheses around `boxed + 1`.
+24 21 24 32 UselessParentheses 4 Useless parentheses around `boxed + 1`.
+24 43 24 55 UselessParentheses 4 Useless parentheses around `number - 1`.
+25 94 25 106 UselessParentheses 4 Useless parentheses around `number + 1`.
+26 22 26 42 UselessParentheses 4 Useless parentheses around `unknown.size() + 1`.
+26 44 26 59 UselessParentheses 4 Useless parentheses around `wide + number`.
+26 75 26 89 UselessParentheses 4 Useless parentheses around `number + 'a'`.
+26 91 26 109 UselessParentheses 4 Useless parentheses around `names.get(0) + 1`.
+27 72 27 82 UselessParentheses 4 Useless parentheses around `text + 1`.
+27 84 27 100 UselessParentheses 4 Useless parentheses around `unknown + text`.
+33 9 35 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} && {thenBranch};`
+40 9 44 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} && {thenBranch};`
+69 24 69 28 MissingOverride 3 The method 'open()' is missing an @Override annotation.
+73 24 73 29 MissingOverride 3 The method 'typed(String)' is missing an @Override annotation.
+77 24 77 29 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+81 26 81 31 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+81 26 81 31 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+81 26 81 31 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+81 26 81 31 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+85 24 85 27 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+89 20 89 27 MissingOverride 3 The method 'compare(String, String)' is missing an @Override annotation.
+89 35 89 38 FormalParameterNamingConventions 1 The method parameter name 'One' doesn't match '[a-z][a-zA-Z0-9]*'
+93 24 93 28 MissingOverride 3 The method 'Loud()' is missing an @Override annotation.
+107 24 107 28 MethodNamingConventions 1 The instance method name 'Loud' doesn't match '[a-z][a-zA-Z0-9]*'
+117 24 117 28 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+118 13 118 23 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+121 24 121 32 MissingOverride 3 The method 'finalize()' is missing an @Override annotation.
+122 13 122 23 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+126 18 126 28 ClassNamingConventions 1 The class name 'case_plain' doesn't match '[A-Z][a-zA-Z0-9]*'
+130 18 130 29 ClassNamingConventions 1 The class name 'case_static' doesn't match '[A-Z][a-zA-Z0-9]*'
+133 13 133 23 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+137 11 137 21 ClassNamingConventions 1 The class name 'case_inner' doesn't match '[A-Z][a-zA-Z0-9]*'
+140 13 140 23 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+145 7 145 22 ClassNamingConventions 1 The class name 'tests_inherited' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+149 7 149 18 ClassNamingConventions 1 The class name 'tests_again' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+153 16 153 26 ClassNamingConventions 1 The class name 'tests_base' doesn't match '[A-Z][a-zA-Z0-9]*'
+156 9 156 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+160 7 160 18 ClassNamingConventions 1 The class name 'Runs_nested' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+167 7 167 21 ClassNamingConventions 1 The class name 'Runs_interface' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+171 11 171 24 ClassNamingConventions 1 The interface name 'Runs_contract' doesn't match '[A-Z][a-zA-Z0-9]*'
+173 18 173 22 MethodNamingConventions 1 The JUnit Jupiter test method name 'Runs' doesn't match '[a-z][a-zA-Z0-9]*'
+174 9 174 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+178 7 178 16 ClassNamingConventions 1 The class name 'cases_old' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+179 17 179 26 MethodNamingConventions 1 The JUnit 3 test method name 'test_name' doesn't match 'test[A-Z0-9][a-zA-Z0-9]*'
+180 9 180 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+184 9 184 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+188 7 188 18 ClassNamingConventions 1 The class name 'cases_older' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+189 17 189 27 MethodNamingConventions 1 The JUnit 3 test method name 'test_other' doesn't match 'test[A-Z0-9][a-zA-Z0-9]*'
+190 9 190 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+193 10 193 21 MethodNamingConventions 1 The instance method name 'test_hidden' doesn't match '[a-z][a-zA-Z0-9]*'
+194 9 194 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.

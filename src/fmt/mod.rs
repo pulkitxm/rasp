@@ -799,9 +799,6 @@ fn selected(request: &Request<'_>, resolver: &Resolver) -> Result<Files> {
             Kind::External(crate::tools::Formatter::Ktlint) => {
                 crate::tools::readable(request.root, path, "ktlint")
             }
-            Kind::External(crate::tools::Formatter::GoogleJavaFormat) => {
-                crate::tools::readable(request.root, path, "google-java-format")
-            }
             _ => true,
         })
         .collect())
@@ -1008,7 +1005,7 @@ fn cached(
             format!("{kind:?}{:?}{blocks}", settings.options).as_bytes()
         )
     );
-    let counts_are_enough = !mode.write && !mode.diff;
+    let counts_are_enough = mode.saves.is_none() && !mode.diff;
     let mut fresh = None;
     let known = results.get_valid_or_compute(
         path,

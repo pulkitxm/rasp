@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+<module name="TreeWalker">
+<module name="ImportOrder"><property name="id" value="I0"/></module>
+<module name="ImportOrder"><property name="id" value="I1"/><property name="tokens" value="IMPORT"/></module>
+<module name="ImportOrder"><property name="id" value="I2"/><property name="tokens" value="STATIC_IMPORT"/></module>
+<module name="ImportOrder"><property name="id" value="I3"/><property name="tokens" value="STATIC_IMPORT, IMPORT"/><property name="option" value="top"/><property name="staticGroups" value="a,b"/><property name="groups" value="java,*,/^a/"/><property name="separated" value="true"/></module>
+<module name="ImportOrder"><property name="id" value="I4"/><property name="caseSensitive" value="false"/></module>
+<module name="ImportOrder"><property name="id" value="I5"/><property name="option" value="inflow"/><property name="ordered" value="false"/></module>
+<module name="ImportOrder"><property name="id" value="I6"/><property name="option" value="bottom"/><property name="sortStaticImportsAlphabetically" value="true"/><property name="useContainerOrderingForStatic" value="true"/></module>
+<module name="ImportOrder"><property name="id" value="I7"/><property name="option" value="top"/><property name="useContainerOrderingForStatic" value="true"/><property name="caseSensitive" value="false"/></module>
+<module name="ImportOrder"><property name="id" value="I8"/><property name="groups" value="/java/,a.b.,b"/><property name="separated" value="true"/><property name="option" value="above"/></module>
+<module name="ImportOrder"><property name="id" value="I9"/><property name="option" value="inflow"/><property name="caseSensitive" value="false"/></module>
+<module name="ImportOrder"><property name="id" value="I10"/><property name="groups" value="java.util.List,javax."/><property name="separatedStaticGroups" value="true"/><property name="option" value="bottom"/><property name="staticGroups" value="*,b"/></module>
+<module name="CustomImportOrder"><property name="id" value="C0"/></module>
+<module name="CustomImportOrder"><property name="id" value="C1"/><property name="sortImportsInGroupAlphabetically" value="true"/></module>
+<module name="CustomImportOrder"><property name="id" value="C2"/><property name="customImportOrderRules" value="STATIC###STANDARD_JAVA_PACKAGE###THIRD_PARTY_PACKAGE"/><property name="sortImportsInGroupAlphabetically" value="true"/></module>
+<module name="CustomImportOrder"><property name="id" value="C3"/><property name="customImportOrderRules" value="SAME_PACKAGE(3)###THIRD_PARTY_PACKAGE###STATIC"/><property name="sortImportsInGroupAlphabetically" value="true"/></module>
+<module name="CustomImportOrder"><property name="id" value="C5"/><property name="customImportOrderRules" value="SPECIAL_IMPORTS###STANDARD_JAVA_PACKAGE"/><property name="specialImportsRegExp" value="java|(?&lt;=a)\.b"/><property name="standardPackageRegExp" value="ut|x"/></module>
+<module name="CustomImportOrder"><property name="id" value="C6"/><property name="customImportOrderRules" value="SAME_PACKAGE(4)###STATIC"/><property name="separateLineBetweenGroups" value="false"/></module>
+<module name="CustomImportOrder"><property name="id" value="C7"/><property name="customImportOrderRules" value="SAME_PACKAGE(2)"/></module>
+<module name="CustomImportOrder"><property name="id" value="C8"/><property name="customImportOrderRules" value="SPECIAL_IMPORTS###THIRD_PARTY_PACKAGE"/><property name="specialImportsRegExp" value=""/><property name="thirdPartyPackageRegExp" value="a"/></module>
+<module name="TodoComment"><property name="id" value="T0"/><property name="format" value="c"/></module>
+<module name="TodoComment"><property name="id" value="T1"/><property name="format" value="^$"/></module>
+<module name="TodoComment"><property name="id" value="T2"/><property name="format" value="^ c"/></module>
+<module name="TodoComment"><property name="id" value="T3"/><property name="format" value="c $"/></module>
+<module name="TodoComment"><property name="id" value="T4"/><property name="format" value="\*"/></module>
+<module name="TodoComment"><property name="id" value="T5"/><property name="format" value="(?i)DOC|X"/></module>
+</module></module>

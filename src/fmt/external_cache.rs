@@ -188,7 +188,7 @@ fn namespace(
                 "_JAVA_OPTIONS",
             ]);
         }
-        Formatter::GoogleJavaFormat => {
+        Formatter::Java => {
             tools::java::format_identity(&mut key, files, &config.java)?;
         }
         Formatter::Dart => {

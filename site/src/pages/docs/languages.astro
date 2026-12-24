@@ -157,9 +157,9 @@ const overview: string[][] = [
   ],
   [
     "Java",
-    "google-java-format 2.0.0",
+    "google-java-format 2.0.0, reimplemented",
     "Checkstyle 14.5.0 or PMD 7.30.0",
-    "managed, linters on your Java",
+    "compiled into rasp; the official linter on your Java when your rules file has something else",
     "`checkstyle.xml`, `pmd.xml`, `[fmt.java]`, `[lint.java]`",
     "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
   ],
@@ -210,7 +210,7 @@ const sections: Section[] = [
           ],
         ],
       },
-      "Kotlin, and Java linting, use a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
+      "Kotlin linting, and Java linting with a rules file that has rules rasp does not have, use a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
       { h3: "Environment variables" },
       {
         table: {
@@ -225,7 +225,7 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -409,15 +409,18 @@ const sections: Section[] = [
   {
     title: "Java",
     blocks: [
-      '`rasp fmt` formats `.java` files with google-java-format 2.0.0. On Linux, Apple silicon and Windows rasp uses the native build, so no JVM is needed. On an Intel Mac, which has no native build, or with `runtime = "jvm"`, it runs the official `google-java-format-2.0.0-all-deps.jar` on your JDK. The jar needs a full JDK, not a JRE, because it uses the Java compiler.',
+      "`rasp fmt` formats `.java` files the way google-java-format 2.0.0 does. The formatter is compiled into rasp, so it needs no download and no Java. Where google-java-format changes its own output when run again, rasp gives the settled result in one run. A file with a syntax error, or with a unicode escape outside a string, character or comment, is reported and left as it is.",
       {
-        code: '[fmt.java]\nstyle = "aosp"\nsort_imports = true\nremove_unused_imports = true\nreflow_long_strings = true\nformat_javadoc = true\nruntime = "native"',
+        code: '[fmt.java]\nstyle = "aosp"\nsort_imports = true\nremove_unused_imports = true\nreflow_long_strings = true\nformat_javadoc = true',
       },
       "`style` is `google` or `aosp`. Without it, rasp takes the style from the google-java-format setup of your build, such as `googleJavaFormat().aosp()` in Spotless, and falls back to `google`. The four switches default to `true`; set one to `false` to skip that step.",
       "With Spotless in the build, a switch that `rasp.toml` does not set follows Spotless, so that `rasp fmt` and `spotlessCheck` agree: long strings are split only with `reflowLongStrings`, imports are sorted in Google order, or in the order of the AOSP style with `reorderImports(true)`, and `formatJavadoc(false)`, `cleanup(false)` and `maxLineLength(120)` apply. Only the settings for Java count, not the ones for Groovy or Kotlin. When `importOrder` comes after `googleJavaFormat`, rasp leaves the order of the imports alone and says so. Code between the `toggleOffOn` marks and files outside `target` or under `targetExclude` stay as they are; rasp names the build when it leaves files outside `target`. A step that rasp does not follow, such as `licenseHeader`, is named in a warning, and so are the settings of a second convention script.",
       "When the build names another Java formatter, rasp leaves the Java files as they are and says so: palantir-java-format, spring-javaformat, the Eclipse formatter and prettier-plugin-java, set up in a `pom.xml`, its parent, a Gradle script or the build's convention plugins. Set `style` to format them with google-java-format instead.",
-      '`rasp lint` runs Checkstyle 14.5.0 on your Java, with findings named `checkstyle/<check>`. It reads the rules file that `pom.xml` names for the Checkstyle plugin, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`. Then it looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, and falls back to Google style; when the build names a rules file that is not there, a warning says which rules are used. Set `engine = "pmd"` to run PMD 7.30.0 instead, with findings named `pmd/<rule>`. For both engines, the excludes of the plugin are followed when they hold for every file, and for Checkstyle also its properties, `violationIgnore`, and `violationSeverity` or `maxWarnings = 0`, which turn warnings into errors. A setting for one module, source set or condition is not followed: a warning names it, and the settings of the root that it replaces do not hold for the files of that module. A separate build below the root, with its own `settings.gradle` or a `pom.xml` that does not have the root pom as its parent, takes no settings from the root. In a pom, profiles count only when they are active without a switch on the command line; a warning names what they set. Test files are checked too, unless the pom sets `includeTestSourceDirectory` or `includeTests` to `false`. `config` in `rasp.toml` replaces all of this. PMD reads the rule sets and the priority that the plugin of Gradle or Maven sets, then `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to PMD\'s quickstart rules. `config` names the file for either engine:',
+      '`rasp lint` checks your Java with the Google style rules of Checkstyle 14.5.0, with findings named `checkstyle/<check>`. Set `engine = "pmd"` to use the quickstart rules of PMD 7.30.0 instead, with findings named `pmd/<rule>`. Both sets are built into rasp and need no Java. They report the same rule, line and column as the official tools; the text of the Checkstyle messages is rasp\'s own.',
+      "A rules file of your own works the same way: rasp reads your `checkstyle.xml` or PMD ruleset, with its properties, suppression files and filters, and reports what the official tool reports. When the file uses a rule or a property that rasp does not have, such as a rule class or an XPath rule of your project, rasp runs the official tool for all of your Java instead, which needs Java, and a warning names the reason. The Google style rules take a `checkstyle-suppressions.xml` or `checkstyle-xpath-suppressions.xml` in the project root into account. For Checkstyle, rasp reads the file that `pom.xml` names, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`. Then it looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, and falls back to Google style; when the build names a rules file that is not there, a warning says which rules are used. For PMD, rasp reads the rule sets and the priority that the plugin of Gradle or Maven sets, then `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to the quickstart rules.",
+      'For both engines, the excludes of the plugin are followed when they hold for every file, and for Checkstyle also its properties, `violationIgnore`, and `violationSeverity` or `maxWarnings = 0`, which turn warnings into errors. A setting for one module, source set or condition is not followed: a warning names it, and the settings of the root that it replaces do not hold for the files of that module. A separate build below the root, with its own `settings.gradle` or a `pom.xml` that does not have the root pom as its parent, takes no settings from the root. In a pom, profiles count only when they are active without a switch on the command line; a warning names what they set. Test files are checked too, unless the pom sets `includeTestSourceDirectory` or `includeTests` to `false`. `config` in `rasp.toml` names the rules file for either engine and replaces all of this:',
       { code: '[lint.java]\nengine = "pmd"\nconfig = "tools/pmd-rules.xml"' },
+      "The formatter is a port of google-java-format and the PMD rules are a port of PMD. This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA). The [licenses](/docs/licenses/) page has every notice.",
     ],
   },
   {

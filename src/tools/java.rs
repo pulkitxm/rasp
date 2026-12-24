@@ -1,8 +1,10 @@
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rasp_java::lint::{checkstyle, pmd};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::build_options::{self, Level};
@@ -10,16 +12,8 @@ use super::checkstyle_compat::{self, LeftOut};
 use super::checkstyle_config::{self, Prepared};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::mirror::Mirror;
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_tool};
-
-#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Runtime {
-    Native,
-    Jvm,
-}
+use super::{FileFailure, Found};
 
 #[derive(
     Debug,
@@ -43,7 +37,6 @@ pub(crate) enum Style {
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct JavaFormat {
-    runtime: Option<Runtime>,
     style: Option<Style>,
     sort_imports: Option<bool>,
     remove_unused_imports: Option<bool>,
@@ -61,7 +54,7 @@ pub(super) enum Imports {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each bool is one google-java-format switch"
+    reason = "each bool is one formatter switch"
 )]
 pub(super) struct Steps {
     pub(super) style: Style,
@@ -120,85 +113,6 @@ pub(crate) struct JavaLint {
     pub(super) config: Option<String>,
 }
 use crate::diagnostic::Severity;
-
-pub(crate) static GOOGLE_JAVA_FORMAT: Tool = Tool {
-    name: "google-java-format",
-    version: "2.0.0",
-    env: "RASP_GOOGLE_JAVA_FORMAT",
-    assets: &[
-        Asset {
-            target: "linux-gnu-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-x86-64",
-            sha256: "c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-gnu-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-arm64",
-            sha256: "3193ae2e3a32634a45effc9f575005e7adf202699ab4d9d6488ff1a715588d10",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_darwin-arm64",
-            sha256: "04b13ad486bcc29ef64f7168c2d3eb330e73ae458610ba5bcf44f6018b655dc4",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_windows-x86-64.exe",
-            sha256: "6e757021d3b5a8133ca3b5b1915c4cf38dc46ad0886bc9059fcc2ccb7b6036e5",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
-
-pub(crate) static GOOGLE_JAVA_FORMAT_JAR: Tool = Tool {
-    name: "google-java-format-jar",
-    version: "2.0.0",
-    env: "RASP_GOOGLE_JAVA_FORMAT_JAR",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) static CHECKSTYLE: Tool = Tool {
     name: "checkstyle",
@@ -286,8 +200,6 @@ pub(crate) static PMD: Tool = Tool {
     ],
 };
 
-const JAVAC_EXPORTS: &[&str] = &["api", "code", "file", "parser", "tree", "util"];
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Engine {
@@ -303,80 +215,38 @@ fn run_java(
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
-        .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+        .context("Java linting needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = super::kotlin::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
 
-fn format_on_jvm(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    let mut command: Vec<String> = JAVAC_EXPORTS
-        .iter()
-        .map(|package| {
-            format!("--add-exports=jdk.compiler/com.sun.tools.javac.{package}=ALL-UNNAMED")
-        })
-        .collect();
-    command.push("-jar".to_owned());
-    command.push(
-        GOOGLE_JAVA_FORMAT_JAR
-            .binary()?
-            .to_string_lossy()
-            .into_owned(),
-    );
-    command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
-}
-
 pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
-fn format_flags(steps: &Steps) -> Vec<String> {
-    let flags = [
-        (steps.style == Style::Aosp, "--aosp"),
-        (steps.imports != Imports::Style, "--skip-sorting-imports"),
-        (
-            !steps.remove_unused_imports,
-            "--skip-removing-unused-imports",
-        ),
-        (!steps.reflow_long_strings, "--skip-reflowing-long-strings"),
-        (!steps.format_javadoc, "--skip-javadoc-formatting"),
-        (!steps.cleanup, "--cleanup=false"),
-    ];
-    let mut chosen: Vec<String> = flags
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, flag)| flag.to_owned())
-        .collect();
-    if let Some(length) = steps.line_length {
-        chosen.extend(["--max-line-length".to_owned(), length.to_string()]);
-    }
-    chosen
-}
-
-fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
-    options.runtime.map_or_else(
-        || !GOOGLE_JAVA_FORMAT.native(),
-        |runtime| matches!(runtime, Runtime::Jvm),
-    )
-}
-
-fn passes(steps: &Steps) -> Vec<Vec<String>> {
-    let mut passes = vec![format_flags(steps)];
-    if steps.imports == Imports::Google {
-        let mut imports = vec!["--fix-imports-only".to_owned()];
-        if !steps.remove_unused_imports {
-            imports.push("--skip-removing-unused-imports".to_owned());
+impl Steps {
+    fn options(&self) -> rasp_java::Options {
+        let defaults = rasp_java::Options::default();
+        rasp_java::Options {
+            style: match self.style {
+                Style::Google => rasp_java::Style::Google,
+                Style::Aosp => rasp_java::Style::Aosp,
+            },
+            sort_imports: self.imports != Imports::Own,
+            import_style: (self.imports == Imports::Google).then_some(rasp_java::Style::Google),
+            remove_unused_imports: self.remove_unused_imports,
+            reflow_long_strings: self.reflow_long_strings,
+            format_javadoc: self.format_javadoc,
+            cleanup: self.cleanup,
+            max_width: self
+                .line_length
+                .and_then(|length| i32::try_from(length).ok())
+                .unwrap_or(defaults.max_width),
+            ..defaults
         }
-        passes.push(imports);
     }
-    passes
 }
 
 pub(crate) fn format_identity(
@@ -387,29 +257,7 @@ pub(crate) fn format_identity(
     key.part(Some(super::project_formatter::identity(files, |path| {
         let excludes = super::project_formatter::java_excludes(path);
         format!("{:?} {excludes:?}", steps(path, options))
-    })))?;
-    if format_on_jvm_runtime(options) {
-        key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
-        key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
-        Some(())
-    } else {
-        key.tool(&GOOGLE_JAVA_FORMAT)
-    }
-}
-
-fn run_format(
-    options: &JavaFormat,
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    if format_on_jvm_runtime(options) {
-        format_on_jvm(args, stdin, dir, limits)
-    } else {
-        run_tool(&GOOGLE_JAVA_FORMAT, args, stdin, Some(dir), limits)
-    }
+    })))
 }
 
 fn steps(path: &Path, options: &JavaFormat) -> Option<Steps> {
@@ -422,165 +270,25 @@ fn steps(path: &Path, options: &JavaFormat) -> Option<Steps> {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    steps(path, options).map_or_else(
-        || Ok(text.to_owned()),
-        |steps| format_one(path, text, options, &steps),
-    )
-}
-
-fn format_one(path: &Path, text: &str, options: &JavaFormat, steps: &Steps) -> Result<String> {
-    let formatted = passes(steps)
-        .into_iter()
-        .try_fold(text.to_owned(), |text, pass| {
-            format_pass(path, &text, options, pass)
-        })?;
+    let Some(steps) = steps(path, options) else {
+        return Ok(text.to_owned());
+    };
+    let options = steps.options();
+    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?
+        .map_err(|error| place(path, text, &error))?;
     super::spotless::keep_fenced(&steps.fences, text, formatted)
 }
 
-fn format_pass(
-    path: &Path,
-    text: &str,
-    options: &JavaFormat,
-    mut args: Vec<String>,
-) -> Result<String> {
-    let dir = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    args.push("-".to_owned());
-    let output = run_format(
-        options,
-        &args,
-        Some(text),
-        dir,
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!(
-            "{}",
-            super::message::message(&String::from_utf8_lossy(&output.stderr))
-                .replace("<stdin>", &path.display().to_string())
-        );
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-pub(crate) fn format_all(
-    files: &[(&Path, &str)],
-    options: &JavaFormat,
-) -> Result<Vec<Result<String>>> {
-    super::format_groups(
-        files,
-        |path| steps(path, options),
-        |files, steps| format_group(files, options, &steps),
+fn place(path: &Path, text: &str, error: &rasp_java::token::SyntaxError) -> anyhow::Error {
+    let before = text.get(..error.offset as usize).unwrap_or(text);
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    anyhow!(
+        "{}:{}:{}: {}",
+        path.display(),
+        before.matches('\n').count() + 1,
+        line.chars().count() + 1,
+        error.message
     )
-}
-
-fn format_group(
-    files: &[(&Path, &str)],
-    options: &JavaFormat,
-    steps: &Steps,
-) -> Result<Vec<Result<String>>> {
-    let mirror = Mirror::new(files)?;
-    let chunks = mirror
-        .batches()
-        .into_iter()
-        .map(|range| format_range(options, steps, &mirror, files, range))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(chunks.into_iter().flatten().collect())
-}
-
-fn format_range(
-    options: &JavaFormat,
-    steps: &Steps,
-    mirror: &Mirror,
-    files: &[(&Path, &str)],
-    range: std::ops::Range<usize>,
-) -> Result<Vec<Result<String>>> {
-    let files = files.get(range.clone()).unwrap_or_default();
-    let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
-    let relative = mirror.relative.get(range.clone()).unwrap_or_default();
-    let targets = mirror.targets.get(range).unwrap_or_default();
-    let mut errors = Some(HashMap::new());
-    for pass in passes(steps) {
-        let found = format_chunk(options, pass, &mirror.cwd(), relative, &paths)?;
-        errors = errors.zip(found).map(|(known, mut found)| {
-            found.extend(known);
-            found
-        });
-    }
-    let Some(mut errors) = errors else {
-        return Ok(files
-            .iter()
-            .map(|(path, text)| format_one(path, text, options, steps))
-            .collect());
-    };
-    Ok(targets
-        .iter()
-        .zip(files)
-        .enumerate()
-        .map(|(at, (target, (_, text)))| {
-            if let Some(message) = errors.remove(&at) {
-                bail!("{message}");
-            }
-            super::spotless::keep_fenced(&steps.fences, text, mirror.read(target)?)
-        })
-        .collect())
-}
-
-fn format_chunk(
-    options: &JavaFormat,
-    mut args: Vec<String>,
-    cwd: &Path,
-    relative: &[String],
-    paths: &[&Path],
-) -> Result<Option<HashMap<usize, String>>> {
-    args.push("--replace".to_owned());
-    args.extend(relative.iter().cloned());
-    let output = run_format(
-        options,
-        &args,
-        None,
-        cwd,
-        crate::child::Limits::per_batch(relative.len()),
-    )?;
-    if output.status.success() {
-        return Ok(Some(HashMap::new()));
-    }
-    Ok(attribute(
-        &String::from_utf8_lossy(&output.stderr),
-        relative,
-        paths,
-    ))
-}
-
-fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
-    let index: HashMap<&str, usize> = relative
-        .iter()
-        .enumerate()
-        .map(|(at, rel)| (rel.as_str(), at))
-        .collect();
-    let mut errors: HashMap<usize, String> = HashMap::new();
-    let mut current = None;
-    for line in stderr.split_inclusive('\n') {
-        let owner = line
-            .split_once(':')
-            .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
-        let (at, text) = match (owner, current) {
-            (Some((at, rest)), _) => (at, format!("{}:{rest}", paths.get(at)?.display())),
-            (None, Some(at)) => (at, line.to_owned()),
-            (None, None) if line.trim().is_empty() => continue,
-            (None, None) => return None,
-        };
-        current = Some(at);
-        errors.entry(at).or_default().push_str(&text);
-    }
-    (!errors.is_empty()).then(|| {
-        errors
-            .into_iter()
-            .map(|(at, block)| (at, block.trim().to_owned()))
-            .collect()
-    })
 }
 
 #[derive(Deserialize)]
@@ -632,14 +340,29 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
+fn prepared(root: &Path, options: &JavaLint, build: &build_options::Options) -> Result<Prepared> {
+    if options.engine == Engine::Pmd
+        && options.config.is_none()
+        && let Some(declared) = super::pmd_config::declared(root)
+        && !declared.rule_sets.is_empty()
+    {
+        return Ok(Prepared::plain(declared.rule_sets));
+    }
+    let prepared = configured(root, options)?;
+    Ok(match options.engine {
+        Engine::Checkstyle => prepared.with(build),
+        Engine::Pmd => prepared,
+    })
+}
+
+fn configured(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
         Engine::Checkstyle => (
             &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
-            "/google_checks.xml",
+            GOOGLE,
         ),
-        Engine::Pmd => (super::pmd_config::CONFIGS, "rulesets/java/quickstart.xml"),
+        Engine::Pmd => (super::pmd_config::CONFIGS, QUICKSTART),
     };
     if let Some(path) = &options.config {
         let config = root.join(path).to_string_lossy().into_owned();
@@ -661,15 +384,153 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     Ok(Prepared::plain(config))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    if super::kotlin::java().is_none() {
-        return Ok(Linted::default());
+const GOOGLE: &str = "/google_checks.xml";
+const SUN: &str = "/sun_checks.xml";
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
+    "checkstyle-suppressions.xml",
+    "checkstyle-xpath-suppressions.xml",
+];
+const QUICKSTART: &str = "rulesets/java/quickstart.xml";
+
+fn google_suppressions(root: &Path) -> Option<&'static str> {
+    GOOGLE_SUPPRESSIONS
+        .into_iter()
+        .find(|name| root.join(name).is_file())
+}
+
+enum Rules {
+    Google(Option<checkstyle::project::Suppressions>),
+    Quickstart,
+    Checkstyle(checkstyle::project::Config),
+    Pmd(pmd::project::Config),
+}
+
+impl Rules {
+    fn text<'b>(&self, bytes: &'b [u8]) -> Cow<'b, str> {
+        match self {
+            Self::Checkstyle(config) => config.text(bytes),
+            _ => String::from_utf8_lossy(bytes),
+        }
     }
+}
+
+enum Choice {
+    BuiltIn { rules: Rules, left_out: Vec<Found> },
+    Official { prepared: Prepared, reason: String },
+}
+
+fn choose(root: &Path, options: &JavaLint, build: &build_options::Options) -> Result<Choice> {
+    let prepared = prepared(root, options, build)?;
+    let mut left_out = Vec::new();
+    let rules = match (options.engine, prepared.config.as_str()) {
+        (Engine::Checkstyle, GOOGLE) => {
+            let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+            let [plain, xpath] = GOOGLE_SUPPRESSIONS;
+            google_suppressions(root)
+                .map(|_| checkstyle::project::Suppressions::new(plain, xpath, &read))
+                .transpose()
+                .map(Rules::Google)
+        }
+        (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
+        (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(|(rules, notes)| {
+            left_out = notes;
+            Rules::Checkstyle(rules)
+        }),
+        (Engine::Pmd, config) => pmd_rules(config)
+            .ok_or_else(Vec::new)
+            .and_then(|rules| pmd::project::Config::new(&rules))
+            .map(Rules::Pmd),
+    };
+    Ok(match rules {
+        Ok(rules) => Choice::BuiltIn { rules, left_out },
+        Err(missing) => Choice::Official {
+            reason: if prepared.config.contains(',') && missing.is_empty() {
+                "rasp reads one rules file at a time".to_owned()
+            } else {
+                super::java_rules::lacks(&missing)
+            },
+            prepared,
+        },
+    })
+}
+
+fn pmd_rules(config: &str) -> Option<pmd::project::Ruleset> {
+    if let Ok(text) = std::fs::read_to_string(config) {
+        return pmd::project::Ruleset::parse(&text);
+    }
+    let sets: Vec<&str> = config.split(',').collect();
+    let is_known = |set: &&str| set.starts_with("category/java/") || *set == QUICKSTART;
+    sets.iter()
+        .all(is_known)
+        .then(|| pmd::project::Ruleset::of(&sets))
+}
+
+fn checkstyle_rules(
+    root: &Path,
+    prepared: &Prepared,
+) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
+    let folder = prepared.source.parent().unwrap_or(root);
+    let bytes = std::fs::read(&prepared.config).unwrap_or_default();
+    let text = checkstyle_compat::decoded(&bytes);
+    let value = |name: &str| {
+        let given = prepared.properties.iter().rev().find_map(|property| {
+            let (known, value) = property.strip_prefix("-D")?.split_once('=')?;
+            (known == name).then(|| value.to_owned())
+        });
+        given.or_else(|| (name == "config_loc").then(|| folder.to_string_lossy().into_owned()))
+    };
+    let place = |name: &str| {
+        let places = [root.join(name), folder.join(name)];
+        places.into_iter().find(|place| place.is_file())
+    };
+    let read = |name: &str| std::fs::read_to_string(place(name)?).ok();
+    if prepared.config == SUN {
+        let rules = checkstyle::project::Module::sun();
+        return Ok((
+            checkstyle::project::Config::with_files(&rules, &read)?,
+            Vec::new(),
+        ));
+    }
+    let load = |text: &str| {
+        let rules = checkstyle::project::Module::parse_with(text, &value).ok_or_else(Vec::new)?;
+        checkstyle::project::Config::with_files(&rules, &read)
+    };
+    let missing = match load(&text) {
+        Ok(rules) => return Ok((rules, Vec::new())),
+        Err(missing) => missing,
+    };
+    let places = checkstyle_compat::Places {
+        folder,
+        value: &value,
+        has_file: &|name| place(name).is_some(),
+    };
+    let Some((text, left_out)) = checkstyle_compat::without_java(&text, &places) else {
+        return Err(missing);
+    };
+    let path = crate::engine::relative(root, &prepared.source);
+    let notes = left_out.iter().map(|note| left_out_finding(&path, note));
+    Ok((load(&text)?, notes.collect()))
+}
+
+pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
+    let build = declared(root, options);
+    !matches!(choose(root, options, &build), Ok(Choice::BuiltIn { .. }))
+}
+
+fn declared(root: &Path, options: &JavaLint) -> std::sync::Arc<build_options::Options> {
+    if options.config.is_some() {
+        std::sync::Arc::default()
+    } else {
+        build_options::declared(root, options.engine)
+    }
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
+    let build = declared(root, options);
     if options.config.is_some() {
         let files: Vec<&PathBuf> = files.iter().collect();
-        return lint_alike(root, &files, options, &build_options::Options::default());
+        return lint_alike(root, &files, options, &build);
     }
-    let build = build_options::declared(root, options.engine);
     let mut groups: Vec<(build_options::Options, Vec<&PathBuf>)> = Vec::new();
     for (set, files) in build_options::by_module(root, files, options.engine) {
         let own = build.below(set.as_ref());
@@ -698,33 +559,75 @@ fn lint_alike(
     options: &JavaLint,
     build: &build_options::Options,
 ) -> Result<Linted> {
-    let declared = (options.engine == Engine::Pmd && options.config.is_none())
-        .then(|| super::pmd_config::declared(root))
-        .flatten();
-    let rules = match &declared {
-        Some(declared) if !declared.rule_sets.is_empty() => {
-            Prepared::plain(declared.rule_sets.clone())
-        }
-        _ => rules(root, options)?,
-    };
     let files: Vec<&PathBuf> = files
         .iter()
         .copied()
         .filter(|file| !build.leaves_out(root, file))
         .collect();
-    let lowest = declared.and_then(|declared| declared.lowest_priority);
-    let chunks = batches(root, &files);
-    match options.engine {
-        Engine::Checkstyle => {
-            checkstyle_all(root, &chunks, rules.with(build)).map(|linted| Linted {
-                found: build.without_ignored(linted.found),
-                ..linted
-            })
+    if files.is_empty() {
+        return Ok(Linted::default());
+    }
+    let lowest = (options.engine == Engine::Pmd && options.config.is_none())
+        .then(|| super::pmd_config::declared(root)?.lowest_priority)
+        .flatten();
+    let chosen = choose(root, options, build)?;
+    let linted = with_choice(root, &files, options, build, (chosen, lowest))?;
+    Ok(Linted {
+        found: build.without_ignored(linted.found),
+        ..linted
+    })
+}
+
+fn with_choice(
+    root: &Path,
+    files: &[&PathBuf],
+    options: &JavaLint,
+    build: &build_options::Options,
+    (chosen, lowest): (Choice, Option<u8>),
+) -> Result<Linted> {
+    let (rules, reason) = match chosen {
+        Choice::BuiltIn { rules, left_out } => {
+            let limits = Limits {
+                fails_on: build.fails_on,
+                lowest,
+            };
+            let mut linted = built_in(root, files, &rules, limits)?;
+            linted.found.extend(left_out);
+            match undecided(root, &rules, &linted)? {
+                Some(reason) if super::kotlin::java().is_some() => {
+                    (prepared(root, options, build)?, reason)
+                }
+                _ => return Ok(linted),
+            }
         }
+        Choice::Official { prepared, reason } => (prepared, reason),
+    };
+    if super::kotlin::java().is_none() {
+        return Ok(Linted::default());
+    }
+    let name = if rules.config == GOOGLE {
+        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
+    } else {
+        let source = rules.source.to_string_lossy();
+        let names = source
+            .split(',')
+            .map(|name| crate::engine::relative(root, Path::new(name)));
+        names.collect::<Vec<_>>().join(", ")
+    };
+    super::java_rules::note(options.engine, &name, &reason);
+    let chunks = batches(root, files);
+    match options.engine {
+        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => run_chunks(PMD.name, &chunks, |sources| {
             pmd(root, sources, &rules.config, lowest).map(Linted::from)
         }),
     }
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
+    fails_on: Option<Level>,
+    lowest: Option<u8>,
 }
 
 fn batches(root: &Path, files: &[&PathBuf]) -> Vec<Vec<String>> {
@@ -742,6 +645,20 @@ fn batches(root: &Path, files: &[&PathBuf]) -> Vec<Vec<String>> {
                 .collect()
         })
         .collect()
+}
+
+fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<String>> {
+    if matches!(rules, Rules::Google(None) | Rules::Quickstart) {
+        return Ok(None);
+    }
+    crate::fmt::on_large_stacks(|| {
+        let is_java = |failure: &&FileFailure| {
+            std::fs::read(root.join(&failure.path))
+                .is_ok_and(|bytes| checkstyle::check(&failure.path, &rules.text(&bytes)).is_ok())
+        };
+        let first = linted.failed.iter().find(is_java);
+        first.map(|failure| format!("rasp cannot decide its rules here: {}", failure.reason))
+    })
 }
 
 fn run_chunks(
@@ -865,6 +782,160 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     Ok(Some(format!("{stdout}\n{stderr}")))
+}
+
+fn built_in(root: &Path, files: &[&PathBuf], rules: &Rules, limits: Limits) -> Result<Linted> {
+    let paths: Vec<String> = files.iter().map(|file| slashed(file)).collect();
+    let firsts = match rules {
+        Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
+        _ => vec![false; files.len()],
+    };
+    let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
+        (files.par_iter(), firsts)
+            .into_par_iter()
+            .map(|(file, is_first)| {
+                let run = || check(root, file, rules, limits, is_first);
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+            })
+            .collect()
+    })?;
+    let mut linted = Linted::from(Vec::new());
+    for (file, run) in files.iter().zip(runs) {
+        let reason = match run {
+            Ok(Ok(found)) => {
+                linted.found.extend(found);
+                continue;
+            }
+            Ok(Err(error)) => error.to_string(),
+            Err(panic) => super::panic_message(panic.as_ref()).to_owned(),
+        };
+        linted.failed.push(FileFailure {
+            tool: match rules {
+                Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
+                Rules::Quickstart | Rules::Pmd(_) => PMD.name,
+            },
+            path: crate::engine::relative(root, file),
+            reason,
+        });
+    }
+    Ok(linted)
+}
+
+fn slashed(file: &Path) -> String {
+    file.to_string_lossy().replace('\\', "/")
+}
+
+fn check(
+    root: &Path,
+    file: &Path,
+    rules: &Rules,
+    limits: Limits,
+    is_first: bool,
+) -> Result<Vec<Found>> {
+    let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let text = rules.text(&bytes);
+    let path = crate::engine::relative(root, file);
+    let full = slashed(file);
+    let severity = checkstyle_severity(checkstyle::project::Severity::Warning, limits.fails_on);
+    let found = match rules {
+        Rules::Google(hidden) => {
+            let findings = checkstyle::check(&full, &text).and_then(|findings| match hidden {
+                Some(hidden) => hidden.keep(&full, &text, findings),
+                None => Ok(findings),
+            });
+            findings.map(|findings| {
+                let findings = findings.into_iter();
+                findings
+                    .map(|finding| {
+                        let place = (finding.line, finding.column);
+                        line_finding(&path, finding.rule, severity, place, finding.message)
+                    })
+                    .collect()
+            })
+        }
+        Rules::Checkstyle(config) => if is_first {
+            config.check_first(&full, &text)
+        } else {
+            config.check(&full, &text)
+        }
+        .map(|findings| {
+            let findings = findings.into_iter();
+            findings
+                .map(|finding| {
+                    let severity = checkstyle_severity(finding.severity, limits.fails_on);
+                    let place = (finding.line, finding.column);
+                    line_finding(&path, &finding.rule, severity, place, finding.message)
+                })
+                .collect()
+        }),
+        Rules::Quickstart => pmd::check(&full, &text)
+            .map(|violations| pmd_findings(&path, violations, limits.lowest)),
+        Rules::Pmd(config) => config
+            .check(&full, &text)
+            .map(|violations| pmd_findings(&path, violations, limits.lowest)),
+    };
+    found.map_err(|error| place(file, &text, &error))
+}
+
+fn line_finding(
+    path: &str,
+    rule: &str,
+    severity: Severity,
+    (line, column): (u32, Option<u32>),
+    message: String,
+) -> Found {
+    let (line, column) = (line as usize, column.unwrap_or(1) as usize);
+    Found {
+        rule: format!("checkstyle/{rule}"),
+        severity,
+        path: path.to_owned(),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message,
+        fixes: Vec::new(),
+    }
+}
+
+fn pmd_findings(path: &str, violations: Vec<pmd::Violation>, lowest: Option<u8>) -> Vec<Found> {
+    let is_wanted =
+        |violation: &pmd::Violation| lowest.is_none_or(|lowest| violation.priority <= lowest);
+    let violations = violations.into_iter().filter(is_wanted);
+    violations
+        .map(|violation| Found {
+            rule: format!("pmd/{}", violation.rule),
+            severity: pmd_severity(violation.priority),
+            path: path.to_owned(),
+            line: violation.start.0 as usize,
+            column: violation.start.1 as usize,
+            end_line: violation.end.0 as usize,
+            end_column: violation.end.1 as usize,
+            message: violation.message,
+            fixes: Vec::new(),
+        })
+        .collect()
+}
+
+fn checkstyle_severity(
+    severity: checkstyle::project::Severity,
+    fails_on: Option<Level>,
+) -> Severity {
+    use checkstyle::project::Severity as Set;
+    match severity {
+        Set::Error => Severity::Error,
+        Set::Warning if fails_on.is_some() => Severity::Error,
+        Set::Info if fails_on == Some(Level::Info) => Severity::Error,
+        _ => Severity::Warn,
+    }
+}
+
+const fn pmd_severity(priority: u8) -> Severity {
+    if priority <= 2 {
+        Severity::Error
+    } else {
+        Severity::Warn
+    }
 }
 
 fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
@@ -1076,11 +1147,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, lowest: Option<u8>) -> Re
         for violation in file.violations {
             found.push(Found {
                 rule: format!("pmd/{}", violation.rule),
-                severity: if violation.priority <= 2 {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
+                severity: pmd_severity(violation.priority),
                 path: path.clone(),
                 line: violation.beginline,
                 column: violation.begincolumn,
@@ -1110,53 +1177,44 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, lowest: Option<u8>) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, Steps, attribute, format_flags};
+    use super::{Imports, JavaFormat, Path, Steps, format};
 
     #[test]
-    fn defaults_keep_every_google_java_format_pass_on() {
-        let flags = |options: &JavaFormat| format_flags(&options.over(Steps::default()));
+    fn defaults_keep_every_pass_on() {
+        let all = rasp_java::Options::default();
+        let of = |options: &JavaFormat| options.over(Steps::default()).options();
         let empty: JavaFormat = toml::from_str("").unwrap();
-        assert_eq!(flags(&empty), Vec::<String>::new());
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
-        assert_eq!(flags(&config.fmt.java), Vec::<String>::new());
+        for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
+            assert_eq!(of(options), all);
+        }
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
-        assert_eq!(flags(&set), ["--aosp", "--skip-sorting-imports"]);
+        let expected = rasp_java::Options {
+            style: rasp_java::Style::Aosp,
+            sort_imports: false,
+            ..all
+        };
+        assert_eq!(of(&set), expected);
     }
 
     #[test]
-    fn batch_errors_are_attributed_to_their_files() {
-        let relative = [
-            "a/Two.java".to_owned(),
-            "a/b/Bad.java".to_owned(),
-            "a/Good.java".to_owned(),
-        ];
-        let two = Path::new("/repo/a/Two.java");
-        let bad = Path::new("/repo/a/b/Bad.java");
-        let good = Path::new("/repo/a/Good.java");
-        let stderr = "a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^\na/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\na/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^\n";
-        let errors = attribute(stderr, &relative, &[two, bad, good]).unwrap();
-        assert_eq!(errors.len(), 2);
-        assert_eq!(
-            errors.get(&0).map(String::as_str),
-            Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
-            )
-        );
-        assert_eq!(
-            errors.get(&1).map(String::as_str),
-            Some(
-                "/repo/a/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\n/repo/a/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^"
-            )
-        );
-        let windows = stderr.replace('\n', "\r\n");
-        let errors = attribute(&windows, &relative, &[two, bad, good]).unwrap();
-        assert_eq!(
-            errors.get(&0).map(String::as_str),
-            Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
-            )
-        );
-        assert!(attribute("Exception in thread main\n", &relative, &[two, bad, good]).is_none());
-        assert!(attribute("", &relative, &[two, bad, good]).is_none());
+    fn steps_of_a_build_reach_the_formatter() {
+        let steps = Steps {
+            imports: Imports::Google,
+            cleanup: false,
+            line_length: Some(120),
+            ..Steps::default()
+        };
+        let options = JavaFormat::default().over(steps).options();
+        assert_eq!(options.import_style, Some(rasp_java::Style::Google));
+        assert!(options.sort_imports && !options.cleanup);
+        assert_eq!(options.max_width, 120);
+    }
+
+    #[test]
+    fn an_error_names_the_place() {
+        let text = "class A {\n  String s = \"\u{e9}\" + ;\n}\n";
+        let error = format(Path::new("a/A.java"), text, &JavaFormat::default()).unwrap_err();
+        assert!(error.to_string().starts_with("a/A.java:2:20: "), "{error}");
     }
 }

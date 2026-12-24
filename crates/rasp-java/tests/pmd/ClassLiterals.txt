@@ -1,0 +1,20 @@
+11 5 11 43 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+12 5 12 33 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+13 5 13 36 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+14 5 14 38 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+15 5 15 48 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+16 5 16 46 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+17 5 17 37 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+19 22 19 35 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+20 5 20 46 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+20 22 20 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'String' is already in scope because it is declared in java.lang
+21 5 21 35 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+22 5 22 41 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+24 5 24 46 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+25 5 25 52 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+26 5 26 45 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+28 19 28 32 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+29 7 29 54 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+31 14 31 15 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+32 19 32 22 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+33 9 33 56 GuardLogStatement 2 Logger calls should be surrounded by log level guards.

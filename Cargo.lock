@@ -4503,6 +4503,7 @@ dependencies = [
  "rasp-diff",
  "rasp-go",
  "rasp-grep",
+ "rasp-java",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4600,6 +4601,16 @@ dependencies = [
  "serde_json",
  "termcolor",
  "textwrap",
+]
+
+[[package]]
+name = "rasp-java"
+version = "0.1.6"
+dependencies = [
+ "fancy-regex 0.21.0",
+ "flate2",
+ "quick-xml",
+ "unicode-ident",
 ]
 
 [[package]]

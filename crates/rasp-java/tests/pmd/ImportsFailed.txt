@@ -1,0 +1,6 @@
+1 1 1 19 UnnecessaryImport 4 Unused import 'com.acme.*'
+14 7 14 20 NoPackage 3 All classes, interfaces, enums and annotations must belong to a named package
+17 13 17 14 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+20 21 20 22 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+24 16 24 17 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+33 14 34 6 UncommentedEmptyMethodBody 3 Document empty method body

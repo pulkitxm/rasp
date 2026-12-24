@@ -1,0 +1,186 @@
+8 26 8 30 FinalFieldCouldBeStatic 3 The final field text could be made static
+10 38 10 51 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+11 33 11 50 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `text::trim`
+12 52 12 76 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Integer::parseInt`
+15 109 15 124 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Entry::getKey`
+26 57 26 79 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::isGood`
+26 85 26 107 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::isGood`
+27 55 27 77 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::isGood`
+27 83 27 105 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::isTree`
+32 9 32 38 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+32 39 32 41 UnusedLocalVariable 3 Avoid unused local variables such as 'm1'.
+32 108 32 135 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::combine`
+33 9 33 38 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+33 39 33 41 UnusedLocalVariable 3 Avoid unused local variables such as 'm2'.
+33 97 33 108 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::one`
+33 110 33 145 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::combine`
+33 122 33 129 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Lambdas': 'combine' is already in scope
+34 22 34 35 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::print`
+35 22 35 40 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::print`
+37 22 37 48 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `System.out::println`
+38 27 38 42 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+38 52 38 78 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `System.out::println`
+39 9 39 57 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+39 27 39 56 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+40 9 40 52 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+40 27 40 51 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+41 9 41 49 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+41 27 41 48 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+42 9 42 64 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+43 9 43 58 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+43 27 43 57 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+44 9 44 45 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+44 27 44 44 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+44 32 44 44 UselessParentheses 4 Useless parentheses around `x.length()`.
+45 9 45 45 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+45 27 45 44 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+45 32 45 35 UselessParentheses 4 Useless parentheses around `x`.
+46 9 46 44 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+46 27 46 43 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `x::concat`
+47 9 47 46 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+48 9 48 50 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+48 27 48 49 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::valueOf`
+49 9 49 61 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+50 9 50 56 UnusedReturnValue 3 Result of 'java.util.stream.Stream.mapToInt()' is ignored.
+50 32 50 55 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Integer::valueOf`
+51 9 51 105 UnusedReturnValue 3 Result of 'java.util.stream.IntStream.mapToObj()' is ignored.
+51 32 51 47 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+51 53 51 69 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Math::abs`
+51 80 51 104 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Integer::toString`
+52 9 52 88 UnusedReturnValue 3 Result of 'java.util.stream.Stream.sorted()' is ignored.
+52 30 52 54 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::compareTo`
+53 9 53 102 UnusedReturnValue 3 Result of 'java.util.stream.Stream.anyMatch()' is ignored.
+53 30 53 46 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::isEmpty`
+53 83 53 101 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `"a"::equals`
+54 9 54 116 UnusedReturnValue 3 Result of 'java.util.stream.Stream.filter()' is ignored.
+54 30 54 49 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `text::equals`
+54 58 54 82 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this.text::equals`
+54 91 54 115 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `next.text::equals`
+55 9 55 126 UnusedReturnValue 3 Result of 'java.util.stream.Stream.filter()' is ignored.
+55 95 55 125 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `((Object) text)::equals`
+56 9 56 110 UnusedReturnValue 3 Result of 'java.util.stream.Stream.filter()' is ignored.
+56 30 56 50 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `super::equals`
+56 59 56 73 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::equals`
+56 82 56 109 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String.class::equals`
+57 9 57 140 UnusedReturnValue 3 Result of 'java.util.stream.Stream.filter()' is ignored.
+57 30 57 57 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `(text + "a")::equals`
+57 66 57 94 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `new String[1]::equals`
+57 103 57 139 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `new String[]{ ... }[0]::equals`
+58 9 58 70 UnusedReturnValue 3 Result of 'java.util.stream.Stream.filter()' is ignored.
+58 30 58 69 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `(o == null ? text : "b")::equals`
+59 9 59 69 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+60 9 60 44 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+61 16 61 17 UnusedLocalVariable 3 Avoid unused local variables such as 'p'.
+61 48 61 63 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+62 16 62 17 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+63 13 63 14 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+63 45 63 60 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+64 18 64 21 UnusedLocalVariable 3 Avoid unused local variables such as 'run'.
+64 24 64 35 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::run`
+65 18 65 22 UnusedLocalVariable 3 Avoid unused local variables such as 'run2'.
+66 18 66 22 UnusedLocalVariable 3 Avoid unused local variables such as 'run3'.
+66 25 66 42 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `list::size`
+67 27 67 28 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+67 31 67 48 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `list::size`
+68 28 68 29 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+68 32 68 56 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::compareTo`
+69 28 69 30 UnusedLocalVariable 3 Avoid unused local variables such as 'c2'.
+70 28 70 30 UnusedLocalVariable 3 Avoid unused local variables such as 'c3'.
+71 45 71 47 UnusedLocalVariable 3 Avoid unused local variables such as 'eq'.
+71 50 71 71 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::equals`
+72 45 72 48 UnusedLocalVariable 3 Avoid unused local variables such as 'eq2'.
+73 47 73 50 UnusedLocalVariable 3 Avoid unused local variables such as 'max'.
+73 53 73 77 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Math::max`
+74 35 74 38 UnusedLocalVariable 3 Avoid unused local variables such as 'amb'.
+75 35 75 39 UnusedLocalVariable 3 Avoid unused local variables such as 'amb2'.
+76 14 76 29 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::length`
+78 15 78 26 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::run`
+79 15 79 32 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `list::size`
+80 15 80 25 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::ov`
+81 15 81 28 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+82 14 82 29 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::thrower`
+83 21 83 40 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::two`
+85 34 85 48 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::create`
+87 16 87 19 UnusedLocalVariable 3 Avoid unused local variables such as 'str'.
+87 46 87 59 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+88 16 88 20 UnusedLocalVariable 3 Avoid unused local variables such as 'cond'.
+88 62 88 75 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+89 34 89 39 UnusedLocalVariable 3 Avoid unused local variables such as 'cond2'.
+89 54 89 67 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+90 52 90 56 UnusedLocalVariable 3 Avoid unused local variables such as 'nest'.
+91 44 91 49 UnusedLocalVariable 3 Avoid unused local variables such as 'nest2'.
+92 9 92 94 UnusedReturnValue 3 Result of 'java.util.stream.Stream.flatMap()' is ignored.
+92 54 92 67 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+92 76 92 92 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `x::equals`
+93 20 93 31 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::run`
+94 20 94 31 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::run`
+95 13 95 21 UnusedLocalVariable 3 Avoid unused local variables such as 'inferred'.
+95 42 95 55 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+96 13 96 22 UnusedLocalVariable 3 Avoid unused local variables such as 'inferred2'.
+96 43 96 56 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+97 22 97 39 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Object::toString`
+98 24 98 25 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+98 41 98 54 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+99 24 99 26 UnusedLocalVariable 3 Avoid unused local variables such as 'h2'.
+99 42 99 55 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+101 28 101 30 UnusedLocalVariable 3 Avoid unused local variables such as 'cl'.
+102 25 102 28 UnusedLocalVariable 3 Avoid unused local variables such as 'cl2'.
+102 31 102 48 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `arr::clone`
+103 32 103 35 UnusedLocalVariable 3 Avoid unused local variables such as 'cl3'.
+103 38 103 52 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `int[]::clone`
+104 36 104 38 UnusedLocalVariable 3 Avoid unused local variables such as 'gc'.
+104 41 104 58 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Object::getClass`
+105 28 105 31 UnusedLocalVariable 3 Avoid unused local variables such as 'gc2'.
+105 34 105 50 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::getClass`
+106 42 106 45 UnusedLocalVariable 3 Avoid unused local variables such as 'var'.
+106 48 106 69 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Arrays::asList`
+107 40 107 44 UnusedLocalVariable 3 Avoid unused local variables such as 'var2'.
+107 47 107 68 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Arrays::asList`
+108 34 108 37 UnusedLocalVariable 3 Avoid unused local variables such as 'fmt'.
+108 40 108 61 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::format`
+109 40 109 43 UnusedLocalVariable 3 Avoid unused local variables such as 'tas'.
+109 46 109 87 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Collections::singletonList`
+110 37 110 41 UnusedLocalVariable 3 Avoid unused local variables such as 'size'.
+110 44 110 57 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `List::size`
+111 35 111 38 UnusedLocalVariable 3 Avoid unused local variables such as 'raw'.
+111 41 111 53 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::get`
+112 38 112 41 UnusedLocalVariable 3 Avoid unused local variables such as 'gen'.
+112 44 112 56 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas::get`
+113 26 113 28 UnusedLocalVariable 3 Avoid unused local variables such as 'id'.
+113 31 113 47 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::identity`
+114 16 114 18 UnusedLocalVariable 3 Avoid unused local variables such as 'yy'.
+114 63 114 80 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `text::trim`
+114 112 114 113 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'z'.
+114 116 114 133 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `text::trim`
+115 9 115 83 EmptyControlStatement 3 Empty try body
+115 56 115 57 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+115 60 115 80 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `e::getMessage`
+118 50 118 63 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+122 34 122 46 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+123 37 123 49 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+124 26 124 29 UncommentedEmptyMethodBody 3 Document empty method body
+126 16 126 19 UncommentedEmptyMethodBody 3 Document empty method body
+127 37 127 40 UncommentedEmptyMethodBody 3 Document empty method body
+128 27 128 30 UncommentedEmptyMethodBody 3 Document empty method body
+129 40 129 43 UncommentedEmptyMethodBody 3 Document empty method body
+130 40 130 43 UncommentedEmptyMethodBody 3 Document empty method body
+131 44 131 47 UncommentedEmptyMethodBody 3 Document empty method body
+132 40 132 43 UncommentedEmptyMethodBody 3 Document empty method body
+133 28 133 31 UncommentedEmptyMethodBody 3 Document empty method body
+134 29 134 32 UncommentedEmptyMethodBody 3 Document empty method body
+136 44 136 47 UncommentedEmptyMethodBody 3 Document empty method body
+137 36 137 39 UncommentedEmptyMethodBody 3 Document empty method body
+139 24 139 27 UncommentedEmptyMethodBody 3 Document empty method body
+140 30 140 36 UncommentedEmptyConstructor 3 Document empty constructor
+143 22 143 33 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas.this::run`
+144 30 144 41 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::own`
+145 30 145 54 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas.this::get`
+147 61 147 72 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Lambdas.this::run`
+147 95 147 106 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `Inner.this::own`
+147 124 147 136 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `this::size`
+151 11 151 24 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+151 29 151 42 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+152 36 152 37 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'f'.
+153 20 153 33 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+156 59 156 72 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`
+156 95 156 122 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::trim`

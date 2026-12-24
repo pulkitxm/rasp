@@ -403,6 +403,55 @@ The same goes for the comma after the last parameter of a function, which PHP 7.
 
 When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
 
+## Java: a doc comment that never settles stays as written
+
+google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
+
+With the source:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {   int x;}
+```
+
+google-java-format prints this on its third run, and a longer comment on the next one:
+
+```java
+/**
+ * {@code a
+ *
+ * <p><p><p>b <pre>c</pre> }
+ */
+class A {
+  int x;
+}
+```
+
+rasp prints:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {
+  int x;
+}
+```
+
+A file whose long strings never settle keeps those strings as they are in the same way.
+
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
 FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
@@ -1084,6 +1133,49 @@ Prettier prints the following, and rasp prints the source:
   % endif % endfor
 </ul>
 ```
+
+## Java: the output is settled in one run
+
+google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
+
+With `style = "aosp"`, a long string argument is first split like this:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                    + " goes on",
+                1);
+```
+
+and the second run of google-java-format, like the first run of rasp, gives:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                        + " goes on",
+                1);
+```
+
+When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+
+google-java-format also wraps a comment after an import that is too long for the line, and then refuses its own output, because it does not accept a comment between two imports:
+
+```java
+import org.acme.zoo.Reader; // NOPMD this comment goes on past the end of the line and is therefore wrapped by the tool
+import org.acme.zoo.Writer;
+```
+
+rasp keeps such a comment on its line and formats the rest of the file.
+
+## Java: findings where Checkstyle or PMD stop
+
+The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
+
+- PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
+- Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
+- Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
+- With a `checkstyle.xml` of your own, Checkstyle looks for a relative suppression file, header or import control file in the folder it was started in. rasp also looks next to the `checkstyle.xml`. So an optional suppression file that Checkstyle would pass over in silence counts in rasp.
+- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp moves a rule from the wrong place to the right one, leaves out only the other parts, names each of them in a `checkstyle/config` warning, and runs every other rule.
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 

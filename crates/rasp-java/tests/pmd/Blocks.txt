@@ -1,0 +1,46 @@
+4 1 4 26 UnnecessaryImport 4 Unused import 'java.util.HashMap'
+5 1 5 23 UnnecessaryImport 4 Unused import 'java.util.List'
+10 5 12 6 NonStaticInitializer 3 Non-static initializers are confusing
+18 43 20 6 DoubleBraceInitialization 3 Double-brace initialization should be avoided
+30 9 31 10 EmptyControlStatement 3 Empty initializer statement
+41 9 43 10 NonStaticInitializer 3 Non-static initializers are confusing
+46 13 46 14 UnnecessarySemicolon 3 Unnecessary semicolon
+53 11 54 10 EmptyCatchBlock 3 Avoid empty catch blocks
+54 11 55 10 IdenticalCatchBranches 3 'catch' branch identical to 'RuntimeException' branch
+55 11 56 10 IdenticalCatchBranches 3 'catch' branch identical to 'RuntimeException' branch
+55 18 55 23 AvoidCatchingGenericException 3 Avoid catching Error in try-catch block
+56 11 58 10 IdenticalCatchBranches 3 'catch' branch identical to 'RuntimeException' branch
+56 11 58 10 EmptyCatchBlock 3 Avoid empty catch blocks
+56 18 56 27 AvoidCatchingGenericException 3 Avoid catching Throwable in try-catch block
+62 30 62 51 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+65 30 65 51 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+71 30 71 64 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalArgumentException.
+71 30 71 64 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'IllegalArgumentException' is already in scope because it is declared in java.lang
+74 17 74 20 UselessParentheses 4 Useless parentheses around `e`.
+74 38 74 59 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+74 60 74 61 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+80 34 80 55 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+80 34 80 55 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+80 72 80 93 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+80 72 80 93 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IllegalStateException.
+87 17 87 26 ReturnFromFinallyBlock 3 Avoid returning from a finally block
+89 22 89 23 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+91 17 91 24 UnnecessaryReturn 3 Unnecessary return statement
+93 50 93 51 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+94 32 94 35 MissingOverride 3 The method 'get()' is missing an @Override annotation.
+103 9 106 10 UnusedLabel 3 Avoid unused labels such as 'one'.
+105 13 105 19 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+112 13 117 14 UnusedLabel 3 Avoid unused labels such as 'three'.
+123 13 123 20 DefaultLabelNotLastInSwitch 3 The default label should be the last label in a switch statement or expression
+133 13 133 14 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+134 13 134 20 DefaultLabelNotLastInSwitch 3 The default label should be the last label in a switch statement or expression
+138 13 138 31 DefaultLabelNotLastInSwitch 3 The default label should be the last label in a switch statement or expression
+141 9 141 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+143 17 144 21 NonCaseLabelInSwitch 3 A non-case label was present in a switch statement or expression
+143 17 144 21 UnusedLabel 3 Avoid unused labels such as 'defalt'.
+146 21 147 25 NonCaseLabelInSwitch 3 A non-case label was present in a switch statement or expression
+146 21 147 25 UnusedLabel 3 Avoid unused labels such as 'other'.
+149 13 149 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+150 26 150 27 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+151 21 152 29 NonCaseLabelInSwitch 3 A non-case label was present in a switch statement or expression
+151 21 152 29 UnusedLabel 3 Avoid unused labels such as 'third'.

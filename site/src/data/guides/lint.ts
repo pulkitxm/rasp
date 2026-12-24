@@ -69,8 +69,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Java",
-                "Checkstyle 14.5.0, or PMD 7.30.0",
-                "managed, runs on your Java",
+                "Google style from Checkstyle 14.5.0, or the quickstart rules of PMD 7.30.0",
+                "compiled into rasp; managed and on your Java when your rules file has something else",
                 "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
               ],
               [
@@ -266,7 +266,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.java]`",
-              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp uses the Checkstyle file named in `pom.xml` or a Gradle file, then looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules.",
+              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp uses the Checkstyle file named in `pom.xml` or a Gradle file, then looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules. All of this is built into rasp. Only a rules file with something that rasp does not have runs the official tool on your Java.",
             ],
             [
               "`[lint.terraform]`",
@@ -392,7 +392,7 @@ const guide: CommandGuide = {
           list: [
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Kotlin linting, and Java linting with a rules file that needs the official Checkstyle or PMD, need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "A JavaScript or TypeScript file whose brackets, functions, calls, tags or groups in regular expressions are nested more than 20,000 levels deep is not linted. It gets the error `nested more than 20000 levels deep, too deep to lint`, and the other files are linted as usual. The same goes for a file with a `switch` of more than 10,000 cases, or with many `switch` statements that are as large together, counted by the squares of their cases. In a `.vue`, `.svelte` or `.astro` file only the script itself is left out. Python files have the same limit at 10,000 levels, which is deeper than Python itself can compile.",
             "`rasp lint` uses the number of threads given with `--threads`, else `RAYON_NUM_THREADS`, else one for each core, and never more than 64.",
             "Under a memory limit (`ulimit -v`, `ulimit -d` or strict overcommit on Linux), rasp starts fewer threads. When not even one 64 MiB stack fits, it uses a smaller stack and lowers the nesting limits to match. A file past a lowered limit is named as nested too deep `under this memory limit`, rasp exits 2, and no result of that run is cached. A file that nests in a way the limit does not count, such as a very long chain of conditional expressions, can still stop rasp there with a stack overflow and a non-zero exit code.",

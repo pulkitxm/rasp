@@ -78,8 +78,8 @@ const guide: CommandGuide = {
               [
                 "Java",
                 "`.java`",
-                "google-java-format 2.0.0",
-                "managed native build, or the jar on your JDK",
+                "google-java-format 2.0.0, reimplemented",
+                "compiled in",
               ],
               ["Protocol Buffers", "`.proto`", "buf format 1.76.0", "managed"],
               ["PHP", "`.php`", "mago 1.66.3", "managed"],
@@ -257,7 +257,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step.',
             ],
           ],
         },
@@ -383,7 +383,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt and Java files by a port of google-java-format 2.0.0, both compiled in. CI checks each of them against the real tool on Linux, macOS and Windows.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {

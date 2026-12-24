@@ -1,0 +1,489 @@
+%%%% 0 100 empty comment
+/** */
+%%%%==
+/** */
+%%%% 0 100 only stars
+/***/
+%%%%==
+/** */
+%%%% 2 100 collapses to one line
+/**
+   * Returns the size.
+   */
+%%%%==
+/** Returns the size. */
+%%%% 0 100 a lone tag keeps three lines
+/** @return the size */
+%%%%==
+/**
+ * @return the size
+ */
+%%%% 0 100 hide stays on one line
+/**
+ * @hide
+ */
+%%%%==
+/** @hide */
+%%%% 2 60 wraps long text and keeps inline tags attached
+/** Returns a very long sentence that does not fit on the line, see {@link java.util.Map#get(Object) the getter} for (more) details. */
+%%%%==
+/**
+   * Returns a very long sentence that does not fit on the
+   * line, see {@link java.util.Map#get(Object) the getter}
+   * for (more) details.
+   */
+%%%% 4 100 blank lines become paragraphs
+/**
+     * First.
+     *
+     * Second.
+     * <p>
+     * Third.
+     * <P >Fourth.</p>
+     *
+     *
+     * <b>Fifth</b>
+     */
+%%%%==
+/**
+     * First.
+     *
+     * <p>Second.
+     *
+     * <p>Third.
+     *
+     * <p>Fourth. <b>Fifth</b>
+     */
+%%%% 0 60 block tags
+/**
+ * Does it.
+ * @param <T> the type of the thing that is being processed by this method
+ * @param first the first
+ *
+ *     value
+ * @throws IllegalStateException if the state is wrong and nothing can be done about it
+ * @return nothing
+ */
+%%%%==
+/**
+ * Does it.
+ *
+ * @param <T> the type of the thing that is being processed
+ *     by this method
+ * @param first the first
+ *     <p>value
+ * @throws IllegalStateException if the state is wrong and
+ *     nothing can be done about it
+ * @return nothing
+ */
+%%%% 0 100 lists
+/**
+ * Items: <ul><li>one <li>two</li>
+ * <li>three <ol><li>nested</ol>
+ * </ul>
+ * after
+ * <dl><dt>term<dd>definition</dl>
+ */
+%%%%==
+/**
+ * Items:
+ *
+ * <ul>
+ *   <li>one
+ *   <li>two
+ *   <li>three
+ *       <ol>
+ *         <li>nested
+ *       </ol>
+ * </ul>
+ *
+ * after
+ *
+ * <dl>
+ *   <dt>term
+ *   <dd>definition
+ * </dl>
+ */
+%%%% 0 100 pre and code
+/**
+ * Example:
+ * <pre>
+ *   int  x;
+ *
+ *     int y;
+ * </pre>
+ * and <pre>{@code
+ *
+ *     Map<String, @Nullable Object> map;
+ *       if (a) { b(); }
+ *
+ *     done(); }</pre>
+ * then <code>a   b</code>.
+ */
+%%%%==
+/**
+ * Example:
+ *
+ * <pre>
+ *   int  x;
+ *␠
+ *     int y;
+ * </pre>
+ *
+ * and
+ *
+ * <pre>{@code
+ * Map<String, @Nullable Object> map;
+ *   if (a) { b(); }
+ *␠
+ * done();␠
+ * }</pre>
+ *
+ * then <code>a   b</code>.
+ */
+%%%% 0 100 table and snippet
+/**
+ * <table><tr><td>a   b</td></tr>
+ *   <tr><td>c</td></tr></table>
+ * {@snippet lang = java :
+ *   foo { bar }   baz
+ * }
+ * End.
+ */
+%%%%==
+/**
+ * <table><tr><td>a   b</td></tr>
+ *   <tr><td>c</td></tr></table>
+ *
+ * {@snippet lang = java :
+ *   foo { bar }   baz
+ * }
+ *
+ * End.
+ */
+%%%% 0 100 quotes headings and breaks
+/**
+ * <h2>Title</h2> text<br/>more<BR clear="all">rest
+ * <blockquote>quoted</blockquote> tail
+ */
+%%%%==
+/**
+ * <h2>Title</h2>
+ *
+ * text<br>
+ * more<BR clear="all">
+ * rest
+ *
+ * <blockquote>
+ * quoted
+ * </blockquote>
+ *
+ * tail
+ */
+%%%% 0 100 html comments and strip markers
+/**
+ * One <!-- a
+ *   b --> two
+ * <!-- MOE:begin_intracomment_strip -->
+ * hidden
+ * <!-- MOE:end_intracomment_strip -->
+ * three
+ */
+%%%%==
+/**
+ * One
+ * <!-- a
+ *   b -->
+ * two
+ * <!-- MOE:begin_intracomment_strip -->
+ * hidden
+ * <!-- MOE:end_intracomment_strip -->
+ * three
+ */
+%%%% 0 100 unbalanced tags leave the comment alone
+/**
+ *   Broken <pre> block
+ *  without an end
+ */
+%%%%==
+/**
+ *   Broken <pre> block
+ *  without an end
+ */
+%%%% 0 100 hyphens join and suspended hyphens do not
+/**
+ * A non-
+ * blocking pre-
+ * and post-
+ * condition, é-
+ * à, 𝟙-
+ * b.
+ */
+%%%%==
+/** A non-blocking pre- and post-condition, é-à, 𝟙- b. */
+%%%% 0 40 an at sign never starts a line
+/**
+ * This text mentions the annotations @Foo @Bar and
+ * @Baz in the middle.
+ */
+%%%%==
+/**
+ * This text mentions the
+ * annotations @Foo @Bar and @Baz in the
+ * middle.
+ */
+%%%% 0 24 widths count utf-16 units
+/** ééééééééé ééééé ééé 😀😀😀😀😀 😀 日本語 日本 */
+%%%%==
+/**
+ * ééééééééé ééééé ééé
+ * 😀😀😀😀😀 😀 日本語 日本
+ */
+%%%% 0 100 lines without stars
+/**
+    Text without stars
+      <pre>
+        kept
+      </pre>
+  */
+%%%%==
+/**
+ * Text without stars
+ *
+ * <pre>
+ *     kept
+ *   </pre>
+ */
+%%%% 0 100 a combining mark is part of the tag name
+/** a <p>b <ṕ>c <p-x>d <p1>e */
+%%%%==
+/**
+ * a
+ *
+ * <p>b <ṕ>c
+ *
+ * <p-x>d <p1>e
+ */
+%%%% 0 60 markdown paragraphs
+///   First paragraph that is long enough to be wrapped by the formatter at sixty.
+///
+///
+///   Second   paragraph.
+/// @param x the x value of the thing that is given to this method here
+/// @return y
+%%%%==
+/// First paragraph that is long enough to be wrapped by the
+/// formatter at sixty.
+///
+/// Second paragraph.
+///
+/// @param x the x value of the thing that is given to this
+///   method here
+/// @return y
+%%%% 2 100 markdown lists
+/// List:
+  /// - one
+  /// - two
+  ///   continued
+  ///
+  ///   * nested
+  ///   * more
+  /// 1. first
+  /// 10. tenth
+  ///
+  /// after
+%%%%==
+/// List:
+  /// - one
+  /// - two continued
+  ///
+  ///   * nested
+  ///   * more
+  /// 1. first
+  /// 10. tenth
+  ///
+  /// after
+%%%% 0 100 markdown empty item loses its comment marker like the original
+/// -
+/// - x
+%%%%==
+/// -
+
+/// - x
+%%%% 0 100 markdown fences
+/// Text
+/// ```java &amp; \* &uuml; &#65; &bogus;
+/// int  x;
+///
+///   int y;
+/// ```
+/// - item
+///   ~~~~
+///   code
+///   ~~~~~
+/// ```
+/// unclosed
+%%%%==
+/// Text
+///
+/// ```java & * ü A &bogus;
+/// int  x;
+///␠
+///   int y;
+/// ```
+///
+/// - item
+///
+///   ~~~~
+///   code
+///   ~~~~~
+///
+/// ```
+/// unclosed
+/// ```
+%%%% 0 100 markdown tables
+/// Table:
+/// | a   | b |
+/// |---|:-:|
+/// | `x|y` | z |
+/// after
+%%%%==
+/// Table:
+///
+/// | a   | b |
+/// |---|:-:|
+/// | `x|y` | z |
+/// after
+%%%% 0 40 markdown block quotes
+/// > quoted text that is long enough to be wrapped
+/// > again
+/// >
+/// > - item in a quote that is also quite long
+/// lazy
+///
+/// outside
+%%%%==
+/// > quoted text that is long enough to
+/// > be wrapped again
+/// > - item in a quote that is also
+/// >   quite long lazy
+///
+/// outside
+%%%% 0 40 markdown code spans
+/// Call `a   b` or ``x`y`` or foo`bar`baz and `a very long code span` here [`link`](`b` "`") `c` \`d`.
+%%%%==
+/// Call `a b` or ``x`y`` or foo`bar`baz
+/// and `a very long code span` here
+/// [`link`](`b` "`") `c` \`d`.
+%%%% 0 100 markdown headings and hard breaks
+/// # Title #
+/// text\
+/// next
+/// ## `Sub`
+/// more
+%%%%==
+/// # Title #
+///
+/// text\
+/// next
+///
+/// ## `Sub`
+///
+/// more
+%%%% 0 100 markdown thematic breaks are not supported
+/// a
+///
+/// ***
+///   b
+%%%%==
+/// a
+///
+/// ***
+///   b
+%%%% 0 100 markdown indented code is not supported
+/// a
+///
+///       code
+///   b
+%%%%==
+/// a
+///
+///       code
+///   b
+%%%% 0 100 markdown underlined headings are not supported
+/// Title
+/// =====
+///   b
+%%%%==
+/// Title
+/// =====
+///   b
+%%%% 0 100 markdown link definitions are not supported
+///   [foo]:
+///   /url
+/// b
+%%%%==
+///   [foo]:
+///   /url
+/// b
+%%%% 0 100 markdown links do not hide code
+/// [foo] [bar][baz] <http://a.b/`c> `d   e` <a href="`"> `f   g`
+%%%%==
+/// [foo] [bar][baz] <http://a.b/`c> `d e` <a href="`">`f g`
+%%%% 0 100 markdown html
+/// <ul>
+///   <li>a
+///   <li>b
+/// </ul>
+/// <pre>
+///   x   y
+/// </pre>
+%%%%==
+/// <ul>
+///   <li>a
+///   <li>b </ul>
+///
+/// <pre>
+///   x   y
+/// </pre>
+%%%% 0 100 markdown item after a tab crashes the original
+/// >	- a
+%%%%==
+(crash)
+%%%% 0 100 markdown line without a marker crashes the original
+/// a
+b
+%%%%==
+(crash)
+%%%% 0 100 unterminated comment crashes the original
+/** a
+%%%%==
+(crash)
+%%%% 0 60 links and optional breaks
+/**
+ * See <a
+ * href="https://example.com/a/very/long/path"> the page</a> for more.
+ */
+%%%%==
+/**
+ * See <a href="https://example.com/a/very/long/path">the
+ * page</a> for more.
+ */
+%%%% 0 100 markdown nested quotes in items
+/// 1. > quote
+///    > - deep
+///
+///      ```
+///      x
+///      ```
+/// 2) other list
+%%%%==
+/// 1.␠
+///    > quote
+///    > - deep
+///
+///    ```
+///    x
+///    ```
+///
+/// 2) other list

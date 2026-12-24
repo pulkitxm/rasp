@@ -9,7 +9,12 @@ use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 
 const BATCH: usize = 48;
 const LONGEST_SEED: usize = 8000;
-const SEED_DIRECTORIES: &[&str] = &["tests/fixtures", "site/src", "docs"];
+const SEED_DIRECTORIES: &[&str] = &[
+    "tests/fixtures",
+    "site/src",
+    "docs",
+    "crates/rasp-java/tests/fixtures",
+];
 const SAVED: &str = "tests/fixtures/fuzz";
 const PIECES: &[&str] = &[
     "\u{e9}",
@@ -329,6 +334,11 @@ fn markers(source: &str) -> impl Iterator<Item = &str> {
         if in_closing_tag.is_some_and(|(_, tag)| !tag.contains('>')) {
             return None;
         }
+        let in_import = source.get(..at)?.rsplit_once("import ");
+        let in_name = |c: char| c.is_alphanumeric() || " ._".contains(c);
+        if in_import.is_some_and(|(_, name)| name.chars().all(in_name)) {
+            return None;
+        }
         let marker = source.get(at..at + 6)?;
         let digits = marker.strip_prefix('k')?.strip_suffix('k')?;
         digits
@@ -454,6 +464,7 @@ languages! {
     python "py" ("  # " "\n") ("(" ")");
     notebook "ipynb" ("" "") ("[" "]");
     sql "sql" ("/* " " */") ("(" ")");
+    java "java" ("/* " " */") ("{" "}");
 }
 
 #[test]

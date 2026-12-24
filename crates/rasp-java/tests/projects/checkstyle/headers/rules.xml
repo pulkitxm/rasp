@@ -1,0 +1,206 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+<module name="Header"><property name="id" value="Hdbl"/><property name="header" value="\\n"/></module>
+<module name="Header"><property name="id" value="Hdbl_i"/><property name="header" value="\\n"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Htab"/><property name="header" value="//a\tb\n// &quot;q&quot;"/></module>
+<module name="Header"><property name="id" value="Htab_i"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Htabr"/><property name="header" value="//a&#9;b\n"/></module>
+<module name="Header"><property name="id" value="Htabr_i"/><property name="header" value="//a&#9;b\n"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hq"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/></module>
+<module name="Header"><property name="id" value="Hq_i"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hnl"/><property name="header" value="&#10;"/></module>
+<module name="Header"><property name="id" value="Hnl_i"/><property name="header" value="&#10;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hcrr"/><property name="header" value="/*&#13; * Copyright 2020&#13;"/></module>
+<module name="Header"><property name="id" value="Hcrr_i"/><property name="header" value="/*&#13; * Copyright 2020&#13;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hcrlf"/><property name="header" value="/*&#13;&#10; * Copyright 2020&#13;&#10;"/></module>
+<module name="Header"><property name="id" value="Hcrlf_i"/><property name="header" value="/*&#13;&#10; * Copyright 2020&#13;&#10;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hnlb"/><property name="header" value="&#10;&#10;"/></module>
+<module name="Header"><property name="id" value="Hnlb_i"/><property name="header" value="&#10;&#10;"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hmix"/><property name="header" value="/*&#10;\n"/></module>
+<module name="Header"><property name="id" value="Hmix_i"/><property name="header" value="/*&#10;\n"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Htr"/><property name="header" value="/* "/></module>
+<module name="Header"><property name="id" value="Htr_i"/><property name="header" value="/* "/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hed"/><property name="header" value="/*\n\n\n */"/></module>
+<module name="Header"><property name="id" value="Hed_i"/><property name="header" value="/*\n\n\n */"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hwsn"/><property name="header" value="  \n"/></module>
+<module name="Header"><property name="id" value="Hwsn_i"/><property name="header" value="  \n"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hu"/><property name="header" value="//é1"/></module>
+<module name="Header"><property name="id" value="Hu_i"/><property name="header" value="//é1"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hrn"/><property name="header" value="/*\r&#10; * Copyright 2020"/></module>
+<module name="Header"><property name="id" value="Hrn_i"/><property name="header" value="/*\r&#10; * Copyright 2020"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hsl"/><property name="header" value="//a\"/></module>
+<module name="Header"><property name="id" value="Hsl_i"/><property name="header" value="//a\"/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+<module name="Header"><property name="id" value="Hn1"/><property name="header" value=" &#10; "/></module>
+<module name="Header"><property name="id" value="Hn1_i"/><property name="header" value=" &#10; "/><property name="ignoreLines" value="1,, 1 , 3"/></module>
+
+
+
+
+
+
+
+<module name="RegexpHeader"><property name="id" value="Rtab"/><property name="header" value="//a\tb\n// &quot;q&quot;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m1"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m2"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m12"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m123"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m999"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtab_m11"/><property name="header" value="//a\tb\n// &quot;q&quot;"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr"/><property name="header" value="//a&#9;b\n"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m1"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m2"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m12"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m123"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m999"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtabr_m11"/><property name="header" value="//a&#9;b\n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m1"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m2"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m12"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m123"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m999"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rq_m11"/><property name="header" value="//a&#9;b\n// \&quot;q\&quot;"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl"/><property name="header" value="&#10;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m1"/><property name="header" value="&#10;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m2"/><property name="header" value="&#10;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m12"/><property name="header" value="&#10;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m123"/><property name="header" value="&#10;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m999"/><property name="header" value="&#10;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnl_m11"/><property name="header" value="&#10;"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb"/><property name="header" value="&#10;&#10;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m1"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m2"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m12"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m123"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m999"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rnlb_m11"/><property name="header" value="&#10;&#10;"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn"/><property name="header" value="  \n"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m1"/><property name="header" value="  \n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m2"/><property name="header" value="  \n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m12"/><property name="header" value="  \n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m123"/><property name="header" value="  \n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m999"/><property name="header" value="  \n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwsn_m11"/><property name="header" value="  \n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru"/><property name="header" value="//é1"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m1"/><property name="header" value="//é1"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m2"/><property name="header" value="//é1"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m12"/><property name="header" value="//é1"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m123"/><property name="header" value="//é1"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m999"/><property name="header" value="//é1"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Ru_m11"/><property name="header" value="//é1"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1"/><property name="header" value=" &#10; "/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m1"/><property name="header" value=" &#10; "/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m2"/><property name="header" value=" &#10; "/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m12"/><property name="header" value=" &#10; "/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m123"/><property name="header" value=" &#10; "/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m999"/><property name="header" value=" &#10; "/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rn1_m11"/><property name="header" value=" &#10; "/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm"/><property name="header" value="/\*\n  \n"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m1"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m2"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m12"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m123"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m999"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rwm_m11"/><property name="header" value="/\*\n  \n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1"/><property name="header" value="\n/\*"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m1"/><property name="header" value="\n/\*"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m2"/><property name="header" value="\n/\*"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m12"/><property name="header" value="\n/\*"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m123"/><property name="header" value="\n/\*"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m999"/><property name="header" value="\n/\*"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Re1_m11"/><property name="header" value="\n/\*"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2"/><property name="header" value="/\*\n\n\n"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m1"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m2"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m12"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m123"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m999"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Re2_m11"/><property name="header" value="/\*\n\n\n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3"/><property name="header" value="\n\n\n"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m1"/><property name="header" value="\n\n\n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m2"/><property name="header" value="\n\n\n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m12"/><property name="header" value="\n\n\n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m123"/><property name="header" value="\n\n\n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m999"/><property name="header" value="\n\n\n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Re3_m11"/><property name="header" value="\n\n\n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4"/><property name="header" value="^\s*$"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m1"/><property name="header" value="^\s*$"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m2"/><property name="header" value="^\s*$"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m12"/><property name="header" value="^\s*$"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m123"/><property name="header" value="^\s*$"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m999"/><property name="header" value="^\s*$"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Re4_m11"/><property name="header" value="^\s*$"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt"/><property name="header" value="(?i)/\*\nCOPY"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m1"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m2"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m12"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m123"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m999"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Ropt_m11"/><property name="header" value="(?i)/\*\nCOPY"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar"/><property name="header" value="^//.*$"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m1"/><property name="header" value="^//.*$"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m2"/><property name="header" value="^//.*$"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m12"/><property name="header" value="^//.*$"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m123"/><property name="header" value="^//.*$"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m999"/><property name="header" value="^//.*$"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rstar_m11"/><property name="header" value="^//.*$"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m1"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m2"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m12"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m123"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m999"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rg_m11"/><property name="header" value="^(//.*|/\*.*| \*.*)$\n^class"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl"/><property name="header" value="x|/\*\n\n"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m1"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m2"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m12"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m123"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m999"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rspl_m11"/><property name="header" value="x|/\*\n\n"/><property name="multiLines" value="1,1"/></module>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<module name="RegexpHeader"><property name="id" value="Rmix"/><property name="header" value="/\*&#10;\n"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m1"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m2"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m12"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m123"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m999"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rmix_m11"/><property name="header" value="/\*&#10;\n"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr"/><property name="header" value="/\* "/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m1"/><property name="header" value="/\* "/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m2"/><property name="header" value="/\* "/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m12"/><property name="header" value="/\* "/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m123"/><property name="header" value="/\* "/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m999"/><property name="header" value="/\* "/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rtr_m11"/><property name="header" value="/\* "/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m1"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m2"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m12"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m123"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m999"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrr_m11"/><property name="header" value="/\*&#13; \* Copyright 2020&#13;"/><property name="multiLines" value="1,1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m1"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="1"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m2"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m12"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="1,2"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m123"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="1,2,3"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m999"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="9,9,9"/></module>
+<module name="RegexpHeader"><property name="id" value="Rcrlf_m11"/><property name="header" value="/\*&#13;&#10; \* Copyright 2020&#13;&#10;"/><property name="multiLines" value="1,1"/></module>
+<module name="TreeWalker">
+
+</module></module>

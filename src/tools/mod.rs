@@ -11,6 +11,7 @@ mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_rules;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod ktlint_options;
@@ -73,7 +74,7 @@ pub(crate) enum Formatter {
     Terraform,
     Rustfmt,
     ClangFormat,
-    GoogleJavaFormat,
+    Java,
     Buf,
     Mago,
     Rubocop,
@@ -307,7 +308,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
         return Some(Formatter::ClangFormat);
     }
     if java::is_java(name) {
-        return Some(Formatter::GoogleJavaFormat);
+        return Some(Formatter::Java);
     }
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
@@ -415,7 +416,7 @@ pub(crate) fn format(
         Formatter::Terraform => terraform::format(path, text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
-        Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
+        Formatter::Java => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
@@ -425,46 +426,34 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_groups<K: Ord + Clone + Sync>(
+fn format_chosen(
     files: &[(&Path, &str)],
-    group: impl Fn(&Path) -> Option<K>,
-    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
+    chosen: impl Fn(&Path) -> bool,
+    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
-    let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
-    let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
-    for (at, (path, text)) in files.iter().enumerate() {
-        if let Some(group) = group(path) {
-            groups.entry(group).or_default().push(at);
-        }
-        results.push(Ok((*text).to_owned()));
-    }
-    for (group, members) in groups {
-        let format = |files: &[(&Path, &str)]| format(files, group.clone());
-        let is_large = |at: &usize| {
-            files
-                .get(*at)
-                .is_some_and(|(_, text)| text.len() > LARGE_FILE)
-        };
-        let (large, small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
-        let parts: Vec<Vec<usize>> = large
-            .into_iter()
-            .map(|at| vec![at])
-            .chain((!small.is_empty()).then_some(small))
-            .collect();
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        let runs = run_bounded(parts, cores, |members| {
-            let chosen: Vec<(&Path, &str)> = members
-                .iter()
-                .filter_map(|at| files.get(*at).copied())
-                .collect();
-            Ok(members.into_iter().zip(format_halves(&chosen, &format)?))
-        });
-        for run in runs {
-            let run: Result<_> = run.map_err(|_| anyhow::anyhow!("the formatter panicked"))?;
-            for (at, result) in run? {
-                if let Some(slot) = results.get_mut(at) {
-                    *slot = result;
-                }
+    let mut results: Vec<Result<String>> = files
+        .iter()
+        .map(|(_, text)| Ok((*text).to_owned()))
+        .collect();
+    let members = files.iter().copied().enumerate();
+    let members = members.filter(|(_, (path, _))| chosen(path));
+    let (large, small): (Vec<_>, Vec<_>) =
+        members.partition(|(_, (_, text))| text.len() > LARGE_FILE);
+    let parts: Vec<Vec<(usize, (&Path, &str))>> = large
+        .into_iter()
+        .map(|file| vec![file])
+        .chain((!small.is_empty()).then_some(small))
+        .collect();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = run_bounded(parts, cores, |members| {
+        let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = members.into_iter().unzip();
+        Ok(places.into_iter().zip(format_halves(&sources, &format)?))
+    });
+    for run in runs {
+        let run: Result<_> = run.map_err(|_| anyhow::anyhow!("the formatter panicked"))?;
+        for (place, result) in run? {
+            if let Some(slot) = results.get_mut(place) {
+                *slot = result;
             }
         }
     }
@@ -491,9 +480,8 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 7] = [
     Formatter::Ktlint,
-    Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
@@ -509,7 +497,6 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
-        Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
@@ -956,10 +943,14 @@ const CARGO: Requirement = Requirement {
     available: rust::available,
 };
 
-const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
+fn requirement(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+) -> Option<(&'static Requirement, &'static str)> {
     match linter {
         Linter::Ktlint => Some((&JAVA, "Kotlin")),
-        Linter::Java => Some((&JAVA, "Java")),
+        Linter::Java if java::needs_java(root, &config.lint.java) => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
         Linter::Govet => Some((&GO, "Go")),
@@ -968,11 +959,12 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
+fn missing_runtimes(root: &Path, config: &Config, files: &[PathBuf]) -> Vec<String> {
     let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
-    for engine in files.iter().filter_map(|file| linter(file)) {
-        if let Some((needed, language)) = requirement(engine)
+    let engines: BTreeSet<Linter> = files.iter().filter_map(|file| linter(file)).collect();
+    for engine in engines {
+        if let Some((needed, language)) = requirement(engine, root, config)
             && !(needed.available)()
         {
             skipped
@@ -1202,19 +1194,29 @@ pub(crate) fn lint(
         });
     }
     outcome.diagnostics.sort();
+    let mut are_ready: BTreeMap<Linter, bool> = BTreeMap::new();
+    let is_ready = |engine| {
+        requirement(engine, root, config)
+            .is_none_or(|(needed, _): (&Requirement, _)| needed.is_met())
+    };
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
+        .filter(|engine| {
+            *are_ready
+                .entry(*engine)
+                .or_insert_with(|| is_ready(*engine))
+        })
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    warnings.extend(missing_runtimes(files));
+    warnings.extend(missing_runtimes(root, config, files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(other_setups::unread_by_lint(root, files, &config.lint.java));
+    warnings.extend(java_rules::take_notes());
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
@@ -1249,10 +1251,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
-    },
-    Ecosystem {
-        name: "java",
-        tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
     },
     Ecosystem {
         name: "protobuf",
@@ -1304,7 +1302,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
-    ("java", "your Java to run Checkstyle or PMD"),
+    (
+        "java",
+        "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
+    ),
     ("sql", "sqruff, compiled into rasp"),
 ];
 
