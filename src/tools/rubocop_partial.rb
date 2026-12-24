@@ -61,6 +61,11 @@ module Partial
     'Sorbet' => 'rubocop-sorbet',
     'ThreadSafety' => 'rubocop-thread_safety'
   }.freeze
+  BROUGHT_ALONG = {
+    'rubocop-capybara' => 'rubocop-rspec',
+    'rubocop-factory_bot' => 'rubocop-rspec',
+    'rubocop-rspec_rails' => 'rubocop-rspec'
+  }.freeze
   RAILS_EXCLUDES = [
     '**/app/assets/**/*', 'bin/*', 'db/*schema.rb', 'log/**/*', 'public/**/*', 'storage/**/*'
   ].freeze
@@ -83,7 +88,7 @@ module Partial
     end
 
     def note_unlisted(name)
-      return if missing.include?(name)
+      return if missing.include?(name) || missing.include?(BROUGHT_ALONG[name])
 
       unlisted << name
       note(name)
@@ -114,9 +119,10 @@ module Partial
       raise if e.is_a?(RuboCop::Error) && !plugin
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
-      note(e.path) if e.is_a?(::LoadError) && own_cops(e.path)
-      told = " (#{e.message.lines.first.to_s.strip})" if e.is_a?(StandardError) && !plugin
-      note("#{name}#{told}")
+      wanted = e.path.to_s if e.is_a?(::LoadError)
+      note(wanted) if own_cops(wanted)
+      named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
+      note(named ? name : "#{name} (#{e.message.lines.first.to_s.strip})")
       nil
     end
 
@@ -136,21 +142,32 @@ module Partial
       missing.empty? || !(unlisted.any? || syntax_only? || skipped.include?(cop))
     end
 
-    def keeps_layout?
-      layout = skipped.select { |cop| cop.start_with?('Layout/') }
-      changed = layout.any? { |cop| @config.nil? || @config.cop_enabled?(cop) }
-      unlisted.empty? && !syntax_only? && !changed
-    end
-
-    def changes_layout_of?(config)
-      return false if missing.empty?
+    def applies(config)
+      return if config.nil? || missing.empty? || @config.equal?(config)
 
       @config = config
       save
-      !keeps_layout?
+    end
+
+    def refusal(config)
+      applies(config)
+      report unless unlisted.empty? && blockers.empty?
     end
 
     private
+
+    def names?(name, path)
+      path.empty? || path.end_with?(name.delete_prefix('./'))
+    end
+
+    def blockers
+      return [] if @config.nil?
+
+      (missing - unlisted).select do |name|
+        cops = own_cops(name)
+        cops.nil? || cops.any? { |cop| cop.start_with?('Layout/') && @config.cop_enabled?(cop) }
+      end
+    end
 
     def absent?(error)
       return error.message.start_with?('cannot load such file') unless error.is_a?(Gem::LoadError)
@@ -170,7 +187,7 @@ module Partial
         'unlisted' => unlisted,
         'skipped' => skipped,
         'syntax_only' => syntax_only?,
-        'keeps_layout' => keeps_layout?
+        'blockers' => blockers
       }
     end
 
@@ -233,9 +250,7 @@ module Partial
       loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
       absent = Partial::DEPARTMENTS.reject { |name, _| loaded.include?(name) }
       of_plugins, others = names.partition { |name| absent.key?(name.split('/').first) }
-      if Partial.missing.empty?
-        of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
-      end
+      of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
       super(others)
     end
   end
@@ -252,6 +267,11 @@ end
 
 module Partial
   module Correction
+    def initialize(config = nil, *rest)
+      Partial.applies(config)
+      super
+    end
+
     def autocorrect_enabled?
       super && Partial.corrects?(cop_name)
     end

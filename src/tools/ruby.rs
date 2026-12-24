@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use self::partial::{Missing, Partial, Why};
+use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{Corrected, FileFailure, Fixed, Found, Linter};
@@ -190,13 +190,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if other_encoding(text.as_bytes()).is_some() {
         return Ok(text.to_owned());
     }
-    let mut result = [format_alone(path, text, None)];
+    let mut result = [format_alone(path, text, Plugins::All)];
     retry_without_gems(&[(path, text)], &mut result);
     let [result] = result;
     result
 }
 
-fn format_alone(path: &Path, text: &str, partial: Option<&Partial>) -> Result<String> {
+fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     let (dir, name) = run_folder(path);
     let args = [
         "--fix-layout".to_owned(),
@@ -207,31 +207,23 @@ fn format_alone(path: &Path, text: &str, partial: Option<&Partial>) -> Result<St
         name,
     ];
     let limits = crate::child::Limits::per_file(1);
-    let output = run_correction(&args, Some(text), dir, partial, limits)?;
+    let partial = plugins.partial()?;
+    let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits)?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
-    Ok(undo_text_mode(String::from_utf8(output.stdout)?))
-}
-
-fn format_without_gems(files: &[Source<'_>]) -> Result<(Vec<Result<String>>, Option<String>)> {
-    let partial = Partial::new()?;
-    let results = format_chunk(files, Some(&partial));
-    let missing = partial.missing().context("RuboCop named no missing gem")?;
-    if missing.keeps_layout() {
-        return Ok((results, None));
+    let missing = partial.as_ref().and_then(Partial::missing);
+    if let Some(reason) = missing.and_then(|missing| missing.unformatted()) {
+        bail!("{reason}");
     }
-    let reason = missing
-        .unformatted()
-        .context("the config does not list a plugin")?;
-    Ok((results, Some(reason)))
+    Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
 
 fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<String>]) {
     let mut refused: BTreeMap<&Path, Vec<usize>> = BTreeMap::new();
     for (index, (result, (path, _))) in results.iter().zip(files).enumerate() {
         if let Err(error) = result
-            && partial::lacks_a_gem(&error.to_string())
+            && lacks_a_gem(&error.to_string())
         {
             refused.entry(run_folder(path).0).or_default().push(index);
         }
@@ -245,32 +237,19 @@ fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<String>]) {
         .collect();
     let formatted: Vec<_> = chunks
         .into_par_iter()
-        .filter_map(|chunk| {
+        .map(|chunk| {
             let sources: Vec<Source<'_>> = chunk
                 .iter()
                 .filter_map(|index| files.get(*index).copied())
                 .collect();
-            Some((chunk, format_without_gems(&sources).ok()?))
+            (chunk, format_chunk(&sources, Plugins::Installed))
         })
         .collect();
-    for (chunk, (retried, reason)) in formatted {
+    for (chunk, retried) in formatted {
         for (index, retried) in chunk.iter().zip(retried) {
-            let Some(slot) = results.get_mut(*index) else {
-                continue;
-            };
-            let Some(reason) = &reason else {
+            if let Some(slot) = results.get_mut(*index) {
                 *slot = retried;
-                continue;
-            };
-            let config = [&retried, &*slot]
-                .into_iter()
-                .filter_map(|result| result.as_ref().err()?.downcast_ref::<ConfigError>())
-                .map(|error| error.path.clone())
-                .next();
-            *slot = Err(config.map_or_else(
-                || anyhow!("{reason}"),
-                |config| refusal(config, reason.clone()).into(),
-            ));
+            }
         }
     }
 }
@@ -425,7 +404,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .get()
                 .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
             let results = known.map_or_else(
-                || format_chunk(&sources, None),
+                || format_chunk(&sources, Plugins::All),
                 |error| sources.iter().map(|_| Err(error.clone().into())).collect(),
             );
             if let Some(Err(error)) = results.first()
@@ -458,19 +437,27 @@ fn governs(config: &Path, path: &Path) -> bool {
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
+struct Refusal {
+    config: PathBuf,
+    #[serde(default)]
+    reason: String,
+    missing: Option<Missing>,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Text(Option<String>),
     TimedOut(bool),
-    Refused { config: PathBuf, reason: String },
+    Refused(Refusal),
 }
 
-fn format_chunk(files: &[Source<'_>], partial: Option<&Partial>) -> Vec<Result<String>> {
+fn format_chunk(files: &[Source<'_>], plugins: Plugins) -> Vec<Result<String>> {
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
-        let answers = together(rest, partial);
+        let answers = together(rest, plugins);
         if answers.is_empty() {
-            let alone = |(path, text): &Source<'_>| format_alone(path, text, partial);
+            let alone = |(path, text): &Source<'_>| format_alone(path, text, plugins);
             results.par_extend(rest.par_iter().map(alone));
             break;
         }
@@ -482,13 +469,13 @@ fn format_chunk(files: &[Source<'_>], partial: Option<&Partial>) -> Vec<Result<S
                 .zip(rest)
                 .map(|(answer, (path, text))| match answer {
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
-                    Answer::Text(None) => format_alone(path, text, partial),
+                    Answer::Text(None) => format_alone(path, text, plugins),
                     Answer::TimedOut(_) => Err(timed_out()),
-                    Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
+                    Answer::Refused(refused) => Err(refused.error().into()),
                 }),
         );
         if died && let Some((path, text)) = files.get(results.len()) {
-            results.push(format_alone(path, text, partial));
+            results.push(format_alone(path, text, plugins));
         }
     }
     results
@@ -499,17 +486,21 @@ fn timed_out() -> anyhow::Error {
     crate::child::Limits::per_file(1).timed_out(program)
 }
 
-fn refusal(config: PathBuf, reason: String) -> ConfigError {
-    let config = if cfg!(windows) {
-        PathBuf::from(config.to_string_lossy().replace('/', "\\"))
-    } else {
-        config
-    };
-    let reason = match config.parent().and_then(bundle_hint) {
-        Some(hint) => format!("{hint}\n{reason}"),
-        None => reason,
-    };
-    ConfigError::new(config, reason)
+impl Refusal {
+    fn error(self) -> ConfigError {
+        let config = if cfg!(windows) {
+            PathBuf::from(self.config.to_string_lossy().replace('/', "\\"))
+        } else {
+            self.config
+        };
+        let missing = self.missing.and_then(|missing| missing.unformatted());
+        let reason = missing.unwrap_or(self.reason);
+        let reason = match config.parent().and_then(bundle_hint) {
+            Some(hint) => format!("{hint}\n{reason}"),
+            None => reason,
+        };
+        ConfigError::new(config, reason)
+    }
 }
 
 fn locked_version(dir: &Path) -> Option<String> {
@@ -550,10 +541,10 @@ fn failure(root: &Path, output: &Output) -> String {
     format!("failed{hint}: {reason}")
 }
 
-fn together(files: &[Source<'_>], partial: Option<&Partial>) -> Vec<Answer> {
+fn together(files: &[Source<'_>], plugins: Plugins) -> Vec<Answer> {
     let answers = || {
         let dir = tempfile::tempdir().ok()?;
-        ask(files, dir.path(), partial)?;
+        ask(files, dir.path(), plugins)?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
     answers()
@@ -563,7 +554,8 @@ fn together(files: &[Source<'_>], partial: Option<&Partial>) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path, partial: Option<&Partial>) -> Option<()> {
+fn ask(files: &[Source<'_>], dir: &Path, plugins: Plugins) -> Option<()> {
+    let partial = plugins.partial().ok()?;
     let (first, _) = files.first()?;
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
@@ -586,7 +578,7 @@ fn ask(files: &[Source<'_>], dir: &Path, partial: Option<&Partial>) -> Option<()
         &args,
         Some(&request),
         run_folder(first).0,
-        partial,
+        partial.as_ref(),
         limits,
     ));
     Some(())
@@ -764,7 +756,7 @@ fn autocorrect(
         .collect();
     let output = run_correction(&args, None, folder, partial, limits)?;
     let failed = output.status.code().is_none_or(|code| code > 1);
-    let lacks_a_gem = failed && partial.is_none() && lacks_a_gem(&output);
+    let lacks_a_gem = failed && partial.is_none() && wants_a_gem(&output);
     let reports = std::fs::read_dir(&reports)?;
     for report in reports.filter(|_| !lacks_a_gem) {
         let report = report?.path();
@@ -799,12 +791,18 @@ fn fix_chunk(root: &Path, dir: &Path, chunk: &[PathBuf], fixed: &mut Fixed) -> R
     if !lacks_a_gem {
         return Ok(());
     }
-    for group in configured(root, dir, chunk).into_values() {
-        let partial = Partial::new()?;
-        if let Err(error) = autocorrect(root, dir, &group, Some(&partial), fixed) {
+    let groups: Vec<_> = configured(root, dir, chunk).into_values().collect();
+    let without_gems = |group: Vec<&PathBuf>| {
+        let mut fixed = Fixed::default();
+        let run = Partial::new()
+            .and_then(|partial| autocorrect(root, dir, &group, Some(&partial), &mut fixed));
+        if let Err(error) = run {
             fixed.fail(error);
         }
-    }
+        fixed
+    };
+    let groups: Vec<Fixed> = groups.into_par_iter().map(without_gems).collect();
+    groups.into_iter().for_each(|group| fixed.absorb(group));
     Ok(())
 }
 
@@ -968,13 +966,13 @@ fn crashed_file(place: &str) -> &str {
     file
 }
 
-fn lacks_a_gem(output: &Output) -> bool {
-    partial::lacks_a_gem(&String::from_utf8_lossy(&output.stderr))
+fn wants_a_gem(output: &Output) -> bool {
+    lacks_a_gem(&String::from_utf8_lossy(&output.stderr))
 }
 
 fn inspect_group(root: &Path, dir: &Path, files: &[&PathBuf], plain: Option<Run>) -> Inspected {
     if let Some(plain) = plain
-        && (plain.is_whole() || !lacks_a_gem(&plain.output))
+        && (plain.is_whole() || !wants_a_gem(&plain.output))
     {
         return plain.inspected(root, dir, None);
     }
@@ -1137,7 +1135,7 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
             inspected: told(plain, &all),
         }];
     }
-    let gem = plain.is_ok_and(|plain| lacks_a_gem(&plain.output));
+    let gem = plain.is_ok_and(|plain| wants_a_gem(&plain.output));
     groups
         .into_par_iter()
         .map(|(config, files)| Group {

@@ -262,6 +262,12 @@ impl Fixed {
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
     }
+
+    fn absorb(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+    }
 }
 
 impl From<Result<usize>> for Fixed {

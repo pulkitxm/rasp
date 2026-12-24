@@ -21,7 +21,7 @@ pub(super) struct Why {
     hint: String,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub(super) struct Missing {
     #[serde(rename = "missing")]
     names: Vec<String>,
@@ -30,7 +30,7 @@ pub(super) struct Missing {
     unlisted: Vec<String>,
     skipped: Vec<String>,
     syntax_only: bool,
-    keeps_layout: bool,
+    blockers: Vec<String>,
 }
 
 pub(super) fn lacks_a_gem(told: &str) -> bool {
@@ -43,6 +43,21 @@ pub(super) fn lacks_a_gem(told: &str) -> bool {
     ]
     .iter()
     .any(|reason| told.contains(reason))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Plugins {
+    All,
+    Installed,
+}
+
+impl Plugins {
+    pub(super) fn partial(self) -> Result<Option<Partial>> {
+        match self {
+            Self::All => Ok(None),
+            Self::Installed => Partial::new().map(Some),
+        }
+    }
 }
 
 impl Partial {
@@ -91,18 +106,18 @@ impl Missing {
         cop == SYNTAX || !(self.syntax_only || self.skipped.iter().any(|skipped| skipped == cop))
     }
 
-    pub(super) const fn keeps_layout(&self) -> bool {
-        self.keeps_layout
-    }
-
     pub(super) fn unformatted(&self) -> Option<String> {
-        self.unlisted.is_empty().then(|| {
-            format!(
-                "{} did not load and can change the layout{}",
-                listed(&self.names),
-                self.remedy()
-            )
-        })
+        let unlisted = (!self.unlisted.is_empty()).then(|| {
+            let names = listed(&self.unlisted);
+            format!("the config sets cops of {names}{}", self.unlisted_remedy())
+        });
+        let blocked = (!self.blockers.is_empty()).then(|| {
+            let names = listed(&self.blockers);
+            let remedy = self.install(|gem| self.blockers.iter().any(|name| name == gem));
+            format!("{names} did not load and can change the layout{remedy}")
+        });
+        let reasons: Vec<String> = unlisted.into_iter().chain(blocked).collect();
+        (!reasons.is_empty()).then(|| reasons.join("; "))
     }
 
     pub(super) fn why(self, root: &Path) -> Why {
@@ -113,19 +128,21 @@ impl Missing {
         }
     }
 
-    fn remedy(&self) -> String {
-        let install = if self.gems.is_empty() {
-            String::new()
-        } else {
-            format!("; run `gem install {}`", self.gems.join(" "))
-        };
-        let list = if self.unlisted.is_empty() {
-            String::new()
-        } else {
-            let names = listed(&self.unlisted);
-            format!("; list {names} under `{}` in that config", self.key)
-        };
-        install + &list
+    fn install(&self, wanted: impl Fn(&str) -> bool) -> String {
+        let gems: Vec<&str> = self.gems.iter().map(String::as_str).collect();
+        let gems: Vec<&str> = gems.into_iter().filter(|gem| wanted(gem)).collect();
+        if gems.is_empty() {
+            return String::new();
+        }
+        format!("; run `gem install {}`", gems.join(" "))
+    }
+
+    fn unlisted_remedy(&self) -> String {
+        if self.unlisted.is_empty() {
+            return String::new();
+        }
+        let names = listed(&self.unlisted);
+        format!("; list {names} under `{}` in that config", self.key)
     }
 
     fn told(&self, files: usize) -> String {
@@ -139,7 +156,11 @@ impl Missing {
             let others = self.skipped.join(", ");
             format!("{count} {were} not checked by {whose} cops or by {others}")
         };
-        format!("{names} did not load, so {left}{}", self.remedy())
+        format!(
+            "{names} did not load, so {left}{}{}",
+            self.install(|_| true),
+            self.unlisted_remedy()
+        )
     }
 }
 

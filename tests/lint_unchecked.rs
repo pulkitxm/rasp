@@ -1159,7 +1159,7 @@ fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
     for (text, told) in [
         (
             "require 'rubocop-performance'\n",
-            "rubocop-performance and ./lib/cops.rb",
+            "rubocop-performance and ./lib/cops.rb (cannot load such file -- rubocop-performance)",
         ),
         ("raise 'boom'\n", "rubocop-graphql and ./lib/cops.rb (boom)"),
     ] {

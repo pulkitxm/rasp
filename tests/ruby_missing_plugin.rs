@@ -141,7 +141,7 @@ fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() 
         ("plugins: rubocop-no-such-style\n", "rubocop-no-such-style"),
         (
             "plugins:\n  - rubocop-graphql\n  - rubocop-sorbet\n",
-            "rubocop-graphql rubocop-sorbet",
+            "rubocop-sorbet",
         ),
         ("plugins: rubocop-md\n", "rubocop-md"),
     ] {
@@ -175,7 +175,18 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
             "plugins: rubocop-graphql\nStyle/NoSuchCop:\n  Enabled: true\n",
             "Style/NoSuchCop",
         ),
-        ("GraphQL/Foo:\n  Enabled: true\n", "GraphQL/Foo"),
+        (
+            "GraphQL/Foo:\n  Enabled: true\n",
+            "sets cops of rubocop-graphql; list rubocop-graphql under `plugins`",
+        ),
+        (
+            "plugins: rubocop-rake\nSorbet/TrueSigil:\n  Enabled: true\n",
+            "list rubocop-sorbet under `plugins`",
+        ),
+        (
+            "plugins: rubocop-sequel\nMinitest/Foo:\n  Enabled: true\n",
+            "list rubocop-minitest under `plugins`",
+        ),
     ] {
         let Some(project) = with(&format!("{config}{QUIET}")) else {
             return;
@@ -391,4 +402,72 @@ fn a_file_from_standard_input_is_formatted_without_a_missing_plugin() {
         assert_eq!(String::from_utf8_lossy(&output.stdout), NEAT, "{files:?}");
         assert_eq!(output.status.code(), Some(0), "{files:?}");
     }
+}
+
+#[test]
+fn a_file_that_kills_rubocop_is_the_only_one_that_fails() {
+    let config = format!(
+        "plugins: rubocop-md\nrequire: ./boom.rb\n{QUIET}Layout/LineLength:\n  Enabled: false\n"
+    );
+    let boom = "module Boom\n  def on_new_investigation\n    raise NotImplementedError if processed_source.path.end_with?(ENV.fetch('BOOM'))\n    super\n  end\nend\nRuboCop::Cop::Layout::TrailingWhitespace.prepend(Boom)\n";
+    let names: Vec<String> = (10..70).map(|index| format!("f{index}.rb")).collect();
+    for bad in ["f10.rb", "f69.rb"] {
+        let sources: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), UGLY)).collect();
+        let boom = boom.replace("ENV.fetch('BOOM')", &format!("'{bad}'"));
+        let Some(project) =
+            Project::new(&[&[(".rubocop.yml", &config), ("boom.rb", &boom)], &sources])
+        else {
+            return;
+        };
+        let shown = project.rasp(&["fmt", "."]);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
+        assert!(shown.text.contains(bad), "{}", shown.text);
+        assert!(!shown.text.contains("change the layout"), "{}", shown.text);
+        for name in &names {
+            let expected = if name == bad { UGLY } else { NEAT };
+            assert_eq!(project.read(name), expected, "{name} {}", shown.text);
+        }
+    }
+}
+
+#[test]
+fn a_file_of_the_project_that_needs_a_missing_gem_names_that_gem() {
+    let config = format!("require: ./cop.rb\n{QUIET}");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("cop.rb", "require 'no_such_gem/cops'\n"),
+        ("a.rb", UGLY),
+    ]]) else {
+        return;
+    };
+    for args in [["fmt", "."], ["lint", "."]] {
+        let shown = project.rasp(&args);
+        let told = "./cop.rb (cannot load such file -- no_such_gem/cops) did not load";
+        assert!(shown.text.contains(told), "{}", shown.text);
+        assert_ne!(shown.code, Some(0), "{}", shown.text);
+        assert_eq!(project.read("a.rb"), UGLY);
+    }
+}
+
+#[test]
+fn a_file_that_the_config_excludes_does_not_fail_for_a_missing_gem() {
+    let config = format!("inherit_gem:\n  rubocop-no-such-style: rubocop.yml\n{QUIET}")
+        .replace("AllCops:\n", "AllCops:\n  Exclude:\n    - vendored/**/*\n");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("a.rb", UGLY),
+        ("vendored/b.rb", UGLY),
+        ("vendored/c.rb", UGLY),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp(&["fmt", "."]);
+    assert!(
+        shown.text.contains("1 file could not be formatted"),
+        "{}",
+        shown.text
+    );
+    let shown = project.rasp(&["fmt", "vendored/b.rb"]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+    assert_eq!(project.read("vendored/b.rb"), UGLY);
 }
