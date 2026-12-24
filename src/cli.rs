@@ -932,7 +932,7 @@ fn prepare(mode: python::Mode, raw: Vec<OsString>) -> Result<Prepared> {
     let first = python::parse(mode, &setup.extras.rest, &setup.overrides)
         .unwrap_or_else(|error| error.exit());
     if first.stdin {
-        refuse_scope(&setup.extras)?;
+        refuse_files(&setup.extras, &first)?;
     }
     prepare_parsed(mode, setup, first)
 }
@@ -1158,9 +1158,12 @@ fn names_input(args: &[OsString]) -> bool {
         .any(|arg| arg == "-" || arg.starts_with("--stdin-file"))
 }
 
-fn refuse_scope(extras: &Extras) -> Result<()> {
+fn refuse_files(extras: &Extras, python: &python::Invocation) -> Result<()> {
     if extras.scoped() {
         bail!("--staged, --changed and --affected choose files, so they do not work with stdin");
+    }
+    if python.stdin_name.is_none() && python.files.len() > 1 {
+        bail!("`-` reads stdin, so it does not work beside other paths");
     }
     Ok(())
 }
@@ -1180,7 +1183,7 @@ fn lint_input(
             path.display()
         );
     }
-    refuse_scope(&setup.extras)?;
+    refuse_files(&setup.extras, &python)?;
     setup.stdin = true;
     setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)

@@ -626,15 +626,15 @@ impl Invocation {
             Mode::Check => check_config(&self.user_args, &self.overrides)?,
         };
         let project = ruff::resolve::resolve(&config, Some(path))?;
-        Ok(path.extension().is_some_and(|ext| {
-            project
-                .project
-                .settings
-                .formatter
-                .extension
-                .extensions()
-                .any(|known| ext == known.as_str())
-        }))
+        let mapping = &project.project.settings.formatter.extension;
+        let is_mapped = path
+            .extension()
+            .is_some_and(|ext| mapping.extensions().any(|known| ext == known.as_str()));
+        Ok(is_mapped
+            && matches!(
+                mapping.get_source_type(path),
+                ruff_python_ast::SourceType::Python(_)
+            ))
     }
 }
 

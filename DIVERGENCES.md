@@ -2136,8 +2136,8 @@ Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the
 
 ## Python: stdin follows the config of a parent folder
 
-`ruff format --stdin-filename a.py` looks for a config only in the folder it
-runs in when the name is relative. A `ruff.toml` one folder up is skipped
-without a word, while `ruff format a.py` in the same folder follows it. An
+With a relative name, `ruff format --stdin-filename a.py` and `ruff check` look
+for a config only between the file and the folder they run in. A `ruff.toml` one
+folder higher is skipped without a word, while `ruff format a.py` follows it. An
 editor that sends the file through stdin then writes other code than the
 command line does. rasp uses the config of the parent folder in both cases.

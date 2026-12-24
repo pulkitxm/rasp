@@ -265,7 +265,7 @@ fn a_path_that_is_the_input_itself_is_never_read_to_find_its_language() {
 fn lint_from_stdin_checks_only_the_input_and_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();
     let query = "select   a,b from t\n";
-    let script = "var a = 1;\ndebugger;\n";
+    let script = "const a = 1;\nif (!!a) {\n  console.log(a);\n}\n";
     std::fs::write(dir.path().join("rasp.toml"), "").unwrap();
     std::fs::write(dir.path().join("query.sql"), query).unwrap();
     std::fs::write(dir.path().join("a.js"), script).unwrap();
@@ -337,6 +337,9 @@ fn a_flag_that_chooses_files_is_refused_with_stdin() {
         ("lint", vec!["--staged", "--fix", "-"]),
         ("lint", vec!["--staged", "--stdin-filename", "a.py", "-"]),
         ("fmt", vec!["--staged", "-"]),
+        ("lint", vec!["--fix", "-", "other.py"]),
+        ("lint", vec!["--fix", ".", "-"]),
+        ("fmt", vec!["-", "other.py"]),
         ("fmt", vec!["--staged", "--stdin-filepath", "a.py"]),
         ("fmt", vec!["--staged", "--stdin-filepath", "a.md"]),
     ] {
@@ -352,7 +355,7 @@ fn a_flag_that_chooses_files_is_refused_with_stdin() {
 #[test]
 fn a_wrong_flag_beside_stdin_is_named_and_changes_no_file() {
     let dir = tempfile::tempdir().unwrap();
-    let script = "var a = 1;\ndebugger;\n";
+    let script = "const a = 1;\nif (!!a) {\n  console.log(a);\n}\n";
     std::fs::write(dir.path().join("a.js"), script).unwrap();
     let args = ["--fix", "--line-length", "wide", "--stdin-filename", "a.py"];
     let out = rasp("lint", dir.path(), &args, "import os\n");
@@ -506,4 +509,17 @@ fn a_file_outside_the_folder_does_not_follow_the_config_of_the_folder() {
         let out = fmt(&sub, &["--stdin-filepath", name], "x  =  \"a\"\n");
         assert_eq!(String::from_utf8(out.stdout).unwrap(), expected, "{name}");
     }
+}
+
+#[test]
+fn an_extension_mapped_to_another_language_is_not_python() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "extension = { md = \"markdown\" }\n",
+    )
+    .unwrap();
+    let args = ["--stdin-filename", "a.md", "-"];
+    let out = rasp("lint", dir.path(), &args, "#a\n");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
 }
