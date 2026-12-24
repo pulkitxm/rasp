@@ -480,10 +480,7 @@ rule = "clang-tidy/bugprone-macro-parentheses"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "aseprite/aseprite",
-  "ggml-org/llama.cpp",
-]
+repos = ["aseprite/aseprite", "ggml-org/llama.cpp"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-unused-parameters"
@@ -621,40 +618,28 @@ command = "lint"
 reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
@@ -682,20 +667,14 @@ rule = "clang-tidy/clang-diagnostic-int-conversion"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "coolsnowwolf/lede",
-  "openwrt/openwrt",
-]
+repos = ["coolsnowwolf/lede", "openwrt/openwrt"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; package/network/services/ead/src/aes.c is no source of its own and is read through the file that includes it now"
 
 [[known]]
-repos = [
-  "dotnet/aspnetcore",
-  "twitter/the-algorithm",
-]
+repos = ["dotnet/aspnetcore", "twitter/the-algorithm"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-empty-catch"
@@ -709,10 +688,7 @@ rule = "clang-tidy/cppcoreguidelines-avoid-non-const-global-variables"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ethereum/go-ethereum",
-  "permissionlesstech/bitchat",
-]
+repos = ["ethereum/go-ethereum", "permissionlesstech/bitchat"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-warning"
@@ -725,20 +701,14 @@ command = "lint"
 reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
 
 [[known]]
-repos = [
-  "facebook/react-native",
-  "react/react-native",
-]
+repos = ["facebook/react-native", "react/react-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-macro-parentheses"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; RCTConvert.h has a part for C and one for C++, and is read as Objective-C++, where clang-tidy reports two findings fewer"
 
 [[known]]
-repos = [
-  "facebook/react-native",
-  "react/react-native",
-]
+repos = ["facebook/react-native", "react/react-native"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-reserved-identifier"
@@ -845,10 +815,7 @@ rule = "clang-tidy/performance-type-promotion-in-math-fn"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-  "grpc/grpc",
-]
+repos = ["ggml-org/llama.cpp", "grpc/grpc"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
@@ -862,42 +829,28 @@ rule = "clang-tidy/readability-named-parameter"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "ggml-org/llama.cpp",
-  "LadybirdBrowser/ladybird",
-  "x64dbg/x64dbg",
-]
+repos = ["ggml-org/llama.cpp", "LadybirdBrowser/ladybird", "x64dbg/x64dbg"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/readability-redundant-declaration"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "git/git",
-  "ocornut/imgui",
-  "php/php-src",
-]
+repos = ["git/git", "ocornut/imgui", "php/php-src"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-ignored-attributes"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "google/googletest",
-  "google/leveldb",
-]
+repos = ["google/googletest", "google/leveldb"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "google/googletest",
-  "twitter/the-algorithm",
-]
+repos = ["google/googletest", "twitter/the-algorithm"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-std-namespace-modification"
@@ -921,10 +874,7 @@ command = "lint"
 reason = "the type-aware rules need the npm package oxlint-tsgolint, which is not installed in a fresh clone; every other rule runs"
 
 [[known]]
-repos = [
-  "meta/zstd",
-  "pbatard/rufus",
-]
+repos = ["meta/zstd", "pbatard/rufus"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
@@ -937,10 +887,7 @@ command = "lint"
 reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so one run can report it and the next can name it as unchecked"
 
 [[known]]
-repos = [
-  "microsoft/PowerToys",
-  "microsoft/terminal",
-]
+repos = ["microsoft/PowerToys", "microsoft/terminal"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-c23-extensions"
@@ -988,10 +935,7 @@ rule = "clang-tidy/bugprone-switch-missing-default-case"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
 [[known]]
-repos = [
-  "qbittorrent/qBittorrent",
-  "swiftlang/swift",
-]
+repos = ["qbittorrent/qBittorrent", "swiftlang/swift"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/misc-include-cleaner"
@@ -1012,10 +956,7 @@ rule = "clang-tidy/bugprone-narrowing-conversions"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse; roaring/containers/run.h is read as C++ now, where clang-tidy 23.1.7 does not report line 457 as long as a header is missing"
 
 [[known]]
-repos = [
-  "redis/redis",
-  "wg/wrk",
-]
+repos = ["redis/redis", "wg/wrk"]
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-int-conversion"
