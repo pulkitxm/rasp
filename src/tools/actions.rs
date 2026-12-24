@@ -171,9 +171,9 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     let findings: Vec<Finding> =
         serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
-    Ok(findings
+    Ok(without_repeats(findings)
         .into_iter()
-        .map(|finding| at_first_use(&text, by_its_own_rule(finding)))
+        .map(|finding| at_first_use(&text, finding))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -188,65 +188,63 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
         .collect())
 }
 
-fn local_use(line: &str) -> Option<(usize, &str)> {
-    let value = line
-        .trim_start_matches([' ', '-'])
-        .strip_prefix("uses:")?
-        .trim_start();
-    let column = line.len() - value.len() + 1;
-    let value = value.split(" #").next()?.trim();
-    value
-        .trim_matches(['"', '\''])
-        .starts_with("./")
-        .then_some((column, value))
+fn broken_call(message: &str) -> Option<&str> {
+    message
+        .strip_prefix("could not read reusable workflow file for ")
+        .or_else(|| message.strip_prefix("error while parsing reusable workflow "))
 }
 
-fn is_about_one_use(message: &str) -> bool {
-    message.starts_with("missing input ")
-        || message.contains("\" is not defined in ")
-        || message.contains("\" is required by ")
+fn malformed_call(message: &str) -> Option<&str> {
+    let call = message.strip_prefix("reusable workflow call ")?;
+    let end = call.find(" at \"uses\" is not following the format ")?;
+    call.get(..end)
 }
 
-fn by_its_own_rule(finding: Finding) -> Finding {
-    let broken_call = [
-        "could not read reusable workflow file for ",
-        "error while parsing reusable workflow ",
-    ]
-    .iter()
-    .any(|start| finding.message.starts_with(start));
-    if !broken_call {
-        return finding;
-    }
-    Finding {
-        kind: "workflow-call".to_owned(),
-        ..finding
-    }
+fn without_repeats(findings: Vec<Finding>) -> Vec<Finding> {
+    let malformed: Vec<String> = findings
+        .iter()
+        .filter_map(|finding| malformed_call(&finding.message))
+        .map(|call| format!("{call}:"))
+        .collect();
+    findings
+        .into_iter()
+        .filter(|finding| {
+            broken_call(&finding.message)
+                .is_none_or(|broken| !malformed.iter().any(|call| broken.starts_with(call)))
+        })
+        .collect()
+}
+
+fn is_about_the_action(message: &str) -> bool {
+    !message.starts_with("missing input ") && !message.starts_with("specifying action ")
 }
 
 fn at_first_use(text: &str, finding: Finding) -> Finding {
-    if !matches!(finding.kind.as_str(), "action" | "workflow-call")
-        || is_about_one_use(&finding.message)
-    {
-        return finding;
-    }
-    let Some((_, reported)) = text
-        .lines()
-        .nth(finding.line.saturating_sub(1))
-        .and_then(local_use)
-    else {
+    let kind = if broken_call(&finding.message).is_some() {
+        "workflow-call".to_owned()
+    } else if finding.kind == "action" && is_about_the_action(&finding.message) {
+        finding.kind.clone()
+    } else {
         return finding;
     };
-    let first = text.lines().enumerate().find_map(|(index, line)| {
-        let (column, value) = local_use(line)?;
-        (value == reported).then_some((index + 1, column))
-    });
-    let Some((line, column)) = first else {
-        return finding;
+    let reported = (finding.line, finding.column);
+    let first = super::workflow_uses::first_same(text, reported).unwrap_or(reported);
+    let end_column = if first == reported {
+        finding.end_column
+    } else {
+        let line = text.lines().nth(first.0.saturating_sub(1)).unwrap_or("");
+        let shown = line
+            .chars()
+            .skip(first.1.saturating_sub(1))
+            .take_while(|c| !c.is_whitespace())
+            .count();
+        first.1 + shown.saturating_sub(1)
     };
     Finding {
-        line,
-        column,
-        end_column: column + finding.end_column.saturating_sub(finding.column),
+        kind,
+        line: first.0,
+        column: first.1,
+        end_column,
         ..finding
     }
 }

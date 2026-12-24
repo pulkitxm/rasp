@@ -605,7 +605,7 @@ repo = "dotnet/aspnetcore"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 8 files that lost an error"
 issue = 794
 
 [[known]]
@@ -613,7 +613,7 @@ repo = "grpc/grpc"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 4 files that lost an error"
 issue = 794
 
 [[known]]
@@ -621,7 +621,7 @@ repo = "moby/moby"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; protoc 35.1 accepts all 10 files that lost an error"
 issue = 794
 
 [[known]]
@@ -629,7 +629,7 @@ repo = "netdata/netdata"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts both files that lost an error"
 issue = 794
 
 [[known]]
@@ -637,7 +637,7 @@ repo = "protocolbuffers/protobuf"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project and compiled files that declare the same names together; of the 49 files that lost an error protoc 35.1 accepts 41, 2 keep the error for their missing import, and 6 need edition 2026, which protoc 35.1 cannot read"
 issue = 794
 
 [[known]]
@@ -645,7 +645,7 @@ repo = "tensorflow/tensorflow"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project; protoc 35.1 accepts all 30 files that lost an error"
 issue = 794
 
 [[known]]
@@ -653,5 +653,5 @@ repo = "twitter/the-algorithm"
 class = "lost finding"
 command = "lint"
 rule = "buf/COMPILE"
-reason = "the lost errors were false: files that share names were compiled together, and buf 1.76.0 reads each of them in its own folder"
+reason = "0.1.6 did not find imports from another source folder of the project; of the 55 files that lost an error protoc 35.1 accepts 54, and the other keeps the error for its missing import"
 issue = 794

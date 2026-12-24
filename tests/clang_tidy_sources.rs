@@ -428,3 +428,50 @@ fn an_includer_with_a_mark_and_others_with_the_include_in_a_comment() {
     assert_eq!(linted.failed, Vec::<String>::new());
     assert_eq!(linted.lines(RULE, "parts/part.inl"), [2]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_project_entered_through_a_link_keeps_its_paths() {
+    let (dir, root) = project(&[
+        ("parts/part.inl", PART.as_bytes()),
+        ("parts/middle.inl", MIDDLE.as_bytes()),
+        ("src/whole.c", whole("parts").as_bytes()),
+    ]);
+    let link = dir.path().canonicalize().unwrap().join("link");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "parts/part.inl"])
+        .current_dir(&link)
+        .env("PWD", &link)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["failed"], serde_json::json!([]), "{report}");
+    assert_eq!(report["diagnostics"][0]["path"], "parts/part.inl");
+    assert_eq!(report["diagnostics"][0]["line"], 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_behind_a_linked_folder_is_not_taken_for_its_namesake() {
+    let (_dir, root) = project(&[
+        ("deep/real/keep.h", b"int keep(void);\n"),
+        ("deep/part.inl", PART.as_bytes()),
+        (
+            "part.inl",
+            b"HIDDEN int other(size_t a) { return LIMIT; }\n",
+        ),
+        (
+            "whole.c",
+            whole("parts")
+                .replace("../parts/middle.inl", "link/../part.inl")
+                .as_bytes(),
+        ),
+    ]);
+    std::os::unix::fs::symlink("deep/real", root.join("link")).unwrap();
+    let linted = lint(&root, &["part.inl"], None);
+    assert_eq!(linted.found, [], "{:?}", linted.failed);
+    assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+}
