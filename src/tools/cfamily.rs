@@ -994,8 +994,9 @@ impl Tidy<'_> {
             });
             match whole.reads() {
                 Ok(()) if whole.files.contains(rel) => {
+                    let fragments = self.includers.fragments(self.root, rel);
                     let mut found = whole.found.clone();
-                    found.retain(|item| item.path == rel);
+                    found.retain(|item| item.path == rel || fragments.contains(&item.path));
                     return Ok(Run {
                         found,
                         failure: whole.failure.clone(),

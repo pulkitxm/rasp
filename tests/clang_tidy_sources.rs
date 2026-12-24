@@ -85,6 +85,52 @@ fn a_part_of_a_file_is_linted_through_the_file_that_includes_it() {
 }
 
 #[test]
+fn a_header_read_through_a_source_keeps_the_findings_of_the_fragments_it_includes() {
+    let (dir, root) = project(&[
+        ("include/slip.inl", SLIP.as_bytes()),
+        ("include/more.ipp", b"#include \"slip.inl\"\n"),
+        (
+            "include/two.h",
+            b"inline size_type two(size_type a) { return a; }\n#include \"more.ipp\"\n",
+        ),
+        (
+            "other/far.inl",
+            SLIP.replace("slip", "far").as_bytes(),
+        ),
+        (
+            "src/main.cpp",
+            b"typedef unsigned long size_type;\n#include \"../include/two.h\"\n#include \"../other/far.inl\"\n",
+        ),
+    ]);
+    let cache = dir.path().join("cache");
+    for (args, cache) in [
+        (&["include"][..], None),
+        (&["include/two.h"], Some(cache.as_path())),
+        (&["include/two.h"], Some(cache.as_path())),
+    ] {
+        let linted = lint(&root, args, cache);
+        assert!(linted.failed.is_empty(), "{args:?}: {:?}", linted.failed);
+        assert_eq!(
+            linted.lines(RULE, "include/slip.inl"),
+            [2],
+            "{args:?}: {:?}",
+            linted.found
+        );
+        assert!(
+            linted
+                .found
+                .iter()
+                .all(|found| found.1 == "include/slip.inl"),
+            "{args:?}: {:?}",
+            linted.found
+        );
+    }
+    let whole = lint(&root, &["."], None);
+    assert_eq!(whole.lines(RULE, "include/slip.inl"), [2]);
+    assert_eq!(whole.lines(RULE, "other/far.inl"), [2]);
+}
+
+#[test]
 fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
     let left_out = WHOLE
         .replace("#include", "#if 0\n#include")

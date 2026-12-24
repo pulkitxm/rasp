@@ -7,6 +7,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 use regex::Regex;
 
+use super::cfamily::is_include_fragment;
 use super::tidy_commands::Folders;
 
 const INCLUDERS: usize = 8;
@@ -301,6 +302,21 @@ impl Includers {
             }
         }
         reach
+    }
+
+    pub(super) fn fragments(&self, root: &Path, rel: &str) -> BTreeSet<String> {
+        let includes = &self.graph(root).includes;
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![root.join(rel)];
+        while let Some(file) = queue.pop() {
+            for include in includes.get(&file).into_iter().flatten() {
+                let header = crate::engine::relative(root, &include.header);
+                if is_include_fragment(&header) && seen.insert(header) {
+                    queue.push(include.header.clone());
+                }
+            }
+        }
+        seen
     }
 
     pub(super) fn language(&self, root: &Path, part: &str) -> Option<&'static str> {
