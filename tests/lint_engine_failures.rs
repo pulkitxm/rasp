@@ -674,7 +674,7 @@ fn unit_tests_that_were_not_built_are_never_clean() {
     let (code, stdout, stderr) = lint(&root, &["src/good.rs"], &[]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
-        stderr.contains("clippy could not lint src/good.rs: "),
+        stderr.contains("clippy could not lint src/lib.rs: its unit tests were not built: "),
         "{stdout}{stderr}"
     );
     let (code, stdout, stderr) = lint(&root, &["src/shelf.rs"], &[]);
@@ -717,5 +717,50 @@ fn a_crate_that_two_workspaces_build_is_reported_once_and_each_broken_one_is_nam
     for name in ["x", "y"] {
         let message = format!("clippy could not lint {name}/Cargo.toml: ");
         assert!(stderr.contains(&message), "{stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_dev_dependency_that_does_not_build_hides_no_unit_tests() {
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let dev = "\n[dev-dependencies]\nhelper = { path = \"../helper\" }\n\n[workspace]\n";
+    let inline = "pub mod plain;\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() {\n        let unused = 1;\n    }\n}\n";
+    let denied = "#![deny(clippy::needless_return)]\n#[cfg(test)]\nmod tests;\n\npub fn one() -> i32 {\n    return 1;\n}\n";
+    let (_dir, root) = project(&[
+        ("helper/Cargo.toml", &manifest("helper", "")),
+        (
+            "helper/build.rs",
+            "fn main() {\n    panic!(\"no libfoo\");\n}\n",
+        ),
+        ("helper/src/lib.rs", ""),
+        ("cart/Cargo.toml", &manifest("cart", dev)),
+        ("cart/src/lib.rs", inline),
+        ("cart/src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        ("shop/Cargo.toml", &manifest("shop", dev)),
+        ("shop/src/lib.rs", denied),
+        ("shop/src/tests.rs", "const SIZE: usize = 4;\n"),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let message = "clippy could not lint cart/src/lib.rs: its unit tests were not built: ";
+    for (path, expected) in [("cart", 0), ("cart/src/lib.rs", 2)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(stderr.contains(message), "{path}: {stdout}{stderr}");
+    }
+    for (path, expected) in [
+        ("cart/src/plain.rs", 0),
+        ("shop/src/tests.rs", 2),
+        ("shop", 1),
+    ] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        let is_named = stderr.contains("could not lint shop/src/lib.rs: its unit tests");
+        assert_eq!(
+            is_named,
+            path.starts_with("shop"),
+            "{path}: {stdout}{stderr}"
+        );
     }
 }

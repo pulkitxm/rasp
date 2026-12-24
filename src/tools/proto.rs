@@ -471,6 +471,21 @@ fn without_an_import(annotations: &[Annotation]) -> BTreeSet<String> {
         .collect()
 }
 
+fn without_a_public_import(dir: &Path, annotations: &[Annotation]) -> BTreeSet<String> {
+    annotations
+        .iter()
+        .filter(|found| found.message == NO_IMPORT)
+        .filter(|found| {
+            let text = std::fs::read_to_string(dir.join(&found.path)).unwrap_or_default();
+            text.lines()
+                .skip(found.start_line.saturating_sub(1))
+                .take((found.end_line + 1).saturating_sub(found.start_line))
+                .any(|line| line.contains("public"))
+        })
+        .map(|found| found.path.clone())
+        .collect()
+}
+
 fn imports(text: &str) -> impl Iterator<Item = &str> {
     all_imports(text).map(|(import, _)| import)
 }
@@ -507,7 +522,7 @@ impl Imports<'_> {
             .find(|imported| imported.is_file())
     }
 
-    fn sees_a_missing_file(&self, file: &Path) -> bool {
+    fn sees_a_missing_file(&self, file: &Path, unseen: &BTreeSet<String>) -> bool {
         let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
         let mut left: Vec<PathBuf> = imports(&read(file))
             .filter_map(|import| self.find(file, import))
@@ -517,13 +532,14 @@ impl Imports<'_> {
             if !seen.insert(file.clone()) {
                 continue;
             }
-            for (import, _) in all_imports(&read(&file)).filter(|(_, is_public)| *is_public) {
-                match self.find(&file, import) {
-                    Some(imported) => left.push(imported),
-                    None if import.starts_with("google/protobuf/") => {}
-                    None => return true,
-                }
+            if unseen.contains(&local(self.dir, &file)) {
+                return true;
             }
+            left.extend(
+                all_imports(&read(&file))
+                    .filter(|(_, is_public)| *is_public)
+                    .filter_map(|(import, _)| self.find(&file, import)),
+            );
         }
         false
     }
@@ -637,6 +653,7 @@ fn left_to_the_build(
         broken: &missing,
         known: HashMap::new(),
     };
+    let unseen = without_a_public_import(dir, annotations);
     let mut left = LeftToTheBuild::default();
     for file in broken_files(annotations).difference(&missing) {
         let path = dir.join(file);
@@ -644,7 +661,7 @@ fn left_to_the_build(
             continue;
         };
         _ = left.options.insert(file.clone());
-        if imports.sees_a_missing_file(&path) {
+        if imports.sees_a_missing_file(&path, &unseen) {
             _ = left.types.insert(file.clone());
         }
         let is_left = annotations

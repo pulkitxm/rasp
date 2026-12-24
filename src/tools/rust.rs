@@ -5,13 +5,15 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
-use regex::Regex;
 use serde::Deserialize;
 
+use self::targets::{Package, Target, unlinted};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
+
+mod targets;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -392,18 +394,6 @@ struct Profile {
     test: bool,
 }
 
-#[derive(Deserialize)]
-struct Target {
-    kind: Vec<String>,
-    src_path: PathBuf,
-}
-
-#[derive(Deserialize)]
-struct Package {
-    manifest_path: PathBuf,
-    targets: Vec<Target>,
-}
-
 #[derive(Default)]
 struct Checked {
     found: Vec<Found>,
@@ -563,6 +553,25 @@ fn finding(path: String, code: &str, message: &Message, span: &Span) -> Found {
     }
 }
 
+type Refused = BTreeMap<PathBuf, BTreeMap<String, usize>>;
+
+fn add_refused(
+    refused: Refused,
+    broken: &BTreeSet<PathBuf>,
+    reached: &mut BTreeSet<PathBuf>,
+    tested: &mut BTreeSet<PathBuf>,
+) {
+    for (source, times) in refused {
+        if broken.contains(&source) {
+            continue;
+        }
+        if reached.contains(&source) || times.values().any(|times| *times > 1) {
+            _ = tested.insert(source.clone());
+        }
+        _ = reached.insert(source);
+    }
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
@@ -610,7 +619,7 @@ fn clippy(
     let mut found = Vec::new();
     let mut reached = BTreeSet::new();
     let mut tested = BTreeSet::new();
-    let mut refused = BTreeSet::new();
+    let mut refused = Refused::new();
     let mut broken = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
@@ -645,15 +654,20 @@ fn clippy(
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
+        let rendered = message.rendered.clone().unwrap_or_else(|| line.to_owned());
         if message.level == "error" {
             if code == "rustc" || compile_error(code) {
                 _ = fixes.broken.insert((package_id.clone(), path.clone()));
                 broken.extend(source);
-            } else {
-                refused.extend(source);
+            } else if let Some(source) = source {
+                *refused
+                    .entry(source)
+                    .or_default()
+                    .entry(rendered.clone())
+                    .or_default() += 1;
             }
         }
-        if !seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
+        if !seen.insert(rendered) {
             continue;
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
@@ -667,9 +681,7 @@ fn clippy(
         }
         found.push(finding(path, code, &message, span));
     }
-    let refused = &refused - &broken;
-    reached.extend(refused.iter().cloned());
-    tested.extend(refused);
+    add_refused(refused, &broken, &mut reached, &mut tested);
     let failure = (!output.status.success()).then(|| {
         let failed = format!(
             "cargo clippy failed in {}: {}",
@@ -790,171 +802,6 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-fn modules(source: &Path, with_tests: bool) -> BTreeSet<PathBuf> {
-    static MODULE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?m)^\s*((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:r#)?(\w+)\s*;")
-            .ok()
-    });
-    static PATH: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"\bpath\s*=\s*"([^"]+)""#).ok());
-    let mut seen = BTreeSet::new();
-    let mut left = vec![(source.to_path_buf(), true)];
-    while let Some((file, is_root)) = left.pop() {
-        let (Ok(text), Some(dir)) = (std::fs::read_to_string(&file), file.parent()) else {
-            continue;
-        };
-        if !seen.insert(file.clone()) {
-            continue;
-        }
-        let below = if is_root || file.ends_with("mod.rs") {
-            dir.to_path_buf()
-        } else {
-            file.with_extension("")
-        };
-        for module in MODULE.iter().flat_map(|module| module.captures_iter(&text)) {
-            let (attributes, name) = (&module[1], &module[2]);
-            if !with_tests && attributes.contains("cfg(test)") {
-                continue;
-            }
-            let mut named = PATH
-                .iter()
-                .flat_map(|path| path.captures_iter(attributes))
-                .map(|path| dir.join(&path[1]))
-                .peekable();
-            if named.peek().is_some() {
-                left.extend(
-                    named
-                        .filter_map(|place| dunce::canonicalize(place).ok())
-                        .map(|place| (place, false)),
-                );
-                continue;
-            }
-            let places = [
-                below.join(format!("{name}.rs")),
-                below.join(name).join("mod.rs"),
-            ];
-            left.extend(
-                places
-                    .into_iter()
-                    .find_map(|place| dunce::canonicalize(place).ok())
-                    .map(|place| (place, false)),
-            );
-        }
-    }
-    seen
-}
-
-struct Sources {
-    root: PathBuf,
-    package: PathBuf,
-    is_build: bool,
-    files: BTreeSet<PathBuf>,
-    tests: BTreeSet<PathBuf>,
-}
-
-impl Sources {
-    fn is_linted(&self, file: &Path, checked: &Checked) -> bool {
-        let reached = if self.tests.contains(file) {
-            &checked.tested
-        } else {
-            &checked.reached
-        };
-        reached.contains(&self.root)
-    }
-}
-
-fn sources(cargo: &Path, workspace: &Path) -> Vec<Sources> {
-    let packages = metadata(cargo, workspace).map_or_else(Vec::new, |found| found.packages);
-    packages
-        .into_iter()
-        .filter_map(|package| {
-            Some((
-                dunce::canonicalize(package.manifest_path).ok()?,
-                package.targets,
-            ))
-        })
-        .flat_map(|(package, targets)| {
-            targets.into_iter().filter_map(move |target| {
-                let root = dunce::canonicalize(target.src_path).ok()?;
-                let files = modules(&root, true);
-                Some(Sources {
-                    tests: &files - &modules(&root, false),
-                    files,
-                    is_build: target.kind == ["custom-build"],
-                    package: package.clone(),
-                    root,
-                })
-            })
-        })
-        .collect()
-}
-
-fn unreached<'a>(targets: &'a [Sources], file: &Path, checked: &Checked) -> Vec<&'a Sources> {
-    let package = manifest(file);
-    let near = |target: &Sources| {
-        target
-            .root
-            .parent()
-            .filter(|dir| file.starts_with(dir))
-            .map(|dir| dir.components().count())
-    };
-    let mut owners: Vec<&Sources> = targets
-        .iter()
-        .filter(|target| !target.is_build && package.as_ref() == Some(&target.package))
-        .collect();
-    let nearest = owners.iter().filter_map(|target| near(target)).max();
-    owners.retain(|target| near(target) == nearest && !checked.reached.contains(&target.root));
-    owners
-}
-
-fn unlinted(
-    root: &Path,
-    targets: &[Sources],
-    files: &[PathBuf],
-    checked: &Checked,
-) -> BTreeSet<String> {
-    let wrong: BTreeSet<PathBuf> = checked
-        .found
-        .iter()
-        .filter(|item| item.severity == Severity::Error)
-        .filter_map(|item| dunce::canonicalize(root.join(&item.path)).ok())
-        .collect();
-    let mut unlinted = BTreeSet::new();
-    for file in files {
-        let Ok(file) = dunce::canonicalize(file) else {
-            continue;
-        };
-        let owners: Vec<&Sources> = targets
-            .iter()
-            .filter(|target| target.files.contains(&file))
-            .collect();
-        let missed = if owners.is_empty() {
-            unreached(targets, &file, checked)
-        } else if owners.iter().any(|target| target.is_linted(&file, checked)) {
-            Vec::new()
-        } else {
-            owners
-        };
-        unlinted.extend(
-            missed
-                .into_iter()
-                .filter(|target| target.files.is_disjoint(&wrong))
-                .map(|target| {
-                    if target.tests.contains(&file) {
-                        file.clone()
-                    } else {
-                        target.root.clone()
-                    }
-                }),
-        );
-    }
-    let base = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    unlinted
-        .into_iter()
-        .map(|source| crate::engine::relative(&base, &source))
-        .collect()
-}
-
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(Linted::default());
@@ -976,25 +823,31 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             linted.found.extend(checked.found);
             continue;
         };
-        let failure = |path: String| FileFailure {
+        let failure = |path: String, reason: String| FileFailure {
             tool: Linter::Clippy.tool(),
             path,
-            reason: error.to_string(),
+            reason,
             excused: error.is::<super::NotBuilt>(),
         };
         if checked.found.is_empty() && checked.reached.is_empty() {
             let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
-            linted.failed.push(failure(manifest));
+            linted.failed.push(failure(manifest, error.to_string()));
             unbuilt = unbuilt.or(Some(error));
             continue;
         }
         has_run = true;
-        let targets = sources(&cargo, &workspace);
-        linted.failed.extend(
-            unlinted(root, &targets, files, &checked)
-                .into_iter()
-                .map(failure),
-        );
+        let packages = metadata(&cargo, &workspace).map_or_else(Vec::new, |found| found.packages);
+        let missed = unlinted(root, &packages, files, &checked);
+        linted
+            .failed
+            .extend(missed.into_iter().map(|(path, only_tests)| {
+                let reason = if only_tests {
+                    format!("its unit tests were not built: {error}")
+                } else {
+                    error.to_string()
+                };
+                failure(path, reason)
+            }));
         linted.found.extend(checked.found);
     }
     if let Some(error) = unbuilt

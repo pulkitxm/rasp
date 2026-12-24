@@ -359,3 +359,30 @@ fn an_import_is_read_from_the_root_of_the_module_first() {
     assert!(found.contains(&finding), "{found:?}");
     assert!(failed.is_empty(), "{failed:?}");
 }
+
+#[test]
+fn a_public_import_that_buf_does_not_find_is_missing_although_a_file_has_its_name() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let folder = root.join("src/main/proto/x");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    for (name, body) in [
+        ("money", "message Money { string id = 1; }\n"),
+        ("api", "import public \"money.proto\";\n"),
+        (
+            "use",
+            "import \"x/api.proto\";\nmessage Use { Money money = 1; }\n",
+        ),
+    ] {
+        let text = format!("syntax = \"proto3\";\npackage x;\n{body}");
+        std::fs::write(folder.join(format!("{name}.proto")), text).unwrap();
+    }
+    let (found, failed) = lint(root, &["."]);
+    assert!(
+        !found.iter().any(|found| found.contains("COMPILE")),
+        "{found:?}"
+    );
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("use.proto: it needs"), "{failed:?}");
+}

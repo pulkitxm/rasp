@@ -3,7 +3,7 @@
 Choices made where the brief left one open:
 
 - A file that hit a time or memory limit, or that a linter could not read, fails the run with exit 2 and is named. A language whose SDK is not installed only warns when rasp found its files by itself, and the report says `incomplete`. It fails with exit 2 when the file was named on the command line. Without this, every mixed repository would fail on a machine that lacks one SDK.
-- `go vet` and `cargo clippy` need a project that builds. When it does not, a run over the whole project warns and says `incomplete`, and a named file fails. `cargo clippy` goes on past a crate that does not build, so rasp names each library, program or test that it did not reach.
+- `go vet` and `cargo clippy` need a project that builds. When it does not, a run over the whole project warns and says `incomplete`, and a named file fails. `cargo clippy` goes on past a crate that does not build, so rasp names each library, program or test that it did not reach, also when only the unit tests of a library were not built.
 - A protobuf file that needs a broken file cannot be linted, so it is always named, also when the broken file is reported next to it. In a project whose build adds imports, only a missing import, and the errors about names and types that it can cause, are left to the build. Every other error in such a file is a finding.
 - When none of the named files exists, `rasp lint` fails and touches nothing else. Before, it linted, and with `--fix` changed, the whole folder. A link that leads nowhere is still skipped beside JavaScript files that exist.
 - A link whose target has another file type, such as `Dockerfile -> notes.txt`, is linted under its own name. The tools that rasp runs next to Ruff and oxlint never change a file through such a link.
@@ -15,6 +15,7 @@ Choices made where the brief left one open:
 Found on the way and not changed:
 
 - `rasp lint --staged` in a subfolder gives Ruff and oxlint every staged file of the repository, and the other linters only those of the subfolder. The report counts only the second group.
+- `rasp lint -- -a.py`, with `--` before every other argument, reads `-a.py` as an option. `rasp lint ./-a.py` works.
 - A script that does not parse in an Astro component is moved to the right with the rest, so the text inside its template literals changes. The warning says that it stays as written.
 - An example or program whose `required-features` are off is not linted, and `rasp lint` does not say so.
 - In a file with a missing import that the build adds, a wrong type of an option is left to the build too, because buf words it like one that the import causes.
