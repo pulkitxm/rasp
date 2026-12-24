@@ -99,6 +99,7 @@ fn official(cargo: &Path, root: &Path, args: &[&str]) -> std::process::Output {
         .args(args)
         .current_dir(root)
         .env("CARGO_BUILD_JOBS", "1")
+        .env("CARGO_TERM_COLOR", "never")
         .env_remove("CARGO_TARGET_DIR")
         .output()
         .unwrap()
