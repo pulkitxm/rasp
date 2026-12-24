@@ -82,8 +82,8 @@ fn line_comments_behind_a_keyword_or_a_bracket_stay_in_order() {
             "type X = A extends // a\n  // b\n  // c\n  (C | D)[]\n  ? 1\n  : 2;\n",
         ),
         (
-            "type X = A extends\n// a\n// prettier-ignore\n{a :1} ? 1 : 2;\n",
-            "type X = A extends\n  // a\n  // prettier-ignore\n  {a :1}\n  ? 1\n  : 2;\n",
+            "type X = A extends\n// a\n// prettier-ignore\n{a,b} ? 1 : 2;\n",
+            "type X = A extends\n  // a\n  // prettier-ignore\n  {a,b}\n  ? 1\n  : 2;\n",
         ),
         (
             "function f(x): x is\n// a\n// b\n A | B {}\n",
@@ -109,15 +109,15 @@ fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
     assert_formats(&[
         (
             include_str!("fixtures/fuzz/comment-behind-ignored-arrow-body.ts"),
-            "const f = () =>\n  // prettier-ignore\n  ({a :1} // c\n  );\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a,b} // c\n  );\n",
         ),
         (
-            "const f = () => (\n// prettier-ignore\n{a :1} /* c */ // d\n); // e\n",
-            "const f = () =>\n  // prettier-ignore\n  ({a :1} /* c */ // d\n  ); // e\n",
+            "const f = () => (\n// prettier-ignore\n{a,b} /* c */ // d\n); // e\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a,b} /* c */ // d\n  ); // e\n",
         ),
         (
-            "class A { p = () => (\n// prettier-ignore\n{a :1} // c\n); // d\n}\n",
-            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a :1} // c\n    ); // d\n}\n",
+            "class A { p = () => (\n// prettier-ignore\n{a,b} // c\n); // d\n}\n",
+            "class A {\n  p = () =>\n    // prettier-ignore\n    ({a,b} // c\n    ); // d\n}\n",
         ),
     ]);
 }

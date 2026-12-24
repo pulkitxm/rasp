@@ -1,4 +1,4 @@
 const f = () => (
 // prettier-ignore
-{a :1} // c
+{a,b} // c
 );
