@@ -2111,7 +2111,7 @@ type Name = Row[/* the
   key */ "name"];
 ```
 
-For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment stands beside it, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+For the same comment between `Row` and the `[`, inside parentheses, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment also stands before the `[` or the keyword, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
 
 ## TypeScript: several `//` comments behind `extends`, `is` or `[` stay in order
 
