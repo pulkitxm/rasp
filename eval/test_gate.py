@@ -112,6 +112,17 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
         self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
 
+    def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
+        known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
+        swept = [result("a/a", LOST), result("c/c", LOST)]
+        verdict = gate.judge(swept, known, ["a/a", "c/c"])
+        self.assertEqual([row["repo"] for row in verdict["new"]], ["c/c"])
+        self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a"])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(gate.judge([result("c/c")], known, ["c/c"])["gone"], [])
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(
@@ -141,6 +152,60 @@ class JudgeTest(unittest.TestCase):
         self.assertIn(
             "- a/a: panic in `fmt`, a repo | of its own", gate.markdown(verdict)
         )
+
+    def test_a_known_failure_of_files_covers_no_other_file(self):
+        failure = {"class": "tool failure", "command": "lint"}
+        known = [{**failure, "files": ["db/a.sql", "b c.sql"], "reason": "templates"}]
+
+        def new(*messages):
+            found = result("a/a", {**failure, "messages": list(messages)})
+            return len(gate.judge([found], known, ["a/a"])["new"])
+
+        first = "sqruff could not lint db/a.sql: it could not be parsed"
+        second = "sqruff could not lint b c.sql: it could not be parsed"
+        self.assertEqual(new(first, second), 0)
+        self.assertEqual(new(first), 0)
+        again = {**failure, "command": "lint (second run)", "messages": [first]}
+        both = gate.judge([result("a/a", again)], known, ["a/a"])
+        self.assertEqual(both["new"], [])
+        self.assertEqual(new(first, first.replace("db/a", "db/b")), 1)
+        self.assertEqual(new(first.replace("db/", "old/db/")), 1)
+        self.assertEqual(new(), 1)
+
+    def test_a_known_failure_covers_only_its_message_and_names_files_that_work_again(
+        self,
+    ):
+        failure = {"class": "tool failure", "command": "lint"}
+        entry = {
+            **failure,
+            "repo": "a/a",
+            "files": ["a.sql", "b.sql"],
+            "message": "could not be parsed",
+            "reason": "templates",
+        }
+
+        def judged(message):
+            found = result("a/a", {**failure, "messages": [message]})
+            return gate.judge([found], [entry], ["a/a"])
+
+        crash = judged("sqruff could not lint a.sql: the fix loop failed")
+        self.assertEqual(len(crash["new"]), 1)
+        parse = judged("sqruff could not lint a.sql: it could not be parsed")
+        self.assertEqual(parse["new"], [])
+        self.assertEqual([known["files"] for known in parse["gone"]], [["b.sql"]])
+        self.assertIn("  - b.sql", gate.markdown(parse))
+
+    def test_a_known_failure_leaves_the_messages_of_other_tools_as_new(self):
+        failure = {"class": "tool failure", "command": "lint", "detail": "both"}
+        entry = {**failure, "files": ["a.sql"], "reason": "templates"}
+        parse = "sqruff could not lint a.sql: it could not be parsed"
+        clippy = "cargo clippy failed in core: no network"
+        found = result("a/a", {**failure, "messages": [clippy, parse]})
+        verdict = gate.judge([found], [entry], ["a/a"])
+        self.assertEqual([row["messages"] for row in verdict["new"]], [[clippy]])
+        self.assertEqual([row["detail"] for row in verdict["new"]], [clippy])
+        self.assertEqual([row["messages"] for row in verdict["known"]], [[parse]])
+        self.assertEqual(verdict["gone"], [])
 
 
 class ManifestTest(unittest.TestCase):
@@ -271,6 +336,9 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry["message"])
+                self.assertEqual("files" in entry, "parsed" in entry["message"])
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
 

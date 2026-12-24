@@ -277,6 +277,10 @@ const guide: CommandGuide = {
               '`online = true` checks web links on every run. `max_cache_age` (`"1d"`), `max_concurrency` (`16`), `host_concurrency` (`4`), `host_request_interval` (`"100ms"`), `max_retries` (`2`) and `timeout` (`20` seconds) tune the online check.',
             ],
             [
+              "`[sql]`",
+              "`dialect` names the SQL dialect, such as `postgres` or `mysql`, for `rasp lint` and `rasp fmt`. A dialect in `.sqruff` or `.sqlfluff` wins over it. Without one, rasp [chooses a dialect](/docs/languages/) for each file that `ansi` cannot read, and prints which.",
+            ],
+            [
               "`[rules]`",
               'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
@@ -307,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or `go vet`, `cargo clippy` or RuboCop could not check a part of the project. rasp checks the rest and names that part and the reason, as [Limits](#limits-and-troubleshooting) explains.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, a SQL file could not be checked, or `go vet`, `cargo clippy` or RuboCop could not check a part of the project. rasp checks the rest and names that part and the reason, as [Limits](#limits-and-troubleshooting) explains.",
               ],
               [
                 "`2`",
