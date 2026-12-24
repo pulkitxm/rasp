@@ -574,9 +574,10 @@ fn reported_rule(config: &Config, rule: String) -> String {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LintOptions {
+pub(crate) struct LintOptions<'a> {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+    pub(crate) targets: &'a [PathBuf],
 }
 
 #[cfg(feature = "sql")]
@@ -614,7 +615,7 @@ fn collect(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
 ) -> Vec<Found> {
@@ -831,7 +832,7 @@ fn run_linter(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
@@ -1049,7 +1050,7 @@ pub(crate) fn lint(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
@@ -1141,6 +1142,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
+    warnings.extend(golang::unvetted(root, files, options.targets));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))

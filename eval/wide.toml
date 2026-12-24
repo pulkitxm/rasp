@@ -64,11 +64,25 @@ reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a cra
 [[known]]
 repo = "github-linguist/linguist"
 class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it; rasp names it"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
 command = "lint (second run)"
 message = "clippy could not lint"
 reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
 
 [[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it; rasp names it"
+
+[[known]]
 repo = "lollipopkit/ServerBox"
 class = "tool failure"
 command = "lint"
@@ -92,9 +106,23 @@ reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
 [[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
 command = "lint (second run)"
 message = "clippy could not lint"
 reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
 
 [[known]]
 repo = "rustdesk/rustdesk"
@@ -255,14 +283,14 @@ repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint"
 message = "go vet could not lint"
-reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint (second run)"
 message = "go vet could not lint"
-reason = "its Go code embeds frontend/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
+reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
 [[known]]
 repo = "tw93/Mole"
@@ -288,9 +316,23 @@ reason = "11 of its manifests inherit dependencies that the workspace manifest d
 [[known]]
 repo = "unionlabs/union"
 class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "a test of 11-cometbls does not compile, so go vet cannot type check that package; rasp names it"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
 command = "lint (second run)"
 message = "clippy could not lint"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
+
+[[known]]
+repo = "unionlabs/union"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "a test of 11-cometbls does not compile, so go vet cannot type check that package; rasp names it"
 
 [[known]]
 repo = "syncthing/syncthing"
@@ -361,3 +403,101 @@ class = "lost finding"
 command = "lint"
 rule = "rubocop/Style/StringLiterals"
 reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboCop run in that folder skips these files too; rasp 0.1.6 applied the exclude from the wrong folder"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
+
+[[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint (second run)"
+message = "go vet could not lint"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"

@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Error, Result, anyhow};
 use serde::Deserialize;
 
-use super::{COMPILE, Found, Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
+use super::{
+    COMPILE, Found, Module, Vetted, is_ours, is_test, package_dirs, vet_with, vet_without_go,
+};
 
 const ARGUMENTS: usize = 24_000;
 const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,Deps,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
@@ -256,7 +258,7 @@ fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap
     counts
 }
 
-fn covering(
+pub(super) fn covering(
     root: &Path,
     module: &Path,
     chosen: &BTreeSet<PathBuf>,
@@ -330,8 +332,13 @@ pub(super) fn vet(target: &Module<'_>, files: &[PathBuf], error: &Error) -> Vett
             packages = split(module, &all, &loaded);
         }
     }
-    let code = vet_without_go(root, packages.without_types.iter().map(PathBuf::as_path));
+    let code = vet_without_go(
+        target.platform(),
+        root,
+        packages.without_types.iter().map(PathBuf::as_path),
+    );
     let tests = vet_without_go(
+        target.platform(),
         root,
         packages.without_test_types.iter().map(PathBuf::as_path),
     );
@@ -388,7 +395,9 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     let refused: BTreeSet<PathBuf> = vetted
         .found
         .iter()
-        .filter(|found| found.rule == COMPILE && !is_test(&found.path))
+        .filter(|found| {
+            found.rule == COMPILE && is_ours(target, &found.path) && !is_test(&found.path)
+        })
         .filter_map(|found| Some(root.join(&found.path).parent()?.to_path_buf()))
         .collect();
     let importers: BTreeSet<PathBuf> = package_dirs(files)
@@ -407,7 +416,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         .map(PathBuf::as_path)
         .filter(|dir| asked.contains(&(module, *dir)));
     let without_types = importers.iter().map(PathBuf::as_path).chain(refused);
-    let untyped = vet_without_go(root, without_types);
+    let untyped = vet_without_go(target.platform(), root, without_types);
     let (unread, importers): (BTreeSet<_>, BTreeSet<_>) = importers
         .iter()
         .partition(|dir| untyped.unread.contains(dir));
@@ -425,8 +434,24 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         format!("{what}: {}", names.collect::<Vec<_>>().join(", "))
     })
     .collect();
-    let importing = (!told.is_empty()).then(|| told.join("; "));
     let Vetted { mut found, broken } = vetted;
+    let outside = found
+        .iter()
+        .find(|found| found.rule == COMPILE && !is_ours(target, &found.path))
+        .map(|found| {
+            let Found {
+                path,
+                line,
+                column,
+                message,
+                ..
+            } = found;
+            format!("{path}:{line}:{column}: {message}")
+        });
+    let importing = (!told.is_empty()).then(|| {
+        let parts = outside.into_iter().chain(told);
+        parts.collect::<Vec<_>>().join("; ")
+    });
     let known: BTreeSet<_> = found.iter().map(place).collect();
     let more = untyped.found.into_iter();
     found.extend(more.filter(|found| !known.contains(&place(found))));
@@ -437,7 +462,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     Vetted { found, broken }
 }
 
-fn shown(root: &Path, dir: &Path) -> String {
+pub(super) fn shown(root: &Path, dir: &Path) -> String {
     match crate::engine::relative(root, dir) {
         name if name.is_empty() => ".".to_owned(),
         name => name,

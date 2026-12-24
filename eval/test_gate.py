@@ -75,6 +75,27 @@ class JudgeTest(unittest.TestCase):
                 [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
             )
             self.assertEqual(len(verdict["new"]), new, messages)
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": [ruby, go]})], known, ["a/a"]
+        )
+        self.assertEqual([row["detail"] for row in verdict["new"]], [go])
+        self.assertEqual([row["detail"] for row in verdict["known"]], [ruby])
+
+    def test_each_tool_of_a_failure_has_its_own_reason(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [
+            {"repo": "a/a", **failed, "message": "rubocop could", "reason": "a gem"},
+            {"repo": "a/a", **failed, "message": "go vet could", "reason": "a header"},
+        ]
+        messages = ["go vet could not lint a", "rubocop could not lint b"]
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+        )
+        self.assertEqual(verdict["new"], [])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(
+            [row["reason"] for row in verdict["known"]], ["a header", "a gem"]
+        )
 
     def test_a_known_failure_without_a_repo_covers_every_repo(self):
         known = [
@@ -152,10 +173,6 @@ class ManifestTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertIsInstance(entry["issue"], int)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class RunTest(unittest.TestCase):
@@ -256,3 +273,7 @@ class RunTest(unittest.TestCase):
             self.assertTrue(entry.get("reason") or entry.get("issue"))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
+
+
+if __name__ == "__main__":
+    unittest.main()

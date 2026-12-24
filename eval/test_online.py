@@ -1,5 +1,6 @@
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -91,6 +92,10 @@ class PrepareTest(unittest.TestCase):
                 self.assertEqual(
                     online.os.environ["CARGO_TARGET_DIR"], f"{path}-target/build"
                 )
+                for name in ("GOCACHE", "GOTMPDIR"):
+                    folder = Path(online.os.environ[name])
+                    self.assertTrue(folder.is_dir())
+                    self.assertEqual(folder.parent, online.target(path))
                 self.assertEqual(
                     online.os.environ["GEM_PATH"],
                     online.os.pathsep.join([f"{path}-target/gems", "/system"]),
@@ -107,6 +112,8 @@ class PrepareTest(unittest.TestCase):
                 ("rustup component add", "repo/a"),
                 ("cargo fetch", "repo"),
                 ("gem install --no-document", "."),
+                ("go vet ./...", "repo"),
+                ("go vet ./...", "repo/with space"),
             ],
         )
 
@@ -117,10 +124,51 @@ class PrepareTest(unittest.TestCase):
             "git no-such-command: ", online.attempt(["git", "no-such-command"], here)[1]
         )
 
+    def test_a_command_that_is_stopped_leaves_no_process_behind(self):
+        with tempfile.TemporaryDirectory() as folder:
+            alive = Path(folder) / "alive"
+            script = f"(sleep 2; touch '{alive}') & echo; wait"
+            with mock.patch.object(online, "LIMIT_S", 0.5):
+                output, note = online.attempt(["sh", "-c", script], folder)
+            self.assertIsNone(output)
+            self.assertIn("TimeoutExpired", note)
+            time.sleep(2.5)
+            self.assertFalse(alive.exists())
+
     def test_a_repo_cannot_use_more_than_its_time_to_download(self):
         with mock.patch.object(online, "_deadline", 0):
             with self.assertRaisesRegex(online.OutOfTime, "used up"):
                 online.attempt(["git"], Path(__file__).parent)
+
+    def test_a_slow_first_build_neither_fails_a_repo_nor_uses_up_its_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "repo"
+            path.mkdir()
+            (path / "go.mod").write_text("")
+            for command in (["init", "-q"], ["add", "-A"]):
+                subprocess.run(["git", *command], cwd=path, check=True)
+            now = [0]
+
+            def attempt(command, _):
+                if command[:2] == ["go", "vet"]:
+                    now[0] += 500
+                    left = Path(online.os.environ["GOTMPDIR"]) / "go-build1" / "b001"
+                    left.mkdir(parents=True)
+                    (left / "vet.cfg").write_text("")
+                    raise online.OutOfTime(online.OUT_OF_TIME)
+                return "", None
+
+            with (
+                mock.patch.object(online, "attempt", side_effect=attempt),
+                mock.patch.object(online, "_spent", 0),
+                mock.patch.object(online.time, "monotonic", lambda: now[0]),
+                mock.patch.dict(online.os.environ),
+            ):
+                self.assertEqual(online.prepare(path), [])
+                self.assertEqual(now, [500])
+                self.assertEqual(online._spent, 0)
+                temporary = Path(online.os.environ["GOTMPDIR"])
+                self.assertEqual(list(temporary.iterdir()), [])
 
     def test_what_a_repo_added_is_removed_after_it(self):
         ran = []
@@ -170,13 +218,13 @@ class PrepareTest(unittest.TestCase):
     def test_a_repo_is_not_checked_after_the_time_to_download_is_used_up(self):
         ran = []
 
-        def done(command, **_):
+        def done(command, *_):
             ran.append(command[:3])
             return subprocess.CompletedProcess(command, 0, "stable\n", "")
 
         with (
             tempfile.TemporaryDirectory() as folder,
-            mock.patch.object(online.subprocess, "run", side_effect=done),
+            mock.patch.object(online, "run", side_effect=done),
             mock.patch.object(online, "tracked", return_value=["go.mod"]),
             mock.patch.object(online, "_spent", online.BUDGET_S + 1),
             mock.patch.dict(online.os.environ),
@@ -189,7 +237,7 @@ class PrepareTest(unittest.TestCase):
 
     def test_a_download_that_the_time_cut_short_stops_the_repo(self):
         slow = subprocess.TimeoutExpired(["go"], 1)
-        with mock.patch.object(online.subprocess, "run", side_effect=slow):
+        with mock.patch.object(online, "run", side_effect=slow):
             self.assertIn("TimeoutExpired", online.attempt(["go"], Path())[1])
             with (
                 mock.patch.object(online, "_deadline", online.time.monotonic() + 5),
