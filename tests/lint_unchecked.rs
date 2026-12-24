@@ -776,15 +776,13 @@ fn left_out_files() -> Vec<(&'static str, String)> {
             format!("//go:build ignore\n\npackage main\n\n{assign}\nfunc main() {{}}\n"),
         ),
         ("broken_plan9.go", "package app\n\nfunc {\n".to_owned()),
-        ("empty_plan9.go", String::new()),
         ("testdata/a.go", "func {\n".to_owned()),
     ]
 }
 
-const LEFT_OUT: [&str; 6] = [
+const LEFT_OUT: [&str; 5] = [
     "ab/é_plan9.go:5 govet/assign",
     "broken_plan9.go:3 govet/compile",
-    "empty_plan9.go:1 govet/compile",
     "gen.go:5 govet/buildtag",
     "gen.go:8 govet/assign",
     "gen2.go:6 govet/assign",
@@ -817,6 +815,31 @@ fn files_that_are_not_built_here_are_checked_without_a_go_toolchain() {
     let report = project.lint(&[("PATH", bare.path())]);
     assert_eq!(report.rules, LEFT_OUT, "{:?}", report.failed);
     assert_eq!(report.findings, LEFT_OUT.len());
+}
+
+#[test]
+fn an_empty_file_that_is_not_built_here_is_an_error() {
+    let mut files = left_out_files()[..2].to_vec();
+    files.push(("empty_plan9.go", String::new()));
+    let project = go_project(&files);
+    let bare = empty();
+    let report = project.lint(&[("PATH", bare.path())]);
+    assert_eq!(report.rules, ["empty_plan9.go:1 govet/compile"]);
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    for name in ["go.mod", "a.go", "empty_plan9.go"] {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(project.root().join(name))
+            .unwrap();
+        file.set_modified(then).unwrap();
+    }
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(report.rules, ["empty_plan9.go:1 govet/compile"]);
+    assert_eq!(report.findings, 1);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
 }
 
 #[test]
