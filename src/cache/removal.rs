@@ -47,7 +47,7 @@ fn claim(aside: &Path, new: bool) -> Result<Claim> {
 
 fn clear(aside: &Path, held: Option<File>) -> Result<()> {
     let moved = aside.join(MOVED);
-    if !is_gone(&moved) {
+    if std::fs::symlink_metadata(&moved).is_ok_and(|found| found.is_dir()) {
         std::fs::remove_dir_all(moved)?;
     }
     drop(std::fs::remove_file(aside.join(HELD)));
@@ -118,7 +118,7 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
 
 pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::Result<bool> {
     let entries = match std::fs::read_dir(folder) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(_) if is_gone(folder) || folder.is_file() => return Ok(false),
         entries => entries
             .and_then(Iterator::collect::<Result<Vec<_>>>)
             .with_context(|| format!("cannot read {}", folder.display()))?,
@@ -239,7 +239,7 @@ fn may_pass_soon(error: &Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASIDE, ONCE, PATIENTLY, file, finish, folder, until_gone};
+    use super::{ASIDE, ONCE, PATIENTLY, contents, file, finish, folder, until_gone};
 
     #[test]
     fn what_others_removed_is_gone() {
@@ -330,6 +330,14 @@ mod tests {
         std::fs::write(left.join(".DS_Store"), "").unwrap();
         assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert!(!left.exists());
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::write(left.join("folder"), "").unwrap();
+        assert!(finish(cache.path(), PATIENTLY).unwrap());
+        assert!(!left.exists());
+        let no_folder = cache.path().join("file");
+        std::fs::write(&no_folder, "").unwrap();
+        assert!(!contents(&no_folder, |_| false).unwrap());
+        assert!(no_folder.exists());
     }
 
     #[test]
