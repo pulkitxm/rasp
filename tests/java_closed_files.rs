@@ -9,12 +9,12 @@ case "$*" in
 *-version*) exit 0 ;;
 *rulesets*)
   for file in "$@"; do
-    case "$file" in *Lost.java) echo "[ERROR] No such file $file" >&2 ;; esac
+    case "$file" in *Lost*.java) echo "[ERROR] No such file $file" >&2 ;; esac
   done
   printf '{"files":[],"processingErrors":[],"configurationErrors":[]}' ;;
 *)
   for file in "$@"; do
-    case "$file" in *Lost.java) ;; *.java) echo "<file name=\"$file\">" ;; esac
+    case "$file" in *Lost*.java) ;; *.java) echo "<file name=\"$file\">" ;; esac
   done
   echo "</checkstyle>" ;;
 esac
@@ -74,10 +74,11 @@ fn files_that_can_be_opened_fail_nothing() {
 
 #[test]
 fn a_java_file_that_the_tool_passes_over_is_named() {
-    let failed = closed(|root| std::fs::write(root.join("Lost.java"), "class L {}\n").unwrap());
+    let failed =
+        closed(|root| std::fs::write(root.join("Lost\u{e9}.java"), "class L {}\n").unwrap());
     let want = [
-        ["checkstyle could not lint Lost.java: checkstyle did not open it"],
-        ["pmd could not lint Lost.java: PMD did not find it"],
+        ["checkstyle could not lint Lost\u{e9}.java: checkstyle did not open it"],
+        ["pmd could not lint Lost\u{e9}.java: PMD did not find it"],
     ];
     assert_eq!(failed, want);
 }
