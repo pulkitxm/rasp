@@ -316,3 +316,9 @@ fn an_address_with_an_interpolated_string_keeps_what_follows() {
     let expected = "a {\n  b: url(\"@{c}.svg\" d e);\n}\n";
     assert_formats("a.less", "a{b:url(\"@{c}.svg\" d e)}", expected);
 }
+
+#[test]
+fn an_interpolation_glued_to_a_color_stays_glued() {
+    let expected = "a {\n  b: #ff#{$c} + $d;\n}\n";
+    assert_formats("a.scss", "a{b:#ff#{$c} + $d}", expected);
+}

@@ -2575,7 +2575,9 @@ fn base_separator(
                 )
             )
         };
-        if gap_empty && (interpolated(prev) || interpolated(curr)) {
+        if gap_empty
+            && (interpolated(rightmost_operand(prev)) || interpolated(leftmost_operand(curr)))
+        {
             return Separator::Tight;
         }
     }
