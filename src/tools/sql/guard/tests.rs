@@ -382,6 +382,11 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
         "select dateadd(DAY, 1, day)",
         "select dateadd(DAY, 1, DAY)",
     ),
+    (
+        DialectKind::Clickhouse,
+        "select dateadd(day, INTERVAL 1 DAY)",
+        "select dateadd(DAY, INTERVAL 1 DAY)",
+    ),
 ];
 
 fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {

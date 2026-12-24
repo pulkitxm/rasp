@@ -17,6 +17,7 @@ const FILES: &[File] = &[
 <Select> day, date, value, user, \"order\" <From> t <Where> value = 1 <And> day <In> (1, 2);
 <Select> extract(<Day> <From> date), day <From> t;
 <Select> DATEADD(<Day>, 1, day), DATEADD(<Month>, value, date) <From> t;
+<Select> DATEADD(day, <Interval> 1 <Day>), day <From> t;
 <Select> sum(value) <Over> (<Partition> <By> user <Order> <By> day <Desc>), f(value, day) <From> t;
 <Select> date + <Interval> 1 <Day>, day <As> value <From> t <Order> <By> day, date <Limit> 1;
 <Insert> <Into> t (day, date, value, user) <Values> (1, 2, 3, 4);
