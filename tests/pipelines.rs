@@ -744,8 +744,13 @@ run = "echo open=${RASP_GITHUB_TOKEN-none}"
 pass_env = ["RASP_GITHUB_TOKEN"]
 cache = false
 
+[tasks.own]
+run = "echo own=${RASP_GITHUB_TOKEN-none}"
+env = { RASP_GITHUB_TOKEN = "set-by-the-task" }
+cache = false
+
 [pipelines.both]
-tasks = ["closed", "open"]
+tasks = ["closed", "open", "own"]
 "#,
     );
     let tokens = [
@@ -757,6 +762,7 @@ tasks = ["closed", "open"]
     assert!(output.status.success(), "{shown}");
     assert!(shown.contains("closed=none own=from-the-job"), "{shown}");
     assert!(shown.contains("open=from-the-action"), "{shown}");
+    assert!(shown.contains("own=set-by-the-task"), "{shown}");
 }
 
 #[cfg(unix)]

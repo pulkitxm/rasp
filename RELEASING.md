@@ -110,3 +110,23 @@ The Published installs workflow (`published.yml`) checks the remaining routes da
 | Launchpad PPA | `LAUNCHPAD_SIGNING_KEY` is empty. Set it to the armored private key registered on Launchpad, then run `gh workflow run ppa.yml -R pulkitxm/rasp -f tag=vX.Y.Z`              |
 | Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. Once it is approved, re-run the release's Chocolatey job       |
 | WinGet        | Every version waits for review by the winget-pkgs maintainers on the open PR                                                                                                |
+
+## The rasp-cli GitHub App
+
+The workflows write to GitHub as `rasp-cli[bot]`. CI and the GitHub identity workflow use `.github/actions/app-token`, which also says why the app cannot be used; the Release, Release follow-up and Site workflows use `actions/create-github-app-token`. Each job mints a token for only the repositories and permissions it needs, from the `RASP_APP_CLIENT_ID` variable and the `RASP_APP_PRIVATE_KEY` secret.
+
+In the app's own settings give it these repository permissions: actions, checks, contents, issues, pull requests and workflows, all read and write. Then [install rasp-cli](https://github.com/apps/rasp-cli/installations/new) on pulkitxm/rasp, pulkitxm/homebrew-tap and pulkitxm/scoop-bucket. A permission added later also has to be accepted on the installation.
+
+When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it, then runs the action and reads back who created its check run. It asks only for checks and issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
+
+```sh
+gh workflow run identity.yml -R pulkitxm/rasp
+```
+
+These are not written by the app:
+
+| Write                                            | Token          | Why                                            |
+| ------------------------------------------------ | -------------- | ---------------------------------------------- |
+| The WinGet pull request on microsoft/winget-pkgs | `WINGET_TOKEN` | The app cannot be installed on that repository |
+| The images on GHCR                               | `GITHUB_TOKEN` | GHCR accepts no app installation token         |
+| Build provenance and the GitHub Pages deployment | `GITHUB_TOKEN` | Both are bound to the run's own identity       |
