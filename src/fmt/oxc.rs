@@ -395,7 +395,15 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if is_too_deep(text, language.syntax()) || breaks_template_tags(settings, request, language) {
+    let reads_as_page = matches!(language, Language::Html(_))
+        && ["---", "+++"]
+            .iter()
+            .any(|fence| text.trim_start().starts_with(fence))
+        && format_with(settings, language, text).is_err();
+    if reads_as_page
+        || is_too_deep(text, language.syntax())
+        || breaks_template_tags(settings, request, language)
+    {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
