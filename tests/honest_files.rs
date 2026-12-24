@@ -150,7 +150,11 @@ fn a_byte_order_mark_does_not_keep_sql_from_being_formatted() {
 fn sql_of_another_dialect_is_named_and_fails_only_the_check() {
     let text =
         b"CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n";
-    let project = Project::new(&[("pg.sql", text), ("good.sql", b"SELECT a FROM b;\n")]);
+    let project = Project::new(&[
+        ("pg.sql", text),
+        ("good.sql", b"SELECT a FROM b;\n"),
+        (".sqruff", b"[sqruff]\ndialect = ansi\n"),
+    ]);
     for _ in 0..2 {
         let ran = project.rasp(&["fmt"]);
         assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -261,7 +265,7 @@ fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check() {
 
 #[test]
 fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
-    let project = Project::new(&[]);
+    let project = Project::new(&[(".sqruff", b"[sqruff]\ndialect = ansi\n")]);
     for n in 0..12 {
         let pad = " ".repeat(n);
         project.write(
