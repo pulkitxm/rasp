@@ -617,6 +617,14 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn clippy_failed(workspace: &Path, output: &Output) -> String {
+    format!(
+        "cargo clippy failed in {}: {}",
+        workspace.display(),
+        unchecked::reason(output)
+    )
+}
+
 fn left_out(
     workspace: &Path,
     online: bool,
@@ -632,9 +640,8 @@ fn left_out(
         _ => String::new(),
     };
     Some(format!(
-        "cargo clippy failed in {}: {}{}{named}",
-        workspace.display(),
-        unchecked::reason(output),
+        "{}{}{named}",
+        clippy_failed(workspace, output),
         unchecked::hint(online, &String::from_utf8_lossy(&output.stderr))
     ))
 }
@@ -698,17 +705,7 @@ fn shown_path(root: &Path, path: &Path, wanted: &BTreeSet<String>) -> String {
     shown
 }
 
-fn clippy(
-    program: &Path,
-    root: &Path,
-    workspace: &Path,
-    online: bool,
-    wanted: &BTreeSet<String>,
-    fixes: &mut Fixes,
-) -> Result<Checked> {
-    let lock = workspace.join("Cargo.lock");
-    let had_lock = lock.is_file();
-    let locked = had_lock && !ignored(root, &lock);
+fn clippy_command(program: &Path, workspace: &Path, online: bool, locked: bool) -> Command {
     let mut command = cargo(program, online);
     _ = command
         .arg("clippy")
@@ -725,6 +722,21 @@ fn clippy(
     if !online {
         _ = command.arg("--offline");
     }
+    command
+}
+
+fn clippy(
+    program: &Path,
+    root: &Path,
+    workspace: &Path,
+    online: bool,
+    wanted: &BTreeSet<String>,
+    fixes: &mut Fixes,
+) -> Result<Checked> {
+    let lock = workspace.join("Cargo.lock");
+    let had_lock = lock.is_file();
+    let locked = had_lock && !ignored(root, &lock);
+    let mut command = clippy_command(program, workspace, online, locked);
     let run = unchecked::Run {
         target: private_target(program, root, workspace, online),
         since: SystemTime::now() - Duration::from_secs(2),
@@ -821,11 +833,7 @@ fn clippy(
     built.failed(&stderr);
     let sources = wanted.iter().map(|path| root.join(path));
     if !found.iter().any(|item| item.severity == Severity::Error) {
-        fixes.unfinished = Some(format!(
-            "cargo clippy failed in {}: {}",
-            workspace.display(),
-            unchecked::reason(&output)
-        ));
+        fixes.unfinished = Some(clippy_failed(workspace, &output));
     }
     let mut left = unchecked::crates(program, workspace, online, &built, &run, sources);
     Ok(Checked {
