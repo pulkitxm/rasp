@@ -3,16 +3,19 @@ require 'json'
 module Partial
   DIRECTIVES = [
     'Lint/CopDirectiveSyntax',
+    'Lint/MissingCopEnableDirective',
     'Lint/RedundantCopDisableDirective',
     'Lint/RedundantCopEnableDirective',
-    'Migration/DepartmentName'
+    'Migration/DepartmentName',
+    'Style/DirectiveScope',
+    'Style/DisableCopsWithinSourceCodeDirective'
   ].freeze
   OWN_COPS_ONLY = {
     'rubocop-capybara' => [],
     'rubocop-factory_bot' => [],
     'rubocop-graphql' => [],
     'rubocop-i18n' => [],
-    'rubocop-md' => [],
+    'rubocop-md' => ['Layout/LineLength'],
     'rubocop-minitest' => [],
     'rubocop-packaging' => [],
     'rubocop-performance' => [],
@@ -134,7 +137,17 @@ module Partial
     end
 
     def keeps_layout?
-      unlisted.empty? && !syntax_only? && skipped.none? { |cop| cop.start_with?('Layout/') }
+      layout = skipped.select { |cop| cop.start_with?('Layout/') }
+      changed = layout.any? { |cop| @config.nil? || @config.cop_enabled?(cop) }
+      unlisted.empty? && !syntax_only? && !changed
+    end
+
+    def changes_layout_of?(config)
+      return false if missing.empty?
+
+      @config = config
+      save
+      !keeps_layout?
     end
 
     private
@@ -166,6 +179,7 @@ module Partial
       excludes = RAILS_EXCLUDES.map { |glob| File.expand_path(glob) }
       all['Exclude'] = Array(all['Exclude']) | excludes
       all['ActiveSupportExtensionsEnabled'] = true
+      all['MigratedSchemaVersion'] ||= '19700101000000'
       RuboCop::Cop::Base.prepend(Migrated)
     end
   end

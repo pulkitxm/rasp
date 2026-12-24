@@ -416,7 +416,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
         [
-            "warning: rubocop could not run, so its files were not linted: rubocop failed: Unable to find gem rubocop-example"
+            "warning: rubocop could not run, so its files were not linted: rubocop failed: Unable to find gem rubocop-example; 2 files not checked"
         ],
         "{stderr}"
     );

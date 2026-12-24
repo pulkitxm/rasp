@@ -110,6 +110,7 @@ fn a_missing_plugin_that_leaves_the_layout_alone_does_not_stop_fmt() {
     for config in [
         "plugins: rubocop-graphql\n",
         "require:\n  - rubocop-graphql\n  - rubocop-sequel\n",
+        "plugins: rubocop-md\nLayout/LineLength:\n  Enabled: false\n",
         "GraphQL/Foo:\n  Enabled: true\nplugins:\n  - rubocop-graphql\n  - rubocop-rails\n",
     ] {
         let project = with(&format!("{config}{QUIET}")).unwrap();
@@ -142,6 +143,7 @@ fn a_missing_gem_that_can_change_the_layout_leaves_every_file_and_counts_them() 
             "plugins:\n  - rubocop-graphql\n  - rubocop-sorbet\n",
             "rubocop-graphql rubocop-sorbet",
         ),
+        ("plugins: rubocop-md\n", "rubocop-md"),
     ] {
         let Some(project) = with(&format!("{config}{QUIET}")) else {
             return;
@@ -228,6 +230,22 @@ fn a_core_cop_that_a_missing_plugin_patches_neither_reports_nor_fixes() {
         assert_eq!(told, runs, "{}", shown.text);
         drop(project.rasp(&["lint", "--fix", "."]));
         assert_eq!(project.read("a.rb") != source, runs, "{plugin}");
+    }
+}
+
+#[test]
+fn a_file_older_than_the_schema_that_rubocop_rails_assumes_is_left_alone() {
+    let old = "db/migrate/00000000000001_enable.rb";
+    let new = "db/migrate/20260101000000_create.rb";
+    let config = format!("plugins: rubocop-rails\n{QUIET}");
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let Some(project) = Project::new(&[&[(".rubocop.yml", &config), (old, UGLY), (new, UGLY)]])
+        else {
+            return;
+        };
+        let shown = project.rasp(args);
+        assert_eq!(project.read(old), UGLY, "{args:?} {}", shown.text);
+        assert_eq!(project.read(new), NEAT, "{args:?} {}", shown.text);
     }
 }
 

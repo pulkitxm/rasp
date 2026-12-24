@@ -1066,7 +1066,7 @@ fn the_cops_of_the_plugins_that_loaded_run_and_the_missing_plugin_is_named() {
         assert_eq!(
             report.failed,
             [
-                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so 5 files were not checked by its cops or by Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName; run `gem install rubocop-graphql`"
+                "rubocop could not lint .rubocop.yml: rubocop-graphql did not load, so 5 files were not checked by its cops or by Lint/CopDirectiveSyntax, Lint/MissingCopEnableDirective, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName, Style/DirectiveScope, Style/DisableCopsWithinSourceCodeDirective; run `gem install rubocop-graphql`"
             ]
         );
         assert_eq!(report.code, Some(1));
@@ -1344,7 +1344,7 @@ fn a_nested_config_that_needs_a_missing_gem_leaves_the_other_folders_checked() {
     for (config, reason) in [
         (
             "plugins: rubocop-graphql\n",
-            "rubocop-graphql did not load, so 1 file was not checked by its cops or by Lint/CopDirectiveSyntax, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName; run `gem install rubocop-graphql`",
+            "rubocop-graphql did not load, so 1 file was not checked by its cops or by Lint/CopDirectiveSyntax, Lint/MissingCopEnableDirective, Lint/RedundantCopDisableDirective, Lint/RedundantCopEnableDirective, Migration/DepartmentName, Style/DirectiveScope, Style/DisableCopsWithinSourceCodeDirective; run `gem install rubocop-graphql`",
         ),
         (
             "plugins: rubocop-no-such-style\n",
