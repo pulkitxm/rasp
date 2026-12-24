@@ -10,7 +10,7 @@ const PIECE: usize = 64 * 1024;
 const LARGEST_PIPE: usize = 1024 * 1024;
 const LOOKS: u32 = 20;
 const MOST_WAITING: usize = 8;
-const MOST_LEFT_BEHIND: usize = LARGEST_PIPE / PIECE + MOST_WAITING + 8;
+const MOST_LEFT_BEHIND: usize = LARGEST_PIPE.div_ceil(PIECE) + MOST_WAITING + 8;
 
 pub(super) fn to(
     child: &mut ProcessTree,
@@ -247,8 +247,8 @@ mod tests {
         for received in 0..=1000 {
             let ahead = said.load(Ordering::SeqCst).saturating_sub(received);
             assert!(ahead <= MOST_WAITING + 2, "{ahead} pieces wait");
-            assert!(!waiting.recv().unwrap().is_empty());
+            assert_ne!(waiting.recv().unwrap(), b"");
         }
-        assert!(waiting.recv().is_err());
+        _ = waiting.recv().unwrap_err();
     }
 }
