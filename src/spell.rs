@@ -455,7 +455,7 @@ mod checker {
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
-                    .filter(|updated| match engine::overwrite(path, &text, updated) {
+                    .filter(|updated| match crate::write::update(path, &text, updated) {
                         Ok(()) => true,
                         Err(error) => {
                             let error = engine::Unsaved::new(path, error).into();

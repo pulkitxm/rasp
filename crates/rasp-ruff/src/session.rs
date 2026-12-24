@@ -123,17 +123,6 @@ impl Found<'_> {
         })
     }
 
-    pub fn notebooks(&self) -> impl Iterator<Item = &Path> {
-        self.paths
-            .iter()
-            .flatten()
-            .map(ResolvedFile::path)
-            .filter(|path| {
-                let extension = &self.resolver.resolve(path).linter.extension;
-                extension.get_source_type(path) == SourceType::Python(PySourceType::Ipynb)
-            })
-    }
-
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
         self.paths
             .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));

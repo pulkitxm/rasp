@@ -1,0 +1,397 @@
+{
+ "category": "ruby",
+ "language": "Ruby",
+ "stars": 13576,
+ "group": 2,
+ "url": "https://github.com/sidekiq/sidekiq",
+ "commit": "b97c45a18bdfe7d7032a50d860c42fe62ad0f929",
+ "name": "sidekiq/sidekiq",
+ "languages": {
+  "CSS": 2,
+  "JavaScript": 9,
+  "Markdown": 29,
+  "Rakefile": 2,
+  "Ruby": 181,
+  "Ruby HTML": 30,
+  "SVG": 1,
+  "Plain Text": 2,
+  "YAML": 48
+ },
+ "code_lines": 23973,
+ "has_js": true,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.051421916810795665,
+    "rss_mb": 17.390625,
+    "stderr": "",
+    "median_s": 0.009882646000000002,
+    "mean_s": 0.0097083666,
+    "stddev_s": 0.000722740469038076,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.016764165833592415,
+     "rss_mb": 15.921875,
+     "stderr": "",
+     "median_s": 0.009936083500000002,
+     "mean_s": 0.010117337399999999,
+     "stddev_s": 0.0006716753669402108,
+     "runs": 10,
+     "prime_s": 0.02008283301256597
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1135159160476178,
+    "rss_mb": 37.890625,
+    "stderr": "",
+    "stdout_tail": "would reformat docs/4.0-Upgrade.md  +18 -13\nwould reformat docs/5.0-Upgrade.md  +24 -18\nwould reformat docs/6.0-Upgrade.md  +28 -20\nwould reformat docs/7.0-API-Migration.md  +1 -0\nwould reformat docs/7.0-Upgrade.md  +6 -3\nwould reformat docs/8.0-Upgrade.md  +6 -3\nwould reformat docs/Ent-2.0-Upgrade.md  +20 -15\nwould reformat docs/Ent-7.0-Upgrade.md  +1 -1\nwould reformat docs/Pro-2.0-Upgrade.md  +29 -23\nwould reformat docs/Pro-3.0-Upgrade.md  +17 -12\nwould reformat docs/Pro-4.0-Upgrade.md  +15 -10\nwould reformat docs/Pro-5.0-Upgrade.md  +11 -8\nwould reformat docs/SECURITY.md  +7 -7\nwould reformat docs/capsule.md  +5 -2\nwould reformat docs/code_of_conduct.md  +6 -7\nwould reformat docs/internals.md  +3 -2\nwould reformat docs/menu.md  +1 -1\nwould reformat docs/middleware.md  +1 -1\nwould reformat docs/sdlc.md  +12 -12\nwould reformat docs/webui.md  +1 -1\nwould reformat examples/webui-ext/readme.md  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/css/ext.css  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/js/ext.js  +3 -1\nwould reformat test/cfg/config__FILE__and__dir__.yml  +2 -2\nwould reformat test/cfg/config_capsules.yml  +3 -3\nwould reformat test/cfg/config_environment.yml  +4 -4\nwould reformat test/cfg/config_string.yml  +3 -4\nwould reformat test/cfg/config_with_alias.yml  +4 -4\nwould reformat test/cfg/config_with_internal_options.yml  +6 -6\nwould reformat test/config.yml  +3 -3\nwould reformat test/fixtures/en.yml  +1 -1\nwould reformat web/assets/javascripts/application.js  +1140 -57\nwould reformat web/assets/javascripts/dashboard-charts.js  +20 -18\nwould reformat web/assets/javascripts/dashboard.js  +42 -30\nwould reformat web/assets/javascripts/metrics.js  +24 -14\nwould reformat web/assets/stylesheets/style.css  +236 -79\nwould reformat web/locales/hi.yml  +1 -1\nwould reformat web/locales/ta.yml  +1 -1\n\u2717 49 files need formatting\nScanned 92 files in 32ms",
+    "stderr_tail": "",
+    "median_s": 0.029610521,
+    "mean_s": 0.0300658209,
+    "stddev_s": 0.00376989970332862,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.03397808293811977,
+     "rss_mb": 37.921875,
+     "stderr": "",
+     "stdout_tail": "would reformat docs/4.0-Upgrade.md  +18 -13\nwould reformat docs/5.0-Upgrade.md  +24 -18\nwould reformat docs/6.0-Upgrade.md  +28 -20\nwould reformat docs/7.0-API-Migration.md  +1 -0\nwould reformat docs/7.0-Upgrade.md  +6 -3\nwould reformat docs/8.0-Upgrade.md  +6 -3\nwould reformat docs/Ent-2.0-Upgrade.md  +20 -15\nwould reformat docs/Ent-7.0-Upgrade.md  +1 -1\nwould reformat docs/Pro-2.0-Upgrade.md  +29 -23\nwould reformat docs/Pro-3.0-Upgrade.md  +17 -12\nwould reformat docs/Pro-4.0-Upgrade.md  +15 -10\nwould reformat docs/Pro-5.0-Upgrade.md  +11 -8\nwould reformat docs/SECURITY.md  +7 -7\nwould reformat docs/capsule.md  +5 -2\nwould reformat docs/code_of_conduct.md  +6 -7\nwould reformat docs/internals.md  +3 -2\nwould reformat docs/menu.md  +1 -1\nwould reformat docs/middleware.md  +1 -1\nwould reformat docs/sdlc.md  +12 -12\nwould reformat docs/webui.md  +1 -1\nwould reformat examples/webui-ext/readme.md  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/css/ext.css  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/js/ext.js  +3 -1\nwould reformat test/cfg/config__FILE__and__dir__.yml  +2 -2\nwould reformat test/cfg/config_capsules.yml  +3 -3\nwould reformat test/cfg/config_environment.yml  +4 -4\nwould reformat test/cfg/config_string.yml  +3 -4\nwould reformat test/cfg/config_with_alias.yml  +4 -4\nwould reformat test/cfg/config_with_internal_options.yml  +6 -6\nwould reformat test/config.yml  +3 -3\nwould reformat test/fixtures/en.yml  +1 -1\nwould reformat web/assets/javascripts/application.js  +1140 -57\nwould reformat web/assets/javascripts/dashboard-charts.js  +20 -18\nwould reformat web/assets/javascripts/dashboard.js  +42 -30\nwould reformat web/assets/javascripts/metrics.js  +24 -14\nwould reformat web/assets/stylesheets/style.css  +236 -79\nwould reformat web/locales/hi.yml  +1 -1\nwould reformat web/locales/ta.yml  +1 -1\n\u2717 49 files need formatting\nScanned 92 files in 11ms",
+     "stderr_tail": "",
+     "median_s": 0.028914916500000002,
+     "mean_s": 0.029819258100000003,
+     "stddev_s": 0.0030335124100891665,
+     "runs": 10,
+     "prime_s": 0.03641666704788804
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.9707225421443582,
+    "rss_mb": 251.078125,
+    "stderr": "/chartjs-adapter-date-fns.min.js\n[warn] web/assets/javascripts/chartjs-plugin-annotation.min.js\n[warn] web/assets/javascripts/dashboard-charts.js\n[warn] web/assets/javascripts/dashboard.js\n[warn] web/assets/javascripts/metrics.js\n[warn] web/assets/stylesheets/style.css\n[warn] web/locales/hi.yml\n[warn] web/locales/ta.yml\n[warn] Code style issues found in 52 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] docs/8.0-Upgrade.md\n[warn] docs/capsule.md\n[warn] docs/code_of_conduct.md\n[warn] docs/Ent-2.0-Upgrade.md\n[warn] docs/Ent-7.0-Upgrade.md\n[warn] docs/internals.md\n[warn] docs/menu.md\n[warn] docs/middleware.md\n[warn] docs/Pro-2.0-Upgrade.md\n[warn] docs/Pro-3.0-Upgrade.md\n[warn] docs/Pro-4.0-Upgrade.md\n[warn] docs/Pro-5.0-Upgrade.md\n[warn] docs/sdlc.md\n[warn] docs/SECURITY.md\n[warn] docs/webui.md\n[warn] Ent-Changes.md\n[warn] examples/webui-ext/readme.md\n[warn] examples/webui-ext/web/assets/redis_info/css/ext.css\n[warn] examples/webui-ext/web/assets/redis_info/js/ext.js\n[warn] Pro-Changes.md\n[warn] README.md\n[warn] test/cfg/config__FILE__and__dir__.yml\n[warn] test/cfg/config_capsules.yml\n[warn] test/cfg/config_environment.yml\n[warn] test/cfg/config_string.yml\n[warn] test/cfg/config_with_alias.yml\n[warn] test/cfg/config_with_internal_options.yml\n[warn] test/config.yml\n[warn] test/fixtures/en.yml\n[warn] web/assets/javascripts/application.js\n[warn] web/assets/javascripts/chart.min.js\n[warn] web/assets/javascripts/chartjs-adapter-date-fns.min.js\n[warn] web/assets/javascripts/chartjs-plugin-annotation.min.js\n[warn] web/assets/javascripts/dashboard-charts.js\n[warn] web/assets/javascripts/dashboard.js\n[warn] web/assets/javascripts/metrics.js\n[warn] web/assets/stylesheets/style.css\n[warn] web/locales/hi.yml\n[warn] web/locales/ta.yml\n[warn] Code style issues found in 52 files. Run Prettier with --write to fix.",
+    "median_s": 0.947918416,
+    "mean_s": 0.9512350168000001,
+    "stddev_s": 0.023247366415868158,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.16313962498679757,
+    "rss_mb": 68.5625,
+    "stderr": "kToLearnMore:\u00b7\u0bae\u0bc7\u0bb2\u0bc1\u0bae\ufffd\u00b7\u0b85\u0bb1\u0bbf\u0baf\u00b7\u0b95\u0bbf\u0bb3\u0bbf\u0b95\ufffd\u00b7\u0b9a\u0bc6\u0baf\ufffd\u0baf\u0bb5\u0bc1\u0bae\ufffd\n        112 \u2502 + \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 33.\nChecked 95 files in 37ms. No fixes applied.\nFound 52 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "         87 \u2502 + \u2192 font-size:\u00b7var(--font-size-large);\n         88 \u2502 + \u2192 font-weight:\u00b7normal;\n         89 \u2502 + \u2192 overflow-wrap:\u00b7break-word;\n         90 \u2502 + \u2192 margin:\u00b7var(--space-3x)\u00b70\u00b7var(--space);\n         91 \u2502 + \u2192 padding:\u00b70;\n     80  92 \u2502   }\n  1247 more lines truncated\n  \n\nweb/locales/hi.yml format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    109 109 \u2502     Token: \u091f\u094b\u0915\u0928\n    110 110 \u2502     ElapsedTime: \u092c\u0940\u0924\u093e \u0939\ufffd\u0906 \u0938\u092e\u092f\n    111     \u2502 - \u00b7\u00b7ClickToLearnMore:\u00b7\u0905\u0927\u093f\u0915\u00b7\u091c\u093e\u0928\u0928\ufffd\u00b7\u0915\ufffd\u00b7\u0932\u093f\u090f\u00b7\u0915\ufffd\u0932\u093f\u0915\u00b7\u0915\u0930\ufffd\ufffd\n        111 \u2502 + \u00b7\u00b7ClickToLearnMore:\u00b7\u0905\u0927\u093f\u0915\u00b7\u091c\u093e\u0928\u0928\ufffd\u00b7\u0915\ufffd\u00b7\u0932\u093f\u090f\u00b7\u0915\ufffd\u0932\u093f\u0915\u00b7\u0915\u0930\ufffd\ufffd\n        112 \u2502 + \n  \n\nweb/locales/ta.yml format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    109 109 \u2502     Token: \u0b9f\u0bcb\u0b95\ufffd\u0b95\u0ba9\ufffd\n    110 110 \u2502     ElapsedTime: \u0b95\u0b9f\u0ba8\ufffd\u0ba4 \u0ba8\u0bc7\u0bb0\u0bae\ufffd\n    111     \u2502 - \u00b7\u00b7ClickToLearnMore:\u00b7\u0bae\u0bc7\u0bb2\u0bc1\u0bae\ufffd\u00b7\u0b85\u0bb1\u0bbf\u0baf\u00b7\u0b95\u0bbf\u0bb3\u0bbf\u0b95\ufffd\u00b7\u0b9a\u0bc6\u0baf\ufffd\u0baf\u0bb5\u0bc1\u0bae\ufffd\n        111 \u2502 + \u00b7\u00b7ClickToLearnMore:\u00b7\u0bae\u0bc7\u0bb2\u0bc1\u0bae\ufffd\u00b7\u0b85\u0bb1\u0bbf\u0baf\u00b7\u0b95\u0bbf\u0bb3\u0bbf\u0b95\ufffd\u00b7\u0b9a\u0bc6\u0baf\ufffd\u0baf\u0bb5\u0bc1\u0bae\ufffd\n        112 \u2502 + \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 33.\nChecked 95 files in 37ms. No fixes applied.\nFound 52 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.13420131300000002,
+    "mean_s": 0.13442147920000003,
+    "stddev_s": 0.0012568118039134497,
+    "runs": 10
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.30537354201078415,
+    "rss_mb": 32.890625,
+    "stderr": "warning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\n",
+    "stdout_tail": "   3:16220  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:16708  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:17840  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:18333  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:19579  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:20082  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:21440  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:22480  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:23703  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:24281  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:24679  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     16:36  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/base-charts.js\n      53:7  warn   Class 'BaseChart' is declared but never used.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n    107:44  warn   Parameter 'label' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/dashboard-charts.js\n     42:40  warn   Parameter 'index' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     42:47  warn   Parameter 'ticks' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/dashboard.js\n       3:5  warn   Variable 'updateStatsSummary' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      13:5  warn   Variable 'updateRedisStats' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      21:5  warn   Variable 'updateFooterUTCTime' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      25:5  warn   Variable 'pulseBeacon' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      39:5  warn   Variable 'updateScreenReaderDashboardValues' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n     52:35  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     60:38  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/metrics.js\n     12:22  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     13:19  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     99:60  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    101:19  warn   Parameter 'b' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    236:60  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    238:19  warn   Parameter 'b' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\n\u2717 3 errors and 63 warnings in 7 files\nLinted 222 files in 293ms",
+    "stderr_tail": "warning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`",
+    "median_s": 0.1587619375,
+    "mean_s": 0.16671670830000002,
+    "stddev_s": 0.019698349280443582,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.04391287500038743,
+     "rss_mb": 32.28125,
+     "stderr": "warning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\n",
+     "stdout_tail": "   3:16220  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:16708  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:17840  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:18333  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:19579  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:20082  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:21440  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:22480  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:23703  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:24281  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n   3:24679  warn   Parameter 'n' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     16:36  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/base-charts.js\n      53:7  warn   Class 'BaseChart' is declared but never used.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n    107:44  warn   Parameter 'label' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/dashboard-charts.js\n     42:40  warn   Parameter 'index' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     42:47  warn   Parameter 'ticks' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/dashboard.js\n       3:5  warn   Variable 'updateStatsSummary' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      13:5  warn   Variable 'updateRedisStats' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      21:5  warn   Variable 'updateFooterUTCTime' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      25:5  warn   Variable 'pulseBeacon' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n      39:5  warn   Variable 'updateScreenReaderDashboardValues' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars\n     52:35  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     60:38  warn   Parameter 'event' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\nweb/assets/javascripts/metrics.js\n     12:22  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     13:19  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n     99:60  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    101:19  warn   Parameter 'b' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    236:60  warn   Parameter '_' is declared but never used.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n    238:19  warn   Parameter 'b' is declared but never used. Unused parameters should start with a '_'.: Consider removing this parameter.  oxlint/eslint/no-unused-vars\n\n\u2717 3 errors and 63 warnings in 7 files\nLinted 222 files in 31ms",
+     "stderr_tail": "warning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`",
+     "median_s": 0.031685812,
+     "mean_s": 0.031173899899999996,
+     "stddev_s": 0.0038350500342933507,
+     "runs": 10,
+     "prime_s": 0.1617502081207931
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.4723371670115739,
+    "rss_mb": 230.0,
+    "stderr": "",
+    "stdout_tail": "  31:3   error  'document' is not defined                                               no-undef\n  35:7   error  'document' is not defined                                               no-undef\n  36:8   error  'document' is not defined                                               no-undef\n  39:5   error  'updateScreenReaderDashboardValues' is assigned a value but never used  @typescript-eslint/no-unused-vars\n  40:33  error  'document' is not defined                                               no-undef\n  41:20  error  'document' is not defined                                               no-undef\n  46:14  error  'document' is not defined                                               no-undef\n  47:14  error  'localStorage' is not defined                                           no-undef\n  48:18  error  'localStorage' is not defined                                           no-undef\n  49:20  error  'localStorage' is not defined                                           no-undef\n  52:35  error  'event' is defined but never used                                       @typescript-eslint/no-unused-vars\n  53:5   error  'localStorage' is not defined                                           no-undef\n  56:11  error  'CustomEvent' is not defined                                            no-undef\n  60:38  error  'event' is defined but never used                                       @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/sidekiq__sidekiq/web/assets/javascripts/metrics.js\n    1:39  error  'BaseChart' is not defined     no-undef\n   12:22  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n   13:19  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n   25:16  error  'document' is not defined      no-undef\n   99:60  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n  101:19  error  'b' is defined but never used  @typescript-eslint/no-unused-vars\n  111:31  error  'BaseChart' is not defined     no-undef\n  162:31  error  'BaseChart' is not defined     no-undef\n  236:60  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n  238:19  error  'b' is defined but never used  @typescript-eslint/no-unused-vars\n  248:10  error  'document' is not defined      no-undef\n  251:3   error  'document' is not defined      no-undef\n  254:3   error  'window' is not defined        no-undef\n  257:11  error  'document' is not defined      no-undef\n  260:3   error  'window' is not defined        no-undef\n  263:11  error  'document' is not defined      no-undef\n  266:3   error  'window' is not defined        no-undef\n  269:12  error  'document' is not defined      no-undef\n  270:1   error  'document' is not defined      no-undef\n  277:5   error  'clearTimeout' is not defined  no-undef\n  278:13  error  'setTimeout' is not defined    no-undef\n\n\u2716 184 problems (184 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.304940292,
+    "mean_s": 0.30908040000000003,
+    "stddev_s": 0.01510907092775973,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.09118429198861122,
+    "rss_mb": 59.84375,
+    "stderr": "",
+    "median_s": 0.0689891455,
+    "mean_s": 0.06933095,
+    "stddev_s": 0.004388945120091641,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.05219716695137322,
+    "rss_mb": 28.765625,
+    "stderr": "",
+    "stdout_tail": "         \u2502  AreYouSureDeleteQueue: \u00c4r du s\u00e4ker p\u00e5 att du vill ta bort k\u00f6n %{queue}?\n         \u2502                                               ^^^^\n     11:28  error  `appen` should be `append`, `happen`, `aspen`  typos\n         \u2502  BackToApp: Tillbaka till appen\n         \u2502                           ^^^^^\n     16:27  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  CurrentMessagesInQueue: Jobb i <span class='title'>%{queue}</span>\n         \u2502                          ^^^^\n     19:18  error  `jobb` should be `job` (fixable)  typos\n         \u2502  DeadJobs: D\u00f6da jobb\n         \u2502                 ^^^^\n      35:8  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  Job: Jobb\n         \u2502       ^^^^\n      36:9  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  Jobs: Jobb\n         \u2502        ^^^^\n     48:30  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoDeadJobsFound: Inga d\u00f6da jobb hittades\n         \u2502                             ^^^^\n     50:38  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoScheduledFound: Inga schemalagda jobb hittades\n         \u2502                                     ^^^^\n     63:14  error  `Processer` should be `Processor` (fixable)  typos\n         \u2502  Processes: Processer\n         \u2502             ^^^^^^^^^\n     74:30  error  `jobb` should be `job` (fixable)  typos\n         \u2502  ScheduledJobs: Schemalagda jobb\n         \u2502                             ^^^^\n    103:48  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoJobMetricsFound: Inga m\u00e4tv\u00e4rden f\u00f6r nyliga jobb hittades\n         \u2502                                               ^^^^\n\nweb/locales/vi.yml\n     10:14  error  `Tham` should be `Than` (fixable)  typos\n         \u2502  Arguments: Tham s\u1ed1\n         \u2502             ^^^^\n\n\u2717 223 errors and 0 warnings in 28 files \u00b7 118 fixable with --fix\nChecked 332 files in 41ms",
+    "stderr_tail": "",
+    "median_s": 0.039906083,
+    "mean_s": 0.038665108200000006,
+    "stddev_s": 0.0023253846104119747,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.02216904191300273,
+     "rss_mb": 24.65625,
+     "stderr": "",
+     "stdout_tail": "         \u2502  AreYouSureDeleteQueue: \u00c4r du s\u00e4ker p\u00e5 att du vill ta bort k\u00f6n %{queue}?\n         \u2502                                               ^^^^\n     11:28  error  `appen` should be `append`, `happen`, `aspen`  typos\n         \u2502  BackToApp: Tillbaka till appen\n         \u2502                           ^^^^^\n     16:27  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  CurrentMessagesInQueue: Jobb i <span class='title'>%{queue}</span>\n         \u2502                          ^^^^\n     19:18  error  `jobb` should be `job` (fixable)  typos\n         \u2502  DeadJobs: D\u00f6da jobb\n         \u2502                 ^^^^\n      35:8  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  Job: Jobb\n         \u2502       ^^^^\n      36:9  error  `Jobb` should be `Job` (fixable)  typos\n         \u2502  Jobs: Jobb\n         \u2502        ^^^^\n     48:30  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoDeadJobsFound: Inga d\u00f6da jobb hittades\n         \u2502                             ^^^^\n     50:38  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoScheduledFound: Inga schemalagda jobb hittades\n         \u2502                                     ^^^^\n     63:14  error  `Processer` should be `Processor` (fixable)  typos\n         \u2502  Processes: Processer\n         \u2502             ^^^^^^^^^\n     74:30  error  `jobb` should be `job` (fixable)  typos\n         \u2502  ScheduledJobs: Schemalagda jobb\n         \u2502                             ^^^^\n    103:48  error  `jobb` should be `job` (fixable)  typos\n         \u2502  NoJobMetricsFound: Inga m\u00e4tv\u00e4rden f\u00f6r nyliga jobb hittades\n         \u2502                                               ^^^^\n\nweb/locales/vi.yml\n     10:14  error  `Tham` should be `Than` (fixable)  typos\n         \u2502  Arguments: Tham s\u1ed1\n         \u2502             ^^^^\n\n\u2717 223 errors and 0 warnings in 28 files \u00b7 118 fixable with --fix\nChecked 332 files in 11ms",
+     "stderr_tail": "",
+     "median_s": 0.0169880625,
+     "mean_s": 0.016934849800000002,
+     "stddev_s": 0.0004908538436873265,
+     "runs": 10,
+     "prime_s": 0.0457230000756681
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.09707616711966693,
+    "rss_mb": 21.515625,
+    "stderr": "",
+    "stdout_tail": "error: `fo` should be `of`, `for`, `do`, `go`, `to`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:137232\n   \u2502\n13 \u2502 \u2026ation algorithm '${s.algorithm}'`)}e._decimated=f}))},destroy(t){fo(t)}};function po(t,e,i,s){if(s)return;let n=e[t],o=i[t];return\"an\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `Fo` should be `Of`, `For`, `Do`, `Go`, `To`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:153515\n   \u2502\n13 \u2502 \u2026color:\"color\"},descriptors:{_scriptable:!0,_indexable:!1}};const Fo=new WeakMap;var Vo={id:\"subtitle\",start(t,e,i){const s=new Io({ct\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `Fo` should be `Of`, `For`, `Do`, `Go`, `To`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:153646\n   \u2502\n13 \u2502 \u2026ctx:t.ctx,options:i,chart:t});Zi.configure(t,s,i),Zi.addBox(t,s),Fo.set(t,s)},stop(t){Zi.removeBox(t,Fo.get(t)),Fo.delete(t)},beforeU\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `Fo` should be `Of`, `For`, `Do`, `Go`, `To`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:153682\n   \u2502\n13 \u2502 \u2026figure(t,s,i),Zi.addBox(t,s),Fo.set(t,s)},stop(t){Zi.removeBox(t,Fo.get(t)),Fo.delete(t)},beforeUpdate(t,e,i){const s=Fo.get(t);Zi.co\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `Fo` should be `Of`, `For`, `Do`, `Go`, `To`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:153693\n   \u2502\n13 \u2502 \u2026i),Zi.addBox(t,s),Fo.set(t,s)},stop(t){Zi.removeBox(t,Fo.get(t)),Fo.delete(t)},beforeUpdate(t,e,i){const s=Fo.get(t);Zi.configure(t,s\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `Fo` should be `Of`, `For`, `Do`, `Go`, `To`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:153735\n   \u2502\n13 \u2502 \u2026removeBox(t,Fo.get(t)),Fo.delete(t)},beforeUpdate(t,e,i){const s=Fo.get(t);Zi.configure(t,s,i),s.options=i},defaults:{align:\"center\",\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `ba` should be `by`, `be`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:183701\n   \u2502\n13 \u2502 \u2026eps:4},year:{common:!0,size:3154e7}},ma=Object.keys(pa);function ba(t,e){return t-e}function xa(t,e){if(i(e))return null;const s=t._a\u2026\n   \u2570\u2574                                                                  \u2501\u2501\nerror: `ba` should be `by`, `be`\n   \u256d\u25b8 ./web/assets/javascripts/chart.min.js:13:189499\n   \u2502\n13 \u2502 \u2026is._normalized?t:this.normalize(t)}normalize(t){return rt(t.sort(ba))}}function Ma(t,e,i){let s,n,o,a,r=0,l=t.length-1;i?(e>=t[r].pos\u2026\n   \u2570\u2574                                                                  \u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.07807183300000001,
+    "mean_s": 0.0794683998,
+    "stddev_s": 0.0053377043303597755,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03452029195614159,
+    "rss_mb": 13.171875,
+    "stderr": "",
+    "median_s": 0.018470166000000003,
+    "mean_s": 0.0181488248,
+    "stddev_s": 0.003473028702227553,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0409340001642704,
+    "rss_mb": 6.984375,
+    "stderr": "",
+    "median_s": 0.017529312000000002,
+    "mean_s": 0.017812741500000003,
+    "stddev_s": 0.0036946453634723038,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.019921292085200548,
+    "rss_mb": 14.609375,
+    "stderr": "",
+    "median_s": 0.023492104,
+    "mean_s": 0.0228454126,
+    "stddev_s": 0.0019167552092999487,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0333556670229882,
+    "rss_mb": 9.203125,
+    "stderr": "",
+    "median_s": 0.0220281455,
+    "mean_s": 0.0214580293,
+    "stddev_s": 0.005962647312116994,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0307159589137882,
+    "rss_mb": 19.15625,
+    "stderr": "",
+    "median_s": 0.019960645500000002,
+    "mean_s": 0.020098650000000003,
+    "stddev_s": 0.002402907574070399,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.017807124881073833,
+    "rss_mb": 7.09375,
+    "stderr": "",
+    "median_s": 0.016518500000000002,
+    "mean_s": 0.016159566700000006,
+    "stddev_s": 0.0010772032711250255,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03490325016900897,
+    "rss_mb": 33.46875,
+    "stderr": "",
+    "stdout_tail": "would reformat docs/4.0-Upgrade.md  +18 -13\nwould reformat docs/5.0-Upgrade.md  +24 -18\nwould reformat docs/6.0-Upgrade.md  +28 -20\nwould reformat docs/7.0-API-Migration.md  +1 -0\nwould reformat docs/7.0-Upgrade.md  +6 -3\nwould reformat docs/8.0-Upgrade.md  +6 -3\nwould reformat docs/Ent-2.0-Upgrade.md  +20 -15\nwould reformat docs/Ent-7.0-Upgrade.md  +1 -1\nwould reformat docs/Pro-2.0-Upgrade.md  +29 -23\nwould reformat docs/Pro-3.0-Upgrade.md  +17 -12\nwould reformat docs/Pro-4.0-Upgrade.md  +15 -10\nwould reformat docs/Pro-5.0-Upgrade.md  +11 -8\nwould reformat docs/SECURITY.md  +7 -7\nwould reformat docs/capsule.md  +5 -2\nwould reformat docs/code_of_conduct.md  +6 -7\nwould reformat docs/internals.md  +3 -2\nwould reformat docs/menu.md  +1 -1\nwould reformat docs/middleware.md  +1 -1\nwould reformat docs/sdlc.md  +12 -12\nwould reformat docs/webui.md  +1 -1\nwould reformat examples/webui-ext/readme.md  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/css/ext.css  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/js/ext.js  +3 -1\nwould reformat test/cfg/config__FILE__and__dir__.yml  +2 -2\nwould reformat test/cfg/config_capsules.yml  +3 -3\nwould reformat test/cfg/config_environment.yml  +4 -4\nwould reformat test/cfg/config_string.yml  +3 -4\nwould reformat test/cfg/config_with_alias.yml  +4 -4\nwould reformat test/cfg/config_with_internal_options.yml  +6 -6\nwould reformat test/config.yml  +3 -3\nwould reformat test/fixtures/en.yml  +1 -1\nwould reformat web/assets/javascripts/application.js  +1140 -57\nwould reformat web/assets/javascripts/dashboard-charts.js  +20 -18\nwould reformat web/assets/javascripts/dashboard.js  +42 -30\nwould reformat web/assets/javascripts/metrics.js  +24 -14\nwould reformat web/assets/stylesheets/style.css  +236 -79\nwould reformat web/locales/hi.yml  +1 -1\nwould reformat web/locales/ta.yml  +1 -1\n\u2717 49 files need formatting\nScanned 92 files in 8ms",
+    "stderr_tail": "",
+    "median_s": 0.0289851665,
+    "mean_s": 0.029061179100000008,
+    "stddev_s": 0.003231241506691764,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8894130419939756,
+    "rss_mb": 257.1875,
+    "stderr": "/chartjs-adapter-date-fns.min.js\n[warn] web/assets/javascripts/chartjs-plugin-annotation.min.js\n[warn] web/assets/javascripts/dashboard-charts.js\n[warn] web/assets/javascripts/dashboard.js\n[warn] web/assets/javascripts/metrics.js\n[warn] web/assets/stylesheets/style.css\n[warn] web/locales/hi.yml\n[warn] web/locales/ta.yml\n[warn] Code style issues found in 52 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] docs/6.0-Upgrade.md\n[warn] docs/7.0-API-Migration.md\n[warn] docs/7.0-Upgrade.md\n[warn] docs/8.0-Upgrade.md\n[warn] docs/Ent-2.0-Upgrade.md\n[warn] docs/Ent-7.0-Upgrade.md\n[warn] docs/Pro-2.0-Upgrade.md\n[warn] docs/Pro-3.0-Upgrade.md\n[warn] docs/Pro-4.0-Upgrade.md\n[warn] docs/Pro-5.0-Upgrade.md\n[warn] docs/SECURITY.md\n[warn] docs/capsule.md\n[warn] docs/code_of_conduct.md\n[warn] docs/internals.md\n[warn] docs/menu.md\n[warn] docs/middleware.md\n[warn] docs/sdlc.md\n[warn] docs/webui.md\n[warn] examples/webui-ext/readme.md\n[warn] examples/webui-ext/web/assets/redis_info/css/ext.css\n[warn] examples/webui-ext/web/assets/redis_info/js/ext.js\n[warn] test/cfg/config__FILE__and__dir__.yml\n[warn] test/cfg/config_capsules.yml\n[warn] test/cfg/config_environment.yml\n[warn] test/cfg/config_string.yml\n[warn] test/cfg/config_with_alias.yml\n[warn] test/cfg/config_with_internal_options.yml\n[warn] test/config.yml\n[warn] test/fixtures/en.yml\n[warn] web/assets/javascripts/application.js\n[warn] web/assets/javascripts/chart.min.js\n[warn] web/assets/javascripts/chartjs-adapter-date-fns.min.js\n[warn] web/assets/javascripts/chartjs-plugin-annotation.min.js\n[warn] web/assets/javascripts/dashboard-charts.js\n[warn] web/assets/javascripts/dashboard.js\n[warn] web/assets/javascripts/metrics.js\n[warn] web/assets/stylesheets/style.css\n[warn] web/locales/hi.yml\n[warn] web/locales/ta.yml\n[warn] Code style issues found in 52 files. Run Prettier with --write to fix.",
+    "median_s": 0.9270333340000001,
+    "mean_s": 0.9262320502000001,
+    "stddev_s": 0.018081130320196426,
+    "runs": 5
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03377149999141693,
+    "rss_mb": 33.515625,
+    "stderr": "",
+    "stdout_tail": "would reformat docs/4.0-Upgrade.md  +18 -13\nwould reformat docs/5.0-Upgrade.md  +24 -18\nwould reformat docs/6.0-Upgrade.md  +28 -20\nwould reformat docs/7.0-API-Migration.md  +1 -0\nwould reformat docs/7.0-Upgrade.md  +6 -3\nwould reformat docs/8.0-Upgrade.md  +6 -3\nwould reformat docs/Ent-2.0-Upgrade.md  +20 -15\nwould reformat docs/Ent-7.0-Upgrade.md  +1 -1\nwould reformat docs/Pro-2.0-Upgrade.md  +29 -23\nwould reformat docs/Pro-3.0-Upgrade.md  +17 -12\nwould reformat docs/Pro-4.0-Upgrade.md  +15 -10\nwould reformat docs/Pro-5.0-Upgrade.md  +11 -8\nwould reformat docs/SECURITY.md  +7 -7\nwould reformat docs/capsule.md  +5 -2\nwould reformat docs/code_of_conduct.md  +6 -7\nwould reformat docs/internals.md  +3 -2\nwould reformat docs/menu.md  +1 -1\nwould reformat docs/middleware.md  +1 -1\nwould reformat docs/sdlc.md  +12 -12\nwould reformat docs/webui.md  +1 -1\nwould reformat examples/webui-ext/readme.md  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/css/ext.css  +1 -1\nwould reformat examples/webui-ext/web/assets/redis_info/js/ext.js  +3 -1\nwould reformat test/cfg/config__FILE__and__dir__.yml  +2 -2\nwould reformat test/cfg/config_capsules.yml  +3 -3\nwould reformat test/cfg/config_environment.yml  +4 -4\nwould reformat test/cfg/config_string.yml  +3 -4\nwould reformat test/cfg/config_with_alias.yml  +4 -4\nwould reformat test/cfg/config_with_internal_options.yml  +6 -6\nwould reformat test/config.yml  +3 -3\nwould reformat test/fixtures/en.yml  +1 -1\nwould reformat web/assets/javascripts/application.js  +1140 -57\nwould reformat web/assets/javascripts/dashboard-charts.js  +20 -18\nwould reformat web/assets/javascripts/dashboard.js  +42 -30\nwould reformat web/assets/javascripts/metrics.js  +24 -14\nwould reformat web/assets/stylesheets/style.css  +236 -79\nwould reformat web/locales/hi.yml  +1 -1\nwould reformat web/locales/ta.yml  +1 -1\n\u2717 49 files need formatting\nScanned 92 files in 7ms",
+    "stderr_tail": "",
+    "median_s": 0.031424396,
+    "mean_s": 0.0318284251,
+    "stddev_s": 0.002027160476091753,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.17689658305607736,
+    "rss_mb": 68.34375,
+    "stderr": "   42 43 \u2502   ```ruby\n    43 44 \u2502   gem 'sidekiq-pro', '< 4'\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 33.\nChecked 95 files in 35ms. No fixes applied.\nFound 52 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "    22    \u2502 - algorithm\u00b7is\u00b7now\u00b7available\u00b7for\u00b7platforms\u00b7like\u00b7Heroku\u00b7and\u00b7Docker:\n       22 \u2502 + \u00b7\u00b7algorithm\u00b7is\u00b7now\u00b7available\u00b7for\u00b7platforms\u00b7like\u00b7Heroku\u00b7and\u00b7Docker:\n    23 23 \u2502   ```ruby\n    24 24 \u2502   Sidekiq.configure_server do |config|\n    \u00b7\u00b7\u00b7\u00b7\u00b7 \u2502 \n    26 26 \u2502   end\n    27 27 \u2502   ```\n    28    \u2502 - \u00b7\u00b7The\u00b7wiki\u00b7contains\u00b7[much\u00b7more\u00b7detail\u00b7about\u00b7each\u00b7reliability\u00b7option](https://github.com/mperham/sidekiq/wiki/Pro-Reliability-Server).\n       28 \u2502 + The\u00b7wiki\u00b7contains\u00b7[much\u00b7more\u00b7detail\u00b7about\u00b7each\u00b7reliability\u00b7option](https://github.com/mperham/sidekiq/wiki/Pro-Reliability-Server).\n    29 29 \u2502   \n    30    \u2502 - *\u00b7The\u00b7old\u00b7'sidekiq/notifications'\u00b7features\u00b7have\u00b7been\u00b7removed.\n       30 \u2502 + -\u00b7The\u00b7old\u00b7'sidekiq/notifications'\u00b7features\u00b7have\u00b7been\u00b7removed.\n    31 31 \u2502   \n    32 32 \u2502   ## Upgrade\n    \u00b7\u00b7\u00b7\u00b7\u00b7 \u2502 \n    34 34 \u2502   First, make sure you are using Redis 2.8 or greater. Next:\n    35 35 \u2502   \n    36    \u2502 - *\u00b7Upgrade\u00b7to\u00b7the\u00b7latest\u00b7Sidekiq\u00b7Pro\u00b72.x.\n       36 \u2502 + -\u00b7Upgrade\u00b7to\u00b7the\u00b7latest\u00b7Sidekiq\u00b7Pro\u00b72.x.\n    37 37 \u2502   ```ruby\n    38 38 \u2502   gem 'sidekiq-pro', '< 3'\n    39 39 \u2502   ```\n    40    \u2502 - *\u00b7Fix\u00b7any\u00b7deprecation\u00b7warnings\u00b7you\u00b7see.\n    41    \u2502 - *\u00b7Upgrade\u00b7to\u00b73.x.\n       40 \u2502 + \n       41 \u2502 + -\u00b7Fix\u00b7any\u00b7deprecation\u00b7warnings\u00b7you\u00b7see.\n       42 \u2502 + -\u00b7Upgrade\u00b7to\u00b73.x.\n    42 43 \u2502   ```ruby\n    43 44 \u2502   gem 'sidekiq-pro', '< 4'\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 33.\nChecked 95 files in 35ms. No fixes applied.\nFound 52 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.139581375,
+    "mean_s": 0.1397443458,
+    "stddev_s": 0.0011749095419955448,
+    "runs": 10
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.033192875096574426,
+    "rss_mb": 26.140625,
+    "stderr": "",
+    "median_s": 0.023413291500000002,
+    "mean_s": 0.023681700200000003,
+    "stddev_s": 0.003581244039066958,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.29885933408513665,
+    "rss_mb": 232.328125,
+    "stderr": "",
+    "stdout_tail": "  31:3   error  'document' is not defined                                               no-undef\n  35:7   error  'document' is not defined                                               no-undef\n  36:8   error  'document' is not defined                                               no-undef\n  39:5   error  'updateScreenReaderDashboardValues' is assigned a value but never used  @typescript-eslint/no-unused-vars\n  40:33  error  'document' is not defined                                               no-undef\n  41:20  error  'document' is not defined                                               no-undef\n  46:14  error  'document' is not defined                                               no-undef\n  47:14  error  'localStorage' is not defined                                           no-undef\n  48:18  error  'localStorage' is not defined                                           no-undef\n  49:20  error  'localStorage' is not defined                                           no-undef\n  52:35  error  'event' is defined but never used                                       @typescript-eslint/no-unused-vars\n  53:5   error  'localStorage' is not defined                                           no-undef\n  56:11  error  'CustomEvent' is not defined                                            no-undef\n  60:38  error  'event' is defined but never used                                       @typescript-eslint/no-unused-vars\n\n$RASP_EVAL_CACHE/repos/sidekiq__sidekiq/web/assets/javascripts/metrics.js\n    1:39  error  'BaseChart' is not defined     no-undef\n   12:22  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n   13:19  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n   25:16  error  'document' is not defined      no-undef\n   99:60  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n  101:19  error  'b' is defined but never used  @typescript-eslint/no-unused-vars\n  111:31  error  'BaseChart' is not defined     no-undef\n  162:31  error  'BaseChart' is not defined     no-undef\n  236:60  error  '_' is defined but never used  @typescript-eslint/no-unused-vars\n  238:19  error  'b' is defined but never used  @typescript-eslint/no-unused-vars\n  248:10  error  'document' is not defined      no-undef\n  251:3   error  'document' is not defined      no-undef\n  254:3   error  'window' is not defined        no-undef\n  257:11  error  'document' is not defined      no-undef\n  260:3   error  'window' is not defined        no-undef\n  263:11  error  'document' is not defined      no-undef\n  266:3   error  'window' is not defined        no-undef\n  269:12  error  'document' is not defined      no-undef\n  270:1   error  'document' is not defined      no-undef\n  277:5   error  'clearTimeout' is not defined  no-undef\n  278:13  error  'setTimeout' is not defined    no-undef\n\n\u2716 184 problems (184 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.295691833,
+    "mean_s": 0.30043291670000005,
+    "stddev_s": 0.013254985053842103,
+    "runs": 10
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03135887486860156,
+    "rss_mb": 26.25,
+    "stderr": "",
+    "median_s": 0.024976521,
+    "mean_s": 0.0249398543,
+    "stddev_s": 0.0038162500311251465,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.08439066703431308,
+    "rss_mb": 59.5,
+    "stderr": "",
+    "median_s": 0.0736580205,
+    "mean_s": 0.07429917920000001,
+    "stddev_s": 0.0039332180473253125,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 95,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 95,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 6,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 6,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  }
+ }
+}

@@ -155,6 +155,15 @@ impl Trouble {
         }
     }
 
+    pub(super) fn reason(self) -> String {
+        match self {
+            Self::NotDownloaded => "its crates are not downloaded".to_owned(),
+            Self::NoClippy => "its toolchain has no clippy".to_owned(),
+            Self::NoToolchain => "its Rust toolchain is not installed".to_owned(),
+            Self::NoBuild(NoBuild { said, .. }) | Self::Failed(said) => said,
+        }
+    }
+
     pub(super) const fn waiting_for(&self) -> Option<&'static str> {
         match self {
             Self::NotDownloaded => Some("waiting for `cargo fetch`"),

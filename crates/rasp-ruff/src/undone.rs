@@ -42,8 +42,8 @@ pub(crate) fn is_closed(path: &Path, error: &SourceError) -> bool {
     closed
 }
 
-pub(crate) fn save(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    rasp_write::replace(path, bytes).inspect_err(|error| {
+pub(crate) fn save(path: &Path, read: impl AsRef<[u8]>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+    rasp_write::update(path, read, bytes).inspect_err(|error| {
         record(
             path,
             Undone::Write(io::Error::new(error.kind(), error.to_string())),

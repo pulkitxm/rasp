@@ -355,7 +355,7 @@ fn run_within(
     confined: Option<&Confined>,
     limits: Limits,
 ) -> anyhow::Result<Output> {
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
@@ -381,7 +381,7 @@ pub(crate) fn converse<T: Send>(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);

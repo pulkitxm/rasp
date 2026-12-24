@@ -2992,7 +2992,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        write: !dry,
+        saves: (!dry).then(crate::write::formatted),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
@@ -3022,7 +3022,7 @@ fn native_report(
         }
         selected
     };
-    fmt::run(&request, selected, &resolver, &mode, &|_| {}).map(Native::Report)
+    fmt::run(&request, selected, &resolver, mode, &|_| {}).map(Native::Report)
 }
 
 fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8]) -> Result<bool> {
