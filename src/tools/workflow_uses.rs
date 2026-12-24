@@ -1,11 +1,14 @@
+use std::collections::HashMap;
+use std::path::Path;
+
 use serde::Deserializer;
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_yaml_ng::Value;
 
 type Place = (usize, usize);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Kind {
     Workflow,
     Action,
 }
@@ -114,65 +117,132 @@ impl<'de> Visitor<'de> for Walk<'_> {
 }
 
 fn walk(text: &str, seen: &mut Seen) -> Result<(), serde_yaml_ng::Error> {
-    Walk {
-        level: Level::Workflow,
-        seen,
-    }
-    .deserialize(serde_yaml_ng::Deserializer::from_str(text))
+    serde_yaml_ng::Deserializer::from_str(text)
+        .next()
+        .map_or(Ok(()), |first| {
+            Walk {
+                level: Level::Workflow,
+                seen,
+            }
+            .deserialize(first)
+        })
 }
 
-fn place(text: &str, index: usize) -> Option<Place> {
-    let mut seen = Seen {
-        stop_at: Some(index),
-        ..Seen::default()
-    };
-    let found = walk(text, &mut seen).err()?.location()?;
-    Some((found.line(), found.column()))
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-pub(super) fn first_same(text: &str, reported: Place) -> Option<Place> {
-    let mut seen = Seen::default();
-    walk(text, &mut seen).ok()?;
-    let indexes: Vec<usize> = (0..seen.uses.len()).collect();
-    let at = indexes.partition_point(|index| place(text, *index) < Some(reported));
-    if place(text, at)? != reported {
-        return None;
+struct Reference {
+    kind: Kind,
+    first: usize,
+    count: usize,
+    names: Vec<String>,
+}
+
+pub(super) struct Uses<'text> {
+    text: &'text str,
+    references: Vec<Reference>,
+}
+
+impl<'text> Uses<'text> {
+    pub(super) fn read(root: &Path, rel: &str, text: &'text str) -> Self {
+        let mut seen = Seen::default();
+        let uses = walk(text, &mut seen).map_or_else(|_| Vec::new(), |()| seen.uses);
+        let project = root.join(rel).ancestors().skip(1).find_map(|folder| {
+            (folder.join(".github").join("workflows").is_dir() && folder.join(".git").exists())
+                .then(|| folder.to_path_buf())
+        });
+        let mut known: HashMap<(Kind, String), usize> = HashMap::new();
+        let mut references: Vec<Reference> = Vec::new();
+        for (index, (kind, value)) in uses.into_iter().enumerate() {
+            if !value.starts_with("./") {
+                continue;
+            }
+            let at = *known.entry((kind, value)).or_insert_with_key(|(_, value)| {
+                let names = match (kind, &project) {
+                    (Kind::Workflow, _) => vec![quoted(value)],
+                    (Kind::Action, None) => Vec::new(),
+                    (Kind::Action, Some(project)) => {
+                        let folder = super::tidy_sources::cleaned(&project.join(value));
+                        [
+                            folder.join("action.yml"),
+                            folder.join("action.yaml"),
+                            folder,
+                        ]
+                        .iter()
+                        .map(|path| quoted(&path.to_string_lossy()))
+                        .collect()
+                    }
+                };
+                references.push(Reference {
+                    kind,
+                    first: index,
+                    count: 0,
+                    names,
+                });
+                references.len() - 1
+            });
+            if let Some(reference) = references.get_mut(at) {
+                reference.count += 1;
+            }
+        }
+        Self { text, references }
     }
-    let used = seen
-        .uses
-        .get(at)
-        .filter(|(_, used)| used.starts_with("./"))?;
-    place(text, seen.uses.iter().position(|other| other == used)?)
+
+    pub(super) fn first(&self, kind: Kind, message: &str) -> Option<Place> {
+        let mut named = self.references.iter().filter(|reference| {
+            reference.kind == kind && reference.names.iter().any(|name| message.contains(name))
+        });
+        let reference = named.next()?;
+        if reference.count == 1 || named.next().is_some() {
+            return None;
+        }
+        let mut seen = Seen {
+            stop_at: Some(reference.first),
+            ..Seen::default()
+        };
+        let found = walk(self.text, &mut seen).err()?.location()?;
+        Some((found.line(), found.column()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::first_same;
+    use super::{Kind, Uses};
+
+    fn first(text: &str, message: &str) -> Option<(usize, usize)> {
+        let root = std::path::Path::new("project");
+        Uses::read(root, ".github/workflows/main.yml", text).first(Kind::Workflow, message)
+    }
 
     #[test]
     fn the_same_reference_is_found_however_it_is_written() {
-        let text = "on: push\njobs:\n  z:\n    env:\n      uses: ./a.yml\n    steps:\n      - run: |\n          uses: ./a.yml\n  a:\n    uses: ./a.yml # note\n  b:\n    uses: \"./a.yml\"\n  c: {uses: './a.yml'}\n  d:\n    \"uses\" : ./a.yml\t# note\n  e:\n    uses: >-\n      ./a.yml\n  f:\n    uses:\n      ./a.yml\n  g:\n    uses: ./a.yml#b\n";
-        for reported in [(10, 11), (12, 11), (13, 13), (15, 14), (17, 11), (21, 7)] {
-            assert_eq!(first_same(text, reported), Some((10, 11)), "{reported:?}");
+        let calls = [
+            ("    uses: ./a.yml # note\n", 11),
+            ("    uses: \"./a.yml\"\n", 11),
+            ("    {uses: './a.yml'}\n", 12),
+            ("    \"uses\" : ./a.yml\t# note\n", 14),
+            ("    uses: >-\n      ./a.yml\n", 11),
+        ];
+        for (call, column) in calls {
+            let text = format!(
+                "on: push\njobs:\n  z:\n    env:\n      uses: ./a.yml\n    steps:\n      - uses: ./a.yml\n      - run: |\n          uses: ./a.yml\n  a:\n{call}  b:\n    uses: ./a.yml#b\n  c:\n    uses: ./a.yml\n---\nx: [\n"
+            );
+            assert_eq!(
+                first(&text, "could not read \"./a.yml\": x"),
+                Some((11, column)),
+                "{call}"
+            );
+            assert_eq!(first(&text, "could not read \"./a.yml#b\": x"), None);
+            assert_eq!(first(&text, "could not read \"./b.yml\": x"), None);
         }
-        assert_eq!(first_same(text, (23, 11)), Some((23, 11)));
-        assert_eq!(first_same(text, (5, 13)), None);
-        assert_eq!(first_same(text, (8, 17)), None);
     }
 
     #[test]
-    fn a_step_and_a_call_with_the_same_text_are_not_the_same() {
-        let text = "jobs:\n  a:\n    steps:\n      - uses: ./x\n  b:\n    uses: ./x\n  c:\n    uses: ./x\n  d:\n    steps:\n      - uses: ./x\n";
-        assert_eq!(first_same(text, (8, 11)), Some((6, 11)));
-        assert_eq!(first_same(text, (11, 15)), Some((4, 15)));
-    }
-
-    #[test]
-    fn steps_are_read_and_remote_actions_are_left_alone() {
-        let text = "jobs:\r\n  é: &j\r\n    steps:\r\n      - uses: actions/checkout@v4\r\n      - 3\r\n      - {name: é, uses: ./x}\r\n      - uses: ./x\r\n      - uses: actions/checkout@v4\r\n";
-        assert_eq!(first_same(text, (7, 15)), Some((6, 25)));
-        assert_eq!(first_same(text, (8, 15)), None);
-        assert_eq!(first_same("jobs: [", (1, 1)), None);
-        assert_eq!(first_same("", (1, 1)), None);
+    fn aliases_and_broken_text_are_no_trouble() {
+        let text = "jobs:\n  a:\n    steps: &s\n      - uses: ./x\n      - 3\n  b:\n    uses: ./b.yml\n  c:\n    steps: *s\n  d:\n    uses: ./b.yml\n";
+        assert_eq!(first(text, "\"./b.yml\""), Some((7, 11)));
+        assert_eq!(first("jobs: [", "\"./b.yml\""), None);
+        assert_eq!(first("", "\"./b.yml\""), None);
     }
 }

@@ -31,7 +31,8 @@ pub(super) fn opened(path: &Path) -> PathBuf {
     for part in path.components() {
         match part {
             Component::ParentDir => {
-                if folder.is_symlink()
+                if cfg!(unix)
+                    && folder.is_symlink()
                     && let Ok(real) = dunce::canonicalize(&folder)
                 {
                     folder = real;

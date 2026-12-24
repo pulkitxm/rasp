@@ -5,18 +5,25 @@ use std::process::Command;
 type Place = (u64, u64, u64, String);
 
 fn runs(workflow: &str) -> BTreeSet<Vec<Place>> {
+    repeated(workflow, 24)
+}
+
+fn repeated(workflow: &str, times: usize) -> BTreeSet<Vec<Place>> {
     let project = tempfile::tempdir().unwrap();
     let workflows = project.path().join(".github/workflows");
     std::fs::create_dir_all(&workflows).unwrap();
     std::fs::write(workflows.join("called.yml"), "on: [workflow_call\n").unwrap();
     std::fs::write(workflows.join("main.yml"), workflow).unwrap();
+    let action = project.path().join("tools/plan");
+    std::fs::create_dir_all(&action).unwrap();
+    std::fs::write(action.join("action.yml"), "name: [Plan\n").unwrap();
     let git = Command::new("git")
         .args(["init", "-q"])
         .current_dir(project.path())
         .status()
         .unwrap();
     assert!(git.success());
-    (0..24)
+    (0..times)
         .map(|_| {
             let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
                 .args([
@@ -114,4 +121,50 @@ fn every_malformed_call_keeps_its_line() {
         runs(&text),
         BTreeSet::from([vec![call(4, 46), call(6, 46)]])
     );
+}
+
+#[test]
+fn a_shared_step_list_and_a_second_document_change_nothing() {
+    let missing = "./.github/workflows/missing.yml";
+    let mut text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps: &s\n      - uses: actions/checkout@v4\n  b:\n".to_owned();
+    writeln!(text, "    uses: {missing}").unwrap();
+    for job in ["c", "d", "f", "g"] {
+        write!(
+            text,
+            "  {job}:\n    runs-on: ubuntu-latest\n    steps: *s\n"
+        )
+        .unwrap();
+    }
+    write!(text, "  e:\n    uses: {missing}\n---\n").unwrap();
+    assert_eq!(runs(&text), BTreeSet::from([vec![call(8, 41)]]));
+}
+
+#[test]
+fn a_broken_action_is_reported_at_its_first_step() {
+    let mut text = "on: push\njobs:\n".to_owned();
+    for (job, uses) in [
+        ("a", "{name: é, uses: ./tools/plan}"),
+        ("b", "uses: \"./tools/plan\""),
+        ("c", "uses: ./tools/plan"),
+    ] {
+        write!(
+            text,
+            "  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - {uses}\n"
+        )
+        .unwrap();
+    }
+    let place = (6, 25, 37, "actionlint/action".to_owned());
+    assert_eq!(runs(&text), BTreeSet::from([vec![place]]));
+}
+
+#[test]
+fn hundreds_of_old_actions_are_quick() {
+    let mut text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n".to_owned();
+    for _ in 0..1500 {
+        text.push_str("      - uses: actions/checkout@v2\n");
+    }
+    let start = std::time::Instant::now();
+    let found = repeated(&text, 1);
+    assert_eq!(found.first().unwrap().len(), 1500);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

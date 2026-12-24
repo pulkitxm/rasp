@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -6,6 +7,7 @@ use serde_yaml_ng::Value;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
+use super::workflow_uses::{Kind, Uses};
 use super::{FileFailure, Found, run_bounded, run_tool, shell};
 use crate::diagnostic::Severity;
 
@@ -171,9 +173,10 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     let findings: Vec<Finding> =
         serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
+    let uses = LazyCell::new(|| Uses::read(root, rel, &text));
     Ok(without_repeats(findings)
         .into_iter()
-        .map(|finding| at_first_use(&text, finding))
+        .map(|finding| at_first_use(&text, &uses, finding))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -215,36 +218,43 @@ fn without_repeats(findings: Vec<Finding>) -> Vec<Finding> {
         .collect()
 }
 
-fn is_about_the_action(message: &str) -> bool {
-    !message.starts_with("missing input ") && !message.starts_with("specifying action ")
-}
-
-fn at_first_use(text: &str, finding: Finding) -> Finding {
-    let kind = if broken_call(&finding.message).is_some() {
-        "workflow-call".to_owned()
-    } else if finding.kind == "action" && is_about_the_action(&finding.message) {
-        finding.kind.clone()
-    } else {
+fn at_first_use<'text>(
+    text: &str,
+    uses: &LazyCell<Uses<'text>, impl FnOnce() -> Uses<'text>>,
+    finding: Finding,
+) -> Finding {
+    let broken_call = broken_call(&finding.message).is_some();
+    let kind = match finding.kind.as_str() {
+        _ if broken_call => Kind::Workflow,
+        "action" => Kind::Action,
+        _ => return finding,
+    };
+    let first = uses.first(kind, &finding.message);
+    if first.is_none() && !broken_call {
         return finding;
-    };
-    let reported = (finding.line, finding.column);
-    let first = super::workflow_uses::first_same(text, reported).unwrap_or(reported);
-    let end_column = if first == reported {
-        finding.end_column
-    } else {
-        let line = text.lines().nth(first.0.saturating_sub(1)).unwrap_or("");
-        let shown = line
-            .chars()
-            .skip(first.1.saturating_sub(1))
-            .take_while(|c| !c.is_whitespace())
-            .count();
-        first.1 + shown.saturating_sub(1)
-    };
+    }
+    let (line, column) = first.unwrap_or((finding.line, finding.column));
+    let shown = text
+        .lines()
+        .nth(line.saturating_sub(1))
+        .unwrap_or("")
+        .chars()
+        .skip(column.saturating_sub(1))
+        .take_while(|c| !c.is_whitespace())
+        .count();
     Finding {
-        kind,
-        line: first.0,
-        column: first.1,
-        end_column,
+        kind: if broken_call {
+            "workflow-call".to_owned()
+        } else {
+            finding.kind
+        },
+        line,
+        column,
+        end_column: if first.is_some() {
+            column + shown.saturating_sub(1)
+        } else {
+            finding.end_column
+        },
         ..finding
     }
 }
