@@ -354,12 +354,12 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
     (
         DialectKind::Clickhouse,
         "select day, date, value from t",
-        "SELECT DAY, DATE, VALUE FROM t",
+        "select DAY, DATE, VALUE from t",
     ),
     (
         DialectKind::Clickhouse,
         "select a from t where value = 1",
-        "SELECT a FROM t WHERE VALUE = 1",
+        "select a from t where VALUE = 1",
     ),
     (DialectKind::Clickhouse, "select value", "select VALUE"),
     (
@@ -394,7 +394,7 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
     ),
 ];
 
-fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {
+fn changed_names(dialect: DialectKind, before: &str, after: &str) -> Vec<bool> {
     let config = config(dialect);
     let allowed = Allowed {
         dialect: config.get_dialect(),
@@ -403,16 +403,21 @@ fn changes_a_name(dialect: DialectKind, before: &str, after: &str) -> bool {
     };
     let names = names::of(before, allowed.dialect, Syntax::new(dialect, false));
     let changes = changes_of_case(before, after, &allowed).unwrap();
-    changes.iter().any(|(old, _)| names.contains(&old.start))
+    changes
+        .iter()
+        .map(|(old, _)| names.contains(&old.start))
+        .collect()
 }
 
 #[test]
 fn a_word_in_the_place_of_a_name_is_a_name() {
     for (dialect, before, after) in NAMES {
-        assert!(changes_a_name(*dialect, before, after), "{before}");
+        let names = changed_names(*dialect, before, after);
+        assert!(!names.is_empty() && !names.contains(&false), "{before}");
     }
     for (dialect, before, after) in SAME {
-        assert!(!changes_a_name(*dialect, before, after), "{before}");
+        let names = changed_names(*dialect, before, after);
+        assert!(!names.contains(&true), "{before}");
     }
 }
 

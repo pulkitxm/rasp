@@ -569,7 +569,9 @@ that place. When a word, a string, an operator or a comment is lost, added,
 moved or changed anywhere else, the file stays as it was, rasp names it with the
 line, and the run ends with exit code 2. The case of a word may change only
 where a capitalisation rule fixed that very word: `extract(DAY FROM a)` is no
-excuse for a changed column `day` on the same line. With `rasp fmt --range` a
+excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
+string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
+case, so their case is not compared. With `rasp fmt --range` a
 word may change its case only where formatting the whole file changes it. `rasp
 fmt --check` also ends with exit code 2 for a file that could not be parsed or
 checked. sqruff also turns all line breaks of a file with Windows line endings

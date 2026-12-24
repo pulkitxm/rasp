@@ -149,6 +149,7 @@ fn with_places(
     for token in root.get_raw_segments() {
         view.push(&token);
         if is_wanted(&token)
+            && !is_filled_in(&token)
             && let Some(start) = view.text.len().checked_sub(token.raw().len())
         {
             places.push(start..view.text.len());
