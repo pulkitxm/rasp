@@ -7,6 +7,7 @@ use oxc_css_parser::ast::{
     LessNamespaceValueCallee, LessVariableDeclaration,
 };
 use oxc_formatter_core::{
+    SourceText,
     builders::{
         group, hard_line_break, indent, soft_line_break_or_space, soft_line_indent_or_space, space,
         text,
@@ -217,16 +218,26 @@ pub(super) fn write_less_mixin_call_statement<'a>(
             write!(f, hard_line_break());
         }
         value::write_trailing_important(important, f);
+    } else if let Some(end) = open_combinator_end(span.end, source) {
+        write!(f, text(source.slice_range(span.end, end)));
     }
     // A comment before the `;` is outside the call's span: unclaimed, the statement would drop it
     write_terminator_tail_comments(span.end, f);
+}
+
+fn open_combinator_end(call_end: u32, source: SourceText<'_>) -> Option<u32> {
+    let rest = &source.as_str()[call_end as usize..];
+    let after = rest.trim_ascii_start().strip_prefix('>')?;
+    Some(call_end + u32::try_from(rest.len() - after.len()).ok()?)
 }
 
 /// `.mixin(args) !important` in VALUE / namespace-callee position only
 /// (statement position goes through `write_less_mixin_call_statement`).
 fn write_less_mixin_call<'a>(call: &LessMixinCall<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
-    if has_comments_between(call.span.start, call.span.end, f) {
+    if has_comments_between(call.span.start, call.span.end, f)
+        || open_combinator_end(call.callee.span.end, source).is_some_and(|end| end < call.span.end)
+    {
         value::write_verbatim(to_span(call.span), f);
         return;
     }

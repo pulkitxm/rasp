@@ -1722,9 +1722,10 @@ fn write_import_href<'a>(href: &ImportPreludeHref<'a>, f: &mut CssFormatter<'_, 
 /// whose block comments are words of the same fill as without them (`push_comment_words`);
 /// route a Less one through `write_import_words` the same way.
 fn write_less_import_prelude<'a>(import: &LessImportPrelude<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let has_options = import.options.span.start < import.options.span.end;
     if !has_unclaimed_comments_before(import.span.end, f) {
         let mut groups: Vec<Vec<ImportWord<'_, 'a>>> = vec![vec![]];
-        if !import.options.names.is_empty() {
+        if has_options {
             groups[0].push(ImportWord::LessOptions(&import.options));
         }
         groups[0].push(ImportWord::Href(&import.href));
@@ -1734,7 +1735,7 @@ fn write_less_import_prelude<'a>(import: &LessImportPrelude<'a>, f: &mut CssForm
         write_import_words(&groups, f);
         return;
     }
-    if !import.options.names.is_empty() {
+    if has_options {
         write_less_import_options(&import.options, f);
         write!(f, space());
     }
@@ -2224,7 +2225,12 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
             write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
         }
         SupportsInParensKind::Selector(list) => {
-            write!(f, "selector(");
+            let source = f.context().source_text();
+            let name = source
+                .slice_range(in_parens.span.start, close)
+                .split(|c: char| "(/".contains(c) || c.is_ascii_whitespace())
+                .next();
+            write!(f, [text(name.unwrap_or_default()), "("]);
             // An inline comment inside `selector(...)` forces the parens
             // open and trails the selector.
             let has_inline_inside = f.context().comments().iter_before(close).any(|c| c.inline);

@@ -160,7 +160,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
                 write!(f, text(gap_text));
             } else if joins_else {
                 write!(f, space());
-            } else {
+            } else if !is_glued || !source.text_for(&to_span(stmt.span())).starts_with('(') {
                 write_statement_separator(gap, style_attribute, f);
             }
         }
@@ -608,9 +608,13 @@ pub(super) fn write_declaration_until<'a>(
             // `prop: <values> { decls }`:
             // A trailing nested block hugs the declaration; leading values are space-joined flat.
             if let Some(ComponentValue::SassNestingDeclaration(nesting)) = values.last() {
+                let ctx = ValueContext { adds_percentages: true, ..ctx };
                 let mut is_apart = true;
-                for (v, next) in values.iter().zip(&values[1..]) {
-                    if is_apart {
+                for (i, next) in values.iter().enumerate().skip(1) {
+                    let v = &values[i - 1];
+                    if i > 1 && value::subtracts_percentage(&values[i - 2], v, ctx, source) {
+                        value::write_subtracted(v, f);
+                    } else if is_apart {
                         value::write_list_element(v, ctx, f);
                     } else {
                         value::write_verbatim(to_span(v.span()), f);
@@ -629,7 +633,12 @@ pub(super) fn write_declaration_until<'a>(
         }
     }
     if let Some(important) = &decl.important {
-        if verbatim_empty_value {
+        let is_glued_minus = decl.value.last().is_some_and(|last| {
+            f.options().variant == CssVariant::Less
+                && is_glued(last.span(), important.span)
+                && source.text_for(&to_span(last.span())) == "-"
+        });
+        if verbatim_empty_value || is_glued_minus {
             value::write_important_annotation(important, f);
         } else {
             value::write_trailing_important(important, f);

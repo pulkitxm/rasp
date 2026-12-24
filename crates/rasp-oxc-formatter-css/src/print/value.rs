@@ -126,7 +126,9 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     };
     match &tok.token {
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
-            if is_word_byte(tok.span.start.wrapping_sub(1)) || is_word_byte(tok.span.end) =>
+            if is_word_byte(tok.span.start.wrapping_sub(1))
+                || is_word_byte(tok.span.end)
+                || is_address(&bytes[..tok.span.start as usize]) =>
         {
             write_verbatim_value(span, f);
         }
@@ -148,6 +150,11 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         Token::Str(_) => write_str_raw(source.text_for(&span), f),
         _ => write_verbatim_value(span, f),
     }
+}
+
+fn is_address(before: &[u8]) -> bool {
+    let start = before.iter().rposition(|byte| b");{}".contains(byte)).map_or(0, |at| at + 1);
+    before[start..].windows(4).any(|call| call.eq_ignore_ascii_case(b"url("))
 }
 
 fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
@@ -389,6 +396,8 @@ pub(super) fn adjust_numbers_and_strings<'a>(
             } else if b == b'#' && i + 1 < bytes.len() && is_word_char(bytes[i + 1]) {
                 // A hash token (`#1e0`, a hex color) is a word, never a number: `#1e0` != `#1`
                 Some(i + 1)
+            } else if b == b'\\' {
+                raw[i + 1..].chars().next().map(|escaped| i + 1 + escaped.len_utf8())
             } else if is_word_start(b) {
                 Some(i)
             } else {
@@ -878,14 +887,38 @@ fn is_glued_call(
             ComponentValue::Dimension(dimension) => {
                 source.text_for(&to_span(dimension.unit.span)).contains('-')
             }
-            ComponentValue::SassVariable(_) | ComponentValue::HexColor(_) => true,
+            ComponentValue::SassVariable(_)
+            | ComponentValue::HexColor(_)
+            | ComponentValue::SassQualifiedName(_)
+            | ComponentValue::SassParentSelector(_) => true,
             _ => false,
         }
 }
 
+pub(super) fn subtracts_percentage(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    percentage_sign_gaps(prev, curr, ctx, source).is_some_and(|(_, after)| after)
+}
+
+pub(super) fn write_subtracted(value: &ComponentValue<'_>, f: &mut CssFormatter<'_, '_>) {
+    let span = to_span(value.span());
+    write_verbatim(Span::new(span.start, span.start + 1), f);
+    write!(f, space());
+    write_verbatim(Span::new(span.start + 1, span.end), f);
+}
+
 /// A number followed by a glued number: the head of a word run (`1.20` of `1.20.3`).
 fn is_glued_number_head(values: &[ComponentValue<'_>], i: usize) -> bool {
-    is_number_or_token(&values[i]) && i + 1 < values.len() && is_word_glued_number(values, i + 1)
+    is_number_or_token(&values[i])
+        && values.get(i + 1).is_some_and(|next| {
+            is_glued(values[i].span(), next.span())
+                && (is_number_or_token(leftmost_operand(next))
+                    || matches!(raw_token(next), Some(Token::Dot(_))))
+        })
 }
 
 fn is_number_or_token(value: &ComponentValue<'_>) -> bool {
@@ -940,11 +973,15 @@ fn percentage_sign_gaps(
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
-    if !matches!(curr, ComponentValue::Percentage(_)) || !(ctx.adds_percentages || ctx.is_less) {
+    if !matches!(leftmost_operand(curr), ComponentValue::Percentage(_))
+        || !(ctx.adds_percentages || ctx.is_less)
+    {
         return None;
     }
     let start = curr.span().start;
-    let is_plus = ctx.adds_percentages && source.text_for(&to_span(curr.span())).starts_with('+');
+    let is_plus = ctx.adds_percentages
+        && matches!(curr, ComponentValue::Percentage(_))
+        && source.text_for(&to_span(curr.span())).starts_with('+');
     if !is_plus
         && raw_token(prev).is_none()
         && !is_comma(prev)
@@ -1990,6 +2027,23 @@ pub(super) fn write_led_comma_group<'a>(
                         }
                         flush_value_comments(v.span().start, f);
                     }
+                    if run_start + j > 0
+                        && subtracts_percentage(&values[run_start + j - 1], v, ctx, source)
+                    {
+                        let ComponentValue::Percentage(percentage) = v else {
+                            write_subtracted(v, f);
+                            continue;
+                        };
+                        let raw = source.text_for(&to_span(percentage.value.span));
+                        write!(f, [text(&raw[..1]), space()]);
+                        if is_glued_number_head(values, run_start + j) {
+                            write!(f, text(&raw[1..]));
+                        } else {
+                            write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
+                        }
+                        write!(f, "%");
+                        continue;
+                    }
                     // A word continuation or a glued number head prints raw, not normalized
                     // (`sandstone.10`, `[0.50]`, `1.20.3` must survive as-is).
                     if is_word_continuation
@@ -1997,17 +2051,6 @@ pub(super) fn write_led_comma_group<'a>(
                         || is_glued_hash_head(values, run_start + j, ctx, source)
                     {
                         write_verbatim(to_span(v.span()), f);
-                        continue;
-                    }
-                    if run_start + j > 0
-                        && let ComponentValue::Percentage(percentage) = v
-                        && let Some((_, true)) =
-                            percentage_sign_gaps(&values[run_start + j - 1], v, ctx, source)
-                    {
-                        let raw = source.text_for(&to_span(percentage.value.span));
-                        write!(f, [text(&raw[..1]), space()]);
-                        write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
-                        write!(f, "%");
                         continue;
                     }
                     write_component_value(v, ctx, f);
@@ -2267,7 +2310,7 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
-    if gap_empty && matches!(raw_token(prev), Some(Token::Dot(_))) {
+    if gap_empty && matches!(raw_token(rightmost_operand(prev)), Some(Token::Dot(_))) {
         return Separator::Tight;
     }
     if let Some((before, _)) = percentage_sign_gaps(prev, curr, ctx, source) {
@@ -2518,6 +2561,7 @@ fn is_plain_word(value: &ComponentValue<'_>) -> bool {
 }
 
 fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool {
+    let prev = rightmost_operand(prev);
     let is_dollar_variable = |value: &ComponentValue<'_>| {
         matches!(
             value,
@@ -3087,6 +3131,7 @@ fn rightmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValu
 fn leftmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
     match value {
         ComponentValue::Calc(calc) => leftmost_operand(&calc.left),
+        ComponentValue::LessBinaryOperation(operation) => leftmost_operand(&operation.left),
         ComponentValue::SassBinaryExpression(binary) => leftmost_operand(&binary.left),
         _ => value,
     }

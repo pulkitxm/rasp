@@ -251,4 +251,31 @@ fn what_never_closes_is_refused() {
     assert_refused("a.css", "{@r\"\n}", "unterminated string");
     assert_refused("a.css", "a{b:c}/*", "unterminated comment");
     assert_refused("a.scss", "@a#{", "unterminated interpolation");
+    assert_refused("a.scss", "a{b:c(\"#{)}//\"", "unterminated interpolation");
+    assert_refused("a.scss", "@l(#{})url(", "unterminated parenthesis");
+}
+
+#[test]
+fn a_broken_interpolation_in_a_comment_is_no_error() {
+    assert_formats("a.scss", "// #{)\na{b:c}", "// #{)\na {\n  b: c;\n}\n");
+}
+
+#[test]
+fn no_gap_appears_in_a_call_or_a_word() {
+    let source = "a{p:(&c());r:(s.$o());t:+.y}\n@while(v>y#r){a{b:c}}";
+    let expected = "a {\n  p: (&c());\n  r: (s.$o());\n  t: +.y;\n}\n@while (v>y#r) {\n  a {\n    b: c;\n  }\n}\n";
+    assert_formats("a.scss", source, expected);
+}
+
+#[test]
+fn numbers_with_two_dots_and_escaped_dots_stay() {
+    assert_formats("a.less", "a{s:1.0.0*2}", "a {\n  s: 1.0.0*2;\n}\n");
+    assert_formats("a.less", ".b(\\.0){c:d}", ".b(\\.0) {\n  c: d;\n}\n");
+}
+
+#[test]
+fn a_percentage_with_more_behind_it_is_still_taken_away() {
+    let expected = "t: a /**/ - 5% {\n  b: c;\n}\n";
+    assert_formats("a.scss", "t:a/**/-5%{b:c}", expected);
+    assert_formats("a.scss", "a{h:x/**/-0%2}", "a {\n  h: x /**/ - 0%2;\n}\n");
 }

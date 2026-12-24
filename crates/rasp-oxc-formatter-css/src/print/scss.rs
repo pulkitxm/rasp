@@ -684,7 +684,9 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
     // Comma-list expr: the first element joins the `... in` entry,
     // the rest are separate fill entries (mirrors postcss's flat comma groups).
     let (expr_elements, expr_comma_spans): (&[ComponentValue<'a>], _) = match &each.expr {
-        ComponentValue::SassList(list) if list.comma_spans.is_some() => {
+        ComponentValue::SassList(list)
+            if list.comma_spans.is_some() && !repeats_comma(&each.expr) =>
+        {
             (list.elements, list.comma_spans)
         }
         expr => (std::slice::from_ref(expr), None),
@@ -713,11 +715,15 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                             if !in_tight {
                                 write!(f, " ");
                             }
-                            value::write_list_element(
-                                &expr_elements[0],
-                                ValueContext::default(),
-                                f,
-                            );
+                            if repeats_comma(&expr_elements[0]) {
+                                value::write_verbatim(to_span(expr_elements[0].span()), f);
+                            } else {
+                                value::write_list_element(
+                                    &expr_elements[0],
+                                    ValueContext::default(),
+                                    f,
+                                );
+                            }
                             if expr_elements.len() > 1 {
                                 value::write_group_comma(expr_comma_start(0), f);
                             }
