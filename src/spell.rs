@@ -459,11 +459,8 @@ mod checker {
                 let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
                     return cached;
                 };
-                let found: Vec<_> = find(&rel, &text, &resolved)
-                    .into_iter()
-                    .map(|finding| (RULE.to_owned(), level, finding))
-                    .collect();
-                let edits = engine::fixes(&text, &found);
+                let found = tagged(find(&rel, &text, &resolved), level);
+                let edits = engine::wanted_fixes(&text, &found);
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
@@ -557,12 +554,15 @@ mod checker {
                 finding.fix = None;
             }
         }
-        let tagged = found
+        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged(found, level)));
+        diagnostics
+    }
+
+    fn tagged(found: Vec<Finding>, level: Severity) -> Vec<(String, Severity, Finding)> {
+        found
             .into_iter()
             .map(|finding| (RULE.to_owned(), level, finding))
-            .collect();
-        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
-        diagnostics
+            .collect()
     }
 
     #[cfg(test)]

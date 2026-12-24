@@ -2818,7 +2818,7 @@ fn format_stdin(
                 std::io::stdout().lock().write_all(error.as_bytes())?;
             }
             let ignored = resolver.ignored(&absolute)
-                || tools::in_scope(root, vec![absolute], None)?.is_empty();
+                || tools::in_scope(root, vec![absolute], true, None)?.is_empty();
             if ignored || !fmt::has_formatter(&rel) {
                 return Ok(0);
             }
@@ -2834,7 +2834,7 @@ fn format_stdin(
         }
     };
     let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
+        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
     let formatted = if ignored {
         None
     } else {
