@@ -6,6 +6,8 @@ use sqruff_lib_core::dialects::init::DialectKind::{
     Sparksql, Sqlite, Tsql,
 };
 
+use super::hash::is_an_operator;
+
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
@@ -459,7 +461,9 @@ impl Tokens {
             let line = || memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
             at += if letter.is_whitespace() {
                 letter.len_utf8()
-            } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
+            } else if rest.starts_with("--")
+                || (letter == '#' && stands_alone(before, "") && !is_an_operator(rest))
+            {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();
                 headers.extend(

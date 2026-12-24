@@ -14,6 +14,7 @@ pub(super) type Settings = HashMap<String, Value>;
 const GUESS: &str = "rasp_chose_the_dialect";
 const ONLY_PARSED: &str = "rasp_only_parsed_the_dialect";
 const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
+const POSTGRES_IS_SHOWN: &str = "rasp_found_postgres";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
@@ -79,12 +80,23 @@ fn mark(settings: &mut Settings, name: &str) {
     }
 }
 
-pub(super) fn without_a_dialect(mut settings: Settings, may_be_another: bool) -> Settings {
+pub(super) fn without_a_dialect(
+    mut settings: Settings,
+    may_be_another: bool,
+    is_postgres: bool,
+) -> Settings {
     mark(&mut settings, NO_DIALECT_IS_SET);
+    if is_postgres {
+        mark(&mut settings, POSTGRES_IS_SHOWN);
+    }
     if may_be_another {
         mark(&mut settings, GUESS);
     }
     settings
+}
+
+pub(super) fn is_shown_to_be_postgres(config: &FluffConfig) -> bool {
+    core(&config.raw, POSTGRES_IS_SHOWN).is_some()
 }
 
 pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {

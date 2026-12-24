@@ -89,9 +89,18 @@ fn read_in_a_dialect<T>(
     let (result, failed) = if is_set {
         attempt(settings)?
     } else {
-        let may_be_another =
-            used_for == Use::Fix && !dialect::choices(path, text).choices.is_empty();
-        attempt(&config::without_a_dialect(settings.clone(), may_be_another))?
+        let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
+        let signs = (used_for == Use::Fix || has_a_hash).then(|| dialect::choices(path, text));
+        let may_be_another = used_for == Use::Fix
+            && signs
+                .as_ref()
+                .is_some_and(|signs| !signs.choices.is_empty());
+        let is_postgres = signs.as_ref().is_some_and(dialect::shows_postgres);
+        attempt(&config::without_a_dialect(
+            settings.clone(),
+            may_be_another,
+            is_postgres,
+        ))?
     };
     let mut reading = Reading {
         result,

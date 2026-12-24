@@ -426,14 +426,19 @@ impl Setup {
             .map_err(|error| anyhow!("{}", error.value))?;
         rules::forget_the_last_file();
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if (config::is_guess(&self.config) || config::has_no_dialect(&self.config))
-            && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(
-                self.config.dialect_kind(),
-                tree,
-                config::only_the_parser_chose(&self.config),
-            )
-        {
+        let problem = parsed.tree.as_ref().and_then(|tree| {
+            if config::has_no_dialect(&self.config) {
+                let is_postgres = config::is_shown_to_be_postgres(&self.config);
+                dialect::hides_an_operator(tree, is_postgres)
+                    .then_some("ansi reads an operator with `#` in it as a comment")
+            } else if config::is_guess(&self.config) {
+                let only_the_parser_chose = config::only_the_parser_chose(&self.config);
+                dialect::misread(self.config.dialect_kind(), tree, only_the_parser_chose)
+            } else {
+                None
+            }
+        });
+        if let Some(misread) = problem {
             let error = SQLParseError {
                 description: misread.to_owned(),
                 segment: None,

@@ -5,6 +5,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
+use super::hash::is_an_operator;
 
 const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
@@ -61,6 +62,38 @@ const EXTENSIONS: &[&str] = &[
     "REINDEX",
     "VACUUM",
     "CALL",
+    "ADD COLUMN IF NOT EXISTS",
+    "DROP INDEX",
+    "DROP KEY",
+    "PARTITION BY RANGE",
+    "PARTITION BY LIST",
+    "PARTITION BY HASH",
+    "PARTITION OF",
+    "ENABLE TRIGGER",
+    "DISABLE TRIGGER",
+    "SIMILAR TO",
+    "DELETE FROM x USING",
+    "INSERT INTO x SET",
+    "FOR SHARE",
+    "FULLTEXT",
+    "IDENTIFIED BY",
+    "GENERATED ALWAYS AS (",
+    "RENAME TABLE",
+    "OPTIMIZE TABLE",
+    "FLUSH",
+    "SHOW",
+    "DESCRIBE",
+    "LISTEN",
+    "NOTIFY",
+    "ANALYZE",
+    "LOCK TABLE",
+    "ATTACH",
+    "DETACH",
+    "STRICT",
+    "->",
+    "->>",
+    "@@",
+    "@ @",
 ];
 
 const HOLDS_OTHERS: &[&str] = &["BEGIN", "SET"];
@@ -156,7 +189,8 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
 
 fn hides_code(word: &ErasedSegment) -> bool {
     let hides = ["\\", "//"];
-    word.is_comment() && hides.iter().any(|start| word.raw().starts_with(start))
+    word.is_comment()
+        && (is_an_operator(word.raw()) || hides.iter().any(|start| word.raw().starts_with(start)))
 }
 
 fn lacks_a_semicolon(tree: &ErasedSegment) -> bool {

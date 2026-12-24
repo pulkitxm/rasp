@@ -2309,10 +2309,82 @@ fn an_operator_with_a_hash_is_no_comment() {
     let broken = "SELECT a #>> '{a}' FROM FROM t WHERE (;\n";
     let dir = project(&[("postgres/a.sql", broken)]);
     assert_eq!(unread(dir.path()).len(), 1);
-    let comments = "#-- a comment\n#> another\nSELECT a # - one\nFROM t; #---- and one\n";
-    let dir = project(&[("a.sql", comments)]);
-    assert_eq!(unread(dir.path()), Vec::<String>::new());
-    assert_eq!(note(dir.path()), "");
+    let missed = [
+        "SELECT\n    data\n    #>> '{a}' AS x,\n    b\nFROM t;\n",
+        "SELECT\n    a #- array['x'] AS y,\n    b\nFROM t;\n",
+        "SELECT\n    a #- p.path AS y,\n    b\nFROM t;\n",
+        "SELECT\n    'x\ny' #>> '{a}' AS y,\n    b\nFROM t;\n",
+    ];
+    for text in missed {
+        let dir = project(&[("db/a.sql", text)]);
+        drop(rasp(dir.path(), &["lint", "--fix"]));
+        let fixed = std::fs::read_to_string(dir.path().join("db/a.sql")).unwrap();
+        let words = |text: &str| text.split_whitespace().collect::<String>();
+        assert_eq!(words(&fixed), words(text));
+        assert!(note(dir.path()).contains("chose postgres"), "{text}");
+    }
+    for broken in [
+        "SELECT a\nFROM t\nWHERE\n    data\n    #>> '{a}' = = 'x' garbage (\n    AND b = 1;\n",
+        "SELECT a # b garbage (\nFROM t;\n",
+    ] {
+        let dir = project(&[("postgres/a.sql", broken)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{broken}");
+    }
+}
+
+#[test]
+fn a_comment_with_a_hash_stays_a_comment() {
+    for text in [
+        "#-- a comment\n#> another\nSELECT a # one\nFROM t; #- and one\n",
+        "SELECT a\nFROM t #> note\nWHERE b = 1;\n",
+        "SELECT a\nFROM t #>> note\nWHERE b = 1;\n",
+        "SELECT a\nFROM t #>\nWHERE b = 1;\n",
+        "CREATE TABLE t (\n    a int, #- (old) note\n    b int #----\n);\n",
+        "SELECT\n    a, #- one\n    b\nFROM t;\n",
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn common_statements_of_databases_show_that_they_are_no_slip() {
+    let texts = [
+        "SHOW TABLES;\n",
+        "DESCRIBE t;\n",
+        "INSERT INTO t SET a = 1;\n",
+        "ALTER TABLE t DROP INDEX i;\n",
+        "RENAME TABLE a TO b;\n",
+        "OPTIMIZE TABLE t;\n",
+        "CREATE FULLTEXT INDEX i ON t (a);\n",
+        "ALTER TABLE t ADD COLUMN IF NOT EXISTS a int;\n",
+        "DELETE FROM t USING u WHERE t.a = u.a;\n",
+        "SELECT a -> 'x' FROM t;\n",
+        "SELECT a ->> 'x' FROM t;\n",
+        "SELECT a FROM t WHERE a SIMILAR TO 'x';\n",
+        "CREATE TABLE t (a int) PARTITION BY RANGE (a);\n",
+        "CREATE TABLE t PARTITION OF u FOR VALUES FROM (1) TO (2);\n",
+        "CREATE TABLE t (a int, b int GENERATED ALWAYS AS (a * 2) STORED);\n",
+        "NOTIFY a;\n",
+        "ANALYZE t;\n",
+        "SELECT a FROM t FOR SHARE;\n",
+        "LOCK TABLE t;\n",
+        "ALTER TABLE t DISABLE TRIGGER a;\n",
+        "ATTACH DATABASE 'a.db' AS a;\n",
+    ];
+    let names: Vec<_> = (0..texts.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(texts).collect();
+    let dir = project(&files);
+    let found = unread(dir.path());
+    let left: Vec<_> = files
+        .iter()
+        .filter(|(name, _)| {
+            found
+                .iter()
+                .any(|line| line.contains(&format!("lint {name}:")))
+        })
+        .collect();
+    assert!(left.is_empty(), "{left:#?}");
 }
 
 #[test]

@@ -10,6 +10,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
 
+mod hash;
 mod misread;
 mod names;
 mod project;
@@ -19,6 +20,7 @@ mod syntax;
 mod tests;
 mod text;
 
+pub(super) use self::hash::hides_an_operator;
 pub(super) use self::misread::misread;
 
 const MOST_NEIGHBOURS: usize = 200;
@@ -401,7 +403,9 @@ fn place(file: &Path) -> (PathBuf, Project) {
     (file, project)
 }
 
-const CONFIGS_ABOVE: [&str; 6] = [
+const CONFIGS_ABOVE: [&str; 8] = [
+    ".sqruffignore",
+    ".sqlfluffignore",
     ".sqruff",
     ".sqlfluff",
     "pyproject.toml",
@@ -433,6 +437,11 @@ pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
     });
     let signs: String = signs.collect();
     Some(format!("{:?}\n{signs}", above.collect::<Vec<_>>()))
+}
+
+pub(super) fn shows_postgres(signs: &Signs) -> bool {
+    let first = signs.choices.first();
+    signs.names_a_database && first.is_some_and(|first| first.dialect == DialectKind::Postgres)
 }
 
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
