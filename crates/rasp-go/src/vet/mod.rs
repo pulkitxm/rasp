@@ -199,3 +199,11 @@ pub fn vet_loose(
         true
     })
 }
+
+#[must_use]
+pub fn vet_left_out(platform: &Platform, sources: &[Source<'_>]) -> Option<Vec<Finding>> {
+    on_deep_stack(|findings| {
+        loose::check_left_out(platform, sources, findings);
+        true
+    })
+}

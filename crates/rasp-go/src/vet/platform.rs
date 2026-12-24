@@ -98,6 +98,14 @@ fn after_block_comments<'l>(line: &'l str, in_comment: &mut bool) -> &'l str {
     }
 }
 
+fn has_line(text: &str, start: &str) -> bool {
+    text.contains(start)
+        && text.lines().any(|line| {
+            line.strip_prefix(start)
+                .is_some_and(|rest| !rest.starts_with(|c: char| c == '_' || c.is_alphanumeric()))
+        })
+}
+
 fn header(text: &str) -> Header<'_> {
     let mut leading = 0;
     let mut offset = 0;
@@ -217,8 +225,11 @@ impl Platform {
         }
     }
 
-    pub(super) fn builds(&self, source: &Source<'_>) -> bool {
-        if !self.accepts_name(source.name) {
+    #[must_use]
+    pub fn builds(&self, source: &Source<'_>) -> bool {
+        let is_named_out = !self.accepts_name(source.name) || source.name.starts_with(['_', '.']);
+        let needs_c = !self.cgo && has_line(source.text, "import \"C\"");
+        if is_named_out || needs_c || has_line(source.text, "package documentation") {
             return false;
         }
         let header = header(source.text);

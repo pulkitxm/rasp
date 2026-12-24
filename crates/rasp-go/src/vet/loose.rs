@@ -70,7 +70,7 @@ pub(super) fn check(
     let mut alone = Vec::new();
     for source in sources {
         match parse(&arena, source) {
-            Ok(parsed) if !source.name.starts_with(['_', '.']) && platform.builds(source) => {
+            Ok(parsed) if platform.builds(source) => {
                 let package = packages.entry(parsed.package().to_owned()).or_default();
                 package.push(parsed);
             }
@@ -94,6 +94,32 @@ pub(super) fn check(
         }
     }
     for file in &alone {
+        check_package(slice::from_ref(file), Some(&elsewhere), findings);
+    }
+}
+
+pub(super) fn check_left_out(
+    platform: &Platform,
+    sources: &[Source<'_>],
+    findings: &mut Vec<Finding>,
+) {
+    let arena = Bump::new();
+    let mut elsewhere = HashSet::new();
+    let mut left_out = Vec::new();
+    for source in sources {
+        let is_built = platform.builds(source);
+        match parse(&arena, source) {
+            Ok(parsed) => {
+                elsewhere.extend(declared(slice::from_ref(&parsed)));
+                if !is_built {
+                    left_out.push(parsed);
+                }
+            }
+            Err(failure) if !is_built => findings.push(refused(source, failure)),
+            Err(_) => {}
+        }
+    }
+    for file in &left_out {
         check_package(slice::from_ref(file), Some(&elsewhere), findings);
     }
 }

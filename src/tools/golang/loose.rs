@@ -9,13 +9,18 @@ use crate::tools::{FileFailure, Linter};
 
 type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
 
-fn folders(files: &[PathBuf]) -> Folders<'_> {
+fn every_folder(files: &[PathBuf]) -> Folders<'_> {
     let mut folders = Folders::new();
     for file in files.iter().filter(|file| is_go(&name(file))) {
         if let Some(dir) = file.parent() {
             folders.entry(dir).or_default().push(file);
         }
     }
+    folders
+}
+
+fn folders(files: &[PathBuf]) -> Folders<'_> {
+    let mut folders = every_folder(files);
     folders.retain(|dir, _| !dir.ancestors().any(|dir| dir.join("go.mod").is_file()));
     folders
 }
@@ -91,10 +96,15 @@ fn vet_folder(
 }
 
 fn vet_folders(root: &Path, folders: Folders<'_>) -> (Vec<Found>, Vec<FileFailure>) {
-    let vetted: Vec<_> = folders
-        .into_par_iter()
-        .map(|(dir, files)| vet_folder(super::platform(), root, dir, &files))
-        .collect();
+    flat(
+        folders
+            .into_par_iter()
+            .map(|(dir, files)| vet_folder(super::platform(), root, dir, &files))
+            .collect(),
+    )
+}
+
+fn flat(vetted: Vec<(Vec<Found>, Vec<FileFailure>)>) -> (Vec<Found>, Vec<FileFailure>) {
     let (found, failed): (Vec<_>, Vec<_>) = vetted.into_iter().unzip();
     (
         found.into_iter().flatten().collect(),
@@ -108,27 +118,110 @@ pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailur
     vet_folders(root, folders)
 }
 
+fn package_folders(files: &[PathBuf], is_asked: impl Fn(&Path) -> bool) -> Folders<'_> {
+    let dirs: BTreeSet<&Path> = package_dirs(files)
+        .into_iter()
+        .filter(|(module, _)| is_asked(module))
+        .map(|(_, dir)| dir)
+        .collect();
+    let mut folders = every_folder(files);
+    folders.retain(|dir, _| dirs.contains(dir));
+    folders
+}
+
 pub(super) fn vet_module(
     root: &Path,
     module: &Path,
     files: &[PathBuf],
 ) -> (Vec<Found>, Vec<FileFailure>) {
-    let dirs = package_dirs(files);
-    let mut folders = Folders::new();
-    for file in files.iter().filter(|file| is_go(&name(file))) {
-        if let Some(dir) = file.parent()
-            && dirs.contains(&(module, dir))
-        {
-            folders.entry(dir).or_default().push(file);
+    vet_folders(root, package_folders(files, |home| home == module))
+}
+
+fn vet_left_out_of(
+    platform: &rasp_go::Platform,
+    root: &Path,
+    dir: &Path,
+    files: &[&Path],
+) -> (Vec<Found>, Vec<FileFailure>) {
+    let failure = |path: &Path, reason: String| FileFailure {
+        tool: Linter::Govet.tool(),
+        path: shown(root, path),
+        reason,
+    };
+    let asked: HashSet<String> = files.iter().map(|file| name(file)).collect();
+    let mut failed = Vec::new();
+    let mut texts = Vec::new();
+    let mut left_out = HashSet::new();
+    for path in siblings(dir).unwrap_or_default() {
+        let name = name(&path);
+        let is_asked = asked.contains(&name);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                if is_asked {
+                    failed.push(failure(&path, format!("it cannot be read: {error}")));
+                }
+                continue;
+            }
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let source = rasp_go::Source {
+            name: &name,
+            text: &text,
+        };
+        if is_asked && !platform.builds(&source) {
+            if std::str::from_utf8(&bytes).is_err() {
+                failed.push(failure(&path, "it is not valid UTF-8".to_owned()));
+                continue;
+            }
+            _ = left_out.insert(name.clone());
         }
+        texts.push((name, text));
     }
-    vet_folders(root, folders)
+    if left_out.is_empty() {
+        return (Vec::new(), failed);
+    }
+    texts.sort();
+    let sources: Vec<_> = texts
+        .iter()
+        .map(|(name, text)| rasp_go::Source { name, text })
+        .collect();
+    let Some(mut findings) = rasp_go::vet_left_out(platform, &sources) else {
+        failed.push(failure(dir, "its Go files could not be checked".to_owned()));
+        return (Vec::new(), failed);
+    };
+    findings.retain(|finding| left_out.contains(&finding.file));
+    (reported(root, dir, findings), failed)
+}
+
+pub(super) fn vet_left_out(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
+    flat(
+        package_folders(files, |_| true)
+            .into_par_iter()
+            .map(|(dir, files)| vet_left_out_of(super::platform(), root, dir, &files))
+            .collect(),
+    )
+}
+
+fn is_without_package(files: &[PathBuf]) -> impl Fn(&Path) -> bool {
+    let vetted: BTreeSet<&Path> = package_dirs(files)
+        .into_iter()
+        .map(|(module, _)| module)
+        .collect();
+    move |dir| {
+        let module = dir.ancestors().find(|dir| dir.join("go.mod").is_file());
+        module.is_some_and(|module| !vetted.contains(module))
+    }
 }
 
 pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let (left_out, checked): (Folders<'_>, Folders<'_>) = folders(files)
+    let (mut left_out, checked): (Folders<'_>, Folders<'_>) = folders(files)
         .into_iter()
         .partition(|(dir, _)| is_left_out(root, dir));
+    let mut inside = every_folder(files);
+    let is_without_package = is_without_package(files);
+    inside.retain(|dir, _| is_without_package(dir));
+    left_out.extend(inside);
     let every: BTreeSet<&Path> = files
         .iter()
         .filter(|file| is_go(&name(file)))
@@ -152,7 +245,7 @@ pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {
         .flatten();
     let left_out = told(
         &left_out,
-        "in testdata or vendor folders outside every module, so go vet did not run",
+        "in folders that Go leaves out, such as testdata and vendor, so go vet did not run",
     );
     checked.into_iter().chain(left_out).collect()
 }

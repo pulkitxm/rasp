@@ -545,6 +545,27 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let (found, failed) = loose::vet(root, files);
     linted.found.extend(found);
     linted.failed.extend(failed);
+    let (found, failed) = loose::vet_left_out(root, files);
+    let place = |found: &Found| {
+        let Found {
+            path, rule, line, ..
+        } = found;
+        (path.clone(), rule.clone(), *line)
+    };
+    let known: HashSet<_> = linted.found.iter().map(place).collect();
+    let found = found.into_iter();
+    linted
+        .found
+        .extend(found.filter(|found| !known.contains(&place(found))));
+    let told: HashSet<_> = linted
+        .failed
+        .iter()
+        .map(|failure| failure.path.clone())
+        .collect();
+    let failed = failed.into_iter();
+    linted
+        .failed
+        .extend(failed.filter(|failure| !told.contains(&failure.path)));
     linted
 }
 

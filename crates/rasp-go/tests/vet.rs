@@ -1,4 +1,4 @@
-use rasp_go::{Platform, Source, vet};
+use rasp_go::{Platform, Source, vet, vet_left_out};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
@@ -376,4 +376,48 @@ fn the_environment_chooses_the_platform_and_the_tags() {
     let plan9 = [("GOOS", "plan9"), ("GOARCH", "386")];
     assert!(is_built(&plan9, "plan9 && 386 && !unix && !cgo"));
     assert!(is_built(&[("CGO_ENABLED", "0")], "!cgo"));
+}
+
+#[test]
+fn only_files_left_out_of_the_build_are_checked_alone() {
+    let plan9 = Platform::named(|name| match name {
+        "GOOS" => Some("plan9".to_owned()),
+        "GOARCH" => Some("386".to_owned()),
+        _ => None,
+    });
+    let body = "func f(x int) {\n\tx = x\n}\n";
+    let built = [
+        ("a.go", format!("package p\n\n{body}")),
+        ("a_plan9.go", format!("package p\n\n{body}")),
+        (
+            "text.go",
+            format!("package p\n\n// package documentation\n{body}"),
+        ),
+        ("near.go", format!("package documentation_x\n\n{body}")),
+    ];
+    let left_out = [
+        ("_a.go", format!("package p\n\n{body}")),
+        (".a.go", format!("package p\n\n{body}")),
+        ("a_linux.go", format!("package p\n\n{body}")),
+        ("c.go", format!("package p\n\nimport \"C\"\n\n{body}")),
+        ("doc.go", format!("package documentation\n\n{body}")),
+        (
+            "gen.go",
+            format!("//go:build ignore\n\npackage p\n\n{body}"),
+        ),
+    ];
+    let sources: Vec<_> = built
+        .iter()
+        .chain(&left_out)
+        .map(|(name, text)| Source { name, text })
+        .collect();
+    let mut found: Vec<_> = vet_left_out(&plan9, &sources)
+        .unwrap()
+        .into_iter()
+        .map(|finding| finding.file)
+        .collect();
+    found.sort();
+    let mut wanted = left_out.map(|(name, _)| name);
+    wanted.sort_unstable();
+    assert_eq!(found, wanted);
 }

@@ -619,7 +619,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     );
     assert!(
         report.stderr.contains(
-            "warning: 1 Go file is in testdata or vendor folders outside every module, so go vet did not run: testdata\n"
+            "warning: 1 Go file is in folders that Go leaves out, such as testdata and vendor, so go vet did not run: testdata\n"
         ),
         "{}",
         report.stderr
@@ -737,6 +737,125 @@ fn go_files_outside_every_module_are_checked_without_a_go_toolchain() {
     );
     assert!(
         !report.stderr.contains("only ran the checks"),
+        "{}",
+        report.stderr
+    );
+}
+
+fn left_out_files() -> Vec<(&'static str, String)> {
+    let assign = "func f(x int) {\n\tx = x\n}\n";
+    vec![
+        ("go.mod", "module example.com/app\n\ngo 1.21\n".to_owned()),
+        (
+            "a.go",
+            "package app\n\nfunc append(a []int) int { return len(a) }\n\nvar run func()\n"
+                .to_owned(),
+        ),
+        ("a b/a.go", "package ab\n".to_owned()),
+        (
+            "a b/é_plan9.go",
+            format!("\u{feff}package ab\r\n\r\n// é\r\n{assign}").replace("}\n", "}"),
+        ),
+        (
+            "a_plan9.go",
+            "package app\n\nfunc F() int {\n\tif run == nil {\n\t}\n\treturn append([]int{})\n}\n"
+                .to_owned(),
+        ),
+        (
+            "a_plan9_test.go",
+            "package app\n\nfunc ExampleGone() {\n}\n".to_owned(),
+        ),
+        (
+            "gen.go",
+            format!(
+                "//go:build ignore\n\npackage main\n\n// +build late\n\n{assign}\nfunc main() {{}}\n"
+            ),
+        ),
+        (
+            "gen2.go",
+            format!("//go:build ignore\n\npackage main\n\n{assign}\nfunc main() {{}}\n"),
+        ),
+        ("broken_plan9.go", "package app\n\nfunc {\n".to_owned()),
+        ("empty_plan9.go", String::new()),
+        ("testdata/a.go", "func {\n".to_owned()),
+    ]
+}
+
+const LEFT_OUT: [&str; 6] = [
+    "a b/é_plan9.go:5 govet/assign",
+    "broken_plan9.go:3 govet/compile",
+    "empty_plan9.go:1 govet/compile",
+    "gen.go:5 govet/buildtag",
+    "gen.go:8 govet/assign",
+    "gen2.go:6 govet/assign",
+];
+
+#[test]
+fn files_that_are_not_built_here_are_checked_without_types() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = go_project(&left_out_files());
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint(&env);
+    assert_eq!(report.rules, LEFT_OUT, "{:?}", report.failed);
+    assert_eq!(report.findings, LEFT_OUT.len());
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert!(
+        !report.stderr.contains("Go leaves out"),
+        "{}",
+        report.stderr
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    let report = project.lint_paths(&["gen2.go"], &env);
+    assert_eq!(report.rules, ["gen2.go:6 govet/assign"]);
+    let report = project.lint_paths(&["a_plan9.go", "a_plan9_test.go"], &env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+}
+
+#[test]
+fn files_that_are_not_built_here_are_checked_without_a_go_toolchain() {
+    let project = go_project(&left_out_files());
+    let bare = empty();
+    let report = project.lint(&[("PATH", bare.path())]);
+    assert_eq!(report.rules, LEFT_OUT, "{:?}", report.failed);
+    assert_eq!(report.findings, LEFT_OUT.len());
+}
+
+#[test]
+fn a_file_that_is_not_built_here_and_cannot_be_read_is_named() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = go_project(&left_out_files()[..2]);
+    let text = b"package app\n\n// \xff\n";
+    std::fs::write(project.root().join("l_plan9.go"), text).unwrap();
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint(&env);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(
+        report.failed[0].contains("l_plan9.go") && report.failed[0].contains("not valid UTF-8"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    let report = project.lint_paths(&["l_plan9.go"], &env);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+}
+
+#[test]
+fn a_named_go_file_that_go_leaves_out_is_told() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = go_project(&left_out_files());
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = project.lint_paths(&["testdata/a.go"], &env);
+    assert!(
+        report.stderr.contains(
+            "warning: 1 Go file is in folders that Go leaves out, such as testdata and vendor, so go vet did not run: testdata\n"
+        ),
         "{}",
         report.stderr
     );
