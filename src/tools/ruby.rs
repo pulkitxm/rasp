@@ -369,13 +369,14 @@ fn format_unless_refused(
     }
     let (indexes, sources): (Vec<usize>, Vec<Source<'_>>) = asked.into_iter().unzip();
     let answered = format_chunk(&sources);
-    for error in answered.iter().filter_map(|result| result.as_ref().err()) {
-        if let Some(error) = error.downcast_ref::<ConfigError>()
-            && !lock().iter().any(|known| known.path == error.path)
-        {
-            lock().push(error.clone());
+    let errors = answered.iter().filter_map(|result| result.as_ref().err());
+    let mut known = lock();
+    for error in errors.filter_map(|error| error.downcast_ref::<ConfigError>()) {
+        if !known.iter().any(|known| known.path == error.path) {
+            known.push(error.clone());
         }
     }
+    drop(known);
     results.extend(indexes.into_iter().zip(answered));
     results
 }
@@ -813,8 +814,8 @@ mod tests {
         assert_eq!(all, group);
 
         assert_eq!(shared_by_size(&[4], 8, |_| 0), [vec![4]]);
-        assert!(shared_by_size(&[], 8, |_| 0).is_empty());
-        let many: Vec<usize> = (0..BATCH * 3 + 1).collect();
+        assert_eq!(shared_by_size(&[], 8, |_| 0).len(), 0);
+        let many: Vec<usize> = (0..=BATCH * 3).collect();
         let chunks = shared_by_size(&many, 2, |index| usize::from(index == 0) * 1_000_000);
         assert!(chunks.iter().all(|chunk| chunk.len() <= BATCH));
         let mut all = chunks.concat();
