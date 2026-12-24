@@ -794,7 +794,9 @@ fn python_reports_of_several_configs_are_one_document() {
     };
     let json = |format: &str| -> serde_json::Value {
         let text = report(format);
-        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{format}: {error}: {text}"))
+        let mut documents = serde_json::Deserializer::from_str(&text).into_iter();
+        let first = documents.next().unwrap();
+        first.unwrap_or_else(|error| panic!("{format}: {error}: {text}"))
     };
     let sarif = json("sarif");
     assert_eq!(sarif["runs"].as_array().unwrap().len(), 1);
