@@ -615,8 +615,7 @@ pub(super) fn write_declaration_until<'a>(
                 let mut is_apart = true;
                 for (i, next) in values.iter().enumerate().skip(1) {
                     let v = &values[i - 1];
-                    let prev = i.checked_sub(2).map(|at| &values[at]);
-                    if prev.is_some_and(|prev| value::subtracts_percentage(prev, v, ctx, source)) {
+                    if i > 1 && value::subtracts_percentage(values, i - 1, ctx, source) {
                         value::write_subtracted(v, f);
                     } else if is_apart {
                         value::write_list_element(v, ctx, f);
@@ -626,7 +625,7 @@ pub(super) fn write_declaration_until<'a>(
                     let is_block = matches!(next, ComponentValue::SassNestingDeclaration(_));
                     is_apart = is_block
                         || !is_glued(v.span(), next.span())
-                        || value::subtracts_percentage(v, next, ctx, source);
+                        || value::subtracts_percentage(values, i, ctx, source);
                     if is_apart {
                         write!(f, space());
                     }
@@ -652,18 +651,22 @@ pub(super) fn write_declaration_until<'a>(
     }
 }
 
+#[inline]
 fn glued_to_minus<'a>(
     decl: &Declaration<'a>,
     end: u32,
     f: &CssFormatter<'_, 'a>,
 ) -> Option<&'a str> {
+    if f.options().variant != CssVariant::Less {
+        return None;
+    }
     let source = f.context().source_text();
     let last = to_span(decl.value.last()?.span());
-    let is_minus = f.options().variant == CssVariant::Less && source.text_for(&last) == "-";
-    let glued = is_minus.then(|| source.slice_range(last.end, end))?;
+    let glued = (source.text_for(&last) == "-").then(|| source.slice_range(last.end, end))?;
     (!glued.starts_with(|c: char| c.is_ascii_whitespace())).then_some(glued)
 }
 
+#[inline]
 fn write_glued_to_minus<'a>(
     decl: &Declaration<'a>,
     end: u32,

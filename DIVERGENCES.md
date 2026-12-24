@@ -1789,6 +1789,10 @@ prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</scri
 
 Sass reads `1/**/-5%` as a subtraction. Prettier 3.10.3 prints `1 /**/-5%`, which Sass refuses as ambiguous. rasp prints `1 /**/ - 5%`, as it does for `1/**/-5px` and for `$a/* c */ -$b`.
 
+## CSS, SCSS and Less: a dot between a number and a unit stays
+
+`1.x` is no number with a unit. Prettier 3.10.3 prints `1x`, which is another value. rasp keeps `1.x`.
+
 ## Less: a number with two dots stays
 
 Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text. rasp keeps `1.0.0*2`.

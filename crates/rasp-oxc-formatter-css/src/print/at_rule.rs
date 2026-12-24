@@ -46,6 +46,7 @@ pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, 
     if (sets_variable(rest) && !name.eq_ignore_ascii_case("page"))
         || rest.strip_prefix('(').is_some_and(|args| args.trim_ascii_start().starts_with(')'))
         || matches!(f.options().variant, crate::options::CssVariant::Scss)
+        || name.contains('\\')
     {
         write!(f, text(name));
     } else {
@@ -1093,6 +1094,11 @@ fn write_token_run<'a>(
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write!(f, soft_line_break());
                     write_token_value(inner, false, f);
+                    if open == "{"
+                        && matches!(inner.last().map(|token| &token.token), Some(Token::Comma(_)))
+                    {
+                        write!(f, ",");
+                    }
                     value::flush_trailing_value_comments(close_start, f);
                 });
                 write!(
@@ -1129,7 +1135,7 @@ fn write_token_run<'a>(
             }
             Token::Dimension(_) => {
                 let d = tok.dimension(source.as_str()).unwrap();
-                write!(f, text(arena_cow_str(&value::print_css_number(d.value.raw), f)));
+                write!(f, text(arena_cow_str(&value::print_unit_number(d.value.raw), f)));
                 write!(f, text(d.unit.raw));
             }
             Token::Percentage(_) => {

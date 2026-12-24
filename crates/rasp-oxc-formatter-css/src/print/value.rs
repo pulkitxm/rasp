@@ -100,8 +100,19 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     }
 }
 
+/// A dot at the end stays before a unit: `1.x` is no `1x`.
+pub(super) fn print_unit_number(raw: &str) -> Cow<'_, str> {
+    if raw.ends_with('.') { Cow::Borrowed(raw) } else { print_css_number(raw) }
+}
+
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
-    write_number(&dimension.value, f);
+    let source = f.context().source_text();
+    let number = source.text_for(&to_span(dimension.value.span));
+    if number.ends_with('.') {
+        write!(f, text(number));
+    } else {
+        write_number(&dimension.value, f);
+    }
     print_unit(without_escape_end(to_span(dimension.unit.span), f.context().source_text()), f);
 }
 
@@ -138,7 +149,7 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         }
         Token::Dimension(_) => {
             let dimension = tok.dimension(source.as_str()).unwrap();
-            write!(f, text(arena_cow_str(&print_css_number(dimension.value.raw), f)));
+            write!(f, text(arena_cow_str(&print_unit_number(dimension.value.raw), f)));
             let unit_start = span.end - u32::try_from(dimension.unit.raw.len()).unwrap();
             print_unit(without_escape_end(Span::new(unit_start, span.end), source), f);
         }
@@ -151,9 +162,7 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         Token::Str(_) => write_str_raw(source.text_for(&span), f),
         token => {
             if matches!(token, Token::LParen(_)) {
-                let before = &bytes[..span.start as usize];
-                let is_address =
-                    before.len() >= 3 && before[before.len() - 3..].eq_ignore_ascii_case(b"url");
+                let is_address = ends_with_url(&bytes[..span.start as usize]);
                 f.context().in_address().update(|is_in| is_in || is_address);
             } else if matches!(token, Token::RParen(_)) {
                 f.context().in_address().set(false);
@@ -168,7 +177,10 @@ pub(super) fn follows_name_start(start: u32, source: SourceText<'_>) -> bool {
     let Some(last) = before.last() else { return false };
     matches!(last, b'@' | b'#' | b'$' | b'&' | b'.')
         || source.as_str().as_bytes().get(start as usize) == Some(&b'.')
-            && (*last == b'_' || last.is_ascii_alphanumeric() || before.ends_with(b"--"))
+            && (*last == b'_'
+                || last.is_ascii_alphanumeric()
+                || !last.is_ascii()
+                || before.ends_with(b"--"))
 }
 
 fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
@@ -461,7 +473,11 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                 let lowered_unit = unit.cow_to_ascii_lowercase();
                 let canonical = canonical_unit(&lowered_unit);
                 if unit.is_empty() || lowered_unit == "n" || canonical.is_some() {
-                    let printed = print_css_number(number);
+                    let printed = if unit.is_empty() {
+                        print_css_number(number)
+                    } else {
+                        print_unit_number(number)
+                    };
                     changed |= matches!(printed, Cow::Owned(_));
                     out.push_str(&printed);
                     if !unit.is_empty() {
@@ -910,12 +926,12 @@ fn is_glued_call(
 }
 
 pub(super) fn subtracts_percentage(
-    prev: &ComponentValue<'_>,
-    curr: &ComponentValue<'_>,
+    values: &[ComponentValue<'_>],
+    i: usize,
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> bool {
-    percentage_sign_gaps(prev, curr, ctx, source).is_some_and(|(_, after)| after)
+    percentage_sign_gaps(values, i, ctx, source).is_some_and(|(_, after)| after)
 }
 
 pub(super) fn write_subtracted(value: &ComponentValue<'_>, f: &mut CssFormatter<'_, '_>) {
@@ -1007,11 +1023,12 @@ fn starts_comment(at: u32, source: SourceText<'_>) -> bool {
 
 /// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
 fn percentage_sign_gaps(
-    prev: &ComponentValue<'_>,
-    curr: &ComponentValue<'_>,
+    values: &[ComponentValue<'_>],
+    i: usize,
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
+    let (prev, curr) = (&values[i - 1], &values[i]);
     let sign = source.as_str().as_bytes().get(curr.span().start as usize);
     if !matches!(sign, Some(b'+' | b'-')) || !(ctx.adds_percentages || ctx.is_less) {
         return None;
@@ -1023,7 +1040,11 @@ fn percentage_sign_gaps(
         return Some((true, !ctx.is_less));
     }
     let before = !is_glued(prev.span(), curr.span());
-    is_plus.then(|| {
+    let divides_nothing = values.get(i + 1).is_some_and(is_solidus)
+        && values.get(i + 2).is_none_or(|next| {
+            is_solidus(next) || matches!(next, ComponentValue::SassNestingDeclaration(_))
+        });
+    (is_plus && !divides_nothing).then(|| {
         let after = starts_comment(prev.span().end, source);
         operator_gaps(prev, "+", curr, before, after, source)
     })
@@ -1144,6 +1165,15 @@ pub(super) fn write_declaration_value<'a>(
         return;
     }
 
+    if holds_loose_address(values, f.context().source_text()) {
+        let start = to_span(values[0].span()).start;
+        write_verbatim(Span::new(start, values[values.len() - 1].span().end), f);
+        if let Some(bound) = ctx.tail_bound {
+            flush_trailing_value_comments(bound, f);
+        }
+        return;
+    }
+
     let groups = split_comma_groups(values);
 
     let keep_trailing_comma = groups.last().is_some_and(|(_, comma)| comma.is_some())
@@ -1171,6 +1201,22 @@ pub(super) fn write_declaration_value<'a>(
             || has_comments);
 
     write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
+}
+
+/// Whether `url(` opens no address the parser knows (`url(*a)()`), which makes its parts loose tokens.
+fn holds_loose_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    values.iter().any(|value| {
+        let start = value.span().start as usize;
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && ends_with_url(&source.as_bytes()[..start])
+            && source.as_bytes()[start + 1..].iter().take_while(|&&byte| byte != b')').any(|byte| {
+                byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"-_./".contains(byte)
+            })
+    })
+}
+
+fn ends_with_url(before: &[u8]) -> bool {
+    before.len() >= 3 && before[before.len() - 3..].eq_ignore_ascii_case(b"url")
 }
 
 fn write_last_comma_group<'a>(
@@ -2079,8 +2125,7 @@ pub(super) fn write_led_comma_group<'a>(
                             flush_value_comments(v.span().start, f);
                         }
                     }
-                    if run_start + j > 0
-                        && subtracts_percentage(&values[run_start + j - 1], v, ctx, source)
+                    if run_start + j > 0 && subtracts_percentage(values, run_start + j, ctx, source)
                     {
                         let ComponentValue::Percentage(percentage) = v else {
                             write_subtracted(v, f);
@@ -2359,19 +2404,6 @@ fn grid_separator(prev_end: u32, start: u32, source: SourceText<'_>) -> Separato
     if source.bytes_contain(prev_end, start, b'\n') { Separator::Hard } else { Separator::Space }
 }
 
-fn joins_address(values: &[ComponentValue<'_>], i: usize, source: SourceText<'_>) -> bool {
-    const REACH: usize = 32;
-    if raw_token(&values[i - 1]).is_none() && raw_token(&values[i]).is_none() {
-        return false;
-    }
-    let is_paren = |value| matches!(raw_token(value), Some(Token::LParen(_) | Token::RParen(_)));
-    let start = values[..i].iter().rev().take(REACH).find(|&value| is_paren(value));
-    start.is_some_and(|paren| {
-        let before = &source.as_str().as_bytes()[..=paren.span().start as usize];
-        before.len() >= 4 && before[before.len() - 4..].eq_ignore_ascii_case(b"url(")
-    })
-}
-
 /// The separator rules WITHOUT the grid line-structure override (`separator_between` applies that on top).
 fn base_separator(
     values: &[ComponentValue<'_>],
@@ -2386,10 +2418,7 @@ fn base_separator(
     if gap_empty && matches!(raw_token(rightmost_operand(prev)), Some(Token::Dot(_))) {
         return Separator::Tight;
     }
-    if gap_empty && joins_address(values, i, source) {
-        return Separator::Tight;
-    }
-    if let Some((before, _)) = percentage_sign_gaps(prev, curr, ctx, source) {
+    if let Some((before, _)) = percentage_sign_gaps(values, i, ctx, source) {
         return if before { Separator::Space } else { Separator::Tight };
     }
     if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
@@ -3604,10 +3633,20 @@ pub(super) fn write_function<'a>(
     if name_text.eq_ignore_ascii_case("url") {
         write!(f, "(");
         let source = f.context().source_text();
+        let holds_sign = func.args.iter().any(|arg| {
+            is_solidus(arg)
+                || matches!(
+                    raw_token(arg),
+                    Some(
+                        Token::Asterisk(_) | Token::Solidus(_) | Token::Plus(_) | Token::Percent(_)
+                    )
+                )
+        });
         if let (Some(first), Some(last)) = (func.args.first(), func.args.last())
-            && has_loose_address(source.text_for(&to_span(func.span())), f.options().variant)
+            && (holds_sign
+                || has_loose_address(source.text_for(&to_span(func.span())), f.options().variant))
         {
-            let start = to_span(first.span()).start;
+            let start = if holds_sign { name_span.end + 1 } else { to_span(first.span()).start };
             write_verbatim(Span::new(start, to_span(last.span()).end), f);
             flush_trailing_value_comments(func.span().end.saturating_sub(1), f);
             write!(f, ")");
@@ -3839,6 +3878,10 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
         // Quoted url with interpolation: requote the outer quotes only
         Some(UrlValue::Str(istr)) => {
             write_requoted_verbatim(to_span(istr.span()), f);
+            for modifier in url.modifiers {
+                write!(f, " ");
+                write_verbatim_value(to_span(modifier.span()), f);
+            }
             flush_trailing_value_comments(url.span.end - 1, f);
         }
         Some(UrlValue::LessEscapedStr(escaped)) => write_less_escaped_str(escaped, f),

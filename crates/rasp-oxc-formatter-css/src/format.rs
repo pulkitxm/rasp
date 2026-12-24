@@ -424,20 +424,25 @@ fn ends_with_url(before: &str) -> bool {
 }
 
 fn mask_selectors(source: &str) -> Option<String> {
-    if ![">>>", "/deep/", "()", "( "]
-        .iter()
-        .any(|text| memmem::find(source.as_bytes(), text.as_bytes()).is_some())
+    let bytes = source.as_bytes();
+    let holds_empty_list = || {
+        memchr::memchr_iter(b'(', bytes)
+            .any(|at| is_empty_selector_list(&source[..at], &source[at..]))
+    };
+    if memmem::find(bytes, b">>>").is_none()
+        && memmem::find(bytes, b"/deep/").is_none()
+        && !holds_empty_list()
     {
         return None;
     }
     let mut masked = source.to_owned();
     let mut parens = OpenParens::default();
     let mut boundary = 0;
-    let mut is_before_block = |at: usize| {
+    let mut block_after = |at: usize| {
         if boundary <= at {
             boundary = source[at..].find(['{', '}', ';']).map_or(source.len(), |end| at + end);
         }
-        source.as_bytes().get(boundary) == Some(&b'{')
+        (source.as_bytes().get(boundary) == Some(&b'{')).then_some(boundary)
     };
     let mut at = 0;
     while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
@@ -449,19 +454,22 @@ fn mask_selectors(source: &str) -> Option<String> {
             _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
             _ if rest.starts_with("/deep/")
                 && !source[..at].ends_with('(')
-                && is_before_block(at) =>
+                && block_after(at).is_some() =>
             {
                 masked.replace_range(at..at + 6, ".xdeep");
                 6
             }
             b'>' => {
                 let length = rest.len() - rest.trim_start_matches('>').len();
-                if length == 3 && is_before_block(at) && !parens.holds_value(source, at) {
+                if length == 3
+                    && let Some(block) = block_after(at)
+                    && !parens.holds_value(source, at, block)
+                {
                     masked.replace_range(at + 1..at + 3, "  ");
                 }
                 length
             }
-            b'(' if is_empty_selector_list(&source[..at], rest) && is_before_block(at) => {
+            b'(' if is_empty_selector_list(&source[..at], rest) && block_after(at).is_some() => {
                 masked.replace_range(at - 1..at, "_");
                 1
             }
@@ -475,11 +483,12 @@ fn mask_selectors(source: &str) -> Option<String> {
 #[derive(Default)]
 struct OpenParens {
     read: usize,
+    closed: usize,
     open: Vec<usize>,
 }
 
 impl OpenParens {
-    fn holds_value(&mut self, source: &str, at: usize) -> bool {
+    fn holds_value(&mut self, source: &str, at: usize, block: usize) -> bool {
         for (offset, byte) in source.as_bytes()[self.read..at].iter().enumerate() {
             match byte {
                 b'{' | b'}' | b';' => self.open.clear(),
@@ -490,14 +499,19 @@ impl OpenParens {
         }
         self.read = at;
         let Some(&paren) = self.open.last() else { return false };
+        if self.closed <= at {
+            self.closed = source[at..].find(')').map_or(source.len(), |end| at + end);
+        }
         source.as_bytes()[paren] == b'['
-            || source[at + 3..].trim_ascii_start().starts_with('{')
+            || self.closed > block
             || !source[..paren].ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c))
     }
 }
 
 fn is_empty_selector_list(before: &str, rest: &str) -> bool {
-    rest[1..].trim_start().starts_with(')')
+    let after = rest.as_bytes().get(1);
+    after.is_some_and(|&byte| byte == b')' || byte.is_ascii_whitespace())
+        && rest[1..].trim_start().starts_with(')')
         && ["deep", "global", "has", "host", "is", "local", "not", "slotted", "where"]
             .iter()
             .any(|name| before.strip_suffix(name).is_some_and(|before| before.ends_with(':')))
@@ -803,8 +817,10 @@ pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static st
                 at += 1;
             }
             _ if inner == Some(b'u') => {
-                if byte == b')' {
-                    open.pop();
+                match byte {
+                    b')' => drop(open.pop()),
+                    b'(' => open.push((at, b'u')),
+                    _ => {}
                 }
                 at += 1;
             }
@@ -939,14 +955,20 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             (QUERY_RULES.iter().any(|rule| {
                 rest.get(..rule.len()).is_some_and(|name| name.eq_ignore_ascii_case(rule))
             }) || has_escape && is_escaped_rule(rest))
-                && rest[1..]
-                    .split(|byte| b"{;".contains(byte))
-                    .next()
-                    .unwrap_or_default()
-                    .contains(&b'@')
+                && rest[1..].split(|byte| b"{;".contains(byte)).next().is_some_and(|prelude| {
+                    prelude.contains(&b'@') || memmem::find(prelude, b"/*").is_some()
+                })
         });
+    let page_comments = [&b"<!--"[..], b"-->"];
+    let holds_page_comment = memmem::find(source, b"-->").is_some();
     let has_slashes = less && memmem::find(source, b".//").is_some();
-    if !(has_slashes || has(b"+-") || (scss && has(b"!-")) || (!scss && has(b".-")) || calls) {
+    if !(has_slashes
+        || has(b"+-")
+        || (scss && has(b"!-"))
+        || (!scss && has(b".-"))
+        || calls
+        || holds_page_comment)
+    {
         return None;
     }
     let starts_with = |at: usize, word: &[u8]| {
@@ -1002,9 +1024,26 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                             || b"-_".contains(&byte)
                             || !byte.is_ascii()
                     });
+                if less
+                    && is_plain
+                    && source.get(after_blanks(source, end, variant)) == Some(&b'.')
+                    && let Some(dot) = memmem::find_iter(address, b".-").find(|&dot| {
+                        address.get(dot + 2).is_none_or(|next| !next.is_ascii_alphabetic())
+                    })
+                {
+                    let dot = at + 4 + dot;
+                    return Some(offsets((dot, dot + 2)));
+                }
                 has_call |= is_plain;
                 has_address = true;
                 at = if is_plain { end } else { at + 3 };
+            }
+            b'<' | b'-'
+                if depth > 0
+                    && page_comments.iter().any(|mark| starts_with(at, mark))
+                    && after_blanks(source, statement, variant) == at =>
+            {
+                return Some(offsets((at, at + 3)));
             }
             b'.' if slashes(at) => return Some(offsets((at, at + 3))),
             b'.' if !scss && lone_hyphen(at + 1) => {

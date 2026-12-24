@@ -310,3 +310,9 @@ fn a_division_before_a_comment_stays() {
 fn a_plus_after_a_line_comment_is_no_sign() {
     assert_formats("a.scss", "$a:1px// c\n+2px;", "$a: 1px // c\n  + 2px;\n");
 }
+
+#[test]
+fn an_address_with_an_interpolated_string_keeps_what_follows() {
+    let expected = "a {\n  b: url(\"@{c}.svg\" d e);\n}\n";
+    assert_formats("a.less", "a{b:url(\"@{c}.svg\" d e)}", expected);
+}
