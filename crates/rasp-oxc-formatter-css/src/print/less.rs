@@ -127,7 +127,7 @@ pub(super) fn write_less_mixin_definition<'a>(
 ) {
     let start = def.name.span().start;
     if has_comments_between(start, def.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &def.block, true, f);
+        write_verbatim_prelude_rule(start, &def.block, Some(def.name.span().end), f);
         return;
     }
 
@@ -156,7 +156,7 @@ pub(super) fn write_less_conditional_qualified_rule<'a>(
 ) {
     let start = rule.span.start;
     if has_comments_between(start, rule.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &rule.block, true, f);
+        write_verbatim_prelude_rule(start, &rule.block, Some(rule.selector.span().end), f);
         return;
     }
 
@@ -207,7 +207,11 @@ pub(super) fn write_less_mixin_call_statement<'a>(
     let raw = source.slice_range(span.start, end).trim_end();
     let ends_with_line_comment =
         f.context().comments().take_before(end).last().is_some_and(|comment| comment.inline);
-    value::write_adjusted_verbatim(raw, f);
+    let (name, args) = raw.split_at((call.callee.span.end - span.start) as usize);
+    write!(f, text(name));
+    if !args.is_empty() {
+        value::write_adjusted_verbatim(args, f);
+    }
     if let Some(important) = &call.important {
         if ends_with_line_comment {
             write!(f, hard_line_break());
@@ -366,6 +370,7 @@ pub(super) fn write_less_extend_list<'a>(
             write!(f, ",");
             write!(f, soft_line_break_or_space());
         }
+        value::flush_value_comments(extend.selector.span().start, f);
         write_less_extend(extend, f);
     }
     // The comments before the `)` trail the last selector

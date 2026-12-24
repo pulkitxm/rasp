@@ -1,0 +1,120 @@
+#![cfg(feature = "js")]
+
+#[path = "support/prettier.rs"]
+mod prettier;
+
+use prettier::{assert_matches_prettier, format_stdin};
+
+fn formatted(name: &str, text: &str) -> String {
+    let rasp = std::path::PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let output = format_stdin(&rasp, &["fmt"], name, text);
+    assert!(
+        output.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn assert_formats(name: &str, text: &str, expected: &str) {
+    assert_eq!(formatted(name, text), expected);
+    assert_eq!(formatted(name, expected), expected);
+}
+
+fn assert_refused(name: &str, text: &str, reason: &str) {
+    let rasp = std::path::PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let output = format_stdin(&rasp, &["fmt"], name, text);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{text}");
+    assert!(stderr.contains(reason), "{stderr}");
+}
+
+#[test]
+fn a_slash_never_opens_a_comment_with_what_follows_it() {
+    let expected = "a {\n  d: / /;\n  e: t(/ *);\n}\n";
+    assert_formats("a.less", "a{d:/\n/;e:t(/\n*)}", expected);
+    let expected = "a {\n  h: (((2, / /(((()))))));\n}\n";
+    assert_formats("a.scss", "a{h:(((2,/\t/(((()))))))}", expected);
+    let expected = "a {\n  b:/**/ / /;\n}\n";
+    assert_formats("a.css", "a{b:/**//\t/}", expected);
+}
+
+#[test]
+fn a_comment_inside_a_selector_of_an_at_rule_stays_there() {
+    assert_matches_prettier("nest.css", "@nest &/**/.b{r:s}\n");
+    assert_matches_prettier(
+        "root.scss",
+        "@at-root .f/*a*/.r{a:b}\n@at-root f//\nr{a:b}\n",
+    );
+    assert_matches_prettier("not.scss", "@at-root .a:not(/*q*/.b){r:s}\n");
+}
+
+#[test]
+fn a_comment_after_content_stays_inside_its_block() {
+    let expected = "@mixin a {
+  b {
+    @content; /* c */
+  }
+  @content /* d */;
+}
+";
+    assert_formats(
+        "a.scss",
+        "@mixin a{b{@content/* c */}@content /* d */;}",
+        expected,
+    );
+}
+
+#[test]
+fn a_bracket_apart_from_a_variable_is_no_lookup() {
+    assert_matches_prettier(
+        "a.less",
+        "a{r:@o [E y];r:@g [/];r:@c [][0];r:@o [@y];r:@o [@y] [@z]}
+b{grid-template-columns:@gutter [content] 1fr [end]}
+",
+    );
+}
+
+#[test]
+fn a_mixin_named_like_a_number_keeps_its_name() {
+    let expected = ".a {\n  .1x;\n  .0-m;\n  .0b(1,0.5);\n  .5b .c(1) !important;\n}\n";
+    let source = ".a{.1x;.0-m;.0b(1.0,.5);.5b .c(1.0) !important}";
+    assert_formats("a.less", source, expected);
+}
+
+#[test]
+fn a_semicolon_in_a_string_or_a_comment_ends_no_nested_declaration() {
+    let source = "a{--b:{ /* d;e */ b:\"c;d\";g:url(data:a;b);/* 1 */;/* 2 */}}";
+    let expected = "a {
+  --b: {
+    /* d;e */
+    b: \"c;d\";
+    g: url(data:a;b); /* 1 */
+    /* 2 */
+  };
+}
+";
+    assert_formats("a.css", source, expected);
+}
+
+#[test]
+fn tokens_of_a_prelude_keep_their_borders() {
+    assert_matches_prettier("media.scss", "@media(#{})#{}{}\n");
+    assert_matches_prettier("import.scss", "@import url()c\nurl(h://);\n");
+    assert_matches_prettier("nested.scss", "a{d:.g{b:c}}\n");
+    assert_formats("mixin.css", "@mixin(];", "@mixin (];\n");
+}
+
+#[test]
+fn a_number_without_its_exponent_keeps_the_letter() {
+    let expected = "a {\n  b: 5e- 5e+ 1e3;\n  b: h(..9) 1..5;\n}\n";
+    assert_formats("a.css", "a{b:5e- 5e+ 1E+3;b:h(..9) 1..5}", expected);
+}
+
+#[test]
+fn what_never_closes_is_refused() {
+    assert_refused("a.css", "a{r:a(\"\n)}", "unterminated string");
+    assert_refused("a.css", "{@r\"\n}", "unterminated string");
+    assert_refused("a.css", "a{b:c}/*", "unterminated comment");
+    assert_refused("a.scss", "@a#{", "unterminated interpolation");
+}

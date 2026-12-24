@@ -31,7 +31,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, scss, selector, statement,
+        CssFormatter, format_with, has_comments_between, is_glued, scss, selector, statement,
         value::{self, ValueContext},
         write_maybe_lowercase,
     },
@@ -80,7 +80,8 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // Comments inside the params: the structured printers place them,
     // a commented String-params prelude prints them as written (below).
-    let region_end = statement::params_region_end(at_rule.block.as_ref(), at_rule.span().end, f);
+    let region_end =
+        statement::params_region_end(at_rule.block.as_ref(), statement::at_rule_end(at_rule), f);
     let has_params_comments = f
         .context()
         .comments()
@@ -1028,11 +1029,19 @@ fn write_token_run<'a>(
                 continue;
             }
             let inner = &run[j + 1..k - 1];
-            let (open, close): (&str, &str) = match &tok.token {
-                Token::LParen(_) => ("(", ")"),
-                Token::LBracket(_) => ("[", "]"),
-                _ => ("{", "}"),
-            };
+            let is_plain_url = j > 0
+                && is_glued(run[j - 1].span, tok.span)
+                && source.text_for(&to_span(run[j - 1].span)).eq_ignore_ascii_case("url")
+                && !matches!(inner.first().map(|t| &t.token), Some(Token::Str(_)))
+                && !has_comments_between(tok.span.start, run[k - 1].span.end, f);
+            if is_plain_url {
+                let url = oxc_span::Span::new(tok.span.start, run[k - 1].span.end);
+                value::write_verbatim(url, f);
+                j = k;
+                continue;
+            }
+            let open = source.text_for(&to_span(tok.span));
+            let close = source.text_for(&to_span(run[k - 1].span));
             if j > 0 {
                 write_token_pair_space(run, j, hug_lparen, followed, f);
             }
@@ -1154,7 +1163,7 @@ fn write_token_pair_space<'a>(
         }
         _ => gap,
     };
-    if space {
+    if space || value::opens_comment(prev.span.end, tok.span.start, source) {
         write!(f, " ");
     }
 }

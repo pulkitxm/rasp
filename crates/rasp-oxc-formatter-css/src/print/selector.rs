@@ -25,7 +25,7 @@ use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     format::to_span,
     print::{
-        CssFormatter, format_with, less, normalize_whitespace,
+        CssFormatter, format_with, has_comments_between, less, normalize_whitespace,
         selector_interpolation::{gaps_inside, write_selector_interpolation},
         split_verbatim, value, write_maybe_lowercase,
     },
@@ -188,6 +188,11 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let span = to_span(complex.span());
+    if has_comments_between(span.start, span.end, f) {
+        value::write_verbatim(span, f);
+        return;
+    }
     write_relative_selector(None, complex, f);
 }
 

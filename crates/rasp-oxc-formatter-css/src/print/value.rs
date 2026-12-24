@@ -59,6 +59,9 @@ use crate::{
 /// Thin wrapper over [`format_trimmed_number`] with `keep_one_trailing_decimal_zero = false`,
 /// the CSS policy (`x.00000` → `x`, vs JS's `x.0`).
 pub(super) fn print_css_number(raw: &str) -> Cow<'_, str> {
+    if raw.ends_with(['e', 'E', '+', '-']) {
+        return Cow::Borrowed(raw);
+    }
     format_trimmed_number(raw, false)
 }
 
@@ -117,7 +120,9 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     let span = to_span(tok.span);
     let bytes = source.as_str().as_bytes();
     let is_word_byte = |at: u32| {
-        bytes.get(at as usize).is_some_and(|b| b.is_ascii_alphanumeric() || b"._%".contains(b))
+        bytes
+            .get(at as usize)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || !b.is_ascii() || b"._%".contains(b))
     };
     match &tok.token {
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
@@ -571,7 +576,7 @@ fn is_wide_keyword(value: &str) -> bool {
 
 pub(super) fn token_depth_delta(token: &Token<'_>) -> i32 {
     match token {
-        Token::LParen(_) | Token::LBracket(_) | Token::LBrace(_) => 1,
+        Token::LParen(_) | Token::LBracket(_) | Token::LBrace(_) | Token::HashLBrace(_) => 1,
         Token::RParen(_) | Token::RBracket(_) | Token::RBrace(_) => -1,
         _ => 0,
     }
@@ -593,6 +598,12 @@ pub(super) fn is_slash_spaced(
     right: oxc_css_parser::pos::Span,
 ) -> bool {
     !is_glued(left, slash) || !is_glued(slash, right)
+}
+
+pub(super) fn opens_comment(left_end: u32, right_start: u32, source: SourceText<'_>) -> bool {
+    left_end < right_start
+        && source.bytes_to(left_end).next() == Some(b'/')
+        && matches!(source.as_bytes().get(right_start as usize), Some(b'/' | b'*'))
 }
 
 pub(super) fn splits_glued_slash(
@@ -1537,12 +1548,12 @@ pub(super) fn write_text_with_leading_comments(span: Span, f: &mut CssFormatter<
 /// its leading comments are flushed as usual,
 /// and the ones inside the slice are claimed so the terminator-tail pass does not print them again.
 pub(super) fn write_verbatim_value(span: Span, f: &mut CssFormatter<'_, '_>) {
-    flush_value_comments(span.start, f);
     write_verbatim(span, f);
 }
 
 /// `span` printed as its source text, the comments inside it with it ([`claim_comments_in`]).
 pub(super) fn write_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) {
+    flush_value_comments(span.start, f);
     let source = f.context().source_text();
     write!(f, text(source.text_for(&span)));
     claim_comments_in(span, f);
@@ -2202,7 +2213,14 @@ fn separator_between(
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Separator {
-    let sep = base_separator(values, i, ctx, source);
+    let sep = match base_separator(values, i, ctx, source) {
+        Separator::Tight | Separator::Word | Separator::SoftBreak
+            if opens_comment(to_span(values[i - 1].span()).end, values[i].span().start, source) =>
+        {
+            Separator::Space
+        }
+        sep => sep,
+    };
     // Grid: preserve source line structure:
     // Prettier emits a hardline where the source breaks and a PLAIN SPACE otherwise
     // (never re-wraps a single-line grid value, however long).
@@ -2243,21 +2261,17 @@ fn base_separator(
     }
 
     // Less lookups: `@var [@result]` loses the gap (`var [@lookup]` rule).
-    // A `[...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
+    // A `[@...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
     // bracket runs without one are NOT lookups (CSS grid line names: `[row1-end]` newline `[row2-start]` stays two values).
-    if matches!(curr, ComponentValue::BracketBlock(_))
-        && values[..i]
-            .iter()
-            .rev()
-            .find(|v| !matches!(v, ComponentValue::BracketBlock(_)))
-            .is_some_and(|head| {
-                matches!(
-                    head,
-                    ComponentValue::LessVariable(_)
-                        | ComponentValue::LessNamespaceValue(_)
-                        | ComponentValue::LessMixinCall(_)
-                )
-            })
+    if continues_lookup(&values[i..])
+        && values[..i].iter().rev().find(|v| !is_lookup(v)).is_some_and(|head| {
+            matches!(
+                head,
+                ComponentValue::LessVariable(_)
+                    | ComponentValue::LessNamespaceValue(_)
+                    | ComponentValue::LessMixinCall(_)
+            )
+        })
     {
         return Separator::Tight;
     }
@@ -2359,6 +2373,15 @@ fn base_separator(
         return if is_plain_word(curr) { Separator::Word } else { Separator::Tight };
     }
 
+    if gap_empty
+        && source.text_for(&to_span(curr.span())).starts_with('.')
+        && is_number_or_token(first_operand(curr))
+        && (matches!(raw_token(prev), Some(Token::Dot(_)))
+            || is_number_ish(rightmost_operand(prev)))
+    {
+        return Separator::Word;
+    }
+
     // A word-glued number is part of ONE postcss word (`sandstone.10`); see `is_word_glued_number`.
     if gap_empty && is_word_glued_number(values, i) {
         return Separator::Word;
@@ -2412,6 +2435,25 @@ fn base_separator(
     }
 
     Separator::Line
+}
+
+fn is_lookup(value: &ComponentValue<'_>) -> bool {
+    matches!(
+        value,
+        ComponentValue::BracketBlock(bracket)
+            if matches!(
+                bracket.value,
+                [ComponentValue::LessVariable(_) | ComponentValue::LessVariableVariable(_)]
+            )
+    )
+}
+
+fn continues_lookup(values: &[ComponentValue<'_>]) -> bool {
+    let mut brackets = values
+        .iter()
+        .take_while(|value| matches!(value, ComponentValue::BracketBlock(_)))
+        .peekable();
+    brackets.peek().is_some() && brackets.all(is_lookup)
 }
 
 fn is_plain_word(value: &ComponentValue<'_>) -> bool {
@@ -3290,6 +3332,7 @@ fn write_parenthesized<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let content = format_with(move |f| {
+        flush_value_comments(value.span().start, f);
         write_component_value(value, ctx, f);
         flush_trailing_value_comments(close, f);
     });
@@ -3309,6 +3352,11 @@ pub(super) fn write_function<'a>(
 ) {
     let name_text = function_name_text(func, f.context().source_text());
     let name_span = to_span(func.name.span());
+    let is_apart = f.context().source_text().as_bytes().get(name_span.end as usize) != Some(&b'(');
+    if is_apart && name_text.eq_ignore_ascii_case("url") {
+        write_verbatim(to_span(func.span()), f);
+        return;
+    }
     // An interpolated name (`foo#{/* c */ $x}(...)`) prints its comments as written
     write_verbatim(name_span, f);
 
