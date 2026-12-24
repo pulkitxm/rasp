@@ -49,6 +49,7 @@ struct Scanner<'t> {
     angles: usize,
     head: bool,
     member: bool,
+    pattern_end: usize,
     scan: Scan,
 }
 
@@ -61,6 +62,7 @@ pub(crate) fn scan(text: &str, start: usize) -> Option<Scan> {
         angles: 0,
         head: false,
         member: false,
+        pattern_end: 0,
         scan: Scan::default(),
     };
     scanner.run(b'}')?;
@@ -77,6 +79,7 @@ pub(crate) fn scan_all(text: &str) -> Option<Scan> {
         angles: 0,
         head: false,
         member: false,
+        pattern_end: 0,
         scan: Scan::default(),
     };
     scanner.run(0)?;
@@ -174,11 +177,21 @@ impl Scanner<'_> {
                 b'/' if self.before == Before::Operator => {
                     self.angles = 0;
                     self.regex()?;
+                    self.pattern_end = self.at;
                 }
                 b'+' | b'-' if self.peek(1) == byte => self.at += 2,
                 b'!' if self.before == Before::Operand && self.peek(1) != b'=' => self.at += 1,
                 b'<' if stack.is_empty() => {
-                    let is_type = self.at == 0 || self.bytes.get(self.at - 1) != Some(&b'/');
+                    let is_type = self.pattern_end == 0
+                        || !self
+                            .text
+                            .get(self.pattern_end..self.at)
+                            .map(str::trim)
+                            .is_some_and(|gap| {
+                                gap.is_empty()
+                                    || gap.starts_with('<')
+                                    || gap.starts_with("/*") && gap.ends_with("*/")
+                            });
                     self.at += 1;
                     self.angles += usize::from(is_type);
                     self.before = Before::Operator;

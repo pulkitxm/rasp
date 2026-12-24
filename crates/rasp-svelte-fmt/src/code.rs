@@ -127,6 +127,13 @@ fn is_text(element: &FormatElement<'_>, wanted: &str) -> bool {
     }
 }
 
+pub(crate) fn opens_parenthesis(elements: &[FormatElement<'_>]) -> bool {
+    elements
+        .iter()
+        .find(|element| is_code(element))
+        .is_some_and(|element| is_text(element, "("))
+}
+
 pub(crate) fn strip_semicolon(elements: &mut Vec<FormatElement<'_>>) {
     if let Some(at) = elements.iter().rposition(is_code)
         && elements

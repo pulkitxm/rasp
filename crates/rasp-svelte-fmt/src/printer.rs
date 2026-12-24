@@ -740,7 +740,9 @@ impl<'a> Printer<'a, '_> {
             }
             Kind::Expression(code) if starts_with_pattern(code) => {
                 match self.js(code, Js::default()) {
-                    code @ Doc::Code(_) => Doc::List(vec![Doc::Text("{("), code, Doc::Text(")}")]),
+                    Doc::Code(code) if !code::opens_parenthesis(&code) => {
+                        Doc::List(vec![Doc::Text("{("), Doc::Code(code), Doc::Text(")}")])
+                    }
                     code => Doc::List(vec![Doc::Text("{"), code, Doc::Text("}")]),
                 }
             }

@@ -110,18 +110,23 @@ mod embed {
             return false;
         }
         let allocator = Allocator::default();
-        let parse = |kind| oxc_parser::Parser::new(&allocator, code, kind).parse_expression();
-        if parse(SourceType::ts()).is_err() {
+        let code = format!("({code}\n)");
+        let parse = |kind: SourceType| {
+            let parser = oxc_parser::Parser::new(&allocator, &code, kind.with_module(true));
+            let parsed = parser.parse();
+            parsed.diagnostics.is_empty().then_some(parsed.program)
+        };
+        if parse(SourceType::ts()).is_none() {
             return true;
         }
         if typescript {
             return false;
         }
-        let Ok(expression) = parse(SourceType::jsx()) else {
+        let Some(program) = parse(SourceType::jsx()) else {
             return true;
         };
         let mut markup = Markup::default();
-        markup.visit_expression(&expression);
+        markup.visit_program(&program);
         markup.found
     }
 
