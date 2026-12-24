@@ -12,8 +12,8 @@ const guide: CommandGuide = {
             "Findings from `rasp check`, `rasp lint` and `rasp spell` for the open file, on the text in the editor, saved or not.",
             "Formatting of a file or a selection with `rasp fmt`. Code that does not parse is refused with the reason and left as it is.",
             "A quick fix for every finding that has one. Fixes that may change behavior say so in their title.",
-            'Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix`, for engines that are built in. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.',
-            "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config changes.",
+            'Fix all, as the code action `source.fixAll.rasp`. It makes the same edits as `rasp lint --fix` and `rasp check --fix` for the engines that are built in, and applies the safe fixes that shellcheck and other separate programs offered. `source.fixSpelling.rasp` corrects the misspelled words and never runs as part of fix all.',
+            "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json` or another tool config is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere. In others, the next edit does.",
           ],
         },
       ],
@@ -64,7 +64,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
-        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Their findings move along with your edits until the next save.",
+        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits until the next save.",
         "The server never writes files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused.",
       ],
     },
@@ -79,8 +79,8 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`.",
-            "Files in folders that project runs skip, such as `node_modules` and `dist`, and files listed in `.raspignore` get no findings. The server says so in its log.",
+            "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`. A tool that is not installed, such as RuboCop, is reported the same way as information instead of an error.",
+            "Files in folders that project runs skip, such as `node_modules` and `dist`, and files listed in `.raspignore` get no findings. The server says so in its log. Files listed in `.gitignore` are checked when you open them.",
             "A new file gets findings once it exists on disk. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "In a notebook, the findings of the Python linter are shown on the first line.",

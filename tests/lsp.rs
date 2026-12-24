@@ -669,7 +669,7 @@ fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
 
 #[test]
 fn every_file_without_its_tool_says_so() {
-    let dir = project(&[("a.rb", "x = 1\n"), ("b.rb", "y = 2\n")]);
+    let dir = project(&[("a.rb", "x = 1\n"), ("b.rb", "x = 1\n")]);
     let nowhere = dir.path().join("nowhere");
     let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", &nowhere)]);
     for name in ["a.rb", "b.rb"] {
