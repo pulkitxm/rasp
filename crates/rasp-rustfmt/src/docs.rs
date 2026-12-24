@@ -724,12 +724,12 @@ impl Raw {
             .iter()
             .find(|(start, end)| starts_raw(&text, start) && !text.contains(end))?;
         let in_quote = line.trim_start().starts_with('>');
-        let is_listed = !in_quote && content.len() < line.trim_start().len();
+        let item = line.trim_start();
         Some(Self {
             end,
             in_quote,
-            list_width: if is_listed {
-                line.len().saturating_sub(content.len())
+            list_width: if starts_item(item, false) {
+                indent_of(line).plus(item_width(item))
             } else {
                 0
             },

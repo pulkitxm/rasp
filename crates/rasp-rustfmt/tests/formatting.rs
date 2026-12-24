@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use rasp_rustfmt::{Channel, Config, format};
+use std::collections::BTreeSet;
 
 fn formatted(text: &str) -> String {
     format(text, &Config::default()).unwrap()
@@ -777,6 +778,7 @@ fn an_html_block_in_a_list_ends_with_the_list() {
         block("> ", "> ", "<pre>", "</pre>"),
         block("> ", "> ", "<script>", "</script>"),
         block("- ", "  ", "<pre>", "</pre>"),
+        block("- > ", "  > ", "<pre>", "</pre>"),
         block("- ", "  ", "<textarea>", "</textarea>"),
         block("1. ", "   ", "<!--", "-->"),
         block("- ", "  ", "<?", "?>"),
@@ -945,6 +947,30 @@ fn an_import_that_may_be_a_function_stays_beside_its_module() {
         "fn x() -> u8 {\n    2\n}\nfn f() {\n    use m::{x, Z};\n    use m::x::Y;\n    x();\n}\n",
     );
     keeps("pub use m::{x, Z};\npub use m::x::Y;\n");
+    for attribute in ["cfg_attr(a, x)", "cfg_attr(a, x(1))", "derive(A, x)"] {
+        keeps(&format!("{import}#[{attribute}]\nstruct S;\n"));
+    }
+    for (text, merged) in [
+        (
+            "pub use anyhow;\npub use bytes::Bytes;\npub use serde;\npub use std::fmt;\n",
+            "pub use {anyhow, bytes::Bytes, serde, std::fmt};\n",
+        ),
+        ("pub use b::c;\npub use d;\n", "pub use {b::c, d};\n"),
+        (
+            "use a::A;\nuse b;\nuse c::C;\nuse d;\nfn f() {\n    b();\n}\n",
+            "use {a::A, b, c::C, d};\nfn f() {\n    b();\n}\n",
+        ),
+        (
+            "use anyhow;\nuse serde::Serialize;\nuse tokio;\n#[tokio::main]\nasync fn main() {\n    anyhow!(1);\n}\n",
+            "use {anyhow, serde::Serialize, tokio};\n#[tokio::main]\nasync fn main() {\n    anyhow!(1);\n}\n",
+        ),
+        (
+            "use b;\nuse a::A;\nuse b::c;\nuse d;\nfn f() {\n    b();\n}\n",
+            "use {a::A, b, b::c, d};\nfn f() {\n    b();\n}\n",
+        ),
+    ] {
+        assert_eq!(keeps(text), merged);
+    }
     keeps("pub(crate) use m::x::Y;\npub(crate) use m::{x, Z};\n");
     joins("use m::{x::{self, W}, Z};\nuse m::x::Y;\nfn f() {\n    x();\n}\n");
     joins(
@@ -953,4 +979,79 @@ fn an_import_that_may_be_a_function_stays_beside_its_module() {
     let by_crate = nightly("imports_granularity = \"Crate\"\n");
     let text = "use x;\nuse x::Y;\nfn f() {\n    x!();\n}\n";
     assert_eq!(format(text, &by_crate).unwrap(), text);
+}
+
+fn imported_paths(text: &str) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    let words = text
+        .lines()
+        .take_while(|line| !line.starts_with("fn "))
+        .collect::<String>()
+        .replace("pub ", "")
+        .replace("use ", "")
+        .replace(' ', "");
+    for tree in words.split(';').filter(|tree| !tree.is_empty()) {
+        let mut open = vec![String::new()];
+        let mut path = String::new();
+        for c in tree.chars().chain([',']) {
+            match c {
+                '{' => {
+                    open.push(path.clone());
+                }
+                ',' | '}' => {
+                    if !path.is_empty() && !path.ends_with("::") {
+                        paths.insert(path);
+                    }
+                    if c == '}' {
+                        open.pop();
+                        path = String::new();
+                    } else {
+                        path = open.last().unwrap().clone();
+                    }
+                }
+                _ => path.push(c),
+            }
+        }
+    }
+    paths
+}
+
+#[test]
+fn random_imports_keep_every_name_and_settle() {
+    let mut state = 7_u64;
+    let mut pick = |count: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        usize::try_from(state >> 33).unwrap() % count
+    };
+    let names = ["a", "b", "c", "d"];
+    for round in 0..2_000 {
+        let granularity = ["One", "Crate", "Module", "Item"][round % 4];
+        let config = nightly(&format!("imports_granularity = \"{granularity}\"\n"));
+        let visibility = ["", "", "pub "][pick(3)];
+        let mut text = String::new();
+        for _ in 0..=pick(6) {
+            let path: Vec<&str> = (0..=pick(3)).map(|_| names[pick(4)]).collect();
+            text += &format!("{visibility}use {};\n", path.join("::"));
+        }
+        let called = names[pick(4)];
+        text += &format!("fn f() {{\n    {called}();\n}}\n");
+        let formatted = format(&text, &config).unwrap_or_else(|error| panic!("{text}{error}"));
+        assert_eq!(format(&formatted, &config).unwrap(), formatted, "{text}");
+        let (before, after) = (imported_paths(&text), imported_paths(&formatted));
+        for path in &before {
+            let may_be_a_function =
+                !visibility.is_empty() || path.rsplit("::").next() == Some(called);
+            assert!(
+                after.contains(path)
+                    || !may_be_a_function && after.contains(&format!("{path}::self")),
+                "{path} of {granularity}\n{text}{formatted}"
+            );
+        }
+        for path in &after {
+            let path = path.strip_suffix("::self").unwrap_or(path);
+            assert!(before.contains(path), "{path}\n{text}{formatted}");
+        }
+    }
 }

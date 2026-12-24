@@ -2091,7 +2091,7 @@ rasp moves the comment with its line. Elsewhere, when a comment behind a word wo
 
 This needs a nightly toolchain and `imports_granularity = "One"` or `"Crate"`. rustfmt 1.11.0 can join `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function or a macro `x` next to the module `x`, `self` imports the module only and the code no longer compiles, or calls another `x`. `use alloc::{vec, vec::Vec};` in a `no_std` crate loses `vec!` like that.
 
-rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or an attribute `#[x]`, and for every import with a visibility, because other files may use the function. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, a macro in `#[derive(x)]`, or a use in another file of a private import.
+rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or names `x` in an attribute, and for every import with a visibility, because other files may use the function. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a use in another file of a private import.
 
 ## Rust: a block doc comment keeps its stars
 

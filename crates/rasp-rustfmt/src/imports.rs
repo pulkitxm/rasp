@@ -226,10 +226,11 @@ pub(crate) fn normalize_use_trees_with_granularity(
         }
 
         for mut flattened in use_tree.flatten(import_granularity) {
-            if let Some(tree) = result
-                .iter_mut()
-                .find(|tree| tree.share_prefix(&flattened, merge_by))
-            {
+            if let Some(tree) = result.iter_mut().find(|tree| {
+                tree.share_prefix(&flattened, merge_by)
+                    && (shared_prefix == SharedPrefix::One
+                        || !would_lose_a_function(&tree.path, &flattened.path, merge_by.used))
+            }) {
                 tree.merge(&flattened, merge_by);
             } else {
                 if shared_prefix == SharedPrefix::Module {
@@ -620,26 +621,12 @@ impl UseTree {
             .is_some_and(|visibility| !matches!(visibility.kind, ast::VisibilityKind::Inherited))
     }
 
-    fn would_lose_a_function(&self, other: &UseTree, used: Used<'_>) -> bool {
-        match self.path.as_slice() {
-            [
-                UseSegment {
-                    kind: UseSegmentKind::Ident(name, alias),
-                    ..
-                },
-            ] => other.path.len() > 1 && used.may_be_a_function(alias.as_ref().unwrap_or(name)),
-            _ => false,
-        }
-    }
-
     fn share_prefix(&self, other: &UseTree, merge_by: MergeBy<'_>) -> bool {
         if self.path.is_empty()
             || other.path.is_empty()
             || self.attrs.is_some()
             || self.contains_comment()
             || !self.same_visibility(other)
-            || self.would_lose_a_function(other, merge_by.used)
-            || other.would_lose_a_function(self, merge_by.used)
         {
             false
         } else {
@@ -722,6 +709,19 @@ impl UseTree {
     }
 }
 
+fn would_lose_a_function(a: &[UseSegment], b: &[UseSegment], used: Used<'_>) -> bool {
+    let (only, first) = match (a, b) {
+        ([only], [first, _, ..]) | ([first, _, ..], [only]) => (only, first),
+        _ => return false,
+    };
+    match &only.kind {
+        UseSegmentKind::Ident(name, alias) => {
+            only.equal_except_alias(first) && used.may_be_a_function(alias.as_ref().unwrap_or(name))
+        }
+        _ => false,
+    }
+}
+
 fn merge_rest(
     a: &[UseSegment],
     b: &[UseSegment],
@@ -754,7 +754,7 @@ fn merge_rest(
             });
             return Some(new_path);
         }
-    } else if len == 1 {
+    } else if len == 1 && !would_lose_a_function(a, b, merge_by.used) {
         let (common, rest) = if a.len() == len {
             (first_a, b.cut(1..))
         } else {
@@ -812,7 +812,9 @@ fn merge_use_trees_inner(trees: &mut Vec<UseTree>, use_tree: UseTree, merge_by: 
     }
 
     let similar_trees = trees.iter_mut().filter_map(|tree| {
-        if tree.share_prefix(&use_tree, merge_by) {
+        if tree.share_prefix(&use_tree, merge_by)
+            && !would_lose_a_function(&tree.path, &use_tree.path, merge_by.used)
+        {
             let similarity = if merge_by.shared_prefix == SharedPrefix::One {
                 tree.path
                     .iter()
