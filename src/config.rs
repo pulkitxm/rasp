@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
@@ -476,7 +477,7 @@ pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
     fallback: Arc<Home>,
-    homes: Mutex<FxHashMap<PathBuf, Arc<Home>>>,
+    homes: Mutex<FxHashMap<OsString, Arc<Home>>>,
 }
 
 impl Tree {
@@ -524,17 +525,17 @@ impl Tree {
             .homes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(dir)
+            .get(dir.as_os_str())
         {
             return Ok(Arc::clone(found));
         }
         let above = match dir.parent() {
-            Some(parent) if !dir.join(".git").exists() => Some(self.home(parent)?),
+            Some(parent) if !inside(dir, ".git").exists() => Some(self.home(parent)?),
             _ => None,
         };
         let own = FILE_NAMES
             .iter()
-            .map(|name| dir.join(name))
+            .map(|name| inside(dir, name))
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
@@ -547,7 +548,7 @@ impl Tree {
             self.homes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(dir.to_path_buf(), Arc::clone(&home)),
+                .insert(dir.as_os_str().to_owned(), Arc::clone(&home)),
         );
         Ok(home)
     }
@@ -579,22 +580,49 @@ impl Tree {
     }
 
     pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
-        self.grouped(files, true)
+        self.grouped(files, true, |dir| dir)
+    }
+
+    pub(crate) fn groups_below(
+        &self,
+        start: &Path,
+        mut files: Vec<PathBuf>,
+        homes: &FxHashSet<PathBuf>,
+    ) -> Result<Vec<Group>> {
+        if !homes.is_empty() {
+            return self.grouped(files, true, |dir| {
+                dir.ancestors()
+                    .find(|above| *above == start || homes.contains(*above))
+                    .unwrap_or(dir)
+            });
+        }
+        let home = self.home(start)?;
+        files.retain(|file| !home.excludes(file));
+        Ok(if files.is_empty() {
+            Vec::new()
+        } else {
+            vec![Group { home, files }]
+        })
     }
 
     pub(crate) fn partition(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
-        self.grouped(files, false)
+        self.grouped(files, false, |dir| dir)
     }
 
-    fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
+    fn grouped(
+        &self,
+        files: Vec<PathBuf>,
+        exclude: bool,
+        nearest: impl Fn(&Path) -> &Path,
+    ) -> Result<Vec<Group>> {
         let mut groups: Vec<Group> = Vec::new();
         let mut last: Option<(PathBuf, Arc<Home>)> = None;
         for file in files {
-            let dir = file.parent().unwrap_or(&self.root);
             let home = match &last {
-                Some((seen, home)) if seen.as_os_str() == dir.as_os_str() => Arc::clone(home),
+                Some((seen, home)) if is_directly_in(seen, &file) => Arc::clone(home),
                 _ => {
-                    let home = self.home(dir)?;
+                    let dir = file.parent().unwrap_or(&self.root);
+                    let home = self.home(nearest(dir))?;
                     last = Some((dir.to_path_buf(), Arc::clone(&home)));
                     home
                 }
@@ -615,6 +643,37 @@ impl Tree {
         }
         Ok(groups)
     }
+}
+
+pub(crate) fn starts_a_home(name: &OsStr) -> bool {
+    name.eq_ignore_ascii_case(".git")
+        || FILE_NAMES
+            .iter()
+            .any(|config| name.eq_ignore_ascii_case(config))
+}
+
+fn inside(dir: &Path, name: &str) -> PathBuf {
+    if cfg!(windows) || dir.as_os_str().is_empty() {
+        return dir.join(name);
+    }
+    let mut path = OsString::with_capacity(dir.as_os_str().len() + 1 + name.len());
+    path.push(dir);
+    path.push(std::path::MAIN_SEPARATOR_STR);
+    path.push(name);
+    path.into()
+}
+
+fn is_directly_in(dir: &Path, file: &Path) -> bool {
+    file.as_os_str()
+        .as_encoded_bytes()
+        .strip_prefix(dir.as_os_str().as_encoded_bytes())
+        .and_then(<[u8]>::split_first)
+        .is_some_and(|(first, name)| {
+            std::path::is_separator(char::from(*first))
+                && !name
+                    .iter()
+                    .any(|byte| std::path::is_separator(char::from(*byte)))
+        })
 }
 
 fn glob_prefix(base: &Path, dir: &Path) -> String {
@@ -843,7 +902,7 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Config, Preset, RuleSetting, Tree};
+    use super::{Config, Preset, RuleSetting, Tree, inside, is_directly_in};
     use crate::diagnostic::Severity;
 
     #[test]
@@ -896,6 +955,26 @@ mod tests {
                 (String::new(), vec!["a.ts".to_owned(), "b.ts".to_owned()]),
             ]
         );
+    }
+
+    #[test]
+    fn a_file_is_directly_in_its_own_folder_only() {
+        for (dir, file) in [("/p/src", "/p/src/a.ts"), ("p", "p/a.ts")] {
+            assert!(is_directly_in(Path::new(dir), Path::new(file)), "{file}");
+        }
+        for (dir, file) in [
+            ("/p/src", "/p/src/deep/a.ts"),
+            ("/p/src", "/p/srcs/a.ts"),
+            ("/p/src", "/p/a.ts"),
+            ("/p/src", "/p/src"),
+            ("", "deep/a.ts"),
+        ] {
+            assert!(!is_directly_in(Path::new(dir), Path::new(file)), "{file}");
+        }
+        for dir in ["", "p", "/", "/p/src"] {
+            let dir = Path::new(dir);
+            assert_eq!(inside(dir, "rasp.toml"), dir.join("rasp.toml"));
+        }
     }
 
     #[test]

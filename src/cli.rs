@@ -2411,13 +2411,15 @@ fn ruff_runs(
 fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {
     if invocation.stdin || invocation.standalone {
         Vec::new()
+    } else if !invocation.files.is_empty() && invocation.files.iter().all(|file| file.is_file()) {
+        invocation.files.clone()
     } else {
         python::resolved(invocation).unwrap_or_default()
     }
 }
 
 fn ruff_splits(setup: &Setup, ruff: Option<&python::Invocation>) -> Result<bool> {
-    let files = ruff.map(ruff_files).unwrap_or_default();
+    let files = ruff.map_or_default(ruff_files);
     Ok(ruff_homes(&setup.tree, &setup.root, &files)?.is_some())
 }
 

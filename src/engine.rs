@@ -478,6 +478,7 @@ fn file_paths(root: &Path, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
 pub(crate) struct WalkEntry {
     pub(crate) path: PathBuf,
     pub(crate) is_dir: bool,
+    pub(crate) may_configure: bool,
 }
 
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
@@ -634,6 +635,7 @@ pub(crate) fn walk_by(
                     found.push(WalkEntry {
                         path: start.clone(),
                         is_dir: false,
+                        may_configure: false,
                     });
                 }
                 continue;
@@ -732,15 +734,28 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
         return Ok(Vec::new());
     };
     let entries = walk_from(request.root, &request.paths, &within, vendored);
-    grouped(request, entries)
+    if !request.paths.is_empty() {
+        return grouped(request, entries);
+    }
+    let homes = entries
+        .iter()
+        .filter(|entry| entry.may_configure)
+        .map(|entry| entry.path.clone())
+        .collect();
+    let files = requested(request, entries);
+    request.tree.groups_below(request.root, files, &homes)
 }
 
 pub(crate) fn grouped(request: &Request<'_>, entries: Vec<WalkEntry>) -> Result<Vec<Group>> {
+    request.tree.groups(requested(request, entries))
+}
+
+fn requested(request: &Request<'_>, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
     let mut files = file_paths(request.root, entries);
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
     }
-    request.tree.groups(files)
+    files
 }
 
 pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
@@ -1342,7 +1357,59 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_fixes, collect_files};
+    use std::path::PathBuf;
+
+    use rustc_hash::FxHashSet;
+
+    use super::{apply_fixes, collect_files, file_paths, walk_from};
+
+    #[test]
+    fn homes_seen_by_the_walk_group_files_like_a_look_into_every_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let tree = || crate::config::Tree::new(&root, None).unwrap();
+        let compare = |homes: &[&str], groups: usize| {
+            let entries = walk_from(&root, &[], &[], false);
+            let marked: FxHashSet<PathBuf> = entries
+                .iter()
+                .filter(|entry| entry.may_configure)
+                .map(|entry| entry.path.clone())
+                .collect();
+            let expected: FxHashSet<PathBuf> = homes.iter().map(|home| root.join(home)).collect();
+            assert_eq!(marked, expected);
+            let files = file_paths(&root, entries);
+            let shown = |groups: Vec<crate::config::Group>| -> Vec<(PathBuf, Vec<PathBuf>)> {
+                groups
+                    .into_iter()
+                    .map(|group| (group.home.base.clone(), group.files))
+                    .collect()
+            };
+            let seen = shown(tree().groups_below(&root, files.clone(), &marked).unwrap());
+            assert_eq!(seen, shown(tree().groups(files).unwrap()));
+            assert_eq!(seen.len(), groups);
+        };
+        let write = |file: &str, text: &str| {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write(".git/HEAD", "");
+        write("rasp.toml", "[files]\nexclude = [\"gen/**\"]\n");
+        for file in [
+            "a.ts",
+            "gen/a.ts",
+            "own/src/a.ts",
+            "repo/src/a.ts",
+            "z/a.ts",
+        ] {
+            write(file, "");
+        }
+        compare(&[], 1);
+        write("own/.rasp.toml", "[files]\nexclude = [\"src/b.ts\"]\n");
+        write("own/src/b.ts", "");
+        write("repo/.git/HEAD", "");
+        compare(&["own", "repo"], 3);
+    }
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
