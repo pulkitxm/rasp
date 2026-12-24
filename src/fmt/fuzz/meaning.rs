@@ -241,6 +241,10 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
         let end = after[blank..]
             .find(|c| !name(c))
             .map_or(after.len(), |end| blank + end);
+        if after[end..].starts_with([')', ';']) {
+            at = start + 2;
+            continue;
+        }
         text.replace_range(start..start + 2 + end, " ");
         at = start + 1;
     }

@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use super::meaning::{code_words_of, first_difference, markup_words, sorted_markup};
+use super::meaning::{code_words_of, first_difference, markup_words, sorted_markup, words, yaml};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dialect {
@@ -445,25 +445,12 @@ impl<'a> Reader<'a> {
     }
 
     fn fence(&self) -> Option<(usize, usize)> {
-        let text = match self.dialect {
-            Dialect::Astro => self.text.trim_start(),
-            _ => self.text,
-        };
+        if self.dialect != Dialect::Astro {
+            return None;
+        }
+        let text = self.text.trim_start();
         let start = self.text.len() - text.len() + 3;
-        let fenced = text.strip_prefix("---")?;
-        let end = match self.dialect {
-            Dialect::Astro => fence_end(fenced)?,
-            Dialect::Html
-                if fenced
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.trim().is_empty()) =>
-            {
-                fenced.find("\n---")?
-            }
-            _ => return None,
-        };
-        Some((start, start + end))
+        Some((start, start + fence_end(text.strip_prefix("---")?)?))
     }
 
     fn is_end_tag(&self, rest: &str) -> bool {
@@ -484,7 +471,7 @@ impl<'a> Reader<'a> {
             && rest.starts_with("</")
             && !rest.starts_with("</>");
         rest.starts_with("<!")
-            || rest.starts_with("<?") && self.dialect != Dialect::Svelte
+            || rest.starts_with("<?") && matches!(self.dialect, Dialect::Html | Dialect::Vue)
             || bogus && !self.is_end_tag(rest)
     }
 
@@ -919,13 +906,21 @@ impl Walk {
         let edge = |text: &str| !(text.is_empty() || astro && text.contains('\n'));
         let body = text.trim_start_matches(is_space);
         let start = &text[..text.len() - body.len()];
-        self.gap |= edge(start);
         let breaks = |text: &str| astro && !body.is_empty() && text.contains('\n');
-        if after_comment && breaks(start) {
+        if after_comment && !self.gap && breaks(start) {
             self.units.push("(line)".to_owned());
         }
+        self.gap |= edge(start);
         let trimmed = body.trim_end_matches(is_space);
+        let bracket = trimmed.find('<').filter(|_| astro);
         for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
+            let at = word.as_ptr() as usize - trimmed.as_ptr() as usize;
+            if bracket == Some(at) && at > 0 {
+                let before = &trimmed[trimmed[..at].trim_end_matches(is_space).len()..at];
+                if before.contains('\n') {
+                    self.units.push("(line)".to_owned());
+                }
+            }
             self.word(word);
             self.gap = true;
         }
@@ -1075,14 +1070,7 @@ enum Read {
 
 fn units(text: &str, dialect: Dialect) -> Read {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let whole = text.as_str();
-    let text = whole.trim_start_matches(|c| is_space(c) || c == '\u{feff}');
-    let is_indented_fence = text.starts_with("---") && whole.starts_with(is_space);
-    let text = if dialect == Dialect::Html && is_indented_fence {
-        whole
-    } else {
-        text
-    };
+    let text = text.trim_start_matches(|c| is_space(c) || c == '\u{feff}');
     let text = if dialect == Dialect::Svelte {
         text.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
     } else {
@@ -1171,7 +1159,41 @@ fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
 }
 
 pub(super) fn html(before: &str, after: &str) -> Result<bool, String> {
-    check(before, after, Dialect::Html)
+    let (fence, page) = front_matter(before);
+    let (fence_after, page_after) = front_matter(after);
+    let (language, body) = fence.unwrap_or_default();
+    let (language_after, body_after) = fence_after.unwrap_or_default();
+    if fence.is_some() != fence_after.is_some() || language != language_after {
+        return Err(format!("front matter {fence:?} became {fence_after:?}"));
+    }
+    if matches!(language, "" | "yaml") {
+        _ = yaml(body, body_after)?;
+    } else {
+        _ = words(body, body_after)?;
+    }
+    check(page, page_after, Dialect::Html)
+}
+
+fn front_matter(text: &str) -> (Option<(&str, &str)>, &str) {
+    let read = || {
+        let (opening, body) = text.split_once('\n')?;
+        let language = opening.strip_prefix("---")?.trim();
+        if language.starts_with(['-', '+']) {
+            return None;
+        }
+        let mut at = 0;
+        for line in body.split_inclusive('\n') {
+            if line
+                .strip_prefix("---")
+                .is_some_and(|rest| rest.trim().is_empty())
+            {
+                return Some(((language, &body[..at]), &body[at + 3..]));
+            }
+            at += line.len();
+        }
+        None
+    };
+    read().map_or((None, text), |(fence, page)| (Some(fence), page))
 }
 
 pub(super) fn vue(before: &str, after: &str) -> Result<bool, String> {
