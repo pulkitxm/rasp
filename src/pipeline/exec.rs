@@ -569,7 +569,7 @@ mod tests {
             file = serde_json::to_string(&ruff_file.to_string_lossy()).unwrap()
         );
         let (found, failed) = parse_lint(&stdout, &root, &root).unwrap();
-        assert!(failed.is_empty());
+        assert_eq!(failed, []);
         let summary: Vec<String> = found
             .iter()
             .map(|d| {

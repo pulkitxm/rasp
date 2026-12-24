@@ -236,14 +236,14 @@ impl Homes<'_> {
             files.extend(picked.files.into_iter().filter(|path| own(path)));
             blocks.extend(picked.blocks, &mut own);
         }
-        match problem {
-            Some(error) => Err(error),
-            None => Ok(Part {
-                overrides,
-                files: files.into_iter().collect(),
-                blocks,
-            }),
+        if let Some(error) = problem {
+            return Err(error);
         }
+        Ok(Part {
+            overrides,
+            files: files.into_iter().collect(),
+            blocks,
+        })
     }
 }
 
@@ -269,13 +269,13 @@ impl Claims {
             let owner = (key(&home), home);
             &self.owners.entry(dir.to_path_buf()).or_insert(owner).0
         };
-        let owned = owner == own_key;
-        if owned {
+        let mine = owner == own_key;
+        if mine {
             _ = self.claimed.insert(path);
         } else {
             _ = self.passed_on.insert(path);
         }
-        Ok(owned)
+        Ok(mine)
     }
 
     fn unclaimed(&mut self) -> BTreeMap<String, Territory> {
