@@ -182,35 +182,25 @@ const RULES: &str = r#"<module name="Checker">
 "#;
 
 #[test]
-fn only_files_with_a_text_block_pay_for_the_rules_about_them() {
-    let (value, runs) = lint_with(
-        &[
-            ("A.java", "class A {}\n"),
-            (
-                "Block.java",
-                "class Block { String x = \"\"\"\n  x\"\"\"; }\n",
-            ),
-            ("Z.java", "class Z {}\n"),
-        ],
-        Some(RULES),
-    );
-    assert_eq!(
-        linted(&value),
-        ["A.java", "Block.java", "Z.java"],
-        "{value}"
-    );
-    let with = |file: &str| {
+fn only_runs_with_a_text_block_pay_for_the_rules_about_them() {
+    let names: Vec<String> = (0..300).map(|at| format!("F{at:03}.java")).collect();
+    let block = "class Block { String x = \"\"\"\n  x\"\"\"; }\n";
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "class F {}\n"))
+        .collect();
+    files.push(("Z.java", block));
+    let (value, runs) = lint_with(&files, Some(RULES));
+    assert_eq!(linted(&value).len(), 301, "{value}");
+    let runs_of = |config: &str| -> Vec<String> {
         runs.lines()
-            .find(|run| !run.starts_with("config: ") && run.contains(file))
-            .unwrap()
+            .filter(|run| run.contains(".java") && run.contains(config))
+            .map(str::to_owned)
+            .collect()
     };
-    assert!(
-        with("Block.java").contains("-c /google_checks.xml"),
-        "{runs}"
-    );
-    assert!(!with("Block.java").contains("A.java"), "{runs}");
-    assert_eq!(with("A.java"), with("Z.java"), "{runs}");
-    assert!(!with("A.java").contains("-c /google_checks.xml"), "{runs}");
+    let (all, whole) = (runs_of(" -c "), runs_of(" -c /google_checks.xml "));
+    assert_eq!((all.len(), whole.len()), (2, 1), "{runs}");
+    assert!(whole.iter().all(|run| run.contains("Z.java")), "{runs}");
     assert!(
         runs.contains("config: <module name=\"LineLength\"/>"),
         "{runs}"
@@ -219,6 +209,12 @@ fn only_files_with_a_text_block_pay_for_the_rules_about_them() {
         !runs.contains("SuppressWithPlainTextCommentFilter"),
         "{runs}"
     );
+    let (_, runs) = lint_with(
+        &[("A.java", "class A {}\n"), ("Z.java", block)],
+        Some(RULES),
+    );
+    let runs: Vec<&str> = runs.lines().filter(|run| run.contains(".java")).collect();
+    assert_eq!(runs.len(), 1, "{runs:?}");
 }
 
 #[test]

@@ -80,6 +80,15 @@ fn a_script_too_heavy_for_the_dataflow_analysis_keeps_every_other_finding() {
     assert_eq!(output.status.code(), Some(1), "{report}");
 }
 
+fn official() -> Option<PathBuf> {
+    let shellcheck = std::env::var_os("RASP_PARITY_SHELLCHECK").map(PathBuf::from);
+    assert!(
+        shellcheck.is_some() || std::env::var_os("CI").is_none(),
+        "RASP_PARITY_SHELLCHECK must point at the official tool in CI"
+    );
+    shellcheck
+}
+
 type Comment = (u64, u64, u64, String);
 
 fn comments(shellcheck: &Path, script: &Path, analysis: &str) -> BTreeSet<Comment> {
@@ -108,7 +117,7 @@ fn comments(shellcheck: &Path, script: &Path, analysis: &str) -> BTreeSet<Commen
 
 #[test]
 fn only_the_named_rules_depend_on_the_dataflow_analysis() {
-    let Some(shellcheck) = std::env::var_os("RASP_PARITY_SHELLCHECK").map(PathBuf::from) else {
+    let Some(shellcheck) = official() else {
         return;
     };
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell/dataflow.sh");
@@ -124,14 +133,16 @@ fn only_the_named_rules_depend_on_the_dataflow_analysis() {
 
 #[test]
 fn scripts_beside_a_heavy_one_are_checked_as_if_it_were_light() {
-    let Some(shellcheck) = std::env::var_os("RASP_PARITY_SHELLCHECK").map(PathBuf::from) else {
+    let Some(shellcheck) = official() else {
         return;
     };
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let log = tools.path().join("runs.log");
     let stops_heavy = write(
         tools.path().join("shellcheck"),
         &format!(
-            "#!/bin/sh\nhold() {{\n  exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'\n}}\ncase \"$*\" in\n*worse.sh*) hold ;;\n*--extended-analysis=false*) ;;\n*heavy.sh*) hold ;;\nesac\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\necho \"$*\" >> '{}'\nhold() {{\n  exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'\n}}\ncase \"$*\" in\n*worse.sh*) hold ;;\n*--extended-analysis=false*) ;;\n*heavy.sh*) hold ;;\nesac\nexec '{}' \"$@\"\n",
+            log.display(),
             shellcheck.display()
         ),
     );
@@ -154,6 +165,7 @@ fn scripts_beside_a_heavy_one_are_checked_as_if_it_were_light() {
                 "#!/bin/sh\nname=1\ndie() { exit 1; }\n".to_owned(),
             ),
             (worse, "#!/bin/sh\necho worse\n".to_owned()),
+            ("uses.sh", format!("#!/bin/sh\n. ./{worse}\necho `date`\n")),
             (
                 "names.sh",
                 "#!/bin/sh\nfind . -name heavy.sh\necho $1 `date`\n".to_owned(),
@@ -178,7 +190,7 @@ fn scripts_beside_a_heavy_one_are_checked_as_if_it_were_light() {
             serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
         report
     };
-    for (other, stopped) in [("worse.sh", 2), ("mild.sh", 1)] {
+    for (other, stopped) in [("worse.sh", 3), ("mild.sh", 1)] {
         let light = lint(&shellcheck, 4096, other);
         let heavy = lint(&stops_heavy, 300, other);
         assert_eq!(texts(&light, "failed", "message"), [""; 0], "{light}");
@@ -190,14 +202,24 @@ fn scripts_beside_a_heavy_one_are_checked_as_if_it_were_light() {
             }),
             "{heavy}"
         );
+        assert_eq!(
+            failed.iter().any(|message| {
+                message.contains("could not lint uses.sh: a script that it sources was stopped")
+            }),
+            other == "worse.sh",
+            "{heavy}"
+        );
         assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2317"));
         assert_eq!(heavy["diagnostics"], light["diagnostics"]);
     }
+    let runs = std::fs::read_to_string(log).unwrap_or_else(|error| panic!("{error}"));
+    let again = |run: &&str| run.contains("--extended-analysis=false") && run.contains("worse.sh");
+    assert_eq!(runs.lines().filter(again).count(), 1, "{runs}");
 }
 
 #[test]
 fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
-    let Some(shellcheck) = std::env::var_os("RASP_PARITY_SHELLCHECK").map(PathBuf::from) else {
+    let Some(shellcheck) = official() else {
         return;
     };
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));

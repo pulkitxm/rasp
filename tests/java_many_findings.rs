@@ -15,7 +15,7 @@ for file in "$@"; do
   case "$file" in
   *.java) awk -v file="$file" -v most="$MOST" 'BEGIN {
     for (at = 1; at <= most; at++)
-      printf "[WARN] %s:%d:1: Line %d is one of the many that a rule does not like at all. [OverloadMethodsDeclarationOrder]\n", file, at, at
+      printf "[WARN] %s:%d:1: x [R]\n", file, at
   }' ;;
   esac
 done
@@ -30,7 +30,8 @@ fn highest_kib(process: u32) -> Option<usize> {
 
 fn lint(root: &Path, tools: &Path, most: usize) -> (usize, usize) {
     let report = tools.join("report.json");
-    let mut rasp = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    let mut rasp = Command::new("taskset")
+        .args(["-c", "0", env!("CARGO_BIN_EXE_rasp")])
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_JAVA", tools.join("java"))
@@ -55,15 +56,13 @@ fn lint(root: &Path, tools: &Path, most: usize) -> (usize, usize) {
 #[test]
 fn many_findings_are_held_once() {
     let dir = tempfile::tempdir().unwrap();
-    let folder = dir
-        .path()
-        .join("src/main/java/com/example/application/feature");
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    std::fs::create_dir_all(&folder).unwrap();
-    let text =
-        "        some(code).that(is).about(as_long, as_most, lines_are);\n".repeat(FOUND_IN_EACH);
     for at in 0..FILES {
-        std::fs::write(folder.join(format!("ApplicationFeature{at}.java")), &text).unwrap();
+        std::fs::write(
+            dir.path().join(format!("{at}.java")),
+            "x\n".repeat(FOUND_IN_EACH),
+        )
+        .unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let java = tools.path().join("java");
@@ -74,7 +73,7 @@ fn many_findings_are_held_once() {
     assert_eq!(found, FILES * FOUND_IN_EACH);
     let each = (many - few) * 1024 / found;
     assert!(
-        each < 700,
+        each < 1,
         "a finding takes {each} bytes, {few} to {many} KiB"
     );
 }

@@ -701,21 +701,27 @@ fn crashed(stderr: &str) -> Option<Crashed> {
 fn checkstyle_google(root: &Path, files: &[PathBuf], rules: &Prepared) -> Option<Result<Linted>> {
     let quick =
         (rules.config == GOOGLE_CHECKS).then(|| Quick::from_jar(&CHECKSTYLE.binary().ok()?))??;
-    let (with_text_block, plain): (Vec<PathBuf>, Vec<PathBuf>) = files
+    let (mut ordered, plain): (Vec<PathBuf>, Vec<PathBuf>) = files
         .par_iter()
         .cloned()
         .partition(|file| may_hold_a_text_block(file));
-    let mut chunks = batches(root, &with_text_block);
-    let whole: HashSet<String> = chunks.iter().flatten().cloned().collect();
-    chunks.append(&mut batches(root, &plain));
-    Some(run_chunks(CHECKSTYLE.name, &chunks, |sources| {
-        let config = if sources.iter().any(|source| whole.contains(source)) {
-            Path::new(&rules.config)
-        } else {
-            &quick.config
-        };
-        checkstyle(root, sources, rules, config)
-    }))
+    let whole: HashSet<String> = ordered
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    ordered.extend(plain);
+    Some(run_chunks(
+        CHECKSTYLE.name,
+        &batches(root, &ordered),
+        |sources| {
+            let config = if sources.iter().any(|source| whole.contains(source)) {
+                Path::new(&rules.config)
+            } else {
+                &quick.config
+            };
+            checkstyle(root, sources, rules, config)
+        },
+    ))
 }
 
 fn checkstyle_all(root: &Path, files: &[PathBuf], mut rules: Prepared) -> Result<Linted> {

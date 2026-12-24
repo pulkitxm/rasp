@@ -351,16 +351,31 @@ fn sourced_lines(text: &str) -> Vec<(usize, String)> {
     found
 }
 
+fn in_name(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '.' | '-' | '_')
+}
+
 fn names(source: &str, script: &str) -> bool {
-    let name = script.rsplit('/').next().unwrap_or(script);
-    let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_');
+    let (folder, name) = script.rsplit_once('/').unwrap_or(("", script));
     source.match_indices(name).any(|(at, _)| {
         let (before, rest) = source.split_at(at);
-        before.chars().next_back().is_none_or(edge)
-            && rest
-                .strip_prefix(name)
-                .is_some_and(|after| after.chars().next().is_none_or(edge))
+        let whole = rest
+            .strip_prefix(name)
+            .is_some_and(|after| !after.starts_with(in_name));
+        whole
+            && before.strip_suffix('/').map_or_else(
+                || !before.ends_with(in_name),
+                |before| may_be_folder(before, folder),
+            )
     })
+}
+
+fn may_be_folder(source: &str, folder: &str) -> bool {
+    let last = source.rsplit(|c| !in_name(c)).next().unwrap_or_default();
+    let variable = source
+        .strip_suffix(last)
+        .is_some_and(|before| before.ends_with('$'));
+    matches!(last, "" | "." | "..") || variable || folder.is_empty() || folder.ends_with(last)
 }
 
 fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
@@ -378,42 +393,40 @@ fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
     {
         linted.found = found;
     }
-    let mut runs = Vec::new();
-    if let Ok(found) = check(root, &rels, false) {
-        runs.push(found);
-    }
-    let together = !runs.is_empty();
+    let mut light = others.clone();
+    let mut left_out = Vec::new();
     for failure in &mut linted.failed {
-        if !together {
-            let with_others = [others.as_slice(), std::slice::from_ref(&failure.path)].concat();
-            let Ok(found) = check(root, &with_others, false) else {
-                continue;
-            };
-            runs.push(found);
-        }
-        let run = runs.last().into_iter().flatten();
-        let own = run.filter(|found| found.path == failure.path);
-        linted.found.extend(own.cloned());
+        let Ok(found) = check(root, std::slice::from_ref(&failure.path), false) else {
+            left_out.push(failure.path.clone());
+            continue;
+        };
+        light.push(failure.path.clone());
+        linted.found.extend(found);
         failure.reason = format!(
             "{} in its dataflow analysis, so {} were not fully checked",
             failure.reason,
             dataflow_rules()
         );
     }
-    check_sources(root, &others, runs, linted);
+    if !light.is_empty()
+        && let Ok(found) = check(root, &light, false)
+    {
+        check_sources(root, &others, &left_out, found, linted);
+    }
 }
 
-fn check_sources(root: &Path, others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) {
-    let mut runs = runs.into_iter();
-    let Some(mut followed) = runs.next() else {
-        return;
-    };
+fn check_sources(
+    root: &Path,
+    others: &[String],
+    left_out: &[String],
+    mut followed: Vec<Found>,
+    linted: &mut Linted,
+) {
     let others: BTreeSet<&str> = others.iter().map(String::as_str).collect();
-    followed.retain(|found| others.contains(found.path.as_str()));
-    for run in runs {
-        let places: BTreeSet<_> = run.iter().map(place).collect();
-        followed.retain(|found| places.contains(&place(found)));
-    }
+    let reaches_a_stopped_one = |found: &Found| {
+        found.rule == NOT_FOLLOWED && left_out.iter().any(|script| names(&found.message, script))
+    };
+    followed.retain(|found| !reaches_a_stopped_one(found));
     let places: BTreeSet<_> = followed.iter().map(place).collect();
     let mut apart: BTreeSet<String> = linted
         .found
@@ -455,10 +468,15 @@ fn check_sources(root: &Path, others: &[String], runs: Vec<Vec<Found>>, linted: 
         });
     }
     linted.found.retain(|found| {
-        !others.contains(found.path.as_str())
-            || (needs_dataflow(found) && !apart.contains(&found.path))
+        others.contains(found.path.as_str())
+            && needs_dataflow(found)
+            && !apart.contains(&found.path)
     });
-    followed.retain(|found| !needs_dataflow(found) || apart.contains(&found.path));
+    followed.retain(|found| {
+        !needs_dataflow(found)
+            || !others.contains(found.path.as_str())
+            || apart.contains(&found.path)
+    });
     linted.found.append(&mut followed);
     linted
         .failed
@@ -617,7 +635,18 @@ mod tests {
             assert!(reaches(text), "{text:?}");
         }
         for text in [
+            ". \"$LIB/set.sh\"",
+            ". \"${HOME}/set.sh\"",
+            ". ../lib/set.sh",
+            ". './my lib/set.sh'",
+            ". ./set.sh",
+        ] {
+            assert!(reaches(text), "{text:?}");
+        }
+        assert!(names("lib/set.sh", "set.sh"));
+        for text in [
             "",
+            ". other/set.sh",
             "find . -name set.sh",
             "./lib/set.sh",
             ". lib/reset.sh",
