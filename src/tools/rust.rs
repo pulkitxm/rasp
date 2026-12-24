@@ -595,6 +595,21 @@ fn left_out(
     ))
 }
 
+fn unfinished(
+    workspace: &Path,
+    online: bool,
+    output: &Output,
+    left: Option<unchecked::Left>,
+    explained: bool,
+) -> Option<Unfinished> {
+    let asked = left.as_ref().map(|left| &left.asked);
+    let crates = asked
+        .filter(|crates| !crates.is_empty())
+        .map(|crates| crates.iter().cloned().collect());
+    let reason = left_out(workspace, online, output, left, explained)?;
+    Some(Unfinished { reason, crates })
+}
+
 fn finding(rule: String, path: String, span: &Span, message: &Message) -> Found {
     Found {
         rule,
@@ -766,24 +781,13 @@ fn clippy(
             found.push(new);
         }
     }
-    if output.status.success() {
-        return Ok(Checked {
-            found,
-            unchecked: None,
-        });
+    if !output.status.success() {
+        built.failed(&String::from_utf8_lossy(&output.stderr));
+        let sources = wanted.iter().map(|path| root.join(path));
+        let left = unchecked::crates(program, workspace, online, &built, &run, sources);
+        fixes.unfinished = unfinished(workspace, online, &output, left, explained);
     }
-    built.failed(&String::from_utf8_lossy(&output.stderr));
-    let sources = wanted.iter().map(|path| root.join(path));
-    let left = unchecked::crates(program, workspace, online, &built, &run, sources);
-    let asked = left.as_ref().map(|left| left.asked.clone());
-    let unchecked = left_out(workspace, online, &output, left, explained);
-    if let Some(reason) = &unchecked {
-        let crates = asked.filter(|crates| !crates.is_empty());
-        fixes.unfinished = Some(Unfinished {
-            reason: reason.clone(),
-            crates: crates.map(BTreeSet::from_iter),
-        });
-    }
+    let unchecked = fixes.unfinished.as_ref().map(|left| left.reason.clone());
     Ok(Checked { found, unchecked })
 }
 
