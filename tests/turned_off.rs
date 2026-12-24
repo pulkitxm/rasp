@@ -287,3 +287,29 @@ fn a_workflow_is_checked_by_the_shellcheck_that_is_named_from_the_root() {
         assert_eq!(report["summary"]["complete"], wanted == 1, "{report}");
     }
 }
+
+#[test]
+fn a_file_that_is_no_script_of_the_project_is_not_followed() {
+    let project = Project::new(&[
+        (".gitignore", "made/\n"),
+        (
+            "lib/env.sh",
+            "#!/bin/sh\n. /dev/stdin\ngreeting=hi\nexport greeting\n",
+        ),
+        ("bin/tool.sh", "#!/bin/sh\necho hi\n"),
+        ("made/tool.sh", "name=me\n"),
+        (
+            "a.sh",
+            "#!/bin/sh\n. ./lib/env.sh\n. ./made/tool.sh\n. /dev/stdin\necho \"$greeting\" \"$name\"\n",
+        ),
+        ("rasp.toml", LIB_IS_OFF),
+    ]);
+    let wanted = [("a.sh", "shellcheck/SC1091"), ("a.sh", "shellcheck/SC2154")];
+    for _ in 0..2 {
+        let (code, report) = project.lint(&[]);
+        assert_eq!(code, Some(1), "{report}");
+        assert_eq!(found(&report), wanted, "{report}");
+        assert_eq!(report["diagnostics"][0]["line"], 3, "{report}");
+        assert_eq!(report["diagnostics"][2]["line"], 5, "{report}");
+    }
+}
