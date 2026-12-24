@@ -74,7 +74,9 @@ struct Around {
     room: f64,
     block: f64,
     size: f64,
+    least: f64,
     root: f64,
+    least_root: f64,
     capitals: bool,
     kept: bool,
     depth: usize,
@@ -159,6 +161,9 @@ impl Around {
         if value == "0" {
             return Some(0.0);
         }
+        if value.contains(".%") {
+            return None;
+        }
         units
             .iter()
             .find_map(|(unit, by)| Some(value.strip_suffix(unit)?.parse::<f64>().ok()? * by))
@@ -188,9 +193,14 @@ impl Around {
             return Some(self.size);
         }
         let before = ["bold", "bolder", "italic", "lighter", "normal", "oblique"];
-        let size = value.split_whitespace().find(|part| {
-            !before.contains(part) && number(part).is_none_or(|weight| weight < 1.0)
-        })?;
+        let mut parts = value
+            .split_whitespace()
+            .skip_while(|part| before.contains(part) || part.parse::<f64>().is_ok());
+        let size = parts.next()?;
+        let family = parts.next()?;
+        if family == "inherit" || family.starts_with('/') || size.ends_with('/') {
+            return None;
+        }
         self.font(size.split('/').next()?)
     }
 
@@ -199,6 +209,14 @@ impl Around {
             Some(0.0)
         } else {
             self.pixels(value)
+        }
+    }
+
+    const fn smallest(&self) -> Self {
+        Self {
+            size: self.least,
+            root: self.least_root,
+            ..*self
         }
     }
 
@@ -235,6 +253,15 @@ impl Around {
             "solid",
             "transparent",
         ];
+        let mut value = value.to_owned();
+        while let Some((before, rest)) = value.split_once('(') {
+            let (_, after) = rest.split_once(')')?;
+            let kind = before.rsplit(' ').next()?;
+            if !["hsl", "hsla", "rgb", "rgba"].contains(&kind) {
+                return None;
+            }
+            value = format!("{} {after}", before.strip_suffix(kind)?);
+        }
         let mut width = 5.0;
         for part in value.split_whitespace() {
             if part.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
@@ -258,6 +285,13 @@ impl Seen<'_> {
             .map(|given| given.value.as_str())
     }
 
+    fn kind(&self) -> String {
+        self.attr("type")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+    }
+
     fn always(&self, property: &str) -> bool {
         self.given
             .iter()
@@ -278,53 +312,73 @@ impl Seen<'_> {
             && self
                 .values("display")
                 .all(|value| matches!(value, "block" | "none"))
-            && self
-                .values("float")
-                .all(|value| matches!(value, "left" | "none" | "right"))
-            && WIDENING.iter().all(|name| {
-                self.attr(name)
-                    .is_none_or(|value| matches!(value.trim(), "0" | "1"))
-            })
+            && (self.value().name() != "img" || self.attr("align").is_none())
+            && WIDENING
+                .iter()
+                .all(|name| self.attr(name).is_none_or(|value| value.trim() == "0"))
     }
 
     fn text(&self, around: &Around) -> Option<Around> {
         let mut own = *around;
-        own.size = self
-            .most("font-size", |value| around.font(value))?
-            .max(self.most("font", |value| around.short_font(value))?);
-        if !(self.always("font-size") || self.always("font")) {
-            let by = match self.value().name() {
-                "h1" => 2.0,
-                "h2" => 1.5,
-                "h3" | "big" => 1.2,
-                _ => 1.0,
-            };
-            own.size = own.size.max(by * around.size);
+        let name = self.value().name();
+        let by = match name {
+            "h1" => 2.0,
+            "h2" => 1.5,
+            "h3" | "big" => 1.2,
+            _ => 1.0,
+        };
+        let is_a_field = matches!(name, "button" | "input" | "select" | "textarea");
+        let given = if name == "font" && self.attr("size").is_some() {
+            48.0
+        } else if is_a_field {
+            14.0
+        } else {
+            by * around.size
+        };
+        let settled = self.always("font-size") || self.always("font");
+        let mut sizes = Vec::new();
+        let mut least = Vec::new();
+        for (around, sizes) in [(around, &mut sizes), (&around.smallest(), &mut least)] {
+            for value in self.values("font-size") {
+                sizes.push(around.font(value)?);
+            }
+            for value in self.values("font") {
+                sizes.push(around.short_font(value)?);
+            }
         }
-        if self.value().name() == "font" && self.attr("size").is_some() {
-            own.size = own.size.max(48.0);
+        if !settled {
+            sizes.push(given.max(around.size));
+            least.push(around.least.min(13.0));
         }
-        if self.value().name() == "html" {
+        own.size = largest(sizes);
+        own.least = least.into_iter().fold(own.size, f64::min);
+        if name == "html" {
             own.root = own.size;
+            own.least_root = own.least;
         }
         own.capitals |= self.values("text-transform").any(|value| value != "none");
-        own.kept |= self.value().name() == "pre";
+        own.kept |= name == "pre";
         Some(own)
     }
 
     fn padding(&self, text: &Around) -> Option<f64> {
         let given = match self.value().name() {
             "ul" | "ol" | "menu" => 40.0,
-            "button" => 30.0,
-            "fieldset" => (2.0 * text.size).max(30.0),
-            "input" | "select" | "textarea" => 8.0,
+            "button" => 16.0,
+            "fieldset" => 1.5 * text.size,
+            "input" | "legend" | "select" | "textarea" => 4.0,
             _ => 0.0,
         };
         let given = if self.always("padding") { 0.0 } else { given };
-        let sum = self.most("padding", |value| text.sides(value))?
-            + self.most("padding-inline", |value| text.ends(value))?
-            + self.most("padding-left", |value| text.side(value))?
-            + self.most("padding-right", |value| text.side(value))?;
+        let sum = self.most("padding", |value| {
+            value
+                .split_whitespace()
+                .all(|part| part != "auto")
+                .then(|| text.sides(value))?
+        })? + self.most("padding-inline", |value| {
+            text.ends(value).filter(|_| !value.contains("auto"))
+        })? + self.most("padding-left", |value| text.pixels(value))?
+            + self.most("padding-right", |value| text.pixels(value))?;
         Some(f64::max(sum, given) + self.border(text)?)
     }
 
@@ -337,7 +391,12 @@ impl Seen<'_> {
                 .try_fold(0.0, |most, width| Some(f64::max(most, width?)))
                 .map(|width| 2.0 * width)
         };
-        Some(
+        let given = match self.value().name() {
+            "button" | "fieldset" | "hr" | "input" | "select" | "textarea" => 4.0,
+            _ => 0.0,
+        };
+        Some(f64::max(
+            given,
             self.most("border", both)?
                 + self.most("border-style", |_| Some(10.0))?
                 + self.most("border-width", widths)?
@@ -346,7 +405,7 @@ impl Seen<'_> {
                 + self.most("border-right", |value| text.line(value))?
                 + self.most("border-left-width", |value| text.line(value))?
                 + self.most("border-right-width", |value| text.line(value))?,
-        )
+        ))
     }
 
     fn margin(&self, text: &Around) -> Option<f64> {
@@ -354,6 +413,8 @@ impl Seen<'_> {
             "blockquote" | "figure" => 80.0,
             "dd" => 40.0,
             "body" => 16.0,
+            "fieldset" => 4.0,
+            "input" if matches!(self.kind().as_str(), "checkbox" | "radio") => 8.0,
             _ => 0.0,
         };
         let given = if self.always("margin") { 0.0 } else { given };
@@ -403,11 +464,8 @@ impl Seen<'_> {
 
     fn stands_in_line(&self) -> bool {
         self.attr("hidden").is_none()
-            && self
-                .attr("type")
-                .is_none_or(|kind| !kind.trim().eq_ignore_ascii_case("hidden"))
+            && self.kind() != "hidden"
             && self.values("display").next().is_none()
-            && self.values("float").all(|value| value == "none")
     }
 
     fn inner(&self, around: &Around, is_a_box: bool) -> Option<Around> {
@@ -424,16 +482,25 @@ impl Seen<'_> {
             Some(_) => self.attribute("width", &own)?,
             None => 0.0,
         };
-        let widest = largest(widths.iter().copied())
-            .min(self.limit(&own)?)
-            .max(attribute);
+        let widest = largest(widths).min(self.limit(&own)?).max(attribute);
         if widest + extra + margin > around.room {
             return None;
         }
-        let room = widths
+        let inside = if self.value().name() != "button"
+            && self
+                .values("box-sizing")
+                .all(|value| value == "content-box")
+        {
+            0.0
+        } else {
+            padding
+        };
+        let smallest = own.smallest();
+        let room = self
+            .widths(&smallest)?
             .into_iter()
-            .chain(self.limits(&own)?)
-            .map(|width| width - (padding - extra))
+            .chain(self.limits(&smallest)?)
+            .map(|width| width - inside)
             .fold(around.room - padding - margin, f64::min);
         Some(Around {
             room,
@@ -484,6 +551,7 @@ impl Walk<'_> {
             element
                 .attr(name)
                 .map_or(Some(20.0), number)
+                .filter(|count| *count >= 1.0)
                 .map(|count| (count + 4.0) * text.size)
         };
         match element.value().name() {
@@ -502,20 +570,17 @@ impl Walk<'_> {
                 ) + 60.0,
             ),
             "textarea" => count("cols").map(|width| 0.65 * width),
-            "input" => match element
-                .attr("type")
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase()
-                .as_str()
-            {
+            "input" => match element.kind().as_str() {
                 "hidden" => Some(0.0),
                 "checkbox" | "radio" => Some(30.0),
                 "button" | "reset" | "submit" => {
                     Some(text.letters(element.attr("value").unwrap_or("Submit")) + 30.0)
                 }
                 "image" => None,
-                _ => count("size").map(|width| 0.65 * width),
+                "" | "email" | "password" | "search" | "tel" | "text" | "url" => {
+                    count("size").map(|width| 0.65 * width)
+                }
+                _ => Some(280.0_f64.max(20.0 * text.size)),
             },
             _ => Some(10.0 * text.size),
         }
@@ -595,6 +660,9 @@ impl Walk<'_> {
         if !is_a_box && !SMALL.contains(&name) {
             return None;
         }
+        if around.kept && name == "button" {
+            return None;
+        }
         let inner = element.inner(around, is_a_box)?;
         let before = if element.stands_in_line() {
             0.0
@@ -648,7 +716,9 @@ pub(crate) fn fits_a_phone(
         room: PHONE,
         block: PHONE,
         size: 16.0,
+        least: 16.0,
         root: 16.0,
+        least_root: 16.0,
         capitals: far || plain.iter().any(|sheet| sheet.brings_fonts),
         kept: false,
         depth: 0,

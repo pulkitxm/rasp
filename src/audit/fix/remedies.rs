@@ -1770,7 +1770,8 @@ fn points_at_any(script: &Script) -> bool {
     script.matches(
         &POINTS,
         concat!(
-            r"\.children\b|\b(?:elementFromPoint|activeElement|composedPath)\b",
+            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|currentNode|addedNodes)\b",
+            r"|\bdocument\.all\b|\.(?:next|prev|siblings|parent|children)\(",
             r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
         ),
     ) || reaches_inside(script)
@@ -1795,7 +1796,9 @@ fn selects_tag(script: &str, name: &str) -> bool {
                 .flat_map(|selector| selector.as_str().split([' ', '>', '+', '~', ',', '(', ')']))
                 .any(|part| {
                     let tag = part.split(['.', '#', ':', '[']).next().unwrap_or_default();
-                    tag == "*" || tag.eq_ignore_ascii_case(name)
+                    tag == "*"
+                        || tag.eq_ignore_ascii_case(name)
+                        || part.starts_with(':') && part != ":root"
                 })
         })
 }

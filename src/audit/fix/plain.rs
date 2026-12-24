@@ -8,10 +8,12 @@ use super::styles::{
 
 pub(crate) const UNKNOWN: &str = "?";
 const NARROWEST: f64 = 320.0;
-const WIDEST: f64 = 500.0;
+const DESKTOP: f64 = 980.0;
 
-const MEASURED: [&str; 28] = [
+const MEASURED: [&str; 27] = [
+    UNKNOWN,
     "border",
+    "border-inline-width",
     "border-left",
     "border-left-width",
     "border-right",
@@ -19,26 +21,23 @@ const MEASURED: [&str; 28] = [
     "border-style",
     "border-width",
     "box-sizing",
+    "content",
     "display",
-    "float",
     "font",
     "font-size",
     "height",
     "margin",
+    "margin-inline",
     "margin-left",
     "margin-right",
     "max-width",
     "min-height",
     "padding",
+    "padding-inline",
     "padding-left",
     "padding-right",
     "text-transform",
     "width",
-    "border-inline-width",
-    "margin-inline",
-    "padding-inline",
-    "content",
-    UNKNOWN,
 ];
 
 const HARMLESS: [&str; 99] = [
@@ -166,10 +165,12 @@ pub(crate) struct Plain {
 fn is_harmless(name: &str, value: &str) -> bool {
     let value = value.trim_end_matches("!important").trim_end();
     match name {
-        "list-style" => !value.contains('('),
+        "list-style" => !value.contains(['(', '"', '\'']),
         "list-style-type" => {
             matches!(value, "circle" | "decimal" | "disc" | "none" | "square")
         }
+        "float" => value == "none",
+        "min-width" => value == "0",
         "position" => matches!(value, "relative" | "static"),
         "white-space" => matches!(value, "normal" | "pre-line" | "pre-wrap"),
         "word-break" => matches!(value, "break-all" | "break-word" | "normal"),
@@ -187,8 +188,19 @@ fn is_harmless(name: &str, value: &str) -> bool {
     }
 }
 
+fn has_an_odd_address(css: &str) -> bool {
+    css.to_ascii_lowercase().split("url(").skip(1).any(|rest| {
+        let address = rest.trim_start();
+        !address.starts_with(['"', '\''])
+            && address
+                .split(')')
+                .next()
+                .is_some_and(|address| address.contains(['"', '\'', '(']))
+    })
+}
+
 pub(crate) fn declared(body: &str, always: bool) -> Vec<Given> {
-    if body.contains("/*") || body.contains('\\') {
+    if body.contains("/*") || body.contains('\\') || has_an_odd_address(body) {
         return vec![Given {
             property: UNKNOWN,
             value: String::new(),
@@ -218,56 +230,45 @@ pub(crate) fn declared(body: &str, always: bool) -> Vec<Given> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Applies {
     Always,
     Maybe,
-    From(f64),
     Never,
 }
 
 fn applies(query: &str) -> Applies {
     let query = query.trim().to_ascii_lowercase();
-    if query.starts_with("not ") {
-        return Applies::Maybe;
-    }
     let mut found = Applies::Always;
-    for part in query.split(" and ").map(str::trim) {
+    for (at, part) in query.split(" and ").map(str::trim).enumerate() {
         let limit = |name: &str| {
             let part = part.strip_prefix('(')?.strip_suffix(')')?;
             let (known, value) = part.split_once(':')?;
-            (known.trim() == name).then(|| length(value))?
+            let value = value.trim();
+            if known.trim() != name || value.contains(char::is_whitespace) {
+                return None;
+            }
+            length(value)
         };
         let (least, most) = (limit("min-width"), limit("max-width"));
         match part {
-            "all" | "only screen" | "screen" => {}
-            "only print" | "print" => return Applies::Never,
-            _ if least.is_some_and(|width| width > WIDEST) => {
-                return Applies::From(least.unwrap_or_default());
-            }
+            "all" | "only screen" | "screen" if at == 0 => {}
+            "only print" | "print" if at == 0 => return Applies::Never,
+            _ if at == 0 && part.starts_with("not ") => return Applies::Maybe,
+            _ if least.is_some_and(|width| width > DESKTOP) => return Applies::Never,
             _ if least.is_some_and(|width| width <= NARROWEST)
-                || most.is_some_and(|width| width >= WIDEST) => {}
+                || most.is_some_and(|width| width >= DESKTOP) => {}
             _ => found = Applies::Maybe,
         }
     }
     found
 }
 
-fn fits_from(css: &str, from: f64) -> bool {
-    css.split(['{', '}', ';'])
-        .filter(|line| line.contains(':'))
-        .flat_map(|line| declared(line, false))
-        .all(|given| match given.property {
-            "max-width" => true,
-            "width" => {
-                given.value.ends_with('%')
-                    || length(&given.value).is_some_and(|width| width <= from)
-            }
-            property => property != UNKNOWN,
-        })
-}
-
 impl Plain {
     pub(crate) fn read(css: &str) -> Option<Self> {
+        if has_an_odd_address(css) {
+            return None;
+        }
         let mut plain = Self::default();
         plain.block(css, true, true)?;
         Some(plain)
@@ -303,15 +304,15 @@ impl Plain {
 
     fn rule(&mut self, prelude: &str, body: &str, always: bool, outside: bool) -> Option<()> {
         if let Some(query) = after_name(prelude, "@media") {
+            outside.then_some(())?;
             for query in split_top(query, b',') {
                 match applies(query) {
                     Applies::Always => self.block(body, always, false)?,
                     Applies::Maybe => self.block(body, false, false)?,
-                    Applies::From(width) => fits_from(body, width).then_some(())?,
                     Applies::Never => {}
                 }
             }
-            return outside.then_some(());
+            return Some(());
         }
         if after_name(prelude, "@font-face").is_some() {
             self.brings_fonts = true;
@@ -336,28 +337,35 @@ impl Plain {
     }
 
     fn add(&mut self, text: &str, given: &[Given]) -> Option<()> {
-        let part = [":after", ":before", ":first-letter", ":first-line"];
-        if text.contains("::") || part.iter().any(|part| text.ends_with(part)) {
-            return given
-                .iter()
-                .all(|given| match given.property {
+        let drawn = [":after", ":before"]
+            .iter()
+            .any(|part| text.ends_with(part));
+        if drawn || text.contains("::") {
+            let element = text.rsplit_once(':')?.0.trim_end_matches(':');
+            if !element.trim().is_empty() && Selector::parse(&without_states(element)).is_err() {
+                return None;
+            }
+            return drawn.then_some(()).filter(|()| {
+                given.iter().all(|given| match given.property {
                     "content" => matches!(given.value.as_str(), "\"\"" | "''" | "none" | "normal"),
                     "display" => matches!(given.value.as_str(), "block" | "none" | "table"),
                     "box-sizing" => true,
                     _ => false,
                 })
-                .then_some(());
+            });
         }
-        if text.contains('\\') {
+        if text.contains('\\') || text.contains("[open") {
             return None;
         }
         let plain = without_states(text);
         let selector = Selector::parse(&plain).ok()?;
         let same = plain == text;
-        self.by_key
-            .entry(key_of(&plain))
-            .or_default()
-            .push(self.rules.len());
+        let key = if text.contains(['"', '\'']) {
+            Key::Anywhere
+        } else {
+            key_of(&plain)
+        };
+        self.by_key.entry(key).or_default().push(self.rules.len());
         self.rules.push(Rule {
             selector,
             given: given
@@ -394,25 +402,23 @@ mod tests {
 
     #[test]
     fn a_query_applies_to_every_phone_to_some_or_from_a_width() {
-        let kind = |query: &str| match applies(query) {
-            Applies::Always => "always",
-            Applies::Maybe => "maybe",
-            Applies::From(_) => "from",
-            Applies::Never => "never",
-        };
         for (query, expected) in [
-            ("screen", "always"),
-            (" only screen and (max-width: 600px)", "always"),
-            ("(min-width:20em)", "always"),
-            ("(max-width:400px)", "maybe"),
-            ("(min-width:400px)", "maybe"),
-            ("(min-width:48em)", "from"),
-            ("not all and (min-width:600px)", "maybe"),
-            ("(width >= 600px)", "maybe"),
-            ("(prefers-color-scheme:dark)", "maybe"),
-            ("print", "never"),
+            ("screen", Applies::Always),
+            (" only screen and (max-width: 1000px)", Applies::Always),
+            ("only screen and (max-width: 600px)", Applies::Maybe),
+            ("(min-width:1000px)", Applies::Never),
+            ("(min-width:0) and screen", Applies::Maybe),
+            ("(min-width:20em)", Applies::Always),
+            ("(max-width:400px)", Applies::Maybe),
+            ("(min-width:400px)", Applies::Maybe),
+            ("(min-width:48em)", Applies::Maybe),
+            ("not all and (min-width:600px)", Applies::Maybe),
+            ("(width >= 600px)", Applies::Maybe),
+            ("(prefers-color-scheme:dark)", Applies::Maybe),
+            ("print", Applies::Never),
+            ("(max-width:900 px)", Applies::Maybe),
         ] {
-            assert_eq!(kind(query), expected, "{query}");
+            assert_eq!(applies(query), expected, "{query}");
         }
     }
 
@@ -422,6 +428,7 @@ mod tests {
         assert!(is_harmless("position", "static !important"));
         assert!(!is_harmless("position", "absolute"));
         assert!(!is_harmless("list-style", "inside url(a.png)"));
+        assert!(!is_harmless("list-style", "inside 'wide'"));
     }
 
     #[test]
@@ -437,8 +444,13 @@ mod tests {
             (".\\31 0{ width:9px }", false),
             ("p::after{ content:'x' }", false),
             ("p::after{ content:'' }", true),
+            ("p,p::-moz-x{ width:9px }", false),
+            ("p[open]{ width:9px }", false),
+            ("p{ background:url(o'b.png);width:9px }", false),
         ] {
             assert_eq!(Plain::read(css).is_some(), plain, "{css}");
         }
+        let deep = "@media printx{".repeat(20_000) + "p{ width:9px }" + &"}".repeat(20_000);
+        assert!(Plain::read(&deep).is_none(), "too deep");
     }
 }

@@ -11,7 +11,7 @@ use super::assets::without_comments;
 use super::length::{closing, is_length};
 use super::plain::Plain;
 
-const TRACKED: [&str; 55] = [
+const TRACKED: [&str; 45] = [
     "align-items",
     "align-self",
     "all",
@@ -30,13 +30,8 @@ const TRACKED: [&str; 55] = [
     "display",
     "flex",
     "flex-basis",
-    "flex-direction",
-    "flex-flow",
     "flex-grow",
     "flex-shrink",
-    "flex-wrap",
-    "grid-template",
-    "grid-template-columns",
     "height",
     "image-orientation",
     "inline-size",
@@ -50,10 +45,8 @@ const TRACKED: [&str; 55] = [
     "min-height",
     "min-inline-size",
     "min-width",
-    "object-fit",
     "object-view-box",
     "overflow",
-    "overflow-wrap",
     "overflow-x",
     "overflow-y",
     "padding",
@@ -61,10 +54,7 @@ const TRACKED: [&str; 55] = [
     "place-self",
     "position",
     "visibility",
-    "white-space",
     "width",
-    "word-break",
-    "word-wrap",
     "writing-mode",
     "zoom",
 ];
@@ -87,52 +77,6 @@ pub(crate) const ALIGNS: [&str; 14] = [
 ];
 
 const DEEPEST: usize = 50;
-const MOBILE_WIDTH: f64 = 412.0;
-const DESKTOP_WIDTH: f64 = 1350.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Screens {
-    mobile: bool,
-    desktop: bool,
-    every: bool,
-}
-
-impl Screens {
-    const ALL: Self = Self {
-        mobile: true,
-        desktop: true,
-        every: true,
-    };
-
-    const NONE: Self = Self {
-        mobile: false,
-        desktop: false,
-        every: false,
-    };
-
-    const SOMETIMES: Self = Self {
-        mobile: true,
-        desktop: true,
-        every: false,
-    };
-
-    const fn and(self, other: Self) -> Self {
-        Self {
-            mobile: self.mobile && other.mobile,
-            desktop: self.desktop && other.desktop,
-            every: self.every && other.every,
-        }
-    }
-
-    const fn or(self, other: Self) -> Self {
-        Self {
-            mobile: self.mobile || other.mobile,
-            desktop: self.desktop || other.desktop,
-            every: self.every || other.every,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Declaration {
     property: &'static str,
@@ -144,7 +88,7 @@ struct Rule {
     text: Option<Box<str>>,
     selector: Selector,
     declarations: Arc<[Declaration]>,
-    screens: Screens,
+    always: bool,
     settles_here: Option<bool>,
 }
 
@@ -230,46 +174,10 @@ pub(crate) fn length(value: &str) -> Option<f64> {
     })
 }
 
-fn feature_matches(feature: &str, width: f64) -> Option<bool> {
-    let (name, value) = feature.split_once(':')?;
-    let limit = length(value)?;
-    match name.trim() {
-        "min-width" => Some(width >= limit),
-        "max-width" => Some(width <= limit),
-        _ => None,
-    }
-}
-
 fn only_print(query: &str) -> bool {
     query.split(',').all(|part| {
         let part = part.trim().to_ascii_lowercase();
         part.starts_with("print") || part.starts_with("only print")
-    })
-}
-
-fn query_matches(query: &str, width: f64) -> bool {
-    if only_print(query) {
-        return false;
-    }
-    query
-        .trim()
-        .to_ascii_lowercase()
-        .split(" and ")
-        .map(|part| part.trim().trim_matches(['(', ')']))
-        .filter_map(|feature| feature_matches(feature, width))
-        .all(|matches| matches)
-}
-
-fn screens_of(query: &str) -> Screens {
-    if matches!(query.trim(), "" | "all" | "screen") {
-        return Screens::ALL;
-    }
-    query.split(',').fold(Screens::NONE, |found, query| {
-        found.or(Screens {
-            mobile: query_matches(query, MOBILE_WIDTH),
-            desktop: query_matches(query, DESKTOP_WIDTH),
-            every: false,
-        })
     })
 }
 
@@ -597,13 +505,13 @@ impl Sheet {
     pub(crate) fn parse(css: &str) -> Self {
         let mut sheet = Self::default();
         let clean = without_comments(css.trim_start_matches('\u{feff}'));
-        sheet.block(&clean, Screens::ALL, None);
+        sheet.block(&clean, true, None);
         sheet.partly |= !is_balanced(&clean);
         sheet.text = clean;
         sheet
     }
 
-    fn block(&mut self, css: &str, screens: Screens, parent: Option<&str>) {
+    fn block(&mut self, css: &str, always: bool, parent: Option<&str>) {
         let bytes = css.as_bytes();
         let mut from = 0;
         let mut at = 0;
@@ -624,7 +532,7 @@ impl Sheet {
                     let prelude = css.get(from..at).unwrap_or_default().trim();
                     let body = css.get(at + 1..end).unwrap_or_default();
                     self.blocks += 1;
-                    self.rule(prelude, body, screens, parent);
+                    self.rule(prelude, body, always, parent);
                     at = end + 1;
                     from = at;
                 }
@@ -657,13 +565,14 @@ impl Sheet {
         self.imports.push(target.to_owned());
     }
 
-    fn rule(&mut self, prelude: &str, body: &str, screens: Screens, parent: Option<&str>) {
+    fn rule(&mut self, prelude: &str, body: &str, always: bool, parent: Option<&str>) {
         if parent.is_none() && split_top(prelude, b';').len() > 1 {
             return;
         }
         if let Some(query) = after_name(prelude, "@media") {
             if !only_print(query) {
-                self.inside(body, screens.and(screens_of(query)), parent);
+                let everywhere = matches!(query.trim(), "" | "all" | "screen");
+                self.inside(body, always && everywhere, parent);
             }
             return;
         }
@@ -676,11 +585,11 @@ impl Sheet {
             match name.as_str() {
                 "layer" => {
                     self.partly |= !is_a_layer(prelude);
-                    self.inside(body, screens, parent);
+                    self.inside(body, always, parent);
                 }
                 "supports" | "container" | "scope" | "document" | "-moz-document"
                 | "starting-style" => {
-                    self.inside(body, screens.and(Screens::SOMETIMES), parent);
+                    self.inside(body, false, parent);
                 }
                 "keyframes" | "-webkit-keyframes" => self.moves(rest, body),
                 _ => {}
@@ -692,7 +601,7 @@ impl Sheet {
             |parent| nested(parent, prelude),
         );
         match selector {
-            Some(selector) => self.inside(body, screens, Some(&selector)),
+            Some(selector) => self.inside(body, always, Some(&selector)),
             None => self.partly = true,
         }
     }
@@ -715,7 +624,7 @@ impl Sheet {
         }
     }
 
-    fn inside(&mut self, body: &str, screens: Screens, selector: Option<&str>) {
+    fn inside(&mut self, body: &str, always: bool, selector: Option<&str>) {
         let nested = body.contains('{');
         if nested && self.depth >= DEEPEST {
             self.partly = true;
@@ -723,7 +632,7 @@ impl Sheet {
         }
         if nested {
             self.depth += 1;
-            self.block(body, screens, selector);
+            self.block(body, always, selector);
             self.depth -= 1;
         }
         let Some(selector) = selector else {
@@ -739,18 +648,14 @@ impl Sheet {
         if found.is_empty() {
             return;
         }
-        let screens = if may_be_dropped(selector) {
-            screens.and(Screens::SOMETIMES)
-        } else {
-            screens
-        };
+        let always = always && !may_be_dropped(selector);
         let found: Arc<[Declaration]> = found.into();
         for part in split_top(selector, b',') {
-            self.add(part.trim(), &found, screens);
+            self.add(part.trim(), &found, always);
         }
     }
 
-    fn add(&mut self, text: &str, found: &Arc<[Declaration]>, screens: Screens) {
+    fn add(&mut self, text: &str, found: &Arc<[Declaration]>, always: bool) {
         if text.contains("::") || [":before", ":after"].iter().any(|p| text.ends_with(p)) {
             return;
         }
@@ -787,10 +692,7 @@ impl Sheet {
             selector,
             declarations: Arc::clone(found),
             settles_here,
-            screens: Screens {
-                every: screens.every && plain == text,
-                ..screens
-            },
+            always: always && plain == text,
         });
         match key_of(&plain) {
             Key::Id(id) => self.by_id.entry(id).or_default(),
@@ -1234,7 +1136,7 @@ impl Styles {
             return false;
         }
         self.rules(element)
-            .filter(|rule| rule.screens.every)
+            .filter(|rule| rule.always)
             .flat_map(|rule| rule.declarations.iter())
             .any(|declaration| declaration.property == property && is_length(&declaration.value))
             || declarations(element.attr("style").unwrap_or_default())
@@ -1249,7 +1151,7 @@ impl Styles {
         sets(&declarations(element.attr("style").unwrap_or_default()))
             || self
                 .rules(element)
-                .any(|rule| rule.screens.every && sets(&rule.declarations))
+                .any(|rule| rule.always && sets(&rule.declarations))
     }
 
     pub(crate) fn shifts(&self) -> bool {
@@ -1269,7 +1171,7 @@ impl Styles {
             && !self
                 .rules(element)
                 .filter(|rule| {
-                    rule.screens.every
+                    rule.always
                         && rule.declarations.iter().any(|declaration| {
                             declaration.property == property && is_length(&declaration.value)
                         })

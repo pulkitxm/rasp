@@ -4815,123 +4815,193 @@ fn a_menu_button_keeps_a_size_safe_and_a_new_place_or_sheet_does_not() {
     }
 }
 
+fn gets_a_viewport(body: &str) -> bool {
+    let page = format!(
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/200.png", png(200, 200));
+    write(dir.path(), "site/big.png", png(900, 200));
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    read(dir.path(), "site/index.html").contains("name=\"viewport\"")
+}
+
+fn phone(rules: &str, body: &str) -> String {
+    format!("<style>@media (max-width:600px){{p{{color:red}}}}{rules}</style>{body}")
+}
+
+#[test]
+fn a_page_that_is_known_to_fit_a_phone_gets_a_viewport() {
+    let line = "x".repeat(20) + " " + &"y ".repeat(40);
+    let spaced = "<a href=\"/\">Products</a> ".repeat(8);
+    let picture = "<img src=\"200.png\" alt=\"x\" width=\"200\" height=\"200\">";
+    for body in [
+        ("<p>Some text</p>".to_owned()),
+        (format!("{picture} {picture} {picture}")),
+        (format!("<ul><li>One<li>{picture}</ul>")),
+        (format!("<nav>{spaced}</nav>")),
+        (format!("<pre>short\nlines</pre><p>{line}</p>")),
+        ("<input size=\"20\" aria-label=\"x\">".to_owned()),
+        ("<p>\u{6f22}\u{5b57}</p>".repeat(30)),
+        (phone("p{ width:50%;padding:20px }", "<p>A word</p>")),
+        (
+            "<style>body{ font:16px/1.5 Arial;max-width:800px;margin:0 auto;padding:0 20px }a:hover{ color:red }</style><p>A <a href=\"/\">word</a></p>".to_owned()),
+        (
+            phone("@media (min-width:1000px){p{ width:700px }}", "<p>A word</p>")),
+        (phone(".a::after{ content:'';display:table;clear:both }", "<p class=\"a\">x</p>")),
+        ("<svg width=\"40\" height=\"40\"></svg>".to_owned()),
+        (
+            phone("p{ font:14px Verdana,sans-serif;border:1px solid rgba(0,0,0,.1) }", "<p>A word</p>")),
+        (
+            phone("img{ max-width:100% }", "<img src=\"big.png\" alt=\"x\">")),
+    ] {
+        assert!(gets_a_viewport(&body), "{body}");
+    }
+}
+
 #[test]
 fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
     let line = "x".repeat(20) + " " + &"y ".repeat(40);
     let links = "<a href=\"/\">Products</a>".repeat(8);
     let spaced = "<a href=\"/\">Products</a> ".repeat(8);
     let picture = "<img src=\"200.png\" alt=\"x\" width=\"200\" height=\"200\">";
-    let phone = |rules: &str, body: &str| {
-        format!("<style>@media (max-width:600px){{p{{color:red}}}}{rules}</style>{body}")
-    };
-    let mut cases = vec![
-        ("<p>Some text</p>".to_owned(), true),
-        (format!("{picture} {picture} {picture}"), true),
-        (format!("<ul><li>One<li>{picture}</ul>"), true),
-        (format!("<nav>{spaced}</nav>"), true),
-        (format!("<pre>short\nlines</pre><p>{line}</p>"), true),
-        ("<input size=\"20\" aria-label=\"x\">".to_owned(), true),
-        ("<p>\u{6f22}\u{5b57}</p>".repeat(30), true),
-        (phone("p{ width:50%;padding:20px }", "<p>A word</p>"), true),
-        (
-            "<style>body{ font:16px/1.5 Arial;max-width:800px;margin:0 auto;padding:0 20px }a:hover{ color:red }</style><p>A <a href=\"/\">word</a></p>".to_owned(),
-            true,
+    for body in [
+        "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
+        format!("<table><tr><td>{picture}</td><td>{picture}</td></tr></table>"),
+        format!("<pre>{line}</pre>"),
+        format!("<pre><code style=\"overflow-x:auto\">{line}</code></pre>"),
+        format!("<div style=\"overflow:hidden\"><pre>{line}</pre></div>"),
+        format!("<nav>{links}</nav>"),
+        format!("<nav style=\"white-space:nowrap\">{spaced}</nav>"),
+        format!("<nobr>{picture}{picture}</nobr>"),
+        format!("<h2>{}</h2>", "Long".repeat(8)),
+        "<h2>10&nbsp;000&nbsp;kilometres&nbsp;of&nbsp;open&nbsp;road</h2>".to_owned(),
+        "<input size=\"60\" aria-label=\"x\">".to_owned(),
+        "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
+        "<div style=\"width:380px\">x</div>".to_owned(),
+        "<iframe src=\"about:blank\" title=\"x\"></iframe>".to_owned(),
+        "<my-shop>x</my-shop>".to_owned(),
+        "<img src=\"big.png\" alt=\"x\">".to_owned(),
+        "<img src=\"gone.png\" alt=\"x\">".to_owned(),
+        "<canvas id=\"c\"></canvas><script>c.width=640</script>".to_owned(),
+        "<p id=\"b\">x</p><script>b.style.width='700px'</script>".to_owned(),
+        "<svg viewBox=\"0 0 900 100\" height=\"100\"></svg>".to_owned(),
+        "<p style=\"color:red;/* wide */width:700px\">x</p>".to_owned(),
+        "<p>{{ content }}</p>".to_owned(),
+        format!("<pre>{}</pre>", "<button>Products</button>".repeat(10)),
+        "<p style=\"background:url(o'b.png);width:700px\">x</p>".to_owned(),
+        "<img src=\"200.png\" alt=\"x\" width=\"300\" hspace=\"60\">".to_owned(),
+        "<img src=\"200.png\" alt=\"x\" width=\"200\" align=\"left\"><pre>let a = </pre>"
+            .to_owned(),
+    ] {
+        assert!(!gets_a_viewport(&body), "{body}");
+    }
+}
+
+#[test]
+fn a_viewport_needs_a_yes_when_a_style_may_make_the_page_wider() {
+    let spaced = "<a href=\"/\">Products</a> ".repeat(8);
+    for body in [
+        phone("nav{ display:flex }", &format!("<nav>{spaced}</nav>")),
+        phone("p{ display:grid }", "<p>x</p>"),
+        phone("p{ width:100%;padding:20px }", "<p>x</p>"),
+        phone("p{ margin-right:-20px }", "<p>x</p>"),
+        phone("p{ position:absolute }", "<p>x</p>"),
+        phone("p{ width:var(--w) }", "<p>x</p>"),
+        phone("p{ font-size:60px }", "<p>Documentation</p>"),
+        phone("p{ width:20% }", "<p>Documentation</p>"),
+        phone("p::before{ width:700px }", "<p>x</p>"),
+        phone(
+            "p:hover img{ max-width:98% }",
+            "<p><img src=\"big.png\" alt=\"x\"></p>",
         ),
-        (
-            phone("@media (min-width:768px){p{ width:700px }}", "<p>A word</p>"),
-            true,
+        phone("p{ white-space:nowrap }", "<p>x</p>"),
+        phone("p{ position:relative;inset:0 0 0 40px }", "<p>x</p>"),
+        phone("p{ some-new-property:1px }", "<p>x</p>"),
+        phone("p{ width:300px;aspect-ratio:4/1 }", "<p>x</p>"),
+        phone("p{ border-width:0 200px }", "<p>x</p>"),
+        phone("p{ padding-inline:350px 0 }", "<p>x</p>"),
+        phone("p{ max-width:initial }", "<p>x</p>"),
+        phone("p::before{ content:url(big.png) }", "<p>x</p>"),
+    ] {
+        assert!(!gets_a_viewport(&body), "{body}");
+    }
+}
+
+#[test]
+fn a_viewport_needs_a_yes_when_a_style_is_not_known_to_fit() {
+    for body in [
+        phone(
+            "br{ display:none }",
+            "<h1>Accommodation<br>Recommendations</h1>",
         ),
-        (phone(".a::after{ content:'';display:table;clear:both }", "<p class=\"a\">x</p>"), true),
-        ("<svg width=\"40\" height=\"40\"></svg>".to_owned(), true),
-        (
-            phone("img{ max-width:100% }", "<img src=\"big.png\" alt=\"x\">"),
-            true,
+        phone("@media (max-width:380px){p{ width:700px }}", "<p>x</p>"),
+        phone(
+            "@media not all and (min-width:600px){p{ width:700px }}",
+            "<p>x</p>",
         ),
-    ];
-    cases.extend(
-        [
-            "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
-            format!("<table><tr><td>{picture}</td><td>{picture}</td></tr></table>"),
-            format!("<pre>{line}</pre>"),
-            format!("<pre><code style=\"overflow-x:auto\">{line}</code></pre>"),
-            format!("<div style=\"overflow:hidden\"><pre>{line}</pre></div>"),
-            format!("<nav>{links}</nav>"),
-            format!("<nav style=\"white-space:nowrap\">{spaced}</nav>"),
-            format!("<nobr>{picture}{picture}</nobr>"),
-            format!("<h2>{}</h2>", "Long".repeat(8)),
-            "<h2>10&nbsp;000&nbsp;kilometres&nbsp;of&nbsp;open&nbsp;road</h2>".to_owned(),
-            "<input size=\"60\" aria-label=\"x\">".to_owned(),
-            "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
-            "<div style=\"width:380px\">x</div>".to_owned(),
-            "<iframe src=\"about:blank\" title=\"x\"></iframe>".to_owned(),
-            "<my-shop>x</my-shop>".to_owned(),
-            "<img src=\"big.png\" alt=\"x\">".to_owned(),
-            "<img src=\"gone.png\" alt=\"x\">".to_owned(),
-            "<canvas id=\"c\"></canvas><script>c.width=640</script>".to_owned(),
-            "<p id=\"b\">x</p><script>b.style.width='700px'</script>".to_owned(),
-            phone("nav{ display:flex }", &format!("<nav>{spaced}</nav>")),
-            phone("p{ display:grid }", "<p>x</p>"),
-            phone("p{ width:100%;padding:20px }", "<p>x</p>"),
-            phone("p{ margin-right:-20px }", "<p>x</p>"),
-            phone("p{ position:absolute }", "<p>x</p>"),
-            phone("p{ width:var(--w) }", "<p>x</p>"),
-            phone("p{ font-size:60px }", "<p>Documentation</p>"),
-            phone("p{ width:20% }", "<p>Documentation</p>"),
-            phone("p::before{ width:700px }", "<p>x</p>"),
-            phone(
-                "p:hover img{ max-width:98% }",
-                "<p><img src=\"big.png\" alt=\"x\"></p>",
-            ),
-            phone("p{ white-space:nowrap }", "<p>x</p>"),
-            phone("p{ position:relative;inset:0 0 0 40px }", "<p>x</p>"),
-            phone("p{ some-new-property:1px }", "<p>x</p>"),
-            phone("p{ width:300px;aspect-ratio:4/1 }", "<p>x</p>"),
-            phone("p{ border-width:0 200px }", "<p>x</p>"),
-            phone("p{ padding-inline:350px 0 }", "<p>x</p>"),
-            phone("p{ max-width:initial }", "<p>x</p>"),
-            phone("p::before{ content:url(big.png) }", "<p>x</p>"),
-            phone(
-                "br{ display:none }",
-                "<h1>Accommodation<br>Recommendations</h1>",
-            ),
-            phone("@media (max-width:380px){p{ width:700px }}", "<p>x</p>"),
-            phone(
-                "@media not all and (min-width:600px){p{ width:700px }}",
-                "<p>x</p>",
-            ),
-            phone("@media (min-width:600px){p{ width:960px }}", "<p>x</p>"),
-            phone("@supports (color:red){p{ width:700px }}", "<p>x</p>"),
-            phone("p{b{ width:700px }}", "<p><b>x</b></p>"),
-            phone(
-                "@font-face{ font-family:X;src:url(x.woff2) }",
-                "<h1>Documentation</h1>",
-            ),
-            phone(
-                "img{ width:auto;height:auto }",
-                "<img src=\"big.png\" alt=\"x\" width=\"200\" height=\"44\">",
-            ),
-            "<svg viewBox=\"0 0 900 100\" height=\"100\"></svg>".to_owned(),
-            "<p style=\"color:red;/* wide */width:700px\">x</p>".to_owned(),
-            "<p>{{ content }}</p>".to_owned(),
-            "<img src=\"200.png\" alt=\"x\" width=\"300\" hspace=\"60\">".to_owned(),
-        ]
-        .map(|body| (body, false)),
-    );
-    for (body, safe) in cases {
-        let page = format!(
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
-        );
-        let dir = project(&[("site/index.html", &page)]);
-        write(dir.path(), "site/200.png", png(200, 200));
-        write(dir.path(), "site/big.png", png(900, 200));
-        track(dir.path());
-        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), "site/index.html").contains("name=\"viewport\""),
-            safe,
-            "{body}: {}",
-            said(&output)
-        );
+        phone("@media (min-width:600px){p{ width:960px }}", "<p>x</p>"),
+        phone("@supports (color:red){p{ width:700px }}", "<p>x</p>"),
+        phone("p{b{ width:700px }}", "<p><b>x</b></p>"),
+        phone(
+            "@font-face{ font-family:X;src:url(x.woff2) }",
+            "<h1>Documentation</h1>",
+        ),
+        phone(
+            "img{ width:auto;height:auto }",
+            "<img src=\"big.png\" alt=\"x\" width=\"200\" height=\"44\">",
+        ),
+        phone(
+            "*{ box-sizing:border-box }body{ margin:0 }input{ width:100%;padding:10px }",
+            "<input type=\"checkbox\" aria-label=\"x\">",
+        ),
+        phone(
+            "body{ margin:0 }input{ width:100%;padding:0 }",
+            "<input aria-label=\"x\">",
+        ),
+        phone("body{ margin:0 }hr{ width:100% }", "<hr>"),
+        phone(
+            "body{ margin:0 }fieldset{ padding:0;width:100% }",
+            "<fieldset>x</fieldset>",
+        ),
+        phone(
+            "html{ font-size:62.5% }",
+            "<input size=\"45\" aria-label=\"x\">",
+        ),
+        phone(
+            "p{ font-size:0 }",
+            "<p><input size=\"60\" aria-label=\"x\"></p>",
+        ),
+        phone(
+            "details[open] p{ width:700px }",
+            "<details><summary>x</summary><p>x</p></details>",
+        ),
+        phone(
+            "p{ margin-left:240px }",
+            "<p><input type=\"number\" size=\"3\" aria-label=\"x\"></p>",
+        ),
+        phone(
+            "ul{ padding:auto }",
+            "<ul><li><img src=\"200.png\" alt=\"x\" width=\"330\"></ul>",
+        ),
+        phone(
+            "p{ font-size:20px }.a{ font-size:10px;width:10em;float:right }",
+            "<p class=\"a\"><b style=\"font-size:20px\">Documentation</b></p>",
+        ),
+        phone("p{ overflow:hidden }b{ float:left }", "<b>x</b><p>x</p>"),
+        phone(
+            "@media (max-width:700px){img{ max-width:100% }}",
+            "<img src=\"big.png\" alt=\"x\">",
+        ),
+        phone("@media (min-width:700px){p{ display:flex }}", "<p>x</p>"),
+        phone(
+            "input{ font-size:20px }",
+            "<input type=\"file\" aria-label=\"x\">",
+        ),
+        phone("h1{ font:14px/1.5 }", "<h1>Accommodationsandthings</h1>"),
+    ] {
+        assert!(!gets_a_viewport(&body), "{body}");
     }
 }
 
@@ -4968,6 +5038,13 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             "for(const i of document.querySelector(\"main\").children)i.src=u",
             false,
         ),
+        ("", "$(\"h1\").next().attr(\"src\",u)", false),
+        (
+            "",
+            "document.querySelector(\"main > :first-child\").src=u",
+            false,
+        ),
+        ("", "document.elementsFromPoint(1,1)[0].src=u", false),
         (
             "",
             "function next(b){const i=b.previousElementSibling;i.src=u}",
