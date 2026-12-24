@@ -599,13 +599,13 @@ impl Tree {
             (_, Some(above)) => above,
             (_, None) => Arc::clone(&self.fallback),
         };
-        drop(
+        Ok(Arc::clone(
             self.homes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(dir.as_os_str().to_owned(), Arc::clone(&home)),
-        );
-        Ok(home)
+                .entry(dir.as_os_str().to_owned())
+                .or_insert(home),
+        ))
     }
 
     fn inside(&self, dir: &Path) -> bool {
