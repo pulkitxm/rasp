@@ -9,9 +9,9 @@ use oxc_css_parser::{
         InterpolableStr, LessImportOptions, LessImportPrelude, MediaCondition,
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
         MediaFeatureName, MediaInParens, MediaInParensKind, MediaQuery, MediaQueryList,
-        NamespacePreludeUri, SassAtRootKind, SimpleBlock, SupportsAnd, SupportsCondition,
-        SupportsConditionKind, SupportsInParens, SupportsInParensKind, SupportsNot, SupportsOr,
-        TokenSeq, UnknownAtRulePrelude,
+        NamespacePreludeUri, SassAtRootKind, SelectorList, SimpleBlock, SupportsAnd,
+        SupportsCondition, SupportsConditionKind, SupportsInParens, SupportsInParensKind,
+        SupportsNot, SupportsOr, TokenSeq, UnknownAtRulePrelude,
     },
     token::{Token, TokenWithSpan},
 };
@@ -31,7 +31,7 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, scss, selector, statement,
+        CssFormatter, format_with, has_comments_between, is_glued, scss, selector, statement,
         value::{self, ValueContext},
         write_maybe_lowercase,
     },
@@ -512,23 +512,11 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         | AtRulePrelude::PositionTry(ident)
         | AtRulePrelude::ScrollTimeline(ident) => value::write_verbatim(to_span(ident.span()), f),
         AtRulePrelude::Nest(list) => {
-            let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                selector::write_selector_list(list, selector::SelectorListStyle::Line, f);
-            });
-            write!(f, indent(&body));
+            write_prelude_selectors(list, selector::SelectorListStyle::Line, f);
         }
         AtRulePrelude::SassAtRoot(at_root) => match &at_root.kind {
             SassAtRootKind::Selector(list) => {
-                let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
-                    selector::write_selector_list(list, selector::SelectorListStyle::Hard, f);
-                });
-                let holds_line_comment =
-                    f.context().comments().iter_before(list.span.end).any(|c| c.inline);
-                if holds_line_comment {
-                    write!(f, body);
-                } else {
-                    write!(f, indent(&body));
-                }
+                write_prelude_selectors(list, selector::SelectorListStyle::Hard, f);
             }
             SassAtRootKind::Query(query) => value::write_verbatim(to_span(query.span()), f),
         },
@@ -590,6 +578,22 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         // Sass/Less and not-yet-ported preludes: verbatim
         _ => value::write_verbatim(to_span(prelude.span()), f),
     }
+}
+
+fn write_prelude_selectors<'a>(
+    list: &SelectorList<'a>,
+    style: selector::SelectorListStyle,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let span = to_span(list.span);
+    if has_comments_between(span.start, span.end, f) {
+        value::write_verbatim(span, f);
+        return;
+    }
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        selector::write_selector_list(list, style, f);
+    });
+    write!(f, indent(&body));
 }
 
 fn write_selector_tokens<'a>(tokens: &[TokenWithSpan<'a>], f: &mut CssFormatter<'_, 'a>) {
