@@ -113,3 +113,23 @@ fn an_astro_line_break_after_a_comment_does_not_become_a_space() {
         "<p>x<!-- c --> y</p>\n",
     );
 }
+
+#[test]
+fn an_astro_start_tag_keeps_the_comment_before_its_name() {
+    assert_formats("a.astro", "</* c */p>a</p>\n", "</* c */p>a</p>\n");
+}
+
+#[test]
+fn the_only_space_next_to_an_astro_comment_is_no_place_to_break_the_line() {
+    let words = "aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    assert_formats(
+        "a.astro",
+        &format!("<p>{words} Row<!-- comment --> more text</p>\n"),
+        &format!("<p>\n  {words}\n  Row<!-- comment --> more text\n</p>\n"),
+    );
+    assert_formats(
+        "a.astro",
+        &format!("<p>{words} Row <!-- comment --> more text</p>\n"),
+        &format!("<p>\n  {words} Row <!-- comment -->\n  more text\n</p>\n"),
+    );
+}

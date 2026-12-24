@@ -116,7 +116,8 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             // A name JSX cannot read, or with type arguments (`C<T>`): as written;
             // the host's children element's name too, which JS would print without its tags.
             // Not laid out then (the plugin formats it): JS telling the children element by its offset would lay it out
-            if name != el.key
+            if source[t[id].span.start as usize..].starts_with("</")
+                || name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
                 || el.end_tag.is_some_and(|tag| {
@@ -408,13 +409,10 @@ fn has_rendered_gap(t: &Tree<'_>, prev: Option<NodeId>, next: Option<NodeId>) ->
 
 fn glues_a_comment(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
     let is_word = |id| matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id);
-    let Some(prev) = prev.filter(|&prev| t.is_text(prev) || is_word(prev)) else { return false };
-    if is_word(child) {
-        return !has_rendered_gap(t, Some(child), t[child].next);
-    }
-    t.is_text(child)
-        && t.line_breaks(end(t, prev), start(t, child)) > 0
-        && !has_rendered_gap(t, t[prev].prev, Some(prev))
+    let Some(prev) = prev.filter(|&prev| is_word(prev) || is_word(child) && t.is_text(prev)) else {
+        return false;
+    };
+    is_word(child) || t.is_text(child) && !has_rendered_gap(t, t[prev].prev, Some(prev))
 }
 
 fn needs_a_written_space(t: &Tree<'_>, chunk: NodeId) -> bool {
