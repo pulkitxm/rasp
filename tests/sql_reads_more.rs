@@ -457,14 +457,14 @@ fn sql_that_starts_like_a_command_of_sqlplus_stays_sql() {
 }
 
 #[test]
-fn commands_of_psql_are_no_sign_of_mysql() {
+fn commands_of_psql_are_a_sign_of_postgres_and_not_of_the_driver() {
     let module = "pymysql==1.1.1\n";
     let dir = project(&[
         ("requirements.txt", module),
         ("a.sql", "\\d t\nSELECT 1;\n"),
     ]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
-    assert_eq!(note(dir.path()), "");
+    assert!(note(dir.path()).contains("chose postgres for 1 file"));
 }
 
 #[test]
