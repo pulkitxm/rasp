@@ -643,6 +643,7 @@ impl<'a> Reader<'a> {
     }
 
     fn open(&mut self, delimiter: &'a str, start: usize) {
+        self.count = self.count.plus(delimiter.len());
         self.stack.push(Open {
             delimiter,
             nodes: Vec::new(),
@@ -660,7 +661,7 @@ impl<'a> Reader<'a> {
         ) {
             return None;
         }
-        self.count = self.count.plus(2);
+        self.count = self.count.plus(1);
         let text = self.text.get(group.start..at)?;
         let mut nodes = if self.stack.len() > MAX_NESTING {
             self.is_too_deep = true;
@@ -1220,6 +1221,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, rules: Rules<'_>) -> Vec<No
                     "|" => {
                         after_operator = pipes & 1 == 0
                             && match &previous {
+                                _ if ends_with_attribute(&out) => false,
                                 Some(Leaf("|")) => after_operator,
                                 Some(Leaf("return" | "break" | "move" | "else" | "in")) | None => {
                                     false
@@ -1280,6 +1282,10 @@ struct Around<'n, 'a> {
     previous: Option<&'n Node<'a>>,
     next: Option<&'n Node<'a>>,
     closes_closure: bool,
+}
+
+fn ends_with_attribute(nodes: &[Node<'_>]) -> bool {
+    matches!(nodes, [.., Leaf("#"), Group("[", _)])
 }
 
 fn next_ends_field(next: Option<&Node<'_>>) -> bool {
@@ -2061,6 +2067,21 @@ mod tests {
         ]);
     }
 
+    #[test]
+    fn a_comment_that_moves_in_nested_code_is_noticed() {
+        assert_noticed(&[
+            (
+                "mod m { fn f() { g(|| { a(b); // c\n d(e); }); } }",
+                "mod m { fn f() { g(|| { a(b); d(e); // c\n }); } }",
+            ),
+            (
+                "mod m { mod n { use b; // b\n use a; // a\n } }",
+                "mod m { mod n { use a; // b\n use b; // a\n } }",
+            ),
+            ("fn f() { a/**/ + b }", "fn f() { a + b }"),
+        ]);
+    }
+
     fn assert_not_noticed(cases: &[(&str, &str)]) {
         for (before, after) in cases {
             assert_eq!(
@@ -2094,6 +2115,18 @@ mod tests {
                 "fn f() { match a { | b if c || d => {} } }",
             ),
             ("fn f() { |a|| b }", "fn f() { |a| | b }"),
+            (
+                "fn f() { g(a, #[b] |c| c, d) }",
+                "fn f() { g(a, #[b] |c| { c }, d) }",
+            ),
+            (
+                "mod m { fn f() { g(|| { a(S { b: c, d }); // e\n }); } }",
+                "mod m { fn f() { g(|| { a(S { b: c, d, }); // e\n }); } }",
+            ),
+            (
+                "mod m { mod n { use b; // b\n use a; // a\n } }",
+                "mod m { mod n { use a; // a\n use b; // b\n } }",
+            ),
             ("impl A { fn a() -> () {} }", "impl A { fn a() {} }"),
             ("mod b; // b\nmod a; // a\n", "mod a; // a\nmod b; // b\n"),
             (
