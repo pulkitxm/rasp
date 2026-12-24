@@ -91,11 +91,10 @@ fn vet_folder(
 }
 
 pub(super) fn vet(root: &Path, files: &[PathBuf]) -> (Vec<Found>, Vec<FileFailure>) {
-    let platform = rasp_go::Platform::named(|name| std::env::var(name).ok());
     let vetted: Vec<_> = folders(files)
         .into_par_iter()
         .filter(|(dir, _)| !is_left_out(root, dir))
-        .map(|(dir, files)| vet_folder(&platform, root, dir, &files))
+        .map(|(dir, files)| vet_folder(super::platform(), root, dir, &files))
         .collect();
     let (found, failed): (Vec<_>, Vec<_>) = vetted.into_iter().unzip();
     (
@@ -119,14 +118,19 @@ pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Vec<String> {
         let files = if count == 1 { "file is" } else { "files are" };
         let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
         let names = covering(root, root, &chosen, &every).join(", ");
-        (count > 0).then(|| format!("{count} Go {files} in no module, so {what}: {names}"))
+        (count > 0).then(|| format!("{count} Go {files} {what}: {names}"))
     };
     let checked = super::available()
-        .then(|| told(&checked, "go vet only ran the checks that need no types"))
+        .then(|| {
+            told(
+                &checked,
+                "in no module, so go vet only ran the checks that need no types",
+            )
+        })
         .flatten();
     let left_out = told(
         &left_out,
-        "those in testdata and vendor folders were not checked",
+        "in testdata or vendor folders outside every module, so go vet did not run",
     );
     checked.into_iter().chain(left_out).collect()
 }

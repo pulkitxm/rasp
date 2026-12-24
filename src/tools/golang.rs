@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
@@ -186,7 +187,7 @@ fn compile_error(root: &Path, module: &Path, package: &str, line: &str) -> Optio
     let (posn, message) = error.split_once(": ")?;
     let dir = package_dir(module, package, posn.split(':').next().unwrap_or_default());
     let (path, line, column) = position(root, dir.as_deref().unwrap_or(module), posn)?;
-    is_inside(&path).then(|| Found {
+    Some(Found {
         rule: COMPILE.to_owned(),
         severity: Severity::Error,
         path,
@@ -397,8 +398,8 @@ fn offline_hint(online: bool, message: &str) -> &'static str {
 
 fn is_outside_work(error: &anyhow::Error) -> bool {
     let error = error.to_string();
-    error.contains("listed in go.work")
-        || error.contains("module is not one of the workspace modules")
+    error.contains("does not contain modules listed in go.work")
+        || error.contains("not one of the workspace modules")
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
@@ -467,12 +468,37 @@ struct Untyped {
     unread: Vec<PathBuf>,
 }
 
+fn platform() -> &'static rasp_go::Platform {
+    static PLATFORM: OnceLock<rasp_go::Platform> = OnceLock::new();
+    PLATFORM.get_or_init(|| {
+        let names = ["GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS"];
+        let output = go_binary().and_then(|go| {
+            let mut command = Command::new(go);
+            _ = command.arg("env").args(names).env("GOTOOLCHAIN", "local");
+            command.output().ok()
+        });
+        let values = output
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        rasp_go::Platform::named(|name| match &values {
+            Some(values) => names
+                .iter()
+                .zip(values.lines())
+                .find_map(|(known, value)| (*known == name).then(|| value.to_owned())),
+            None => std::env::var(name).ok(),
+        })
+    })
+}
+
 fn vet_without_go<'a>(root: &Path, dirs: impl Iterator<Item = &'a Path>) -> Untyped {
     let dirs: Vec<&Path> = dirs.collect();
-    let platform = rasp_go::Platform::named(|name| std::env::var(name).ok());
+    if dirs.is_empty() {
+        return Untyped::default();
+    }
+    let platform = platform();
     let vetted: Vec<_> = dirs
         .par_iter()
-        .map(|dir| vet_package(&platform, root, dir))
+        .map(|dir| vet_package(platform, root, dir))
         .collect();
     let mut untyped = Untyped::default();
     for (dir, found) in dirs.into_iter().zip(vetted) {
@@ -548,12 +574,13 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let mut seen = HashSet::new();
     found.retain(|found| {
         found.rule != COMPILE
-            || seen.insert((
-                found.path.clone(),
-                found.line,
-                found.column,
-                found.message.clone(),
-            ))
+            || is_inside(&found.path)
+                && seen.insert((
+                    found.path.clone(),
+                    found.line,
+                    found.column,
+                    found.message.clone(),
+                ))
     });
     let mut linted = Linted::from(found);
     let failure = |tool| {

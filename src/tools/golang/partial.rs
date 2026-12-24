@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Error, Result, anyhow};
 use serde::Deserialize;
 
-use super::{COMPILE, Found, Module, Vetted, is_test, package_dirs, vet_with, vet_without_go};
+use super::{
+    COMPILE, Found, Module, Vetted, is_inside, is_test, package_dirs, vet_with, vet_without_go,
+};
 
 const ARGUMENTS: usize = 24_000;
 const FIELDS: &str = "-json=ImportPath,Dir,Error,Incomplete,ForTest,Deps,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles";
@@ -388,7 +390,7 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
     let refused: BTreeSet<PathBuf> = vetted
         .found
         .iter()
-        .filter(|found| found.rule == COMPILE && !is_test(&found.path))
+        .filter(|found| found.rule == COMPILE && is_inside(&found.path) && !is_test(&found.path))
         .filter_map(|found| Some(root.join(&found.path).parent()?.to_path_buf()))
         .collect();
     let importers: BTreeSet<PathBuf> = package_dirs(files)
@@ -425,8 +427,24 @@ pub(super) fn vet_importers(target: &Module<'_>, files: &[PathBuf], vetted: Vett
         format!("{what}: {}", names.collect::<Vec<_>>().join(", "))
     })
     .collect();
-    let importing = (!told.is_empty()).then(|| told.join("; "));
     let Vetted { mut found, broken } = vetted;
+    let outside = found
+        .iter()
+        .find(|found| found.rule == COMPILE && !is_inside(&found.path))
+        .map(|found| {
+            let Found {
+                path,
+                line,
+                column,
+                message,
+                ..
+            } = found;
+            format!("{path}:{line}:{column}: {message}")
+        });
+    let importing = (!told.is_empty()).then(|| {
+        let parts = outside.into_iter().chain(told);
+        parts.collect::<Vec<_>>().join("; ")
+    });
     let known: BTreeSet<_> = found.iter().map(place).collect();
     let more = untyped.found.into_iter();
     found.extend(more.filter(|found| !known.contains(&place(found))));

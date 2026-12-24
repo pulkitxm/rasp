@@ -53,11 +53,15 @@ impl Project {
     }
 
     fn lint_paths(&self, paths: &[&str], env: &[(&str, &Path)]) -> Report {
+        Self::lint_in(&self.root(), paths, env)
+    }
+
+    fn lint_in(dir: &Path, paths: &[&str], env: &[(&str, &Path)]) -> Report {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         _ = command
             .args(["lint", "--output-format", "json"])
             .args(paths)
-            .current_dir(self.root())
+            .current_dir(dir)
             .env("NO_COLOR", "1")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("BUNDLE_GEMFILE")
@@ -343,6 +347,81 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
     assert_eq!(report.code, Some(1));
 }
 
+#[test]
+fn a_broken_go_work_is_told_and_invents_no_error() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.work", "go 1.21\n\nuse (\n\t./a\n\t./gone\n)\n"),
+        ("a/go.mod", "module example.com/a\n\ngo 1.21\n"),
+        ("a/a.go", "package a\n\nfunc F(x int) {\n\tx = x\n}\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(report.rules, ["a/a.go:4 govet/assign"]);
+    assert!(
+        report.failed[0].contains("gone")
+            && report.failed[0].contains("only checked without types: a"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn an_error_above_the_root_only_counts_for_what_imports_it() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/up\n\ngo 1.21\n"),
+        ("sib/a.go", "package sib\n\nvar A = gone\n"),
+        ("sub/a/a.go", "package a\n\nfunc F() {}\n"),
+    ]);
+    let sub = project.root().join("sub");
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&sub)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let report = Project::lint_in(&sub, &["."], &env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    let importer = "package a\n\nimport _ \"example.com/up/sib\"\n";
+    std::fs::write(sub.join("a/b.go"), importer).unwrap();
+    let report = Project::lint_in(&sub, &["."], &env);
+    assert!(
+        report.failed[0].contains("undefined: gone") && report.failed[0].ends_with(": a"),
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
+#[test]
+fn settings_that_go_env_wrote_choose_the_files() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("env", "GOFLAGS=-tags=foo\n"),
+        (
+            "p/a.go",
+            "//go:build foo\n\npackage p\n\nfunc F(x int) {\n\tx = x\n}\n\ntype T struct{}\n",
+        ),
+        ("p/a_test.go", "package p\n\nfunc ExampleT_M() {\n}\n"),
+    ]);
+    let config = project.root().join("env");
+    let report = project.lint(&[("RASP_GO", &go), ("GOENV", &config)]);
+    assert_eq!(
+        report.rules,
+        ["p/a.go:6 govet/assign", "p/a_test.go:3 govet/tests"]
+    );
+}
+
 fn loose_files() -> Vec<(&'static str, String)> {
     let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
     vec![
@@ -412,7 +491,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     );
     assert!(
         report.stderr.contains(
-            "warning: 2 Go files are in no module, so those in testdata and vendor folders were not checked: testdata, vendor/x\n"
+            "warning: 1 Go file is in testdata or vendor folders outside every module, so go vet did not run: testdata\n"
         ),
         "{}",
         report.stderr
@@ -520,7 +599,11 @@ fn go_files_outside_every_module_are_checked_without_a_go_toolchain() {
         "{}",
         report.stderr
     );
-    assert!(!report.stderr.contains("in no module"), "{}", report.stderr);
+    assert!(
+        !report.stderr.contains("only ran the checks"),
+        "{}",
+        report.stderr
+    );
 }
 
 const EQUAL: &str = "pub fn f(v: i32) -> bool {\n    v == v\n}\n";
