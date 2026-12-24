@@ -218,10 +218,10 @@ impl Tree {
                 }
             };
             if entry.is_root {
-                drop(roots.insert(entry.path.clone()));
+                _ = roots.insert(entry.path.clone());
             }
             if entry.is_hidden {
-                drop(hidden.insert(entry.path.clone()));
+                _ = hidden.insert(entry.path.clone());
             }
             let languages = Languages::of(&entry.path);
             if languages.any() {
@@ -307,5 +307,114 @@ impl Trees {
             found.languages = Some(languages);
         }
         languages
+    }
+}
+
+#[cfg(all(test, feature = "js", feature = "python"))]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use super::{Languages, Trees};
+    use crate::canonical::Canonical;
+    use crate::{engine, tools};
+
+    fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("the project");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        (dir, root)
+    }
+
+    fn walked_alone(targets: &[PathBuf], vendored: bool) -> BTreeSet<PathBuf> {
+        tools::paths(targets, move |builder| {
+            _ = builder.hidden(false).filter_entry(move |entry| {
+                entry.file_name() != ".git"
+                    && (vendored
+                        || entry.depth() == 0
+                        || !entry.path().is_dir()
+                        || !engine::is_vendored(entry.path()))
+            });
+        })
+        .filter(|path| path.is_file())
+        .collect()
+    }
+
+    fn assert_same(targets: &[PathBuf]) {
+        let shown = tools::paths(targets, |_| {})
+            .map(|path| Languages::of(&path))
+            .fold(Languages::default(), Languages::with);
+        for vendored in [false, true] {
+            let trees = Trees::new(vendored);
+            assert_eq!(trees.languages(targets), shown, "{targets:?} {vendored}");
+            assert_eq!(trees.languages(targets), shown, "{targets:?} again");
+            let tree = trees.tree(targets);
+            let files: BTreeSet<PathBuf> = tree
+                .files()
+                .iter()
+                .filter(|file| file.is_file())
+                .map(|file| file.path().to_path_buf())
+                .collect();
+            assert_eq!(files, walked_alone(targets, vendored), "{vendored}");
+            let mut canonical = Canonical::default();
+            for file in tree.files().iter().filter(|file| file.is_file()) {
+                assert_eq!(
+                    file.real(&mut canonical),
+                    file.path().canonicalize().unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_walk_finds_what_a_walk_of_each_kind_finds() {
+        let trees: [&[(&str, &str)]; 11] = [
+            &[],
+            &[("a.ts", ""), ("b/c.ts", ""), ("b/d.sh", "")],
+            &[("a.ts", ""), ("b/c.py", "")],
+            &[("a.ts", ""), (".hidden/c.py", "")],
+            &[(".a.py", ""), ("b/.c.js", "")],
+            &[("a.ts", ""), (".b.py", ""), (".gitignore", "!.b.py\n")],
+            &[
+                ("vendor/a.py", ""),
+                ("b/third_party/c.js", ""),
+                ("d.md", ""),
+            ],
+            &[("vendor/a.py", ""), ("b.py", ""), ("c.js", "")],
+            &[("out/a.py", ""), ("b.ts", ""), (".gitignore", "out/\n")],
+            &[("next.js/readme.md", ""), ("m.py/readme.md", "")],
+            &[("a \u{e9}/b c.ts", ""), ("a \u{e9}/.x/b c.py", "")],
+        ];
+        for files in trees {
+            let (_dir, root) = tree(files);
+            let mut targets: Vec<PathBuf> = files.iter().map(|(path, _)| root.join(path)).collect();
+            assert_same(&targets);
+            assert_same(std::slice::from_ref(&root));
+            targets.push(root.clone());
+            targets.extend(files.iter().map(|(path, _)| {
+                let path = root.join(path);
+                path.parent()
+                    .map_or_else(|| path.clone(), Path::to_path_buf)
+            }));
+            assert_same(&targets);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_followed_like_before() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root) = tree(&[("real/a.ts", ""), ("b.py", "")]);
+        symlink(root.join("real/a.ts"), root.join("link.ts")).unwrap();
+        symlink(root.join("real"), root.join("folder")).unwrap();
+        symlink(root.join("gone.ts"), root.join("broken.ts")).unwrap();
+        symlink(&root, root.join("loop")).unwrap();
+        assert_same(std::slice::from_ref(&root));
+        assert_same(&[root.join("folder"), root.join("link.ts")]);
     }
 }

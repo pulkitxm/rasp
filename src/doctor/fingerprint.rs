@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
@@ -9,12 +9,51 @@ fn normalize(line: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn digest(rule: &str, path: &str, text: &str, symbol: &str, occurrence: usize) -> String {
+struct Lines {
+    of_line: Vec<usize>,
+    texts: Vec<String>,
+}
+
+impl Lines {
+    fn read(path: &Path) -> Self {
+        let mut known = HashMap::from([(String::new(), 0)]);
+        let source = crate::engine::read_text(path).unwrap_or_default();
+        let of_line = source
+            .lines()
+            .map(|line| {
+                let next = known.len();
+                *known.entry(normalize(line)).or_insert(next)
+            })
+            .collect();
+        let mut texts = vec![String::new(); known.len()];
+        for (text, at) in known {
+            if let Some(slot) = texts.get_mut(at) {
+                *slot = text;
+            }
+        }
+        Self { of_line, texts }
+    }
+
+    fn text(&self, line: usize) -> (usize, &str) {
+        let at = line
+            .checked_sub(1)
+            .and_then(|index| self.of_line.get(index))
+            .copied()
+            .unwrap_or_default();
+        (at, self.texts.get(at).map_or("", String::as_str))
+    }
+}
+
+fn hashed(rule: &str, path: &str, text: &str, symbol: &str) -> Sha256 {
     let mut hasher = Sha256::new();
     for part in [rule, path, text, symbol] {
         hasher.update(part.as_bytes());
         hasher.update([0]);
     }
+    hasher
+}
+
+fn digest(mut hasher: Sha256, occurrence: usize) -> String {
     hasher.update(occurrence.to_string().as_bytes());
     let mut hex = crate::output::hex(&hasher.finalize());
     hex.truncate(16);
@@ -22,24 +61,20 @@ fn digest(rule: &str, path: &str, text: &str, symbol: &str, occurrence: usize) -
 }
 
 pub(crate) fn fingerprints(root: &Path, diagnostics: &[Diagnostic]) -> Vec<String> {
-    let mut sources: HashMap<&str, Vec<String>> = HashMap::new();
-    let mut seen: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+    let mut sources: HashMap<&str, Lines> = HashMap::new();
+    let mut seen: HashMap<(&str, &str, usize), (Sha256, usize)> = HashMap::new();
     diagnostics
         .iter()
         .map(|diagnostic| {
-            let lines = sources.entry(diagnostic.path.as_str()).or_insert_with(|| {
-                crate::engine::read_text(root.join(&diagnostic.path))
-                    .map_or_else(|_| Vec::new(), |text| text.lines().map(normalize).collect())
-            });
-            let text = diagnostic
-                .line
-                .checked_sub(1)
-                .and_then(|index| lines.get(index))
-                .cloned()
-                .unwrap_or_default();
-            let key = (diagnostic.rule.clone(), diagnostic.path.clone(), text);
-            let occurrence = seen.entry(key.clone()).or_insert(0);
-            let fingerprint = digest(&key.0, &key.1, &key.2, "", *occurrence);
+            let (rule, path) = (diagnostic.rule.as_str(), diagnostic.path.as_str());
+            let (at, text) = sources
+                .entry(path)
+                .or_insert_with(|| Lines::read(&root.join(path)))
+                .text(diagnostic.line);
+            let (hasher, occurrence) = seen
+                .entry((rule, path, at))
+                .or_insert_with(|| (hashed(rule, path, text, ""), 0));
+            let fingerprint = digest(hasher.clone(), *occurrence);
             *occurrence += 1;
             fingerprint
         })
@@ -87,5 +122,62 @@ mod tests {
         .unwrap();
         let after = fingerprints(dir.path(), &[at(3), at(5)]);
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_fingerprint_is_the_hash_of_rule_path_line_and_repeat() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("a.js"),
+            "\u{feff}let  a;\r\n\r\nlet a;\r\n  \u{e9}\t\u{e9}  ",
+        )
+        .unwrap();
+        let text = crate::engine::read_text(dir.path().join("a.js")).unwrap();
+        let lines: Vec<String> = text.lines().map(normalize).collect();
+        let mut gone = at(2);
+        gone.path = "gone.js".to_owned();
+        let mut other = at(1);
+        other.rule = "eslint/no-unused-vars".to_owned();
+        let found = [
+            at(1),
+            at(3),
+            at(0),
+            at(2),
+            at(9),
+            at(4),
+            at(4),
+            other,
+            gone.clone(),
+            gone,
+            at(3),
+        ];
+        let mut seen: Vec<(String, String, String)> = Vec::new();
+        let expected: Vec<String> = found
+            .iter()
+            .map(|d| {
+                let text = match (d.path.as_str(), d.line) {
+                    ("a.js", 1..) => lines.get(d.line - 1).cloned().unwrap_or_default(),
+                    _ => String::new(),
+                };
+                let key = (d.rule.clone(), d.path.clone(), text);
+                let repeat = seen.iter().filter(|other| **other == key).count();
+                let whole = format!("{}\0{}\0{}\0\0{repeat}", key.0, key.1, key.2);
+                seen.push(key);
+                crate::output::hex(&Sha256::digest(whole.as_bytes()))[..16].to_owned()
+            })
+            .collect();
+        assert_eq!(fingerprints(dir.path(), &found), expected);
+    }
+
+    #[test]
+    fn many_findings_on_one_long_line_are_hashed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.js"), "debugger; ".repeat(200_000)).unwrap();
+        let found = vec![at(1); 20_000];
+        let started = std::time::Instant::now();
+        let prints = fingerprints(dir.path(), &found);
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        let distinct: std::collections::HashSet<&String> = prints.iter().collect();
+        assert_eq!(distinct.len(), found.len());
     }
 }
