@@ -92,6 +92,18 @@ pub(crate) enum Linter {
     Sqruff,
 }
 
+impl Formatter {
+    #[cfg(feature = "sql")]
+    pub(crate) fn is_sqruff(self) -> bool {
+        self == Self::Sqruff
+    }
+
+    #[cfg(not(feature = "sql"))]
+    pub(crate) const fn is_sqruff(self) -> bool {
+        false
+    }
+}
+
 impl Linter {
     pub(crate) const fn tool(self) -> &'static str {
         match self {
@@ -347,7 +359,7 @@ pub(crate) fn settle(
     config: &FmtConfig,
 ) -> Result<Settled> {
     #[cfg(feature = "sql")]
-    if formatter == Formatter::Sqruff {
+    if formatter.is_sqruff() {
         return sql::settle(path, text);
     }
     stable::settle(text, |text| format(formatter, path, text, config))

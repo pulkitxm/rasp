@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::SQRUFF;
-use super::apart::{Answer, Asked, HELPER, Reply, Request, Work, read_answer, workers_in};
+use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer};
 use crate::child::{Limits, Question, Served, Stopped};
 
 pub(super) struct Helper {
@@ -90,6 +90,19 @@ impl Helper {
         static STARTING: Mutex<()> = Mutex::new(());
         let told = |error: std::io::Error| error.to_string();
         let one_at_a_time = lock(&STARTING);
+        let open = Arc::new(Mutex::new(Open::new(threads)));
+        let questions = Arc::clone(&open);
+        let (listens_to, listener) = mpsc::channel();
+        drop(
+            std::thread::Builder::new()
+                .name("rasp-sql".to_owned())
+                .spawn(move || {
+                    if let Ok(replies) = listener.recv() {
+                        listen(replies, &questions);
+                    }
+                })
+                .map_err(told)?,
+        );
         let mut command = crate::child::rasp_for_all_threads().map_err(told)?;
         let command = command
             .arg(HELPER)
@@ -100,29 +113,17 @@ impl Helper {
         let question = served.question(Limits::to_start());
         question.start();
         let greeted = replies.read_line(&mut greeting);
-        let greeted = question
-            .finish()
-            .map(|()| greeted.map(|_| workers_in(&greeting)));
-        let reason = match greeted {
-            Ok(Ok(Some(workers))) => {
-                let open = Arc::new(Mutex::new(Open::new(workers)));
-                let questions = Arc::clone(&open);
-                let listener = std::thread::Builder::new()
-                    .name("rasp-sql".to_owned())
-                    .spawn(move || listen(replies, &questions));
-                match listener {
-                    Ok(_) => {
-                        return Ok(Self {
-                            served,
-                            next: Mutex::new(first_id()),
-                            open,
-                            warm: Mutex::new(BTreeSet::new()),
-                        });
-                    }
-                    Err(error) => told(error),
-                }
+        let reason = match question.finish().map(|()| greeted) {
+            Ok(Ok(_)) if greeting == READY => {
+                drop(listens_to.send(replies));
+                return Ok(Self {
+                    served,
+                    next: Mutex::new(first_id()),
+                    open,
+                    warm: Mutex::new(BTreeSet::new()),
+                });
             }
-            Ok(Ok(None)) => "its process gave no answer".to_owned(),
+            Ok(Ok(_)) => "its process gave no answer".to_owned(),
             Ok(Err(error)) => told(error),
             Err(stopped) => stopped.to_string(),
         };
@@ -210,6 +211,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
         _ = replies.read_line(&mut line).ok()?;
         match read_answer(&line)? {
             Answer::Panicked(reason) => return Some(reason),
+            Answer::Workers(workers) => lock(open).most_running = workers,
             Answer::Told { id, reply } => {
                 let mut open = lock(open);
                 let asker = open.running.remove(&id)?;
@@ -391,6 +393,14 @@ mod tests {
         assert_eq!(texts(1, &first), ["a", "ended", "never started"]);
         let panics = [&*first, "{\"Panicked\":\"why\"}\n"].concat();
         assert_eq!(texts(1, &panics), ["a", "panicked: why", "never started"]);
+    }
+
+    #[test]
+    fn a_helper_with_fewer_threads_starts_fewer_questions() {
+        let fewer = ["{\"Workers\":1}\n", &told(7, "a"), &told(8, "b")].concat();
+        assert_eq!(texts(2, &fewer), ["a", "b", "ended"]);
+        let fewer = ["{\"Workers\":1}\n", &told(7, "a")].concat();
+        assert_eq!(texts(2, &fewer), ["a", "ended", "never started"]);
     }
 
     #[test]

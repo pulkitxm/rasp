@@ -1,6 +1,6 @@
 #![cfg(feature = "sql")]
 
-use std::io::Write as _;
+use std::io::{BufRead as _, Write as _};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -669,22 +669,41 @@ fn a_helper_that_is_killed_while_it_starts_costs_no_file() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_helper_works_with_the_threads_it_can_start() {
-    let helper = |kilobytes: u64| {
+    let question = |id| {
+        format!(
+            "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\"}}}}\n"
+        )
+    };
+    let questions: String = (0..64).map(question).collect();
+    let answers = |kilobytes: u64| {
         let limited = format!("ulimit -v {kilobytes}; exec \"$0\" --sql-helper");
-        let output = Command::new("sh")
+        let dir = project(&[]);
+        let mut child = Command::new("sh")
+            .current_dir(dir.path())
             .args(["-c", &limited, env!("CARGO_BIN_EXE_rasp")])
             .env("RAYON_NUM_THREADS", "64")
-            .stdin(Stdio::null())
-            .output()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
-        assert!(output.status.success(), "{}", shown(&output));
-        let greeting = shown(&output);
-        let (_, workers) = greeting.trim_end().rsplit_once(' ').unwrap();
-        workers.parse::<usize>().unwrap()
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(questions.as_bytes()).unwrap();
+        let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut answers = Vec::new();
+        while answers
+            .iter()
+            .filter(|line: &&String| line.contains("Told"))
+            .count()
+            < 64
+        {
+            answers.push(lines.next().unwrap().unwrap());
+        }
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        answers.iter().any(|line| line.contains("Workers"))
     };
-    assert_eq!(helper(16 << 20), 64);
-    let fewer = helper(3 << 20);
-    assert!((1..64).contains(&fewer), "{fewer}");
+    assert!(!answers(16 << 20));
+    assert!(answers(3 << 20));
 }
 
 #[cfg(target_os = "linux")]

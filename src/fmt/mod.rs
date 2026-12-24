@@ -721,7 +721,7 @@ fn settle_external(
     text: &str,
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
-    if tool == crate::tools::Formatter::Sqruff {
+    if tool.is_sqruff() {
         return crate::tools::settle(tool, path, text, config);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, config);
@@ -801,13 +801,16 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let formatted_sql = (!sql.is_empty()).then(|| {
-            scope.spawn(|| {
-                format_sql(&sql, mode, &caches, resolver.external(), &|| {
-                    count_file(&done, progress);
-                })
+        let format_the_sql = || {
+            format_sql(&sql, mode, &caches, resolver.external(), &|| {
+                count_file(&done, progress);
             })
-        });
+        };
+        let thread = std::thread::Builder::new();
+        let sql_thread = (!sql.is_empty())
+            .then(|| thread.spawn_scoped(scope, format_the_sql).ok())
+            .flatten();
+        let without_a_thread = sql_thread.is_none().then(format_the_sql);
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
             files
                 .par_iter()
@@ -831,12 +834,13 @@ pub(crate) fn run(
         });
         let batched: Outcomes = handles
             .into_iter()
-            .chain(formatted_sql)
+            .chain(sql_thread)
             .flat_map(|handle| {
                 handle
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
+            .chain(without_a_thread.into_iter().flatten())
             .collect();
         (outcomes, batched)
     });
@@ -1169,7 +1173,7 @@ fn split_sql(files: Files) -> (Vec<SqlFile>, Files) {
     let mut rest = Vec::with_capacity(files.len());
     for (path, rel, kind) in files {
         match kind {
-            Kind::External(tool @ crate::tools::Formatter::Sqruff) => sql.push((path, rel, tool)),
+            Kind::External(tool) if tool.is_sqruff() => sql.push((path, rel, tool)),
             _ => rest.push((path, rel, kind)),
         }
     }
