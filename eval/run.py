@@ -594,9 +594,14 @@ def probe(tool, cmd, cwd, env=None, fresh=()):
         lines = [
             line.split()[0]
             for line in Path(out.name).read_text().splitlines()
-            if line.strip().isdigit() or line.strip().endswith("maximum resident set size")
+            if line.strip().isdigit()
+            or line.strip().endswith("maximum resident set size")
         ]
-        rss_kb = int(lines[-1]) // (1024 if sys.platform == "darwin" else 1) if lines else None
+        rss_kb = (
+            int(lines[-1]) // (1024 if sys.platform == "darwin" else 1)
+            if lines
+            else None
+        )
         stdout.seek(0)
         stderr.seek(0)
         output = stdout.read().decode(errors="replace")
@@ -1508,7 +1513,9 @@ def pinned_versions():
 
 def environment():
     if sys.platform == "darwin":
-        cpu = sh(["sysctl", "-n", "machdep.cpu.brand_string"], check=False).stdout.strip()
+        cpu = sh(
+            ["sysctl", "-n", "machdep.cpu.brand_string"], check=False
+        ).stdout.strip()
         mem = int(sh(["sysctl", "-n", "hw.memsize"], check=False).stdout.strip() or 0)
         cpu, mem = cpu or "unknown", mem // 1024**3
     else:
