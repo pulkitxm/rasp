@@ -307,3 +307,55 @@ fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
         );
     }
 }
+
+#[test]
+fn a_header_that_only_c_includes_is_read_as_cpp_only_when_that_compiles() {
+    let header = "extern wchar_t first(const wchar_t *text);\nextern int last(const wchar_t *text);\nextern count_t count(void);\n";
+    let user = "#include \"gone.h\"\n#include \"wide.h\"\n#include \"clean.h\"\n";
+    let mut files = vec![
+        ("c/wide.h".to_owned(), header),
+        ("c/clean.h".to_owned(), "extern bool clean(void);\n"),
+        ("app/app.cpp".to_owned(), "int main() { return 0; }\n"),
+    ];
+    files.extend((0..9).map(|number| (format!("c/main{number}.c"), user)));
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(rel, text)| (rel.as_str(), text.as_bytes()))
+        .collect();
+    let (dir, root) = project(&files);
+    let cache = dir.path().join("cache");
+    let rule = "clang-tidy/clang-diagnostic-error";
+    let lines = || {
+        let linted = lint(&root, &["."], Some(&cache));
+        assert_eq!(linted.lines(rule, "c/clean.h"), [] as [u64; 0]);
+        linted.lines(rule, "c/wide.h")
+    };
+    let as_c = [1, 1, 2, 3];
+    assert_eq!(lines(), as_c);
+    assert_eq!(lines(), as_c);
+    for includer in ["z.cpp", "z.hpp", "unity.cpp"] {
+        let path = root.join(includer);
+        let text = user.replace("wide.h", "main0.c");
+        std::fs::write(&path, if includer == "unity.cpp" { &text } else { user }).unwrap();
+        assert_eq!(lines(), [3], "{includer}");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(lines(), as_c, "{includer}");
+    }
+}
+
+#[test]
+fn a_cached_part_is_linted_again_when_cpp_starts_to_include_it() {
+    let (dir, root) = project(&[
+        ("c/names.inl", b"char *name(void) { return \"x\"; }\n"),
+        ("c/names.c", b"#include \"names.inl\"\n"),
+        ("app/app.cpp", b"int main() { return 0; }\n"),
+    ]);
+    let cache = dir.path().join("cache");
+    let as_c = lint(&root, &["c"], Some(&cache));
+    std::fs::write(root.join("app/all.hpp"), "#include \"../c/names.inl\"\n").unwrap();
+    let cached = lint(&root, &["c"], Some(&cache));
+    let fresh = lint(&root, &["c"], None);
+    assert_ne!(as_c.found, fresh.found);
+    assert_eq!(cached.found, fresh.found);
+    assert_eq!(cached.failed, fresh.failed);
+}

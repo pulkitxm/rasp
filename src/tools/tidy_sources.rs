@@ -182,6 +182,13 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Cpp {
+    Never,
+    WhenClean,
+    WhenBetter,
+}
+
 #[derive(Default)]
 pub(super) struct Includers {
     graph: OnceLock<Graph>,
@@ -196,6 +203,7 @@ struct Include {
 
 struct Graph {
     cpp: bool,
+    only_in_c: BTreeSet<String>,
     includers: BTreeMap<String, BTreeSet<String>>,
     includes: HashMap<PathBuf, Vec<Include>>,
 }
@@ -254,8 +262,15 @@ impl Includers {
         })
     }
 
-    pub(super) fn has_cpp(&self, root: &Path) -> bool {
-        self.graph(root).cpp
+    pub(super) fn cpp(&self, root: &Path, header: &str) -> Cpp {
+        let graph = self.graph(root);
+        if !graph.cpp {
+            Cpp::Never
+        } else if graph.only_in_c.contains(header) {
+            Cpp::WhenClean
+        } else {
+            Cpp::WhenBetter
+        }
     }
 
     pub(super) fn tree(&self, root: &Path) -> &str {
@@ -289,13 +304,8 @@ impl Includers {
     }
 
     pub(super) fn language(&self, root: &Path, part: &str) -> Option<&'static str> {
-        let sources = self.of(root, part);
-        let only_c = !sources.is_empty()
-            && sources
-                .iter()
-                .all(|source| source.rsplit_once('.').is_some_and(|(_, ext)| ext == "c"));
         match unknown_to_clang(part)? {
-            "c++-header" if only_c => Some("c-header"),
+            "c++-header" if self.graph(root).only_in_c.contains(part) => Some("c-header"),
             language => Some(language),
         }
     }
@@ -352,6 +362,29 @@ fn nearest<'a>(from: &Path, headers: &[&'a PathBuf]) -> Option<&'a PathBuf> {
     near.next().is_none().then_some(*header)
 }
 
+type Read<'a> = (&'a PathBuf, BTreeSet<&'a PathBuf>, Vec<Include>);
+
+fn reached<'a>(read: &[Read<'a>], starts: impl Fn(&Path) -> bool) -> BTreeSet<&'a PathBuf> {
+    let included: HashMap<&PathBuf, &BTreeSet<&PathBuf>> = read
+        .iter()
+        .map(|(source, headers, _)| (*source, headers))
+        .collect();
+    let mut queue: Vec<&PathBuf> = read
+        .iter()
+        .map(|(source, _, _)| *source)
+        .filter(|source| starts(source))
+        .collect();
+    let mut seen = BTreeSet::new();
+    while let Some(file) = queue.pop() {
+        for header in included.get(file).into_iter().copied().flatten() {
+            if seen.insert(*header) {
+                queue.push(header);
+            }
+        }
+    }
+    seen
+}
+
 fn graph(root: &Path) -> Graph {
     static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
         compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*(?:include|import)[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)"#)
@@ -363,7 +396,7 @@ fn graph(root: &Path) -> Graph {
             named.entry(name).or_default().push(file);
         }
     }
-    let read: Vec<(&PathBuf, BTreeSet<&PathBuf>, Vec<Include>)> = files
+    let read: Vec<Read<'_>> = files
         .par_iter()
         .filter(|file| super::cfamily::is_c_family(&file.to_string_lossy()))
         .map(|source| {
@@ -418,7 +451,18 @@ fn graph(root: &Path) -> Graph {
             (source, headers, includes)
         })
         .collect();
+    let named = |file: &Path, name: &str| file.extension().is_some_and(|ext| ext == name);
+    let elsewhere = reached(&read, |file| {
+        !named(file, "c")
+            && !named(file, "h")
+            && unknown_to_clang(&file.to_string_lossy()).is_none()
+    });
+    let only_in_c = reached(&read, |file| named(file, "c"))
+        .difference(&elsewhere)
+        .map(|header| crate::engine::relative(root, header))
+        .collect();
     let mut graph = Graph {
+        only_in_c,
         cpp: files.iter().any(|file| {
             super::cfamily::is_c_family(&file.to_string_lossy())
                 && file.extension().is_some_and(|ext| ext != "c" && ext != "h")

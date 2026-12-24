@@ -14,7 +14,7 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
+    Cpp, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
     unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
@@ -482,7 +482,7 @@ struct Cached {
     found: Vec<Found>,
     watched: Watched,
     includers: Option<Vec<String>>,
-    cpp: Option<bool>,
+    cpp: Option<Cpp>,
     reach: BTreeMap<String, Reach>,
     refusal: Option<Refusal>,
     tree: Option<String>,
@@ -677,7 +677,7 @@ struct Run {
     search: Vec<PathBuf>,
     watched: Option<Watched>,
     includers: Option<Vec<String>>,
-    cpp: Option<bool>,
+    cpp: Option<Cpp>,
     refusal: Option<Refusal>,
     error: Option<String>,
     failure: Option<String>,
@@ -873,7 +873,7 @@ impl Tidy<'_> {
                 .is_none_or(|known| *known == self.includers.of(root, rel))
                 && cached
                     .cpp
-                    .is_none_or(|known| known == self.includers.has_cpp(root))
+                    .is_none_or(|known| known == self.includers.cpp(root, rel))
                 && cached
                     .reach
                     .iter()
@@ -896,6 +896,7 @@ impl Tidy<'_> {
         let mut own = self.reaching(request)?;
         if part && alone {
             own.includers = Some(self.includers.of(self.root, rel));
+            own.cpp = Some(self.includers.cpp(self.root, rel));
         }
         if own.compile_error().is_none() || own.refusal.is_some() {
             return Ok(own.or_first());
@@ -903,9 +904,9 @@ impl Tidy<'_> {
         if alone && !part {
             let (mut languages, mut likely) = other_languages(&self.root.join(rel));
             if !likely && !languages.is_empty() {
-                let cpp = self.includers.has_cpp(self.root);
+                let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
-                if !cpp {
+                if cpp == Cpp::Never {
                     languages = &[];
                 }
             }
@@ -919,7 +920,10 @@ impl Tidy<'_> {
                     run.cpp = cpp;
                     return Ok(run.after(own.consulted()));
                 }
-                if run.compile_error().is_some() && !run.is_worse(&own, likely) {
+                if run.compile_error().is_some()
+                    && cpp != Some(Cpp::WhenClean)
+                    && !run.is_worse(&own, likely)
+                {
                     likely = false;
                     own = run.after(own.consulted());
                     own.cpp = cpp;
