@@ -1093,19 +1093,23 @@ fn short_flags_apart(raw: Vec<OsString>) -> Vec<OsString> {
         .collect()
 }
 
+fn explain_rule(raw: &[OsString], at: usize) -> Result<ExitCode> {
+    let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
+        bail!("--explain needs a rule code, like `rasp lint --explain F401`");
+    };
+    let rest: Vec<OsString> = raw
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != at && *i != at + 1)
+        .map(|(_, a)| a.clone())
+        .collect();
+    python::explain(rule, &rest)
+}
+
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let raw = short_flags_apart(raw);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
-        let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
-            bail!("--explain needs a rule code, like `rasp lint --explain F401`");
-        };
-        let rest: Vec<OsString> = raw
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != at && *i != at + 1)
-            .map(|(_, a)| a.clone())
-            .collect();
-        return python::explain(rule, &rest);
+        return explain_rule(&raw, at);
     }
     let (to_file, raw) = match output_file(&raw)? {
         Some((path, rest)) => {
