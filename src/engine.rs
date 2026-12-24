@@ -850,7 +850,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
-        files_checked: files.len(),
+        files_checked: rasp_crash::looked_at(ENGINE, &files),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
@@ -864,6 +864,8 @@ struct FileResult {
     unsaved: Option<Unsaved>,
 }
 
+const ENGINE: &str = "check";
+
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
@@ -874,6 +876,13 @@ fn cached_check(
     if skip_by_name(rel) {
         return None;
     }
+    let Some(_working) = rasp_crash::working(ENGINE, path) else {
+        return Some(FileResult {
+            diagnostics: Vec::new(),
+            fixes: fixed_before(path),
+            unsaved: None,
+        });
+    };
     let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
@@ -897,9 +906,15 @@ fn cached_check(
     }
     Some(FileResult {
         diagnostics: found,
-        fixes: 0,
+        fixes: fixed_before(path),
         unsaved: None,
     })
+}
+
+fn fixed_before(path: &Path) -> usize {
+    rasp_crash::kept(ENGINE, path)
+        .and_then(|fixes| fixes.parse().ok())
+        .unwrap_or(0)
 }
 
 impl FilePlan<'_> {
@@ -935,7 +950,9 @@ impl FilePlan<'_> {
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match crate::write::update(path, &text, &updated) {
+            let fixes = fixes + fixed_before(path);
+            let written = || rasp_crash::keep(ENGINE, path, fixes.to_string());
+            match crate::write::update_and(path, &text, &updated, written) {
                 Ok(()) => {
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
@@ -948,7 +965,7 @@ impl FilePlan<'_> {
         }
         Some(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
-            fixes: 0,
+            fixes: fixed_before(path),
             unsaved,
         })
     }
@@ -1086,6 +1103,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
+    let _reading = rasp_crash::reading(ENGINE, path);
     let text = std::fs::read_to_string(path).ok()?;
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);

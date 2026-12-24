@@ -22,6 +22,7 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod crash;
 mod deadcode;
 mod diagnostic;
 mod doctor;
@@ -83,6 +84,11 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     rasp_write::stack::prepare_for_a_memory_limit();
+    crash::watch();
+    crash::settle(run())
+}
+
+fn run() -> ExitCode {
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();

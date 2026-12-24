@@ -174,7 +174,7 @@ fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
 }
 
 fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let target = |index: usize| dir.path().join(format!("{index}.proto"));
     let mut left: BTreeSet<usize> = (0..files.len()).collect();
     for (index, (_, text)) in files.iter().enumerate() {

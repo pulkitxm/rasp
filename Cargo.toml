@@ -15,12 +15,14 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 
 [workspace]
 members = [
+  "crates/rasp-crash",
   "crates/rasp-diff",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-java",
   "crates/rasp-svelte-fmt",
   "crates/rasp-oxc-config",
+  "crates/rasp-oxc-css-parser",
   "crates/rasp-oxc-formatter",
   "crates/rasp-oxc-formatter-core",
   "crates/rasp-oxc-formatter-css",
@@ -66,6 +68,7 @@ grep-searcher = "0.1.18"
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-diff = { version = "=0.1.6", path = "crates/rasp-diff" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
+rasp-crash = { version = "=0.1.6", path = "crates/rasp-crash" }
 rasp-java = { version = "=0.1.6", path = "crates/rasp-java" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
@@ -181,7 +184,7 @@ spell = ["dep:typos", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:con
 sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
+nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "pthread", "fs"] }
 signal-hook = "0.4"
 
 [target.'cfg(windows)'.dependencies]

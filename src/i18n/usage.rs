@@ -577,6 +577,7 @@ pub(crate) fn scan(
         .par_iter()
         .filter(|(path, rel)| scanned(path, rel, include))
         .flat_map_iter(|(path, rel)| {
+            let _reading = rasp_crash::reading(super::ENGINE, path);
             let scan = |bytes: Option<Vec<u8>>| {
                 let text = bytes.map_or_else(
                     || {

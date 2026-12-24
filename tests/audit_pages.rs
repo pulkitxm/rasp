@@ -1166,3 +1166,85 @@ fn lighthouse_gets_no_secret_from_the_environment() {
         );
     }
 }
+
+#[test]
+fn a_crash_on_a_page_ends_the_worker_and_names_the_page() {
+    let site = Site::new(
+        "[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\njobs = 1\n",
+        &["/one/", "/two/"],
+    );
+    let scratch = tempfile::Builder::new()
+        .prefix("ra")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let folder = scratch.path().to_str().unwrap();
+    let output = site.run_with(
+        &[
+            "audit",
+            "web",
+            "dist",
+            "--chrome",
+            "fake-chrome",
+            "--no-static",
+            "--no-cache",
+        ],
+        &[
+            ("TMPDIR", folder),
+            ("RASP_CRASH_ON", "the page audit=/two/"),
+        ],
+    );
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("the page audit crashed on /two/"), "{said}");
+    assert_eq!(site.log().len(), 1, "the worker measured the first page");
+    let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
+    assert_eq!(text(&left.stdout), "", "{said}");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0, "{said}");
+}
+
+#[test]
+fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
+    let names: Vec<String> = (0..8).map(|n| format!("/p{n}/")).collect();
+    let pages: Vec<&str> = names.iter().map(String::as_str).collect();
+    let site = Site::new("", &pages);
+    site.write(
+        "fake",
+        "#!/bin/sh\ntrap '' TERM\nread -r line\necho x >> started\nsleep 100\n",
+    );
+    let scratch = tempfile::Builder::new()
+        .prefix("ra")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "dist", "--chrome", "fake-chrome"])
+        .args(["--no-static", "--no-cache", "--jobs", "8", "--timeout", "1"])
+        .current_dir(site.root())
+        .env("RASP_LIGHTHOUSE", site.root().join("fake"))
+        .env("TMPDIR", scratch.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = || std::fs::read_to_string(site.root().join("started")).unwrap_or_default();
+    for _ in 0..400 {
+        if started().lines().count() >= 8 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(started().lines().count() >= 8, "every worker is busy");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let sent = std::time::Instant::now();
+    drop(
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status(),
+    );
+    assert!(!child.wait().unwrap().success());
+    let took = sent.elapsed();
+    let folder = scratch.path().to_str().unwrap();
+    let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
+    assert_eq!(text(&left.stdout), "", "after {took:?}");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+    assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+}

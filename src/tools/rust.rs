@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
@@ -112,13 +112,12 @@ fn scope(dir: &Path) -> Option<PathBuf> {
 }
 
 fn rustup(rustup: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new(rustup)
+    let mut command = Command::new(rustup);
+    _ = command
         .args(args)
         .current_dir(dir)
-        .env("RUSTUP_AUTO_INSTALL", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| error.to_string())?;
+        .env("RUSTUP_AUTO_INSTALL", "0");
+    let output = crate::child::unlimited(&mut command).map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
     }
@@ -362,12 +361,12 @@ fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
         .iter()
         .filter_map(|file| manifest(file))
         .filter_map(|manifest| {
-            let output = Command::new(program("RASP_CARGO", "cargo")?)
+            let mut command = Command::new(program("RASP_CARGO", "cargo")?);
+            _ = command
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
-                .arg(&manifest)
-                .output()
-                .ok()?;
+                .arg(&manifest);
+            let output = crate::child::unlimited(&mut command).ok()?;
             let path = String::from_utf8(output.stdout).ok()?;
             Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
         })
@@ -434,15 +433,12 @@ struct Span {
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
-    Command::new("git")
-        .arg("check-ignore")
-        .arg("-q")
+    let mut command = Command::new("git");
+    _ = command
+        .args(["check-ignore", "-q"])
         .arg(path)
-        .current_dir(root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .current_dir(root);
+    crate::child::unlimited(&mut command).is_ok_and(|output| output.status.success())
 }
 
 #[derive(Deserialize)]
@@ -454,12 +450,11 @@ fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf
     if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
         return None;
     }
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    _ = command
         .args(["metadata", "--no-deps", "--format-version", "1"])
-        .current_dir(workspace)
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .current_dir(workspace);
+    let output = crate::child::unlimited(&mut command).ok()?;
     let target = serde_json::from_slice::<Metadata>(&output.stdout)
         .ok()?
         .target_directory;
@@ -516,6 +511,8 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+const NO_LOCK: &str = "no Cargo.lock";
+
 fn clippy(
     cargo: &Path,
     root: &Path,
@@ -524,7 +521,10 @@ fn clippy(
     fixes: &mut Fixes,
 ) -> Result<Vec<Found>> {
     let lock = workspace.join("Cargo.lock");
-    let had_lock = lock.is_file();
+    let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
+    if !had_lock {
+        rasp_crash::keep(NO_LOCK, &lock, String::new());
+    }
     let locked = had_lock && !ignored(root, &lock);
     let mut command = Command::new(cargo);
     _ = command
@@ -545,8 +545,7 @@ fn clippy(
     if let Some(target) = private_target(cargo, root, workspace) {
         _ = command.arg("--target-dir").arg(target);
     }
-    let output = command
-        .output()
+    let output = crate::child::unlimited(&mut command)
         .with_context(|| format!("cannot run {}", cargo.display()))?;
     if !had_lock && lock.is_file() && !ignored(root, &lock) {
         drop(std::fs::remove_file(&lock));

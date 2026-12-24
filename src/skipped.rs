@@ -14,11 +14,12 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 }
 
 pub(crate) fn warn(path: &Path, text: &str) {
+    rasp_crash::wait_if_stopped();
     let first = REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(path.to_path_buf());
-    if first {
+    if first && crate::crash::first_time("skipped", path) {
         drop(writeln!(std::io::stderr().lock(), "warning: {text}"));
     }
 }

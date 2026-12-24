@@ -749,6 +749,7 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
+                    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
                     let source = crate::engine::read_bytes(path)
                         .and_then(|bytes| String::from_utf8(bytes).ok())
                         .unwrap_or_default();
@@ -3072,6 +3073,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let name = path.to_string_lossy();
             if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
                 let source = std::fs::read_to_string(path).unwrap_or_default();
+                let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
                 let module = parse::parse(path, &source, false);
                 if is_ambient(&module, &source) {
                     continue;

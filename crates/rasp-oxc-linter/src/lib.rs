@@ -63,6 +63,7 @@ pub(crate) mod timing;
 mod tsgolint;
 mod utils;
 
+pub(crate) const ENGINE: &str = "oxlint";
 /// The stacks of the lint threads: rules, the parser and the semantic analysis recurse into nested code.
 pub use rasp_write::stack;
 

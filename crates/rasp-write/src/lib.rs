@@ -19,8 +19,8 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use tempfile::{NamedTempFile, TempPath};
 
@@ -82,8 +82,43 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
     })
 }
 
+pub fn block_within(patience: Duration) -> Option<RwLockWriteGuard<'static, ()>> {
+    let blocked = lock_within(&WRITING, patience)?;
+    room::abandon();
+    Some(blocked)
+}
+
+pub fn lock_within(lock: &RwLock<()>, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+    let asked = Instant::now();
+    loop {
+        match lock.try_write() {
+            Ok(locked) => return Some(locked),
+            Err(TryLockError::Poisoned(locked)) => return Some(locked.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub fn undivided<T>(work: impl FnOnce() -> T) -> T {
+    let _writing = writing();
+    work()
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), true)
+    replace_and(path, contents, || {})
+}
+
+pub fn replace_and(
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
+    undivided(|| {
+        put(&Rooms::default(), path, None, contents.as_ref(), true)?;
+        written();
+        Ok(())
+    })
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -103,8 +138,22 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
+    undivided(|| {
+        put(&Rooms::default(), path, read, contents.as_ref(), true)?;
+        written();
+        Ok(())
+    })
+    .inspect_err(|_| note_unsaved(path))
 }
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -195,7 +244,6 @@ fn put(
     contents: &[u8],
     merges: bool,
 ) -> io::Result<()> {
-    let _writing = writing();
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {

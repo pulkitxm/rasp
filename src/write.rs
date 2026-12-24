@@ -7,8 +7,16 @@ pub(crate) use rasp_write::{Writers, changed};
 const MARK: &str = "\u{feff}";
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    replace_and(path, contents, || {})
+}
+
+pub(crate) fn replace_and(
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     crate::child::watch_signals();
-    rasp_write::replace(path, contents)
+    rasp_write::replace_and(path, contents, written)
 }
 
 pub(crate) fn update(
@@ -16,8 +24,17 @@ pub(crate) fn update(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub(crate) fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     crate::child::watch_signals();
-    rasp_write::update(path, read, contents)
+    rasp_write::update_and(path, read, contents, written)
 }
 
 pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {

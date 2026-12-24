@@ -133,6 +133,25 @@ impl Kind {
         }
     }
 
+    const fn engine(self) -> &'static str {
+        match self {
+            Self::External(tool) => tool.name(),
+            _ => match self.group() {
+                Group::Script => "the JavaScript formatter",
+                Group::Json => "the JSON formatter",
+                Group::Css => "the CSS formatter",
+                Group::Yaml => "the YAML formatter",
+                Group::Toml => "the TOML formatter",
+                Group::Graphql => "the GraphQL formatter",
+                Group::Markdown => "the Markdown formatter",
+                Group::Html => "the HTML formatter",
+                Group::Svelte => "the Svelte formatter",
+                Group::Python => "ruff format",
+                Group::External => "the formatter",
+            },
+        }
+    }
+
     pub(crate) const fn group(self) -> Group {
         match self {
             #[cfg(feature = "python")]
@@ -631,6 +650,7 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
+        let _working = rasp_crash::reading(kind.engine(), path);
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         let printer = external_printer(formatter, path, resolver.external());
         return settled_text(resolver, rel, text, settled, |formatted| {
@@ -646,6 +666,7 @@ pub(crate) fn format_file(
         return Ok(None);
     };
     on_large_stack(|| {
+        let _working = rasp_crash::reading(kind.engine(), path);
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
@@ -834,6 +855,9 @@ pub(crate) fn run(
                     if count.is_multiple_of(64) {
                         progress(count);
                     }
+                    let Some(_working) = rasp_crash::working(kind.engine(), path) else {
+                        return Some((left_out(kind.engine(), path, rel, view), None));
+                    };
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), view)
                             .map(|outcome| (outcome, None));
@@ -898,6 +922,19 @@ pub(crate) fn run(
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)
+}
+
+fn left_out(engine: &str, path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = clean(path, rel, mode);
+    if matches!(before, FileOutcome::Changed(_)) {
+        return before;
+    }
+    rasp_crash::tell(engine, path);
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message: rasp_crash::left_out(engine, path).unwrap_or_default(),
+        missing: None,
+    })
 }
 
 fn uncached(
@@ -1035,7 +1072,7 @@ fn cached(
     Some(match (fresh, known) {
         (Some(outcome @ FileOutcome::NotText(_)), _) => (outcome, None),
         (Some(outcome), _) => (outcome, trace),
-        (None, None) => (FileOutcome::Clean, trace),
+        (None, None) => (clean(path, rel, mode), trace),
         (None, Some((added, removed))) => {
             let changed = Changed {
                 path: rel.to_owned(),
@@ -1185,7 +1222,7 @@ fn external(
         return None;
     }
     let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
-        Found::Clean => return Some(FileOutcome::Clean),
+        Found::Clean => return Some(clean(path, rel, mode)),
         Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
         Found::New(pending, bytes) => (None, pending, bytes),
     };
@@ -1257,9 +1294,13 @@ fn format_batch(
         if engine::skip_by_name(rel) {
             continue;
         }
+        let Some(_working) = rasp_crash::working(tool.name(), path) else {
+            outcomes.push((at, left_out(tool.name(), path, rel, mode)));
+            continue;
+        };
         let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
             Found::Clean => {
-                outcomes.push((at, FileOutcome::Clean));
+                outcomes.push((at, clean(path, rel, mode)));
                 continue;
             }
             Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
@@ -1294,6 +1335,7 @@ fn format_batch(
         };
         let mut unsettled = Vec::new();
         for (at, path, rel, mut passes, pending) in active {
+            let _working = rasp_crash::working(tool.name(), path);
             let output = results
                 .next()
                 .unwrap_or_else(|| bail!("the formatter returned no result"));
@@ -1317,6 +1359,23 @@ fn format_batch(
         .collect()
 }
 
+const WRITTEN: &str = "formatted";
+
+fn clean(path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = rasp_crash::kept(WRITTEN, path)
+        .filter(|_| mode.saves.is_some())
+        .and_then(|lines| lines.split_once(' '))
+        .and_then(|(added, removed)| Some((added.parse().ok()?, removed.parse().ok()?)));
+    before.map_or(FileOutcome::Clean, |(added, removed)| {
+        FileOutcome::Changed(Changed {
+            path: rel.to_owned(),
+            added,
+            removed,
+            diff: None,
+        })
+    })
+}
+
 fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     if mode.saves.is_some() {
         return FileOutcome::Left(stable::left(rel, reason));
@@ -1337,7 +1396,7 @@ fn finish(
     printer: &Printer<impl Fn(&str) -> Result<String>>,
 ) -> FileOutcome {
     let formatted = match settled {
-        Settled::Clean => return FileOutcome::Clean,
+        Settled::Clean => return clean(path, rel, mode),
         Settled::Never => return FileOutcome::Left(stable::unsettled(rel)),
         Settled::Left(reason) => return kept(rel, reason, mode),
         Settled::Becomes { text, .. } => text,
@@ -1352,7 +1411,7 @@ fn finish(
         }
     };
     if formatted == text {
-        FileOutcome::Clean
+        clean(path, rel, mode)
     } else {
         changed(path, rel, text, &formatted, mode)
     }
@@ -1361,7 +1420,11 @@ fn finish(
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     let changes = rasp_diff::count(text, formatted);
     if let Some(saves) = &mode.saves {
-        saves.update(path, text, formatted);
+        let lines = format!("{} {}", changes.added, changes.removed);
+        let file = path.to_path_buf();
+        saves.update_and(path, text, formatted, move || {
+            rasp_crash::keep(WRITTEN, &file, lines);
+        });
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),

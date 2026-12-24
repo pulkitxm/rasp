@@ -384,6 +384,12 @@ mod checker {
             .collect()
     }
 
+    const ENGINE: &str = "spell";
+
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -403,6 +409,14 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
+                let before = fixed_before(path);
+                if let Some(before) = before {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
+                }
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    return Vec::new();
+                };
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
@@ -440,10 +454,13 @@ mod checker {
                 };
                 let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                 let count = edits.len();
+                let written = || {
+                    rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
+                };
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
                     .filter(|updated| {
-                        let saved = crate::write::update(path, &text, updated)
+                        let saved = crate::write::update_and(path, &text, updated, written)
                             .map_err(|error| engine::Unsaved::new(path, error));
                         saved
                             .map_err(|error| {
@@ -457,7 +474,9 @@ mod checker {
                 else {
                     return cached;
                 };
-                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                if before.is_none() {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                }
                 _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
                 diagnose(
                     path,
@@ -484,7 +503,7 @@ mod checker {
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
             diagnostics,
-            files_checked: files.len(),
+            files_checked: rasp_crash::looked_at(ENGINE, &files),
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),

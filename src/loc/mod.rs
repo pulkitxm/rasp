@@ -21,6 +21,8 @@ use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, Wal
 use crate::config;
 use crate::style::Style;
 
+const ENGINE: &str = "the line counter";
+
 pub(crate) use language::Lang;
 use print::{FALLBACK_ROW_LEN, NumFormat, Printer};
 pub(crate) use settings::LocConfig;
@@ -218,6 +220,15 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
+        let working = if self.plan.streaming.is_some() {
+            Some(rasp_crash::reading(ENGINE, path))
+        } else {
+            rasp_crash::working(ENGINE, path)
+        };
+        let Some(_working) = working else {
+            _ = self.found.inaccurate.insert(lang, true);
+            return;
+        };
         match std::fs::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
@@ -353,6 +364,12 @@ fn collect(found: Found) -> Languages {
         }
     }
     languages
+}
+
+impl LocArgs {
+    pub(crate) const fn reads_no_input(&self) -> bool {
+        self.file_input.is_none()
+    }
 }
 
 fn read_input(input: &str) -> Option<Languages> {

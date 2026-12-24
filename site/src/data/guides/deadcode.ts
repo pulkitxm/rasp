@@ -471,7 +471,7 @@ const guide: CommandGuide = {
               ["`1`", "Issues were found."],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it crashed on a file: dead code needs the whole project, so the run stops and names that file.",
               ],
             ],
           },

@@ -52,6 +52,8 @@ pub(crate) fn is_sql(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("sql"))
 }
 
+const ENGINE: &str = "sqruff";
+
 fn quiet() {
     if log::max_level() > log::LevelFilter::Warn {
         log::set_max_level(log::LevelFilter::Warn);
@@ -245,6 +247,9 @@ enum Outcome {
 }
 
 fn rewrite(file: &Path) -> Result<Outcome> {
+    let Some(_working) = rasp_crash::working(ENGINE, file) else {
+        return Ok(Outcome::Unchanged);
+    };
     let Ok(text) = std::fs::read_to_string(file) else {
         return Ok(Outcome::Unchanged);
     };
@@ -332,9 +337,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .map(|file| {
                 let path = crate::engine::relative(root, file);
                 let mut linted = Linted::default();
+                if let Some(reason) = rasp_crash::left_out(ENGINE, file) {
+                    rasp_crash::tell(ENGINE, file);
+                    linted.failed.push(FileFailure {
+                        tool: ENGINE,
+                        path,
+                        reason,
+                    });
+                    return linted;
+                }
+                let _working = rasp_crash::working(ENGINE, file);
                 if let Err(error) = lint_file(file, &path, &mut linted) {
                     linted.failed.push(FileFailure {
-                        tool: "sqruff",
+                        tool: ENGINE,
                         path,
                         reason: format!("{error:#}"),
                     });
@@ -390,7 +405,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     }
     let chosen = dialect::remembered(file);
     linted.failed.extend(failed.map(|reason| FileFailure {
-        tool: "sqruff",
+        tool: ENGINE,
         path: rel.to_owned(),
         reason: format!("it {reason}"),
     }));

@@ -536,7 +536,7 @@ fn reason(output: &Output) -> String {
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
     let answers = || {
-        let scratch = tempfile::tempdir().ok()?;
+        let scratch = crate::crash::folder().ok()?;
         ask(files, scratch.path())?;
         std::fs::read_to_string(scratch.path().join("answers")).ok()
     };

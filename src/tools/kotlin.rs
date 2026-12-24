@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
@@ -89,13 +89,8 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
 }
 
 fn runs(java: &Path) -> bool {
-    Command::new(java)
-        .arg("-version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    crate::child::unlimited(Command::new(java).arg("-version"))
+        .is_ok_and(|output| output.status.success())
 }
 
 pub(crate) fn available() -> bool {
@@ -376,7 +371,7 @@ fn lint_reports(
     cwd: &Path,
     limits: crate::child::Limits,
 ) -> Result<Vec<Report>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let report = dir.path().join("ktlint.json");
     let mut args = vec![
         format!("--reporter=json,output={}", report.display()),

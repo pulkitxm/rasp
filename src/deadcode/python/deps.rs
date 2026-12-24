@@ -312,6 +312,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
     let mut sites: Vec<ImportSite> = files
         .par_iter()
         .flat_map_iter(|path| {
+            let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
             let raw = super::read_source(path).unwrap_or_default();
             let source = if path.extension().is_some_and(|e| e == "ipynb") {
                 notebook_code(&raw)

@@ -26,6 +26,8 @@ use crate::diagnostic::Severity;
 use crate::output::{self, Format};
 use crate::style::Style;
 
+const ENGINE: &str = "the i18n check";
+
 pub(crate) use check::rule_summary;
 
 #[derive(Debug, Subcommand)]

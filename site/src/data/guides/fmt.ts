@@ -317,6 +317,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, formats everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files, or on one more file after twenty crashes in the same run, is stopped for the rest of the run, and the files it did not get to are named too. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
         "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",

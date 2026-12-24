@@ -18,6 +18,7 @@ struct Job {
     path: PathBuf,
     read: Vec<u8>,
     contents: Vec<u8>,
+    written: Box<dyn FnMut() + Send>,
 }
 
 struct Desk {
@@ -67,10 +68,26 @@ impl Writers {
     }
 
     pub fn update(&self, path: &Path, read: impl Into<Vec<u8>>, contents: impl Into<Vec<u8>>) {
+        self.update_and(path, read, contents, || {});
+    }
+
+    pub fn update_and(
+        &self,
+        path: &Path,
+        read: impl Into<Vec<u8>>,
+        contents: impl Into<Vec<u8>>,
+        written: impl FnOnce() + Send + 'static,
+    ) {
+        let mut written = Some(written);
         let job = Job {
             path: path.to_path_buf(),
             read: read.into(),
             contents: contents.into(),
+            written: Box::new(move || {
+                if let Some(written) = written.take() {
+                    written();
+                }
+            }),
         };
         let mut threads = lock(&self.threads);
         if threads.len() < self.most {
@@ -105,8 +122,8 @@ impl Writers {
             }
         }
         let crowded = std::mem::take(&mut *lock(&self.desk.crowded));
-        for job in crowded {
-            if let Err(error) = self.desk.put(&job) {
+        for mut job in crowded {
+            if let Err(error) = self.desk.put(&mut job) {
                 self.desk.fail(job, error);
             }
         }
@@ -133,8 +150,8 @@ impl Desk {
         }
     }
 
-    fn save(&self, job: Job) {
-        let Err(error) = self.put(&job) else {
+    fn save(&self, mut job: Job) {
+        let Err(error) = self.put(&mut job) else {
             return;
         };
         let mut crowded = lock(&self.crowded);
@@ -146,14 +163,18 @@ impl Desk {
         }
     }
 
-    fn put(&self, job: &Job) -> io::Result<()> {
-        crate::put(
-            &self.rooms,
-            &job.path,
-            Some(&job.read),
-            &job.contents,
-            self.merges,
-        )
+    fn put(&self, job: &mut Job) -> io::Result<()> {
+        crate::undivided(|| {
+            crate::put(
+                &self.rooms,
+                &job.path,
+                Some(&job.read),
+                &job.contents,
+                self.merges,
+            )?;
+            (job.written)();
+            Ok(())
+        })
     }
 
     fn fail(&self, job: Job, error: io::Error) {
