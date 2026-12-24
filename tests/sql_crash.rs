@@ -125,11 +125,7 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
     let unknown = "[sqruff]\ndialect = nosuch\n";
     for (config, bad, reason) in [
         (CONFIG, &b"SELECT '\xff';\n"[..], "valid UTF-8"),
-        (
-            CONFIG,
-            b"SELECT a FROM {{ ref('x') }};\n",
-            "parsed as redshift",
-        ),
+        (CONFIG, b"SELECT a FROM t WHERE;\n", "parsed as redshift"),
         (unknown, b"SELECT a FROM t;\n", "unknown dialect"),
     ] {
         for args in [&["lint"][..], &["lint", "--fix"]] {
@@ -148,7 +144,7 @@ fn a_file_that_sqruff_could_not_lint_fails_the_run() {
 
 #[test]
 fn a_file_that_sqruff_is_switched_off_for_is_not_touched_and_does_not_fail_lint() {
-    let jinja = "SELECT a FROM {{ ref('x') }};\n";
+    let unreadable = "SELECT a FROM t WHERE;\n";
     let of_folder = |rules: &str| format!("[[overrides]]\nfiles = [\"m/**\"]\nrules = {rules}\n");
     for (config, off) in [
         ("[rules]\nsqruff = \"off\"\n".to_owned(), true),
@@ -172,7 +168,7 @@ fn a_file_that_sqruff_is_switched_off_for_is_not_touched_and_does_not_fail_lint(
             let large = UNFORMATTED.repeat(2000);
             let dir = project(&[
                 ("rasp.toml", &config),
-                ("m/a.sql", jinja),
+                ("m/a.sql", unreadable),
                 ("m/fine.sql", UNFORMATTED),
                 ("m/large.sql", &large),
                 ("m/of/crash.sql", UNFORMATTED),
@@ -673,7 +669,7 @@ fn a_helper_works_with_the_threads_it_can_start() {
 
     let question = |id| {
         format!(
-            "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\"}}}}\n"
+            "{{\"id\":{id},\"request\":{{\"work\":\"Warm\",\"path\":{{\"Text\":\"a.sql\"}},\"text\":\"\",\"told\":{{\"run\":0,\"configured\":null}}}}}}\n"
         )
     };
     let questions: String = (0..64).map(question).collect();
@@ -714,8 +710,7 @@ fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
     use std::io::BufRead as _;
 
     let dir = project(&[]);
-    let question =
-        "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\"}}\n";
+    let question = "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\",\"told\":{\"run\":0,\"configured\":null}}}\n";
     let mut outcomes = std::collections::BTreeSet::new();
     for megabytes in (0..3000).step_by(40) {
         let limited = format!("ulimit -v {}; exec \"$0\" --sql-helper", megabytes << 10);
