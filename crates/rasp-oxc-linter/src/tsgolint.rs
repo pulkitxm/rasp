@@ -137,7 +137,7 @@ impl TsGoLintState {
 
         let mut resolved_configs: FxHashMap<PathBuf, ResolvedLinterState> = FxHashMap::default();
 
-        let json_input = self.json_input(paths, None, &mut resolved_configs);
+        let json_input = self.json_input(paths, held_texts(paths), &mut resolved_configs);
         if json_input.configs.is_empty() {
             return TsGoLintRun { started: None };
         }
@@ -176,6 +176,18 @@ impl TsGoLintState {
             started: Some(StartedRun { state: self, resolved_configs, all_paths, process }),
         }
     }
+}
+
+fn held_texts(paths: &[Arc<OsStr>]) -> Option<FxHashMap<String, String>> {
+    let texts: FxHashMap<String, String> = paths
+        .iter()
+        .filter(|path| rasp_write::is_held(Path::new(path)))
+        .filter_map(|path| {
+            let text = read_to_string(Path::new(path)).ok()?;
+            Some((path.to_string_lossy().into_owned(), text))
+        })
+        .collect();
+    (!texts.is_empty()).then_some(texts)
 }
 
 /// A `tsgolint` run started by [`TsGoLintState::start`].

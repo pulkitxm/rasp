@@ -265,12 +265,26 @@ impl Text {
         };
         let span = self.span(range, encoding);
         self.content.replace_range(span.clone(), &change.text);
-        self.lines = line_starts(&self.content);
+        self.move_lines(&span, change.text.len());
         self.last.set(None);
         Fix {
             start: span.start,
             end: span.end,
             replacement: change.text,
+        }
+    }
+
+    fn move_lines(&mut self, replaced: &Range<usize>, added: usize) {
+        let bytes = self.content.as_bytes();
+        let first = self.lines.partition_point(|at| *at < replaced.start);
+        let rest = self.lines.partition_point(|at| *at <= replaced.end);
+        let inserted: Vec<usize> = (replaced.start..=replaced.start + added)
+            .filter(|at| starts_line(bytes, *at))
+            .collect();
+        let moved = first + inserted.len();
+        drop(self.lines.splice(first..rest, inserted));
+        for at in self.lines.iter_mut().skip(moved) {
+            *at = *at - replaced.len() + added;
         }
     }
 
@@ -339,6 +353,15 @@ fn difference(old: &str, new: &str) -> Fix {
     }
 }
 
+fn starts_line(bytes: &[u8], at: usize) -> bool {
+    let before = at.checked_sub(1).and_then(|at| bytes.get(at));
+    match before {
+        None | Some(b'\n') => true,
+        Some(b'\r') => bytes.get(at) != Some(&b'\n'),
+        Some(_) => false,
+    }
+}
+
 pub(super) fn line_starts(text: &str) -> Vec<usize> {
     let bytes = text.as_bytes();
     std::iter::once(0)
@@ -348,4 +371,61 @@ pub(super) fn line_starts(text: &str) -> Vec<usize> {
                 .map(|at| at + 1),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use lsp_types::{Position, Range, TextDocumentContentChangeEvent};
+
+    use super::{Encoding, Text, line_starts};
+
+    #[test]
+    fn lines_are_known_after_every_small_edit() {
+        let parts = ["a", "\r", "\n", "\u{1f600}"];
+        let texts: Vec<String> = (0..256_usize)
+            .map(|seed| (0..4).map(|at| parts[seed >> (2 * at) & 3]).collect())
+            .collect();
+        for text in &texts {
+            let cuts: Vec<usize> = text
+                .char_indices()
+                .map(|(at, _)| at)
+                .chain([text.len()])
+                .collect();
+            for (at, start) in cuts.iter().enumerate() {
+                for end in &cuts[at..] {
+                    for added in ["", "\n", "\r", "\r\n", "b\nc\r"] {
+                        let mut edited = Text::new(text.clone());
+                        edited.content.replace_range(start..end, added);
+                        edited.move_lines(&(*start..*end), added.len());
+                        assert_eq!(
+                            edited.lines,
+                            line_starts(&edited.content),
+                            "{text:?} {start}..{end} {added:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_edits_in_one_message_are_applied_in_order() {
+        let mut text = Text::new("one two\n".repeat(1000));
+        for line in (0..1000).rev() {
+            let place = |character| Position { line, character };
+            _ = text.apply(
+                TextDocumentContentChangeEvent {
+                    range: Some(Range {
+                        start: place(4),
+                        end: place(7),
+                    }),
+                    range_length: None,
+                    text: "2\n3".to_owned(),
+                },
+                Encoding::Utf16,
+            );
+        }
+        assert_eq!(text.body(), "one 2\n3\n".repeat(1000));
+        assert_eq!(text.lines, line_starts(&text.content));
+    }
 }

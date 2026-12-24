@@ -49,7 +49,7 @@ type Digest<R> = Box<dyn FnOnce(Ended) -> R + Send>;
 
 struct Order<R> {
     work: Work,
-    input: Vec<u8>,
+    input: Result<Vec<u8>, String>,
     external: bool,
     limit: Duration,
     urgent: bool,
@@ -92,7 +92,7 @@ impl<R: Send + 'static> Pool<R> {
         let (cancel, cancelled) = bounded(0);
         drop(self.orders.send(Order {
             work: Work::Worker(kind),
-            input: serde_json::to_vec(job).unwrap_or_default(),
+            input: serde_json::to_vec(job).map_err(|error| error.to_string()),
             external: job.source == Source::Disk,
             limit: limit(job.source == Source::Disk),
             urgent,
@@ -113,7 +113,7 @@ impl<R: Send + 'static> Pool<R> {
         let (cancel, cancelled) = bounded(0);
         drop(self.orders.send(Order {
             work: Work::Format(folder, args),
-            input: text.into_bytes(),
+            input: Ok(text.into_bytes()),
             external: false,
             limit: limit(is_slow),
             urgent: true,
@@ -221,6 +221,13 @@ impl<R: Send + 'static> Desk<R> {
             drop(self.done.send((order.digest)(Ended::Cancelled)));
             return;
         }
+        let input = match order.input {
+            Ok(input) => input,
+            Err(reason) => {
+                drop(self.done.send((order.digest)(Ended::Failed(reason))));
+                return;
+            }
+        };
         let spare = match &order.work {
             Work::Worker(kind) => self.spares.remove(kind).and_then(alive),
             Work::Format(..) => None,
@@ -236,7 +243,7 @@ impl<R: Send + 'static> Desk<R> {
         drop(thread::spawn(move || {
             let ended = child.map_or_else(
                 |error| Ended::Failed(format!("cannot start rasp: {error}")),
-                |child| follow(child, order.input, order.limit, &order.cancelled),
+                |child| follow(child, input, order.limit, &order.cancelled),
             );
             drop(done.send((order.digest)(ended)));
             _ = freed.send(order.external);

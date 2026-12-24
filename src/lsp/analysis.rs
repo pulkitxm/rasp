@@ -30,7 +30,6 @@ pub(super) struct Analysis {
     pub(super) found: Vec<Found>,
     pub(super) notes: Vec<String>,
     pub(super) state: State,
-    pub(super) moved: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -228,12 +227,10 @@ impl Analysis {
             found,
             notes,
             state: State::Done,
-            moved: false,
         }
     }
 
     pub(super) fn follow(&mut self, fix: &Fix) {
-        self.moved = true;
         for found in &mut self.found {
             if found.rule != UNCHECKED {
                 found.repairs.clear();

@@ -16,7 +16,7 @@ const files = {
   ".vscode/settings.json": JSON.stringify({ "rasp.path": rasp }),
   "rasp.toml": "",
   "main.py": "import os\nx = {  'a':1 }\n",
-  "app.ts": "const a = {b:1}\ndebugger\n",
+  "app.ts": "export const a = 1;   \n",
 };
 for (const [name, text] of Object.entries(files)) {
   const file = path.join(project, name);

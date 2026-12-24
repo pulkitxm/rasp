@@ -1276,3 +1276,97 @@ fn python_blocks_that_cannot_be_formatted_are_named() {
         "{said}"
     );
 }
+
+#[test]
+fn a_message_that_ends_early_never_reserves_what_it_announced() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.raw(b"Content-Length: 18446744073709551615\r\n\r\n{}");
+    client.hang_up();
+    assert_eq!(client.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_closed_or_opened_again_waits_for_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[("a.sh", "echo  1\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("shfmt");
+    std::fs::write(&tool, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.path().join("a.sh");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHFMT", &tool)]);
+    let params = json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } });
+    client.open(&path, "echo  1\n");
+    let format = client.begin("textDocument/formatting", &params);
+    client.open(&path, "echo  2\n");
+    assert_eq!(client.finish(format).unwrap_err()["code"], -32801);
+    let format = client.begin("textDocument/formatting", &params);
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": uri(&path) } }),
+    );
+    assert_eq!(client.finish(format).unwrap_err()["code"], -32801);
+}
+
+#[cfg(unix)]
+fn framed(kind: u8, message: &Value) -> Vec<u8> {
+    let body = message.to_string();
+    let mut bytes = u32::try_from(body.len()).unwrap().to_le_bytes().to_vec();
+    bytes.push(kind);
+    bytes.extend_from_slice(body.as_bytes());
+    bytes
+}
+
+#[cfg(unix)]
+#[test]
+fn type_aware_rules_read_and_fix_the_unsaved_text() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let config = r#"{ "plugins": ["typescript"], "options": { "typeAware": true }, "rules": { "typescript/await-thenable": "error" } }"#;
+    let saved = "export async function f() {\n  await 1;\n}\n";
+    let typed = "export const kept = 'unsaved';\nexport async function f() {\n  await 1;\n}\n";
+    let dir = project(&[(".oxlintrc.json", config), ("a.ts", saved)]);
+    let path = dir.path().join("a.ts");
+    let tools = tempfile::tempdir().unwrap();
+    let start = typed.find("await 1").unwrap();
+    let range = json!({ "pos": start, "end": start + 7 });
+    let reply = framed(
+        1,
+        &json!({
+            "kind": 0,
+            "file_path": path,
+            "rule": "await-thenable",
+            "range": range,
+            "message": { "id": "await", "description": "Unexpected await" },
+            "fixes": [{ "text": "", "range": { "pos": start, "end": start + 6 } }],
+            "suggestions": [],
+        }),
+    );
+    std::fs::write(tools.path().join("reply"), reply).unwrap();
+    let tool = tools.path().join("tsgolint");
+    let folder = tools.path().display();
+    std::fs::write(
+        &tool,
+        format!("#!/bin/sh\ncat > '{folder}/asked'\ncat '{folder}/reply'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
+    client.open(&path, typed);
+    let found = client.published(&path, 1);
+    let found = found.iter().find(|item| {
+        item["message"]
+            .as_str()
+            .unwrap()
+            .contains("Unexpected await")
+    });
+    assert_eq!(slice(typed, &found.unwrap()["range"]), "await 1");
+    let asked: Value =
+        serde_json::from_slice(&std::fs::read(tools.path().join("asked")).unwrap()).unwrap();
+    let overrides = asked["source_overrides"].as_object().unwrap();
+    assert_eq!(overrides.values().collect::<Vec<_>>(), [&json!(typed)]);
+    let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
+    let edits = edits_of(&actions[0], &path);
+    assert_eq!(apply(typed, &edits), typed.replace("await 1", "1"));
+}

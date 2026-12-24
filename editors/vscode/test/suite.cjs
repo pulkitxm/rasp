@@ -87,7 +87,7 @@ const steps = {
       return found.length > 0 && found;
     });
     assert.ok(await vscode.workspace.applyEdit(all.edit));
-    assert.ok(!document.getText().includes("debugger"), document.getText());
+    assert.equal(document.getText(), "export const a = 1;\n");
   },
   async "a config change on disk is picked up"() {
     const document = await open("main.py");

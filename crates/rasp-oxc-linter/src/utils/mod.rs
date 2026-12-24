@@ -148,7 +148,7 @@ pub fn starts_with_ignore_case(haystack: &[u8], prefix: &str) -> bool {
 /// When the content of the path is not a valid UTF-8 bytes
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     // `simdutf8` is faster than `std::str::from_utf8` which `fs::read_to_string` uses internally
-    let bytes = std::fs::read(path)?;
+    let bytes = rasp_write::read(path)?;
     if simdutf8::basic::from_utf8(&bytes).is_err() {
         // Same error as `fs::read_to_string` produces (`io::Error::INVALID_UTF8`)
         return Err(io::Error::new(

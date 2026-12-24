@@ -61,7 +61,10 @@ fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
     }
     let head = frame.len();
     let mut body = io::Read::take(&mut *input, size);
-    _ = io::Read::read_to_end(&mut body, &mut frame)?;
+    let arrived = io::Read::read_to_end(&mut body, &mut frame)?;
+    if arrived as u64 != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
     if let Some(body) = frame.get_mut(head..) {
         mend(body);
     }

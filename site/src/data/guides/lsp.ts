@@ -98,6 +98,7 @@ const guide: CommandGuide = {
             "Files in folders that project runs skip, such as `node_modules` and `dist`, and files listed in `.raspignore` get no findings. The server says so in its log. Files listed in `.gitignore` are checked when you open them.",
             "A new file gets findings once it exists on disk. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
+            "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",
             "In a notebook, the findings of the Python linter are shown on the first line.",
           ],
         },

@@ -474,6 +474,7 @@ impl Server {
 
     fn open(&mut self, params: DidOpenTextDocumentParams) {
         let item = params.text_document;
+        self.give_up(&item.uri);
         let generation = self.next();
         let on_disk = file_path(&item.uri);
         let is_file = on_disk.is_some();
@@ -555,6 +556,13 @@ impl Server {
         document.changed(version, &edits, generation);
         let was_untitled = was_lost && !document.is_file;
         let uri = &params.text_document.uri;
+        self.give_up(uri);
+        if was_untitled {
+            self.publish(uri);
+        }
+    }
+
+    fn give_up(&mut self, uri: &Url) {
         let late: Vec<RequestId> = self
             .asks
             .extract_if(.., |_, (_, ask)| ask.uri == *uri)
@@ -562,9 +570,6 @@ impl Server {
             .collect();
         for id in late {
             self.respond(id, Err(Refusal::changed()));
-        }
-        if was_untitled {
-            self.publish(uri);
         }
     }
 
@@ -576,6 +581,7 @@ impl Server {
         };
         if let Some(document) = self.documents.get_mut(&uri) {
             document.lose(generation);
+            self.give_up(&uri);
             self.publish(&uri);
             self.settle(&uri);
         }
@@ -617,6 +623,7 @@ impl Server {
 
     fn close(&mut self, params: &DidCloseTextDocumentParams) {
         let uri = &params.text_document.uri;
+        self.give_up(uri);
         if let Some(document) = self.documents.remove(uri) {
             for (id, _) in document.waiting {
                 self.respond(id, Ok(Some(Value::Null)));
