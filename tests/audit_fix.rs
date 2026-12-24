@@ -4528,13 +4528,14 @@ fn own_code_and_lazy_chunks_of_a_next_site_still_count() {
             false,
         ),
     ] {
-        let tags: String = chunks
+        let tags: Vec<String> = chunks
             .iter()
             .filter(|(name, _)| !name.starts_with("123"))
             .map(|(name, _)| {
                 format!("<script src=\"/_next/static/chunks/{name}\" async></script>\n")
             })
             .collect();
+        let tags = tags.concat();
         let page = whole(&tags, "<main><img src=\"/a.png\" alt=\"Fox\"></main>");
         let dir = built(&[("app/page.jsx", source)], &page);
         for (name, text) in &chunks {
