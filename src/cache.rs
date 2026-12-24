@@ -15,7 +15,7 @@ use twox_hash::{XxHash3_64, XxHash3_128};
 mod stamp;
 mod table;
 
-pub(crate) use stamp::{FileState, states};
+pub(crate) use stamp::{FileState, Mark, changed_since, mark, states};
 use stamp::{Stamp, nanos};
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
@@ -420,8 +420,16 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
+    }
+
+    pub(crate) fn still_holds(&self, path: &Path) -> bool {
+        std::fs::read(path).is_ok_and(|bytes| content(&bytes) == self.content)
     }
 }
 

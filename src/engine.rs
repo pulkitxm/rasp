@@ -693,7 +693,7 @@ impl<'a> Scope<'a> {
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
 )]
-fn is_regular_file(file_type: std::fs::FileType) -> bool {
+pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 

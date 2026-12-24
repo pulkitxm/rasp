@@ -10,6 +10,7 @@ use oxlint::cli::{
 };
 
 mod config;
+mod named;
 
 #[derive(Debug)]
 pub(crate) struct Invocation {
@@ -35,13 +36,28 @@ impl Rejected {
 }
 
 pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
-    lint_command()
-        .run_inner(bpaf::Args::from(args).set_name("rasp lint"))
-        .map(|command| Invocation {
-            command,
-            args: args.to_vec(),
-        })
-        .map_err(Rejected)
+    let command = match parse_shortened(args) {
+        Some(command) => command,
+        None => parse_whole(args).map_err(Rejected)?,
+    };
+    Ok(Invocation {
+        command,
+        args: args.to_vec(),
+    })
+}
+
+fn parse_whole(args: &[OsString]) -> Result<LintCommand, bpaf::ParseFailure> {
+    lint_command().run_inner(bpaf::Args::from(args).set_name("rasp lint"))
+}
+
+fn parse_shortened(args: &[OsString]) -> Option<LintCommand> {
+    let shortened = named::Shortened::of(args);
+    if shortened.is_whole() {
+        return None;
+    }
+    let mut command = parse_whole(&shortened.args).ok()?;
+    command.paths = shortened.restore(std::mem::take(&mut command.paths))?;
+    Some(command)
 }
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
@@ -150,6 +166,10 @@ fn finished(result: CliRunResult) -> Finished {
     }
 }
 
+pub(crate) fn register_barrier_before_threads() {
+    drop(seize::Collector::new());
+}
+
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let command = invocation.command;
     init_tracing();
@@ -228,6 +248,69 @@ mod tests {
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
         super::parse(&[]).unwrap().command.handle_threads();
+    }
+
+    fn args(given: &[&str]) -> Vec<std::ffi::OsString> {
+        let files = (0..20).map(|at| format!("src/{at}.ts"));
+        given
+            .iter()
+            .flat_map(|arg| match *arg {
+                "FILES" => files.clone().collect(),
+                arg => vec![arg.to_owned()],
+            })
+            .map(Into::into)
+            .collect()
+    }
+
+    #[test]
+    fn a_long_list_of_files_is_read_like_a_short_one() {
+        for given in [
+            &["FILES"][..],
+            &["-D", "FILES"],
+            &["--fix", "FILES", "--quiet"],
+            &["--format", "json", "FILES", "-A", "no-debugger", "FILES"],
+            &["--ignore-pattern", "FILES", "--ignore-pattern=x", "FILES"],
+            &["FILES", "", "FILES"],
+            &["-", "FILES"],
+            &["FILES", "--", "FILES"],
+            &["FILES", "--", "-x", "--fix", "FILES"],
+            &["--", "FILES", "--", "FILES"],
+            &["a b", "\u{e9}", "FILES"],
+        ] {
+            let args = args(given);
+            let expected = super::parse_whole(&args);
+            let short = super::parse_shortened(&args);
+            match expected {
+                Ok(expected) => {
+                    let short = short.unwrap_or_else(|| panic!("{given:?} is not shortened"));
+                    assert_eq!(format!("{short:?}"), format!("{expected:?}"), "{given:?}");
+                }
+                Err(_) => assert!(short.is_none(), "{given:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_list_that_oxlint_rejects_is_still_rejected() {
+        for given in [
+            &["FILES", "../x.ts"][..],
+            &["FILES", "../x.ts", "FILES"],
+            &["FILES", "--no-such-flag", "FILES"],
+            &["FILES", "--threads"],
+            &["--threads", "FILES"],
+        ] {
+            let args = args(given);
+            let expected = super::parse_whole(&args).unwrap_err();
+            assert!(super::parse_shortened(&args).is_none(), "{given:?}");
+            let rejected = super::parse(&args).unwrap_err();
+            assert_eq!(format!("{:?}", rejected.0), format!("{expected:?}"));
+        }
+    }
+
+    #[test]
+    fn a_few_files_are_not_shortened() {
+        let few: Vec<_> = args(&["FILES"]).into_iter().take(4).collect();
+        assert!(super::parse_shortened(&few).is_none());
     }
 
     #[test]

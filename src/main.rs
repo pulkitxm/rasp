@@ -35,6 +35,7 @@ mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod lint_tree;
 mod loc;
 mod migrate;
 mod output;

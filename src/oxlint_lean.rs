@@ -73,6 +73,8 @@ pub(crate) fn is_lintable(_: &Path) -> bool {
     false
 }
 
+pub(crate) const fn register_barrier_before_threads() {}
+
 pub(crate) fn run(_: Invocation) -> Result<Finished> {
     Ok(Finished::Linted(0))
 }

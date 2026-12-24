@@ -45,6 +45,7 @@ use anyhow::{Context as _, Result, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
@@ -55,6 +56,7 @@ pub(crate) use self::range::Span;
 use self::range::{Printer, Yaml, formatted_part};
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
+use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -907,6 +909,41 @@ fn uncached(
     Some((outcome, trace))
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Verdict {
+    Clean,
+    Changes { added: usize, removed: usize },
+}
+
+impl Verdict {
+    const fn of(outcome: &FileOutcome) -> Option<Self> {
+        match outcome {
+            FileOutcome::Clean => Some(Self::Clean),
+            FileOutcome::Changed(changed) => Some(Self::Changes {
+                added: changed.added,
+                removed: changed.removed,
+            }),
+            _ => None,
+        }
+    }
+
+    const fn is_enough(self, mode: &Mode) -> bool {
+        matches!(self, Self::Clean) || !(mode.write || mode.diff)
+    }
+
+    fn outcome(self, rel: &str) -> FileOutcome {
+        match self {
+            Self::Clean => FileOutcome::Clean,
+            Self::Changes { added, removed } => FileOutcome::Changed(Changed {
+                path: rel.to_owned(),
+                added,
+                removed,
+                diff: None,
+            }),
+        }
+    }
+}
+
 fn cached(
     results: &crate::cache::ResultCache,
     resolver: &Resolver,
@@ -964,30 +1001,27 @@ fn cached(
             .as_bytes()
         )
     );
-    let mut fresh = None;
-    let clean = results.get_or_compute(path, &key, |bytes| {
-        let Some(text) = bytes.and_then(engine::decode) else {
-            fresh = Some(FileOutcome::NotText(rel.to_owned()));
-            return Some(crate::cache::Computed::skip(false));
-        };
-        let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = note.is_none() && matches!(outcome, FileOutcome::Clean);
-        if let Some(note) = note {
-            resolver.warn(note);
-        }
-        fresh = Some(outcome);
-        Some(if is_clean {
-            crate::cache::Computed::keep(true)
-        } else {
-            crate::cache::Computed::skip(false)
-        })
-    })?;
-    match fresh {
-        Some(outcome @ FileOutcome::NotText(_)) => Some((outcome, None)),
-        Some(outcome) => Some((outcome, trace)),
-        None if clean => Some((FileOutcome::Clean, trace)),
-        None => None,
+    let mut pending = match results.lookup(path, &key, |verdict: &Verdict| verdict.is_enough(mode))
+    {
+        Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
+        Lookup::Miss(pending) => pending,
+    };
+    let bytes = pending
+        .as_mut()
+        .map(Pending::take_bytes)
+        .or_else(|| engine::read_bytes(path));
+    let Some(text) = bytes.and_then(engine::decode) else {
+        return not_text();
+    };
+    let (outcome, note) = native(path, rel, kind, &text, &settings.options, mode);
+    let verdict = Verdict::of(&outcome).filter(|verdict| note.is_none() && verdict.is_enough(mode));
+    if let (Some(pending), Some(verdict)) = (pending, verdict) {
+        results.store(pending, &verdict);
     }
+    if let Some(note) = note {
+        resolver.warn(note);
+    }
+    Some((outcome, trace))
 }
 
 fn native(

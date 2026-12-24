@@ -380,7 +380,7 @@ fn is_hidden_in(package: &Path, file: &Path) -> bool {
     })
 }
 
-pub(super) fn is_left_out(named: &HashSet<PathBuf>, file: &Path) -> bool {
+pub(crate) fn is_left_out(named: &HashSet<PathBuf>, file: &Path) -> bool {
     let is_linted = file
         .file_name()
         .and_then(|name| name.to_str())

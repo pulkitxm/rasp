@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -386,18 +387,25 @@ fn blamed(stderr: &str, manifest: &Path) -> PathBuf {
         .unwrap_or_else(|| manifest.to_path_buf())
 }
 
+fn located(manifest: &Path) -> Option<Output> {
+    plain(&program("RASP_CARGO", "cargo")?)
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .arg("--manifest-path")
+        .arg(dunce::simplified(manifest))
+        .output()
+        .ok()
+}
+
 fn workspaces(files: &[PathBuf]) -> Workspaces {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let manifests: Vec<PathBuf> = manifests.into_iter().collect();
+    let (first, rest) = manifests.split_at(manifests.len().min(1));
+    let mut outputs: Vec<Option<Output>> = first.iter().map(|path| located(path)).collect();
+    outputs.par_extend(rest.par_iter().map(|path| located(path)));
     let mut workspaces = Workspaces::default();
-    for manifest in manifests {
-        let Some(output) = program("RASP_CARGO", "cargo").and_then(|cargo| {
-            plain(&cargo)
-                .args(["locate-project", "--workspace", "--message-format=plain"])
-                .arg("--manifest-path")
-                .arg(dunce::simplified(&manifest))
-                .output()
-                .ok()
-        }) else {
+    for (output, manifest) in outputs.into_iter().zip(manifests) {
+        let output = output.filter(|output| output.status.success());
+        let Some(output) = output.or_else(|| located(&manifest)) else {
             continue;
         };
         if !output.status.success() {

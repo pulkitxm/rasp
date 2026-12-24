@@ -8,6 +8,7 @@ mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_inputs;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -31,6 +32,7 @@ pub(crate) mod terraform;
 pub(crate) mod tool_key;
 
 pub(crate) use self::cfamily::CppLint;
+pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
@@ -38,7 +40,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -51,6 +53,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lint_tree::Walked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -606,15 +609,21 @@ fn collect(
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
+    let java = by_linter
+        .contains_key(&Linter::Java)
+        .then(|| java::rules(root, &config.lint.java).ok())
+        .flatten();
     let mut found = Vec::new();
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let mut ready = if options.fix || online {
-            lint_cache::Prepared::uncached(files)
-        } else {
-            lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
+        let key = (!options.fix && !online && !crate::cache::disabled())
+            .then(|| lint_key(linter, root, config, java.as_ref()))
+            .flatten();
+        let mut ready = match key {
+            Some(key) => lint_cache::prepare(root, linter, files, key),
+            None => lint_cache::Prepared::uncached(files),
         };
         found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
@@ -625,7 +634,10 @@ fn collect(
     }
     let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+        if linter == Linter::Lychee {
+            return links::lint(root, &files, &config.lint.links, options.online, track);
+        }
+        run_linter(linter, root, config, &files, options, java.as_ref())
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -821,10 +833,16 @@ fn lint_batches(
     Ok(linted)
 }
 
-fn lint_settings(linter: Linter, config: &Config) -> String {
+fn lint_key(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    java: Option<&checkstyle_config::Prepared>,
+) -> Option<tool_key::Key> {
     match linter {
-        Linter::Lychee => format!("{:?}", config.lint.links),
-        _ => String::new(),
+        Linter::Lychee => Some(tool_key::Key::new(format!("{:?}", config.lint.links))),
+        Linter::Java => java_inputs::key(root, &config.lint.java, java?),
+        _ => Some(tool_key::Key::new(String::new())),
     }
 }
 
@@ -834,11 +852,8 @@ fn run_linter(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
-    track: bool,
+    java: Option<&checkstyle_config::Prepared>,
 ) -> Result<lint_cache::Linted> {
-    if linter == Linter::Lychee {
-        return links::lint(root, files, &config.lint.links, options.online, track);
-    }
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
@@ -856,7 +871,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java, java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -1245,17 +1260,20 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     paths(roots, |builder| {
         _ = builder.hidden(false).filter_entry(|entry| {
-            let hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
             entry.depth() == 0
-                || !hidden
                 || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !engine::is_excluded_dir(entry.path(), entry.path())
+                || !is_hidden_exclude(entry)
         });
     })
 }
 
-pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<Item = PathBuf> {
-    let workflows = paths(roots, |builder| {
+pub(crate) fn is_hidden_exclude(folder: &ignore::DirEntry) -> bool {
+    folder.file_name().as_encoded_bytes().starts_with(b".")
+        && engine::is_excluded_dir(folder.path(), folder.path())
+}
+
+pub(crate) fn workflows(roots: &[PathBuf]) -> Vec<Walked> {
+    paths(roots, |builder| {
         _ = builder
             .hidden(false)
             .git_ignore(false)
@@ -1266,19 +1284,9 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 _ => true,
             });
     })
-    .filter(|path| actions::is_workflow(path));
-    let named: HashSet<PathBuf> = roots.iter().cloned().collect();
-    paths(roots, move |builder| {
-        _ = builder.hidden(false).filter_entry(move |entry| {
-            entry.file_name() != ".git"
-                && (vendored
-                    || entry.depth() == 0
-                    || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::is_vendored(entry.path()))
-        });
-    })
-    .filter(move |path| !dart::is_left_out(&named, path))
-    .chain(workflows)
+    .filter(|path| actions::is_workflow(path))
+    .map(Walked::unknown)
+    .collect()
 }
 
 pub(crate) fn paths(
