@@ -113,7 +113,7 @@ fn a_moved_comment_in_a_template_keeps_the_file_formattable() {
         ),
         (
             "a.astro",
-            "---\n---\n<ul>{items.map((x /* one\n two */) => <style>a{b:c}</style>)}</ul>\n",
+            "---\n---\n<ul>{items.map((x /* one\n two */) => <style>a{b:c;d:e}</style>)}</ul>\n",
         ),
         (
             "a.astro",
