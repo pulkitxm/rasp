@@ -378,7 +378,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ParameterList<'a, '_> {
     }
 }
 
-/// Returns `true` if parentheses can be safely avoided and the `arrow_parentheses` formatter option allows it
 /// The start of an arrow function whose comments between `async` and the parameters are the first parameter's.
 fn comments_after_async_start(arrow: &ArrowFunctionExpression<'_>) -> Option<u32> {
     (arrow.r#async && arrow.type_parameters.is_none()).then_some(arrow.span.start)

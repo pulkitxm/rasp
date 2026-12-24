@@ -205,3 +205,63 @@ fn a_comment_in_front_of_the_type_parameters_of_a_class_without_heritage_prints(
         "export default abstract class A</* é */ T> {}\n",
     );
 }
+
+const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = r"declare function f(a: B): C /* é */;
+declare function f(a: B): C // c
+;
+function f(a: B): C /* c */; function f(a) {}
+interface D { c(x: Y): Z /** @type {X} */; new (x: Y): Z }
+interface D { c(x: Y): Z // d
+; new (x: Y): Z }
+";
+
+#[test]
+fn a_comment_behind_a_signature_without_body_stays_in_front_of_the_semicolon() {
+    assert_matches_prettier("signatures.ts", COMMENTS_BEHIND_BODYLESS_SIGNATURES);
+}
+
+const COMMENTS_BEHIND_MEMBER_MARKERS: &str = r"class A { f! /* é */ : string }
+class A { f? /* c */ (): string }
+class A { f /* c */ ? : string }
+interface A { f? /* c */ : string }
+interface A { f? /* c */ (): string }
+interface A { f /* a */ ? /* c */ : string }
+";
+
+#[test]
+fn a_comment_behind_the_marker_of_a_member_goes_in_front_of_it() {
+    assert_matches_prettier("markers.ts", COMMENTS_BEHIND_MEMBER_MARKERS);
+}
+
+#[test]
+fn a_marker_stays_on_the_line_of_its_member() {
+    let options = r#"{"endOfLine":"auto"}"#;
+    let text = "class A { f!\n/**\n * c\n */\n: string }\n";
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let formatted = prettier_options::format_stdin(rasp, &["fmt"], options, "a.ts", text);
+    assert!(formatted.contains("f!"), "{formatted}");
+}
+
+const CASTS_BEHIND_SPECIFIERS: &str = r#"import type { A } /** @type {É} */ from "x"
+export type { A } /** @type {X} */ from "x"
+import type { A, B } /* c */ from "x"
+"#;
+
+#[test]
+fn a_type_comment_behind_the_specifiers_goes_to_the_module() {
+    assert_matches_prettier("specifiers.ts", CASTS_BEHIND_SPECIFIERS);
+}
+
+const LINE_COMMENTS_IN_TAG_NAMES: &str = r#"a = <Menu. // é
+  Item   a={1}    b="x"  c = {  function(){return   1} }>x</Menu.Item>;
+a = <Menu // rows
+  .Item a={1} >x</Menu.Item>;
+a = <A // c
+ c={d} />;
+"#;
+
+#[test]
+fn a_tag_with_attributes_is_formatted_around_a_line_comment_in_its_name() {
+    assert_matches_prettier("tags.jsx", LINE_COMMENTS_IN_TAG_NAMES);
+    assert_matches_prettier("tags.tsx", "a = <A // c\n<B> c={d} />;\n");
+}

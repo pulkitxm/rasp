@@ -43,7 +43,7 @@ pub use call_like_expression::FormatChainArguments;
 pub use class::write_static;
 pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
-    object_prints_double_brace, root_wrapper, split_host_suffix,
+    object_prints_double_brace, printed_root_wrapper, root_wrapper, split_host_suffix,
 };
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
@@ -1548,6 +1548,17 @@ fn line_comment_behind_colon<'a>(
 }
 
 /// The type of a variable, a parameter or a member, with a space in front of a comment before its `:`.
+/// The `?` of a member, behind the block comments up to `end`: `f? /* c */: T` -> `f /* c */?: T`.
+pub fn write_optional_marker<'a>(end: u32, f: &mut JsFormatter<'_, 'a>) {
+    let comments = f.context().comments().comments_before(end);
+    if comments.iter().all(|comment| {
+        comment.is_block() && !comment.preceded_by_newline() && !comment.followed_by_newline()
+    }) {
+        FormatTrailingComments::Comments(comments).fmt(f);
+    }
+    write!(f, "?");
+}
+
 pub struct FormatTypeAnnotation<'b, 'a>(pub Option<AstNode<'b, 'a, TSTypeAnnotation<'a>>>);
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTypeAnnotation<'_, 'a> {
@@ -1990,7 +2001,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
         }
         format_property_key(&self.key(), f);
         if self.optional() {
-            write!(f, "?");
+            let end = self.type_annotation.as_ref().map_or(self.span.end, |t| t.span.start);
+            write_optional_marker(end, f);
         }
         write!(f, FormatTypeAnnotation(self.type_annotation()));
     }

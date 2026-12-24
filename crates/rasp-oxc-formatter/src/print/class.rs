@@ -50,6 +50,7 @@ use crate::{
 use super::{
     FormatTypeAnnotation, FormatWrite,
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
+    write_optional_marker,
 };
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassBody<'a>> {
@@ -158,7 +159,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
         format_property_key(&self.key(), f);
 
         if self.optional {
-            write!(f, "?");
+            let is_generic = value.type_parameters.is_some();
+            let end = if is_generic { self.key.span().end } else { value.params.span.start };
+            write_optional_marker(end, f);
         }
 
         format_grouped_parameters_with_return_type_for_method(

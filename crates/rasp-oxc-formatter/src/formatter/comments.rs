@@ -685,7 +685,7 @@ impl<'a> Comments<'a> {
                     && !self
                         .source_text
                         .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace());
-            if ends_its_line_or_has_a_token_behind && !self.is_type_cast_comment(comment) {
+            if ends_its_line_or_has_a_token_behind && !self.has_type_cast_tag(comment) {
                 return &comments[..=index];
             }
             gap_end = comment.span.start;

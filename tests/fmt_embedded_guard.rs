@@ -99,3 +99,54 @@ fn embedded_code_that_keeps_its_members_is_formatted() {
         );
     }
 }
+
+#[test]
+fn a_moved_comment_in_a_template_keeps_the_file_formattable() {
+    let cases = [
+        (
+            "a.vue",
+            "<template><li v-for=\"(a, b /* one\n two */) in c\">x</li></template>\n",
+        ),
+        (
+            "a.vue",
+            "<template><A #x=\"{a, b /* one\n two */}\">x</A></template>\n",
+        ),
+        (
+            "a.astro",
+            "---\n---\n<ul>{items.map((x /* one\n two */) => <style>a{b:c}</style>)}</ul>\n",
+        ),
+        (
+            "a.astro",
+            "---\n---\n<ul>{items.map((x /* one\n two */) => <li is:raw>{{</li>)}</ul>\n",
+        ),
+    ];
+    for (name, text) in cases {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let file = dir.path().join(name);
+        fs::write(&file, text).unwrap_or_else(|error| panic!("{error}"));
+        let output = rasp(dir.path(), &["fmt", "--no-cache", name]);
+        assert!(
+            output.status.success(),
+            "{text}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let formatted = fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
+        assert!(formatted.contains("two */"), "{formatted}");
+        assert_ne!(formatted, text);
+        let again = rasp(dir.path(), &["fmt", "--no-cache", "--check", name]);
+        assert!(again.status.success(), "{formatted}");
+    }
+}
+
+#[test]
+fn the_refusal_names_the_line_of_the_file() {
+    for (name, text) in hosts(SPLITS_WHEN_MOVED) {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        fs::write(dir.path().join(name), &text).unwrap_or_else(|error| panic!("{error}"));
+        let output = rasp(dir.path(), &["fmt", "--no-cache", "--check", name]);
+        let report = String::from_utf8_lossy(&output.stderr).into_owned();
+        let before = text.split("/* ").next().unwrap_or_default();
+        let line = before.lines().count();
+        assert!(report.contains(&format!(" at {line}:")), "{name}: {report}");
+    }
+}

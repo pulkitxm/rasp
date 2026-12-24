@@ -2259,23 +2259,22 @@ type Unset = -(/* no value */ 1);
 
 rasp leaves the type as written.
 
-## JSX: a tag with a line comment in its name stays as written
+## JSX: a tag without attributes that has a line comment in its name stays as written
 
 ```text
 page = <Menu. // rows
   Item></Menu.Item>;
 ```
 
-rasp keeps the source of a tag with a line comment inside its name. Printing the name again would put the comment behind a `>`, where it is text that the page shows.
+rasp keeps the source of such a tag. Prettier 3.10.3 prints the comment behind the `>`. In a tag inside another one, that is text that the page shows. A tag with attributes prints as in Prettier.
 
 ## JSX: a line comment behind the `=` of an attribute stays in the tag
 
 ```jsx
 page = (
   <p>
-    <code
-      title="Offers" // from the shop
-    >
+    <code title= // from the shop
+      "Offers">
       name
     </code>
   </p>
@@ -2351,7 +2350,7 @@ Prettier 3.10.3 prints `static async // from the API` with `load() {}` on the ne
 
 Prettier prints the comment of the type in front of the `[`. The code is then a type `Shop` and a separate array. In front of `extends` in a conditional type and `is` in a type predicate without `asserts`, the result does not parse.
 
-The same happens to a multi-line comment in the brackets of an array type: Prettier prints `type Sizes = number /* one */[];` over two lines, which is no valid TypeScript, because a `[` on a later line does not continue the type.
+The same happens to a multi-line comment in the brackets of an array type: Prettier prints `type Sizes = number /* one */[];` over two lines. A `[` on a later line does not continue the type, so `Sizes` is then a plain `number`.
 
 rasp leaves these comments where they are, also where Prettier's result would be valid.
 

@@ -72,14 +72,19 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
             FormatContentWithCacheMode::new(self.params.span, self.params(), self.cache_mode)
                 .memoized();
 
+        let has_body = self.body.is_some();
         let format_return_type = self
             .return_type()
             .map(|return_type| {
                 let content = format_with(move |f| {
                     let needs_space =
                         f.context().comments().has_comment_before(return_type.span.start);
-                    let content = FormatNodeWithoutTrailingComments(&return_type);
-                    write!(f, [maybe_space(needs_space), content]);
+                    write!(f, [maybe_space(needs_space)]);
+                    if has_body {
+                        write!(f, [FormatNodeWithoutTrailingComments(&return_type)]);
+                    } else {
+                        write!(f, [return_type]);
+                    }
                 });
                 FormatContentWithCacheMode::new(return_type.span, content, self.cache_mode)
             })
