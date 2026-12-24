@@ -311,6 +311,9 @@ impl<'a> Parser<'a> {
         }
         let self_closing = self.eat("/");
         self.expect(">")?;
+        if self_closing && at_root && matches!(name, "script" | "style") {
+            return self.error(start, format!("Svelte allows no `/>` on a `<{name}>` here"));
+        }
         if self_closing || VOID_ELEMENTS.contains(&name) || name.starts_with('!') {
             return self.push_element(start, element);
         }

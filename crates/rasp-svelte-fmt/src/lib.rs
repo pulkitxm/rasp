@@ -113,6 +113,26 @@ fn unix_lines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+fn with_visible_end(code: String, is_dropped: impl Fn(char) -> bool) -> String {
+    let page = code.trim_end_matches(|c: char| c.is_ascii_whitespace());
+    let kept = page.trim_end_matches(is_dropped);
+    let (Some(end), Some(lines)) = (page.get(kept.len()..), code.get(page.len()..)) else {
+        return code;
+    };
+    if end.is_empty() {
+        return code;
+    }
+    let end: String = end
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii() => c.to_string(),
+            '\u{a0}' => "&nbsp;".to_owned(),
+            c => format!("&#{};", u32::from(c)),
+        })
+        .collect();
+    format!("{kept}{end}{lines}")
+}
+
 pub fn format_svelte<'a>(
     allocator: &'a Allocator,
     source: &str,
@@ -204,7 +224,8 @@ pub fn format_svelte<'a>(
                 (true, false) => lead.replace('\u{feff}', ""),
                 (true, true) => lead.replace('\u{feff}', "").replace('\n', "\r\n"),
             };
-            format!("{mark}{kept}{}", printed.into_code())
+            let code = with_visible_end(printed.into_code(), after);
+            format!("{mark}{kept}{code}")
         })
         .map_err(|error| SvelteError {
             message: format!("failed to print: {error}"),

@@ -282,3 +282,17 @@ fn an_html_element_that_ends_an_svg_keeps_its_spaces() {
         "<div>\n  x<svg><b> a </b></svg>\n</div>\n",
     );
 }
+
+#[test]
+fn a_wide_space_in_front_of_a_svelte_script_is_not_lost() {
+    assert_formats(
+        "a.svelte",
+        "x\u{a0}<script></script>\n",
+        "<script></script>\n\nx&nbsp;\n",
+    );
+    assert_formats(
+        "a.svelte",
+        "\u{2028}<script></script>\n",
+        "<script></script>\n\n&#8232;\n",
+    );
+}
