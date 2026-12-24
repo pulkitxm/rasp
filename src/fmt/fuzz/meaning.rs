@@ -954,8 +954,22 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
     compare(&plain(before), &plain(after), |text| {
         let tokens = lex(text, &TERRAFORM)?;
         let mut units = code(&tokens, |token| {
-            without(dropped, token).map(|text| unescaped(text.trim_matches('"')))
+            without(dropped, token).map(|text| {
+                let text = unescaped(text.trim_matches('"'));
+                let mut parts = text.split("${");
+                let start = parts.next().unwrap_or_default().to_owned();
+                parts.fold(start, |text, part| {
+                    let (value, behind) = part.split_once('}').unwrap_or(("", part));
+                    let value: String = value.split_whitespace().collect();
+                    format!("{text}${{{value}}}{behind}")
+                })
+            })
         });
+        for at in (1..units.len()).rev() {
+            if units[at] == "." && units[at - 1].bytes().all(|b| b.is_ascii_digit()) {
+                drop(units.remove(at));
+            }
+        }
         units.retain(|unit| !matches!(unit.as_str(), "(" | ")"));
         for at in (0..units.len()).rev() {
             let is_kind = |at: usize, kinds: &[&str]| {
@@ -2080,6 +2094,12 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "package p\nimport\"\\x61\"",
             "package p\n\nimport \"a\"\n",
         ),
+        (terraform, "e {\n a=\"${0. o}\"\n}", "e {\n  a = 0.o\n}"),
+        (
+            terraform,
+            "e {\n a=\" ${v/**/}!\"\n}",
+            "e {\n  a = \" ${v /**/}!\"\n}",
+        ),
         (
             php,
             "<?php class a{function _(readonly public readonly$e){}}",
@@ -2126,6 +2146,7 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "a {\n b = c + d * e\n}",
         ),
         (terraform, "a \"b\" {}", "a \"c\" {}"),
+        (terraform, "a = \"b ${c} d\"", "a = \"b ${c}  d\""),
         (java, "class a { b c; }", "class a { c; }"),
         (swift, "import A\nimport B", "import A\n"),
         (swift, "e /*k\n*/ ()", "e /*k\n*/\n() /*k\n*/"),
