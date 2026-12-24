@@ -1,8 +1,10 @@
-use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context as _, Result, bail};
+use etcetera::BaseStrategy as _;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -308,9 +310,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .collect();
     let mut linted = Linted::from(Vec::new());
     for batch in scripts.chunks(256) {
-        let mut part =
-            super::lint_batches(SHELLCHECK.name, root, batch, |rels| check(root, rels, true))?;
-        if !part.failed.is_empty() {
+        let runs = AtomicUsize::new(0);
+        let mut part = super::lint_batches(SHELLCHECK.name, root, batch, |rels| {
+            _ = runs.fetch_add(1, Ordering::Relaxed);
+            check(root, rels, true)
+        })?;
+        if runs.into_inner() > 1 || !part.failed.is_empty() {
             check_around_stopped(root, batch, &mut part);
         }
         linted.found.extend(part.found);
@@ -328,21 +333,18 @@ static HIDES_NOT_FOLLOWED: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn may_hide_not_followed(root: &Path, script: &str, text: &str) -> bool {
-    let hides = |file: PathBuf| {
-        std::fs::read_to_string(file).is_ok_and(|rules| HIDES_NOT_FOLLOWED.is_match(&rules))
-    };
     let home = std::env::home_dir().unwrap_or_default();
+    let config = etcetera::choose_base_strategy()
+        .map_or_else(|_| home.join(".config"), |base| base.config_dir());
     HIDES_NOT_FOLLOWED.is_match(text)
         || std::env::var_os("SHELLCHECK_OPTS").is_some_and(|options| !options.is_empty())
         || root
             .join(script)
             .ancestors()
-            .chain([home.as_path(), &home.join(".config")])
-            .any(|folder| {
-                [".shellcheckrc", "shellcheckrc"]
-                    .iter()
-                    .any(|name| hides(folder.join(name)))
-            })
+            .chain([home.as_path(), config.as_path()])
+            .flat_map(|folder| [".shellcheckrc", "shellcheckrc"].map(|name| folder.join(name)))
+            .filter_map(|file| std::fs::read(file).ok())
+            .any(|rules| HIDES_NOT_FOLLOWED.is_match(&String::from_utf8_lossy(&rules)))
 }
 
 fn unquoted(text: &str) -> String {
@@ -352,171 +354,241 @@ fn unquoted(text: &str) -> String {
 }
 
 fn mentions(text: &str, script: &str) -> bool {
-    let name = script.rsplit('/').next().unwrap_or(script);
+    let name = unquoted(script.rsplit('/').next().unwrap_or(script));
     let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_');
-    text.match_indices(name).any(|(at, _)| {
+    text.match_indices(&name).any(|(at, _)| {
         let (before, rest) = text.split_at(at);
         before.chars().next_back().is_none_or(edge)
             && rest
-                .strip_prefix(name)
+                .strip_prefix(&name)
                 .is_some_and(|after| after.chars().next().is_none_or(edge))
     })
 }
 
-fn may_lead_to(source: &str, script: &Path) -> bool {
-    let mut path = PathBuf::new();
-    for part in Path::new(source).components() {
-        match part {
-            Component::Normal(part) => path.push(part),
-            Component::ParentDir => _ = path.pop(),
-            _ => {}
-        }
-    }
-    !path.as_os_str().is_empty() && script.ends_with(path)
+struct Batch<'a> {
+    root: &'a Path,
+    scripts: BTreeMap<PathBuf, String>,
 }
 
-fn not_followed_into(root: &Path, found: &Found, scripts: &BTreeSet<String>) -> bool {
-    let source = found
-        .message
-        .strip_prefix("Not following: ")
-        .and_then(|message| message.rsplit_once(" was not specified as input"));
-    found.rule == "shellcheck/SC1091"
-        && source.is_some_and(|(source, _)| {
-            scripts
-                .iter()
-                .any(|script| may_lead_to(source, &root.join(script)))
-        })
-}
-
-fn with_users(
-    root: &Path,
-    stopped: &BTreeSet<String>,
-    others: &[String],
-    mut found: Vec<Found>,
-    never_followed: &BTreeSet<Place<'_>>,
-) -> BTreeSet<String> {
-    let mut reached = stopped.clone();
-    let mut open = others.to_vec();
-    loop {
-        let users: BTreeSet<&str> = found
-            .iter()
-            .filter(|found| {
-                !never_followed.contains(&place(found)) && not_followed_into(root, found, &reached)
-            })
-            .map(|found| found.path.as_str())
-            .collect();
-        let (closed, rest): (Vec<String>, Vec<String>) = open.into_iter().partition(|script| {
-            users.contains(script.as_str()) || may_silently_read(root, script, &reached)
+impl<'a> Batch<'a> {
+    fn new(root: &'a Path, files: &[PathBuf]) -> Self {
+        let scripts = files.iter().filter_map(|file| {
+            let path = file.canonicalize().ok()?;
+            Some((path, crate::engine::relative(root, file)))
         });
-        if closed.is_empty() {
-            return reached;
+        Self {
+            root,
+            scripts: scripts.collect(),
         }
-        reached.extend(closed);
-        if rest.is_empty() {
-            return reached;
-        }
-        match check(root, &rest, false) {
-            Ok(more) => found = more,
-            Err(_) => found.clear(),
-        }
-        open = rest;
     }
-}
 
-fn may_silently_read(root: &Path, script: &str, stopped: &BTreeSet<String>) -> bool {
-    let text = std::fs::read(root.join(script)).unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
-    may_hide_not_followed(root, script, &text) && {
+    fn at(&self, path: &Path) -> Option<&String> {
+        self.scripts.get(&self.root.join(path).canonicalize().ok()?)
+    }
+
+    fn not_followed(&self, found: &Found) -> Option<&String> {
+        let source = found.message.strip_prefix("Not following: ")?;
+        let (source, _) = source.rsplit_once(" was not specified as input")?;
+        self.at(Path::new(source))
+            .filter(|_| code(found) == Some(NOT_FOLLOWED))
+    }
+
+    fn may_silently_source(&self, script: &str) -> BTreeSet<String> {
+        let text = std::fs::read(self.root.join(script)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        if !may_hide_not_followed(self.root, script, &text) {
+            return BTreeSet::new();
+        }
         let text = unquoted(&text);
-        stopped.iter().any(|stopped| mentions(&text, stopped))
+        let folder = Path::new(script).parent().unwrap_or(self.root);
+        let words: BTreeSet<&str> = text
+            .split(|c: char| c.is_whitespace() || ";|&()<>=".contains(c))
+            .filter(|word| !word.is_empty())
+            .collect();
+        words
+            .into_iter()
+            .flat_map(|word| [self.at(Path::new(word)), self.at(&folder.join(word))])
+            .flatten()
+            .chain(self.scripts.values().filter(|other| mentions(&text, other)))
+            .cloned()
+            .collect()
+    }
+
+    fn sources(&self, alone: &Findings) -> BTreeMap<String, BTreeSet<String>> {
+        let mut sources: BTreeMap<String, BTreeSet<String>> = alone
+            .iter()
+            .map(|(script, found)| {
+                let mut sources = self.may_silently_source(script);
+                sources.extend(
+                    found
+                        .iter()
+                        .filter_map(|found| self.not_followed(found))
+                        .cloned(),
+                );
+                _ = sources.remove(script);
+                (script.clone(), sources)
+            })
+            .collect();
+        loop {
+            let further: Vec<(String, BTreeSet<String>)> = sources
+                .iter()
+                .filter_map(|(script, direct)| {
+                    let mut all: BTreeSet<String> = direct
+                        .iter()
+                        .filter_map(|source| sources.get(source))
+                        .flatten()
+                        .chain(direct)
+                        .cloned()
+                        .collect();
+                    _ = all.remove(script);
+                    (all.len() > direct.len()).then(|| (script.clone(), all))
+                })
+                .collect();
+            if further.is_empty() {
+                return sources;
+            }
+            sources.extend(further);
+        }
+    }
+
+    fn check_with_sources(
+        &self,
+        scripts: &[&String],
+        sources: &BTreeMap<String, BTreeSet<String>>,
+        dataflow: bool,
+    ) -> Findings {
+        let run = |scripts: &[&String]| -> Option<Findings> {
+            let read = scripts
+                .iter()
+                .filter_map(|script| sources.get(*script))
+                .flatten();
+            let inputs: BTreeSet<&String> = scripts.iter().copied().chain(read).collect();
+            let inputs: Vec<String> = inputs.into_iter().cloned().collect();
+            let found = check(self.root, &inputs, dataflow).ok()?;
+            Some(by_script(scripts.iter().copied(), found))
+        };
+        if scripts.is_empty() {
+            return Findings::new();
+        }
+        if let Some(found) = run(scripts) {
+            return found;
+        }
+        if scripts.len() == 1 {
+            return Findings::new();
+        }
+        in_parallel(scripts, |script| run(&[script]))
+            .flatten()
+            .collect()
     }
 }
 
-fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
-    let batch: BTreeSet<String> = batch
-        .iter()
-        .map(|script| crate::engine::relative(root, script))
-        .collect();
-    let stopped: BTreeSet<String> = linted.failed.iter().map(|f| f.path.clone()).collect();
-    let others: Vec<String> = batch.difference(&stopped).cloned().collect();
-    if !others.is_empty()
-        && let Ok(found) = check(root, &others, true)
-    {
-        linted.found = found;
-    }
-    let mut light = others.clone();
-    let mut left_out = BTreeSet::new();
-    let mut alone = Vec::new();
-    for script in &stopped {
-        if let Ok(found) = check(root, std::slice::from_ref(script), false) {
-            light.push(script.clone());
-            alone.extend(found);
-        } else {
-            _ = left_out.insert(script.clone());
+type Findings = BTreeMap<String, Vec<Found>>;
+
+fn by_script<'a>(scripts: impl Iterator<Item = &'a String>, found: Vec<Found>) -> Findings {
+    let mut own: Findings = scripts.map(|script| (script.clone(), Vec::new())).collect();
+    for found in found {
+        if let Some(own) = own.get_mut(&found.path) {
+            own.push(found);
         }
     }
-    let together = (light.len() > others.len())
-        .then(|| check(root, &light, false).ok())
-        .flatten();
-    let never_followed: BTreeSet<Place<'_>> = together
-        .iter()
-        .flatten()
-        .filter(|found| !not_followed_into(root, found, &left_out))
-        .map(place)
-        .collect();
-    let apart = with_users(
-        root,
-        &stopped,
-        &others,
-        linted.found.clone(),
-        &never_followed,
-    );
-    let (rough, mut found): (Vec<Found>, Vec<Found>) = std::mem::take(&mut linted.found)
+    own
+}
+
+fn in_parallel<'a, T: Send>(
+    scripts: &[&'a String],
+    run: impl Fn(&'a String) -> Option<T> + Sync,
+) -> impl Iterator<Item = T> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    super::run_bounded(scripts.to_vec(), cores.div_ceil(2), run)
         .into_iter()
-        .partition(|found| apart.contains(&found.path));
-    let unsure = match &together {
-        Some(_) if left_out.is_empty() => BTreeSet::new(),
-        Some(together) => with_users(root, &left_out, &light, together.clone(), &BTreeSet::new()),
-        None => apart.clone(),
-    };
-    let partly = together.unwrap_or_else(|| rough.into_iter().chain(alone).collect());
-    found.extend(partly.into_iter().filter(|found| {
-        apart.contains(&found.path)
-            && !(unsure.contains(&found.path)
-                && (needs_dataflow(found)
-                    || code(found).is_some_and(|code| UNSURE_WITHOUT_SOURCES.contains(&code))
-                    || not_followed_into(root, found, &batch)))
+        .filter_map(|run| run.ok().flatten())
+}
+
+fn check_around_stopped(root: &Path, files: &[PathBuf], linted: &mut Linted) {
+    let batch = Batch::new(root, files);
+    let stopped: Vec<String> = linted.failed.iter().map(|f| f.path.clone()).collect();
+    let is_stopped = |script: &String| stopped.contains(script);
+    let mut alone = by_script(
+        batch.scripts.values().filter(|script| !is_stopped(script)),
+        std::mem::take(&mut linted.found),
+    );
+    alone.extend(in_parallel(&stopped.iter().collect::<Vec<_>>(), |script| {
+        let found = check(root, std::slice::from_ref(script), false).ok()?;
+        Some((script.clone(), found))
     }));
-    linted.found = found;
-    let rules = |script: &str| unchecked_rules(unsure.contains(script));
+    let sources = batch.sources(&alone);
+    let sources_of = |script: &String| sources.get(script).into_iter().flatten();
+    let has_sources = |script: &&String| sources_of(script).next().is_some();
+    let whole: Vec<&String> = alone
+        .keys()
+        .filter(has_sources)
+        .filter(|script| !is_stopped(script) && !sources_of(script).any(is_stopped))
+        .collect();
+    let whole = batch.check_with_sources(&whole, &sources, true);
+    let light: Vec<&String> = alone
+        .keys()
+        .filter(has_sources)
+        .filter(|script| !whole.contains_key(*script))
+        .filter(|script| sources_of(script).all(|source| alone.contains_key(source)))
+        .collect();
+    let light = batch.check_with_sources(&light, &sources, false);
+    let mut unchecked = BTreeMap::new();
+    for (script, found) in alone {
+        if !has_sources(&&script) {
+            if is_stopped(&script) {
+                drop(unchecked.insert(script, dataflow_codes()));
+            }
+            linted.found.extend(found);
+        } else if let Some(found) = whole.get(&script) {
+            linted.found.extend(found.iter().cloned());
+        } else {
+            let mut codes = dataflow_codes();
+            if let Some(found) = light.get(&script) {
+                linted.found.extend(found.iter().cloned());
+            } else {
+                codes.extend(UNSURE_WITHOUT_SOURCES);
+                linted.found.extend(found.into_iter().filter(|found| {
+                    batch.not_followed(found).is_none()
+                        && code(found).is_none_or(|code| !codes.contains(&code))
+                }));
+            }
+            drop(unchecked.insert(script, codes));
+        }
+    }
     for failure in &mut linted.failed {
-        if !left_out.contains(&failure.path) {
+        if let Some(codes) = unchecked.remove(&failure.path) {
             failure.reason = format!(
                 "{} in its dataflow analysis, so {} were not fully checked",
                 failure.reason,
-                rules(&failure.path)
+                listed(&codes)
             );
         }
     }
     linted
         .failed
-        .extend(apart.difference(&stopped).map(|script| FileFailure {
-            tool: SHELLCHECK.name,
-            path: script.clone(),
-            reason: format!(
-                "a script that it sources was stopped, so {} were not fully checked",
-                rules(script)
-            ),
+        .extend(unchecked.into_iter().map(|(script, codes)| {
+            let stopped = if sources_of(&script).any(is_stopped) {
+                "a script that it sources was stopped"
+            } else {
+                "shellcheck was stopped on it together with the scripts that it sources"
+            };
+            FileFailure {
+                tool: SHELLCHECK.name,
+                reason: format!("{stopped}, so {} were not fully checked", listed(&codes)),
+                path: script,
+            }
         }));
 }
+
+const NOT_FOLLOWED: u32 = 1091;
 
 const UNSURE_WITHOUT_DATAFLOW: [u32; 3] = [2064, 2086, 2223];
 
 const SILENT_WITHOUT_DATAFLOW: [u32; 9] = [2071, 2218, 2248, 2317, 2318, 2319, 2320, 2324, 2329];
 
-const UNSURE_WITHOUT_SOURCES: [u32; 4] = [2034, 2120, 2153, 2154];
-
-const OTHERWISE_SC2071: [u32; 3] = [2072, 2073, 2122];
+const UNSURE_WITHOUT_SOURCES: [u32; 15] = [
+    2004, 2030, 2031, 2034, 2119, 2120, 2128, 2153, 2154, 2164, 2178, 2179, 2310, 2311, 2312,
+];
 
 fn dataflow_codes() -> BTreeSet<u32> {
     UNSURE_WITHOUT_DATAFLOW
@@ -529,33 +601,9 @@ fn code(found: &Found) -> Option<u32> {
     found.rule.strip_prefix("shellcheck/SC")?.parse().ok()
 }
 
-fn needs_dataflow(found: &Found) -> bool {
-    code(found)
-        .is_some_and(|code| OTHERWISE_SC2071.contains(&code) || dataflow_codes().contains(&code))
-}
-
-type Place<'a> = (&'a str, &'a str, usize, usize, &'a str);
-
-fn place(found: &Found) -> Place<'_> {
-    (
-        &found.path,
-        &found.rule,
-        found.line,
-        found.column,
-        &found.message,
-    )
-}
-
-fn unchecked_rules(without_sources: bool) -> String {
-    let mut codes = dataflow_codes();
-    if without_sources {
-        codes.extend(UNSURE_WITHOUT_SOURCES);
-    }
-    codes
-        .into_iter()
-        .map(|code| format!("SC{code}"))
-        .collect::<Vec<_>>()
-        .join(", ")
+fn listed(codes: &BTreeSet<u32>) -> String {
+    let codes: Vec<String> = codes.iter().map(|code| format!("SC{code}")).collect();
+    codes.join(", ")
 }
 
 fn check(root: &Path, rels: &[String], dataflow: bool) -> Result<Vec<Found>> {
@@ -619,9 +667,7 @@ fn check(root: &Path, rels: &[String], dataflow: bool) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::{is_shader, may_lead_to, mentions, unquoted};
+    use super::{is_shader, mentions, unquoted};
 
     #[test]
     fn shader_headers_are_told_from_scripts() {
@@ -647,30 +693,6 @@ mod tests {
     }
 
     #[test]
-    fn a_source_leads_to_a_script_in_the_same_folder_only() {
-        for source in [
-            "app/lib/set.sh",
-            "./app/lib/set.sh",
-            "../app/lib/set.sh",
-            "app/web/../lib/set.sh",
-            "/work/app/lib/set.sh",
-            "lib/set.sh",
-            "./set.sh",
-        ] {
-            assert!(
-                may_lead_to(source, Path::new("/work/app/lib/set.sh")),
-                "{source}"
-            );
-        }
-        for source in ["", ".", "web/lib/set.sh", "ib/set.sh", "reset.sh", "lib"] {
-            assert!(
-                !may_lead_to(source, Path::new("/work/app/lib/set.sh")),
-                "{source}"
-            );
-        }
-    }
-
-    #[test]
     fn a_script_is_mentioned_however_it_is_quoted() {
         for text in [
             "\\. lib/set.sh",
@@ -681,6 +703,7 @@ mod tests {
         ] {
             assert!(mentions(&unquoted(text), "lib/set.sh"), "{text:?}");
         }
+        assert!(mentions(&unquoted(". \"it's set.sh\""), "it's set.sh"));
         for text in ["", ". lib/reset.sh", ". lib/set.sh.bak"] {
             assert!(!mentions(&unquoted(text), "lib/set.sh"), "{text:?}");
         }

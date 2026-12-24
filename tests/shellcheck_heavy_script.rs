@@ -89,13 +89,19 @@ fn official() -> Option<PathBuf> {
     shellcheck
 }
 
+const RULES_ACROSS_FILES: [&str; 15] = [
+    "SC2004", "SC2030", "SC2031", "SC2034", "SC2119", "SC2120", "SC2128", "SC2153", "SC2154",
+    "SC2164", "SC2178", "SC2179", "SC2310", "SC2311", "SC2312",
+];
+
 type Comment = (u64, u64, u64, String);
 
-fn comments(shellcheck: &Path, script: &Path, analysis: &str) -> BTreeSet<Comment> {
+fn comments(shellcheck: &Path, scripts: &[&str], analysis: &str) -> BTreeSet<Comment> {
     let output = Command::new(shellcheck)
         .args(["--norc", "--format=json1", "--enable=all"])
         .arg(format!("--extended-analysis={analysis}"))
-        .arg(script)
+        .args(scripts)
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell"))
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
     let report: serde_json::Value =
@@ -103,6 +109,7 @@ fn comments(shellcheck: &Path, script: &Path, analysis: &str) -> BTreeSet<Commen
     report["comments"].as_array().map_or_default(|comments| {
         comments
             .iter()
+            .filter(|comment| comment["file"].as_str() == scripts.first().copied())
             .map(|comment| {
                 (
                     comment["code"].as_u64().unwrap_or_default(),
@@ -120,15 +127,32 @@ fn only_the_named_rules_depend_on_the_dataflow_analysis() {
     let Some(shellcheck) = official() else {
         return;
     };
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shell/dataflow.sh");
-    let full = comments(&shellcheck, &script, "true");
-    let without = comments(&shellcheck, &script, "false");
+    let full = comments(&shellcheck, &["dataflow.sh"], "true");
+    let without = comments(&shellcheck, &["dataflow.sh"], "false");
     let differ: BTreeSet<String> = full
         .symmetric_difference(&without)
         .map(|(code, ..)| format!("SC{code}"))
         .collect();
     assert_eq!(differ.iter().map(String::as_str).collect::<Vec<_>>(), RULES);
     assert!(full.intersection(&without).count() > 0);
+}
+
+#[test]
+fn only_the_named_rules_depend_on_a_sourced_script() {
+    let Some(shellcheck) = official() else {
+        return;
+    };
+    let full = comments(&shellcheck, &["sources.sh", "sourced.sh"], "false");
+    let without = comments(&shellcheck, &["sources.sh"], "false");
+    let differ: BTreeSet<String> = full
+        .symmetric_difference(&without)
+        .map(|(code, ..)| format!("SC{code}"))
+        .filter(|rule| rule != "SC1091" && !RULES.contains(&rule.as_str()))
+        .collect();
+    assert_eq!(
+        differ.iter().map(String::as_str).collect::<Vec<_>>(),
+        RULES_ACROSS_FILES
+    );
 }
 
 #[test]
@@ -327,27 +351,15 @@ fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
     }
 }
 
-#[test]
-fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
-    let Some(shellcheck) = official() else {
-        return;
-    };
-    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let stops_heavy = write(
-        tools.path().join("shellcheck"),
-        &format!(
-            "#!/bin/sh\nhold() {{\n  exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'\n}}\ncase \"$ALONE $*\" in\n1*usage.sh*a/lib/set.sh*) hold ;;\n*--extended-analysis=false*) ;;\n*a/lib/set.sh*) hold ;;\nesac\nexec '{}' \"$@\"\n",
-            shellcheck.display()
-        ),
-    );
-    std::fs::set_permissions(&stops_heavy, std::fs::Permissions::from_mode(0o755))
-        .unwrap_or_else(|error| panic!("{error}"));
+fn scripts_around_a_heavy_one() -> Vec<(String, String)> {
     let sources = [
         "\\. ./a/lib/set.sh",
         ". \\\n  ./a/lib/set.sh",
         ". a/lib/\"set\".sh",
         "2>/dev/null . a/lib/set.sh",
         "x=\"a b\" . a/lib/set.sh",
+        ". ./link.sh",
+        ". ./now/lib/set.sh",
         "# shellcheck source=a/lib/set.sh\n. \"$1\"",
     ];
     let mut files = vec![
@@ -366,6 +378,16 @@ fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
                 .to_owned(),
         ),
     ];
+    for (user, source) in [
+        ("one.sh", "loud0.sh"),
+        ("two.sh", "one.sh"),
+        ("three.sh", "two.sh"),
+    ] {
+        files.push((
+            user.to_owned(),
+            format!("#!/bin/sh\n. ./{source}\ndie\necho never\n"),
+        ));
+    }
     for (at, source) in sources.iter().enumerate() {
         let body = format!("{source}\necho $count\ndie\necho never\n");
         files.push((format!("loud{at}.sh"), format!("#!/bin/sh\n{body}")));
@@ -374,6 +396,25 @@ fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
             format!("#!/bin/sh\n# shellcheck disable=SC1091,SC2034\n{body}"),
         ));
     }
+    files
+}
+
+#[test]
+fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
+    let Some(shellcheck) = official() else {
+        return;
+    };
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let stops_heavy = write(
+        tools.path().join("shellcheck"),
+        &format!(
+            "#!/bin/sh\nhold() {{\n  exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'\n}}\ncase \"$ALONE $*\" in\n1*usage.sh*a/lib/set.sh*) hold ;;\n*--extended-analysis=false*) ;;\n*a/lib/set.sh*) hold ;;\nesac\nexec '{}' \"$@\"\n",
+            shellcheck.display()
+        ),
+    );
+    std::fs::set_permissions(&stops_heavy, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let files = scripts_around_a_heavy_one();
     let lint = |shellcheck: &Path, memory: u32, alone: &str| {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let root = dir.path();
@@ -386,6 +427,10 @@ fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
         ));
         for (rel, text) in &files {
             drop(write(root.join(rel), text));
+        }
+        for (target, link) in [("a/lib/set.sh", "link.sh"), ("a", "now")] {
+            std::os::unix::fs::symlink(target, root.join(link))
+                .unwrap_or_else(|error| panic!("{error}"));
         }
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json", "."])
@@ -438,4 +483,70 @@ fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
             );
         }
     }
+}
+
+#[test]
+fn scripts_too_heavy_only_together_are_checked_with_what_they_source() {
+    let Some(shellcheck) = official() else {
+        return;
+    };
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let light = "#!/bin/sh\necho $1\n";
+    let user = "#!/bin/sh\n. ./set.sh\necho $count\ndie\necho never\n";
+    let set = "#!/bin/sh\ncount=1\ndie() { exit 1; }\n";
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    drop(write(root.join("rasp.toml"), "[limits]\nmemory = 300\n"));
+    for (rel, text) in [
+        ("light.sh", light),
+        ("user.sh", user),
+        ("other.sh", user),
+        ("set.sh", set),
+    ] {
+        drop(write(root.join(rel), text));
+    }
+    let lint = |holds: &str| {
+        let wrapper = write(
+            tools.path().join("shellcheck"),
+            &format!(
+                "#!/bin/sh\ncase \"$*\" in\n{holds}) exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)' ;;\nesac\nexec '{}' \"$@\"\n",
+                shellcheck.display()
+            ),
+        );
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_SHELLCHECK", wrapper)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout)
+            .unwrap_or_else(|error| panic!("{error}"))
+    };
+    let whole = lint("none");
+    assert_eq!(texts(&whole, "diagnostics", "path").len(), 4, "{whole}");
+    for holds in ["*light.sh*set.sh*", "*other.sh*user.sh*"] {
+        let apart = lint(holds);
+        assert_eq!(texts(&apart, "failed", "message"), [""; 0], "{apart}");
+        assert_eq!(apart["diagnostics"], whole["diagnostics"], "{apart}");
+    }
+    let never = lint("*user.sh*set.sh*|*set.sh*user.sh*");
+    let failed = texts(&never, "failed", "message");
+    assert_eq!(failed.len(), 1, "{never}");
+    assert!(
+        failed.iter().all(|message| {
+            message.contains("could not lint user.sh: ")
+                && message.contains("together with the scripts that it sources")
+                && RULES_ACROSS_FILES.iter().all(|rule| message.contains(rule))
+        }),
+        "{never}"
+    );
+    assert!(
+        !texts(&never, "diagnostics", "path").contains(&"user.sh"),
+        "{never}"
+    );
 }

@@ -618,11 +618,15 @@ fn limits(root: &Path, sources: &[String]) -> crate::child::Limits {
         return crate::child::Limits::per_batch(sources.len());
     };
     let size = std::fs::metadata(root.join(source)).map_or(0, |file| file.len());
-    let size = usize::try_from(size).unwrap_or(usize::MAX);
-    crate::child::Limits::per_file(size.div_ceil(super::LARGE_FILE).min(MOST_LIMITS))
+    crate::child::Limits::per_file(limits_alone(size))
 }
 
-const MOST_LIMITS: usize = 8;
+fn limits_alone(size: u64) -> usize {
+    usize::try_from(size)
+        .unwrap_or(usize::MAX)
+        .div_ceil(super::LARGE_FILE)
+        .clamp(1, 8)
+}
 
 const LARGEST_BATCH: usize = if cfg!(windows) { 256 } else { 1024 };
 
@@ -1001,6 +1005,13 @@ mod tests {
         assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+    }
+
+    #[test]
+    fn a_file_alone_gets_more_time_the_larger_it_is_up_to_a_point() {
+        let kib = |size: u64| super::limits_alone(size * 1024);
+        assert_eq!([0, 1, 128, 129, 640].map(kib), [1, 1, 1, 2, 5]);
+        assert_eq!([1024, 100_000].map(kib), [8, 8]);
     }
 
     #[test]

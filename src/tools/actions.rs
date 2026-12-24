@@ -166,7 +166,7 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
     Ok(findings
         .into_iter()
-        .map(|finding| at_first_use(&text, finding))
+        .map(|finding| at_first_use(&text, with_one_kind(&text, finding)))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -192,6 +192,24 @@ fn local_use(line: &str) -> Option<(usize, &str)> {
         .trim_matches(['"', '\''])
         .starts_with("./")
         .then_some((column, value))
+}
+
+fn with_one_kind(text: &str, finding: Finding) -> Finding {
+    let line = text.lines().nth(finding.line.saturating_sub(1));
+    let calls_workflow = line.and_then(local_use).is_some_and(|(column, value)| {
+        let file = Path::new(value.trim_matches(['"', '\'']));
+        column == finding.column
+            && file
+                .extension()
+                .is_some_and(|kind| kind == "yml" || kind == "yaml")
+    });
+    if finding.kind != "expression" || !calls_workflow {
+        return finding;
+    }
+    Finding {
+        kind: "workflow-call".to_owned(),
+        ..finding
+    }
 }
 
 fn is_about_one_use(message: &str) -> bool {
@@ -225,5 +243,31 @@ fn at_first_use(text: &str, finding: Finding) -> Finding {
         column,
         end_column: column + finding.end_column.saturating_sub(finding.column),
         ..finding
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Finding, with_one_kind};
+
+    #[test]
+    fn a_workflow_that_cannot_be_read_has_the_same_rule_whichever_check_reads_it_first() {
+        let text = "jobs:\n  a:\n    uses: ./.github/workflows/gone.yml\n  b:\n    uses: './.github/workflows/${{ github.ref }}.yml'\n  c:\n    if: ${{ nope }}\n";
+        let kind = |line, column, kind: &str| {
+            let finding = Finding {
+                message: "m".to_owned(),
+                filepath: "w.yml".to_owned(),
+                line,
+                column,
+                kind: kind.to_owned(),
+                end_column: column + 1,
+            };
+            with_one_kind(text, finding).kind
+        };
+        assert_eq!(kind(3, 11, "expression"), "workflow-call");
+        assert_eq!(kind(3, 11, "workflow-call"), "workflow-call");
+        assert_eq!(kind(5, 36, "expression"), "expression");
+        assert_eq!(kind(7, 9, "expression"), "expression");
+        assert_eq!(kind(7, 1, "syntax-check"), "syntax-check");
     }
 }
