@@ -1,10 +1,9 @@
-use std::{cell::Cell, ops::Range};
+use std::ops::Range;
 
 use oxc_allocator::Allocator;
 
-use super::{containers_reached, visit};
+use super::{containers_reached, settle_tag_lines, visit};
 use crate::{
-    MarkdownFormatOptions, format,
     generate::Rng,
     parser::{
         Parser,
@@ -73,9 +72,9 @@ fn old_join_tag_lines(
     (joined != source).then_some((joined, moved))
 }
 
-type Joined = (String, Vec<(usize, usize)>);
+type OldJoined = (String, Vec<(usize, usize)>);
 
-fn old_joins(source: &str) -> Joined {
+fn old_joins(source: &str) -> OldJoined {
     let (mut source, mut tags) = (source.to_owned(), Vec::new());
     loop {
         let allocator = Allocator::default();
@@ -87,22 +86,19 @@ fn old_joins(source: &str) -> Joined {
     }
 }
 
-thread_local! {
-    static OLD_ROUNDS: Cell<bool> = const { Cell::new(false) };
-    static JOINED: Cell<usize> = const { Cell::new(0) };
+fn without_prefixes(source: &str) -> Vec<&str> {
+    source.split('\n').map(|line| line.trim_start_matches([' ', '\t', '>'])).collect()
 }
 
-pub fn in_old_rounds(source: &str) -> Option<Joined> {
-    OLD_ROUNDS.get().then(|| old_joins(source)).inspect(|(_, tags)| JOINED.set(tags.len()))
+fn without_blanks(source: &str) -> String {
+    source.replace([' ', '\t'], "")
 }
 
-fn formatted(source: &str, old: bool) -> Result<String, String> {
-    OLD_ROUNDS.set(old);
+fn new_joins(source: &str, exact_bytes: usize) -> OldJoined {
     let allocator = Allocator::default();
-    let formatted = format(&allocator, source, MarkdownFormatOptions::default());
-    let printed = formatted.map(|formatted| formatted.print().map(|code| code.into_code()));
-    OLD_ROUNDS.set(false);
-    printed.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+    let ret = Parser::new(&allocator, source).parse();
+    let (joined, tags, _) = settle_tag_lines(&allocator, source, ret, exact_bytes);
+    (joined.to_owned(), tags)
 }
 
 const PREFIXES: &[&str] = &[
@@ -183,6 +179,10 @@ const TAGS: &[&str] = &["<br>", "<br>", "<br>", "</b>", "a", "a", "b", "[a]: b",
 fn document(rng: &mut Rng) -> String {
     let (prefixes, texts) = if rng.chance(60) { (PLAIN, TAGS) } else { (PREFIXES, TEXTS) };
     let mut source = String::new();
+    if rng.chance(20) {
+        source.push_str("> b\n");
+        source.push_str(&"<br>\n".repeat(16 + rng.below(24)));
+    }
     for _ in 0..1 + rng.below(14) {
         source.push_str(rng.pick(prefixes));
         source.push_str(rng.pick(texts));
@@ -195,17 +195,21 @@ fn document(rng: &mut Rng) -> String {
 }
 
 fn compare(seeds: Range<u64>) {
-    let (mut joined, mut several) = (0, 0);
+    let (mut joined, mut several, mut others) = (0, 0, 0);
     let documents = seeds.end - seeds.start;
     for seed in seeds {
         let source = document(&mut Rng::new(seed));
-        let old = formatted(&source, true);
-        let tags = JOINED.get();
-        assert_eq!(formatted(&source, false), old, "seed {seed}: {source:?}");
-        joined += u64::from(tags > 0);
-        several += u64::from(tags > 1);
+        let old = old_joins(&source);
+        assert_eq!(new_joins(&source, usize::MAX), old, "seed {seed}: {source:?}");
+        let (folded, _) = new_joins(&source, 0);
+        assert_eq!(without_prefixes(&folded), without_prefixes(&source), "seed {seed}");
+        assert_eq!(new_joins(&folded, 0).0, folded, "seed {seed}: {source:?}");
+        others += u64::from(without_blanks(&folded) != without_blanks(&old.0));
+        joined += u64::from(!old.1.is_empty());
+        several += u64::from(old.1.len() > 1);
     }
     assert!(joined > documents / 10 && several > documents / 50, "{joined} {several}");
+    assert!(others <= documents / 500, "folding joins {others} of {documents} in other ways");
 }
 
 #[test]
@@ -243,11 +247,6 @@ fn many_tag_lines_are_joined_like_the_old_rounds_did() {
         "> b\n<br>\n\n- c\n<br>\n",
     ] {
         let source = unit.repeat(100);
-        assert_eq!(formatted(&source, false), formatted(&source, true), "{unit:?}");
-        let allocator = Allocator::default();
-        let folded = |source| Parser::new(&allocator, source).folding_tag_lines().parse().tag_lines;
-        let (joined, _) = super::join_tag_lines(&folded(&source), &source, &[]).unwrap();
-        let again = super::join_tag_lines(&folded(&joined), &joined, &[]);
-        assert!(again.is_none(), "{unit:?} takes another round");
+        assert_eq!(new_joins(&source, 0), old_joins(&source), "{unit:?}");
     }
 }

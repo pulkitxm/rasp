@@ -37,6 +37,9 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.md", "other_liquid_ends"),
     ("a.md", "stars_both"),
     ("a.md", "stars_closed"),
+    ("a.md", "tag_lines_below_definitions"),
+    ("a.md", "tag_lines_below_lists"),
+    ("a.md", "tag_lines_below_quotes"),
     ("a.svelte", "attributes"),
     ("a.svelte", "class_directives"),
     ("a.svelte", "open_tags"),
@@ -46,6 +49,8 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.yaml", "outdented_quote_lines"),
     ("a.yaml", "outdented_quotes"),
 ];
+
+const PAST_A_LIMIT: &[(&str, &str)] = &[("a.md", "open_directives")];
 
 const CHECKED: &[(&str, &str)] = &[
     ("a.js", "console_logs_one_line"),
@@ -127,7 +132,12 @@ fn count(log: &Path) -> Option<u64> {
 }
 
 fn steep(rasp: &OsStr, case: &Case, args: &[&str]) -> Option<String> {
-    let [small, middle, large] = [SMALL, SMALL * STEP, SMALL * STEP * STEP]
+    let smallest = if PAST_A_LIMIT.contains(&(case.file, case.name)) {
+        SMALL * STEP
+    } else {
+        SMALL
+    };
+    let [small, middle, large] = [smallest, smallest * STEP, smallest * STEP * STEP]
         .map(|bytes| instructions(rasp, &[(case.file.to_owned(), case.text(bytes))], args));
     let first = middle.saturating_sub(small).max(SMALLEST_FIRST_STEP);
     let second = large.saturating_sub(middle);

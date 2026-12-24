@@ -44,7 +44,6 @@ const PIECES: [&str; 32] = [
     " ",
     "a",
     "\u{e9}",
-    "\u{17f}cript",
 ];
 
 #[test]

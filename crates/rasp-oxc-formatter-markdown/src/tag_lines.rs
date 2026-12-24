@@ -1,7 +1,9 @@
 use std::ops::Range;
 
+use oxc_allocator::Allocator;
+
 use crate::parser::{
-    Span,
+    Parser, ParserReturn, Span,
     ast::{Block, Root},
 };
 
@@ -23,11 +25,74 @@ pub struct TagLine {
     pub depth: Option<usize>,
 }
 
-pub fn join_tag_lines(
-    lines: &[TagLine],
+const FOLDS: usize = 16;
+
+struct Joined {
+    text: String,
+    outside: Vec<(usize, usize)>,
+    lines: Vec<(usize, usize)>,
+}
+
+type Settled<'a> = (&'a str, Vec<(usize, usize)>, ParserReturn<'a>);
+
+pub fn settle_tag_lines<'a>(
+    allocator: &'a Allocator,
+    mut source: &'a str,
+    mut ret: ParserReturn<'a>,
+    exact_bytes: usize,
+) -> Settled<'a> {
+    let mut outside = Vec::new();
+    let mut read = 0;
+    let mut folds = FOLDS;
+    while let Some(joined) = join_tag_lines(&ret.tag_lines, source, &outside) {
+        if read >= exact_bytes && folds > 0 {
+            if let Some(folded) = fold_tag_lines(allocator, source, &outside) {
+                (source, outside, ret) = folded;
+                folds -= 1;
+                continue;
+            }
+            folds = 0;
+        }
+        source = allocator.alloc_str(&joined.text);
+        outside = joined.outside;
+        read += source.len();
+        ret = Parser::new(allocator, source).parse();
+    }
+    (source, outside, ret)
+}
+
+fn fold_tag_lines<'a>(
+    allocator: &'a Allocator,
     source: &str,
     outside: &[(usize, usize)],
-) -> Option<(String, Vec<(usize, usize)>)> {
+) -> Option<Settled<'a>> {
+    let folding = Allocator::default();
+    let found = Parser::new(&folding, source).folding_tag_lines().parse().tag_lines;
+    let joined = join_tag_lines(&found, source, outside)?;
+    let source = allocator.alloc_str(&joined.text);
+    let ret = Parser::new(allocator, source).parse();
+    continue_their_paragraphs(&ret.root, source, &joined.lines).then_some((
+        source,
+        joined.outside,
+        ret,
+    ))
+}
+
+fn continue_their_paragraphs(root: &Root<'_>, source: &str, lines: &[(usize, usize)]) -> bool {
+    let mut paragraphs = Vec::new();
+    visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
+        if let Block::Paragraph(paragraph) = block {
+            paragraphs.push((paragraph.span.start as usize, paragraph.span.end as usize));
+        }
+    });
+    lines.iter().all(|(text, tag)| {
+        paragraphs
+            .binary_search_by_key(text, |paragraph| paragraph.0)
+            .is_ok_and(|at| *tag < paragraphs[at].1)
+    })
+}
+
+fn join_tag_lines(lines: &[TagLine], source: &str, outside: &[(usize, usize)]) -> Option<Joined> {
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::with_capacity(outside.len() + lines.len());
     let mut outside = outside.iter().peekable();
@@ -41,19 +106,23 @@ pub fn join_tag_lines(
     };
     let mut copied = 0;
     let mut prefix = 0..0;
+    let mut text = 0;
+    let mut placed = Vec::with_capacity(lines.len());
     for line in lines {
         if prefix.end != line.text {
             prefix = line_start(source, line.text)..line.text;
+            text = (joined.len() + line.text).saturating_sub(copied);
         }
         copy(&mut joined, &mut moved, copied..line.start);
         joined.extend(source[prefix.clone()].chars().map(blanked));
         if let Some(depth) = line.depth {
             moved.push((joined.len(), depth));
         }
+        placed.push((text, joined.len()));
         copied = line.tag;
     }
     copy(&mut joined, &mut moved, copied..source.len());
-    (joined != source).then_some((joined, moved))
+    (joined != source).then_some(Joined { text: joined, outside: moved, lines: placed })
 }
 
 fn blanked(c: char) -> char {

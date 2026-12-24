@@ -23,7 +23,7 @@ pub mod attention {
     pub use crate::parser::inline::emphasis::{Pair, Run, classify, pairs};
 }
 pub use options::Constructs;
-pub use parse::Parser;
+pub use parse::{Parser, ParserReturn};
 pub use pos::{Segment, Span};
 pub use syntax::{decode, escapes_next, unicode};
 

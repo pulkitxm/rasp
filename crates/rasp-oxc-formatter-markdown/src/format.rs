@@ -16,7 +16,7 @@ use crate::{
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::{nests_python_block, part_python_blocks},
-    tag_lines::{join_tag_lines, outside_lines},
+    tag_lines::{outside_lines, settle_tag_lines},
 };
 
 /// Parse `source_text` as a Markdown document and build its formatter IR.
@@ -177,7 +177,7 @@ fn with_nested_python_blocks(
 /// The printer recurses into each level.
 const MAX_NESTED_DIRECTIVES: usize = 2000;
 
-const TAG_LINE_ROUNDS: usize = 16;
+const EXACT_BYTES: usize = 16 << 20;
 
 fn directives_fit(blocks: &[Block<'_>]) -> bool {
     let mut open = vec![(blocks, 0)];
@@ -236,26 +236,7 @@ fn parse_root<'a>(
         source = allocator.alloc_str(&parted);
         ret = Parser::new(allocator, source).parse();
     }
-    let mut outside_tags = Vec::new();
-    #[cfg(test)]
-    if let Some((joined, tags)) = crate::tag_lines::before::in_old_rounds(source) {
-        outside_tags = tags;
-        source = allocator.alloc_str(&joined);
-        ret = Parser::new(allocator, source).parse();
-    }
-    let mut rounds = 0;
-    while rounds < TAG_LINE_ROUNDS * 2
-        && let Some((joined, tags)) = join_tag_lines(&ret.tag_lines, source, &outside_tags)
-    {
-        outside_tags = tags;
-        source = allocator.alloc_str(&joined);
-        rounds += 1;
-        let parser = Parser::new(allocator, source);
-        ret = if rounds < TAG_LINE_ROUNDS { parser } else { parser.folding_tag_lines() }.parse();
-    }
-    if rounds >= TAG_LINE_ROUNDS && !ret.tag_lines.is_empty() {
-        ret = Parser::new(allocator, source).parse();
-    }
+    let (source, outside_tags, ret) = settle_tag_lines(allocator, source, ret, EXACT_BYTES);
     if let Some(diagnostic) = ret.diagnostics.first() {
         return Err(OxcDiagnostic::error(format!("Syntax error: {diagnostic}"))
             .with_label(oxc_span::Span::new(diagnostic.span.start, diagnostic.span.end)));
