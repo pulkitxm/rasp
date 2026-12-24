@@ -308,7 +308,18 @@ mod tests {
             .filter(|(_, result)| result.is_err())
             .map(|((name, _), _)| *name)
             .collect();
-        assert_eq!(failed, ["broken.rs", "new_async.rs", "comment.rs"]);
+        assert_eq!(
+            failed,
+            ["broken.rs", "new_async.rs", "skips/a.rs", "comment.rs"]
+        );
+        let ignored = crate::skipped::RUSTFMT_IGNORE;
+        assert_eq!(
+            batched
+                .iter()
+                .filter(|result| result.as_ref().is_err_and(|reason| reason == ignored))
+                .count(),
+            1
+        );
         let shared = together(&files).unwrap();
         let off = sources.iter().position(|(name, _)| *name == "off/b.rs");
         let crlf = sources.iter().position(|(name, _)| *name == "crlf.rs");
