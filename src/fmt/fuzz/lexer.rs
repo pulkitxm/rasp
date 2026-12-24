@@ -99,7 +99,7 @@ fn digits(text: &str) -> usize {
         .unwrap_or(text.len())
 }
 
-fn numeric(rest: &str) -> Option<usize> {
+pub(super) fn numeric(rest: &str) -> Option<usize> {
     let fraction = |text: &str| {
         text.strip_prefix('.')
             .filter(|after| after.starts_with(|c: char| c.is_ascii_digit()))
@@ -134,7 +134,7 @@ fn numeric(rest: &str) -> Option<usize> {
     Some(length)
 }
 
-fn canonical(number: &str) -> String {
+pub(super) fn canonical(number: &str) -> String {
     let number = number.replace('_', "").to_ascii_lowercase();
     if number.starts_with("0x") || number.starts_with("0b") || number.starts_with("0o") {
         return number;

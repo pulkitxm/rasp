@@ -5,6 +5,7 @@ mod mutate;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -55,6 +56,7 @@ impl Finding {
 #[derive(Debug)]
 struct Outcome {
     refused: bool,
+    compared: bool,
     left: Option<String>,
     passes: usize,
     finding: Option<Finding>,
@@ -187,6 +189,7 @@ fn step(
     let end = |finding: Option<Finding>, refused: bool, passes: usize| {
         Some(Outcome {
             refused,
+            compared: true,
             left: None,
             passes,
             finding,
@@ -196,6 +199,7 @@ fn step(
     let left = |reason: String| {
         Some(Outcome {
             refused: false,
+            compared: true,
             left: Some(reason),
             passes: runs,
             finding: None,
@@ -241,13 +245,20 @@ fn step(
         Settled::Clean | Settled::Left(_) => return end(None, false, runs),
         Settled::Becomes { text, .. } => text,
     };
-    let finding = (target.same)(running.text, &written)
-        .err()
-        .map(|difference| {
+    match (target.same)(running.text, &written) {
+        Ok(compared) => Some(Outcome {
+            refused: false,
+            compared,
+            left: None,
+            passes: runs,
+            finding: None,
+        }),
+        Err(difference) => {
             let detail = format!("{difference}\noutput {written:?}");
-            Finding::new("changed the meaning", detail)
-        });
-    end(finding, false, runs)
+            let finding = Finding::new("changed the meaning", detail);
+            end(Some(finding), false, runs)
+        }
+    }
 }
 
 fn collect(directory: &Path, extension: &str, seeds: &mut Vec<String>) {
@@ -284,6 +295,7 @@ struct Tally {
     cases: AtomicUsize,
     refused: AtomicUsize,
     unsettled: AtomicUsize,
+    unread: AtomicUsize,
     left: Mutex<BTreeMap<String, (usize, String)>>,
     slowest: Mutex<Duration>,
     findings: Mutex<BTreeMap<&'static str, Vec<(String, Finding)>>>,
@@ -304,7 +316,13 @@ fn seeds(target: &Target) -> Vec<String> {
     let extension = target.file.trim_start_matches('f');
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut seeds = Vec::new();
-    for directory in ["tests/fixtures", "site/src", "docs"] {
+    let long = std::env::var_os("RASP_FUZZ_SECONDS").is_some();
+    let directories: &[&str] = if long {
+        &["tests/fixtures", "site/src", "docs"]
+    } else {
+        &["tests/fixtures/fuzz-seeds", SAVED]
+    };
+    for directory in directories {
         collect(&root.join(directory), extension, &mut seeds);
     }
     if let Some(more) = std::env::var_os("RASP_FUZZ_SEEDS") {
@@ -319,10 +337,7 @@ fn fuzz(target: &Target) {
     let kind = Kind::detect(target.file);
     let limit = number("RASP_FUZZ_SECONDS").map(Duration::from_secs);
     let external = is_external(kind);
-    if limit.is_none() && (external || kind.is_none()) {
-        println!("{}: needs its tool, set RASP_FUZZ_SECONDS", target.name);
-        return;
-    }
+    assert!(kind.is_some(), "no formatter installed for {}", target.name);
     let together = matches!(kind, Some(Kind::External(tool)) if BATCHED.contains(&tool));
     let seeds = seeds(target);
     let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
@@ -338,6 +353,7 @@ fn fuzz(target: &Target) {
         cases: AtomicUsize::new(0),
         refused: AtomicUsize::new(0),
         unsettled: AtomicUsize::new(0),
+        unread: AtomicUsize::new(0),
         left: Mutex::new(BTreeMap::new()),
         slowest: Mutex::new(Duration::ZERO),
         findings: Mutex::new(BTreeMap::new()),
@@ -423,6 +439,9 @@ fn round(run: &Run<'_>, folder: &Path, pool: &mut Vec<String>, random: &mut Rand
                 pool[random.below(POOL)] = (*text).to_owned();
             }
         }
+        if !outcome.compared {
+            _ = tally.unread.fetch_add(1, Ordering::Relaxed);
+        }
         if outcome.passes > 2 {
             _ = tally.unsettled.fetch_add(1, Ordering::Relaxed);
         }
@@ -441,7 +460,8 @@ impl Watch {
             if stopped.recv_timeout(HANGS_AFTER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             {
                 let text = std::fs::read_to_string(&current).unwrap_or_default();
-                println!("{name} hangs on {text:?}");
+                let message = format!("{name} hangs on {text:?}\n");
+                drop(std::io::stderr().write_all(message.as_bytes()));
                 std::process::abort();
             }
         }));
@@ -510,11 +530,12 @@ fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tall
 fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
     let cases = tally.cases.load(Ordering::Relaxed);
     println!(
-        "{}: {cases} files in {} s, seed {seed}, {} refused, {} needed more than two runs, slowest round {:?}",
+        "{}: {cases} files in {} s, seed {seed}, {} refused, {} needed more than two runs, {} not compared, slowest round {:?}",
         target.name,
         took.as_secs(),
         tally.refused.load(Ordering::Relaxed),
         tally.unsettled.load(Ordering::Relaxed),
+        tally.unread.load(Ordering::Relaxed),
         held(&tally.slowest),
     );
     let left = tally.left.into_inner();
@@ -524,9 +545,10 @@ fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
             target.name
         );
     }
+    let skipped = tally.refused.load(Ordering::Relaxed) + tally.unread.load(Ordering::Relaxed);
     assert!(
-        tally.refused.load(Ordering::Relaxed) < cases,
-        "{} accepted no file",
+        skipped < cases / 10 * 9,
+        "{} compared too few files",
         target.name
     );
     let findings = tally.findings.into_inner();
@@ -581,9 +603,9 @@ fn replay(target: &Target) {
 }
 
 macro_rules! targets {
-    ($($(#[$feature:meta])* $name:ident $target:ident $file:literal [$($open:literal $close:literal),*] ($left:literal $right:literal) $same:ident;)*) => {
+    ($($(#[cfg($feature:meta)])? $(#[ignore = $why:literal])? $name:ident $target:ident $file:literal [$($open:literal $close:literal),*] ($left:literal $right:literal) $same:ident;)*) => {
         $(
-            $(#[$feature])*
+            $(#[cfg($feature)])?
             const $target: Target = Target {
                 name: stringify!($name),
                 file: $file,
@@ -592,7 +614,8 @@ macro_rules! targets {
                 same: meaning::$same,
             };
 
-            $(#[$feature])*
+            $(#[cfg($feature)])?
+            $(#[ignore = $why])?
             #[test]
             fn $name() {
                 fuzz(&$target);
@@ -619,14 +642,14 @@ targets! {
     #[cfg(feature = "python")] python PYTHON "f.py" ["  # " "\n"] ("(" ")") python;
     #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") code_words;
     go GO "f.go" ["/* " " */", "// " "\n"] ("{" "}") go;
-    shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
-    terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
-    protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
-    php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") php;
-    ruby RUBY "f.rb" [" # " "\n"] ("(" ")") words;
-    java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
-    kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;
-    rust RUST "f.rs" ["/* " " */", "// " "\n"] ("(" ")") rust;
-    dart DART "f.dart" ["/* " " */", "// " "\n"] ("(" ")") dart;
-    swift SWIFT "f.swift" ["/* " " */", "// " "\n"] ("(" ")") swift;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") php;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] ruby RUBY "f.rb" [" # " "\n"] ("(" ")") words;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] rust RUST "f.rs" ["/* " " */", "// " "\n"] ("(" ")") rust;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] dart DART "f.dart" ["/* " " */", "// " "\n"] ("(" ")") dart;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] swift SWIFT "f.swift" ["/* " " */", "// " "\n"] ("(" ")") swift;
 }

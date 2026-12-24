@@ -1,6 +1,6 @@
-use super::lexer::{Quote, Syntax, Token, lex};
+use super::lexer::{Quote, Syntax, Token, canonical, lex, numeric};
 
-pub(super) type Check = fn(&str, &str) -> Result<(), String>;
+pub(super) type Check = fn(&str, &str) -> Result<bool, String>;
 
 const DOUBLE: Quote = Quote {
     open: "\"",
@@ -118,10 +118,10 @@ const TERRAFORM: Syntax = Syntax {
     ..C_LIKE
 };
 
-fn first_difference(before: &[String], after: &[String]) -> Result<(), String> {
+fn first_difference(before: &[String], after: &[String]) -> Result<bool, String> {
     let shared = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     if shared == before.len() && shared == after.len() {
-        return Ok(());
+        return Ok(true);
     }
     let part = |units: &[String]| {
         units[shared.saturating_sub(3).min(units.len())..units.len().min(shared + 4)].join(" ")
@@ -133,9 +133,9 @@ fn compare(
     before: &str,
     after: &str,
     read: impl Fn(&str) -> Option<Vec<String>>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let Some(expected) = read(before) else {
-        return Ok(());
+        return Ok(false);
     };
     read(after).map_or_else(
         || Err("the output does not parse any more".to_owned()),
@@ -152,21 +152,30 @@ fn wordy(text: &str) -> Vec<String> {
     split_words(text).map(str::to_owned).collect()
 }
 
-fn code_word(word: &str) -> Option<String> {
-    if word.starts_with(|c: char| c.is_ascii_digit()) {
-        let short = word.to_lowercase().trim_end_matches('0').to_owned();
-        return (!short.is_empty()).then_some(short);
+fn code_words_of(text: &str) -> Vec<String> {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut words = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(|c| part(c) || c == '.').map(|at| &rest[at..]) {
+        let length = numeric(start).unwrap_or(0);
+        rest = &start[length..];
+        if length > 0 {
+            words.push(canonical(&start[..length]));
+            continue;
+        }
+        let end = start.find(|c| !part(c)).unwrap_or(start.len());
+        words.extend((end > 0).then(|| start[..end].to_lowercase()));
+        rest = &start[end.max(1)..];
     }
-    Some(word.to_lowercase())
+    words
 }
 
-pub(super) fn words(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn words(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&wordy(before), &wordy(after))
 }
 
-pub(super) fn code_words(before: &str, after: &str) -> Result<(), String> {
-    let read = |text: &str| split_words(text).filter_map(code_word).collect::<Vec<_>>();
-    first_difference(&read(before), &read(after))
+pub(super) fn code_words(before: &str, after: &str) -> Result<bool, String> {
+    first_difference(&code_words_of(before), &code_words_of(after))
 }
 
 fn markup_words(text: &str) -> Vec<String> {
@@ -189,14 +198,14 @@ fn markup_words(text: &str) -> Vec<String> {
         text.replace_range(start..start + 2 + end, " ");
         at = start + 1;
     }
-    split_words(&text).filter_map(code_word).collect()
+    code_words_of(&text)
 }
 
-pub(super) fn markup(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn markup(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&markup_words(before), &markup_words(after))
 }
 
-pub(super) fn sorted_markup(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut words = markup_words(text);
         words.sort_unstable();
@@ -205,7 +214,7 @@ pub(super) fn sorted_markup(before: &str, after: &str) -> Result<(), String> {
     first_difference(&read(before), &read(after))
 }
 
-pub(super) fn sorted_words(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn sorted_words(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut words = wordy(text);
         words.sort_unstable();
@@ -214,9 +223,9 @@ pub(super) fn sorted_words(before: &str, after: &str) -> Result<(), String> {
     first_difference(&read(before), &read(after))
 }
 
-pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
     use serde::Deserialize as _;
-    sorted_words(before, after)?;
+    _ = sorted_words(before, after)?;
     let empty_key = |text: &str| {
         ["{ :", "- :", "? \n", "\n:", "[:", "[ :", ", : "]
             .iter()
@@ -227,10 +236,10 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<(), String> {
         line.starts_with(": ,") || line.starts_with(':') && !line.starts_with(": ")
     };
     if empty_key(after) || after.starts_with(':') || after.lines().any(empty_pair) {
-        return Ok(());
+        return Ok(false);
     }
     if opens_with_a_hash(before) {
-        return Ok(());
+        return Ok(false);
     }
     compare(before, after, |text| {
         let text = text.replace(['\u{85}', '\u{2028}', '\u{2029}'], "x");
@@ -263,8 +272,8 @@ fn opens_with_a_hash(text: &str) -> bool {
     })
 }
 
-pub(super) fn toml(before: &str, after: &str) -> Result<(), String> {
-    words(before, after)?;
+pub(super) fn toml(before: &str, after: &str) -> Result<bool, String> {
+    _ = words(before, after)?;
     compare(before, after, |text| {
         let table = text.replace("\r\n", "\n").parse::<toml::Table>().ok()?;
         Some(vec![format!("{table:?}")])
@@ -305,7 +314,7 @@ fn lexed(
     after: &str,
     syntax: &Syntax,
     unit: fn(&Token) -> Option<String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     compare(before, after, |text| {
         let tokens = lex(text, syntax)?;
         let mut units = code(&tokens, unit);
@@ -330,18 +339,29 @@ fn unquoted(text: &str) -> &str {
     text.get(1..text.len().saturating_sub(1)).unwrap_or(text)
 }
 
-pub(super) fn json(before: &str, after: &str) -> Result<(), String> {
+fn json_text(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.chars().filter(|c| *c != '\r');
+    while let Some(c) = rest.next() {
+        match (c == '\\').then(|| rest.next()).flatten() {
+            Some('"' | '\'') => plain.push('\''),
+            Some('\n') => {}
+            Some(escaped) => plain.extend([c, escaped]),
+            None if c == '"' => plain.push('\''),
+            None => plain.push(c),
+        }
+    }
+    plain
+}
+
+pub(super) fn json(before: &str, after: &str) -> Result<bool, String> {
     let split = |text: &str| {
         text.replace('\u{2028}', "\n\u{2028}")
             .replace('\u{2029}', "\n\u{2029}")
     };
     lexed(&split(before), &split(after), &JSON, |token| match token {
-        Token::Text(text) => Some(unquoted(text).replace(['\\', '\r', '\n'], "")),
-        Token::Number(_) => verbatim(token).map(|text| {
-            text.parse::<f64>()
-                .map_or(text, |number| number.to_string())
-        }),
-        Token::Code(_) | Token::Comment(_) => verbatim(token),
+        Token::Text(text) => Some(json_text(unquoted(text))),
+        Token::Code(_) | Token::Number(_) | Token::Comment(_) => verbatim(token),
     })
 }
 
@@ -384,7 +404,7 @@ fn cooked(text: &str) -> String {
     cooked
 }
 
-pub(super) fn graphql(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn graphql(before: &str, after: &str) -> Result<bool, String> {
     lexed(before, after, &GRAPHQL, |token| match token {
         Token::Text(text) if text.starts_with("\"\"\"") => {
             Some(text.split_whitespace().collect::<String>())
@@ -396,7 +416,7 @@ pub(super) fn graphql(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
-fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<(), String> {
+fn styles(before: &str, after: &str, syntax: &Syntax) -> Result<bool, String> {
     compare(before, after, |text| {
         let text = without_bare_dots(&without_escaped_openers(text));
         let text = with_quoted_urls_apart(&text);
@@ -459,24 +479,41 @@ fn without_bare_dots(text: &str) -> String {
         .collect()
 }
 
-pub(super) fn css(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn css(before: &str, after: &str) -> Result<bool, String> {
     styles(before, after, &CSS)
 }
 
-pub(super) fn scss(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn scss(before: &str, after: &str) -> Result<bool, String> {
     styles(before, after, &SCSS)
 }
 
-pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
         let tokens = lex(text, &GO)?;
         let mut units = code(&tokens, |token| match token {
-            Token::Code(text) => without(&[";", "(", ")"], token).map(|_| text.to_lowercase()),
             Token::Text(text) => Some(text.replace('\r', "")),
-            Token::Number(_) | Token::Comment(_) => verbatim(token),
+            Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
+                without(&[";", "(", ")"], token)
+            }
         });
-        units.sort_unstable();
-        units.dedup();
+        let imports = |unit: &String| unit == "import";
+        if let (Some(first), Some(last)) = (
+            units.iter().position(imports),
+            units.iter().rposition(imports),
+        ) {
+            let is_path = |unit: &String| unit.starts_with(['"', '`']);
+            let end = units[last..]
+                .iter()
+                .position(|unit| matches!(unit.as_str(), "func" | "var" | "type" | "const"))
+                .map_or(units.len(), |end| last + end);
+            let end = first
+                + units[first..end]
+                    .iter()
+                    .rposition(is_path)
+                    .map_or(0, |path| path + 1);
+            units[first..end].sort_unstable();
+            units.dedup();
+        }
         let mut comments: Vec<String> = tokens
             .iter()
             .filter_map(|token| match token {
@@ -491,7 +528,7 @@ pub(super) fn go(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
-pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn rust(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
         let text = text
             .replace("\r\n", "\n")
@@ -508,7 +545,7 @@ pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
-pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
         let tokens = lex(text, &SWIFT)?;
         let mut units = code(&tokens, |token| {
@@ -524,29 +561,29 @@ pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
     })
 }
 
-pub(super) fn dart(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn dart(before: &str, after: &str) -> Result<bool, String> {
     lexed(before, after, &DART, |token| without(&[","], token))
 }
 
-pub(super) fn kotlin(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     lexed(before, after, &KOTLIN, |token| {
         without(&[",", ";", "{", "}"], token)
     })
 }
 
-pub(super) fn terraform(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
     let plain = |text: &str| text.replace("\"${", "{").replace("}\"", "}");
     lexed(&plain(before), &plain(after), &TERRAFORM, |token| {
         without(&[",", "$", "{", "}"], token).map(|text| text.trim_matches('"').to_owned())
     })
 }
 
-pub(super) fn shell(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
     let mut found = wordy(after);
-    found.sort_unstable();
     let mut expected = wordy(before);
-    expected.sort_unstable();
     if before.contains("<<") {
+        found.sort_unstable();
+        expected.sort_unstable();
         found.retain(|word| expected.binary_search(word).is_ok());
         found.dedup();
         expected.dedup();
@@ -554,13 +591,13 @@ pub(super) fn shell(before: &str, after: &str) -> Result<(), String> {
     first_difference(&expected, &found)
 }
 
-pub(super) fn java(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut text = text.to_owned();
         for tag in ["<p>", "</p>", "<P>", "</P>"] {
             text = text.replace(tag, " ");
         }
-        while let Some(start) = text.find("import") {
+        while let Some(start) = text.find("import ") {
             let end = text[start..]
                 .find(';')
                 .map_or(text.len(), |end| start + end);
@@ -600,11 +637,11 @@ fn php_uses_apart(text: &str) -> String {
     apart + rest
 }
 
-pub(super) fn php(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let text = php_uses_apart(text);
-        let mut words: Vec<String> = split_words(&text)
-            .filter_map(code_word)
+        let mut words: Vec<String> = code_words_of(&text)
+            .into_iter()
             .filter(|word| word != "use")
             .collect();
         words.sort_unstable();
@@ -613,7 +650,7 @@ pub(super) fn php(before: &str, after: &str) -> Result<(), String> {
     first_difference(&read(before), &read(after))
 }
 
-pub(super) fn proto(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn proto(before: &str, after: &str) -> Result<bool, String> {
     sorted_words(before, after)
 }
 
@@ -621,7 +658,7 @@ fn squeezed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn markdown(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn markdown(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
         (!text.contains("$$")).then(|| rendered(&page(text)))
     })
@@ -735,7 +772,7 @@ fn rendered(text: &str) -> Vec<String> {
             Event::End(end) => {
                 if matches!(end, TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) {
                     if embedded {
-                        units.extend(split_words(&run).filter_map(code_word));
+                        units.extend(code_words_of(&run));
                     } else {
                         units.extend(
                             run.trim_end()
@@ -800,7 +837,7 @@ impl ruff_python_ast::visitor::transformer::Transformer for Docstrings {
 }
 
 #[cfg(feature = "python")]
-pub(super) fn python(before: &str, after: &str) -> Result<(), String> {
+pub(super) fn python(before: &str, after: &str) -> Result<bool, String> {
     use ruff_python_ast::comparable::ComparableStmt;
     use ruff_python_ast::visitor::transformer::Transformer as _;
     use ruff_text_size::Ranged as _;
@@ -811,7 +848,7 @@ pub(super) fn python(before: &str, after: &str) -> Result<(), String> {
         Some(module)
     };
     let Some(expected) = read(before) else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(found) = read(after) else {
         return Err("the output does not parse any more".to_owned());

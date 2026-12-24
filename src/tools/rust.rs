@@ -352,7 +352,6 @@ fn changes_a_string(before: &str, after: &str) -> bool {
             .strings
             .iter()
             .filter_map(|&(start, end)| text.get(start..end))
-            .filter(|string| string.contains('\n'))
             .map(|string| {
                 if string.trim_start_matches(['b', 'c']).starts_with('r') {
                     return string.to_owned();
@@ -370,6 +369,7 @@ fn changes_a_string(before: &str, after: &str) -> bool {
                 }
                 joined
             })
+            .filter(|string| string.contains('\n'))
             .collect()
     };
     let (before, after) = (before.replace("\r\n", "\n"), after.replace("\r\n", "\n"));

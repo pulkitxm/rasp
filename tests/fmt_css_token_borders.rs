@@ -1,4 +1,8 @@
 #![cfg(feature = "js")]
+#![expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "a rule of a style sheet looks like an argument"
+)]
 
 #[path = "support/prettier.rs"]
 mod prettier;

@@ -76,10 +76,9 @@ fn moves_lines(text: &str) -> bool {
 }
 
 #[test]
+#[ignore = "needs RASP_PARITY_GOFMT"]
 fn go_prints_what_gofmt_prints() {
-    let Some(gofmt) = std::env::var_os("RASP_PARITY_GOFMT") else {
-        return;
-    };
+    let gofmt = std::env::var_os("RASP_PARITY_GOFMT").expect("RASP_PARITY_GOFMT names gofmt");
     let seeds = seeds(&GO);
     let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
     let mut random = Random::new(number("RASP_FUZZ_SEED").unwrap_or(1));

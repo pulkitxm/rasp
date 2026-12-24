@@ -13,6 +13,7 @@ use super::relative::Relative;
 use super::tool_key::Key;
 use super::{Crashed, Found, run_tool};
 use crate::diagnostic::Severity;
+use crate::lang::Lang;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
     name: "swiftlint",
@@ -126,7 +127,16 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             ));
         return Ok(text.to_owned());
     }
-    let text = &text.replace("\r\n", "\n");
+    let lines = text.replace("\r\n", "\n");
+    let formatted = format_script(path, &lines)?;
+    Ok(if formatted == lines {
+        text.to_owned()
+    } else {
+        formatted
+    })
+}
+
+fn format_script(path: &Path, text: &str) -> Result<String> {
     if !text.starts_with("#!") {
         return format_code(path, text);
     }
@@ -152,7 +162,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 fn format_code(path: &Path, text: &str) -> Result<String> {
     let assumed = format!("--assume-filename={}", path.display());
     let formatted = run_swift_format(path, &["format", &assumed], Some(text))?;
-    if super::lost_comment(path, text, &formatted).is_none() {
+    if super::lost_comment(Lang::Swift, text, &formatted).is_none() {
         return Ok(formatted);
     }
     let dump = ["format", "dump-configuration", "--effective"];
@@ -160,8 +170,13 @@ fn format_code(path: &Path, text: &str) -> Result<String> {
         Some(binary) if is_standalone(binary) => dump.get(1..).unwrap_or_default(),
         _ => &dump,
     };
-    let found = run_swift_format(path, dump, None)?;
-    let mut settings: serde_json::Value = serde_json::from_str(&found)?;
+    let found = run_swift_format(path, dump, None);
+    let Some(mut settings) = found
+        .ok()
+        .and_then(|found| serde_json::from_str::<serde_json::Value>(&found).ok())
+    else {
+        return Ok(formatted);
+    };
     if let Some(sorts) = settings.pointer_mut("/rules/OrderedImports") {
         *sorts = false.into();
     }

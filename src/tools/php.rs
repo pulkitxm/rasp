@@ -137,16 +137,88 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
 }
 
 fn glued_open_tag(text: &str) -> Option<&str> {
-    let opened = text.get(text.find("<?")?..)?;
-    let (tag, code) = opened.split_at_checked("<?php".len())?;
-    let glued = code.starts_with(|c: char| !c.is_ascii_whitespace());
-    (tag.eq_ignore_ascii_case("<?php") && glued)
-        .then(|| opened.split_whitespace().next())
-        .flatten()
+    let is_glued = |tag: &str| {
+        let after = tag.as_bytes().get("<?php".len());
+        after.is_some_and(|byte| !byte.is_ascii_whitespace())
+    };
+    let mut page = text;
+    while let Some(tag) = page.find("<?").and_then(|at| page.get(at..)) {
+        let is_named = tag
+            .get(.."<?php".len())
+            .is_some_and(|name| name.eq_ignore_ascii_case("<?php"));
+        if is_named && is_glued(tag) {
+            return Some(tag);
+        }
+        page = if is_named || tag.starts_with("<?=") {
+            after_code(tag)
+        } else {
+            tag.get("<?".len()..)?
+        };
+    }
+    None
+}
+
+fn after_code(code: &str) -> &str {
+    let mut at = 0;
+    while let Some(rest) = code.get(at..).filter(|rest| !rest.is_empty()) {
+        at = if rest.starts_with("?>") {
+            return code.get(at + 2..).unwrap_or_default();
+        } else if rest.starts_with("/*") {
+            let body = rest.get(2..).unwrap_or_default();
+            at + 2 + body.find("*/").map_or(body.len(), |end| end + 2)
+        } else if rest.starts_with("//") || rest.starts_with('#') && !rest.starts_with("#[") {
+            at + rest
+                .find('\n')
+                .into_iter()
+                .chain(rest.find("?>"))
+                .min()
+                .unwrap_or(rest.len())
+        } else if rest.starts_with("<<<") {
+            let label = |c: char| c.is_alphanumeric() || c == '_';
+            let name = rest.trim_start_matches(['<', ' ', '\t', '\'', '"']);
+            let name = name.split(|c| !label(c)).next().unwrap_or_default();
+            let mut end = at + 3;
+            if !name.is_empty() {
+                let mut lines = rest.split_inclusive('\n');
+                end = at + lines.next().map_or(0, str::len);
+                for line in lines {
+                    let closes = line
+                        .trim_start_matches([' ', '\t'])
+                        .strip_prefix(name)
+                        .is_some_and(|tail| !tail.starts_with(label));
+                    if closes {
+                        break;
+                    }
+                    end += line.len();
+                }
+            }
+            end
+        } else if let Some(quote) = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '\'' | '"' | '`'))
+        {
+            let mut is_escaped = false;
+            let end = rest.char_indices().skip(1).find(|&(_, c)| {
+                let closes = c == quote && !is_escaped;
+                is_escaped = c == '\\' && !is_escaped;
+                closes
+            });
+            at + end.map_or(rest.len(), |(end, _)| end + 1)
+        } else {
+            at + rest.chars().next().map_or(1, char::len_utf8)
+        };
+    }
+    ""
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(tag) = glued_open_tag(text) {
+        let tag: String = tag
+            .chars()
+            .take_while(|c| !c.is_whitespace())
+            .take(16)
+            .collect();
         bail!("`{tag}` is not an opening tag of PHP, so the file was left as it was");
     }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));

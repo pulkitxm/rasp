@@ -141,23 +141,13 @@ fn broken_file(line: &str) -> Option<usize> {
 }
 
 fn complete(text: &str, formatted: String) -> Result<String> {
-    if let Some(word) = lost_word(text, &formatted) {
-        bail!("buf format would drop `{word}`");
+    if let Some(word) = super::missing_words(text, &formatted).first() {
+        bail!("buf format would drop `{word}`, so the file was left as it was");
+    }
+    if formatted == text.replace("\r\n", "\n") {
+        return Ok(text.to_owned());
     }
     Ok(formatted)
-}
-
-pub(super) fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str> {
-    let words = |text| str::split(text, |c: char| !c.is_alphanumeric() && c != '_');
-    let mut kept: HashMap<&str, usize> = HashMap::new();
-    for word in words(after) {
-        *kept.entry(word).or_default() += 1;
-    }
-    words(before).filter(|word| !word.is_empty()).find(|word| {
-        kept.get_mut(word)
-            .and_then(|count| count.checked_sub(1).map(|left| *count = left))
-            .is_none()
-    })
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]

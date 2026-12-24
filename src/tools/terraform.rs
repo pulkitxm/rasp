@@ -127,7 +127,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn complete(text: &str, mut formatted: String) -> Result<String> {
-    if let Some(word) = super::proto::lost_word(text, &formatted) {
+    if let Some(word) = super::missing_words(text, &formatted).first() {
         bail!("terraform fmt would drop `{word}`, so the file was left as it was");
     }
     if !text.ends_with('\n') && formatted.ends_with('\n') {

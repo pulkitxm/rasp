@@ -302,47 +302,58 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
-fn comment_words(lang: Lang, text: &str) -> Vec<String> {
-    crate::comments::find(text, lang)
-        .iter()
-        .flat_map(|comment| comment.body.split(|c: char| !c.is_alphanumeric()))
+fn missing_words<'text>(before: &'text str, after: &str) -> Vec<&'text str> {
+    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    for word in after.split(is_joint) {
+        *kept.entry(word).or_default() += 1;
+    }
+    before
+        .split(is_joint)
         .filter(|word| !word.is_empty())
-        .map(str::to_owned)
+        .filter(|word| {
+            kept.get_mut(word)
+                .and_then(|count| count.checked_sub(1).map(|left| *count = left))
+                .is_none()
+        })
         .collect()
 }
 
-fn lost_comment(path: &Path, before: &str, after: &str) -> Option<String> {
-    if before == after {
+const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -> Option<Lang> {
+    match formatter {
+        Formatter::Shfmt if !config.shell.minify => Some(Lang::Shell),
+        Formatter::SwiftFormat => Some(Lang::Swift),
+        Formatter::Dart => Some(Lang::Java),
+        Formatter::Rustfmt => Some(Lang::Rust),
+        Formatter::Mago => Some(Lang::Php),
+        _ => None,
+    }
+}
+
+fn lost_comment<'text>(lang: Lang, before: &'text str, after: &str) -> Option<&'text str> {
+    let missing = missing_words(before, after);
+    if missing.is_empty() {
         return None;
     }
-    let lang = Lang::detect(&path.to_string_lossy());
-    let mut kept: HashMap<String, usize> = HashMap::new();
-    for word in comment_words(lang, after) {
-        *kept.entry(word).or_default() += 1;
-    }
-    comment_words(lang, before).into_iter().find(|word| {
-        kept.get_mut(word)
-            .and_then(|count| count.checked_sub(1).map(|left| *count = left))
-            .is_none()
-    })
+    let comments = |text: &str| {
+        let bodies = crate::comments::find(text, lang).into_iter();
+        bodies.map(|comment| comment.body + " ").collect::<String>()
+    };
+    let (before, after) = (comments(before), comments(after));
+    let lost = missing_words(&before, &after);
+    missing.into_iter().find(|word| lost.contains(word))
 }
 
-const fn keeps_every_comment(formatter: Formatter) -> bool {
-    matches!(
-        formatter,
-        Formatter::Shfmt
-            | Formatter::SwiftFormat
-            | Formatter::Dart
-            | Formatter::Rustfmt
-            | Formatter::Mago
-    )
-}
-
-fn complete(formatter: Formatter, path: &Path, text: &str, output: String) -> Result<String> {
-    if keeps_every_comment(formatter)
-        && let Some(word) = lost_comment(path, text, &output)
+fn complete(
+    formatter: Formatter,
+    text: &str,
+    output: String,
+    config: &FmtConfig,
+) -> Result<String> {
+    if let Some(lang) = language_with_kept_comments(formatter, config)
+        && let Some(word) = lost_comment(lang, text, &output)
     {
-        bail!("its formatter would drop the comment with `{word}`, so the file was left as it is");
+        bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
     }
     not_emptied(text, output)
 }
@@ -395,7 +406,7 @@ pub(crate) fn format(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
-    complete(formatter, path, text, output)
+    complete(formatter, text, output, config)
 }
 
 fn format_groups<K: Ord + Copy + Sync>(
@@ -496,7 +507,7 @@ pub(crate) fn format_all(
             if docker::is_image(path, text) {
                 return Ok((*text).to_owned());
             }
-            complete(formatter, path, text, result?)
+            complete(formatter, text, result?, config)
         })
         .collect())
 }

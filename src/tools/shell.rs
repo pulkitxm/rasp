@@ -27,7 +27,7 @@ pub(crate) struct ShellFormat {
     #[serde(default)]
     simplify: bool,
     #[serde(default)]
-    minify: bool,
+    pub(super) minify: bool,
     language_dialect: Option<Dialect>,
 }
 
