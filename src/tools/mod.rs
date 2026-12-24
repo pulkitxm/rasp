@@ -1050,16 +1050,13 @@ impl Levels<'_> {
         if !configured(&home.config, &rule) {
             return Ok((rule, own));
         }
-        let plan = match self.plans.get(home.key()) {
-            Some(plan) => Arc::clone(plan),
-            None => {
-                let plan = Arc::new(Plan::new(&home.config, &[])?);
-                drop(
-                    self.plans
-                        .insert(home.key().to_path_buf(), Arc::clone(&plan)),
-                );
-                plan
-            }
+        let plan = if let Some(plan) = self.plans.get(home.key()) {
+            Arc::clone(plan)
+        } else {
+            let plan = Arc::new(Plan::new(&home.config, &[])?);
+            let key = home.key().to_path_buf();
+            drop(self.plans.insert(key, Arc::clone(&plan)));
+            plan
         };
         let severity = plan.engine_level(&rule, &home.rel(&path));
         Ok((rule, severity))

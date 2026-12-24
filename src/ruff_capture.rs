@@ -233,7 +233,7 @@ mod summary_tests {
                 "Would reformat: web/a.py\n1 file would be reformatted, 1 file already formatted\n",
             ),
             run(0, "2 files already formatted\n"),
-        ])
+        ], None)
         .unwrap();
         assert_eq!(
             merged.stdout,
@@ -248,10 +248,13 @@ mod summary_tests {
             })
         );
         assert_eq!(merged.duration, std::time::Duration::from_millis(10));
-        let written = merge(vec![
-            run(0, "1 file reformatted\n"),
-            run(0, "1 file reformatted\n"),
-        ])
+        let written = merge(
+            vec![
+                run(0, "1 file reformatted\n"),
+                run(0, "1 file reformatted\n"),
+            ],
+            None,
+        )
         .unwrap();
         assert_eq!(written.stdout, "2 files reformatted\n");
     }

@@ -898,8 +898,8 @@ fn packages_with_the_same_linter_settings_share_one_run() {
             .env("RASP_SHELLCHECK", &tool);
     });
     let seen = std::fs::read_to_string(&log).unwrap_or_else(|_| panic!("{}", run.both()));
-    let runs: Vec<&str> = seen.lines().filter(|line| line.contains(".sh")).collect();
-    assert_eq!(runs.len(), 1, "{seen}");
+    let runs = seen.lines().filter(|line| line.contains(".sh")).count();
+    assert_eq!(runs, 1, "{seen}");
 }
 
 #[test]
