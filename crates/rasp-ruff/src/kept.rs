@@ -1,7 +1,89 @@
 use std::ops::Range;
 
-use ruff_python_ast::Stmt;
-use ruff_python_ast::visitor::{Visitor, walk_stmt};
+use ruff_python_ast::token::TokenKind;
+use ruff_python_ast::visitor::{Visitor, walk_stmt, walk_type_param};
+use ruff_python_ast::{Stmt, TypeParam};
+
+pub fn accepted(source: &str) -> Result<(), &'static str> {
+    let code = |line: &str| {
+        line.split_once('#')
+            .map(|(code, _)| code.trim_end().to_owned())
+    };
+    let stars = source
+        .lines()
+        .any(|line| code(line).is_some_and(|code| code.ends_with('*')));
+    if stars && comments_a_starred_parameter(source) {
+        return Err("a comment behind the star of a type parameter, move it above the definition");
+    }
+    let converts = source
+        .lines()
+        .zip(source.lines().skip(1))
+        .any(|(line, next)| {
+            code(line).is_some_and(|code| {
+                ["!r", "!s", "!a"]
+                    .iter()
+                    .any(|mark| code.ends_with(mark) || next.trim_start().starts_with(mark))
+            })
+        });
+    if converts && comments_a_conversion(source) {
+        return Err(
+            "a comment beside the conversion of an f-string field, move it out of the text",
+        );
+    }
+    Ok(())
+}
+
+struct StarredParameters<'a> {
+    source: &'a str,
+    commented: bool,
+}
+
+impl<'a> Visitor<'a> for StarredParameters<'a> {
+    fn visit_stmt(&mut self, statement: &'a Stmt) {
+        walk_stmt(self, statement);
+    }
+
+    fn visit_type_param(&mut self, parameter: &'a TypeParam) {
+        let star = match parameter {
+            TypeParam::TypeVarTuple(tuple) => Some((tuple.range.start(), tuple.name.range.start())),
+            TypeParam::ParamSpec(spec) => Some((spec.range.start(), spec.name.range.start())),
+            TypeParam::TypeVar(_) => None,
+        };
+        self.commented |= star
+            .and_then(|(start, name)| self.source.get(start.to_usize()..name.to_usize()))
+            .is_some_and(|between| between.contains('#'));
+        walk_type_param(self, parameter);
+    }
+}
+
+fn comments_a_starred_parameter(source: &str) -> bool {
+    ruff_python_parser::parse_module(source).is_ok_and(|module| {
+        let mut parameters = StarredParameters {
+            source,
+            commented: false,
+        };
+        parameters.visit_body(&module.syntax().body);
+        parameters.commented
+    })
+}
+
+fn comments_a_conversion(source: &str) -> bool {
+    ruff_python_parser::parse_module(source).is_ok_and(|module| {
+        let kinds: Vec<TokenKind> = module
+            .tokens()
+            .iter()
+            .map(|token| token.kind())
+            .filter(|kind| *kind != TokenKind::NonLogicalNewline)
+            .collect();
+        kinds.windows(3).any(|kinds| {
+            matches!(
+                kinds,
+                [TokenKind::Comment, TokenKind::Exclamation, _]
+                    | [TokenKind::Exclamation, _, TokenKind::Comment]
+            )
+        })
+    })
+}
 
 pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {

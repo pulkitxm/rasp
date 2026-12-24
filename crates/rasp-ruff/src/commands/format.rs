@@ -388,6 +388,9 @@ pub(crate) fn format_source(
         } => {
             let py_source_type = source_kind.py_source_type();
             let options = settings.to_format_options(py_source_type, unformatted, path);
+            crate::kept::accepted(unformatted).map_err(|reason| {
+                FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+            })?;
 
             let formatted = if let Some(range) = range {
                 let line_index = LineIndex::from_source_text(unformatted);
@@ -449,6 +452,10 @@ pub(crate) fn format_source(
             for (start, end) in notebook.cell_offsets().iter().tuple_windows::<(_, _)>() {
                 let range = TextRange::new(*start, *end);
                 let unformatted = &notebook.source_code()[range];
+
+                crate::kept::accepted(unformatted).map_err(|reason| {
+                    FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+                })?;
 
                 // Format the cell.
                 let formatted =

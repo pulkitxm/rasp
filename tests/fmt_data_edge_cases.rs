@@ -253,6 +253,8 @@ fn a_joined_or_unindented_markdown_line_stays_text() {
         "a.md",
         &[
             ("**\n*\n", "\\** *\n"),
+            ("\u{c}[^1]: a\n", "\\[^1]: a\n"),
+            ("[r]:'\n    [^1]:\n", "[r]: '\n\n\\[^1]:\n"),
             ("a\n**\n*\n", "a\n\\** *\n"),
             ("*a\n    ---\nb*\n", "_a\n\\---\nb_\n"),
             ("{{a}}\n\n  {% b\n%}\n", "{{a}}\n\n  {% b\n%}\n"),
@@ -303,4 +305,19 @@ fn text_below_a_list_that_ends_in_a_tag_stays_outside_the_list() {
 fn an_empty_schema_extension_and_a_lone_nan_key_are_errors() {
     refuses("a.graphql", &["extend schema @e {}\n"]);
     refuses("a.json5", &["{NaN, a: 1}\n"]);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn python_comments_that_would_disappear_are_errors() {
+    refuses(
+        "a.py",
+        &[
+            "def f[*  # c\n    Ts]():\n    pass\n",
+            "class A[\n    T,\n    **  # c\n    P,\n]:\n    pass\n",
+            "x = f\"{a!r  # c\n}\"\n",
+        ],
+    );
+    let kept = "f(\n    *  # c\n    a\n)\nx = \"!r\"  # c\n";
+    assert!(run("a.py", kept).0);
 }

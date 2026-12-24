@@ -240,13 +240,8 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
         return Ok(false);
     }
     compare(before, after, |text| {
-        let text = match text.trim_start().strip_prefix('\u{feff}') {
-            Some(rest) => rest,
-            None => text,
-        };
-        let text = text
+        let text = without_opening_mark(text)
             .replace(['\u{85}', '\u{2028}', '\u{2029}'], "x")
-            .replace("---\n\u{feff}", "---\n")
             .replace('\u{feff}', "x");
         serde_yaml_ng::Deserializer::from_str(&text)
             .map(|document| {
@@ -256,6 +251,23 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
             })
             .collect()
     })
+}
+
+fn without_opening_mark(text: &str) -> String {
+    let Some((before, after)) = text.split_once('\u{feff}') else {
+        return text.to_owned();
+    };
+    let opens = before.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty() || line == "---" || line.starts_with('#')
+    });
+    let starts_line =
+        before.trim_end_matches(' ').ends_with(['\n', '\r']) || before.trim().is_empty();
+    if opens && starts_line {
+        before.trim_end_matches(' ').to_owned() + after
+    } else {
+        text.to_owned()
+    }
 }
 
 fn opens_with_a_hash(text: &str) -> bool {
@@ -712,11 +724,15 @@ fn cells(line: &str) -> usize {
     line.replace("\\|", "").matches('|').count() + 1
 }
 
-fn page(text: &str) -> String {
-    let text = text
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .replace('\u{85}', "x");
+fn quotes(line: &str) -> usize {
+    line.len() - line.trim_start_matches(['>', ' ']).len()
+}
+
+fn is_blank(line: &str) -> bool {
+    line.len() == quotes(line)
+}
+
+fn without_front_blanks(text: String) -> String {
     let opening = text
         .lines()
         .next()
@@ -729,7 +745,7 @@ fn page(text: &str) -> String {
             .sum::<usize>();
         &text[line.len() + blank..]
     });
-    let text = match rest {
+    match rest {
         Some(rest)
             if rest.starts_with(char::is_alphanumeric)
                 && rest.lines().next().is_some_and(|line| line.contains(':')) =>
@@ -737,42 +753,136 @@ fn page(text: &str) -> String {
             format!("---\n{rest}")
         }
         _ => text,
-    };
-    let text = if text.starts_with("+++") && text.lines().nth(1) == Some("+++") {
-        text.replacen("\n+++\n", "\n+++\n\n", 1)
-    } else {
-        text
-    };
-    let text = match text.trim_start().strip_prefix('\u{feff}') {
-        Some(rest) => rest.trim_start_matches(' ').to_owned(),
-        None => text,
-    };
-    let mut fence: Option<char> = None;
-    let mut page: Vec<String> = Vec::new();
-    let (mut in_table, mut after_tag, mut below_tag) = (false, false, false);
-    for line in text.lines() {
-        let line = line.trim_end_matches('\u{c}');
-        let line = match () {
-            _ if line[line.trim_end_matches([' ', '\t']).len()..].contains('\t') => line.trim_end(),
-            _ if line.trim_start().starts_with("{%") => line.trim_end(),
-            _ => line,
-        };
-        let content = line.trim_start_matches([' ', '\t']);
-        let opener = content.trim_start_matches(['>', ' ']).chars().next();
-        let is_code = line.starts_with("    ") || line.starts_with('\t');
-        if ["```", "~~~"]
-            .iter()
-            .any(|run| content.trim_start_matches(['>', ' ']).starts_with(run))
-            && !(is_code && page.last().is_none_or(|last| last.trim().is_empty()))
-        {
-            fence = match fence {
+    }
+}
+
+#[derive(Default)]
+struct Page {
+    lines: Vec<String>,
+    fence: Option<char>,
+    in_table: bool,
+    after_tag: bool,
+    below_tag: bool,
+}
+
+impl Page {
+    fn ends_blank(&self) -> bool {
+        self.lines.last().is_none_or(|line| is_blank(line))
+    }
+
+    fn fenced(&mut self, line: &str) -> bool {
+        let content = line.trim_start().trim_start_matches(['>', ' ']);
+        let is_code = (line.starts_with("    ") || line.starts_with('\t')) && self.ends_blank();
+        if ["```", "~~~"].iter().any(|run| content.starts_with(run)) && !is_code {
+            let opener = content.chars().next();
+            self.in_table = false;
+            self.fence = match self.fence {
                 None => opener,
                 open if open == opener => None,
                 open => open,
             };
-        } else if fence.is_some() && !line.starts_with("  ") {
-            page.push(line.to_owned());
-            continue;
+            return true;
+        }
+        self.fence.is_some()
+    }
+
+    fn row(&mut self, line: String, indent: usize) -> String {
+        if indent >= 4 || !is_delimiter_row(&line) {
+            if self.in_table && (indent >= 4 || is_blank(&line)) {
+                self.in_table = false;
+                self.lines.push(String::new());
+            }
+            return line;
+        }
+        let Some(header) = self.lines.pop() else {
+            return line;
+        };
+        let name = header.trim();
+        let is_other =
+            matches!(name, "-" | "*" | "+") || name.starts_with('#') || header.starts_with("    ");
+        let depth = |line: &str| line[..quotes(line)].matches('>').count();
+        let is_lazy = self
+            .lines
+            .iter()
+            .rev()
+            .take_while(|above| !is_blank(above))
+            .any(|above| depth(above) > depth(&header));
+        if is_blank(&header)
+            || is_other
+            || is_lazy
+            || depth(&header) != depth(&line)
+            || cells(&header) != cells(&line)
+        {
+            self.lines.push(header);
+            return line.replace('|', "\\|");
+        }
+        self.in_table = true;
+        if !self.ends_blank() {
+            self.lines.push(header[..quotes(&header)].to_owned());
+        }
+        let bar = if header.contains('|') { "" } else { "|" };
+        self.lines.push(header + bar);
+        line[..quotes(&line)].to_owned() + &"| - ".repeat(cells(&line)) + "|"
+    }
+
+    fn part_blocks(&mut self, line: &str, content: &str, indent: usize) {
+        let note = content.starts_with("!!!") || content.starts_with("???");
+        let item = content.starts_with("- ")
+            && content.contains('|')
+            && self.lines.last().is_some_and(|last| last.contains('|'));
+        let below_empty_item = indent < 2
+            && self
+                .lines
+                .last()
+                .is_some_and(|last| matches!(last.trim(), "-" | "*" | "+"))
+            && content.starts_with('[');
+        if (note && !self.ends_blank()) || item || below_empty_item {
+            self.lines.push(line[..quotes(line)].to_owned());
+        }
+        if self.below_tag && indent < 4 && !is_blank(line) {
+            self.lines.push(String::new());
+        }
+        self.below_tag = indent >= 4 && (self.below_tag || self.after_tag);
+        self.after_tag =
+            content.starts_with("{%") && content.get(2..).is_some_and(|tag| tag.contains("%}"));
+    }
+
+    fn joins_task(&self, content: &str, indent: usize) -> bool {
+        let Some(last) = self.lines.last() else {
+            return false;
+        };
+        let Some(task) = last
+            .trim_start_matches(['>', ' '])
+            .strip_prefix(['-', '*', '+'])
+        else {
+            return false;
+        };
+        let opens_block = content.starts_with(['-', '*', '+', '>', '#', '`', '~', '|', '<']);
+        match task.trim() {
+            "" => {
+                indent > 0
+                    && ["[ ] ", "[x] "]
+                        .iter()
+                        .any(|task| content.starts_with(task))
+            }
+            "[x]" | "[X]" | "[ ]" => !content.is_empty() && !opens_block,
+            _ => false,
+        }
+    }
+
+    fn add(&mut self, line: &str) {
+        let line = line.trim_end_matches('\u{c}');
+        let end = &line[line.trim_end_matches([' ', '\t']).len()..];
+        let line = if end.contains('\t') || line.trim_start().starts_with("{%") {
+            line.trim_end()
+        } else {
+            line
+        };
+        let content = line.trim_start_matches([' ', '\t']);
+        let fenced = self.fenced(line);
+        if fenced && !line.starts_with("  ") {
+            self.lines.push(line.to_owned());
+            return;
         }
         let indent = line[..line.len() - content.len()]
             .chars()
@@ -783,105 +893,74 @@ fn page(text: &str) -> String {
                     column + 1
                 }
             });
-        let inner = content.trim_start_matches(['>', ' ']);
-        let quoted = &content[..content.len() - inner.len()];
-        let indent_inside = quoted
-            .rfind('>')
-            .map_or(indent, |at| quoted.len().saturating_sub(at + 2));
         let mut line = " ".repeat(indent) + content;
-        let label = content
-            .trim_start_matches(['>', ' '])
+        if fenced {
+            self.lines.push(line);
+            return;
+        }
+        let inside = &content[quotes(content)..];
+        let label = inside
             .strip_prefix("[^")
             .and_then(|rest| rest.split_once("]:"));
         if label.is_some_and(|(label, _)| label.contains(char::is_whitespace)) {
             line = line.replacen("[^", "[", 1);
         }
-        let quotes = |line: &str| line.len() - line.trim_start_matches(['>', ' ']).len();
-        if (content.starts_with("!!!") || content.starts_with("???"))
-            && page.last().is_some_and(|last| last.len() > quotes(last))
+        let is_row = |c: char| matches!(c, '|' | '-' | ':') || c.is_whitespace();
+        if !inside.starts_with("- ")
+            && inside.contains('-')
+            && inside.chars().all(is_row)
+            && !is_delimiter_row(&line)
         {
-            page.push(line[..quotes(&line)].to_owned());
-        }
-        let blank = |line: &str| line.len() == quotes(line);
-        let looks_like_a_row = !content.starts_with("- ")
-            && content.contains('|')
-            && content.contains('-')
-            && content
-                .chars()
-                .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'));
-        if looks_like_a_row && !is_delimiter_row(&line) {
             line = line.replace('|', "\\|");
         }
-        if indent_inside < 4
-            && is_delimiter_row(&line)
-            && let Some(header) = page.pop()
+        let indent_inside = content[..quotes(content)]
+            .rfind('>')
+            .map_or(indent, |at| quotes(content).saturating_sub(at + 2));
+        let line = self.row(line, indent_inside);
+        self.part_blocks(&line, content, indent);
+        if self.joins_task(content, indent)
+            && let Some(last) = self.lines.last_mut()
         {
-            let is_item =
-                matches!(header.trim(), "-" | "*" | "+") || header.trim().starts_with('#');
-            let depth = |line: &str| line[..quotes(line)].matches('>').count();
-            if !blank(&header)
-                && depth(&header) == depth(&line)
-                && !is_item
-                && cells(&header) == cells(&line)
-            {
-                in_table = true;
-                if page.last().is_some_and(|above| !blank(above)) {
-                    page.push(header[..quotes(&header)].to_owned());
+            last.truncate(last.trim_end().len());
+            last.push(' ');
+            last.push_str(content);
+        } else {
+            self.lines.push(line);
+        }
+    }
+
+    fn finish(mut self) -> String {
+        for line in &mut self.lines {
+            for (task, word) in [("[x]", "(x)"), ("[X]", "(x)"), ("[ ]", "( )")] {
+                if let Some(marker) = line.trim_end().strip_suffix(task)
+                    && marker.trim_start_matches(['>', ' ']).trim_end().len() < 5
+                {
+                    *line = marker.to_owned() + word;
                 }
-                line = line[..quotes(&line)].to_owned() + &"| - ".repeat(cells(&line)) + "|";
-                page.push(if header.contains('|') {
-                    header
-                } else {
-                    header + "|"
-                });
-            } else {
-                page.push(header);
-                line = line.replace('|', "\\|");
             }
-        } else if in_table && (indent >= 4 || blank(&line)) {
-            in_table = false;
-            page.push(String::new());
         }
-        if content.starts_with("- ")
-            && content.contains('|')
-            && page.last().is_some_and(|last| last.contains('|'))
-        {
-            page.push(line[..quotes(&line)].to_owned());
-        }
-        if below_tag && indent < 4 && !blank(&line) {
-            page.push(String::new());
-        }
-        let is_tag =
-            content.starts_with("{%") && content.get(2..).is_some_and(|tag| tag.contains("%}"));
-        below_tag = indent >= 4 && (below_tag || after_tag);
-        after_tag = is_tag;
-        match page.last_mut().filter(|last| {
-            let last = last.trim_start_matches(['>', ' ']);
-            ["-", "*", "+"].iter().any(|marker| {
-                last.strip_prefix(marker)
-                    .is_some_and(|task| matches!(task.trim(), "[x]" | "[X]" | "[ ]"))
-            })
-        }) {
-            Some(last)
-                if !content.is_empty()
-                    && !content.starts_with(['-', '*', '+', '>', '#', '`', '~', '|', '<']) =>
-            {
-                last.push(' ');
-                last.push_str(content);
-            }
-            _ => page.push(line),
-        }
+        self.lines.join("\n") + "\n"
     }
-    for line in &mut page {
-        for (task, word) in [("[x]", "(x)"), ("[X]", "(x)"), ("[ ]", "( )")] {
-            if let Some(marker) = line.trim_end().strip_suffix(task)
-                && marker.trim_start_matches(['>', ' ']).trim_end().len() < 5
-            {
-                *line = marker.to_owned() + word;
-            }
-        }
+}
+
+fn page(text: &str) -> String {
+    let text = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{85}', "x");
+    let mut text = without_front_blanks(text);
+    if text.starts_with("+++") && text.lines().nth(1) == Some("+++") {
+        text = text.replacen("\n+++\n", "\n+++\n\n", 1);
     }
-    page.join("\n") + "\n"
+    let text = text
+        .trim_start()
+        .strip_prefix('\u{feff}')
+        .map_or(text.as_str(), |rest| rest.trim_start_matches(' '));
+    let mut page = Page::default();
+    for line in text.lines() {
+        page.add(line);
+    }
+    page.finish()
 }
 
 fn is_delimiter_row(line: &str) -> bool {
@@ -891,7 +970,7 @@ fn is_delimiter_row(line: &str) -> bool {
     line.contains(['|', ':'])
         && !line.starts_with("- ")
         && inside.split('|').all(|cell| {
-            let cell = cell.trim();
+            let cell = cell.trim_matches([' ', '\t']);
             let cell = cell.strip_prefix(':').unwrap_or(cell);
             let cell = cell.strip_suffix(':').unwrap_or(cell);
             !cell.is_empty() && cell.bytes().all(|byte| byte == b'-')

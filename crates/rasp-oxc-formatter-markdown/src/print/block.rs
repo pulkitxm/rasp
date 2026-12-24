@@ -101,6 +101,7 @@ pub fn write_blocks<'a>(
 ) {
     let mut index = 0;
     let mut below_liquid = false;
+    let mut below_margin_list = false;
     let mut passed = 0;
     while index < blocks.len() {
         let block = &blocks[index];
@@ -162,7 +163,7 @@ pub fn write_blocks<'a>(
 
         if parent == Parent::Root
             && below_liquid
-            && !(index > 0 && matches!(blocks[index - 1], Block::List(_)))
+            && !below_margin_list
             && let Some(indent) =
                 line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
         {
@@ -181,7 +182,14 @@ pub fn write_blocks<'a>(
             );
         } else {
             write_block(block, blocks, index, parent, f);
+            let below_tag = index > 0
+                && matches!(block, Block::Liquid(_))
+                && !f.context().has_blank_between(blocks[index - 1].span().end, block.span().start);
+            below_margin_list = matches!(block, Block::List(_)) || below_margin_list && below_tag;
+            index += 1;
+            continue;
         }
+        below_margin_list = false;
         index += 1;
     }
 }

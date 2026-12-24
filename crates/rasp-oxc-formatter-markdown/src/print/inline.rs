@@ -327,6 +327,9 @@ pub fn collect_inlines<'a>(
                 if parent.paragraph {
                     if i == 0 {
                         raw = raw.trim_start_matches(HTML_WHITESPACE);
+                        if opens_note(raw) {
+                            parts.push_str("\\");
+                        }
                     }
                     if i == last {
                         raw = raw.trim_end_matches(HTML_WHITESPACE);
@@ -932,4 +935,10 @@ fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_
         lines += 1;
     }
     lines >= 2 && stars >= 3
+}
+
+fn opens_note(text: &str) -> bool {
+    text.strip_prefix("[^")
+        .and_then(|rest| rest.split_once("]:"))
+        .is_some_and(|(label, _)| !label.is_empty() && !label.contains([' ', '\t', '\n', '[', ']']))
 }

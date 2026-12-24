@@ -2245,9 +2245,9 @@ GitHub reads `- [ ] text` as a task and `- [  ] text`, with two spaces, as text.
 
 Ruff 0.17.7 adds blank lines above the `# fmt: on` of such a block at the end of the code, and more with every run. rasp keeps the number of blank lines of the source.
 
-## Python: two inputs are refused because Ruff would break them
+## Python: four inputs are refused because Ruff would break them
 
-Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. rasp reports both files and leaves them as they are.
+Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and Ruff's own checks fail on a comment beside `!r` in an f-string field. rasp reports these files and leaves them as they are.
 
 ## Markdown: three empty lists in each other do not become a rule
 
