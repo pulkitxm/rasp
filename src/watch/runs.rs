@@ -11,6 +11,7 @@ use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
 use super::handover;
 use super::python_files::{PythonFiles, Selection};
+use super::scratch;
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
@@ -148,7 +149,7 @@ impl Runner<'_> {
         ] {
             _ = command.env_remove(name);
         }
-        let scratch = tempfile::Builder::new().prefix("rasp-watch-").tempdir()?;
+        let scratch = scratch::folder()?;
         for name in ["TMPDIR", "TMP", "TEMP"] {
             _ = command.env(name, scratch.path());
         }

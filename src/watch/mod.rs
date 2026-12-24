@@ -8,6 +8,7 @@ mod own;
 mod python_files;
 mod report;
 mod runs;
+mod scratch;
 mod stop;
 mod tree;
 mod writers;
@@ -160,6 +161,7 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
     let stop = send.clone();
     stop::on_request(move || drop(stop.send(Message::Stop)))?;
     let cwd = std::env::current_dir()?.canonicalize()?;
+    let _scratch = scratch::open()?;
     loop {
         let mut session = Session::open(args, cwd.clone(), send.clone())?;
         let end = session.follow(&receive);
