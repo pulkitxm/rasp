@@ -51,7 +51,7 @@ inputs:
     required: false
     default: ""
   audit:
-    description: Run `rasp audit web --post github` after the pipeline; it needs Node.js 22.19 or newer, runs Lighthouse on every page under [audit.web], writes the job summary, and posts a check run and one pull request comment it edits on every push
+    description: Run `rasp audit web --post github` after the pipeline; it needs Node.js 22.19 or newer, runs Lighthouse on every page under [audit.web], writes the job summary, and posts a check run and one pull request comment it edits on every push; a page that misses a limit on timing is measured once more before it fails
     required: false
     default: "false"
   audit-args:
