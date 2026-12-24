@@ -1,0 +1,83 @@
+[[known]]
+repo = "apache/kafka"
+class = "tool failure"
+command = "lint"
+reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
+issue = 794
+
+[[known]]
+repo = "apache/kafka"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the files under archetype-resources are Velocity templates that start with package ${package}, not Java"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "tool failure"
+command = "lint"
+reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
+issue = 794
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the files under ijkj4a/java are input of a generator and hold constructors without a body, which javac refuses too"
+issue = 794
+
+[[known]]
+repo = "sbt/sbt"
+class = "tool failure"
+command = "lint"
+reason = "the test Fail.java is broken on purpose, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "sbt/sbt"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the test Fail.java is broken on purpose, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "scala/scala"
+class = "tool failure"
+command = "lint"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "scala/scala3"
+class = "tool failure"
+command = "lint (second run)"
+reason = "the compiler tests keep Java files that javac refuses too"
+issue = 794
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint"
+reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+issue = 794
+
+[[known]]
+repo = "sharkdp/bat"
+class = "tool failure"
+command = "lint (second run)"
+reason = "tests/syntax-tests/highlighted/Java/test.java holds terminal colour codes, and javac refuses it too"
+issue = 794
