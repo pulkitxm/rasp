@@ -494,6 +494,15 @@ fn function<'b, 'a>(
     }
 }
 
+fn is_function(argument: &Argument<'_>) -> bool {
+    matches!(
+        argument
+            .as_expression()
+            .map(Expression::get_inner_expression),
+        Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
+    )
+}
+
 fn is_require_resolve(call: &CallExpression<'_>) -> bool {
     dotted(&call.callee).is_some_and(|name| name == "require.resolve")
 }
@@ -1268,8 +1277,11 @@ impl Named {
         if self.reads(it) {
             return;
         }
-        let pipes = name == Some("pipe") && !self.place.is_piped;
+        let pipe = name == Some("pipe");
+        let pipes = pipe && !self.place.is_piped;
         let checks = pipes && self.only_checks(it);
+        let builds = self.is_mix(&it.callee);
+        let was_left_out = self.place.is_left_out || checks;
         let settings = it.arguments.iter().find_map(|argument| {
             match argument.as_expression()?.get_inner_expression() {
                 Expression::ObjectExpression(object) => Some(&**object),
@@ -1299,9 +1311,50 @@ impl Named {
                     place.is_left_out |= names_nothing;
                     place.keeps_guesses |= name == Some("src");
                 },
-                |named| named.working_in(settings, |named| named.visit_arguments(&it.arguments)),
+                |named| {
+                    named.working_in(settings, |named| {
+                        for (at, argument) in it.arguments.iter().enumerate() {
+                            let is_task = name == Some("watch") && is_function(argument);
+                            let writes =
+                                (builds && at > 0) || (pipe && named.joins_files(argument));
+                            named.placed(
+                                |place| {
+                                    place.is_left_out =
+                                        (place.is_left_out && !is_task) || writes || was_left_out;
+                                },
+                                |named| named.visit_argument(argument),
+                            );
+                        }
+                    });
+                },
             );
         });
+    }
+
+    fn is_mix(&self, callee: &Expression<'_>) -> bool {
+        let mut at = callee;
+        while let Expression::StaticMemberExpression(member) = at.get_inner_expression() {
+            at = match member.object.get_inner_expression() {
+                Expression::CallExpression(call) => &call.callee,
+                Expression::Identifier(name) => {
+                    let package = self.packages.get(name.name.as_str());
+                    return package.is_some_and(|package| package == "laravel-mix");
+                }
+                object => object,
+            };
+        }
+        false
+    }
+
+    fn joins_files(&self, step: &Argument<'_>) -> bool {
+        let Some(Expression::CallExpression(step)) =
+            step.as_expression().map(Expression::get_inner_expression)
+        else {
+            return false;
+        };
+        let name = callee_name(&step.callee).unwrap_or_default();
+        let package = self.packages.get(name).map_or(name, String::as_str);
+        package == "concat" || package.ends_with("-concat")
     }
 }
 

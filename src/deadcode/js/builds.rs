@@ -278,6 +278,11 @@ fn copies_a_folder(group: &Group, pattern: &str) -> bool {
     ["*", "*.*", "**"].contains(&last) && !folder.is_empty() && !folder.starts_with('*')
 }
 
+fn starts_in_a_folder(group: &Group, pattern: &str) -> bool {
+    let is_in = |folder: &String| !matches!(folder.trim_matches(['.', '/']), "");
+    group.folder.as_ref().is_some_and(is_in) || !pattern.trim_start_matches("./").starts_with('*')
+}
+
 fn names_scripts(pattern: &str) -> bool {
     let ending = pattern.rsplit('.').next().unwrap_or_default();
     ["[jt]s", "[tj]s"].iter().any(|both| ending.contains(both))
@@ -313,6 +318,7 @@ pub(super) fn existing(dir: &Path, group: &Group, patterns: bool, copies: bool) 
     }
     let globs: Vec<String> = globs
         .into_iter()
+        .filter(|glob| !copies || starts_in_a_folder(group, glob))
         .filter(|glob| names_scripts(glob) || (copies && copies_a_folder(group, glob)))
         .map(plain)
         .collect();
