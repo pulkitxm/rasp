@@ -866,6 +866,35 @@ impl Message {
         self.spans.iter().find(|span| span.is_primary)
     }
 
+    fn point_where_it_is_shown(&mut self) {
+        let Some(shown) = self.rendered.as_deref().and_then(|told| {
+            told.lines()
+                .find_map(|line| line.trim_start().strip_prefix("--> "))
+        }) else {
+            return;
+        };
+        let Some(primary) = self.spans.iter_mut().find(|span| span.is_primary) else {
+            return;
+        };
+        let used = std::iter::successors(Some(&*primary), |span| {
+            span.expansion.as_deref().map(|expansion| &expansion.span)
+        })
+        .find(|span| {
+            shown
+                == format!(
+                    "{}:{}:{}",
+                    span.file_name, span.line_start, span.column_start
+                )
+        })
+        .cloned();
+        if let Some(used) = used {
+            *primary = Span {
+                is_primary: true,
+                ..used
+            };
+        }
+    }
+
     fn stops_the_crate(&self) -> bool {
         self.level == "error" && (self.code() == "rustc" || compile_error(self.code()))
     }
@@ -876,7 +905,7 @@ struct Code {
     code: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Span {
     file_name: String,
     is_primary: bool,
@@ -884,6 +913,12 @@ struct Span {
     line_end: usize,
     column_start: usize,
     column_end: usize,
+    expansion: Option<Box<Expansion>>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Expansion {
+    span: Span,
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
@@ -1008,9 +1043,10 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
                 _ = run.built.insert((target.src_path, profile.test));
             }
         } else if event.reason == "compiler-message"
-            && let Some(message) = event.message
+            && let Some(mut message) = event.message
             && matches!(message.level.as_str(), "error" | "warning")
         {
+            message.point_where_it_is_shown();
             let path = message.primary().map_or_else(String::new, |span| {
                 told_path(root, &workspace.root, &span.file_name)
             });
