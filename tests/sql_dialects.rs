@@ -2246,11 +2246,17 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_above_the_package() {
         let first = run();
         assert!(first.status.success(), "{setting}: {first:?}");
         let second = run();
-        assert!(stdout(&second).contains("cached"), "{setting}: {second:?}");
+        assert!(
+            stdout(&second).contains("sql#db cached"),
+            "{setting}: {second:?}"
+        );
         write(dir.path(), setting, &after);
         let third = run();
         assert!(!third.status.success(), "{setting}: {third:?}");
-        assert!(!stdout(&third).contains("cached"), "{setting}: {third:?}");
+        assert!(
+            !stdout(&third).contains("sql#db cached"),
+            "{setting}: {third:?}"
+        );
     }
 }
 
@@ -2279,5 +2285,99 @@ fn a_slip_beside_a_driver_or_other_files_is_no_other_dialect() {
             found.iter().any(|line| line.contains("db/a.sql")),
             "{beside:?}"
         );
+    }
+}
+
+const JSON_PATHS: &str =
+    "SELECT\n    a #>> '{x}',\n    b,\n    c #> '{y}' AS y,\n    d #- '{z}' AS z\nFROM t;\n";
+
+#[test]
+fn an_operator_with_a_hash_is_no_comment() {
+    for (at, setting) in [
+        ("prisma/migrations/1/migration.sql", PRISMA),
+        ("postgres/a.sql", ""),
+        ("db/a.sql", ""),
+    ] {
+        let dir = project(&[("prisma/schema.prisma", setting), (at, JSON_PATHS)]);
+        assert!(note(dir.path()).contains("chose postgres"), "{at}");
+        for args in [["lint", "--fix"], ["fmt", "."]] {
+            drop(rasp(dir.path(), &args));
+            let text = std::fs::read_to_string(dir.path().join(at)).unwrap();
+            assert_eq!(text, JSON_PATHS, "{at} {args:?}");
+        }
+    }
+    let broken = "SELECT a #>> '{a}' FROM FROM t WHERE (;\n";
+    let dir = project(&[("postgres/a.sql", broken)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let comments = "#-- a comment\n#> another\nSELECT a # - one\nFROM t; #---- and one\n";
+    let dir = project(&[("a.sql", comments)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert_eq!(note(dir.path()), "");
+}
+
+#[test]
+fn a_fix_changes_no_word_when_the_project_shows_another_database() {
+    for (at, text) in [
+        ("mssql/a.sql", "SELECT TOP 5 a\nFROM t;\n"),
+        ("mssql/a.sql", "SELECT a\nFROM t NOLOCK;\n"),
+        ("mysql/a.sql", "SELECT sql_no_cache a\nFROM t;\n"),
+        ("mysql/a.sql", "SELECT a\nFROM t, LATERAL u;\n"),
+        ("supabase/migrations/1.sql", "SELECT a isnull\nFROM t;\n"),
+        (
+            "sqlite/a.sql",
+            "SELECT a\nFROM t\nUNION\nSELECT a\nFROM u;\n",
+        ),
+    ] {
+        let dir = project(&[(at, text), ("supabase/config.toml", "")]);
+        drop(rasp(dir.path(), &["lint", "--fix"]));
+        let fixed = std::fs::read_to_string(dir.path().join(at)).unwrap();
+        assert_eq!(fixed.to_lowercase(), text.to_lowercase(), "{at}");
+    }
+}
+
+#[test]
+fn broken_sql_of_a_known_database_is_read_by_no_other() {
+    let supabase = ("supabase/config.toml", "");
+    let rails = ("config/database.yml", "development:\n  adapter: mysql2\n");
+    for (setting, at, text) in [
+        (
+            supabase,
+            "supabase/migrations/1.sql",
+            "INSERT INTO users (name, data) VALUES\n('a', '{}'::jsonb),\n('b' NULL)\nON CONFLICT (id) DO NOTHING;\n",
+        ),
+        (
+            supabase,
+            "supabase/migrations/1.sql",
+            "UPDATE users SET a = 'x'::text\nWHERE id IN (SELECT uid FROM orders total > 5);\n",
+        ),
+        (
+            rails,
+            "db/a.sql",
+            "UPDATE `users` SET `a` = 1 1 WHERE `id` = 1;\n",
+        ),
+        (rails, "mysql/a.sql", "SELECT `id` FROM `u` LIMIT 10 5;\n"),
+        (rails, "mysql/a.sql", "DESCRIBE DESCRIBE `users`;\n"),
+        (
+            rails,
+            "postgres/a.sql",
+            "CREATE TRIGGER t BEFORE UPDATE ON users FOR EACH ROW FUNCTION f();\n",
+        ),
+    ] {
+        let dir = project(&[setting, (at, text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn a_config_with_a_byte_order_mark_sets_the_dialect() {
+    for (name, section) in [
+        (".sqruff", "sqruff"),
+        (".sqlfluff", "sqlfluff"),
+        ("tox.ini", "sqlfluff"),
+    ] {
+        let config = format!("\u{feff}[{section}]\r\ndialect = mysql\r\n");
+        let dir = project(&[(name, &config), ("postgres/a.sql", "CREATE EXTENSION x;\n")]);
+        let found = unread(dir.path());
+        assert!(found[0].contains("as mysql SQL"), "{name}: {found:?}");
     }
 }

@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::fixed::BYTE_ORDER_MARK;
 use super::text::{Piece, lines, pieces, values};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -217,7 +218,7 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let mut found = None;
     for line in text.lines() {
         if line.starts_with('[') {
-            inside = line.trim_end() == "[sqlfluff]";
+            inside = matches!(line.trim_end(), "[sqlfluff]" | "[sqruff]");
         } else if inside
             && !line.starts_with(char::is_whitespace)
             && let Some((key, value)) = line.split_once(['=', ':'])
@@ -230,7 +231,8 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
 }
 
 pub(super) fn config(path: &Path) -> Option<String> {
-    read(path, LARGEST_CONFIG)
+    let text = read(path, LARGEST_CONFIG)?;
+    Some(text.trim_start_matches(BYTE_ORDER_MARK).to_owned())
 }
 
 struct Folder<'a> {

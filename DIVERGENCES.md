@@ -588,7 +588,12 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not
   fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
-  SQLite would become `UNION DISTINCT`, which SQLite cannot read.
+  SQLite would become `UNION DISTINCT`, which SQLite cannot read. The same holds
+  for a file that `ansi` can read when a setting, a name, the SQL or a driver shows
+  a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`.
+- `ansi` reads `#` as the start of a comment, so the rest of a line with the Postgres
+  operators `#>`, `#>>` and `#-` was neither checked nor formatted. Without a set
+  dialect, rasp takes such a file as one that `ansi` cannot read.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.

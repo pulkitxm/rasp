@@ -68,6 +68,7 @@ fn read_in_a_dialect<T>(
     path: &Path,
     text: &str,
     settings: &Settings,
+    used_for: Use,
     read: impl Fn(&Settings) -> Result<T>,
     failure: impl Fn(&T) -> Option<Unparsed>,
 ) -> Result<Reading<T>> {
@@ -84,7 +85,14 @@ fn read_in_a_dialect<T>(
         }
         Ok((result, failed))
     };
-    let (result, failed) = attempt(settings)?;
+    let is_set = config::sets_dialect(settings) || config::names_dialect(text);
+    let (result, failed) = if is_set {
+        attempt(settings)?
+    } else {
+        let may_be_another =
+            used_for == Use::Fix && !dialect::choices(path, text).choices.is_empty();
+        attempt(&config::without_a_dialect(settings.clone(), may_be_another))?
+    };
     let mut reading = Reading {
         result,
         failed: None,
@@ -93,7 +101,6 @@ fn read_in_a_dialect<T>(
     let Some(failed) = failed else {
         return Ok(reading);
     };
-    let is_set = config::sets_dialect(settings) || config::names_dialect(text);
     if is_set || failed.too_large {
         reading.failed = Some(failed);
         return Ok(reading);
@@ -156,7 +163,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 fn format_text(path: &Path, text: &str, settings: &Settings) -> Result<Rewritten> {
     let read = |settings: &Settings| pieces::format(path, settings, text);
     let failure = |rewritten: &Rewritten| rewritten.unparsed().cloned();
-    let reading = read_in_a_dialect(path, text, settings, read, failure)?;
+    let reading = read_in_a_dialect(path, text, settings, Use::Format, read, failure)?;
     Ok(reading.failed.map_or(reading.result, Rewritten::Unparsed))
 }
 
@@ -350,7 +357,7 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
         fix_until_stable(&setup, file, text)
     };
     let failure = |(rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
-    let reading = read_in_a_dialect(file, text, &settings, read, failure)?;
+    let reading = read_in_a_dialect(file, text, &settings, Use::Fix, read, failure)?;
     Ok(reading.failed.map_or(reading.result, |unparsed| {
         (Rewritten::Unparsed(unparsed), None)
     }))
@@ -453,7 +460,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         result: (result, _),
         failed,
         chosen,
-    } = read_in_a_dialect(file, &text, &settings, read, failure)?;
+    } = read_in_a_dialect(file, &text, &settings, Use::Lint, read, failure)?;
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),

@@ -12,6 +12,10 @@ pub(crate) fn misread(
     if only_the_parser_chose && !is_of_a_database(tree) {
         return Some("nothing in it shows a database that has such SQL");
     }
+    if dialect == DialectKind::Ansi {
+        return hides_an_operator(tree)
+            .then_some("ansi reads an operator with `#` in it as a comment");
+    }
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
     }
@@ -26,6 +30,26 @@ pub(crate) fn misread(
         }
     }
     None
+}
+
+fn hides_an_operator(tree: &ErasedSegment) -> bool {
+    let mut follows_code = false;
+    tree.get_raw_segments().iter().any(|word| {
+        let raw = word.raw();
+        if raw.contains('\n') {
+            follows_code = false;
+        } else if word.is_code() {
+            follows_code |= !raw.is_empty();
+        }
+        follows_code && !word.is_code() && starts_with_an_operator(raw)
+    })
+}
+
+fn starts_with_an_operator(comment: &str) -> bool {
+    let Some(rest) = comment.strip_prefix("#-") else {
+        return comment.starts_with("#>");
+    };
+    rest.trim_start().starts_with(['\'', '$', '@', '(', ':'])
 }
 
 fn calls_without_exec(tree: &ErasedSegment) -> bool {

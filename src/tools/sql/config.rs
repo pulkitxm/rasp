@@ -13,6 +13,7 @@ pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
 const ONLY_PARSED: &str = "rasp_only_parsed_the_dialect";
+const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
 const MISFIRES_IN_ORACLE: &str = "RF01";
 
@@ -46,9 +47,7 @@ pub(super) fn reads_postgres(settings: &Settings) -> bool {
 }
 
 pub(super) fn with_at_parameters(mut settings: Settings) -> Settings {
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(AT_PARAMETERS.to_owned(), Value::Bool(true)));
-    }
+    mark(&mut settings, AT_PARAMETERS);
     settings
 }
 
@@ -67,18 +66,35 @@ pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
 
 pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
     set_dialect(&mut settings, dialect);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
+    mark(&mut settings, GUESS);
+    settings
+}
+
+fn mark(settings: &mut Settings, name: &str) {
+    let core = settings
+        .entry("core".to_owned())
+        .or_insert_with(|| Value::Map(Settings::new()));
+    if let Value::Map(core) = core {
+        drop(core.insert(name.to_owned(), Value::Bool(true)));
+    }
+}
+
+pub(super) fn without_a_dialect(mut settings: Settings, may_be_another: bool) -> Settings {
+    mark(&mut settings, NO_DIALECT_IS_SET);
+    if may_be_another {
+        mark(&mut settings, GUESS);
     }
     settings
 }
 
+pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_DIALECT_IS_SET).is_some()
+}
+
 pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Settings {
     let mut settings = choose_dialect(settings, choice.dialect);
-    if choice.only_the_parser_chose
-        && let Some(Value::Map(core)) = settings.get_mut("core")
-    {
-        drop(core.insert(ONLY_PARSED.to_owned(), Value::Bool(true)));
+    if choice.only_the_parser_chose {
+        mark(&mut settings, ONLY_PARSED);
     }
     settings
 }

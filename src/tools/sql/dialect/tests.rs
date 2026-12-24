@@ -41,6 +41,7 @@ const SAMPLES: &[(&str, &[&str])] = &[
         &[
             "CREATE TABLE t (id integer PRIMARY KEY AUTOINCREMENT);",
             "PRAGMA foreign_keys = OFF;",
+            "CREATE TABLE t (a text DEFAULT (datetime('now')));",
             "CREATE TABLE `t` (`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL);",
             "INSERT OR REPLACE INTO t VALUES (1);",
             "DROP INDEX IF EXISTS `t_a`;",

@@ -426,7 +426,7 @@ impl Setup {
             .map_err(|error| anyhow!("{}", error.value))?;
         rules::forget_the_last_file();
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if config::is_guess(&self.config)
+        if (config::is_guess(&self.config) || config::has_no_dialect(&self.config))
             && let Some(tree) = &parsed.tree
             && let Some(misread) = dialect::misread(
                 self.config.dialect_kind(),

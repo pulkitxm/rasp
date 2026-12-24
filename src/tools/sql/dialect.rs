@@ -98,7 +98,7 @@ pub(super) fn configured() -> Option<DialectKind> {
     run().configured
 }
 
-const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];
+const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
 
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let mut paths = CONFIGS_OF_SQLFLUFF.iter().map(|name| folder.join(name));
