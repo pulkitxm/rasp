@@ -36,10 +36,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let is_alias_level =
             matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_));
         // The tree-derived comment (layout decisions ask before printing) is the one left to print:
-        // a parent that prints a comment before the union by other means than its generated `fmt` breaks this
+        // a parent may print the ones before a `(` that is not kept (`<U = /* a */ (/* b */ A | B)>`), never a later one
         let pending = f.context().comments().comments_before(self.span.start);
         debug_assert!(
-            types.len() <= 1 || pending.ends_with(first_member_comments(self, f)),
+            types.len() <= 1 || {
+                let first_member = first_member_comments(self, f);
+                pending.ends_with(first_member) || first_member.ends_with(pending)
+            },
             "the union's first member comments from the tree disagree with the comments left to print"
         );
         // ```ts
@@ -112,7 +115,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // ```
         // This also keeps own-line comments own-line, and line comments harmless (`| // c` would swallow the member).
         // Then a `@type` / `@satisfies` or suppression comment, one with a `(` or `=` behind it,
-        // and every comment of a conditional type's operand stay before the `|` too (`first_member_comments`).
+        // and every comment of a conditional type's operand but the ones right behind a `(` stay before the `|` too (`first_member_comments`).
         //
         // The guard is about the printed `|`.
         // A single plain member prints no operator, so a line-ending BLOCK comment there inlines with the member instead
@@ -424,10 +427,25 @@ fn first_member_comments<'a>(
     if !leading.iter().any(Comment::followed_by_newline) {
         return leading;
     }
-    if matches!(outermost_union(node).parent(), AstNodes::TSConditionalType(_)) {
+    let (before, inline) =
+        leading.split_at(leading.len() - trailing_inline_len(leading, node.span.start, f));
+    if matches!(outermost_union(node).parent(), AstNodes::TSConditionalType(_))
+        && !follows_paren_on_its_line(before, inline, f)
+    {
         return &[];
     }
-    &leading[leading.len() - trailing_inline_len(leading, node.span.start, f)..]
+    inline
+}
+
+fn follows_paren_on_its_line(
+    before: &[Comment],
+    inline: &[Comment],
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    before.last().zip(inline.first()).is_some_and(|(previous, first)| {
+        !first.preceded_by_newline()
+            && f.source_text().bytes_contain(previous.span.end, first.span.start, b'(')
+    })
 }
 
 fn unhoisted_leading_comments<'a>(

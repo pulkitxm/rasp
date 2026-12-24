@@ -109,6 +109,27 @@ type A7 = X | (
   /* d */ B | C);
 ";
 
+const BEHIND_AN_OPERAND_PARENTHESIS: &str = "type A1 = A extends B ? 1 :
+// a
+(/* b */ LONG);
+type A2 = A extends B ?
+/* a */
+(/* b */ A // c
+ | C) : 1;
+type A3 = A extends
+// a
+(/* b */ LONG) ? 1 : 2;
+type A4 = A extends B ? 1 :
+// a
+/* b */ LONG;
+type A5 = A extends B ? 1 :
+// a
+(
+/* b */ LONG);
+type A6<U = /* a */ (
+/* b */ A | B)> = U;
+";
+
 const LONG: &str = "FirstVeryLongTypeName | SecondVeryLongTypeName | ThirdVeryLongTypeName";
 
 const BEFORE_THE_PIPE: &str = "type A1 = // a
@@ -626,4 +647,12 @@ fn windows_line_endings_and_a_byte_order_mark_change_nothing() {
 fn a_comment_on_the_line_of_the_first_member_stays_in_the_parentheses() {
     assert_matches_prettier("input.ts", ON_THE_LINE_OF_THE_MEMBER);
     assert_matches_prettier("crlf.ts", &ON_THE_LINE_OF_THE_MEMBER.replace('\n', "\r\n"));
+}
+
+#[test]
+fn a_comment_behind_the_parenthesis_of_an_operand_stays_behind_the_pipe() {
+    assert_matches_prettier(
+        "input.ts",
+        &BEHIND_AN_OPERAND_PARENTHESIS.replace("LONG", LONG),
+    );
 }
