@@ -331,8 +331,20 @@ fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
     {
         linted.found = found;
     }
-    let mut together = check(root, &rels, false).ok();
-    for failure in &mut linted.failed {
+    let curable: Vec<_> = linted
+        .failed
+        .iter_mut()
+        .filter(|failure| check(root, std::slice::from_ref(&failure.path), false).is_ok())
+        .collect();
+    if curable.is_empty() {
+        return;
+    }
+    let checkable: Vec<String> = rels
+        .into_iter()
+        .filter(|rel| others.contains(rel) || curable.iter().any(|failure| failure.path == *rel))
+        .collect();
+    let mut together = check(root, &checkable, false).ok();
+    for failure in curable {
         let own = |found: &mut Found| found.path == failure.path;
         let found: Option<Vec<Found>> = if let Some(all) = &mut together {
             Some(all.extract_if(.., own).collect())
