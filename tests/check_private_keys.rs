@@ -1,5 +1,6 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn check(dir: &Path, format: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -853,6 +854,17 @@ fn cut_samples_of_keys_next_to_other_text_are_no_secret() {
         ),
         ("names.js", format!("a('{cut}', {names}, {names}2);\n")),
         (
+            "words.java",
+            format!(
+                "signer.use('MC4CAQAwBQYDK2VwBCIEI{}...').with(SignatureAlgorithm.Ed25519);\n",
+                pieces(&short_key(), 25)[0]
+            ),
+        ),
+        (
+            "joined.js",
+            format!("expect(key).toBe('{cut}' +\n{}'...');\n", " ".repeat(40)),
+        ),
+        (
             "token.js",
             format!("a('{cut}', '{}');\n", pieces(&short_key(), 30)[0]),
         ),
@@ -1076,4 +1088,157 @@ fn public_text_between_the_two_markers_is_no_key() {
     }
     let report = check(dir.path(), "compact");
     assert!(!report.contains("private key"), "{report}");
+}
+
+#[test]
+fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MIIEowIBAAKCAQEA{}", short_key().repeat(3));
+    let (first, rest) = key.split_at(56);
+    let files = [
+        (
+            "folded.rb",
+            format!("key = \"{first}\\n {}\"\n", pieces(rest, 70).join("\\n ")),
+        ),
+        (
+            "query.js",
+            format!("const query = 'a=1&key=%22{key}%22';\n"),
+        ),
+        ("equals.js", format!("const query = 'a=1&key%3D{key}';\n")),
+        (
+            "quote.json",
+            format!("{{ \"body\": \"{{\\u0022key\\u0022:\\u0022{key}\\u0022}}\" }}\n"),
+        ),
+        ("byte.py", format!("body = 'key=\\x22{key}\\x22'\n")),
+        ("added.patch", format!("+const key = `\n+{key}\n+`;\n")),
+        ("comment.js", format!("//{key}\n")),
+        ("color.log", format!("\u{1b}[31m{key}\u{1b}[0m\n")),
+        (
+            "slash.json",
+            format!("{{ \"key\": \"{}\" }}\n", key.replacen("EowI", "G\\/AI", 1)),
+        ),
+        (
+            "short.js",
+            format!("key('MCUCAQEEI{}');\n", pieces(&short_key(), 43)[0]),
+        ),
+        (
+            "slash.url",
+            format!("a=1&key={}\n", key.replacen("EowI", "G%2FAI", 1)),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(
+            dir.path().join(file),
+            format!("{text}use({});\n", template("RSA ")),
+        )
+        .unwrap();
+    }
+    for format in ["compact", "json"] {
+        let report = check(dir.path(), format);
+        for (file, _) in &files {
+            assert!(report.contains(file), "{format} {file}: {report}");
+        }
+        assert!(!report.contains(pieces(rest, 12)[0]), "{format}: {report}");
+    }
+}
+
+#[test]
+fn a_file_full_of_key_starts_is_checked_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("b.txt"),
+        format!("{}\n{}\n", header(""), "MIIEvQIBADAN%2B".repeat(60000)),
+    )
+    .unwrap();
+    let gap = "a ".repeat(36);
+    let starts: Vec<String> = (b'C'..=b'H')
+        .flat_map(|first| (b'A'..=b'Z').map(move |second| [b'M', first, second]))
+        .map(|start| {
+            format!(
+                "{}CAQEEIaB3cD4e",
+                start.map(char::from).iter().collect::<String>()
+            )
+        })
+        .collect();
+    let text = format!(
+        "{}\n{}\n",
+        header(""),
+        starts
+            .join(&format!("\n{gap}\n"))
+            .lines()
+            .collect::<Vec<_>>()
+            .repeat(50)
+            .join("\n")
+    );
+    std::fs::write(dir.path().join("a.txt"), text).unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check", "--rule", "secrets", "--quiet"])
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while run.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(40) {
+            run.kill().unwrap();
+            assert!(!run.wait().unwrap().success());
+            panic!("the check did not end in 40 seconds");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MC4CAQAwBQYDK2VwBCIEI{}", pieces(&short_key(), 43)[0]);
+    let bare = format!("MCUCAQEEI{}", pieces(&short_key(), 43)[0]);
+    let split = [
+        (
+            "operator.js",
+            format!("const key = '{}';\n", pieces(&bare, 20).join("' +\n  '")),
+        ),
+        (
+            "call.java",
+            format!(
+                "key.append(\"{}\");\n",
+                pieces(&bare, 24).join("\").append(\"")
+            ),
+        ),
+        (
+            "lines.log",
+            format!("INFO {}\n", pieces(&key, 50).join("\nINFO ")),
+        ),
+    ];
+    for (file, text) in &split {
+        std::fs::write(
+            dir.path().join(file),
+            format!("{text}use({});\n", template("")),
+        )
+        .unwrap();
+    }
+    let widths = 22..60;
+    for width in widths.clone() {
+        std::fs::write(
+            dir.path().join(format!("{width}.yaml")),
+            format!(
+                "start: '{}'\nkey: >-\n  {}\n",
+                header(""),
+                pieces(&key, width).join("\n  ")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for (file, _) in &split {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    for width in widths {
+        assert!(
+            report.contains(&format!("{width}.yaml:")),
+            "{width}: {report}"
+        );
+    }
 }

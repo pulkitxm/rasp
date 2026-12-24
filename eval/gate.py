@@ -139,7 +139,9 @@ def judge(results, known, planned):
         if row["class"] in ("gate error", "no result")
         or row.get("detail") == UNREADABLE
     }
-    checked = {None, *planned} - unfinished
+    checked = set(planned) - unfinished
+    if not unfinished:
+        checked.add(None)
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
         "repos": len(planned),

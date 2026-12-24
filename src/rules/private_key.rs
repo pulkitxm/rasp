@@ -23,19 +23,40 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static HEX_BYTE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2,16}[uUlL]*\b|\\x[0-9A-Fa-f]{2}").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
-static DETACHED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static KEY_START: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let any = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
+    Regex::new(&format!(
+        concat!(
+            "MII[A-Za-z]{any}[AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
+            "|MI[GH]{any}AgE(?:AMB|BB)",
+            "|M[C-H]{any}CAQEE[GHIMQ]",
+            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
+            "|M[C-H]{any}w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
+            "|MII[A-Za-z]{any}[DTjz][A-D]{any}Bg[ko]qhkiG9w0B(?:BQ|DAE)",
+            "|MI[GH]{any}M{any}{any}GC[Si]qGSIb3DQE[FM]",
+            "|b3BlbnNzaC1rZXktdjEA",
+        ),
+        any = any
+    ))
+    .ok()
+});
+static BEFORE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|%0[AaDd]|\\u000[AaDd])(?:(",
-        "(?:MII[A-Za-z][A-Za-z0-9+/][AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
-        "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
-        "|M[C-H][A-Za-z0-9+/]CAQEE[GHIMQ]",
-        "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
-        "|M[C-H][A-Za-z0-9+/]w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
-        "|MII[A-Za-z][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
-        "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM])",
-        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*)"#,
-        r"|(b3BlbnNzaC1rZXktdjEA",
-        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*))"#,
+        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}",
+        r"|\[[0-9;]{1,11}m)[+/]*$"
+    ))
+    .ok()
+});
+static KEY_REST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"^(?:[A-Za-z0-9+/=]|\\+(?:[nr] ?|/|u002[BbFf])|%2[BbFf]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+    )
+    .ok()
+});
+static OPENSSH_REST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(?:[A-Za-z0-9+/=]|\\+(?:[nr] ?|/|u002[BbFf])|%2[BbFf]|\r?\n[ \t]*[A-Za-z0-9+/]{16}",
+        r#"|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     ))
     .ok()
 });
@@ -79,7 +100,10 @@ const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const KEY_FORMATS: [&str; 2] = ["DEK-Info", "b3BlbnNzaC1rZXktdjE"];
 const DER_PARTS: [&str; 3] = ["MI", "CAQ", "KoZI"];
-const OPENSSH_PART: &str = "b3Blbn";
+const OPENSSH_START: &str = "b3Blbn";
+const CUTS: [&str; 2] = ["...", "\u{2026}"];
+const WORD: usize = 8;
+const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
 struct Block<'a> {
@@ -106,17 +130,47 @@ fn blocks(text: &str) -> impl Iterator<Item = Block<'_>> {
 }
 
 struct Detached<'a> {
-    first_line: Range<usize>,
-    key: &'a str,
-    rest: &'a str,
-    shortest: usize,
+    start: usize,
+    text: &'a str,
 }
 
 impl Detached<'_> {
-    fn is_whole(&self) -> bool {
-        !is_filled_up(self.key)
-            && (self.key.len() >= self.shortest || fills_even_lines(self.rest, self.shortest))
+    fn first_line(&self) -> Range<usize> {
+        let line = self.text.lines().next().unwrap_or_default();
+        self.start..self.start + line.len()
     }
+
+    fn is_whole(&self, text: &str) -> bool {
+        let shortest = if self.text.starts_with(OPENSSH_START) {
+            SHORTEST_DETACHED_OPENSSH
+        } else {
+            SHORTEST_KEY
+        };
+        let chars = count_key_chars(self.text);
+        !is_filled_up(self.text)
+            && (chars >= shortest
+                || key_chars_by_its_start(self.text) == Some(chars)
+                || text
+                    .get(self.start..text.floor_char_boundary(self.start + READ))
+                    .is_some_and(|rest| goes_on_in_even_lines(rest, shortest)))
+    }
+}
+
+fn count_key_chars(text: &str) -> usize {
+    let Some(escaped) = ESCAPED_CHAR.as_ref() else {
+        return 0;
+    };
+    let plain = escaped.replace_all(text, "+");
+    let mut chars = plain.chars().peekable();
+    let mut count = 0;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            _ = chars.next_if(|next| matches!(next, 'n' | 'r'));
+        } else if is_key_char(c) {
+            count += 1;
+        }
+    }
+    count
 }
 
 fn is_filled_up(key: &str) -> bool {
@@ -129,7 +183,7 @@ fn is_filled_up(key: &str) -> bool {
     })
 }
 
-fn fills_even_lines(text: &str, shortest: usize) -> bool {
+fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
     let (Some(line), Some(escaped)) = (KEY_LINE.as_ref(), ESCAPED_CHAR.as_ref()) else {
         return false;
     };
@@ -143,52 +197,88 @@ fn fills_even_lines(text: &str, shortest: usize) -> bool {
     if is_filled_up(&start) {
         return false;
     }
-    let may_end_short = SHORT_KEY_STARTS
-        .iter()
-        .any(|short| start.starts_with(short));
-    let mut reach = first.end + GAP;
+    let mut end = first.end;
+    let mut is_next = true;
     let mut length = start.len();
     let mut last = start.clone();
+    let whole = key_chars_by_its_start(&start);
     for (place, line) in lines {
-        if length >= shortest || place.start > reach || line.get(..3) == start.get(..3) {
+        if length >= shortest || place.start > end + GAP || line.get(..3) == start.get(..3) {
             break;
         }
+        let follows = is_next
+            && text
+                .get(end..place.start)
+                .is_some_and(|gap| !CUTS.iter().any(|cut| gap.contains(cut)));
+        if follows && line.len() < start.len() && whole == Some(length + line.len()) {
+            return true;
+        }
+        is_next &= line.len() < WORD;
         if line == last || !is_key_piece(&line) {
             continue;
         }
         if line.len() == start.len() {
-            reach = place.end + GAP;
+            end = place.end;
+            is_next = true;
             length += line.len();
             last = line;
-        } else if line.len() < start.len() && may_end_short {
-            length += line.len();
-            break;
+        } else if line.len() < start.len()
+            && SHORT_KEY_STARTS
+                .iter()
+                .any(|short| start.starts_with(short))
+        {
+            return length + line.len() >= shortest;
         }
     }
     length >= shortest
 }
 
+fn may_start_a_key(before: &str) -> bool {
+    let near = before.floor_char_boundary(before.len().saturating_sub(LONGEST_BEFORE_A_KEY));
+    before
+        .get(near..)
+        .zip(BEFORE_KEY.as_ref())
+        .is_some_and(|(before, allowed)| allowed.is_match(before))
+}
+
+fn key_chars_by_its_start(start: &str) -> Option<usize> {
+    let mut bits = start.bytes().skip(1).map(|char| match char {
+        b'A'..=b'Z' => char - b'A',
+        b'a'..=b'z' => char - b'a' + 26,
+        b'0'..=b'9' => char - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    });
+    let length = (bits.next()? & 15) << 4 | bits.next()? >> 2;
+    (length < 128).then(|| ((usize::from(length) + 2) * 8).div_ceil(6))
+}
+
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
-    let may_hold_a_start = text.contains('M') && DER_PARTS.iter().any(|part| text.contains(part))
-        || text.contains(OPENSSH_PART);
-    may_hold_a_start
-        .then(|| DETACHED.as_ref())
-        .flatten()
-        .into_iter()
-        .flat_map(|key| key.captures_iter(text))
-        .filter_map(|found| {
-            let (key, shortest) = found
-                .get(1)
-                .map(|key| (key, SHORTEST_KEY))
-                .or_else(|| Some((found.get(2)?, SHORTEST_DETACHED_OPENSSH)))?;
-            let line = key.as_str().lines().next()?;
-            Some(Detached {
-                first_line: key.start()..key.start() + line.len(),
-                key: key.as_str(),
-                rest: text.get(key.start()..)?,
-                shortest,
-            })
-        })
+    let may_hold_a_start =
+        DER_PARTS.iter().any(|part| text.contains(part)) || text.contains(OPENSSH_START);
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        if !may_hold_a_start {
+            return None;
+        }
+        loop {
+            let start = KEY_START.as_ref()?.find_at(text, from)?;
+            from = start.end();
+            if !may_start_a_key(text.get(..start.start())?) {
+                continue;
+            }
+            let rest = if start.as_str().starts_with(OPENSSH_START) {
+                &OPENSSH_REST
+            } else {
+                &KEY_REST
+            };
+            from += rest.as_ref()?.find(text.get(from..)?)?.len();
+            return Some(Detached {
+                start: start.start(),
+                text: text.get(start.start()..from)?,
+            });
+        }
+    })
 }
 
 pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
@@ -203,7 +293,7 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
 fn keys_to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
     let mut hidden_to = 0;
     detached(text).filter_map(move |key| {
-        let start = key.first_line.start;
+        let start = key.start;
         let rest = text.get(start.max(hidden_to)..)?;
         (start >= hidden_to).then(|| {
             hidden_to = start + rest.find(FENCE).unwrap_or(rest.len());
@@ -219,13 +309,15 @@ pub(super) fn find(text: &str) -> Vec<Range<usize>> {
     }
     blocks.retain(Block::holds_a_key);
     let follows_a_header = |key: usize| {
-        blocks.iter().any(|block| {
-            (block.header.end..block.end().min(block.header.end + FIRST_GAP)).contains(&key)
-        })
+        blocks
+            .partition_point(|block| block.header.end <= key)
+            .checked_sub(1)
+            .and_then(|last| blocks.get(last))
+            .is_some_and(|block| key < block.end().min(block.header.end + FIRST_GAP))
     };
     let apart = detached(text)
-        .filter(|key| !follows_a_header(key.first_line.start) && key.is_whole())
-        .map(|key| key.first_line);
+        .filter(|key| !follows_a_header(key.start) && key.is_whole(text))
+        .map(|key| key.first_line());
     blocks
         .iter()
         .map(|block| block.header.clone())
