@@ -76,12 +76,23 @@ fn project(database: bool) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn tidy_findings(tidy: &Path, root: &Path, database: bool, checks: &str) -> BTreeSet<Key> {
+    let files: Vec<&str> = FILES.iter().map(|(rel, _)| *rel).collect();
+    tidy_findings_in(tidy, root, database, checks, &files)
+}
+
+fn tidy_findings_in(
+    tidy: &Path,
+    root: &Path,
+    database: bool,
+    checks: &str,
+    files: &[&str],
+) -> BTreeSet<Key> {
     let mut command = Command::new(tidy);
     _ = command.args(["--quiet", &format!("--checks={checks}")]);
     if database {
         _ = command.arg("-p").arg(root.join("build"));
     }
-    _ = command.args(FILES.iter().map(|(rel, _)| *rel));
+    _ = command.args(files);
     if !database {
         _ = command.arg("--");
         if cfg!(target_os = "macos") {
@@ -752,17 +763,16 @@ fn flags_that_cpp_does_not_allow_keep_the_c_reading() {
     }
     let value = lint_json(&root, &tidy, false);
     assert_eq!(value["summary"]["complete"], true, "{value}");
-    let paths: BTreeSet<&str> = value["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["path"].as_str().unwrap())
-        .collect();
-    assert_eq!(paths, ["space.h", "vec.h"].into(), "{value}");
-    assert!(
-        found_lines(&value).contains(&("vec.h", 2, "clang-tidy/clang-diagnostic-error")),
-        "{value}"
-    );
+    let mut want = tidy_findings_in(&tidy, &root, false, "-*,bugprone-*", &["space.h"]);
+    want.extend(tidy_findings_in(
+        &tidy,
+        &root,
+        false,
+        "-*,bugprone-*",
+        &["vec.h"],
+    ));
+    assert!(want.iter().any(|(path, ..)| path == "space.h"), "{want:?}");
+    assert_eq!(by_file_name(&value), names_of(&want), "{value}");
 }
 
 #[test]
@@ -781,15 +791,8 @@ fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
     let check = |step: &str, want: &[(&str, u64)]| {
         for cached in [true, true, false] {
             let value = lint_json(&root, &tidy, cached);
-            let found: BTreeSet<(&str, u64)> = value["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
-                .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
-                .collect();
             assert_eq!(
-                found,
+                compile_errors(&value),
                 want.iter().copied().collect(),
                 "{step}, cached {cached}: {value}"
             );
@@ -803,9 +806,108 @@ fn a_header_read_twice_notices_what_appears_and_changes_around_it() {
     write("parts/dep.h", "#pragma once\nnamespace part {}\n");
     check("the include is mended", &[]);
     write("vec.c", "int one(void) { return 1; }\n");
-    check("a C file of the same name appears", &[("vec.h", 2)]);
+    let as_c = tidy_findings_in(&tidy, &root, false, DEFAULT_CHECKS, &["vec.h"]);
+    assert!(!as_c.is_empty());
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(
+            by_file_name(&value),
+            names_of(&as_c),
+            "a C file of the same name appears, cached {cached}: {value}"
+        );
+    }
     std::fs::remove_file(root.join("vec.c")).unwrap();
     check("the C file is gone", &[]);
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap()
+}
+
+fn by_file_name(value: &serde_json::Value) -> BTreeSet<(&str, u64, &str)> {
+    found_lines(value)
+        .into_iter()
+        .map(|(path, line, rule)| (file_name(path), line, rule))
+        .collect()
+}
+
+fn names_of(findings: &BTreeSet<Key>) -> BTreeSet<(&str, u64, &str)> {
+    findings
+        .iter()
+        .map(|(path, line, _, rule)| (file_name(path), *line, rule.as_str()))
+        .collect()
+}
+
+fn compile_errors(value: &serde_json::Value) -> BTreeSet<(&str, u64)> {
+    found_lines(value)
+        .into_iter()
+        .filter(|(_, _, rule)| *rule == "clang-tidy/clang-diagnostic-error")
+        .map(|(path, line, _)| (path, line))
+        .collect()
+}
+
+fn project_with_library(dir: &Path, library: &str, header: &str) -> PathBuf {
+    let root = dir.join("project");
+    let include = dir.join("library");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&include).unwrap();
+    std::fs::write(include.join("library"), library).unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        format!(
+            "ExtraArgs: ['-isystem{}']\nChecks: 'clang-diagnostic-*,bugprone-*'\n",
+            include.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    std::fs::write(root.join("vec.h"), header).unwrap();
+    root.canonicalize().unwrap()
+}
+
+#[test]
+fn a_library_that_only_cpp_can_read_makes_its_header_cpp() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#pragma once\n#ifndef __cplusplus\n#error only for C++\n#endif\nnamespace library {}\n",
+        "#pragma once\n#include <library>\nnamespace demo { broken }\n",
+    );
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        assert_eq!(
+            compile_errors(&value),
+            [("vec.h", 3)].into(),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_c_library_that_needs_another_include_keeps_its_header_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = project_with_library(
+        dir.path(),
+        "#pragma once\n#ifndef HAVE_BOOL\nbool ready(void);\n#endif\n",
+        "#pragma once\n#include <library>\nstruct opts { int explicit; int virtual; };\nstruct pt { int x; };\nstatic inline int use(const struct pt *p) { return p->x; }\nstatic inline int go(void) { return use(&(struct pt){1}); }\n",
+    );
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = compile_errors(&value);
+        assert!(
+            found.len() == 1
+                && found
+                    .iter()
+                    .all(|(path, line)| path.ends_with("/library/library") && *line == 3),
+            "cached {cached}: {value}"
+        );
+    }
 }
 
 #[test]

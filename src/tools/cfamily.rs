@@ -254,6 +254,7 @@ fn keeps_cpp(c: &Run, cpp: &Run) -> bool {
     }
     c.refused
         || c.missing.iter().any(|name| !cpp.missing.contains(name))
+        || c.includes_a_cpp_library()
         || (cpp.compile_errors < c.compile_errors && cpp.errors.is_subset(&c.errors))
 }
 
@@ -620,6 +621,14 @@ struct Run {
     missing: Vec<String>,
     errors: HashSet<(String, usize, usize, String)>,
     compile_errors: usize,
+}
+
+impl Run {
+    fn includes_a_cpp_library(&self) -> bool {
+        self.errors.iter().any(|(path, _, _, message)| {
+            message == "unknown type name 'namespace'" && Path::new(path).is_absolute()
+        })
+    }
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
