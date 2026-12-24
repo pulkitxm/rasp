@@ -1,4 +1,6 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
@@ -295,7 +297,81 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+struct Sources {
+    by_name: BTreeMap<String, Vec<String>>,
+    lines: HashMap<String, BTreeSet<String>>,
+}
+
+impl Sources {
+    fn read(root: &Path, scripts: &[PathBuf]) -> Self {
+        let mut sources = Self {
+            by_name: BTreeMap::new(),
+            lines: HashMap::new(),
+        };
+        for script in scripts {
+            let Ok(bytes) = std::fs::read(script) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&bytes);
+            if is_shader(&text) {
+                continue;
+            }
+            let rel = crate::engine::relative(root, script);
+            let name = rel.rsplit('/').next().unwrap_or(&rel).to_owned();
+            let lines = SOURCES
+                .captures_iter(&text)
+                .filter_map(|line| Some(line.get(1)?.as_str().to_owned()))
+                .collect();
+            drop(sources.lines.insert(rel.clone(), lines));
+            sources.by_name.entry(name).or_default().push(rel);
+        }
+        sources
+    }
+
+    fn of(&self, rels: &[String]) -> Vec<String> {
+        let mut known: HashSet<&str> = rels.iter().map(String::as_str).collect();
+        let mut open: Vec<&str> = known.iter().copied().collect();
+        let mut sourced = BTreeSet::new();
+        let mut read = HashSet::new();
+        while let Some(rel) = open.pop() {
+            for line in self.lines.get(rel).into_iter().flatten() {
+                if !read.insert(line) {
+                    continue;
+                }
+                let named = self
+                    .by_name
+                    .iter()
+                    .filter(|(name, _)| names_file(line, name));
+                for other in named.flat_map(|(_, rels)| rels) {
+                    if known.insert(other) {
+                        _ = sourced.insert(other.clone());
+                        open.push(other);
+                    }
+                }
+            }
+        }
+        sourced.into_iter().collect()
+    }
+}
+
+fn names_file(line: &str, name: &str) -> bool {
+    line.match_indices(name).any(|(at, _)| {
+        line.get(..at)
+            .and_then(|before| before.chars().next_back())
+            .is_none_or(|before| !before.is_alphanumeric() && !"._-".contains(before))
+    })
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCES: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?m)(?:(?:^|[\s;&|({!])(?:\.|source)[ \t]|\bsource=)(.*)$")
+        .expect("valid source pattern")
+});
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], quiet: &[PathBuf]) -> Result<Linted> {
     let scripts: Vec<PathBuf> = files
         .iter()
         .filter(|file| {
@@ -303,25 +379,37 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .cloned()
         .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+    let sources = OnceLock::new();
+    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
+        if quiet.is_empty() {
+            return check(root, rels, &[]);
+        }
+        let sources = sources.get_or_init(|| Sources::read(root, &[&scripts, quiet].concat()));
+        check(root, rels, &sources.of(rels))
+    })
 }
 
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
+fn check(root: &Path, rels: &[String], sourced: &[String]) -> Result<Vec<Found>> {
     let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
-    args.extend_from_slice(rels);
+    args.extend(rels.iter().chain(sourced).cloned());
     let output = run_tool(
         &SHELLCHECK,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(rels.len()),
+        crate::child::Limits::per_file(rels.len() + sourced.len()),
     )?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
     let report: Report = super::report("shellcheck", &output)?;
+    let sourced: HashSet<&String> = sourced.iter().collect();
+    let wanted = report
+        .comments
+        .into_iter()
+        .filter(|comment| !sourced.contains(&comment.file));
     let mut found = Vec::new();
-    for comment in report.comments {
+    for comment in wanted {
         let severity = match comment.level.as_str() {
             "error" | "warning" => Severity::Error,
             _ => Severity::Warn,
@@ -359,7 +447,28 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_shader;
+    use super::{SOURCES, is_shader, names_file};
+
+    #[test]
+    fn a_sourced_file_is_found_however_it_is_written() {
+        for (text, name, wanted) in [
+            (". ./a.sh\r\n", "a.sh", true),
+            ("source lib/a.sh", "a.sh", true),
+            ("[ -f x ] && . \"$DIR/my lib.sh\"", "my lib.sh", true),
+            (". \"$(dirname \"$0\")/a.sh\"", "a.sh", true),
+            ("# shellcheck source=lib/a.sh\n. \"$x\"", "a.sh", true),
+            ("(. ./a.sh)", "a.sh", true),
+            ("bash lib/a.sh", "a.sh", false),
+            (". ./data.sh", "a.sh", false),
+            ("echo done. a.sh", "a.sh", false),
+            ("resource a.sh", "a.sh", false),
+        ] {
+            let is_named = SOURCES
+                .captures_iter(text)
+                .any(|line| names_file(&line[1], name));
+            assert_eq!(is_named, wanted, "{text}");
+        }
+    }
 
     #[test]
     fn shader_headers_are_told_from_scripts() {

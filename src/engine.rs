@@ -429,22 +429,25 @@ impl Plan {
     }
 
     pub(crate) fn engine_level(&self, rule: &str, path: &str) -> Severity {
+        self.set_level(rule, path).unwrap_or(Severity::Error)
+    }
+
+    pub(crate) fn set_level(&self, rule: &str, path: &str) -> Option<Severity> {
         let family = rule.split_once('/').map_or(rule, |(family, _)| family);
         let keys = [rule, family];
         if !self.rule_filter.is_empty()
             && !self.rule_filter.iter().any(|r| keys.contains(&r.as_str()))
         {
-            return Severity::Off;
+            return Some(Severity::Off);
         }
         let mut level = keys
             .iter()
-            .find_map(|key| self.engine_levels.get(*key).copied())
-            .unwrap_or(Severity::Error);
+            .find_map(|key| self.engine_levels.get(*key).copied());
         for o in &self.overrides {
             if let Some(l) = keys.iter().find_map(|key| o.rules.get(*key))
                 && o.files.is_match(path)
             {
-                level = *l;
+                level = Some(*l);
             }
         }
         level

@@ -37,7 +37,7 @@ pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -569,11 +569,6 @@ fn named(config: &Config, key: &str) -> bool {
     config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
 }
 
-fn configured(config: &Config, rule: &str) -> bool {
-    let family = rule.split_once('/').map_or(rule, |(family, _)| family);
-    named(config, rule) || named(config, family)
-}
-
 fn reported_rule(config: &Config, rule: String) -> String {
     let Some((family, names)) = rule
         .split_once('/')
@@ -639,20 +634,6 @@ struct Collected {
 }
 
 impl Collected {
-    fn leave_out(&mut self, paths: &HashSet<String>) {
-        if paths.is_empty() {
-            return;
-        }
-        self.found.retain(|item| !paths.contains(&item.path));
-        self.skipped.retain(|file| !paths.contains(&file.path));
-        self.unlinted.retain(|path| !paths.contains(path));
-        self.failures.retain(|(_, error)| {
-            error
-                .downcast_ref::<FileFailure>()
-                .is_none_or(|failure| !paths.contains(&failure.path))
-        });
-    }
-
     fn skip(&mut self, root: &Path, files: &[PathBuf], reason: &str) {
         self.skipped.extend(
             files
@@ -695,7 +676,7 @@ struct Lintable<'a> {
     plan: &'a Plan,
     by_linter: BTreeMap<Linter, Vec<PathBuf>>,
     turned_off: Vec<Skipped>,
-    only_sourced: HashSet<String>,
+    quiet_scripts: Vec<PathBuf>,
     without_shellcheck: BTreeSet<PathBuf>,
 }
 
@@ -712,7 +693,7 @@ impl<'a> Lintable<'a> {
             plan,
             by_linter,
             turned_off: Vec::new(),
-            only_sourced: HashSet::new(),
+            quiet_scripts: Vec::new(),
             without_shellcheck: BTreeSet::new(),
         };
         lintable.turn_off(config);
@@ -726,18 +707,15 @@ impl<'a> Lintable<'a> {
             let Some(switch) = plan.switch(linter.families(config)) else {
                 continue;
             };
-            let mut off: Vec<PathBuf> = files
+            let off: Vec<PathBuf> = files
                 .extract_if(.., |file| switch.is_off(&relative(file)))
                 .collect();
             self.turned_off.extend(
                 off.iter()
                     .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
             );
-            if *linter == Linter::Shellcheck && !files.is_empty() {
-                off.retain(|file| std::fs::File::open(file).is_ok());
-                self.only_sourced.extend(off.iter().map(relative));
-                files.append(&mut off);
-                files.sort();
+            if *linter == Linter::Shellcheck {
+                self.quiet_scripts = off;
             }
         }
         self.by_linter.retain(|_, files| !files.is_empty());
@@ -802,11 +780,10 @@ fn collect(
         .iter()
         .map(|(linter, files, _)| (*linter, files.clone()))
         .collect();
-    let results = run_bounded(work, jobs, |(linter, files, track)| {
-        if linter == Linter::Actionlint {
-            return actions::lint(root, &files, &lintable.without_shellcheck);
-        }
-        run_linter(linter, root, config, &files, options, track)
+    let results = run_bounded(work, jobs, |(linter, files, track)| match linter {
+        Linter::Actionlint => actions::lint(root, &files, &lintable.without_shellcheck),
+        Linter::Shellcheck => shell::lint(root, &files, &lintable.quiet_scripts),
+        _ => run_linter(linter, root, config, &files, options, track),
     });
     for ((linter, files), result) in engines.into_iter().zip(results) {
         let result = result.map(|linted| {
@@ -864,7 +841,6 @@ fn collect(
     }
     collected.skipped.extend(left_out.into_values().flatten());
     collected.skipped.retain(|file| file.reason != UNREAD);
-    collected.leave_out(&lintable.only_sourced);
     collected
 }
 
@@ -1090,6 +1066,17 @@ fn lint_settings(linter: Linter, config: &Config, lintable: &Lintable<'_>) -> St
         Linter::Actionlint if !lintable.without_shellcheck.is_empty() => {
             format!("{:?}", lintable.without_shellcheck)
         }
+        Linter::Shellcheck if !lintable.quiet_scripts.is_empty() => {
+            let contents: Vec<(&PathBuf, Option<u128>)> = lintable
+                .quiet_scripts
+                .iter()
+                .map(|file| {
+                    let digest = std::fs::read(file).ok();
+                    (file, digest.map(|bytes| XxHash3_128::oneshot(&bytes)))
+                })
+                .collect();
+            format!("{contents:?}")
+        }
         _ => String::new(),
     }
 }
@@ -1106,7 +1093,6 @@ fn run_linter(
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
     let found = match linter {
-        Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Govet => return Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
@@ -1117,7 +1103,7 @@ fn run_linter(
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new()),
+        Linter::Lychee | Linter::Actionlint | Linter::Shellcheck => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
@@ -1292,11 +1278,9 @@ pub(crate) fn lint(
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
-        } else {
-            item.severity
-        };
+        let severity = plan
+            .set_level(&item.rule, &item.path)
+            .unwrap_or(item.severity);
         if severity == Severity::Off {
             continue;
         }

@@ -73,6 +73,18 @@ struct Finding {
 
 pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
 
+fn shellcheck() -> Result<PathBuf> {
+    let binary = shell::SHELLCHECK.binary()?;
+    drop(run_tool(
+        &shell::SHELLCHECK,
+        &["--version".to_owned()],
+        None,
+        None,
+        crate::child::Limits::per_file(1),
+    )?);
+    Ok(binary)
+}
+
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
@@ -81,7 +93,7 @@ pub(crate) fn lint(
     let shellcheck = files
         .iter()
         .any(|file| !without_shellcheck.contains(file))
-        .then(|| shell::SHELLCHECK.binary())
+        .then(shellcheck)
         .transpose()?;
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let rels: Vec<String> = files

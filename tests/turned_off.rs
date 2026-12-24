@@ -29,6 +29,10 @@ impl Project {
     }
 
     fn lint(&self, args: &[&str]) -> (Option<i32>, Value) {
+        self.lint_with(args, &[])
+    }
+
+    fn lint_with(&self, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, Value) {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json"])
             .args(args)
@@ -36,6 +40,7 @@ impl Project {
             .env("RASP_CACHE_DIR", self.root.with_file_name("cache"))
             .env_remove("GITHUB_ACTIONS")
             .env_remove("RASP_STRICT")
+            .envs(env.iter().copied())
             .output()
             .unwrap();
         let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
@@ -108,5 +113,83 @@ fn a_workflow_gets_shellcheck_back_from_an_override() {
         std::fs::write(project.root.join("rasp.toml"), "").unwrap();
         let (_, report) = project.lint(&[]);
         assert_eq!(found(&report).len(), 2, "{back_on}: {report}");
+    }
+}
+
+#[test]
+fn turning_shellcheck_off_for_many_scripts_changes_nothing_for_the_others() {
+    let off: Vec<String> = (0..300).map(|n| format!("m/x{n:03}.sh")).collect();
+    let mut files = vec![
+        ("a.sh", "#!/bin/sh\ngreeting=hi\nexport greeting\n"),
+        (
+            "z.sh",
+            "#!/bin/sh\n. ./a.sh\n. ./m/x150.sh\necho \"$greeting\"\n",
+        ),
+        (
+            "rasp.toml",
+            "[[overrides]]\nfiles = [\"m/**\"]\nrules = { shellcheck = \"off\" }\n",
+        ),
+    ];
+    files.extend(
+        off.iter()
+            .map(|path| (path.as_str(), "#!/bin/sh\nnow=`date`\n")),
+    );
+    let project = Project::new(&files);
+    let (code, report) = project.lint(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert!(found(&report).is_empty(), "{report}");
+    assert_eq!(report["filesChecked"], 2, "{report}");
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 300, "{report}");
+}
+
+#[test]
+fn a_script_that_shellcheck_is_off_for_is_not_read_when_nothing_sources_it() {
+    let slow = format!("#!/bin/sh\n{}", "echo `date`\n".repeat(6000));
+    let project = Project::new(&[
+        ("lib/slow.sh", &slow),
+        ("a.sh", "#!/bin/sh\necho $1\n"),
+        (
+            "rasp.toml",
+            "[limits]\ntimeout = 10\n\n[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
+        ),
+    ]);
+    let (_, report) = project.lint(&[]);
+    assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
+    assert_eq!(report["failed"].as_array().unwrap().len(), 0, "{report}");
+    assert_eq!(report["summary"]["complete"], true, "{report}");
+}
+
+#[test]
+fn a_tool_that_is_off_for_one_folder_keeps_its_levels_for_the_others() {
+    let script = "#!/bin/sh\necho $1\n";
+    let project = Project::new(&[("a.sh", script), ("lib/x.sh", script)]);
+    let (_, report) = project.lint(&[]);
+    let level = report["diagnostics"][0]["severity"].clone();
+    assert_eq!(level, "warning", "{report}");
+    std::fs::write(
+        project.root.join("rasp.toml"),
+        "[[overrides]]\nfiles = [\"lib/**\"]\nrules = { shellcheck = \"off\" }\n",
+    )
+    .unwrap();
+    let (code, report) = project.lint(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
+    assert_eq!(report["diagnostics"][0]["severity"], level, "{report}");
+}
+
+#[test]
+fn a_workflow_is_not_clean_when_its_shellcheck_cannot_start() {
+    let workflow =
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: a=1\n";
+    let project = Project::new(&[(".github/workflows/ci.yml", workflow)]);
+    let missing = project.root.join("no such program");
+    let broken = project.root.with_file_name("broken.exe");
+    std::fs::write(&broken, "not a program").unwrap();
+    for program in [&missing, &broken] {
+        let env = [("RASP_SHELLCHECK", program.to_str().unwrap())];
+        let (code, report) = project.lint_with(&[], &env);
+        assert_eq!(code, Some(2), "{report}");
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        assert_eq!(report["filesChecked"], 0, "{report}");
     }
 }
