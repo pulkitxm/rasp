@@ -173,9 +173,7 @@ fn a_config_that_cannot_be_read_is_named() {
     let linted = lint(&root, &["."], None);
     assert_eq!(
         linted.failed,
-        [
-            "clang-tidy could not lint a.c: .clang-tidy cannot be read, so its settings were not used"
-        ]
+        ["clang-tidy could not lint a.c: .clang-tidy could not be read: Could not find closing ]!"]
     );
 }
 

@@ -316,7 +316,8 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 removed += 1;
             }
         }
-        crate::write::replace(&path, doc.to_string())?;
+        crate::write::amend(&path, Some(&text), &doc.to_string())
+            .with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(removed)
 }
