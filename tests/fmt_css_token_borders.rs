@@ -433,3 +433,13 @@ fn a_remainder_in_a_math_function_is_read() {
 fn a_property_that_starts_with_a_digit_is_read() {
     assert_matches_prettier("a.less", ".a(){\n  2xs   : @b;xs:c;3x:1.50px}\n");
 }
+
+#[test]
+fn a_mixin_call_in_a_value_keeps_the_semicolon_that_makes_one_list() {
+    let expected = "a {\n  b: .c(1, 2;)[d];\n  e: .c(1, 2);\n  f: .c(1; 2;)[];\n}\n";
+    assert_formats(
+        "a.less",
+        "a{b:.c(1, 2;)[d];e:.c(1,2);f:.c(1;2;)[]}",
+        expected,
+    );
+}

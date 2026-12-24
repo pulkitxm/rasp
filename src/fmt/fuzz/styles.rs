@@ -316,7 +316,7 @@ impl Reader<'_> {
                 '}' => depth = depth.saturating_sub(1),
                 _ => {}
             }
-            depth == 0 && (matches!(c, ']' | ')') || c.is_whitespace())
+            depth == 0 && (matches!(c, ']' | ')') || c.is_ascii_whitespace())
         })?;
         Some(self.take(end))
     }
@@ -612,7 +612,7 @@ fn statement(pieces: &[Piece], has_block: bool, is_custom: bool, found: &mut Vec
             .into_iter()
             .flatten()
             .find(|next| next.kind != Kind::Sign(','))
-            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | '}' | ';')));
+            .is_none_or(|next| matches!(next.kind, Kind::Sign(')' | ']' | '{' | '}' | ';')));
         found.push(match &piece.kind {
             Kind::Sign(',') if closes && !is_single(pieces, at) => continue,
             Kind::Sign(',')

@@ -969,7 +969,8 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 rest.get(..rule.len()).is_some_and(|name| name.eq_ignore_ascii_case(rule))
             }) || has_escape && is_escaped_rule(rest))
                 && rest[1..].split(|byte| b"{;".contains(byte)).next().is_some_and(|prelude| {
-                    prelude.contains(&b'@') || memmem::find(prelude, b"/*").is_some()
+                    let has = |mark: &[u8]| memmem::find(prelude, mark).is_some();
+                    has(b"@") || has(b"/*") || has(b"//")
                 })
         });
     let page_comments = [&b"<!--"[..], b"-->"];
@@ -1003,6 +1004,8 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let mut reads_as_selector = false;
     let mut arguments = 0_usize;
     let mut depth = 0_usize;
+    let mut call = 0;
+    let mut open_calls = 0_usize;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
@@ -1037,14 +1040,16 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 let opens_comment = [&b"/*"[..], b"//"]
                     .iter()
                     .any(|opener| memmem::find(address, opener).is_some());
+                if open_calls == 0 {
+                    call = at;
+                }
                 let is_plain = source[end - 1] == b')'
                     && !address.iter().any(|byte| b"\"'(".contains(byte))
                     && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
                     && !(less
                         && !in_value
                         && reads_address_as_call(&source[statement..at], has_call, has_address))
-                    && !(source[..at].last().is_some_and(u8::is_ascii_whitespace)
-                        && source[..at].trim_ascii_end().ends_with(b"\\"))
+                    && !matches!(source[..at], [.., b'\\', byte] if byte == b'\\' || byte.is_ascii_whitespace())
                     && !source[..at].last().is_some_and(|&byte| {
                         byte == b'.'
                             || byte.is_ascii_alphanumeric()
@@ -1053,12 +1058,14 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     });
                 if less
                     && is_plain
-                    && source.get(after_blanks(source, end, variant)) == Some(&b'.')
+                    && is_read_again(&source[..at], call, &source[end..])
                     && let Some(dot) = memmem::find_iter(address, b".-").find(|&dot| {
                         address.get(dot + 2).is_none_or(|next| !next.is_ascii_alphabetic())
                     })
                 {
-                    let dot = at + 4 + dot;
+                    let blanks =
+                        source[at + 4..].iter().take_while(|byte| byte.is_ascii_whitespace());
+                    let dot = at + 4 + blanks.count() + dot;
                     return Some(offsets((dot, dot + 2)));
                 }
                 has_call |= is_plain;
@@ -1108,6 +1115,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 }
                 in_value = false;
                 in_query = false;
+                open_calls = 0;
                 depth += 1;
                 at += 1;
                 (statement, has_call, has_address) = (at, false, false);
@@ -1115,6 +1123,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             b';' if depth == 0 && candidate.is_some() => break,
             b';' | b'}' => {
                 if byte == b'}' {
+                    open_calls = 0;
                     depth = depth.saturating_sub(1);
                 }
                 candidate = None;
@@ -1133,6 +1142,10 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             }
             b'(' => {
                 has_call = true;
+                if open_calls == 0 {
+                    call = at;
+                }
+                open_calls += 1;
                 let name = name_before(&source[..at]);
                 let start = after_blanks(source, at + 1, variant);
                 if source.get(start) == Some(&b'+') && lone_hyphen(start + 1) {
@@ -1150,6 +1163,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
             }
             b')' => {
                 arguments = arguments.saturating_sub(1);
+                open_calls = open_calls.saturating_sub(1);
                 at += 1;
             }
             _ => at += 1,
@@ -1208,6 +1222,49 @@ fn without_escapes(name: &[u8]) -> Vec<u8> {
 
 fn offsets((start, end): (usize, usize)) -> (u32, u32) {
     (u32::try_from(start).unwrap_or_default(), u32::try_from(end).unwrap_or_default())
+}
+
+/// Whether the parser may give up on `call` and read the address in it once more, as a selector.
+fn is_read_again(before: &[u8], call: usize, after: &[u8]) -> bool {
+    let is_argument =
+        before.last().is_none_or(|byte| b"(,;:".contains(byte) || byte.is_ascii_whitespace());
+    let opened = &before[call..];
+    let holds_comment = memmem::find(opened, b"//").is_some();
+    let is_in_address =
+        memmem::rfind(opened, b"url(").is_some_and(|outer| never_closes(&opened[outer..], b""));
+    !is_argument
+        || holds_comment
+        || is_in_address
+        || never_closes(opened, after)
+        || names_class(after)
+}
+
+fn never_closes(opened: &[u8], after: &[u8]) -> bool {
+    if opened.is_empty() {
+        return false;
+    }
+    let mut depth = 0_usize;
+    let mut quote = None;
+    for &byte in opened.iter().chain(after) {
+        match byte {
+            _ if quote == Some(byte) => quote = None,
+            _ if quote.is_some() => {}
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' => depth += 1,
+            b')' if depth <= 1 => return false,
+            b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    true
+}
+
+fn names_class(after_address: &[u8]) -> bool {
+    let end = after_address.iter().position(|byte| b",;(){}".contains(byte));
+    let rest = &after_address[..end.unwrap_or(after_address.len())];
+    rest.iter()
+        .enumerate()
+        .any(|(at, &byte)| byte == b'.' && !rest.get(at + 1).is_some_and(u8::is_ascii_digit))
 }
 
 fn after_blanks(source: &[u8], mut at: usize, variant: CssVariant) -> usize {

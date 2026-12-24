@@ -203,8 +203,9 @@ fn numbered_property(source: &str, colon: usize) -> Option<Range<usize>> {
     let before = source[..colon].trim_ascii_end();
     let name = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_".contains(c));
     let digits = before[name.len()..].bytes().take_while(u8::is_ascii_digit).count();
-    let starts = name.trim_ascii_end().ends_with(['{', ';', '}']);
-    (digits > 0 && starts).then_some(name.len()..name.len() + digits)
+    let starts = name.trim_ascii_end().ends_with(['{', ';', '}']) || name.trim_ascii().is_empty();
+    let names_more = name.len() + digits < before.len();
+    (digits > 0 && names_more && starts).then_some(name.len()..name.len() + digits)
 }
 
 fn listed_step(code: &CodeText, percent: usize) -> Option<Range<usize>> {

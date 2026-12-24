@@ -282,6 +282,15 @@ fn write_less_mixin_call<'a>(call: &LessMixinCall<'a>, f: &mut CssFormatter<'_, 
                 }
             }
         }
+        // `.a(1, 2;)` passes one list, `.a(1, 2)` two values
+        if args.separator_spans.len() == args.args.len()
+            && args
+                .separator_spans
+                .last()
+                .is_some_and(|&last| source.text_for(&to_span(last)) == ";")
+        {
+            write!(f, ";");
+        }
         write!(f, ")");
     }
     if let Some(important) = &call.important {
