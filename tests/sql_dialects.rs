@@ -3023,6 +3023,23 @@ fn an_open_comment_fails_where_the_project_shows_a_database_that_nests_them() {
     let found = unread(dir.path());
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("schema_postgres.sql"), "{found:?}");
+    let schema = "datasource db {\n  provider = \"postgresql\"\n}\n";
+    for (setting, at) in [
+        (("package.json", PG), "a.sql"),
+        (
+            ("prisma/schema.prisma", schema),
+            "prisma/migrations/1_a/migration.sql",
+        ),
+        (("b.txt", ""), "mssql/a.sql"),
+    ] {
+        let dir = project(&[setting, (at, text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{at}");
+    }
+    let dir = project(&[
+        ("package.json", PG),
+        ("a.sql", "/* a /* b */ c */\nSELECT 1 AS a;\n"),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
     assert!(found[0].contains("as postgres SQL at line 1"), "{found:?}");
 }
 
@@ -3186,6 +3203,58 @@ fn two_drivers_leave_out_the_other_databases() {
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     let dir = project(&[("db/a.sql", snowflake)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_driver_of_a_warehouse_counts_beside_that_of_the_database() {
+    for (driver, text) in [
+        ("google-cloud-bigquery", "SELECT * EXCEPT (a) FROM t;\n"),
+        ("duckdb", "SELECT * EXCLUDE (a) FROM t;\n"),
+        (
+            "snowflake-connector-python",
+            "SELECT a FROM t QUALIFY count(*) OVER (PARTITION BY b) = 1;\n",
+        ),
+    ] {
+        let drivers = format!("psycopg2==2.9\n{driver}==1.0\n");
+        let dir = project(&[("requirements.txt", &drivers), ("q.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{driver}");
+        let dir = project(&[("requirements.txt", "psycopg2==2.9\n"), ("q.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{driver}");
+    }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_the_sql_of_other_folders() {
+    let shared = "CREATE EXTENSION x;\nSELECT a::jsonb FROM t;\n";
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("package.json", "{\"workspaces\": [\"packages/*\"]}\n"),
+        ("packages/db/package.json", "{\"name\": \"db\"}\n"),
+        (
+            "packages/db/m/a.sql",
+            "CREATE STATISTICS s ON a, b FROM t;\n",
+        ),
+        ("shared/x.sql", shared),
+    ]);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    std::fs::remove_file(dir.path().join("shared/x.sql")).unwrap();
+    let second = run();
+    assert!(!second.status.success(), "{second:?}");
+}
+
+#[test]
+fn a_string_behind_a_hash_keeps_its_blanks() {
+    let text = "SELECT\n    a # ascii('x\n  , y # z') AS c\n    , d\nFROM t;\n";
+    let dir = project(&[("package.json", PG), ("q.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "q.sql"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let kept = std::fs::read_to_string(dir.path().join("q.sql")).unwrap();
+    assert_eq!(kept, text);
 }
 
 #[test]

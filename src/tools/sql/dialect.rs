@@ -484,8 +484,9 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     let signs = files.par_iter().map(|(name, file)| {
         let settings = settings.get(&file.parent()).and_then(Option::as_ref);
         let is_set = settings.is_none_or(config::sets_dialect);
-        let choices = (!is_set).then(|| choices(file, ""));
-        format!("{name} {} {choices:?}\n", is_postgres_of_sqlc(file))
+        let signs = (!is_set).then(|| choices(file, ""));
+        let near = signs.as_ref().map(|signs| near(file, "", signs));
+        format!("{name} {} {signs:?} {near:?}\n", is_postgres_of_sqlc(file))
     });
     let signs: String = signs.collect();
     let settings: Vec<_> = settings
@@ -495,12 +496,9 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
 }
 
-pub(super) fn named(signs: &Signs) -> Option<DialectKind> {
-    signs.shown.filter(|_| signs.names_a_database)
-}
-
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
-    named(signs).is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+    let shown = signs.shown.filter(|_| signs.names_a_database);
+    shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {

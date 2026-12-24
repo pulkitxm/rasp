@@ -57,6 +57,9 @@ fn comments_in_statements(tree: &ErasedSegment) -> Vec<ErasedSegment> {
 }
 
 pub(crate) fn hides_an_operator(tree: &ErasedSegment, has_no_comments: bool) -> bool {
+    if memchr::memchr(b'#', tree.raw().as_bytes()).is_none() {
+        return false;
+    }
     let comments = comments_in_statements(tree);
     comments
         .iter()
@@ -81,6 +84,9 @@ fn has_an_unclear_operator(tree: &ErasedSegment, is_mysql: bool) -> bool {
 }
 
 pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
+    if memchr::memchr(b'#', tree.raw().as_bytes()).is_none() {
+        return false;
+    }
     let comments = comments_in_statements(tree);
     if comments.iter().any(|word| is_an_operator(word.raw())) {
         return true;

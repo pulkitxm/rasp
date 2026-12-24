@@ -311,6 +311,19 @@ pub(super) fn has_a_hash_as_code(text: &str) -> bool {
         })
 }
 
+pub(super) fn strings_behind_a_hash(text: &str) -> impl Iterator<Item = &str> {
+    let tokens = Lexer::new(text, Syntax::new(DialectKind::Postgres, false));
+    let strings = tokens.filter(|token| token.kind == Kind::Quoted && token.text.contains('\n'));
+    strings
+        .filter(|string| {
+            let before = text.get(..string.start).unwrap_or_default();
+            let line = before.rsplit('\n').next().unwrap_or_default();
+            let hash = line.split_once('#');
+            hash.is_some_and(|(code, _)| !code.trim().is_empty())
+        })
+        .map(|string| string.text)
+}
+
 pub(super) fn has_a_comment_in_a_comment(text: &str) -> bool {
     let mut opened = memchr::memmem::find_iter(text.as_bytes(), b"/*");
     opened.any(|at| {

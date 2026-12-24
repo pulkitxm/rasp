@@ -695,6 +695,22 @@ const DRIVERS: &[(&str, DialectKind)] = &[
     ("'sqlite3'", DialectKind::Sqlite),
     ("tokio-postgres", DialectKind::Postgres),
     ("rusqlite", DialectKind::Sqlite),
+    ("cloud.google.com/go/bigquery", DialectKind::Bigquery),
+    ("\"@google-cloud/bigquery\"", DialectKind::Bigquery),
+    ("google-cloud-bigquery", DialectKind::Bigquery),
+    ("sqlalchemy-bigquery", DialectKind::Bigquery),
+    ("github.com/snowflakedb/gosnowflake", DialectKind::Snowflake),
+    ("\"snowflake-sdk\"", DialectKind::Snowflake),
+    ("snowflake-connector-python", DialectKind::Snowflake),
+    ("snowflake-sqlalchemy", DialectKind::Snowflake),
+    ("github.com/marcboeker/go-duckdb", DialectKind::Duckdb),
+    ("github.com/duckdb/duckdb-go", DialectKind::Duckdb),
+    ("\"@duckdb/node-api\"", DialectKind::Duckdb),
+    ("\"@duckdb/duckdb-wasm\"", DialectKind::Duckdb),
+    ("duckdb", DialectKind::Duckdb),
+    ("pyspark", DialectKind::Sparksql),
+    ("github.com/trinodb/trino-go-client", DialectKind::Trino),
+    ("trino", DialectKind::Trino),
 ];
 
 const JVM_DRIVERS: &[(&str, DialectKind)] = &[

@@ -257,8 +257,9 @@ impl Reader<'_> {
         };
         let reader = Reader { settings, ..*self };
         let (result, mut failed) = reader.once(&unchosen, &read, &failure)?;
-        let named = signs.as_ref().filter(|_| nests).and_then(dialect::named);
-        if named.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect)) {
+        let shown = signs.as_ref().filter(|_| nests);
+        let shown = shown.and_then(|signs| signs.shown);
+        if shown.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect)) {
             let reason = "could not be parsed: a comment starts in a comment and is not closed";
             _ = failed.get_or_insert_with(|| Unparsed::of(reason.to_owned()));
         }

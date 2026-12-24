@@ -581,12 +581,10 @@ impl Setup {
             .is_ok_and(|(read, _)| read.file.tree.is_some() && read.file.violations.is_empty())
     }
 
-    fn misread(&self, tree: &ErasedSegment, text: &str) -> Option<&'static str> {
+    fn misread(&self, tree: &ErasedSegment) -> Option<&'static str> {
         let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
-        let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
         if config::has_no_dialect(&self.config) {
-            let is_unclear = has_a_hash && dialect::hides_an_operator(tree, has_no_comments);
-            return is_unclear.then_some(UNCLEAR_HASH);
+            return dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH);
         }
         if !config::is_guess(&self.config) {
             return None;
@@ -596,7 +594,6 @@ impl Setup {
             reads_more: self.reads_more,
             only_the_parser_chose: config::only_the_parser_chose(&self.config),
             shown: config::shown(&self.config),
-            has_a_hash,
             has_no_comments_with_a_hash: has_no_comments,
         };
         dialect::misread(guess, tree)
@@ -605,7 +602,7 @@ impl Setup {
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
         let (mut read, script) = self.parsed(tables, path, text)?;
         let tree = read.file.tree.as_ref();
-        if let Some(misread) = tree.and_then(|tree| self.misread(tree, text)) {
+        if let Some(misread) = tree.and_then(|tree| self.misread(tree)) {
             let error = SQLParseError {
                 description: misread.to_owned(),
                 segment: None,

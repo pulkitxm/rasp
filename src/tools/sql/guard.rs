@@ -106,7 +106,8 @@ pub(super) fn keeps_order(before: &str, after: &str) -> Result<(), Difference> {
     let mut pairs = old.iter().zip(&new);
     let changed = pairs.find(|((_, old), (_, new))| old != new);
     let place = changed.map(|((at, _), _)| *at);
-    if place.is_none() && old.len() == new.len() {
+    let strings = |text| lexer::strings_behind_a_hash(text).collect::<Vec<_>>();
+    if place.is_none() && old.len() == new.len() && strings(before) == strings(after) {
         return Ok(());
     }
     let head = before
