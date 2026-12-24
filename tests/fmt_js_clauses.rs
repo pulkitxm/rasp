@@ -1261,6 +1261,8 @@ type A = import("a") // d
 type A = import("a"). /* c */ B;
 abstract class A { abstract f /* a
 b */ (a: B, c: D): Pr }
+class A { a! /* c */ // d
+: T; b }
 class A { [a /* a
 b */]!: T; b }
 class A { [a /* c */]!: T; b }
@@ -1305,6 +1307,9 @@ type A = import("a"
 /* c */
 ).B;
 type A = import("a").
+// c
+B;
+type A = import("a").
 /* c */
 B;
 "#;
@@ -1315,6 +1320,267 @@ fn comments_behind_parameters_stay_there_and_an_ignore_comment_is_for_the_first_
     assert_matches_the_last_run_of_prettier(
         "bodies.ts",
         COMMENTS_OF_PARAMETERS_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const JSDOC_IN_FRONT_OF_PARAMETERS: &str = r#"function f
+/**
+ * c
+ */
+(a) { b; }
+function f
+/**
+ * c
+ */
+(a) {}
+declare function f
+/**
+ * c
+ */
+(a): T;
+x = function
+/**
+ * c
+ */
+(a) { b };
+x = <T,>
+/**
+ * c
+ */
+(a) => b;
+class A { m /**
+ * c
+ */ (a) { b } }
+function f
+// c
+(a) { b; }
+function f
+/** c */
+(a) { b; }
+const o = { m() /* a */
+/* b */ { x; } };
+const o = { m()
+/* a */
+/* b */ { x; } };
+class A // c
+<T> implements B {}
+class A { x! /* a */ // b
+: string; }
+class A { [y/* a
+ b */]!: T }
+class A { x /** @type {T} */ = (1) }
+class A { x = /** @type {T} */ (1) }
+class A { x /* c */ = (1) }
+type A = import(/* c */ "a").// d
+B;
+type A = import("a").// d
+B;
+type A<T extends /**
+ * c
+ */
+U> = T;
+function f<T extends /**
+ * c
+ */
+U>() {}
+type A<T extends /* c */ U> = T;
+type A<T extends // c
+U> = T;
+interface I { (a: b): c
+// k
+;
+
+ d: e }
+class A { m(a: b): c
+// k
+;
+
+ d: e }
+function f(): void // prettier-ignore
+{ a  ( b ); }
+"#;
+
+const JSDOC_IN_FRONT_OF_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = { get x
+/* a
+ b */ () { return 1; } }
+";
+
+#[test]
+fn a_jsdoc_comment_in_front_of_the_parameters_stays_in_them() {
+    assert_matches_prettier("jsdoc.ts", JSDOC_IN_FRONT_OF_PARAMETERS);
+    assert_matches_the_last_run_of_prettier(
+        "jsdoc.ts",
+        JSDOC_IN_FRONT_OF_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_AROUND_CONSTRAINTS: &str = "type A<T extends /* c */
+U> = T;
+type A<T extends /** c */
+U> = T;
+type A<T extends /* c
+ */ U> = T;
+type A<T extends /* c
+ */
+U> = T;
+type A<T extends // c
+U> = T;
+type A<T // c
+extends U> = T;
+type A<T /* c
+ */ extends U> = T;
+type A<T extends /* a */ // c
+U> = T;
+type A<T = /* c
+ */
+U> = T;
+type A<T = /* c */
+U> = T;
+class A<T extends /** c
+ */
+U> {}
+foo = 1
+// k
+;
+bar()
+";
+
+const COMMENTS_AROUND_CONSTRAINTS_THAT_PRETTIER_MOVES_AGAIN: &str = "type A<T extends
+/* c */
+U> = T;
+type A<T extends
+// c
+U> = T;
+";
+
+#[test]
+fn a_comment_behind_extends_or_a_statement_keeps_its_place() {
+    assert_matches_prettier("constraints.ts", COMMENTS_AROUND_CONSTRAINTS);
+    assert_matches_the_last_run_of_prettier(
+        "constraints.ts",
+        COMMENTS_AROUND_CONSTRAINTS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const BLANK_LINES_AROUND_COMMENTS_OF_MEMBERS: &str = "interface I { a: b
+// k
+;
+
+ d: e }
+interface I { [a: b]: c
+// k
+;
+
+ d: e }
+interface I { new (a: b): c
+// k
+;
+
+ d: e }
+interface I { m(a: b): c
+// k
+;
+
+ d: e }
+type I = { a: b
+// k
+,
+
+ d: e }
+class A { [a: b]: c
+// k
+;
+
+ d: e }
+class A { m(a: b): c
+// k
+;
+
+ d: e }
+class A { m()
+// k
+;
+
+ d: e }
+class A { m()
+
+// k
+;
+ d: e }
+class A { m()
+
+// k
+;
+
+ d: e }
+declare function f(): a
+// k
+;
+
+b()
+class A { m(): c /* k */;
+
+ d: e }
+class A { m(): c // k
+;
+
+ d: e }
+interface I { m(): c // k
+;
+
+ d: e }
+interface I { m(): c /* k */;
+
+ d: e }
+";
+
+#[test]
+fn a_comment_in_front_of_a_semicolon_adds_no_blank_line() {
+    assert_matches_prettier("blank.ts", BLANK_LINES_AROUND_COMMENTS_OF_MEMBERS);
+}
+
+const DEFINITE_MARKERS_AND_CASTS: &str = "class A { f! /* c */ : string }
+class A { f! /* c */: string }
+class A { f!
+/* c */
+: string }
+class A { f! // c
+: string; g }
+class A { f /* c */ ! // d
+: string; g }
+class A { x // c
+/** @type {T} */ = (1) }
+let x /** @type {T} */ = (1);
+x /** @type {T} */ = (1);
+class A { x /** @type {T} */ = 1 }
+class A { static x /** @type {T} */ = (1) }
+class A { x /** @type {T} */ : T = (1) }
+class A { f /* c */ ! /* d */ // e
+: string; g }
+class A { [f] /* c */ ! /* d */ // e
+: string; g }
+class A { x!: // c
+string; }
+class A { x!: 
+// c
+string; }
+class A { x! /* a */ : // c
+string; }
+class A { x! /* a */ : /* b */ string // d
+; y }
+";
+
+const DEFINITE_MARKERS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { f!
+// c
+: string; g }
+";
+
+#[test]
+fn comments_of_a_definite_member_and_casts_of_a_value_stay_with_them() {
+    assert_matches_prettier("markers.ts", DEFINITE_MARKERS_AND_CASTS);
+    assert_matches_the_last_run_of_prettier(
+        "markers.ts",
+        DEFINITE_MARKERS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN,
     );
 }
 

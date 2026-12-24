@@ -15,6 +15,7 @@ pub mod tailwindcss;
 pub mod typecast;
 pub mod typescript;
 
+use oxc_ast::Comment;
 use oxc_ast::ast::{
     CallExpression, ClassElement, Declaration, Decorator, ExportDeclaration,
     ExportDefaultDeclaration, ExportDefaultDeclarationKind, PropertyKey, Statement,
@@ -63,7 +64,7 @@ pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u3
             .comments()
             .comments_in_range(content_end, end)
             .iter()
-            .any(oxc_ast::Comment::preceded_by_newline);
+            .any(Comment::preceded_by_newline);
         let end = if has_own_line_comment { content_end } else { end };
         return (end, end);
     }
@@ -107,8 +108,19 @@ pub fn class_element_ends(element: &ClassElement<'_>, f: &JsFormatter<'_, '_>) -
         ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
             (end, content_end(end, f))
         }
+        ClassElement::MethodDefinition(_) => signature_ends(end, f),
         _ => (end, end),
     }
+}
+
+/// [`statement_ends`] for a method of a class, a call signature or a construct signature:
+/// with a comment on its own line in front of the `;` it ends before that comment.
+pub fn signature_ends(end: u32, f: &JsFormatter<'_, '_>) -> (u32, u32) {
+    let content_end = content_end(end, f);
+    let has_own_line_comment =
+        f.comments().comments_in_range(content_end, end).iter().any(Comment::preceded_by_newline);
+    let end = if has_own_line_comment { content_end } else { end };
+    (end, end)
 }
 
 fn content_end(end: u32, f: &JsFormatter<'_, '_>) -> u32 {

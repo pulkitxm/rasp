@@ -92,7 +92,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
             let is_function_or_method = matches!(self.parent(), AstNodes::Function(function)
                 if function.body.is_some()
                     || matches!(function.parent(), AstNodes::MethodDefinition(_)));
-            if is_function_or_method && kept.iter().any(Comment::is_multiline_block) {
+            if is_function_or_method
+                && kept.iter().any(Comment::is_multiline_block)
+                && !kept.iter().any(Comment::preceded_by_newline)
+            {
                 let parameters = format_with(|f| self.write_parentheses(f));
                 let should_break = class::should_break_function_parameters(self);
                 return write!(f, group(&parameters).should_expand(should_break));

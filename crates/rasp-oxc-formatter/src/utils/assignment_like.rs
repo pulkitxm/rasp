@@ -163,8 +163,11 @@ fn format_left_trailing_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
     } else {
         end_of_line_comments
     };
+    // A type cast leads the right-hand side
+    let len =
+        comments.iter().take_while(|comment| !f.comments().has_type_cast_tag(comment)).count();
 
-    FormatTrailingComments::Comments(comments).fmt(f);
+    FormatTrailingComments::Comments(&comments[..len]).fmt(f);
 }
 
 /// The minimum number of overlapping characters between left and right hand side
@@ -172,7 +175,7 @@ const MIN_OVERLAP_FOR_BREAK: u8 = 3;
 
 /// The key of a class property and its `!`, which no line break may precede:
 /// only comments that bring none stay in front of it.
-/// Those that share its line with a line comment follow it, the line comment waits for the end of the member.
+/// A line comment behind the `!` waits for the end of the member.
 fn write_definite_key<'a>(
     key: &AstNode<'_, 'a, PropertyKey<'a>>,
     definite: bool,
@@ -193,14 +196,24 @@ fn write_definite_key<'a>(
             comments.last().filter(|_| stay_in_front).map_or(key_end, |comment| comment.span.end);
         let content = format_with(|f| format_property_key(key, f));
         format_content_without_comments_after(&content, end, f);
-        write!(f, "!");
-        let behind_marker = f.context().comments().comments_before_character(key_end, b':');
-        let line_len =
-            behind_marker.iter().take_while(|comment| !comment.preceded_by_newline()).count();
-        let on_line = &behind_marker[..line_len];
-        if on_line.last().is_some_and(Comment::is_line) {
-            write!(f, FormatTrailingComments::Comments(on_line));
-        }
+        let marker_end = f.comments().position_after_character(key_end, b'!');
+        // Those that share the line of the `!` with a line comment go in front of it as well
+        let comments = f.context().comments();
+        let before_colon = comments.comments_before_character(marker_end, b':').len();
+        let on_line = comments.end_of_line_comments_after(marker_end);
+        let behind_marker = if on_line.len() > before_colon { &[] } else { on_line };
+        let (blocks, line_comment) = match behind_marker {
+            [blocks @ .., last]
+                if stay_in_front
+                    && last.is_line()
+                    && !blocks.iter().any(Comment::is_multiline_block) =>
+            {
+                (blocks, std::slice::from_ref(last))
+            }
+            _ => (&[][..], &[][..]),
+        };
+        write!(f, [FormatTrailingComments::Comments(blocks), "!"]);
+        write!(f, FormatTrailingComments::Comments(line_comment));
     } else {
         format_property_key(key, f);
         write!(f, definite.then_some("!"));

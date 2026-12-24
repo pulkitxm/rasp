@@ -9,7 +9,7 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter,
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
@@ -35,6 +35,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameter<'a>> {
         write!(f, self.name());
 
         if let Some(constraint) = &self.constraint() {
+            // Unlike the one of a conditional type, this `extends` can follow a line break
+            let comments = f.context().comments().comments_before(constraint.span().start);
+            let trailing_len = comments
+                .iter()
+                .rposition(|comment| {
+                    comment.is_multiline_block()
+                        && comment.followed_by_newline()
+                        && !comment.preceded_by_newline()
+                })
+                .map_or(0, |index| index + 1);
+            write!(f, FormatTrailingComments::Comments(&comments[..trailing_len]));
             let group_id = f.group_id("constraint");
 
             write!(

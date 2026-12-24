@@ -91,6 +91,7 @@ use crate::{
             format_property_key, is_quoted_new_method_signature, should_preserve_quote,
             should_preserve_quote_for_enum_member,
         },
+        signature_ends,
         statement_body::{
             FormatStatementBody, has_body_first_comments, is_own_line_or_end_of_line_comment,
             write_body_first_comments, write_comments_between_blocks, write_head_body_separator,
@@ -2134,8 +2135,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, TSSign
 
         let mut iter = self.iter().peekable();
         while let Some(signature) = iter.next() {
-            joiner.entry(
-                signature.span(),
+            let end = signature.span().end;
+            let (end, content_end) = match signature.as_ref() {
+                TSSignature::TSCallSignatureDeclaration(_)
+                | TSSignature::TSConstructSignatureDeclaration(_) => {
+                    signature_ends(end, joiner.fmt())
+                }
+                _ => (end, end),
+            };
+            joiner.entry_with_content_end(
+                end,
+                content_end,
                 &FormatTSSignature { signature: &signature, next_signature: iter.peek().copied() },
             );
         }
@@ -2382,7 +2392,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
         let comments = f.comments();
         let qualifier = self.qualifier();
         // A comment in front of the qualifier's `.` trails the last argument, as in Prettier,
-        // and so does one behind it that starts or ends its line
+        // and so does one behind it that starts or ends its line, except for a line comment of its own line
         let trailing_end = qualifier.as_ref().map_or_else(
             || comments.position_after_character(arguments_end, b')'),
             |qualifier| {
@@ -2390,7 +2400,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSImportType<'a>> {
                 comments
                     .comments_in_range(dot, qualifier.span().start)
                     .iter()
-                    .rfind(|comment| is_own_line_or_end_of_line_comment(comment))
+                    .rfind(|comment| {
+                        is_own_line_or_end_of_line_comment(comment)
+                            && !(comment.is_line() && comment.preceded_by_newline())
+                    })
                     .map_or(dot, |comment| comment.span.end)
             },
         );
