@@ -12,6 +12,7 @@ shift 2
 echo "$@" >> "$RUNS"
 list=$(for target; do find "$target" -name '*.dart'; done)
 case "$list" in
+*crashing*) echo boom >&2; exit 70 ;;
 *hungry*) greedy=1 ;;
 *) [ "$(echo "$list" | wc -l)" -gt 3 ] && greedy=1 ;;
 esac
@@ -420,4 +421,23 @@ fn a_dart_file_that_is_not_utf8_is_named() {
         assert!(!stderr.contains("out.dart"), "{stderr}");
         assert_eq!(output.status.code(), Some(code), "{stderr}");
     }
+}
+
+#[test]
+fn a_file_that_makes_dart_crash_is_named_and_the_others_keep_their_findings() {
+    let (found, failed, runs) = lint(&[
+        ("one/pubspec.yaml", "name: demo\n"),
+        ("one/lib/a.dart", "name: demo\n"),
+        ("two/pubspec.yaml", "name: demo\n"),
+        ("two/lib/b.dart", "name: demo\n"),
+        ("two/lib/crashing.dart", "name: demo\n"),
+    ]);
+    assert_eq!(found, ["one/lib/a.dart", "two/lib/b.dart"], "{runs}");
+    assert_eq!(
+        failed,
+        ["dart could not lint two/lib/crashing.dart: dart analyze failed: boom"]
+    );
+    let (found, failed, _) = lint(&[("crashing.dart", "")]);
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(failed, ["dart analyze failed: boom"]);
 }

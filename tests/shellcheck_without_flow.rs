@@ -247,7 +247,7 @@ exec "{}" "$@"
         failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
         "{failed:?}"
     );
-    assert_eq!(first, 11);
+    assert_eq!(first, 10);
     assert_eq!(lint(), (found.clone(), failed, 0));
     let raised = "[limits]\nmemory = 201\n";
     std::fs::write(root.join("rasp.toml"), raised).unwrap();

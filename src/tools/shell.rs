@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::shell_sources::{self, Sources};
+use super::step_sources::{Links, may_read_others};
 use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -315,8 +316,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut crashed = Vec::new();
     let mut ran = false;
-    for chunk in rels.chunks(256) {
-        match check(root, chunk, &BTreeSet::new(), Flow::Followed) {
+    for (chunk, beside) in grouped(root, &rels) {
+        match check(root, chunk, &beside, Flow::Followed) {
             Ok(found) => {
                 linted.found.extend(found);
                 ran = true;
@@ -350,6 +351,45 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             ))
     });
     Ok(linted)
+}
+
+const TOGETHER: usize = 256;
+
+const FEW: usize = 32;
+
+const LONGEST: usize = if cfg!(windows) { 28_000 } else { 120_000 };
+
+fn grouped<'a>(root: &Path, rels: &'a [String]) -> Vec<(&'a [String], BTreeSet<String>)> {
+    if rels.len() <= TOGETHER {
+        return rels
+            .chunks(TOGETHER)
+            .map(|all| (all, BTreeSet::new()))
+            .collect();
+    }
+    let links = Links::read(root, rels);
+    let mut groups = Vec::new();
+    let mut queue: VecDeque<&[String]> = rels.chunks(TOGETHER).collect();
+    while let Some(chunk) = queue.pop_front() {
+        let beside = links.beside(chunk);
+        let names = chunk.iter().chain(&beside);
+        let long = names.map(|name| name.len() + 3).sum::<usize>();
+        if long <= LONGEST && beside.len() <= 2 * TOGETHER {
+            groups.push((chunk, beside));
+        } else if chunk.len() <= FEW {
+            groups.push((chunk, BTreeSet::new()));
+        } else {
+            let (first, rest) = chunk.split_at(chunk.len() / 2);
+            queue.push_front(rest);
+            queue.push_front(first);
+        }
+    }
+    groups
+}
+
+fn named_in(item: &Found) -> Option<String> {
+    (item.rule == "shellcheck/SC1091")
+        .then(|| shell_sources::not_followed(&item.message))
+        .flatten()
 }
 
 #[derive(Clone)]
@@ -414,7 +454,11 @@ fn together<'a>(
 
 fn not_followed(root: &Path, script: &str) -> Result<Vec<String>> {
     let text = std::fs::read(root.join(script))?;
-    let text = shell_sources::heard(&String::from_utf8_lossy(&text));
+    let text = String::from_utf8_lossy(&text);
+    if !may_read_others(&text) {
+        return Ok(Vec::new());
+    }
+    let text = shell_sources::heard(&text);
     let output = super::run_tool_with(
         &SHELLCHECK,
         &[
@@ -460,11 +504,8 @@ fn lint_apart<'a>(
             .collect());
     }
     let runs = alone.iter().map(|(script, run)| {
-        let found = run.as_ref().ok().map(|found| {
-            let notes = found.iter().filter(|item| item.rule == "shellcheck/SC1091");
-            let paths = notes.filter_map(|item| shell_sources::not_followed(&item.message));
-            paths.collect()
-        });
+        let found = run.as_ref().ok();
+        let found = found.map(|found| found.iter().filter_map(named_in).collect());
         ((*script).clone(), found)
     });
     let ask = |script: &str| not_followed(root, script).unwrap_or_default();

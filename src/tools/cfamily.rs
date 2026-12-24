@@ -999,7 +999,10 @@ impl Tidy<'_> {
                     found.retain(|item| item.path == rel || fragments.contains(&item.path));
                     return Ok(Run {
                         found,
-                        failure: whole.failure.clone(),
+                        failure: own
+                            .failure
+                            .filter(|reason| reason.ends_with(UNREAD))
+                            .or_else(|| whole.failure.clone()),
                         partial: whole.partial,
                         error: None,
                         first: None,
@@ -1356,6 +1359,8 @@ impl Tidy<'_> {
     }
 }
 
+const UNREAD: &str = "cannot be read, so its settings were not used";
+
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {
         line.strip_prefix("Error parsing ")
@@ -1365,7 +1370,7 @@ fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let path = Path::new(path);
     let shown = crate::engine::relative(root, path);
     (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} cannot be read, so its settings were not used"))
+        .then(|| format!("{shown} {UNREAD}"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";

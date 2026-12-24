@@ -9,7 +9,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, docker, kotlin, links, shell, step_sources};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -288,7 +288,14 @@ fn namespace(
     if policy.whole_run {
         key.files(files.iter().cloned());
     }
+    let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
+    if policy.env_prefixes.contains(&"SHELLCHECK_")
+        && step_sources::options_read_others(&options.to_string_lossy())
+    {
+        return None;
+    }
     if linter == Linter::Actionlint {
+        key.files(step_sources::read_by_steps(root, files)?);
         key.files(local_references(root, files));
         key.files(
             ["actionlint.yaml", "actionlint.yml"]

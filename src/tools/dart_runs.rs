@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -23,10 +23,6 @@ impl Target {
             whole,
             apart: Vec::new(),
         }
-    }
-
-    fn holds(&self, path: &Path) -> bool {
-        !self.whole && path.starts_with(&self.path)
     }
 }
 
@@ -59,6 +55,7 @@ const PLUGINS: &str = "; the analyzer plugins that its analysis_options.yaml tur
 pub(super) struct Analyzed {
     pub(super) texts: Vec<String>,
     pub(super) stopped: Vec<(PathBuf, String)>,
+    pub(super) crash: Option<anyhow::Error>,
 }
 
 pub(super) fn size(run: &[Target]) -> usize {
@@ -147,8 +144,10 @@ pub(super) fn merged(
     mut hidden: impl FnMut(&Path, &Target) -> bool,
 ) -> Vec<Target> {
     let mut merged: Vec<Target> = Vec::new();
+    let mut holders: HashMap<PathBuf, usize> = HashMap::new();
     for (path, target) in targets {
-        let holder = merged.iter_mut().rev().find(|holder| holder.holds(&path));
+        let holder = path.ancestors().find_map(|folder| holders.get(folder));
+        let holder = holder.and_then(|at| merged.get_mut(*at));
         let apart = target.whole
             || holder
                 .as_ref()
@@ -164,6 +163,9 @@ pub(super) fn merged(
             holder => {
                 if let Some(holder) = holder {
                     holder.apart.push(path);
+                }
+                if !target.whole {
+                    _ = holders.insert(target.path.clone(), merged.len());
                 }
                 merged.push(target);
             }
@@ -208,11 +210,12 @@ fn halves(mut run: Vec<Target>) -> Result<[Vec<Target>; 2], Vec<Target>> {
 pub(super) fn analyze(
     runs: Vec<Vec<Target>>,
     analyze: impl Fn(&[Target]) -> Result<String>,
-) -> Result<Analyzed> {
+) -> Analyzed {
     let mut queue = VecDeque::from(runs);
     let mut analyzed = Analyzed {
         texts: Vec::new(),
         stopped: Vec::new(),
+        crash: None,
     };
     let mut most = usize::MAX;
     let mut failing = 0;
@@ -233,9 +236,13 @@ pub(super) fn analyze(
                     failing = 0;
                     continue;
                 }
-                Err(error) => stopped = Some(error.downcast::<Stopped>()?),
+                Err(error) => {
+                    if error.is::<Stopped>() {
+                        most = files.div_ceil(2);
+                    }
+                    stopped = Some(error);
+                }
             }
-            most = files.div_ceil(2);
         }
         match halves(run) {
             Ok(parts) => {
@@ -256,16 +263,22 @@ pub(super) fn analyze(
                     failing = 0;
                     continue;
                 }
-                Err(error) => error.downcast::<Stopped>()?,
+                Err(error) => error,
             },
         };
         failing += 1;
+        let reason = stopped
+            .downcast_ref::<Stopped>()
+            .map_or_else(|| format!("{stopped:#}"), ToString::to_string);
         analyzed.stopped.extend(run.into_iter().map(|target| {
             let whole = if target.whole { PLUGINS } else { "" };
-            (target.path, format!("{stopped}{whole}"))
+            (target.path, format!("{reason}{whole}"))
         }));
+        if !stopped.is::<Stopped>() {
+            _ = analyzed.crash.get_or_insert(stopped);
+        }
     }
-    Ok(analyzed)
+    analyzed
 }
 
 #[cfg(test)]
@@ -301,8 +314,7 @@ mod tests {
                     .collect(),
             );
             Ok(String::new())
-        })
-        .unwrap();
+        });
         let stopped = analyzed
             .stopped
             .iter()
@@ -422,8 +434,7 @@ mod tests {
         let analyzed = analyze(vec![targets], |_| {
             *runs.borrow_mut() += 1;
             Err(Limits::per_file(1).timed_out("dart".as_ref()))
-        })
-        .unwrap();
+        });
         assert!(runs.into_inner() < 30);
         let paths: std::collections::BTreeSet<&PathBuf> =
             analyzed.stopped.iter().map(|(path, _)| path).collect();
@@ -469,8 +480,7 @@ mod tests {
                 }
                 Ok(String::new())
             },
-        )
-        .unwrap();
+        );
         assert_eq!(analyzed.stopped.len(), 1);
         assert!(tried.into_inner() <= 24);
     }
