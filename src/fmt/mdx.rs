@@ -1,3 +1,5 @@
+mod admonitions;
+
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,6 +16,7 @@ use oxc_formatter_markdown::mdx::{Marker, Markup, Script, is_balanced, lines, mo
 use super::as_written;
 use super::oxc::Language;
 use super::same_js::{self, Code};
+use admonitions::{Admonitions, Line, width_from};
 
 const PASSES: usize = 4;
 
@@ -358,7 +361,7 @@ fn outline_with(source: &str, braces: Braces, left: &Rc<Cell<usize>>) -> Result<
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
     let marks = Marks::unused_in(source);
-    let body = marks.map_or_else(|| body.clone(), |marks| marks.put(&body));
+    let body = marks.map_or_else(|| Ok(body.clone()), |marks| marks.put(&body))?;
     let [modules, expressions, reader] = [(); 3].map(|()| Reader {
         braces,
         left: Rc::clone(left),
@@ -400,6 +403,8 @@ struct Marks {
     blank_line: char,
     open: char,
     close: char,
+    marker: char,
+    outside: char,
 }
 
 impl Marks {
@@ -409,11 +414,13 @@ impl Marks {
             blank_line: unused.next()?,
             open: unused.next()?,
             close: unused.next()?,
+            marker: unused.next()?,
+            outside: unused.next()?,
         })
     }
 
-    fn put(self, body: &str) -> String {
-        let mut body = prepared(body, self.blank_line);
+    fn put(self, body: &str) -> Result<String, String> {
+        let mut body = self.prepared(body)?;
         for quote in ['"', '\'', '`'] {
             for (brace, mark) in [('{', self.open), ('}', self.close)] {
                 body = body.replace(
@@ -422,66 +429,112 @@ impl Marks {
                 );
             }
         }
-        body
+        Ok(body)
+    }
+
+    fn attributes(self, text: &str) -> String {
+        let end = text.trim_end();
+        let attributes = end.rfind('{').and_then(|at| text.split_at_checked(at));
+        match attributes {
+            Some((before, attributes))
+                if end.ends_with('}')
+                    && before.ends_with(|c: char| c == ']' || c.is_alphanumeric()) =>
+            {
+                let attributes = attributes
+                    .replace('{', &self.open.to_string())
+                    .replace('}', &self.close.to_string());
+                format!("{before}{attributes}")
+            }
+            _ => text.to_owned(),
+        }
+    }
+
+    fn prepared(self, body: &str) -> Result<String, String> {
+        let mut out = String::with_capacity(body.len());
+        let mut fence: Option<&str> = None;
+        let mut admonitions = Admonitions::default();
+        let mut starts = true;
+        let mut rest = body;
+        while !rest.is_empty() {
+            if starts
+                && fence.is_none()
+                && (rest.starts_with("import ") || rest.starts_with("export "))
+                && let Some(end) = module_end(rest)
+                && let Some((code, after)) = rest.split_at_checked(end)
+            {
+                for (index, line) in code.split('\n').enumerate() {
+                    if index > 0 {
+                        out.push('\n');
+                    }
+                    out.push_str(line);
+                    if line.trim().is_empty() {
+                        out.push(self.blank_line);
+                    }
+                }
+                rest = after;
+                starts = false;
+                continue;
+            }
+            let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
+            let text = line.trim_start_matches([' ', '\t', '>']).trim_end();
+            let run = text
+                .chars()
+                .take_while(|c| matches!(c, '`' | '~') && text.starts_with(*c))
+                .count();
+            let (marker, info) = text.split_at(run);
+            if fence.is_some() && admonitions.ends_at(line) {
+                return Err("an admonition ends inside of a code block".to_owned());
+            }
+            let is_text = fence.is_none() && run < 3;
+            let read = if fence.is_none() {
+                admonitions.read(line)
+            } else {
+                Line::Plain
+            };
+            if admonitions.is_unclear() {
+                return Err("a list starts left of the admonition around it".to_owned());
+            }
+            match fence {
+                Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
+                None if run >= 3 => fence = Some(marker),
+                _ => {}
+            }
+            starts = line.trim().is_empty();
+            match read {
+                Line::Marker { before, text } => {
+                    out.extend([&before, "###### "]);
+                    out.push(self.marker);
+                    out.push_str(&self.attributes(text));
+                }
+                Line::Outside if is_text => {
+                    let text = line.trim_end();
+                    out.push_str(text);
+                    out.push(self.outside);
+                    out.push_str(line.strip_prefix(text).unwrap_or_default());
+                }
+                _ => match heading_id(line).and_then(|at| line.split_at_checked(at)) {
+                    Some((before, id)) if is_text => out.extend([before, "\\", id]),
+                    _ => out.push_str(line),
+                },
+            }
+            rest = after;
+        }
+        Ok(out)
     }
 }
 
 fn unmarked(text: &str, marks: Option<Marks>) -> Cow<'_, str> {
     match marks {
-        Some(marks) if text.contains([marks.blank_line, marks.open, marks.close]) => Cow::Owned(
-            text.replace(marks.blank_line, "")
-                .replace(marks.open, "{")
-                .replace(marks.close, "}"),
-        ),
+        Some(marks) if text.contains([marks.blank_line, marks.open, marks.close, marks.marker]) => {
+            Cow::Owned(
+                text.replace(&format!("###### {}", marks.marker), "")
+                    .replace([marks.blank_line, marks.marker], "")
+                    .replace(marks.open, "{")
+                    .replace(marks.close, "}"),
+            )
+        }
         _ => Cow::Borrowed(text),
     }
-}
-
-fn prepared(body: &str, mark: char) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut fence: Option<&str> = None;
-    let mut starts = true;
-    let mut rest = body;
-    while !rest.is_empty() {
-        if starts
-            && fence.is_none()
-            && (rest.starts_with("import ") || rest.starts_with("export "))
-            && let Some(end) = module_end(rest)
-            && let Some((code, after)) = rest.split_at_checked(end)
-        {
-            for (index, line) in code.split('\n').enumerate() {
-                if index > 0 {
-                    out.push('\n');
-                }
-                out.push_str(line);
-                if line.trim().is_empty() {
-                    out.push(mark);
-                }
-            }
-            rest = after;
-            starts = false;
-            continue;
-        }
-        let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
-        let text = line.trim_start_matches([' ', '\t', '>']).trim_end();
-        let run = text
-            .chars()
-            .take_while(|c| matches!(c, '`' | '~') && text.starts_with(*c))
-            .count();
-        let (marker, info) = text.split_at(run);
-        match fence {
-            Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
-            None if run >= 3 => fence = Some(marker),
-            _ => {}
-        }
-        starts = line.trim().is_empty();
-        match heading_id(line).and_then(|at| line.split_at_checked(at)) {
-            Some((before, id)) if fence.is_none() => out.extend([before, "\\", id]),
-            _ => out.push_str(line),
-        }
-        rest = after;
-    }
-    out
 }
 
 fn place(error: &Message) -> String {
@@ -502,12 +555,6 @@ enum Item {
         code: String,
     },
     Leaf(String),
-    Marker {
-        marker: Marker,
-        name: String,
-        quotes: usize,
-        is_outside: bool,
-    },
     Text(String),
     Code(Code, String),
     Element {
@@ -526,11 +573,7 @@ impl Item {
         match self {
             Self::Close => {}
             Self::Fence { code, .. } => clean(code),
-            Self::Open(text)
-            | Self::Leaf(text)
-            | Self::Marker { name: text, .. }
-            | Self::Text(text)
-            | Self::Code(_, text) => {
+            Self::Open(text) | Self::Leaf(text) | Self::Text(text) | Self::Code(_, text) => {
                 clean(text);
             }
             Self::Element { attributes, .. } => {
@@ -564,29 +607,7 @@ struct Outline {
     blank_lines: Vec<bool>,
     source: String,
     quotes: usize,
-    lists: Lists,
-    admonitions: Vec<Admonition>,
     keeps_breaks: bool,
-}
-
-#[derive(Clone, Default)]
-struct Lists {
-    indents: Vec<usize>,
-    in_quote: usize,
-}
-
-impl Lists {
-    fn around(&self, prefix: &str) -> usize {
-        let indent = indent_in_quotes(prefix);
-        let inside = self.indents.iter().skip(self.in_quote);
-        self.in_quote + inside.take_while(|item| **item <= indent).count()
-    }
-}
-
-struct Admonition {
-    size: usize,
-    quotes: usize,
-    items: usize,
 }
 
 enum Nested {
@@ -778,38 +799,6 @@ fn stands_alone(paragraph: &Node) -> bool {
             .all(|child| markup(child) || is_blank_text(child))
 }
 
-fn width_from(start: usize, text: &str) -> usize {
-    text.chars().fold(start, |width, c| match c {
-        '\t' => width + 4 - width % 4,
-        _ => width + 1,
-    })
-}
-
-fn in_quotes(prefix: &str) -> &str {
-    prefix.rsplit_once('>').map_or(prefix, |(_, after)| {
-        after.strip_prefix(' ').unwrap_or(after)
-    })
-}
-
-fn indent_in_quotes(prefix: &str) -> usize {
-    width_from(0, in_quotes(prefix))
-}
-
-fn item_indent(prefix: &str, item: &str) -> usize {
-    let line = item.lines().next().unwrap_or_default();
-    let marker = line.split([' ', '\t']).next().unwrap_or_default();
-    let after = line.strip_prefix(marker).unwrap_or_default();
-    let content = after.trim_start_matches([' ', '\t']);
-    let marker = width_from(indent_in_quotes(prefix), marker);
-    let blank = after.strip_suffix(content).unwrap_or_default();
-    let start = width_from(marker, blank);
-    if content.is_empty() || start > marker + 4 {
-        marker + 1
-    } else {
-        start
-    }
-}
-
 fn is_blank_line(line: &str) -> bool {
     line.trim_matches([' ', '\t', '>']).is_empty()
 }
@@ -900,11 +889,18 @@ impl Outline {
 
     fn children(&mut self, node: &Node) {
         let mut below_table = false;
+        let mut below_paragraph = false;
         for child in node.children().into_iter().flatten() {
+            if below_paragraph && self.ends_no_paragraph(child) && !self.follows_blank_line(child) {
+                self.items
+                    .push(Item::Leaf("a line of the paragraph".to_owned()));
+            }
+            below_paragraph = matches!(child, Node::Paragraph(_));
             if below_table && matches!(child, Node::Paragraph(_)) && !self.follows_blank_line(child)
             {
+                let rows = self.text_of(child).map_or(0, |text| text.lines().count());
                 self.items
-                    .push(Item::Leaf("a line of the table".to_owned()));
+                    .push(Item::Leaf(format!("{rows} rows of the table")));
             }
             below_table = matches!(child, Node::Table(_));
             self.node(child);
@@ -948,87 +944,56 @@ impl Outline {
         self.items.push(Item::Close);
     }
 
-    fn contain(&mut self, node: &Node) {
-        let open = self.admonitions.len();
-        self.open(node, Item::Open(self.container(node)), true);
-        self.admonitions.truncate(open);
-    }
-
-    fn content_indent(&self, node: &Node) -> usize {
-        let before = self.before(node).unwrap_or_default();
-        if matches!(node, Node::ListItem(_)) {
-            item_indent(before, self.text_of(node).unwrap_or_default())
-        } else {
-            indent_in_quotes(before) + 4
-        }
-    }
-
-    fn before(&self, node: &Node) -> Option<&str> {
-        let before = self.source.get(..node.position()?.start.offset)?;
-        before.rsplit('\n').next()
-    }
-
     fn text_of(&self, node: &Node) -> Option<&str> {
         let position = node.position()?;
         self.source.get(position.start.offset..position.end.offset)
     }
 
-    fn markers(&mut self, block: &Node) -> bool {
-        let mut open = std::mem::take(&mut self.admonitions);
-        let text = self.text_of(block).unwrap_or_default();
-        let before = self.before(block).unwrap_or_default();
-        let depth = self.lists.indents.len();
-        let mut found = Vec::new();
-        for (index, line) in lines(text).enumerate() {
-            let prefix = if index == 0 { before } else { line.prefix };
-            let quotes = prefix.matches('>').count();
-            let items = if index == 0 {
-                depth
-            } else {
-                self.lists.around(prefix)
-            };
-            let ends_admonition = open
-                .iter()
-                .any(|admonition| admonition.quotes > quotes || admonition.items > items);
-            let Some((marker, name)) = line.marker else {
-                if ends_admonition {
-                    found.push(Item::Leaf("outside of the admonition".to_owned()));
-                }
-                continue;
-            };
-            match marker {
-                Marker::Open(size) => open.push(Admonition {
-                    size,
-                    quotes,
-                    items,
-                }),
-                Marker::Close(size) => {
-                    if let Some(closed) = open.iter().position(|open| open.size <= size) {
-                        open.truncate(closed);
-                    }
-                }
-                Marker::Colons | Marker::Alert => {}
-            }
-            found.push(Item::Marker {
-                marker,
-                name: name.to_owned(),
-                quotes,
-                is_outside: ends_admonition || matches!(marker, Marker::Open(_)) && items < depth,
-            });
+    fn ends_no_paragraph(&self, node: &Node) -> bool {
+        let Node::List(list) = node else {
+            return false;
+        };
+        let first = self
+            .text_of(node)
+            .and_then(|text| text.trim_start().lines().next());
+        list.start.is_some_and(|start| start != 1)
+            || first.is_none_or(|line| !line.trim_end().contains([' ', '\t']))
+    }
+
+    fn loses_a_tab(&self, fence: &Node, code: &str) -> bool {
+        let text = self.text_of(fence).unwrap_or_default();
+        if self.quotes > 0 || !text.contains('\t') {
+            return false;
         }
-        self.admonitions = open;
-        let has_markers = found.iter().any(|item| matches!(item, Item::Marker { .. }));
-        self.items.extend(found);
-        has_markers
+        let before = fence
+            .position()
+            .and_then(|position| self.source.get(..position.start.offset))
+            .and_then(|before| before.rsplit('\n').next())
+            .unwrap_or_default();
+        let column = width_from(0, before);
+        let indent = |line: &str, start| {
+            let blank = line.len() - line.trim_start_matches([' ', '\t']).len();
+            width_from(start, line.get(..blank).unwrap_or_default())
+        };
+        text.lines().skip(1).zip(code.lines()).any(|(line, read)| {
+            !line.trim().is_empty() && indent(line, 0).max(column) != indent(read, column)
+        })
+    }
+
+    fn is_alert(&self, node: &Node) -> bool {
+        matches!(node, Node::Paragraph(_))
+            && self
+                .text_of(node)
+                .and_then(|text| lines(text).next())
+                .and_then(|line| line.marker)
+                .is_some_and(|(marker, _)| marker == Marker::Alert)
     }
 
     fn node(&mut self, node: &Node) {
         let block = is_block(node);
         if block {
             self.edge();
-            self.keeps_breaks =
-                matches!(node, Node::Paragraph(_) | Node::Heading(_) | Node::Table(_))
-                    && self.markers(node);
+            self.keeps_breaks = self.is_alert(node);
             if self.is_outside_quote(node) {
                 self.items
                     .push(Item::Leaf("outside of the quote".to_owned()));
@@ -1063,6 +1028,10 @@ impl Outline {
                 self.leaf(format!("code {value}"));
             }
             Node::Code(fence) => {
+                if self.loses_a_tab(node, &fence.value) {
+                    self.items
+                        .push(Item::Leaf("a part of a tab in code".to_owned()));
+                }
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);
             }
             Node::MdxjsEsm(module) => {
@@ -1122,18 +1091,9 @@ impl Outline {
                 self.keeps_lines = outer;
             }
             Node::Blockquote(_) => {
-                let outer = std::mem::replace(&mut self.lists.in_quote, self.lists.indents.len());
                 self.quotes += 1;
-                self.contain(node);
+                self.open(node, Item::Open(self.container(node)), block);
                 self.quotes -= 1;
-                self.lists.in_quote = outer;
-            }
-            Node::ListItem(_) | Node::FootnoteDefinition(_) => {
-                let depth = self.lists.indents.len();
-                let indent = self.content_indent(node);
-                self.lists.indents.push(indent);
-                self.contain(node);
-                self.lists.indents.truncate(depth);
             }
             _ => self.open(node, Item::Open(self.container(node)), block),
         }

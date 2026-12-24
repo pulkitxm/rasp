@@ -1,0 +1,218 @@
+use oxc_formatter_markdown::mdx::{Marker, lines};
+
+pub(super) enum Line<'l> {
+    Plain,
+    Marker { before: String, text: &'l str },
+    Outside,
+}
+
+struct Open {
+    size: usize,
+    quotes: usize,
+    indent: usize,
+    column: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Admonitions {
+    open: Vec<Open>,
+    items: Vec<usize>,
+    quotes: usize,
+    is_below_text: bool,
+    is_unclear: bool,
+}
+
+struct Place<'l> {
+    prefix: &'l str,
+    content: &'l str,
+    quotes: usize,
+    indent: usize,
+}
+
+impl<'l> Place<'l> {
+    fn of(line: &'l str) -> Self {
+        let content = line.trim_start_matches([' ', '\t', '>']);
+        let prefix = line.strip_suffix(content).unwrap_or_default();
+        let inside = prefix.rsplit_once('>').map_or(prefix, |(_, after)| {
+            after.strip_prefix(' ').unwrap_or(after)
+        });
+        Self {
+            prefix,
+            content,
+            quotes: prefix.matches('>').count(),
+            indent: width_from(0, inside),
+        }
+    }
+}
+
+pub(super) fn width_from(start: usize, text: &str) -> usize {
+    text.chars().fold(start, |width, c| match c {
+        '\t' => width + 4 - width % 4,
+        _ => width + 1,
+    })
+}
+
+fn is_rule(text: &str) -> bool {
+    ['-', '*', '_'].iter().any(|mark| {
+        text.matches(*mark).count() >= 3 && text.chars().all(|c| c == *mark || c.is_whitespace())
+    })
+}
+
+fn item(text: &str, indent: usize) -> Option<(usize, &str)> {
+    let after = text.strip_prefix(['-', '*', '+']).or_else(|| {
+        let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        let digits = text.len() - after.len();
+        (1..=9)
+            .contains(&digits)
+            .then(|| after.strip_prefix(['.', ')']))
+            .flatten()
+    })?;
+    let content = after.trim_start();
+    if is_rule(text) || (content.len() == after.len() && !after.is_empty()) {
+        return None;
+    }
+    let marker = indent + text.len() - after.len();
+    let blank = after.strip_suffix(content).unwrap_or_default();
+    let start = width_from(marker, blank);
+    if content.is_empty() || start > marker + 4 {
+        Some((marker + 1, after.get(1..).unwrap_or_default()))
+    } else {
+        Some((start, content))
+    }
+}
+
+fn is_titled_in_place(before: &str) -> bool {
+    let after = before.trim_start_matches([' ', '>']);
+    let quotes = before.strip_suffix(after).unwrap_or_default();
+    after.trim_start_matches('\t').is_empty()
+        && !(quotes.contains('>') && quotes.starts_with(' '))
+        && !quotes.trim_end().contains("  ")
+}
+
+fn is_admonition(text: &str, name: &str, before: &str) -> bool {
+    let after = text
+        .trim_start_matches(':')
+        .strip_prefix(name)
+        .unwrap_or_default();
+    let title = after.trim();
+    if title.is_empty() {
+        true
+    } else if after.starts_with(['[', '{']) {
+        title.ends_with([']', '}'])
+    } else {
+        after.starts_with([' ', '\t']) && is_titled_in_place(before)
+    }
+}
+
+fn starts_with_text(text: &str) -> bool {
+    let bare = text.trim_start_matches(['*', '_', '~', '!']);
+    let is_code = bare.starts_with("import ") || bare.starts_with("export ");
+    let is_definition = bare.starts_with('[') && bare.contains("]:");
+    let is_markup = bare.starts_with(['{', '<']) && !text.trim_end().ends_with(['}', '>']);
+    let is_word = |c: char| c.is_alphabetic() || matches!(c, ':' | '[' | '"' | '\'' | '(' | '`');
+    is_markup || !is_code && !is_definition && bare.starts_with(is_word)
+}
+
+impl Admonitions {
+    fn closed_by(&self, place: &Place<'_>) -> Option<usize> {
+        let marker = lines(place.content).next()?.marker?.0;
+        let Marker::Close(closing) = marker else {
+            return None;
+        };
+        self.open.iter().position(|open| {
+            open.size <= closing && open.quotes == place.quotes && open.indent <= place.indent
+        })
+    }
+
+    pub(super) const fn is_unclear(&self) -> bool {
+        self.is_unclear
+    }
+
+    pub(super) fn ends_at(&self, line: &str) -> bool {
+        self.closed_by(&Place::of(line)).is_some()
+    }
+
+    fn leave(&mut self, place: &Place<'_>) -> bool {
+        if place.quotes != self.quotes {
+            self.items.clear();
+        }
+        self.items.retain(|item| *item <= place.indent);
+        let left = self.open.iter().position(|open| {
+            open.quotes > place.quotes
+                || (open.quotes == place.quotes && open.indent > place.indent)
+        });
+        if let Some(left) = left {
+            self.open.truncate(left);
+        }
+        left.is_some()
+    }
+
+    fn enter<'l>(&mut self, place: &Place<'l>) -> (&'l str, usize) {
+        let (mut text, mut quotes, mut indent) = (place.content, place.quotes, place.indent);
+        loop {
+            if let Some(after) = text.strip_prefix('>') {
+                self.items.clear();
+                quotes += 1;
+                text = after.trim_start();
+                let blank = after.strip_suffix(text).unwrap_or_default();
+                indent = width_from(0, blank.strip_prefix(' ').unwrap_or(blank));
+            } else if let Some((start, content)) = item(text, indent) {
+                self.is_unclear |= self
+                    .open
+                    .iter()
+                    .any(|open| open.quotes == quotes && open.column > indent);
+                self.items.push(start);
+                indent = start;
+                text = content;
+            } else {
+                break;
+            }
+        }
+        self.quotes = quotes;
+        (text, indent)
+    }
+
+    pub(super) fn read<'l>(&mut self, line: &'l str) -> Line<'l> {
+        let place = Place::of(line);
+        if place.content.trim().is_empty() {
+            self.is_below_text = false;
+            return Line::Plain;
+        }
+        let closed = self.closed_by(&place);
+        let is_below_text = std::mem::replace(&mut self.is_below_text, closed.is_none());
+        if let Some(closed) = closed {
+            let indent = self.open.get(closed).map_or(0, |open| open.indent);
+            self.open.truncate(closed);
+            self.items.retain(|item| *item <= indent);
+            let quotes = place.prefix.trim_end_matches([' ', '\t']);
+            let space = if quotes.is_empty() { "" } else { " " };
+            return Line::Marker {
+                before: format!("{quotes}{space}{}", " ".repeat(indent)),
+                text: place.content,
+            };
+        }
+        let is_outside = self.leave(&place);
+        let (text, column) = self.enter(&place);
+        let before = line.strip_suffix(text).unwrap_or_default();
+        if let Some((Marker::Open(size), name)) = lines(text).next().and_then(|line| line.marker)
+            && is_admonition(text, name, before)
+        {
+            self.is_below_text = false;
+            self.open.push(Open {
+                size,
+                quotes: self.quotes,
+                indent: self.items.last().copied().unwrap_or(0),
+                column,
+            });
+            return Line::Marker {
+                before: before.to_owned(),
+                text,
+            };
+        }
+        if is_outside && is_below_text && starts_with_text(text) {
+            Line::Outside
+        } else {
+            Line::Plain
+        }
+    }
+}

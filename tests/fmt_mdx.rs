@@ -99,7 +99,11 @@ fn formatted(text: &str) -> String {
 }
 
 fn assert_kept(text: &str, reason: &str) {
-    let dir = project(&[("page.mdx", text)]);
+    assert_kept_with("{}", text, reason);
+}
+
+fn assert_kept_with(config: &str, text: &str, reason: &str) {
+    let dir = project(&[(".prettierrc", config), ("page.mdx", text)]);
     for (args, code, end) in [
         (&["page.mdx"][..], 0, "so it was left unformatted"),
         (&["--no-cache", "page.mdx"], 0, "so it was left unformatted"),
@@ -489,6 +493,33 @@ fn an_expression_below_a_line_of_text_stays_whole() {
 }
 
 #[test]
+fn code_in_a_list_keeps_a_tab_that_stands_for_more_than_the_indent() {
+    assert_kept(
+        "1. Run:\n   ```sh\n\tnpm i\n   ```\n",
+        "change what MDX reads",
+    );
+    assert_eq!(
+        formatted("*  Run:\n\n   ```sh\n   npm i\n   \tx\n   ```\n"),
+        "- Run:\n\n  ```sh\n  npm i\n  \tx\n  ```\n"
+    );
+}
+
+#[test]
+fn text_below_a_table_wraps_into_no_new_row() {
+    assert_kept_with(
+        r#"{"proseWrap":"always","printWidth":24}"#,
+        "* a | b\n  -|-\n  `c` two three four five six seven\n",
+        "change what MDX reads",
+    );
+}
+
+#[test]
+fn a_lone_plus_below_a_line_break_is_no_list() {
+    assert_kept("*  x\n\na  \n+\n", "change what MDX reads");
+    assert_eq!(formatted("*  x\n\n+\n"), "- x\n\n*\n");
+}
+
+#[test]
 fn an_export_with_many_blank_lines_is_read_quickly() {
     let templates = "  `a\n\nb`,\n".repeat(1000);
     let text = format!("export const a = [\n{templates}];\n\n*  a\n");
@@ -644,10 +675,24 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
         "[^1]: a\n:::note\nb\n:::\n",
         "- :::note\n  a\n:::\n",
         "- :::note\n  a\nb\n  :::\n",
+        "- :::note\n  :::\n:::\n",
+        "*  x\n\n  - a\n   :::note\n",
+        "*  x\n\n:::note\n\n+\n     :::\n",
+        "- :::note\n  a\n<b>x</b> y\n",
+        "-\n  :::note Title\n  x\n  :::\n",
+        ":::tip *Title\nx*\n:::\n",
         "> :::note\n> a\nb\n> :::\n",
-        "*  x\n\n:::note\n\n| a | b |\n|--|--|\n| 1 | 2 |\n:::\n",
     ] {
         assert_kept(text, "change what MDX reads");
+    }
+    for (text, reason) in [
+        ("*  x\n\n:::note\n```js\nx\n:::\n", "inside of a code block"),
+        (
+            "x  y\n\n   :::note\n1. b\n\n\tc\n",
+            "left of the admonition",
+        ),
+    ] {
+        assert_kept(text, reason);
     }
 }
 
@@ -673,6 +718,16 @@ fn an_admonition_that_stays_in_its_block_is_formatted() {
             "{}",
             ":::note\n\n1. a\n   - b\n:::\n",
             ":::note\n\n1. a\n   - b\n     :::\n",
+        ),
+        (
+            "{}",
+            ":::note\n\n| a | b |\n|--|--|\n| 1 | 2 |\n:::\n",
+            ":::note\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n\n:::\n",
+        ),
+        (
+            "{}",
+            ":::note{.a #b}\n*  x\n:::\n",
+            ":::note{.a #b}\n\n- x\n  :::\n",
         ),
         (
             "{}",
