@@ -97,6 +97,7 @@ fn own_width(styles: &Styles, element: &ElementRef<'_>) -> f64 {
             let text: String = element.text().collect();
             longest(text.lines())
         }
+        _ if has(styles, element, "white-space", &["nowrap"]) => narrowest(styles, element),
         _ if is_a_row(styles, element) => row(styles, element),
         _ => {
             let breaks = ["overflow-wrap", "word-break", "word-wrap"]

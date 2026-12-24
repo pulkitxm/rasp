@@ -416,7 +416,7 @@ impl<'a> Doctor<'a> {
     }
 
     fn fits_a_phone(&self) -> bool {
-        const PHONE: f64 = 412.0;
+        const PHONE: f64 = 360.0;
         let styles = &self.entry.page.styles;
         let fluid = styles.are_fluid();
         if !fluid && !styles.are_none() {

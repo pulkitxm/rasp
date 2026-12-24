@@ -4823,6 +4823,11 @@ fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
         ),
         (format!("{phone}<nav>{links}</nav>"), false),
         (
+            format!("<nav style=\"white-space:nowrap\">{links}</nav>"),
+            false,
+        ),
+        ("<div style=\"width:380px\">x</div>".to_owned(), false),
+        (
             format!("{phone}<nav style=\"flex-wrap:wrap\">{links}</nav>"),
             true,
         ),
