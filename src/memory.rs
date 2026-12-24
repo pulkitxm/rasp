@@ -229,9 +229,11 @@ impl Memory {
     }
 
     pub(crate) fn rests(&self) -> bool {
-        self.record()
-            .and_then(|record| std::fs::metadata(record).ok())
-            .is_some_and(|meta| meta.len() == 0)
+        matches!(self.command, Command::Lint)
+            && self
+                .record()
+                .and_then(|record| std::fs::metadata(record).ok())
+                .is_some_and(|meta| meta.len() == 0)
     }
 
     pub(crate) fn rest_unless(&self, ruff_runs: bool) {

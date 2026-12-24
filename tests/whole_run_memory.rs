@@ -490,7 +490,17 @@ fn lint_only_follows_the_files_of_a_project_once_python_appears() {
     assert_eq!(every_answer(&place, true), found);
 
     std::fs::remove_file(place.at("work/app/unused.py")).unwrap();
-    assert_eq!(every_answer(&place, true), fresh);
+    std::fs::remove_file(place.at("work/script.js")).unwrap();
+    place.write("work/hello.sh", "#!/bin/sh\necho hello\n");
+    std::thread::sleep(SETTLED);
+    let shell = every_answer(&place, false);
+    assert_eq!(every_answer(&place, true), shell);
+    assert_eq!(empty(), [false, true]);
+
+    for (record, _) in place.records() {
+        std::fs::write(record, "").unwrap();
+    }
+    assert_eq!(every_answer(&place, true), shell);
     assert_eq!(empty(), [false, true]);
 }
 

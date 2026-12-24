@@ -1589,9 +1589,6 @@ fn engine_reports(
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }
     }
-    if let Some(memory) = &setup.memory {
-        memory.rest_unless(!matches!(ruff, Python::Nothing));
-    }
     let mut recall = None;
     let (python_code, python) = match ruff {
         Python::Nothing => (0, None),
@@ -2005,6 +2002,9 @@ fn lint_with(
     script: Option<oxlint::Invocation>,
     to_file: Option<(PathBuf, Format)>,
 ) -> Result<ExitCode> {
+    if let Some(memory) = &setup.memory {
+        memory.rest_unless(ruff.is_some());
+    }
     if let Some((path, format)) =
         to_file.filter(|_| ruff.as_ref().is_none_or(|python| !python.standalone))
     {
