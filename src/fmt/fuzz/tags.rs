@@ -892,6 +892,11 @@ impl Walk {
         }
         for (name, value) in attributes {
             unit.push(' ');
+            if name.starts_with("//") || name.starts_with("/*") {
+                let words: Vec<&str> = name.split_whitespace().collect();
+                unit.push_str(&words.join(" "));
+                continue;
+            }
             unit.push_str(&attribute(self.dialect, &self.name(name), *value));
         }
         unit.push('>');
@@ -910,7 +915,8 @@ impl Walk {
             Display::InlineBlock => self.visible(false, unit, true),
             Display::Block => self.visible(true, unit, true),
         }
-        if tag.closed && !VOID.contains(&name.as_str()) {
+        let closed = tag.closed && self.dialect != Dialect::Html;
+        if closed && !VOID.contains(&name.as_str()) {
             self.end(&name);
         } else if !tag.closed && !VOID.contains(&name.as_str()) {
             self.open.push(name);
