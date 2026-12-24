@@ -522,9 +522,21 @@ fn a_header_filter_sees_a_found_folder_as_written() {
         ("inc/h.h", header),
         (
             ".clang-tidy",
-            b"Checks: bugprone-*\nHeaderFilterRegex: '^inc/'\n",
+            b"Checks: bugprone-*\nHeaderFilterRegex: '^inc[/\\\\]'\n",
         ),
     ]);
     let linted = lint(&root, &["src/a.c"], None);
     assert_eq!(linted.lines(RULE, "inc/h.h"), [1]);
+}
+
+#[test]
+fn an_objective_c_header_without_its_framework_is_not_read_as_objective_cpp() {
+    let header = b"#import <Own/Missing.h>\n#ifndef __cplusplus\n#define _OWN_CAST(type, expr) expr\n#endif\n@interface A\n- (int)a;\n@end\n";
+    let (_dir, root) = project(&[("a.h", header), ("b.mm", b"int b;\n")]);
+    let linted = lint(&root, &["a.h"], None);
+    assert_eq!(linted.errors().len(), 1, "{:?}", linted.found);
+    assert_eq!(
+        linted.lines("clang-tidy/bugprone-reserved-identifier", "a.h"),
+        [3]
+    );
 }
