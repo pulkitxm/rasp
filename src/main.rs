@@ -94,7 +94,7 @@ fn main() -> ExitCode {
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

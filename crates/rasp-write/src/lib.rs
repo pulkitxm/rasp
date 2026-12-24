@@ -33,6 +33,7 @@ pub use crate::writers::{Unsaved, Writers};
 
 const PREFIX: &str = ".rasp-";
 const SUFFIX: &str = ".tmp";
+const RANDOM: usize = 6;
 const FORGOTTEN: Duration = Duration::from_mins(10);
 
 const TRIES: usize = 4;
@@ -101,7 +102,18 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), true)
+    put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
+}
+
+static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn note_unsaved(path: &Path) {
+    let mut unsaved = UNSAVED.lock().unwrap_or_else(PoisonError::into_inner);
+    _ = unsaved.insert(path.to_path_buf());
+}
+
+pub fn unsaved() -> BTreeSet<PathBuf> {
+    std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
@@ -150,7 +162,7 @@ fn copy_to_new(from: &Path, to: &Path) -> io::Result<()> {
     if !found.is_file() {
         return Err(ErrorKind::CrossesDevices.into());
     }
-    let mut copy = beside(parent(to), |_| {})?;
+    let mut copy = beside(parent(to), |options| permit(options, 0o600))?;
     platform::copy_whole(from, copy.path())?;
     copy.as_file().set_len(0)?;
     _ = io::copy(&mut File::open(from)?, copy.as_file_mut())?;
@@ -325,7 +337,7 @@ fn is_draft(name: &str) -> bool {
 }
 
 fn is_random(name: &str) -> bool {
-    name.len() == 6 && name.bytes().all(|b| b.is_ascii_alphanumeric())
+    name.len() == RANDOM && name.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 fn clear(folder: &Path) {
@@ -352,7 +364,7 @@ pub fn forget(staged: &Path) {
     let old =
         std::fs::symlink_metadata(staged).is_ok_and(|found| found.is_file() && is_old(&found));
     if old {
-        drop(std::fs::remove_file(staged));
+        _ = leftover::settle(staged);
     }
 }
 

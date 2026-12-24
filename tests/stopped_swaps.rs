@@ -42,10 +42,14 @@ impl Project {
     }
 
     fn paused(&self, points: &[&str]) -> Child {
+        self.paused_in(&["fmt", "."], points)
+    }
+
+    fn paused_in(&self, args: &[&str], points: &[&str]) -> Child {
         for point in points {
             fs::write(self.beside.path().join(point), "").unwrap();
         }
-        self.command(&["fmt", "."])
+        self.command(args)
             .env("RASP_PAUSE_SAVES", self.beside.path())
             .spawn()
             .unwrap()
@@ -151,4 +155,47 @@ fn a_second_run_leaves_a_text_alone_that_the_first_took_out() {
         let text = &texts[0].1;
         assert_eq!(text, edit.unwrap_or("const a = { x: 1 };\n"), "{said}");
     }
+}
+
+#[test]
+fn a_fix_that_was_not_saved_is_named_when_nobody_reads_the_output() {
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let project = Project::new(true);
+        fs::remove_file(project.file()).unwrap();
+        let file = project.root.path().join("b.py");
+        fs::write(&file, "import os\nx  = 1\n").unwrap();
+        let mut run = project.paused_in(args, &["checked"]);
+        drop(run.stdout.take());
+        let checked = project.wait("checked");
+        fs::write(&file, EDIT).unwrap();
+        fs::remove_file(checked).unwrap();
+        let output = run.wait_with_output().unwrap();
+        let said = said(&output);
+        assert!(!output.status.success(), "{args:?}: {said}");
+        assert!(said.contains("b.py"), "{args:?}: {said}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), EDIT);
+    }
+}
+
+#[test]
+fn a_merged_catalog_goes_to_a_pipe_or_a_device() {
+    let project = Project::new(true);
+    let root = project.root.path();
+    fs::create_dir_all(root.join("messages/en")).unwrap();
+    fs::write(root.join("messages/en/a.json"), "{ \"b\": \"c\" }\n").unwrap();
+    let merge = |out: &str| {
+        let args = ["i18n", "merge", "messages/en", "--out", out];
+        project.command(&args).output().unwrap()
+    };
+    let output = merge("/dev/null");
+    assert!(output.status.success(), "{}", said(&output));
+    let pipe = project.beside.path().join("pipe");
+    nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let reader = std::thread::spawn({
+        let pipe = pipe.clone();
+        move || fs::read_to_string(pipe).unwrap()
+    });
+    let output = merge(pipe.to_str().unwrap());
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(reader.join().unwrap().contains("\"c\""));
 }

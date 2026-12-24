@@ -52,8 +52,25 @@ fn is_known(path: &Path) -> bool {
         })
 }
 
+fn has_partner(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    let Some(run) = name.and_then(|name| name.get(..PREFIX.len() + crate::RANDOM)) else {
+        return false;
+    };
+    std::fs::read_dir(crate::parent(path))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .any(|other| other.starts_with(run) && Some(&*other) != name && crate::is_staged(&other))
+}
+
 pub(crate) fn settle(path: &Path) -> bool {
-    if is_known(path) {
+    let is_draft = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(crate::is_draft);
+    if !has_partner(path) && (is_draft || is_known(path)) {
         match std::fs::remove_file(path) {
             Ok(()) => return true,
             Err(error) => return error.kind() == ErrorKind::NotFound,
@@ -62,34 +79,41 @@ pub(crate) fn settle(path: &Path) -> bool {
     if std::fs::symlink_metadata(path).is_err() {
         return true;
     }
-    _ = left().insert(path.to_path_buf());
+    if !is_draft {
+        _ = left().insert(path.to_path_buf());
+    }
     false
 }
 
-#[cfg(unix)]
 pub(crate) fn forget(path: &Path) {
+    if is_abandoned(path) || !is_known(path) || has_partner(path) {
+        _ = settle(path);
+    }
+}
+
+#[cfg(unix)]
+fn is_abandoned(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |now| now.as_secs().cast_signed());
-    let is_abandoned = std::fs::symlink_metadata(path)
-        .is_ok_and(|found| now - found.ctime() > crate::FORGOTTEN.as_secs().cast_signed());
-    if is_abandoned {
-        _ = settle(path);
-    }
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|found| now - found.ctime() > crate::FORGOTTEN.as_secs().cast_signed())
 }
 
 #[cfg(not(unix))]
-pub(crate) const fn forget(_: &Path) {}
+const fn is_abandoned(_: &Path) -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{is_leftover, left_texts, name, settle};
+    use super::{is_leftover, left, name, settle};
 
     #[test]
     fn only_a_text_that_rasp_knows_is_removed() {
@@ -101,14 +125,44 @@ mod tests {
             assert_eq!(settle(&old), is_removed, "{text}");
             assert_eq!(old.exists(), !is_removed, "{text}");
         }
-        assert!(left_texts().contains(&old));
-        let any = name(&staged, None, b"written");
+        assert!(left().remove(&old));
+        let any = name(&folder.path().join(".rasp-000001.tmp"), None, b"written");
         fs::write(&any, "an old report").unwrap();
         assert!(settle(&any));
-        let unmarked = folder.path().join(".rasp-aB3xY9.old");
+        let unmarked = folder.path().join(".rasp-000002.old");
         fs::write(&unmarked, "read").unwrap();
         assert!(!settle(&unmarked));
-        assert!(left_texts().contains(&unmarked));
+        assert!(left().remove(&unmarked));
+    }
+
+    #[test]
+    fn a_swap_that_ended_between_its_two_steps_keeps_both_texts() {
+        let folder = tempfile::tempdir().unwrap();
+        let staged = folder.path().join(".rasp-aB3xY9.tmp");
+        let old = name(&staged, Some(b"read"), b"written");
+        fs::write(&staged, "written").unwrap();
+        fs::write(&old, "read").unwrap();
+        for _ in 0..2 {
+            for path in [&old, &staged] {
+                assert!(!settle(path));
+            }
+            assert!(left().remove(&old));
+        }
+        super::forget(&old);
+        assert!(left().remove(&old));
+        fs::remove_file(&staged).unwrap();
+        super::forget(&old);
+        assert!(old.exists() && !left().remove(&old));
+        assert!(settle(&old));
+    }
+
+    #[test]
+    fn a_text_of_the_user_beside_a_file_is_named_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let old = name(&folder.path().join(".rasp-aB3xY9.tmp"), Some(b"a"), b"b");
+        fs::write(&old, "typed").unwrap();
+        super::forget(&old);
+        assert!(old.exists() && left().remove(&old));
     }
 
     #[test]

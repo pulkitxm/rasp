@@ -157,6 +157,7 @@ impl Desk {
     }
 
     fn fail(&self, job: Job, error: io::Error) {
+        crate::note_unsaved(&job.path);
         lock(&self.unsaved).push(Unsaved {
             path: job.path,
             error,

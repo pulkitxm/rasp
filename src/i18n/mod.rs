@@ -720,7 +720,13 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         },
         |p| std::env::current_dir().map_or_else(|_| p.clone(), |c| c.join(&p)),
     );
-    let before = crate::write::text_before(&out_path);
+    let is_stream = std::fs::metadata(&out_path).is_ok_and(|found| !found.is_file());
+    let before = if is_stream || args.dry_run {
+        None
+    } else {
+        crate::write::text_before(&out_path)
+            .with_context(|| format!("cannot read {}", out_path.display()))?
+    };
     let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
     let text = write::json_string(&merged, &indent)?;
     let mut out = std::io::stdout().lock();
@@ -729,9 +735,12 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         crate::footer::say_beside_data("Merged the catalog");
     } else {
         crate::footer::say("Merged the catalog");
-        let before = before.with_context(|| format!("cannot read {}", out_path.display()))?;
-        crate::write::amend(&out_path, before.as_deref(), &text)
-            .with_context(|| format!("cannot write {}", out_path.display()))?;
+        if is_stream {
+            crate::write::replace(&out_path, text)
+        } else {
+            crate::write::amend(&out_path, before.as_deref(), &text)
+        }
+        .with_context(|| format!("cannot write {}", out_path.display()))?;
         writeln!(
             out,
             "{} merged into {}",

@@ -183,13 +183,7 @@ fn empty(folder: &Path) -> bool {
         } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             empty(&path) && is_removed(std::fs::remove_dir(path))
         } else {
-            name.to_str().is_some_and(|name| {
-                if crate::leftover::is_leftover(name) {
-                    crate::leftover::settle(&path)
-                } else {
-                    crate::is_draft(name) && is_removed(std::fs::remove_file(&path))
-                }
-            })
+            name.to_str().is_some_and(crate::is_staged) && crate::leftover::settle(&path)
         };
         kept += usize::from(!removed);
     }

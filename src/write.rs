@@ -1,5 +1,6 @@
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 pub(crate) use rasp_write::{Writers, changed};
 
@@ -94,6 +95,18 @@ impl Seen {
 
 fn digest(text: &[u8]) -> u64 {
     twox_hash::XxHash3_64::oneshot(text)
+}
+
+pub(crate) fn name_unsaved() -> ExitCode {
+    let unsaved = rasp_write::unsaved();
+    for path in &unsaved {
+        drop(writeln!(
+            io::stderr().lock(),
+            "rasp: {} could not be saved; run rasp again",
+            path.display()
+        ));
+    }
+    ExitCode::from(if unsaved.is_empty() { 0 } else { 2 })
 }
 
 pub(crate) fn name_left_texts() {
