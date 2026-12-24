@@ -1573,6 +1573,20 @@ fn sql_that_does_not_parse_is_left_alone_with_a_reason() {
 }
 
 #[test]
+fn the_dialect_of_unsaved_sql_comes_from_its_own_text_and_not_from_the_old_file() {
+    let text = "cluster  t using i;\n";
+    let answers = ["CREATE EXTENSION hstore;\n", text].map(|saved| {
+        let dir = project(&[("a.sql", saved)]);
+        let path = dir.path().join("a.sql");
+        let mut client = Client::start(dir.path(), &json!({}));
+        client.open(&path, text);
+        let found = client.published(&path, 1);
+        (json!(found), client.format(&path))
+    });
+    assert_eq!(answers[0], answers[1]);
+}
+
+#[test]
 fn a_reused_or_untitled_document_starts_clean() {
     let dir = project(&[("a.py", "x = 1\n")]);
     let path = dir.path().join("a.py");
