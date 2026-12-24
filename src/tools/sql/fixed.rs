@@ -293,10 +293,8 @@ impl Setup {
             && !(self.syntax().is_ambiguous() && text.contains('\\'))
     }
 
-    pub(super) fn needs_the_whole_file(&self, text: &str) -> bool {
+    pub(super) fn needs_the_whole_file(&self) -> bool {
         config::only_the_parser_chose(&self.config)
-            || ((config::has_no_dialect(&self.config) || config::is_guess(&self.config))
-                && text.contains('#'))
     }
 
     fn fix_and_look(&self, path: &Path, piece: Piece<'_>) -> Result<(Rewritten, SeenCases)> {

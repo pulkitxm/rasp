@@ -605,13 +605,15 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   another query. A type in mixed case, such as `String`, and `UUID` keep their case,
   because ClickHouse knows them in that case alone.
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
-  `#` are operators, and in T-SQL `#t` is a table. sqruff neither checks nor formats the
-  rest of such a line as `ansi`. Without a set dialect, rasp lets the project decide what
-  a `#` is. `#>> '{a}'` and `#> ARRAY['a']` are always operators. Where nothing decides and
-  both Postgres and MySQL can read the file, it is named as one that could not be checked,
-  and it is not changed. The same holds for each `#` inside a statement where a setting or
-  a name shows Postgres or T-SQL and their grammar cannot read it. sqruff cannot read the
-  operator `#` of Postgres, so `SELECT a # b` is such a case.
+  `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
+  `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
+  dialect, rasp lets the project decide what a `#` is. `#>> '{a}'` and `#> ARRAY['a']`
+  are always operators. Where nothing decides and both Postgres and MySQL can read the
+  file, it is named as one that could not be checked, and it is not changed. The same
+  holds for each `#` inside a statement where a setting or a name shows a database
+  without such comments, which is any but MySQL, MariaDB, Doris, StarRocks, BigQuery,
+  Snowflake and ClickHouse, and where its grammar cannot read the `#`. sqruff cannot
+  read the operator `#` of Postgres, so `SELECT a # b` is such a case.
 - Where the SQL or the project points to Postgres, no fix moves text over a `#`.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and

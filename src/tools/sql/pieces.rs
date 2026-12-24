@@ -19,8 +19,7 @@ pub(super) fn format(path: &Path, settings: &Settings, text: &str) -> Result<Rew
     if !setup.formats_by_piece(text) {
         return setup.fix(path, text);
     }
-    if setup.needs_the_whole_file(text)
-        && !setup.reads(path, text.trim_start_matches(BYTE_ORDER_MARK))
+    if setup.needs_the_whole_file() && !setup.reads(path, text.trim_start_matches(BYTE_ORDER_MARK))
     {
         return setup.fix(path, text);
     }

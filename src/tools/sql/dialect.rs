@@ -408,6 +408,17 @@ fn place(file: &Path) -> (PathBuf, Project) {
     (file, project)
 }
 
+const WITH_HASH_COMMENTS: &[DialectKind] = &[
+    DialectKind::Ansi,
+    DialectKind::Mysql,
+    DialectKind::Mariadb,
+    DialectKind::Doris,
+    DialectKind::Starrocks,
+    DialectKind::Bigquery,
+    DialectKind::Snowflake,
+    DialectKind::Clickhouse,
+];
+
 const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
 
 pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -> Option<String> {
@@ -418,10 +429,14 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     }
     configure(dialect);
     let (_, project) = place(&folder.join("a.sql"));
-    let above = dunce::simplified(folder).ancestors().skip(1);
-    let above: Vec<_> = above
-        .take_while(|above| above.starts_with(&project.top))
-        .flat_map(|above| IGNORE_FILES.map(|name| project::config(&above.join(name))))
+    let folders: BTreeSet<_> = files
+        .iter()
+        .flat_map(|(_, file)| dunce::simplified(file).ancestors().skip(1))
+        .filter(|folder| folder.starts_with(&project.top))
+        .collect();
+    let ignored: Vec<_> = folders
+        .into_iter()
+        .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
         .collect();
     let settings: BTreeMap<_, _> = files
         .iter()
@@ -441,12 +456,12 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
         .values()
         .map(|settings| settings.as_ref().map(config::sorted))
         .collect();
-    Some(format!("{above:?}\n{settings:?}\n{signs}"))
+    Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
 }
 
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
-    let known = [DialectKind::Postgres, DialectKind::Tsql];
-    signs.names_a_database && signs.shown.is_some_and(|shown| known.contains(&shown))
+    let shown = signs.shown.filter(|_| signs.names_a_database);
+    shown.is_some_and(|shown| !WITH_HASH_COMMENTS.contains(&shown))
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {

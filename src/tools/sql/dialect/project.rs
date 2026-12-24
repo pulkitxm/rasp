@@ -190,11 +190,33 @@ fn nests_deeply(text: &str) -> bool {
 }
 
 fn aliases(text: &str) -> usize {
-    let starts = |byte: &u8| byte.is_ascii_whitespace() || b"[,{:".contains(byte);
-    let pairs = text.as_bytes().windows(2);
-    pairs
-        .filter(|pair| matches!(pair, [before, b'*'] if starts(before)))
-        .count()
+    let starts = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
+    let names = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    text.lines()
+        .map(|line| {
+            let code = without_a_comment(line).as_bytes();
+            let stars = memchr::memchr_iter(b'*', code);
+            stars
+                .filter(|at| {
+                    let before = at.checked_sub(1).and_then(|before| code.get(before));
+                    before.is_none_or(|before| starts(*before))
+                        && code.get(at + 1).is_some_and(|next| names(*next))
+                })
+                .count()
+        })
+        .sum()
+}
+
+fn without_a_comment(line: &str) -> &str {
+    if line.contains(['"', '\'', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        return line;
+    }
+    let comment = line.char_indices().find(|(at, letter)| {
+        let before = line.get(..*at).unwrap_or_default();
+        *letter == '#' && (before.is_empty() || before.ends_with(char::is_whitespace))
+    });
+    let end = comment.map_or(line.len(), |(at, _)| at);
+    line.get(..end).unwrap_or(line)
 }
 
 fn repeats_too_much(text: &str) -> bool {

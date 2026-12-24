@@ -2850,3 +2850,86 @@ fn a_merge_that_is_no_map_leaves_the_rest_of_sqlc() {
         "{said}"
     );
 }
+
+#[test]
+fn a_long_dump_with_a_hash_is_read_as_fast_as_one_without() {
+    let rows = |start: &str, table: &str| {
+        let row = format!("INSERT INTO {table} (a, b) VALUES (1, 'x1');\n");
+        format!("{start}{}", row.repeat(2_000))
+    };
+    let plain = rows("INSERT INTO t (a, b) VALUES (1, '#fff');\n", "t");
+    let dump = rows("# dump of `t`\n", "`t`");
+    for (at, text) in [("a.sql", plain), ("mysql/a.sql", dump)] {
+        let dir = project(&[(at, &text)]);
+        let output = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(output.status.code(), Some(0), "{at}: {output:?}");
+    }
+}
+
+#[test]
+fn a_hash_hides_no_sql_of_a_database_without_such_comments() {
+    for name in [
+        "oracle",
+        "db2",
+        "greenplum",
+        "redshift",
+        "duckdb",
+        "sqlite",
+        "trino",
+    ] {
+        let text = "SELECT a.b # c garbage here (((\nFROM a;\n";
+        let at = format!("{name}/a.sql");
+        let dir = project(&[
+            (&at, text),
+            ("dbt_project.yml", "name: a\nprofile: a\n"),
+            (
+                "profiles.yml",
+                &format!("a:\n  target: b\n  outputs:\n    b:\n      type: {name}\n"),
+            ),
+        ]);
+        assert_eq!(unread(dir.path()).len(), 1, "{name}");
+        let output = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_ne!(output.status.code(), Some(0), "{name}: {output:?}");
+    }
+    for name in ["mysql", "mariadb", "bigquery"] {
+        let at = format!("{name}/a.sql");
+        let dir = project(&[(&at, "# a note\nSELECT a # another (\nFROM t;\n")]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_follows_ignore_files_outside_its_inputs() {
+    for ignored in [".sqlfluffignore", ".sqruffignore", "pkg/.sqlfluffignore"] {
+        let name = if ignored.starts_with("pkg") {
+            "a.sql\n"
+        } else {
+            "pkg/a.sql\n"
+        };
+        let dir = project(&[
+            (
+                "rasp.toml",
+                "[tasks.l]\nstep = \"lint\"\ninputs = [\"pkg/**/*.sql\"]\n",
+            ),
+            ("pkg/a.sql", "SELECT (;\n"),
+            (ignored, name),
+        ]);
+        let run = || rasp(dir.path(), &["run", "l"]);
+        assert!(run().status.success(), "{ignored}");
+        std::fs::remove_file(dir.path().join(ignored)).unwrap();
+        assert!(!run().status.success(), "{ignored}");
+    }
+}
+
+#[test]
+fn stars_in_the_comments_of_a_config_are_no_aliases() {
+    let notes = "#  * one of the notes\n".repeat(9);
+    let notes = format!("{notes}{}", "  # *two of them\n".repeat(9));
+    let sqlc =
+        format!("{notes}version: '2'\nsql:\n- engine: mysql # *none\n  schema: s\n  queries: q\n");
+    chosen(
+        &[("sqlc.yaml", &sqlc), ("q/a.sql", MYSQL)],
+        "mysql",
+        "sqlc.yaml",
+    );
+}
