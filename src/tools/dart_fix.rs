@@ -302,10 +302,22 @@ fn knows(dir: &Path, package: &str) -> bool {
         .is_some_and(|config| config.packages.iter().any(|found| found.name == package))
 }
 
-fn missing(package: &Path) -> Option<&'static str> {
+fn pubspec(package: &Path) -> Option<Pubspec> {
     let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
-    let pubspec: Pubspec = serde_yaml_ng::from_str(&text).unwrap_or_default();
-    if package.ancestors().any(|dir| knows(dir, &pubspec.name)) {
+    Some(serde_yaml_ng::from_str(&text).unwrap_or_default())
+}
+
+fn known(package: &Path, pubspec: &Pubspec) -> bool {
+    package.ancestors().any(|dir| knows(dir, &pubspec.name))
+}
+
+pub(super) fn installed(package: &Path) -> bool {
+    pubspec(package).is_some_and(|pubspec| known(package, &pubspec))
+}
+
+fn missing(package: &Path) -> Option<&'static str> {
+    let pubspec = pubspec(package)?;
+    if known(package, &pubspec) {
         return None;
     }
     let dependencies: serde_yaml_ng::Mapping = pubspec

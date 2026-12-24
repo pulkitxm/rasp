@@ -396,51 +396,33 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
     assert_eq!(rasp_findings(&root, &dart), want);
 }
 
-#[cfg(unix)]
 #[test]
-fn lint_analyzes_a_package_without_the_packages_inside_it() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
-    for (rel, text) in [
-        ("pubspec.yaml", pubspec),
-        ("bin/tool/run.dart", ""),
-        ("packages/shared.dart", ""),
-        ("packages/one/pubspec.yaml", pubspec),
-        ("packages/one/lib/src/one.dart", ""),
-        ("packages/one/test/one.dart", ""),
+fn lint_skips_the_files_dart_analyze_skips_beside_a_nested_package() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let wrong = "int count = \"x\";\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        ("analysis_options.yaml", "include: shared.yaml\n"),
         (
-            "fake-dart",
-            "#!/bin/sh\nshift 2\nprintf '%s\\n' \"$@\" >> \"$PWD/asked\"\n",
+            "shared.yaml",
+            "analyzer:\n  exclude:\n    - test/made.dart\n",
         ),
-    ] {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-    let fake = root.join("fake-dart");
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    drop(rasp(&root, &fake, &["lint", "."]));
-    let asked = std::fs::read_to_string(root.join("asked")).unwrap();
-    let mut asked: Vec<&str> = asked
-        .lines()
-        .map(|line| {
-            line.strip_prefix(root.to_str().unwrap())
-                .unwrap()
-                .trim_start_matches('/')
-        })
-        .collect();
-    asked.sort_unstable();
-    assert_eq!(
-        asked,
-        [
-            "bin",
-            "packages/one",
-            "packages/shared.dart",
-            "pubspec.yaml"
-        ]
+        ("lib/main.dart", wrong),
+        ("test/made.dart", wrong),
+        ("test/fixtures/one/pubspec.yaml", PUBSPEC),
+        ("test/fixtures/one/lib/one.dart", wrong),
+        (".hidden/main.dart", wrong),
+    ]);
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["lib/main.dart", "test/fixtures/one/lib/one.dart"]),
+        "{want:?}"
     );
+    assert_eq!(rasp_findings(&root, &dart), want);
 }
 
 #[test]
@@ -1015,4 +997,47 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         std::fs::write(root.join("rasp.toml"), "").unwrap();
     }
+}
+
+#[test]
+fn rules_that_only_a_nested_package_misses_give_a_warning_and_no_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let named = |name: &str| PUBSPEC.replace("demo", name);
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        (
+            ".dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"},{"name":"member","rootUri":"../member/","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        ("lib/a.dart", "int one() => 1;\n"),
+        ("tool/pubspec.yaml", &named("tool")),
+        (
+            "tool/analysis_options.yaml",
+            "include: package:lints/recommended.yaml\n",
+        ),
+        ("tool/lib/b.dart", "int two() => 2;\n"),
+        ("member/pubspec.yaml", &named("member")),
+        ("member/lib/c.dart", "int three() => 3;\n"),
+    ]);
+    let output = rasp(&root, &dart, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("tool/analysis_options.yaml includes the rules of a package"),
+        "{stderr}"
+    );
+    std::fs::write(
+        root.join("member/analysis_options.yaml"),
+        "include: package:lints/recommended.yaml\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &dart, &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stdout.contains("member/analysis_options.yaml") && !stdout.contains("tool/"),
+        "{stdout}"
+    );
 }
