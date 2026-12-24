@@ -1,8 +1,7 @@
-use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use oxc_allocator::Allocator;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter::{
@@ -27,6 +26,7 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+use super::depth::{Syntax, is_too_deep};
 use super::options::Options;
 use super::template;
 
@@ -46,32 +46,81 @@ impl Language {
     pub(crate) fn embedded(name: &str) -> Option<Self> {
         let js = |ext| SourceType::from_extension(ext).ok().map(Self::Js);
         Some(match name {
-            "javascript" | "js" | "node" | "es" | "es6" | "jsm" | "wxs" => return js("js"),
+            "javascript" | "js" | "node" | "_js" | "bones" | "es" | "es6" | "gs" | "jake"
+            | "jsb" | "jscad" | "jsfl" | "jslib" | "jsm" | "jspre" | "jss" | "njs" | "pac"
+            | "sjs" | "ssjs" | "xsjs" | "xsjslib" | "start.frag" | "end.frag" | "wxs" => {
+                return js("js");
+            }
             "jsx" => return js("jsx"),
             "typescript" | "ts" | "angular-ts" => return js("ts"),
             "tsx" | "typescriptreact" => return js("tsx"),
-            "json" | "webmanifest" => Self::Json(JsonVariant::Json),
-            "geojson" | "importmap" | "topojson" => Self::Json(JsonVariant::JsonStringify),
-            "jsonc" => Self::Json(JsonVariant::Jsonc),
+            "json.stringify" | "geojson" | "jsonl" | "sarif" | "topojson" | "importmap" => {
+                Self::Json(JsonVariant::JsonStringify)
+            }
+            "json" | "4DForm" | "4DProject" | "avsc" | "gltf" | "har" | "ice"
+            | "JSON-tmLanguage" | "json.example" | "mcmeta" | "slnlaunch" | "tact" | "tfstate"
+            | "tfstate.backup" | "webapp" | "webmanifest" | "yy" | "yyp" => {
+                Self::Json(JsonVariant::Json)
+            }
+            "jsonc"
+            | "code-snippets"
+            | "code-workspace"
+            | "hujson"
+            | "sublime-build"
+            | "sublime-color-scheme"
+            | "sublime-commands"
+            | "sublime-completions"
+            | "sublime-keymap"
+            | "sublime-macro"
+            | "sublime-menu"
+            | "sublime-mousemap"
+            | "sublime-project"
+            | "sublime-settings"
+            | "sublime-theme"
+            | "sublime-workspace"
+            | "sublime_metrics"
+            | "sublime_session" => Self::Json(JsonVariant::Jsonc),
             "json5" => Self::Json(JsonVariant::Json5),
-            "css" | "pcss" | "postcss" | "wxss" => Self::Css(CssVariant::Css),
+            "css" | "postcss" | "pcss" | "wxss" => Self::Css(CssVariant::Css),
             "scss" => Self::Css(CssVariant::Scss),
-            "less" => Self::Css(CssVariant::Less),
-            "yaml" | "yml" => Self::Yaml,
-            "markdown" | "md" => Self::Markdown,
+            "less" | "less-css" => Self::Css(CssVariant::Less),
+            "yaml" | "yml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax"
+            | "yaml-tmlanguage" | "yaml.sed" | "yml.mysql" => Self::Yaml,
+            "markdown" | "md" | "pandoc" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn"
+            | "mkdown" | "ronn" | "scd" | "workbook" => Self::Markdown,
             "graphql" | "gql" | "graphqls" => Self::Graphql,
-            "html" | "htm" => Self::Html(HtmlishVariant::Html),
-            "angular-html" | "angular" => Self::Html(HtmlishVariant::Angular),
+            "html" | "hta" | "htm" | "html.hl" | "inc" | "xht" => Self::Html(HtmlishVariant::Html),
+            "angular-html" | "angular" | "xhtml" | "component.html" => {
+                Self::Html(HtmlishVariant::Angular)
+            }
             "vue" => Self::Html(HtmlishVariant::Vue),
             "astro" => Self::Html(HtmlishVariant::Astro),
             other => return SourceType::from_extension(other).ok().map(Self::Js),
         })
     }
+
+    fn syntax(self) -> Syntax {
+        match self {
+            Self::Js(source_type) => Syntax::Script {
+                jsx: source_type.is_jsx(),
+            },
+            Self::Json(_) => Syntax::Script { jsx: false },
+            Self::Css(_) => Syntax::Css,
+            Self::Yaml => Syntax::Yaml,
+            Self::Markdown => Syntax::Markdown,
+            Self::Toml => Syntax::Toml,
+            Self::Graphql => Syntax::Graphql,
+            Self::Html(HtmlishVariant::Astro) => Syntax::Astro,
+            Self::Html(variant) => Syntax::Markup {
+                expressions: !matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
+            },
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct Settings {
-    js: JsFormatOptions,
+    pub(super) js: JsFormatOptions,
     js_fragment: JsFormatOptions,
     css: [CssFormatOptions; 3],
     json: [JsonFormatOptions; 4],
@@ -108,7 +157,7 @@ impl Settings {
         }
     }
 
-    const fn css_options(&self, variant: CssVariant) -> CssFormatOptions {
+    pub(super) const fn css_options(&self, variant: CssVariant) -> CssFormatOptions {
         match variant {
             CssVariant::Css => self.css[0],
             CssVariant::Scss => self.css[1],
@@ -116,7 +165,7 @@ impl Settings {
         }
     }
 
-    const fn json_options(&self, variant: JsonVariant) -> JsonFormatOptions {
+    pub(super) const fn json_options(&self, variant: JsonVariant) -> JsonFormatOptions {
         match variant {
             JsonVariant::Json => self.json[0],
             JsonVariant::Jsonc => self.json[1],
@@ -140,44 +189,37 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    format_with(&Arc::new(Settings::new(options, text)), language, text, 0)
-}
-
-#[cfg(feature = "markup")]
-pub(crate) fn format_marking_verbatim_lines(
-    options: &Options,
-    language: Language,
-    text: &str,
-    column: u32,
-) -> Result<String> {
     let mut settings = Settings::new(options, text);
-    settings.js.mark_verbatim_lines = !text.contains('\0');
-    format_with(&Arc::new(settings), language, text, column)
+    settings.js.arrow_type_parameter_comma =
+        matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
+    settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
+    format_with(&Arc::new(settings), language, text)
 }
 
-fn format_with(
+pub(super) fn session<'a>(
     settings: &Arc<Settings>,
-    language: Language,
-    text: &str,
-    column: u32,
-) -> Result<String> {
+    refused: &Refused,
+    allocator: &'a Allocator,
+) -> FormatSession<'a> {
+    FormatSession::with_services(
+        allocator,
+        InputKind::PhysicalFile,
+        SessionServices {
+            dispatcher: Some(dispatcher(Arc::clone(settings), refused.clone())),
+            string_embedder: None,
+            tailwind_sorter: None,
+            embedded_languages_off: !settings.embedded,
+        },
+    )
+}
+
+fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
     let allocator = Allocator::default();
     let refused = Refused::default();
-    let session = || {
-        FormatSession::with_services(
-            &allocator,
-            InputKind::PhysicalFile,
-            SessionServices {
-                dispatcher: Some(dispatcher(Arc::clone(settings), Arc::clone(&refused))),
-                string_embedder: None,
-                tailwind_sorter: None,
-                embedded_languages_off: !settings.embedded,
-            },
-        )
-    };
+    let session = || session(settings, &refused, &allocator);
     let result = match language {
         Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
             let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
@@ -190,7 +232,7 @@ fn format_with(
                     .result
                     .and_then(|formatted| {
                         let statements = StatementCheck::new(&formatted, text, source_type);
-                        let printed = print_from(formatted, column)?;
+                        let printed = print(formatted)?;
                         statements.check(&printed)?;
                         Ok(printed)
                     })
@@ -229,31 +271,28 @@ fn format_with(
         )
         .and_then(print),
     };
-    if let Some(part) = refused.get() {
-        return Err(Refusal(part.clone()).into());
-    }
-    result.map_err(|error| {
-        let message = describe(&error, text);
-        if StatementCheck::is_refusal(&error) {
-            Refusal(message).into()
-        } else {
-            anyhow!(message)
+    refused.into_result()?;
+    result.map_err(|error| anyhow!(describe(&error, text)))
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Refused(Arc<OnceLock<String>>);
+
+impl Refused {
+    pub(super) fn note(&self, error: &EmbeddedError, code: &str) {
+        if let EmbeddedError::Unformattable(error) = error
+            && StatementCheck::is_refusal(error)
+        {
+            let _ = self
+                .0
+                .get_or_init(|| format!("{} of embedded code", describe(error, code)));
         }
-    })
-}
+    }
 
-type Refused = Arc<OnceLock<String>>;
-
-#[derive(Debug)]
-pub(crate) struct Refusal(String);
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+    pub(super) fn into_result(self) -> Result<()> {
+        self.0.get().map_or(Ok(()), |refusal| bail!("{refusal}"))
     }
 }
-
-impl std::error::Error for Refusal {}
 
 fn body_start(text: &str) -> usize {
     if text.starts_with("#!") {
@@ -347,15 +386,8 @@ fn describe(error: &OxcDiagnostic, text: &str) -> String {
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {
-    print_from(formatted, 0)
-}
-
-fn print_from<C: FormatContext>(
-    formatted: Formatted<'_, C>,
-    column: u32,
-) -> Result<String, OxcDiagnostic> {
     formatted
-        .print_from_column(column)
+        .print()
         .map(Printed::into_code)
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
@@ -376,7 +408,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if breaks_template_tags(settings, request, language) {
+    if is_too_deep(text, language.syntax()) || breaks_template_tags(settings, request, language) {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
@@ -479,11 +511,8 @@ fn dispatch<'a>(
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
-        Err(EmbeddedError::Unformattable(error)) => {
-            if StatementCheck::is_refusal(&error) {
-                let _ = refused
-                    .get_or_init(|| format!("{} of embedded code", describe(&error, request.text)));
-            }
+        Err(error @ EmbeddedError::Unformattable(_)) => {
+            refused.note(&error, request.text);
             DispatchResponse::PreserveOriginal
         }
     }
@@ -500,12 +529,10 @@ fn breaks_template_tags(
     ) && request
         .parent_context_as::<XxxInMarkdownCodeBlock>()
         .is_some()
-        && template::breaks_html(request.text, |text| {
-            format_with(settings, language, text, 0)
-        })
+        && template::breaks_html(request.text, |text| format_with(settings, language, text))
 }
 
-const fn expression(layout: ExpressionLayout) -> ExpressionRoot {
+pub(super) const fn expression(layout: ExpressionLayout) -> ExpressionRoot {
     ExpressionRoot {
         layout,
         tailwind_classes: false,
@@ -623,11 +650,14 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             host_suffix: part.suffix_len(),
             ..expression(ExpressionLayout::Hug { literals: true })
         },
-        JsInAngularTemplate::AttributePiece { tailwind_classes } => ExpressionRoot {
+        JsInAngularTemplate::AttributePiece {
+            tailwind_classes, ..
+        } => ExpressionRoot {
             tailwind_classes,
             ..expression(ExpressionLayout::Bare)
         },
-        JsInAngularTemplate::BlockPiece => expression(ExpressionLayout::Bare),
+        JsInAngularTemplate::Statement => expression(ExpressionLayout::AngularStatement),
+        JsInAngularTemplate::BlockPiece { .. } => expression(ExpressionLayout::Bare),
     };
     (
         JsRoot::Expression(root),
@@ -636,6 +666,7 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             inlines_code: false,
             template_expressions_only: true,
             pipes: true,
+            indents_operators: part.indents_operators(),
             ..JsEmbeddedIn::default()
         },
     )
@@ -644,12 +675,10 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
 fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
     let JsInAstroExpression {
         position,
-        markup_as_html,
         tailwind_classes,
     } = part;
     let embedded_in = JsEmbeddedIn {
         inlines_code: true,
-        markup_as_html,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,
