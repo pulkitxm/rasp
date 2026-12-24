@@ -4,9 +4,9 @@ use oxc_formatter_core::string_width;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::StringLiteral;
-use oxc_formatter_core::{Format, arena_cow_str, normalize_newlines, spec::normalize_string};
+use oxc_formatter_core::{Format, arena_cow_str, normalize_newlines, spec::{is_simple_number, normalize_string}};
 use oxc_span::SourceType;
-use oxc_syntax::identifier::is_identifier_name_patched;
+use oxc_syntax::{identifier::is_identifier_name_patched, number::ToJsString as _};
 
 use crate::{
     QuoteProperties, QuoteStyle,
@@ -14,6 +14,20 @@ use crate::{
     formatter::{JsFormatter, prelude::*},
     print::host_js_string,
 };
+
+/// Whether a key names the same property with and without quotes.
+///
+/// A number does so only when JavaScript writes its value the same way:
+/// `{ 0.0000001: 1 }` has the key `1e-7`, and `{ 1.50: 1 }` the key `1.5`.
+/// In TypeScript, a number as a key has another type than a string.
+pub fn is_plain_key(key: &str, source_type: SourceType) -> bool {
+    is_identifier_name_patched(key) || (!source_type.is_typescript() && is_number_key(key))
+}
+
+pub fn is_number_key(key: &str) -> bool {
+    is_simple_number(key)
+        && key.parse::<f64>().is_ok_and(|value| value.to_js_string() == key)
+}
 
 #[derive(Eq, PartialEq, Debug, Clone, Copy)]
 pub enum StringLiteralParentKind {
@@ -323,35 +337,13 @@ impl<'a> LiteralStringNormalizer<'a> {
         }
     }
 
-    fn can_remove_number_quotes_by_file_type(&self, source_type: SourceType) -> bool {
-        let text_to_check = self.raw_content();
-
-        if text_to_check.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
-            if let Ok(parsed) = text_to_check.parse::<f64>() {
-                // In TypeScript, numbers like members have different meaning from numbers.
-                // Hence, if we see a number, we bail straightaway
-                if source_type.is_typescript() {
-                    return false;
-                }
-
-                // Rule out inexact floats and octal literals
-                return parsed.to_string() == text_to_check;
-            }
-
-            return false;
-        }
-        false
-    }
-
     fn normalize_type_member(
         &self,
         string_information: StringInformation,
         source_type: SourceType,
     ) -> Cow<'a, str> {
         let quoteless = self.raw_content();
-        let can_remove_quotes = !self.is_quote_needed
-            && (self.can_remove_number_quotes_by_file_type(source_type)
-                || is_identifier_name_patched(quoteless));
+        let can_remove_quotes = !self.is_quote_needed && is_plain_key(quoteless, source_type);
         if can_remove_quotes {
             Cow::Borrowed(quoteless)
         } else {

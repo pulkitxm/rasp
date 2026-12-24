@@ -25,7 +25,7 @@
 //! Shape-based layout rules see a cast target as Prettier's kept `ParenthesizedExpression` and ask [`is_cast_target`].
 //! `classify_type_cast` and the mark are for printing only.
 
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::TSUnionType};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
@@ -38,7 +38,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::write_comments_before_closing_paren,
+    print::{union_type::prints_comments_in_parentheses, write_comments_before_closing_paren},
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -379,7 +379,7 @@ pub fn format_leading_comments_and_open_paren(
 /// prints the leading comments that belong OUTSIDE the formatter-added `(`,
 /// and leaves the rest pending for the node's own leading-comments pass.
 ///
-/// Outside are:
+/// Outside are, in an intersection:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
 /// - own-line comments, even from inside the source parentheses
@@ -395,14 +395,18 @@ pub fn format_leading_comments_and_open_paren(
 ///     (A | B);
 ///   ```
 ///
+/// Everywhere else the union prints its comments itself and all of them go inside, as in Prettier:
+/// ```ts
+/// type T = (
+///   // c
+///   A | B
+/// )[];
+/// ```
+///
 /// The source `(` is precedence-required wherever such a node needs formatter parentheses,
 /// so the split at the last `(`-bearing gap between pending comments reproduces each inline comment's source side.
 /// When no gap contains a `(`, the paren precedes every pending comment.
 /// Comment bodies are never scanned (a `(` inside a comment cannot false-positive: gaps run between comment bounds).
-///
-/// NOTE: Prettier normalizes `keyof /* c */ (A | B)` to `keyof (/* c */ A | B)`
-/// while keeping the same comment outside in array/indexed-access positions;
-/// one source-side rule instead of emulating that inconsistency (Known divergence, layout-only).
 ///
 /// NOTE: The own-line hoist can detach a next-line directive (`@ts-expect-error`, ...) written inside the parens:
 /// when the node expands, the added `(` takes the directive's former target line.
@@ -410,25 +414,29 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
-    span: Span,
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
     if !needs_parentheses {
         return;
     }
-    let leading = f.context().comments().comments_before(span.start);
-    let outside_len = outer_leading_comments_len(leading, span.start, f);
+    let leading = f.context().comments().comments_before(node.span.start);
+    let outside_len = outer_leading_comments_len(leading, node, f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them.
+/// none of a union that prints its own comments, else up to the last one with a `(` after it, then the own-line ones following them.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
-    start: u32,
+    node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
+    if prints_comments_in_parentheses(node, f) {
+        return 0;
+    }
+    let start = node.span.start;
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
         let gap_end = leading.get(index + 1).map_or(start, |next| next.span.start);

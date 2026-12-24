@@ -185,7 +185,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             }
         };
 
-        let leading_soft_line_break_or_space = should_indent && before_pipe_comments.is_empty();
+        let keeps_comments_in_parentheses =
+            !before_pipe_comments.is_empty() && prints_comments_in_parentheses(self, f);
+        let (comments_in_parentheses, before_pipe_comments) = if keeps_comments_in_parentheses {
+            (before_pipe_comments, &before_pipe_comments[..0])
+        } else {
+            (&before_pipe_comments[..0], before_pipe_comments)
+        };
+        let leading_soft_line_break_or_space =
+            should_indent && before_pipe_comments.is_empty() && !keeps_comments_in_parentheses;
         let types = format_with(|f| {
             write!(f, [if_group_breaks(&format_args!(token("|"), space()))]);
 
@@ -207,6 +215,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     [
                         indent(&format_args!(
                             leading_soft_line_break_or_space.then(soft_line_break),
+                            keeps_comments_in_parentheses.then(soft_line_break),
+                            FormatLeadingComments::Comments(comments_in_parentheses),
                             format_with(|f| {
                                 if f.options().expand_broken_unions {
                                     write!(f, [types]);
@@ -268,8 +278,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // breaking after instead would hoist the comment onto the `=` line
             // (`type A = /* c */`), which is not own-line anymore and not idempotent.
             // Conditional branches hug instead (no break, see `is_conditional_branch`).
-            let breaks_before_comments = (has_own_line_comment
-                || (comment_info.has_end_of_line_comment && only_type))
+            let breaks_before_comments = !before_pipe_comments.is_empty()
+                && (has_own_line_comment || (comment_info.has_end_of_line_comment && only_type))
                 && !is_conditional_branch;
             write!(
                 f,
@@ -314,6 +324,16 @@ fn comments_inside_parentheses<'a>(
         return &[];
     }
     inside
+}
+
+/// Whether the union, and not its parent, prints its leading comments behind the kept `(`.
+pub fn prints_comments_in_parentheses(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let is_operand =
+        matches!(union.parent(), AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_));
+    !is_operand && union.needs_parentheses(f) && !has_hugging_members(union, f)
 }
 
 fn is_extends_type_before_line_comment<'a>(
@@ -367,6 +387,19 @@ pub fn is_line_ending_trailing_jsdoc_comment(comment: &Comment) -> bool {
 }
 
 pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
+    if !has_hugging_members(node, f) {
+        return false;
+    }
+    // `/* comment */ { a: string } | null`
+    //  ^^^^^^^^^^^^^
+    // A single-line block comment on the union's line goes behind the leading `|` like any other member comment,
+    // so we should not hug (`first_member_comment`).
+    // A suppressed union prints verbatim, and keeps its layout.
+    node.types.len() == 1 || first_member_comment(node, f).is_none() || is_suppressed(node, f)
+}
+
+/// Whether the members alone, without the comments before the union, let it hug.
+fn has_hugging_members(node: &TSUnionType<'_>, f: &JsFormatter<'_, '_>) -> bool {
     let types = &node.types;
 
     if types.len() == 1 {
@@ -386,15 +419,6 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
         .count();
 
     if types.len() - 1 != void_count {
-        return false;
-    }
-
-    // `/* comment */ { a: string } | null`
-    //  ^^^^^^^^^^^^^
-    // A single-line block comment on the union's line goes behind the leading `|` like any other member comment,
-    // so we should not hug (`first_member_comment`).
-    // A suppressed union prints verbatim, and keeps its layout.
-    if first_member_comment(node, f).is_some() && !is_suppressed(node, f) {
         return false;
     }
 
@@ -448,7 +472,7 @@ pub fn first_member_comment<'a>(
 ) -> Option<&'a Comment> {
     let mut leading = leading_comments(node, f);
     if node.needs_parentheses(f) {
-        leading = &leading[outer_leading_comments_len(leading, node.span.start, f)..];
+        leading = &leading[outer_leading_comments_len(leading, node, f)..];
     }
     leading.last().filter(|comment| {
         comment.kind == CommentKind::SingleLineBlock && !comment.followed_by_newline()

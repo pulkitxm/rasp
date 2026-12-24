@@ -32,7 +32,7 @@ mod template;
 mod try_statement;
 mod tuple_type;
 mod type_parameters;
-mod union_type;
+pub mod union_type;
 mod variable_declaration;
 
 pub use arrow_function_expression::{
@@ -67,7 +67,7 @@ use crate::{
         JsFormatter, TopLevelSemicolons,
         prelude::*,
         separated::FormatSeparatedIter,
-        token::number::{format_number_token, format_trimmed_number, is_simple_number},
+        token::number::{format_number_token, format_trimmed_number},
         trivia::{
             DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
             FormatTrailingComments, format_leading_comments, format_trailing_comments,
@@ -96,7 +96,7 @@ use crate::{
             write_head_body_separator_moving_into_body, write_node_with_terminator,
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
-        string::{FormatLiteralStringToken, StringLiteralParentKind},
+        string::{FormatLiteralStringToken, StringLiteralParentKind, is_number_key},
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -1333,26 +1333,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NumericLiteral<'a>> {
             // Get the formatted number text
             let formatted = format_trimmed_number(source_text, keep_one_trailing_decimal_zero);
 
-            // Check if the number is "simple" (only digits, or digits.digits)
-            // and the value matches the formatted representation.
-            // This follows Prettier's behavior in shouldQuotePropertyKey.
-            //
             // For TypeScript, quoting numbers is not safe (it changes the type),
             // so we skip this logic for TypeScript files.
             let should_quote =
-                !f.context().source_type().is_typescript() && is_simple_number(&formatted) && {
-                    // Check if String(value) === formatted
-                    // In JavaScript: String(1.0) = "1", String(1.5) = "1.5"
-                    let value = self.value;
-                    let value_str = if value.fract() == 0.0 && value.abs() < 1e15 {
-                        // Integer-like values: format without decimal point
-                        format!("{value:.0}")
-                    } else {
-                        // Use default float formatting
-                        format!("{value}")
-                    };
-                    value_str == *formatted
-                };
+                !f.context().source_type().is_typescript() && is_number_key(&formatted);
 
             if should_quote {
                 let quote_str = f.context().string_quote_style().as_str();
@@ -1508,6 +1492,32 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSEnumMember<'a>> {
     }
 }
 
+/// The line comment behind the `:` of an interface member, which goes behind the member:
+/// `a: // c` + `string` prints `a: string; // c`, but a union or an intersection keeps it in front.
+fn line_comment_behind_colon<'a>(
+    annotation: &TSTypeAnnotation<'a>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let ty = &annotation.type_annotation;
+    let keeps_comment = match ty {
+        TSType::TSUnionType(union) => union.types.len() > 1,
+        TSType::TSIntersectionType(_) => true,
+        _ => false,
+    };
+    let comments = f.context().comments().comments_in_range(annotation.span.start, ty.span().start);
+    match comments {
+        [comment]
+            if !keeps_comment
+                && comment.is_line()
+                && !comment.preceded_by_newline()
+                && !f.comments().is_suppression_comment(comment) =>
+        {
+            comments
+        }
+        _ => &[],
+    }
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAnnotation<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         match self.parent() {
@@ -1522,6 +1532,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAnnotation<'a>> {
                 // a break + indent as after `=` would keep it under the name.
                 // See AGENTS.md "Known issues".
                 let type_annotation = self.type_annotation();
+                if matches!(self.parent(), AstNodes::TSPropertySignature(_)) {
+                    let comment = line_comment_behind_colon(self, f);
+                    FormatTrailingComments::Comments(comment).fmt(f);
+                }
                 if f.comments().has_comment_in_range(self.span.start, type_annotation.span().start)
                 {
                     // A group of its own, or an enclosing break (a member list's) puts a block comment after `:`

@@ -1,7 +1,7 @@
 use oxc_ast::ast::*;
 
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::prelude::*,
     print::function::should_group_function_parameters,
@@ -87,7 +87,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
             format_type_parameters.inspect(f);
             format_parameters.inspect(f);
 
-            let format_return_type = self.return_type().memoized();
+            let return_type = self.return_type();
+            let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
 
             let should_group_parameters = should_group_function_parameters(
                 self.type_parameters.as_deref(),
@@ -132,6 +133,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSConstructSignatureDeclaration<'a>
     }
 }
 
+pub struct FormatReturnType<'b, 'a>(pub &'b AstNode<'b, 'a, TSTypeAnnotation<'a>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatReturnType<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let is_behind_comment = !matches!(
+            self.0.parent(),
+            AstNodes::TSFunctionType(_) | AstNodes::TSConstructorType(_)
+        ) && f.comments().has_comment_before(self.0.span.start);
+        write!(f, [maybe_space(is_behind_comment), FormatNodeWithoutTrailingComments(self.0)]);
+    }
+}
+
 /// Based on <https://github.com/prettier/prettier/blob/7584432401a47a26943dd7a9ca9a8e032ead7285/src/language-js/print/type-annotation.js#L274-L331>
 pub fn format_grouped_parameters_with_return_type<'a>(
     type_parameters: Option<AstNode<'_, 'a, TSTypeParameterDeclaration<'a>>>,
@@ -145,7 +158,7 @@ pub fn format_grouped_parameters_with_return_type<'a>(
         let format_type_parameters = type_parameters.memoized();
         let format_parameters = params.memoized();
         let format_return_type =
-            return_type.as_ref().map(FormatNodeWithoutTrailingComments).memoized();
+            return_type.as_ref().map(FormatReturnType).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.

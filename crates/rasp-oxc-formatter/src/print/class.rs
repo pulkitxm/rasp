@@ -22,6 +22,7 @@ use crate::{
         function::{
             function_content_end, function_signature_end, should_group_function_parameters,
         },
+        function_type::FormatReturnType,
         semicolon::{
             OptionalSemicolon, assignment_chain_leaf_end,
             trailing_comments_to_move_behind_semicolon,
@@ -801,7 +802,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     group(&format_with(|f| {
         let format_parameters = params.memoized();
         let format_return_type =
-            return_type.as_ref().map(FormatNodeWithoutTrailingComments).memoized();
+            return_type.as_ref().map(FormatReturnType).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.

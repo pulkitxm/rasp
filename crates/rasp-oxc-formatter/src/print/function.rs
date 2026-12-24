@@ -15,7 +15,10 @@ use crate::{
         trivia::{FormatCommentBeforeContent, FormatLeadingComments},
     },
     print::semicolon::OptionalSemicolon,
-    utils::statement_body::write_head_body_separator_moving_into_body,
+    utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        statement_body::write_head_body_separator_moving_into_body,
+    },
     write,
 };
 
@@ -75,7 +78,8 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                 let content = format_with(move |f| {
                     let needs_space =
                         f.context().comments().has_comment_before(return_type.span.start);
-                    write!(f, [maybe_space(needs_space), return_type]);
+                    let content = FormatNodeWithoutTrailingComments(&return_type);
+                    write!(f, [maybe_space(needs_space), content]);
                 });
                 FormatContentWithCacheMode::new(return_type.span, content, self.cache_mode)
             })
