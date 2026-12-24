@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Result, bail};
-use ruff_python_ast::{PySourceType, SourceType};
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::resolver::{
     ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
