@@ -170,14 +170,14 @@ reason = "native/src uses cargo features of nightly Rust without pinning a night
 repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint"
-message = "rubocop could not lint"
+message = "HOMEBREW_BUNDLER_VERSION"
 reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
 
 [[known]]
 repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint (second run)"
-message = "rubocop could not lint"
+message = "HOMEBREW_BUNDLER_VERSION"
 reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
 
 [[known]]
