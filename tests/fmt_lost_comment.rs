@@ -1,41 +1,44 @@
 #![cfg(feature = "js")]
 
-use oxc_allocator::Allocator;
+use oxc_allocator::{Allocator, ArenaVec};
 use oxc_formatter::{
-    JsFormatOptions, Source, SourceType, format_program, parse_for_format, without_lost_comments,
+    JsFormatContext, JsFormatOptions, Source, SourceType, format, parse_for_format,
+    without_lost_comments,
 };
+use oxc_formatter_core::{Document, Formatted};
 
-const TEXT: &str = "let a = 1; // é\nlet b = 2; /* last */\n";
+const TEXT: &str = "let a = 1; /* é */\nlet b = 2; // last\n";
 
-fn refusal(hides_last: bool) -> Option<(String, usize)> {
+#[test]
+fn a_file_that_prints_every_comment_is_accepted() {
     let allocator = Allocator::default();
     let source = Source::from_str(TEXT, SourceType::mjs(), &allocator);
-    let mut program = parse_for_format(source).program;
-    if hides_last && let Some(comment) = program.comments.last_mut() {
-        comment.span.end += 100;
-    }
-    let program = allocator.alloc(program);
-    let formatted = format_program(&allocator, program, JsFormatOptions::default());
-    let error = without_lost_comments(formatted).err()?;
-    let offset = error.labels.iter().next().map_or(0, |label| label.offset());
-    Some((
-        error.message.to_string(),
-        usize::try_from(offset).unwrap_or(0),
-    ))
+    let formatted = format(source, JsFormatOptions::default()).result;
+    assert!(formatted.is_ok_and(|formatted| without_lost_comments(formatted).is_ok()));
 }
 
 #[test]
-fn a_program_that_prints_every_comment_is_accepted() {
-    assert_eq!(refusal(false), None);
-}
-
-#[test]
-fn a_program_that_would_lose_a_comment_is_refused_and_the_comment_named() {
+fn output_without_a_comment_of_the_file_is_refused_and_the_comment_named() {
+    let allocator = Allocator::default();
+    let source = Source::from_str(TEXT, SourceType::mjs(), &allocator);
+    let program = allocator.alloc(parse_for_format(source).program);
+    let context = JsFormatContext::new(
+        TEXT,
+        SourceType::mjs(),
+        &program.comments,
+        JsFormatOptions::default(),
+    );
+    let nothing = Document::new(ArenaVec::new_in(&&allocator), Vec::new());
+    let refusal = without_lost_comments(Formatted::new(nothing, context))
+        .err()
+        .unwrap_or_else(|| panic!("the lost comment went unnoticed"));
     assert_eq!(
-        refusal(true),
-        Some((
-            "The file stays as it is, or it would lose the comment".to_owned(),
-            TEXT.find("/* last */").unwrap_or(0)
-        ))
+        refusal.message,
+        "The file stays as it is, or it would lose the comment"
+    );
+    let offset = refusal.labels.iter().next().map(|label| label.offset());
+    assert_eq!(
+        offset.and_then(|offset| usize::try_from(offset).ok()),
+        TEXT.find("/*")
     );
 }
