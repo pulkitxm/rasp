@@ -32,6 +32,7 @@ fn fake_java(dir: &Path) -> PathBuf {
 
 fn lint(files: &[(&str, &str)]) -> (u64, serde_json::Value, String) {
     let (limit, (value, runs)) = time_limit::enough(
+        10,
         |limit| lint_within(limit, files),
         |(value, _), _| {
             value["failed"].as_array().is_some_and(|failed| {

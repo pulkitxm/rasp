@@ -24,6 +24,7 @@ struct Run {
 
 fn fmt(files: &[(&str, &str)]) -> Run {
     let (_, run) = time_limit::enough(
+        4,
         |limit| fmt_within(limit, files),
         |run, _| {
             files

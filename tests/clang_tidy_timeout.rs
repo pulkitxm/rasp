@@ -89,6 +89,7 @@ impl Lab {
 #[test]
 fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
     let (limit, runs) = time_limit::enough(
+        2,
         |limit| {
             let lab = Lab::new(limit);
             [lab.lint(), lab.lint()]

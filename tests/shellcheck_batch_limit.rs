@@ -81,7 +81,7 @@ fn failed(run: &Run) -> Vec<&str> {
 
 #[test]
 fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
-    let (limit, runs) = time_limit::enough(lint_twice, |runs, _| {
+    let (limit, runs) = time_limit::enough(6, lint_twice, |runs, _| {
         let [first, second] = runs;
         runs.iter()
             .any(|run| failed(run).iter().any(|said| said.contains("small.sh:")))

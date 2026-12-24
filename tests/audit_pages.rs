@@ -358,6 +358,7 @@ fn a_crash_is_retried_once_and_never_loses_the_other_pages() {
 fn a_run_that_hangs_is_stopped() {
     let site = Site::new(ONE, &["/", "/hang/"]);
     let (limit, (code, report)) = time_limit::enough(
+        2,
         |limit| site.report(&["--timeout", &limit.to_string()]),
         |(_, report), _| targets(report).is_empty(),
     );

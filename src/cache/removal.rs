@@ -53,8 +53,8 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
         .collect();
     let mut finished = Ok(());
     for path in left {
-        let removed =
-            folder(&path, attempts).with_context(|| format!("cannot remove {}", path.display()));
+        let removed = until_gone(&path, attempts, |path| std::fs::remove_dir_all(path))
+            .with_context(|| format!("cannot remove {}", path.display()));
         finished = finished.and(removed);
     }
     finished

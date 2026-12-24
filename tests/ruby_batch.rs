@@ -197,6 +197,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
         return;
     };
     let (limit, (_dir, root, text)) = time_limit::enough(
+        2,
         |limit| {
             let (dir, root) = stuck_project("stuck", limit);
             let text = rasp(&root, &rubocop, &["fmt"]);
