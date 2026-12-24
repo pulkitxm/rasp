@@ -41,7 +41,7 @@ fn program(env: &str, name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-const MISSING: &str = "rustfmt is not installed; run `rustup component add rustfmt`, or set `off = [\"rustfmt\"]` under [fmt]";
+const MISSING: &str = "rustfmt is not installed";
 
 type Resolved = Result<PathBuf, String>;
 
@@ -317,7 +317,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Ok(text.to_owned());
     }
     let dir = file_dir(path);
-    let rustfmt = resolve(&dir).map_err(anyhow::Error::msg)?;
+    let rustfmt = resolve(&dir).map_err(|reason| {
+        if reason == MISSING {
+            super::missing::rustfmt_component().into()
+        } else {
+            anyhow::Error::msg(reason)
+        }
+    })?;
     let mut command = Command::new(&rustfmt);
     _ = command
         .arg("--emit=stdout")
@@ -1052,9 +1058,18 @@ pub(super) fn in_package(file: &Path) -> bool {
 }
 
 pub(super) fn in_template(file: &Path) -> bool {
+    let is_template = |text: &str| text.contains("{{");
     manifest_of(file).is_some_and(|manifest| {
-        crate::engine::read_text(&manifest).is_ok_and(|text| text.contains("{{"))
-            || manifest.to_string_lossy().contains("{{")
+        is_template(&manifest.to_string_lossy())
+            || crate::engine::read_text(&manifest).is_ok_and(|text| {
+                toml::from_str::<toml::Table>(&text).map_or_else(
+                    |_| is_template(&text),
+                    |table| {
+                        let name = table.get("package").and_then(|package| package.get("name"));
+                        name.and_then(toml::Value::as_str).is_some_and(is_template)
+                    },
+                )
+            })
     })
 }
 
@@ -1084,7 +1099,7 @@ fn settle(
     linted: &mut Linted,
 ) {
     if let Some((program, what, install)) = trouble.missing(manifest) {
-        let files = sources.iter().map(|file| file.to_path_buf()).collect();
+        let files = sources.iter().map(|file| (*file).clone()).collect();
         linted
             .absent
             .push(Absent::part_of_rust(program, what, install, files));

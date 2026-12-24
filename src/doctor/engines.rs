@@ -67,7 +67,7 @@ impl EngineRun {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
     }
 
-    pub(crate) fn did_not_run(&self) -> bool {
+    pub(crate) const fn did_not_run(&self) -> bool {
         matches!(self.status, Status::Failed | Status::Unavailable)
     }
 
@@ -205,7 +205,13 @@ pub(crate) fn run(
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config),
+            swiftlint(root, &files.swift, config).map_err(|error| {
+                crate::tools::missing::with_way_out(
+                    error,
+                    crate::tools::Linter::Swiftlint,
+                    &Config::default(),
+                )
+            }),
         ),
         None => {}
     }

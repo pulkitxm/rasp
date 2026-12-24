@@ -64,6 +64,7 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     (!(needed.available)()).then_some(needed)
 }
 
+#[derive(Debug)]
 pub(crate) struct MissingFormatter {
     pub(crate) formatter: Formatter,
     pub(crate) program: &'static str,
@@ -86,12 +87,22 @@ impl std::fmt::Display for MissingFormatter {
     }
 }
 
+impl std::error::Error for MissingFormatter {}
+
+pub(super) const fn rustfmt_component() -> MissingFormatter {
+    MissingFormatter {
+        formatter: Formatter::Rustfmt,
+        program: RUSTFMT.name,
+        install: "run `rustup component add rustfmt`",
+    }
+}
+
 pub(crate) enum Unavailable {
     Missing(MissingFormatter),
     LeftAlone,
 }
 
-pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
+pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> {
     let name = path.file_name()?.to_str()?;
     let (formatter, program) = if ruby::is_ruby(name) {
         (Formatter::Rubocop, &RUBOCOP)
@@ -109,7 +120,7 @@ pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     if (program.available)() {
         return None;
     }
-    Some(if needed::is_left_alone(formatter, path) {
+    Some(if needed::is_left_alone(formatter, path, text) {
         Unavailable::LeftAlone
     } else {
         Unavailable::Missing(MissingFormatter {
@@ -193,14 +204,19 @@ impl Absent {
         }
     }
 
-    pub(super) fn message(&self, tool: &str, family: &str) -> String {
+    fn message(&self, tool: &str, families: &[&str]) -> String {
+        let off: Vec<String> = families
+            .iter()
+            .map(|family| format!("`{family} = \"off\"`"))
+            .collect();
         format!(
-            "{}, so {} {} {}; {}, or turn it off with `{family} = \"off\"` under [rules]",
+            "{}, so {} {} {}; {}, or turn it off with {} under [rules]",
             self.what,
             tool,
             self.done,
             plural(self.files.len(), "file"),
-            self.install
+            self.install,
+            off.join(" and ")
         )
     }
 }
@@ -212,10 +228,10 @@ pub(crate) struct MissingProgram {
 }
 
 impl MissingProgram {
-    pub(super) fn new(absent: &Absent, tool: &str, family: &str) -> Self {
+    pub(super) fn new(absent: &Absent, tool: &str, families: &[&str]) -> Self {
         Self {
             program: absent.program,
-            message: absent.message(tool, family),
+            message: absent.message(tool, families),
         }
     }
 }
@@ -232,7 +248,7 @@ pub(super) fn is_missing(error: &anyhow::Error) -> bool {
     error.is::<MissingProgram>() || error.is::<managed::NotInstalled>()
 }
 
-pub(super) fn with_way_out(error: anyhow::Error, linter: Linter, config: &Config) -> anyhow::Error {
+pub(crate) fn with_way_out(error: anyhow::Error, linter: Linter, config: &Config) -> anyhow::Error {
     let rule = match error.downcast_ref::<managed::NotInstalled>() {
         Some(missing) if linter == Linter::Actionlint && missing.tool != linter.tool() => {
             "\"actionlint/shellcheck\""

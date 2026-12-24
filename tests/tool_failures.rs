@@ -137,8 +137,8 @@ fn every_lint_format_reports_the_failed_tools() {
     assert_eq!(invocation["executionSuccessful"], false, "{sarif}");
     let notes = invocation["toolExecutionNotifications"].to_string();
     for told in [
-        "hadolint could not be installed",
-        "shellcheck could not be installed",
+        r#""tool":"hadolint","problem":"notInstalled""#,
+        r#""tool":"shellcheck","problem":"notInstalled""#,
         "not linted without hadolint",
         "not linted without shellcheck",
     ] {

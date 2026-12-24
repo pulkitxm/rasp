@@ -101,6 +101,7 @@ impl Bare {
             .current_dir(&self.root)
             .env("PATH", &self.nothing)
             .env("HOME", &self.nothing)
+            .env("USERPROFILE", &self.nothing)
             .env("RASP_OFFLINE", "1")
             .env("RASP_CACHE_DIR", self.nothing.join("cache"))
             .env("RASP_TOOLS_DIR", self.nothing.join("tools"))
@@ -488,12 +489,14 @@ fn a_family_that_stays_on_keeps_its_program_needed() {
             ),
         ]);
         let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        let both = ran.both();
+        assert_eq!(ran.code, Some(2), "{both}");
         assert!(
             ran.stderr.contains(&format!("{program} is not installed")),
-            "{}",
-            ran.both()
+            "{both}"
         );
+        let hint = format!("or turn it off with `{other} = \"off\"` under [rules]");
+        assert!(ran.stderr.contains(&hint), "{both}");
     }
 }
 
@@ -510,6 +513,16 @@ fn a_workflow_can_do_without_shellcheck() {
         assert!(!ran.both().contains("shellcheck"), "{}", ran.both());
         assert!(ran.stderr.contains("actionlint"), "{}", ran.both());
     }
+    let project = Bare::new(&[
+        (".github/workflows/ci.yml", workflow),
+        (
+            "rasp.toml",
+            "[rules]\nshellcheck = \"off\"\n\"actionlint/shellcheck\" = \"warn\"\n",
+        ),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(ran.stderr.contains("shellcheck"), "{}", ran.both());
 }
 
 #[test]
@@ -695,7 +708,7 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
         ),
         (
             ".editorconfig",
-            "[*.kt]\nktlint = disabled\n",
+            "root = true\n\n[*.kt]\nktlint = disabled\n",
             "a.kt",
             "val a=1\n",
         ),
@@ -723,7 +736,7 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
         for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check", file]] {
             let ran = project.rasp(args);
             let both = ran.both();
-            if !config.ends_with(".kts") || args.contains(&file) {
+            if config != "kotlin/build.gradle.kts" || args.contains(&file) {
                 assert_eq!(ran.code, Some(0), "{file} {args:?}: {both}");
             }
             assert!(
@@ -760,7 +773,11 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
             "[package]\nname = \"{{name}}\"\n",
             "t/{{name}}/src/lib.rs",
         ),
-        (".editorconfig", "[*.kt]\nktlint = disabled\n", "a.kt"),
+        (
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\n",
+            "a.kt",
+        ),
     ] {
         let project = Bare::new(&[(config, setting), (file, "")]);
         let ran = project.rasp(&["lint", "--output-format", "json"]);
@@ -768,6 +785,138 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
         assert_eq!(ran.code, Some(0), "{file}: {both}");
         assert_eq!(paths(&ran.report()), [file], "{both}");
     }
+}
+
+#[test]
+fn files_that_only_look_kept_from_the_tool_still_need_it() {
+    let release =
+        "[package]\nname = \"a\"\n\n[package.metadata.release]\ntag-name = \"{{version}}\"\n";
+    for (command, config, setting, file, text) in [
+        (
+            "lint",
+            "Cargo.toml",
+            release,
+            "src/lib.rs",
+            "pub fn a() {}\n",
+        ),
+        (
+            "lint",
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - db/**\n",
+            "db/migrate/x.rb",
+            "x=1\n",
+        ),
+        (
+            "fmt",
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - \"**/*\"\n",
+            ".x.rb",
+            "x=1\n",
+        ),
+        (
+            "lint",
+            ".rubocop.yml",
+            "inherit_from: base.yml\n",
+            "tmp/x.rb",
+            "x=1\n",
+        ),
+        (
+            "fmt",
+            "a.txt",
+            "",
+            "a.rs",
+            "mod t {\n    #![rustfmt::skip]\n    fn  a(){}\n}\n",
+        ),
+        (
+            "fmt",
+            "a.txt",
+            "",
+            "a.rs",
+            "const A: &str = \"\n#![rustfmt::skip]\n\";\n",
+        ),
+        (
+            "fmt",
+            "a.txt",
+            "",
+            "a.swift",
+            "let  a=1\n// swift-format-ignore-file\n",
+        ),
+        (
+            "lint",
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\nktlint_standard_indent = enabled\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+        (
+            "fmt",
+            ".editorconfig",
+            "root = true\n\n[b.kt]\nktlint = disabled\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+    ] {
+        let project = Bare::new(&[(config, setting), (file, text)]);
+        let ran = project.rasp(&[command, file]);
+        assert_eq!(ran.code, Some(2), "{file}: {}", ran.both());
+        assert!(
+            ran.both().contains("not installed"),
+            "{file}: {}",
+            ran.both()
+        );
+    }
+}
+
+#[test]
+fn a_folder_above_the_project_is_no_reason_to_leave_ruby_out() {
+    let config = "AllCops:\n  Exclude:\n    - \"**/vendor/**/*\"\n";
+    let project = Bare::new(&[
+        ("vendor/app/.git/HEAD", "ref: refs/heads/main\n"),
+        ("vendor/app/.rubocop.yml", config),
+        ("vendor/app/a.rb", "x=1\n"),
+        ("nested/.rubocop.yml", "AllCops:\n  Exclude:\n    - k/*\n"),
+        ("nested/k/a.rb", "x=1\n"),
+        ("nested/k/.rubocop.yml", "AllCops:\n  NewCops: enable\n"),
+        ("alone/.rubocop.yml", "AllCops:\n  Exclude:\n    - k/*\n"),
+        ("alone/k/a.rb", "x=1\n"),
+    ]);
+    let ran = project.rasp(&["lint", "alone/k/a.rb"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    for file in ["vendor/app/a.rb", "nested/k/a.rb"] {
+        for command in ["lint", "fmt"] {
+            let ran = project.rasp(&[command, file]);
+            assert_eq!(ran.code, Some(2), "{command} {file}: {}", ran.both());
+            assert!(
+                ran.both().contains("RuboCop is not installed"),
+                "{command} {file}: {}",
+                ran.both()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_marker_is_read_from_the_text_on_stdin() {
+    let marked = "#![rustfmt::skip]\nfn  a(){}\n";
+    let plain = "fn  a(){}\n";
+    let project = Bare::new(&[("marked.rs", marked), ("plain.rs", plain)]);
+    let ran = project.piped(&["fmt", "--stdin-filepath", "marked.rs"], plain);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    let ran = project.piped(&["fmt", "--stdin-filepath", "plain.rs"], marked);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.stdout, marked);
+}
+
+#[test]
+fn a_module_whose_go_files_git_ignores_still_needs_go() {
+    let project = Bare::new(&[
+        (".gitignore", "gen/\n"),
+        ("go.mod", "module example.com/a\n\ngo 1.21\n"),
+        ("gen/a.go", "package gen\n"),
+    ]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(ran.both().contains("Go is not installed"), "{}", ran.both());
 }
 
 #[test]
@@ -913,6 +1062,12 @@ fn init_says_which_programs_are_missing() {
             "{both}"
         );
     }
+    project.write(
+        "rasp.toml",
+        "[rules]\nrubocop = \"off\"\ndart = \"off\"\n\n[fmt]\noff = [\"rubocop\", \"dart\"]\n",
+    );
+    let ran = project.rasp(&["init"]);
+    assert!(!ran.both().contains("not installed"), "{}", ran.both());
 }
 
 #[test]
