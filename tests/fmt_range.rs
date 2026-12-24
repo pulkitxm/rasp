@@ -285,13 +285,13 @@ fn a_range_in_a_file_with_windows_line_endings_leaves_the_other_lines_alone() {
 #[test]
 fn one_line_of_yaml_with_windows_line_endings_leaves_the_other_lines_alone() {
     let dir = messy_repo();
-    let clean: String = (0..40).map(|at| format!("k{at}:\r\n  a: 1\r\n")).collect();
-    let text = format!("{clean}z:   1\r\n");
+    let clean = "- a: 1\r\n".repeat(80);
+    let text = format!("{clean}- z:   1\r\n");
     let output = rasp(
         dir.path(),
         &["fmt", "--stdin-filepath", "a.yaml", "--range", "81-81"],
         Some(&text),
     );
     let updated = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(updated, format!("{clean}z: 1\n"));
+    assert_eq!(updated, format!("{clean}- z: 1\n"));
 }

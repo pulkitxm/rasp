@@ -1998,11 +1998,8 @@ fn a_config_that_fixes_by_itself_moves_no_finding_and_no_fix() {
             apply(text, edits),
             text.replace("sys == None", "sys is None")
         );
-        assert!(
-            !client
-                .actions(&path, &everywhere(), &["source.fixAll"])
-                .is_empty()
-        );
+        let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
+        assert_eq!(actions.len(), 1, "{setting}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 }
