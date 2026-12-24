@@ -483,8 +483,10 @@ impl<'a> Reader<'a> {
 
     fn is_start_tag(&self, rest: &str) -> bool {
         rest.strip_prefix('<').is_some_and(|after| {
-            after.starts_with(|c: char| c.is_ascii_alphabetic())
-                || self.dialect == Dialect::Astro && after.starts_with('>')
+            after.starts_with(|c: char| {
+                c.is_ascii_alphabetic()
+                    || self.dialect == Dialect::Svelte && !c.is_ascii() && c.is_alphabetic()
+            }) || self.dialect == Dialect::Astro && after.starts_with('>')
         })
     }
 
@@ -638,7 +640,8 @@ impl<'a> Reader<'a> {
         }
         if name.starts_with('<') && self.rest().starts_with('/')
             || self.dialect == Dialect::Html && name.contains("{{")
-            || expressions && name.contains(['<', '{', '}', '='])
+            || self.dialect == Dialect::Astro && name.contains('<')
+            || expressions && name.contains(['{', '}', '='])
         {
             return None;
         }
@@ -681,7 +684,10 @@ impl<'a> Reader<'a> {
             Value::Text(text)
         } else {
             let ends = |c: char| c == '>' || blank(c);
-            let length = self.rest().find(ends).unwrap_or_else(|| self.rest().len());
+            let rest = self.rest();
+            let closing = rest.find("/>").filter(|_| wide);
+            let length = rest.find(ends).unwrap_or(rest.len());
+            let length = closing.map_or(length, |closing| closing.min(length));
             let text = self.take(length);
             if expressions && text.contains('{') {
                 return None;
@@ -936,6 +942,9 @@ impl Walk {
             return;
         }
         let block = |marks: &[char]| self.dialect == Dialect::Svelte && text.starts_with(marks);
+        if block(&[':']) && text[1..].trim_start().starts_with("elseif") {
+            self.rejected = true;
+        }
         let (ends, starts) = (block(&['/', ':']), block(&['#', ':']));
         let unit = format!("{{{}}}", code(self.dialect, text));
         self.visible(ends, unit, starts);
@@ -944,7 +953,7 @@ impl Walk {
     fn raw(&mut self, text: &str) {
         let unit = match self.open.last().map_or("", String::as_str) {
             "textarea" => format!("{:?}", text.strip_prefix('\n').unwrap_or(text)),
-            "style" => text
+            "style" => comments_last(text)
                 .chars()
                 .filter(|c| c.is_alphanumeric() && *c != '0')
                 .flat_map(char::to_lowercase)
@@ -972,6 +981,11 @@ impl Walk {
 
     fn open(&mut self, tag: &Tag<'_>) {
         let name = self.name(tag.name);
+        if self.dialect == Dialect::Svelte
+            && let Some(last) = self.open.pop_if(|last| is_closed_by(last, &name))
+        {
+            self.end(&last);
+        }
         let mut unit = format!("<{name}");
         let mut attributes: Vec<_> = tag.attributes.iter().collect();
         if self.dialect == Dialect::Svelte && name.starts_with("svelte:") {
@@ -989,6 +1003,7 @@ impl Walk {
         unit.push('>');
         let top = self.open.is_empty();
         if self.dialect == Dialect::Svelte && top && is_section(&name) {
+            self.rejected |= tag.closed && name != "svelte:options";
             self.sections.push(unit);
             if !tag.closed {
                 self.open.push(name);
@@ -1140,6 +1155,62 @@ fn may_stay_open(name: &str) -> bool {
             | "td"
             | "th"
     )
+}
+
+fn comments_last(text: &str) -> String {
+    let (mut code, mut comments, mut rest) = (String::new(), String::new(), text);
+    while let Some((before, comment)) = rest.split_once("/*") {
+        let (comment, after) = comment.split_once("*/").unwrap_or((comment, ""));
+        code.push_str(before);
+        comments.push_str(comment);
+        rest = after;
+    }
+    code + rest + &comments
+}
+
+fn is_closed_by(open: &str, next: &str) -> bool {
+    let closing: &[&str] = match open {
+        "li" => &["li"],
+        "dt" | "dd" => &["dt", "dd"],
+        "rt" | "rp" => &["rt", "rp"],
+        "option" => &["option", "optgroup"],
+        "optgroup" => &["optgroup"],
+        "thead" | "tbody" => &["tbody", "tfoot"],
+        "tfoot" => &["tbody"],
+        "tr" => &["tr", "tbody"],
+        "td" | "th" => &["td", "th", "tr"],
+        "p" => &[
+            "address",
+            "article",
+            "aside",
+            "blockquote",
+            "div",
+            "dl",
+            "fieldset",
+            "footer",
+            "form",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "header",
+            "hgroup",
+            "hr",
+            "main",
+            "menu",
+            "nav",
+            "ol",
+            "p",
+            "pre",
+            "section",
+            "table",
+            "ul",
+        ],
+        _ => &[],
+    };
+    closing.contains(&next)
 }
 
 fn is_section(name: &str) -> bool {
