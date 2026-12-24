@@ -241,7 +241,10 @@ impl Setup {
                 .rules()
                 .map_err(|error| anyhow!("{}", error.value))?
                 .to_vec(),
-            dialect: engine::completed(config.get_dialect().clone()),
+            dialect: engine::completed(
+                config.get_dialect().clone(),
+                config::has_at_parameters(&config),
+            ),
             no_grammar: Dialect::new(),
             linter,
             config,

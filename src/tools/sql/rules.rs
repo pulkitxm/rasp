@@ -716,6 +716,9 @@ impl Spacing {
             return false;
         };
         let joins = matches!(fix, LintFix::Delete { .. });
+        if joins && matches!(right.raw().as_str(), "//" | "$$") {
+            return true;
+        }
         if self.changes_a_parameter(left, right, joins) {
             return true;
         }

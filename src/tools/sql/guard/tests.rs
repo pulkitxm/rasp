@@ -36,6 +36,11 @@ fn check_with(dialect: DialectKind, case: Case, before: &str, after: &str) -> Re
 
 const SAME: &[(DialectKind, &str, &str)] = &[
     (
+        DialectKind::Mysql,
+        "delimiter $$\nselect 1 $$\nselect 2$$",
+        "DELIMITER $$\nSELECT 1$$\nSELECT 2 $$",
+    ),
+    (
         DialectKind::Ansi,
         "SELECT 'it\\'s' AS a,  'b\\'s' AS b",
         "SELECT 'it\\'s' AS a, 'b\\'s' AS b",
@@ -347,6 +352,11 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
         DialectKind::Oracle,
         "select q'[it's  a]' from t",
         "select q'[it's a]' from t",
+    ),
+    (
+        DialectKind::Mysql,
+        "delimiter end\nselect 1",
+        "delimiter END\nselect 1",
     ),
     (DialectKind::Mysql, "select count(*)", "select count (*)"),
     (

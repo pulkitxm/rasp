@@ -628,8 +628,11 @@ fn same_token(
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
         Kind::Raw => {
-            let word = left.text.split_whitespace().next().unwrap_or("");
-            word.eq_ignore_ascii_case("go") && same_letters()
+            let (word, rest) = left.text.split_once(' ').unwrap_or((left.text, ""));
+            let is_client = ["go", "delimiter"]
+                .iter()
+                .any(|name| word.eq_ignore_ascii_case(name));
+            is_client && same_letters() && right.text.ends_with(rest)
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]

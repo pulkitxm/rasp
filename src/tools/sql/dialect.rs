@@ -381,6 +381,20 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Trino,
 ];
 
+pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
+    let (file, project) = place(file);
+    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
+    let found = project.nearest(covers);
+    found.is_some_and(|known| known.dialect == DialectKind::Postgres)
+}
+
+fn place(file: &Path) -> (PathBuf, Project) {
+    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    let file = project::normal(dunce::simplified(&absolute));
+    let project = Project::of(&file);
+    (file, project)
+}
+
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
@@ -401,9 +415,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
-    let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let file = project::normal(dunce::simplified(&absolute));
-    let project = Project::of(&file);
+    let (file, project) = place(file);
     let of = |dialect, why: &str| Choice {
         dialect,
         why: why.to_owned(),

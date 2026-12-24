@@ -20,6 +20,7 @@ use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
 
 use super::fixed::UNPARSABLE;
+use super::grammar;
 use super::noqa::Noqa;
 use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Fixes, Round, Trail};
@@ -27,7 +28,7 @@ use super::trail::{Fixes, Round, Trail};
 const PASSES_AFTER_MAIN: usize = 2;
 const ALWAYS_APART: &[&str] = &[",", ";", "(", ")", "=", "<", ">", "<=", ">=", "<>", "!="];
 
-pub(super) fn completed(mut dialect: Dialect) -> Dialect {
+pub(super) fn completed(mut dialect: Dialect, has_at_parameters: bool) -> Dialect {
     if dialect.name() == DialectKind::Snowflake {
         let code = Sequence::new(vec![
             Ref::new("NegativeSegment").to_matchable(),
@@ -41,6 +42,10 @@ pub(super) fn completed(mut dialect: Dialect) -> Dialect {
                 number.to_matchable().into(),
             ),
         ]);
+    }
+    grammar::add_missing_forms(&mut dialect);
+    if has_at_parameters && dialect.name() == DialectKind::Postgres {
+        grammar::add_at_parameters(&mut dialect);
     }
     loop {
         let missing: HashSet<_> = dialect

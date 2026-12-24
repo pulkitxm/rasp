@@ -10,7 +10,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
+use self::fixed::{BYTE_ORDER_MARK, Rewritten, Setup, UNPARSABLE, Unparsed, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -21,6 +21,7 @@ mod config;
 mod dialect;
 mod engine;
 mod fixed;
+mod grammar;
 mod guard;
 mod indents;
 mod lexer;
@@ -55,6 +56,14 @@ struct Reading<T> {
     chosen: Option<DialectKind>,
 }
 
+fn with_parameters(path: &Path, text: &str, settings: &Settings) -> Option<Settings> {
+    let may_have_parameters = (config::reads_postgres(settings) || config::names_dialect(text))
+        && !config::sets_templater(settings)
+        && memchr::memchr(b'@', text.as_bytes()).is_some();
+    (may_have_parameters && dialect::is_postgres_of_sqlc(path))
+        .then(|| config::with_at_parameters(settings.clone()))
+}
+
 fn read_in_a_dialect<T>(
     path: &Path,
     text: &str,
@@ -63,12 +72,25 @@ fn read_in_a_dialect<T>(
     failure: impl Fn(&T) -> Option<Unparsed>,
 ) -> Result<Reading<T>> {
     dialect::forget(path);
+    let attempt = |settings: &Settings| -> Result<(T, Option<Unparsed>)> {
+        let with_them = with_parameters(path, text, settings);
+        let result = read(with_them.as_ref().unwrap_or(settings))?;
+        let failed = failure(&result);
+        if with_them.is_some() && failed.as_ref().is_some_and(|failed| !failed.too_large) {
+            let without_them = read(settings)?;
+            if failure(&without_them).is_none() {
+                return Ok((without_them, None));
+            }
+        }
+        Ok((result, failed))
+    };
+    let (result, failed) = attempt(settings)?;
     let mut reading = Reading {
-        result: read(settings)?,
+        result,
         failed: None,
         chosen: None,
     };
-    let Some(failed) = failure(&reading.result) else {
+    let Some(failed) = failed else {
         return Ok(reading);
     };
     let is_set = config::sets_dialect(settings) || config::names_dialect(text);
@@ -77,6 +99,7 @@ fn read_in_a_dialect<T>(
         return Ok(reading);
     }
     let line = failed.line().unwrap_or(1);
+    let unmarked = text.trim_start_matches(BYTE_ORDER_MARK);
     let reads_the_statement = |choice: &dialect::Choice| {
         let setup = if config::sets_templater(settings) {
             let settings = config::choose_dialect(settings.clone(), choice.dialect);
@@ -85,7 +108,7 @@ fn read_in_a_dialect<T>(
             Setup::plain(choice.dialect)
         };
         setup.is_some_and(|setup| {
-            setup.reads(path, pieces::statement_at(text, setup.syntax(), line))
+            setup.reads(path, pieces::statement_at(unmarked, setup.syntax(), line))
         })
     };
     let signs = dialect::choices(path, text);
@@ -95,8 +118,8 @@ fn read_in_a_dialect<T>(
     let mut reasons = Vec::with_capacity(signs.choices.len());
     for choice in signs.choices.iter().cloned().chain(others) {
         let settings = config::choose_dialect(settings.clone(), choice.dialect);
-        let result = read(&settings)?;
-        if let Some(reason) = failure(&result) {
+        let (result, failed) = attempt(&settings)?;
+        if let Some(reason) = failed {
             reasons.push(reason);
             continue;
         }
@@ -142,6 +165,7 @@ pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool>
     {
         settings = config::choose_dialect(settings, dialect);
     }
+    settings = with_parameters(path, before, &settings).unwrap_or(settings);
     let setup = Setup::of(settings, before, Use::Format)?;
     Ok(same_code(&setup, before, after).is_ok())
 }

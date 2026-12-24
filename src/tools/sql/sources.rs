@@ -76,6 +76,18 @@ fn has_source(
     })
 }
 
+fn creates_a_rule(statement: &ErasedSegment) -> bool {
+    let is = |word: &ErasedSegment, name: &str| word.raw().eq_ignore_ascii_case(name);
+    let opens = |word: &&ErasedSegment| {
+        !word.is_code()
+            || ["CREATE", "OR", "REPLACE"]
+                .iter()
+                .any(|name| is(word, name))
+    };
+    let mut words = statement.segments().iter().skip_while(opens);
+    statement.is_type(SyntaxKind::Statement) && words.next().is_some_and(|word| is(word, "RULE"))
+}
+
 fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
     let around = parts_around(context, anchor);
     let Some(reference) = around.last() else {
@@ -88,7 +100,7 @@ fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
             .iter()
             .any(|row| anchor.raw().eq_ignore_ascii_case(row));
     around.iter().any(|part| {
-        (is_a_row && part.is_type(SyntaxKind::CreateTriggerStatement))
+        (is_a_row && (part.is_type(SyntaxKind::CreateTriggerStatement) || creates_a_rule(part)))
             || child(part, SyntaxKind::FromClause)
                 .is_some_and(|from| has_source(from, false, &names, context.dialect.name()))
     })

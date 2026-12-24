@@ -584,6 +584,29 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
 
+## SQL: the parameters of sqlc are read
+
+sqlc writes the parameters of its queries as `@name`, which is no Postgres, so
+sqruff 0.44.0 cannot parse the query unless a config sets its `placeholder`
+templater. When `sqlc.yaml` gives a file the engine `postgresql` and no config sets
+a templater, rasp reads `@name` as a parameter and keeps it as it is.
+
+## SQL: statements that the parser of sqruff misses
+
+sqruff 0.44.0 cannot parse some valid statements, so it checks nothing around
+them. rasp adds the common forms of these to its grammar:
+
+- Postgres: `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `ALTER TYPE ... SET (...)`,
+  `SET STATISTICS -1`, `ADD GENERATED ... AS IDENTITY` without options, a `NOT NULL`
+  table constraint, `FROM ONLY`, `OFFSET` before `LIMIT` and with `ROWS`, event triggers,
+  access methods, operator classes and families, `DROP OPERATOR` and rules.
+- MySQL and MariaDB: `LOCK TABLES`, `UNLOCK TABLES`, `ALTER USER`, `SHOW`, `DESCRIBE`,
+  `GRANT ... ON *.*` and `a.*`, `?` as a parameter, `MATCH ... AGAINST`, `CASE` and
+  `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
+- MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
+  statement, also without a `DELIMITER` line. A space before one of them is not reported.
+- SQLite: `INDEXED BY` and `NOT INDEXED`.
+
 ## SQL: a name that the query does define is not reported
 
 sqruff 0.44.0 does not look into the brackets of `FROM (a JOIN b ON a.x = b.x)`,
