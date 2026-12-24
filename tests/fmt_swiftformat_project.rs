@@ -45,7 +45,7 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
         assert_eq!(code, Some(0), "{said}");
         assert_eq!(
             said.matches(
-                "warning: Sources/a.swift is formatted with SwiftFormat by .swiftformat (add a .swift-format file to use swift-format), so it was left unformatted"
+                "warning: Sources/a.swift belongs to SwiftFormat, which .swiftformat sets up (add a .swift-format file to use swift-format), so it was left unformatted"
             )
             .count(),
             1,
@@ -53,6 +53,10 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
         );
         assert!(said.contains("1 file skipped"), "{said}");
     }
+    let sources = root.join("Sources");
+    let sources = sources.to_str().unwrap();
+    let (_, said) = rasp(&["--check", sources]);
+    assert!(said.contains("which .swiftformat sets up"), "{said}");
     let (code, said) = rasp(&["--check", "--strict"]);
     assert_eq!(code, Some(2), "{said}");
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();

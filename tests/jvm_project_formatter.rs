@@ -40,12 +40,15 @@ fn rasp(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 
 fn assert_left_alone(root: &Path, file: &str, tool: &str, build: &str) {
     let folder = file.split('/').next().unwrap();
-    let by = format!("is formatted with {tool}");
+    let by = format!("belongs to {tool}");
     for _ in 0..2 {
         let (code, stdout, stderr) = rasp(root, &[folder]);
         assert_eq!(code, Some(0), "{stdout}{stderr}");
         assert_eq!(stderr.matches(&by).count(), 1, "{stderr}");
-        assert!(stderr.contains(&format!(" by {build} (")), "{stderr}");
+        assert!(
+            stderr.contains(&format!(", which {build} sets up (")),
+            "{stderr}"
+        );
         assert!(
             stderr.contains(&format!("warning: {file} {by}")),
             "{stderr}"

@@ -26,6 +26,7 @@ fn rasp(root: &Path, args: &[&str]) -> (String, String) {
         .args(args)
         .current_dir(root)
         .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
     (

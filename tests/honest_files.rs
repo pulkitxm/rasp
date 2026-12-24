@@ -519,11 +519,16 @@ mod closed {
         let project = Project::new(&[
             ("a.py", b"a = 1\n"),
             ("closed.py", b"b = 1\n"),
+            (
+                "closed.ipynb",
+                br#"{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}"#,
+            ),
             ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
         ]);
-        let file = project.root().join("closed.py");
+        let files = ["closed.py", "closed.ipynb"].map(|name| project.root().join(name));
+        std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
         let before = project.rasp(&["lint"]);
-        if !close(&file) {
+        if !files.iter().all(|file| close(file)) {
             return;
         }
         let closed: Vec<Ran> = [
@@ -536,11 +541,13 @@ mod closed {
         .iter()
         .map(|args| project.rasp(args))
         .collect();
-        open(&file);
+        files.iter().for_each(|file| open(file));
         assert_eq!(before.code, Some(0), "{}", before.both());
         for ran in closed {
             assert_eq!(ran.code, Some(2), "{}", ran.both());
             assert!(ran.both().contains("closed.py"), "{}", ran.both());
+            assert!(ran.both().contains("closed.ipynb"), "{}", ran.both());
+            assert!(!ran.both().contains("cache key"), "{}", ran.both());
             assert!(!ran.both().contains("no problems"), "{}", ran.both());
         }
     }

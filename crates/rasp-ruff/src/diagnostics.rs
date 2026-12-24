@@ -65,9 +65,17 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                // Report a file that cannot be read even when `E902` is not selected.
-                let unread = matches!(err, SourceError::Io(error) if error.kind() != std::io::ErrorKind::InvalidData);
-                if unread || settings.rules.enabled(Rule::IOError) {
+                // Report a file that is there but cannot be opened even when `E902` is not selected.
+                let closed = match err {
+                    SourceError::Io(error) | SourceError::Notebook(NotebookError::Io(error)) => {
+                        !matches!(
+                            error.kind(),
+                            std::io::ErrorKind::InvalidData | std::io::ErrorKind::NotFound
+                        )
+                    }
+                    SourceError::Notebook(_) => false,
+                };
+                if closed || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
                     Self::new(
@@ -205,8 +213,13 @@ pub(crate) fn lint_path(
                 .relative_path(path)
                 .expect("wrong package cache for file");
 
-            let cache_key =
-                FileCacheKey::from_path(path, script_mode).context("Failed to create cache key")?;
+            let cache_key = match FileCacheKey::from_path(path, script_mode) {
+                Ok(cache_key) => cache_key,
+                Err(err) => {
+                    let err = SourceError::Io(err);
+                    return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
+                }
+            };
             let cached_diagnostics = cache
                 .get(relative_path, &cache_key)
                 .is_some_and(FileCache::linted);

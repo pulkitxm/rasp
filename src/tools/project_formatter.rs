@@ -234,10 +234,11 @@ fn build_of(dir: &Path) -> Build {
 }
 
 pub(super) fn formatted_by(tool: &str, config: &Path, how: &str) -> LeftAlone {
-    LeftAlone::new(format!(
-        "is formatted with {tool} by {} ({how})",
-        crate::skipped::shown(config)
-    ))
+    let project = config.ancestors().find(|dir| dir.join(".git").exists());
+    let config = project
+        .or_else(|| config.parent())
+        .map_or_else(String::new, |dir| crate::engine::relative(dir, config));
+    LeftAlone::new(format!("belongs to {tool}, which {config} sets up ({how})"))
 }
 
 fn folder(path: &Path) -> Option<PathBuf> {
