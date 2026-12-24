@@ -3304,8 +3304,8 @@ fn a_word_in_a_manifest_is_no_driver() {
 #[test]
 fn a_comment_inside_the_code_of_a_mysql_comment_does_not_end_it() {
     let trigger = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER t1 BEFORE INSERT ON t FOR EACH ROW BEGIN\n  /* keep the time */\n  SET NEW.a = NOW();\nEND */;;\nDELIMITER ;\n";
-    let view = "/*!50001 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
-    let maria = "/*M!100101 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let view = "SELECT 1;\n/*!50001 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let maria = "SELECT 1;\n/*M!100101 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
     let plain = "SELECT `a` FROM t /* a/*.b */ LIMIT 1;\n";
     for config in ["", "[sql]\ndialect = \"mysql\"\n"] {
         let dir = project(&[
