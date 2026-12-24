@@ -844,11 +844,11 @@ mod tests {
             .collect();
         let batched: Vec<Result<String, String>> = format_all(&files)
             .into_iter()
-            .map(|result| result.map_err(|error| error.to_string()))
+            .map(|result| result.map_err(|error| format!("{error:#}")))
             .collect();
         let alone: Vec<Result<String, String>> = files
             .par_iter()
-            .map(|(path, text)| format(path, text).map_err(|error| error.to_string()))
+            .map(|(path, text)| format(path, text).map_err(|error| format!("{error:#}")))
             .collect();
         for (index, (batched, alone)) in batched.iter().zip(&alone).enumerate() {
             if (5..7).contains(&index) {

@@ -458,21 +458,38 @@ fn the_case_of_a_hint_never_changes() {
 
 #[test]
 fn long_lines_are_compared_in_linear_time() {
+    const PARTS: usize = 8;
+    const MOST_TIMES_AS_LONG: u32 = 3;
+    const TRIES: usize = 4;
+
     let texts = [
-        (DialectKind::Ansi, "(1, 'a'), ".repeat(100_000)),
-        (DialectKind::Tsql, "[a ".repeat(100_000)),
-        (DialectKind::Ansi, "{{ ${ $( ".repeat(50_000)),
-        (DialectKind::Postgres, "+".repeat(300_000)),
-        (DialectKind::Postgres, "COPY t FROM stdin;\n".repeat(30_000)),
-        (
-            DialectKind::Exasol,
-            format!("CREATE SCRIPT s AS\n{}", "\n".repeat(300_000)),
-        ),
+        (DialectKind::Ansi, "", "(1, 'a'), ", 100_000),
+        (DialectKind::Tsql, "", "[a ", 100_000),
+        (DialectKind::Ansi, "", "{{ ${ $( ", 50_000),
+        (DialectKind::Postgres, "", "+", 300_000),
+        (DialectKind::Postgres, "", "COPY t FROM stdin;\n", 30_000),
+        (DialectKind::Exasol, "CREATE SCRIPT s AS\n", "\n", 300_000),
     ];
-    for (dialect, text) in texts {
-        let started = std::time::Instant::now();
-        assert_eq!(check(dialect, &text, &text), Ok(()));
-        assert!(started.elapsed().as_secs() < 20, "{dialect:?}");
+    for (dialect, start, piece, count) in texts {
+        let time = |count, runs| {
+            let text = format!("{start}{}", piece.repeat(count));
+            let started = std::time::Instant::now();
+            for _ in 0..runs {
+                assert_eq!(check(dialect, &text, &text), Ok(()));
+            }
+            started.elapsed()
+        };
+        let mut in_parts = std::time::Duration::MAX;
+        let mut at_once = std::time::Duration::MAX;
+        let linear = (0..TRIES).any(|_| {
+            in_parts = in_parts.min(time(count / PARTS, PARTS));
+            at_once = at_once.min(time(count, 1));
+            at_once < in_parts * MOST_TIMES_AS_LONG
+        });
+        assert!(
+            linear,
+            "{dialect:?} {piece:?} took {at_once:?} at once and {in_parts:?} in {PARTS} parts"
+        );
     }
 }
 
