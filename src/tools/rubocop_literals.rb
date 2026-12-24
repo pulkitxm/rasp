@@ -37,7 +37,18 @@ end
 
 module SourceOnly
   class << self
-    attr_accessor :target
+    attr_accessor :target, :unparsed
+  end
+
+  module Parse
+    def investigate(source, **)
+      unless source.valid_syntax?
+        problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+        place = "line #{problem.location.line}: #{problem.message}" if problem
+        SourceOnly.unparsed ||= place || source.parser_error&.message || 'the file does not parse'
+      end
+      super
+    end
   end
 
   module Run
@@ -52,6 +63,15 @@ module SourceOnly
   end
 
   module Print
+    def run
+      SourceOnly.unparsed = nil
+      status = super
+      return status unless @options[:fix_layout] && @options[:stdin] && SourceOnly.unparsed
+
+      warn "Error: #{SourceOnly.unparsed}"
+      RuboCop::CLI::STATUS_ERROR
+    end
+
     private
 
     def maybe_print_corrected_source
@@ -67,6 +87,7 @@ end
 SourceOnly.target = $stdout
 $stdout = $stderr
 RuboCop::CLI.prepend(SourceOnly::Run)
+RuboCop::Cop::Commissioner.prepend(SourceOnly::Parse)
 RuboCop::CLI::Command::ExecuteRunner.prepend(SourceOnly::Print)
 RuboCop::Cop::Layout::TrailingWhitespace.prepend(KeepLiteralText::TrailingWhitespace)
 RuboCop::Cop::Layout::HeredocIndentation.prepend(KeepLiteralText::HeredocIndentation)
