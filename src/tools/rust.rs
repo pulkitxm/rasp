@@ -17,6 +17,8 @@ use crate::engine::Unsaved;
 
 mod unchecked;
 
+use self::unchecked::Reach;
+
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
 }
@@ -769,10 +771,7 @@ fn clippy(
     if output.status.success() {
         return Ok(Checked {
             found,
-            reach: match built.sources(workspace) {
-                Some(read) => Reach::Read(read),
-                None => Reach::Unknown,
-            },
+            reach: built.reach(workspace),
             unchecked: None,
         });
     }
@@ -781,10 +780,7 @@ fn clippy(
     let mut left = unchecked::crates(program, workspace, online, &built, &run, sources);
     Ok(Checked {
         found,
-        reach: left.as_mut().map_or_default(|left| Reach::Part {
-            read: std::mem::take(&mut left.read),
-            unread: std::mem::take(&mut left.unread),
-        }),
+        reach: left.as_mut().map_or_default(unchecked::Left::reach),
         unchecked: left_out(workspace, online, &output, left, explained),
     })
 }
@@ -794,17 +790,6 @@ struct Checked {
     found: Vec<Found>,
     unchecked: Option<String>,
     reach: Reach,
-}
-
-#[derive(Default)]
-enum Reach {
-    #[default]
-    Unknown,
-    Read(BTreeSet<PathBuf>),
-    Part {
-        read: BTreeSet<PathBuf>,
-        unread: BTreeSet<PathBuf>,
-    },
 }
 
 pub(crate) fn available() -> bool {

@@ -90,6 +90,20 @@ message = "clippy could not lint"
 reason = "navi/dr_transform names the benchmark benches/bpr_benchmark.rs, which is not in the repository, so cargo refuses its manifest"
 
 [[known]]
+repo = "ruby/ruby"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "cargo refuses two gems in test/rubygems/test_gem_ext_cargo_builder, which are neither members of the workspace above them nor excluded from it"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+message = "clippy could not lint"
+reason = "library uses cargo features of nightly Rust, src/tools/rustbook needs a git submodule that is not checked out, and test crates are neither members of the workspace above them nor excluded from it"
+
+[[known]]
 repo = "topjohnwu/Magisk"
 class = "tool failure"
 command = "lint"

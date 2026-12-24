@@ -3,6 +3,7 @@ use std::process::{Command, Output, Stdio};
 
 const BROKEN: &str = "def é\n  1 +\nend end\n";
 const NEW: &str = "def f(x) = {x:}\n";
+const ENDLESS: &str = "def f(x)  =  { x: }\r\nputs  'é'";
 const QUIET: &str =
     "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n  TargetRubyVersion: 2.7\n";
 
@@ -29,7 +30,9 @@ impl Project {
         std::fs::create_dir_all(dir.path().join(".git")).unwrap();
         for (rel, text) in files {
             let path = dir.path().join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if let Some(folder) = path.parent() {
+                std::fs::create_dir_all(folder).unwrap();
+            }
             std::fs::write(path, text).unwrap();
         }
         Some(Self { rubocop, dir })
@@ -138,7 +141,7 @@ fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
     let assumed = QUIET.replace("  TargetRubyVersion: 2.7\n", "");
     let files = [
         (".rubocop.yml", &*assumed),
-        ("endless.rb", "def f(x)  =  {x:}\r\nputs  'é'"),
+        ("endless.rb", ENDLESS),
         ("it.rb", "p([1].map { it  +  1 })\n"),
         ("old.rb", "x  =  1\n"),
         ("broken.rb", BROKEN),

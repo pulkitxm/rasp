@@ -182,7 +182,7 @@ impl Built {
         }
     }
 
-    pub(super) fn sources(&self, workspace: &Path) -> Option<BTreeSet<PathBuf>> {
+    pub(super) fn reach(&self, workspace: &Path) -> Reach {
         let mut read: BTreeMap<&Compiled, BTreeSet<PathBuf>> = BTreeMap::new();
         let own = |package: &str| package.contains("path+file:");
         for (target, file) in self.written.iter().filter(|((id, ..), _)| own(id)) {
@@ -191,9 +191,9 @@ impl Built {
             read.entry(target).or_default().extend(files);
         }
         if read.values().any(BTreeSet::is_empty) {
-            return None;
+            return Reach::Unknown;
         }
-        Some(read.into_values().flatten().collect())
+        Reach::Read(read.into_values().flatten().collect())
     }
 
     fn holds(&self, package: &Package, target: &Target, test: bool) -> bool {
@@ -325,11 +325,31 @@ fn dep_infos(written: &Path, kind: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+#[derive(Default)]
+pub(super) enum Reach {
+    #[default]
+    Unknown,
+    Read(BTreeSet<PathBuf>),
+    Part {
+        read: BTreeSet<PathBuf>,
+        unread: BTreeSet<PathBuf>,
+    },
+}
+
 pub(super) struct Left {
     pub(super) asked: Vec<String>,
     pub(super) others: bool,
-    pub(super) read: BTreeSet<PathBuf>,
-    pub(super) unread: BTreeSet<PathBuf>,
+    read: BTreeSet<PathBuf>,
+    unread: BTreeSet<PathBuf>,
+}
+
+impl Left {
+    pub(super) fn reach(&mut self) -> Reach {
+        Reach::Part {
+            read: std::mem::take(&mut self.read),
+            unread: std::mem::take(&mut self.unread),
+        }
+    }
 }
 
 pub(super) fn real(path: &Path) -> PathBuf {
@@ -420,12 +440,12 @@ pub(super) fn crates(
         let owner = packages
             .iter()
             .find(|(dir, package)| left.contains(&***dir) && is_root(package));
-        match owner.or(member).filter(|(dir, _)| left.contains(&***dir)) {
-            Some((dir, _)) => _ = asked.insert(dir),
-            None => {
-                _ = unread.insert(path);
-                asked.extend(&left);
-            }
+        let owner = owner.or(member);
+        if let Some((dir, _)) = owner.filter(|(dir, _)| left.contains(&***dir)) {
+            _ = asked.insert(dir);
+        } else {
+            _ = unread.insert(path);
+            asked.extend(&left);
         }
     }
     let others = asked.len() < left.len();
