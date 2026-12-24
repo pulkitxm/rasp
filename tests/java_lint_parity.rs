@@ -622,7 +622,7 @@ fn a_java_file_with_a_line_break_in_its_name_is_named_as_not_checked() {
     };
     let (_dir, root) = project(None);
     let all = rasp_findings(&root, &java, "checkstyle/");
-    std::fs::copy(
+    _ = std::fs::copy(
         root.join("src/main/java/demo/Box.java"),
         root.join("src/main/java/demo/new\nline.java"),
     )
