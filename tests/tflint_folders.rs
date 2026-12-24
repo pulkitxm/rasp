@@ -7,16 +7,22 @@ use std::process::Command;
 const FAKE: &str = r#"#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 folder=
+config=
 for argument in "$@"; do
   case "$argument" in
     --chdir=.) folder= ;;
     --chdir=*) folder="${argument#--chdir=}/" ;;
+    --config=*) config="${argument#--config=}" ;;
   esac
 done
 case "$folder" in
   broken/) echo boom >&2; exit 137 ;;
   hangs*) exec sleep 60 ;;
 esac
+if [ -s "$config" ]; then
+  printf '{"issues":[],"errors":[%s]}' "$(cat "$config")"
+  exit 1
+fi
 if [ -f "${folder}wrong.json" ]; then
   printf '{"issues":[],"errors":[%s]}' "$(cat "${folder}wrong.json")"
   exit 1
@@ -169,20 +175,47 @@ fn an_error_in_a_hidden_module_that_another_folder_calls_is_reported() {
 }
 
 #[test]
-fn a_config_that_cannot_be_read_is_reported_where_no_folder_has_a_module() {
-    for (error, seen) in [
-        (wrong_in(".tflint.hcl"), true),
-        (r#"{"message":"wrong"}"#.to_owned(), false),
-        (wrong_in("vars/prod.tfvars"), false),
+fn a_config_that_cannot_be_read_is_reported_for_folders_without_a_module() {
+    let unplaced = r#"{"message":"wrong"}"#;
+    for (modules, config, reported) in [
+        (&[][..], unplaced, "tflint could not lint vars: wrong"),
+        (&["a/"][..], unplaced, "tflint could not lint vars: wrong"),
+        (
+            &[][..],
+            &wrong_in(".tflint.hcl"),
+            "tflint could not lint .tflint.hcl: line 1: wrong",
+        ),
+        (
+            &["a/"][..],
+            &wrong_in(".tflint.hcl"),
+            "tflint could not lint .tflint.hcl: line 1: wrong",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let project = project(&root, &[]);
+        let project = project(&root, modules);
         write(&project, "vars/prod.tfvars", "");
-        write(&project, "vars/wrong.json", &error);
-        write(&project, ".tflint.hcl", "");
+        write(&project, ".tflint.hcl", config);
         let (stdout, _) = lint(&root, &project);
-        assert_eq!(stdout.contains("wrong\""), seen, "{stdout}");
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let said = report["failed"].to_string();
+        assert_eq!(said.matches(reported).count(), 1, "{stdout}");
+    }
+}
+
+#[test]
+fn a_folder_without_a_module_has_no_failure_of_its_own() {
+    for error in [r#"{"message":"wrong"}"#, &wrong_in("vars/prod.tfvars")] {
+        for modules in [&[][..], &["broken/", "a/"][..]] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let project = project(&root, modules);
+            write(&project, "vars/prod.tfvars", "");
+            write(&project, "vars/wrong.json", error);
+            write(&project, ".tflint.hcl", "");
+            let (stdout, _) = lint(&root, &project);
+            assert!(!stdout.contains("wrong"), "{stdout}");
+        }
     }
 }
 

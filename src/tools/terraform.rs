@@ -246,10 +246,7 @@ fn is_hidden(dir: &str) -> bool {
     dir.split('/').any(|part| part.starts_with('.'))
 }
 
-fn is_recursed(root: &Path, dir: &str) -> bool {
-    if is_hidden(dir) {
-        return false;
-    }
+fn has_module(root: &Path, dir: &str) -> bool {
     std::fs::read_dir(root.join(dir)).map_or(true, |entries| {
         entries.filter_map(std::io::Result::ok).any(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -277,11 +274,24 @@ fn unlinted(dir: &str, reason: String) -> FileFailure {
 
 fn report(root: &Path, config: Option<&Path>, dir: &str, files: usize) -> Result<Report> {
     let dir = place(dir);
-    let mut args = vec![
-        "--format=json".to_owned(),
-        "--force".to_owned(),
-        format!("--chdir={dir}"),
-    ];
+    ask(root, config, format!("--chdir={dir}"), files)?
+        .map_err(|reason| anyhow!("tflint failed in {dir}: {reason}"))
+}
+
+fn reads_config(config: Option<&Path>) -> Result<bool> {
+    let empty = tempfile::tempdir()?;
+    ask(empty.path(), config, "--recursive".to_owned(), 1)?
+        .map(|report| report.errors.is_empty())
+        .map_err(|reason| anyhow!("tflint failed: {reason}"))
+}
+
+fn ask(
+    cwd: &Path,
+    config: Option<&Path>,
+    place: String,
+    files: usize,
+) -> Result<Result<Report, String>> {
+    let mut args = vec!["--format=json".to_owned(), "--force".to_owned(), place];
     if let Some(config) = config {
         args.push(format!("--config={}", config.display()));
     }
@@ -289,11 +299,10 @@ fn report(root: &Path, config: Option<&Path>, dir: &str, files: usize) -> Result
         &TFLINT,
         &args,
         None,
-        Some(root),
+        Some(cwd),
         crate::child::Limits::per_file(files),
     )?;
-    serde_json::from_slice(&output.stdout)
-        .map_err(|_| anyhow!("tflint failed in {dir}: {}", super::reason(&output)))
+    Ok(serde_json::from_slice(&output.stdout).map_err(|_| super::reason(&output)))
 }
 
 #[derive(Deserialize)]
@@ -383,25 +392,27 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         if let Some(config) = &config {
             init_plugins(root, config, None)?;
         }
-        let seen: Vec<&str> = shared
+        let (seen, empty): (Vec<&str>, Vec<&str>) = shared
             .iter()
             .copied()
-            .filter(|dir| is_recursed(root, dir))
-            .collect();
+            .filter(|dir| !is_hidden(dir))
+            .partition(|dir| has_module(root, dir));
         let mut scope = Scope {
             config: config.as_deref(),
             own_config: false,
             folders: &shared,
         };
-        if !seen.is_empty() {
-            lint_modules(root, &scope, &selected, &modules, &seen)?
-        } else if let Some(dir) = shared.iter().find(|dir| !is_hidden(dir)) {
+        let mut linted = lint_modules(root, &scope, &selected, &modules, &seen)?;
+        let unsure = seen.is_empty() || !(linted.failed.is_empty() || empty.is_empty());
+        if unsure && !reads_config(scope.config)? {
             scope.folders = &[];
-            lint_modules(root, &scope, &selected, &modules, &[dir])?
-        } else {
-            drop(report(root, scope.config, "", 1)?);
-            Linted::default()
+            for failed in lint_modules(root, &scope, &selected, &modules, &empty)?.failed {
+                if linted.failed.iter().all(|known| known.path != failed.path) {
+                    linted.failed.push(failed);
+                }
+            }
         }
+        linted
     };
     let ready: Vec<Result<PathBuf>> = own
         .iter()
@@ -526,7 +537,6 @@ fn lint_modules(
         }
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         match unplaced.filter(|_| !own_config) {
-            Some(_) if folders.is_empty() => {}
             Some(error) => linted
                 .failed
                 .push(unlinted(dir, error.message.trim().to_owned())),
