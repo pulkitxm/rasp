@@ -128,10 +128,7 @@ fn a_visible_type_and_a_single_colon_stay() {
         ("impl r{pub type r=impl r<(e)>;}\n", "drops a `pub`"),
         ("s!(const _//\n:u;);\n", "would add a `:`"),
         ("s!(const _:/**/u;);\n", "would add a `:`"),
-        (
-            "const D:/* e */ ::f::G = 1;\n",
-            "could not be formatted again",
-        ),
+        ("const D:/* e */ ::f::G = 1;\n", "would add a `:`"),
     ] {
         let (code, printed, text) = fmt(project.path(), source);
         assert_eq!((code, text.as_str()), (Some(2), source), "{printed}");

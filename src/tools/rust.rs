@@ -364,7 +364,7 @@ fn loose_paths(text: &str) -> usize {
     let parted = comments.iter().filter(|comment| {
         let before = text.get(..comment.start).unwrap_or("").trim_end();
         let after = text.get(comment.end..).unwrap_or("").trim_start();
-        before.ends_with(':') && after.starts_with(':')
+        before.ends_with(':') && after.starts_with(':') && !after.starts_with("::")
     });
     paths.count() + parted.count()
 }

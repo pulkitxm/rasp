@@ -222,6 +222,9 @@ fn ends_php(bytes: &[u8], at: usize) -> bool {
         .is_some_and(|word| word.eq_ignore_ascii_case(name))
         && !is_name(bytes.get(at + name.len()))
         && !is_name(at.checked_sub(1).and_then(|before| bytes.get(before)))
+        && !bytes
+            .get(..at)
+            .is_some_and(|ahead| ahead.ends_with(b"$") || ahead.ends_with(b"->"))
 }
 
 fn php_string(text: &str, start: usize) -> Option<usize> {
@@ -1279,6 +1282,8 @@ mod tests {
             ("<?php 1 << 2; # a", vec!["# a"]),
             ("<?php __HALT_compiler(); # a\n", Vec::new()),
             ("<?php my__halt_compiler(); # a\n", vec!["# a"]),
+            ("<?php $a->__halt_compiler; # a\n", vec!["# a"]),
+            ("<?php $__halt_compiler; # a\n", vec!["# a"]),
             ("no code # a // b", Vec::new()),
             ("<?php \"{$a['", Vec::new()),
             ("<?php '\\", Vec::new()),
