@@ -1,0 +1,159 @@
+{
+ "category": "shell",
+ "language": "Shell",
+ "stars": 19521,
+ "url": "https://github.com/tj/n",
+ "commit": "443f75e6bb425f1a2d6e36c4b2032e6e9b6e1e99",
+ "group": 3,
+ "name": "tj/n",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "editorconfig": [
+    ".editorconfig"
+   ],
+   "markdownlint": [
+    ".markdownlint.json"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 0,
+   "jobs": 0,
+   "steps": 0,
+   "quality_steps": 0,
+   "setup_steps": 0,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 2
+  },
+  "lint": {
+   "shellcheck/SC2034": 1,
+   "shellcheck/SC2155": 1
+  },
+  "deadcode": {
+   "js:devDependencies": 3
+  },
+  "fmt": {
+   "files": 32,
+   "rewritten": 23
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 16.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.068,
+    "peak_rss_mb": 29.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.075,
+    "peak_rss_mb": 28.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.473,
+    "peak_rss_mb": 31.5,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.415,
+    "peak_rss_mb": 31.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.022,
+    "peak_rss_mb": 24.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.029,
+    "peak_rss_mb": 15.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 1,
+    "seconds": 0.02,
+    "peak_rss_mb": 11.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.02,
+    "peak_rss_mb": 12.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.019,
+    "peak_rss_mb": 13.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.078,
+    "peak_rss_mb": 27.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.027,
+    "peak_rss_mb": 27.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 25.3,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 32,
+   "rewritten": 23,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}

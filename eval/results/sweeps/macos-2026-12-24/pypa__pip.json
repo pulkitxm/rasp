@@ -1,0 +1,178 @@
+{
+ "category": "python",
+ "language": "Python",
+ "stars": 10357,
+ "url": "https://github.com/pypa/pip",
+ "commit": "4a58567566995695d5b3ca5c7699316cc92a30c0",
+ "group": 2,
+ "name": "pypa/pip",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "mypy": [
+    "pyproject.toml [tool.mypy]",
+    "tests/typing/pyproject.toml [tool.mypy]"
+   ],
+   "pre-commit": [
+    ".pre-commit-config.yaml"
+   ],
+   "ruff": [
+    "pyproject.toml [tool.ruff]",
+    "tests/ruff.toml"
+   ]
+  },
+  "hook_managers": [
+   "pre-commit"
+  ],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 6,
+   "jobs": 14,
+   "steps": 61,
+   "quality_steps": 0,
+   "setup_steps": 9,
+   "install_steps": 12,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "no-em-dash": 31,
+   "final-newline": 7,
+   "debug-leftovers": 5,
+   "invisible-unicode": 2,
+   "max-file-size": 1
+  },
+  "lint": {
+   "links/missing-file": 25,
+   "actionlint/shellcheck": 3
+  },
+  "deadcode": {
+   "python:attribute": 58,
+   "python:class": 48,
+   "python:dependency": 79,
+   "python:function": 110,
+   "python:import": 26,
+   "python:method": 149,
+   "python:property": 19,
+   "python:unreachable_code": 1,
+   "python:variable": 251
+  },
+  "fmt": {
+   "files": 464,
+   "rewritten": 109
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.139,
+    "peak_rss_mb": 23.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.439,
+    "peak_rss_mb": 54.4,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.179,
+    "peak_rss_mb": 54.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.86,
+    "peak_rss_mb": 63.7,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.488,
+    "peak_rss_mb": 63.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.253,
+    "peak_rss_mb": 36.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.269,
+    "peak_rss_mb": 54.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.066,
+    "peak_rss_mb": 15.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.023,
+    "peak_rss_mb": 16.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.062,
+    "peak_rss_mb": 22.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.501,
+    "peak_rss_mb": 47.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.087,
+    "peak_rss_mb": 39.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.123,
+    "peak_rss_mb": 32.8,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 464,
+   "rewritten": 109,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
