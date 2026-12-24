@@ -14,6 +14,7 @@ on:
       - "src/fmt/**"
       - "src/python.rs"
       - "src/tools/**"
+      - "crates/rasp-dart/**"
       - "crates/rasp-go/**"
       - "crates/rasp-svelte-fmt/**"
       - "crates/rasp-oxc-formatter*/**"
