@@ -94,6 +94,10 @@ module Partial
       @local ||= []
     end
 
+    def clashes
+      @clashes ||= {}
+    end
+
     def required
       @required ||= []
     end
@@ -135,6 +139,7 @@ module Partial
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
       present << name if plugin && Gem.loaded_specs.key?(name)
+      clashes[name] = e.message.lines.first.to_s.strip if e.is_a?(Gem::ConflictError)
       wanted = e.path.to_s if e.is_a?(::LoadError)
       note(wanted) if own_cops(wanted)
       named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
@@ -213,17 +218,24 @@ module Partial
     def absent?(error)
       return error.message.start_with?('cannot load such file') unless error.is_a?(Gem::LoadError)
 
-      [error, error.cause].any?(Gem::MissingSpecError)
+      [error, error.cause].any? do |reason|
+        reason.is_a?(Gem::MissingSpecError) || reason.is_a?(Gem::ConflictError)
+      end
     end
 
     def save
       File.write(File.join(__dir__, 'missing'), JSON.generate(report))
     end
 
+    def installable
+      (gems & missing) - present - local - clashes.keys
+    end
+
     def report
       {
         'missing' => missing,
-        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - present - local,
+        'gems' => installable.map { |name| name.tr('/', '-') } - unlisted,
+        'clashes' => clashes.values.uniq,
         'outdated' => outdated,
         'no_plugins' => no_plugins - outdated,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',

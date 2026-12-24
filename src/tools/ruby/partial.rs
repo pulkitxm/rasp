@@ -29,6 +29,7 @@ pub(super) struct Missing {
     gems: Vec<String>,
     outdated: Vec<String>,
     no_plugins: Vec<String>,
+    clashes: Vec<String>,
     key: String,
     unlisted: Vec<String>,
     skipped: Vec<String>,
@@ -40,6 +41,7 @@ pub(super) fn lacks_a_gem(told: &str) -> bool {
     [
         "cannot load such file -- ",
         "Unable to find gem ",
+        "Unable to activate ",
         "Failed to load plugin ",
         "unrecognized cop or department ",
         " been extracted to the ",
@@ -181,7 +183,12 @@ impl Missing {
         let required = chosen(&self.no_plugins, " and ").map(|gems| {
             format!("; list {gems} under `require` instead, because no plugin comes with it")
         });
-        absent.into_iter().chain(outdated).chain(required).collect()
+        absent
+            .into_iter()
+            .chain(outdated)
+            .chain(required)
+            .chain(self.clashes.iter().map(|clash| format!("; {clash}")))
+            .collect()
     }
 
     fn unlisted_remedy(&self) -> String {
