@@ -18,6 +18,7 @@ fn licenses_prints_every_notice() {
 fn the_notices_name_the_ported_code() {
     for line in [
         "Go go1.27.5 (https://github.com/golang/go)",
+        "dart_style 3.1.14 (https://github.com/dart-lang/dart_style)",
         "ripgrep 16.0.0 (https://github.com/BurntSushi/ripgrep)",
         "prettier-plugin-svelte 4.2.0 (https://github.com/sveltejs/prettier-plugin-svelte)",
         "oxc crates_v0.163.0 (https://github.com/oxc-project/oxc)",
@@ -38,6 +39,7 @@ fn the_notices_name_the_ported_code() {
         "University of Cambridge",
         "Zoltan Herczeg",
         "Copyright 2009 The Go Authors",
+        "2014, the Dart project authors",
         "Additional IP Rights Grant (Patents)",
         "2015-2016 Brian Smith",
         "(c) 2015 The Rust Project Developers",

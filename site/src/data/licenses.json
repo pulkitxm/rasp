@@ -22,6 +22,18 @@
       "license": "BSD-3-Clause"
     },
     {
+      "name": "dart_style",
+      "url": "https://github.com/dart-lang/dart_style",
+      "version": "3.1.14",
+      "commit": "5a9534fad9ff2faba89596a70323d2b1f1bcf163",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "Rule lists of published Dart lint packages",
+      "url": "https://pub.dev",
+      "license": "BSD-3-Clause AND MIT AND Apache-2.0"
+    },
+    {
       "name": "ripgrep",
       "url": "https://github.com/BurntSushi/ripgrep",
       "version": "16.0.0",

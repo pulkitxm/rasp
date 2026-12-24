@@ -113,6 +113,13 @@ impl Linter {
             Self::Sqruff => "sqruff",
         }
     }
+
+    pub(crate) fn runner(self) -> &'static str {
+        match self {
+            Self::Dart if !dart::available() => "rasp",
+            _ => self.tool(),
+        }
+    }
 }
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
@@ -292,7 +299,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if rust::is_rust(name) && rust::can_format() {
         return Some(Formatter::Rustfmt);
     }
-    if dart::is_dart(name) && dart::available() {
+    if dart::is_dart(name) {
         return Some(Formatter::Dart);
     }
     if kotlin::is_kotlin(name) && kotlin::available() {
@@ -305,6 +312,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    let text = text.trim_start_matches('\u{feff}');
     if formatted.trim().is_empty() && !text.trim().is_empty() {
         bail!("the formatter printed nothing, so the file was left as it is");
     }
@@ -428,13 +436,12 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 7] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
-    Formatter::Dart,
     Formatter::Rustfmt,
     Formatter::SwiftFormat,
 ];
@@ -451,7 +458,6 @@ pub(crate) fn format_all(
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
-        Formatter::Dart => Ok(dart::format_all(files)),
         Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
@@ -650,7 +656,7 @@ fn collect(
                 linter,
                 anyhow::anyhow!(
                     "{} panicked: {}",
-                    linter.tool(),
+                    linter.runner(),
                     panic_message(panic.as_ref())
                 ),
             )),
@@ -664,6 +670,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(dart::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -831,7 +838,7 @@ fn run_linter(
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
@@ -872,7 +879,7 @@ const JAVA: Requirement = Requirement {
 const DART: Requirement = Requirement {
     name: "the Dart SDK",
     install: "install it or set RASP_DART",
-    fallback: None,
+    fallback: Some("were only checked with the syntax rules built into rasp"),
     available: dart::available,
 };
 
@@ -1074,7 +1081,7 @@ pub(crate) fn lint(
             error
         } else {
             anyhow::Error::new(FixFailure {
-                tool: linter.tool(),
+                tool: linter.runner(),
                 reason: format!("{error:#}"),
             })
         };
@@ -1118,10 +1125,11 @@ pub(crate) fn lint(
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(dart::take_notes());
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
@@ -1208,7 +1216,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ),
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
-    ("dart", "dart format and dart analyze from your Dart SDK"),
+    ("dart", "dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),

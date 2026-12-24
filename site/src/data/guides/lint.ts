@@ -104,7 +104,12 @@ const guide: CommandGuide = {
                 "toolchain",
                 "`clippy/eq_op`, `rustc/unused_variables`, `cargo/lockfile`",
               ],
-              ["Dart", "`dart analyze`", "toolchain", "`dart/unused_import`"],
+              [
+                "Dart",
+                "`dart analyze`, or built-in rules without an SDK",
+                "toolchain",
+                "`dart/unused_import`",
+              ],
               [
                 "Ruby",
                 "RuboCop",
@@ -162,7 +167,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend; rasp names the line and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -315,7 +320,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, an oxlint config that could not be loaded, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types, and without a Dart SDK only the built-in Dart rules, and says so in a warning.",
               ],
             ],
           },
@@ -391,10 +396,11 @@ const guide: CommandGuide = {
         {
           list: [
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
-            "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "`--fix` applies every fix a tool offers and rasp's own fixes of Dart files, including fixes for rules you set to `off` in `[rules]`. A Dart rule that is off in `analysis_options.yaml` changes nothing.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, the full set of Dart rules the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
+            "Without a Dart SDK, rasp checks Dart files itself with 130 rules that need only the files of the project, such as `unnecessary_new` or `curly_braces_in_flow_control_structures`, and prints a warning. It runs the rules that `analysis_options.yaml` turns on, and knows the lists of `package:lints`, `package:flutter_lints`, `package:very_good_analysis` and ten other lint packages without `pub get`, for the version that `pubspec.lock` or `pubspec.yaml` asks for. It names the rules that it could not check everywhere. That happens when a package is not installed, where `dart pub get` helps, and when a rule depends on a class, a `typedef` or a value in another file of the same project, where only the Dart SDK helps. A `typedef` of `bool`, `void` or `Null` in another file is the exception: `avoid_positional_boolean_parameters` and `prefer_void_to_null` do not see it and are not named. Type errors and rules that need types are not reported then. `--fix` then fixes the findings of 60 of these rules itself, with the edits of `dart fix`, and leaves a finding alone when the right fix depends on a type or a file that rasp does not know. The other rules are only reported. [The list of the rules with a fix](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-dart/PARITY.md#fixes) names them.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

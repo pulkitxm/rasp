@@ -5,7 +5,7 @@ use std::process::{
     Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -127,6 +127,79 @@ static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
 
+static IN_PROCESS: Gate = Gate::new();
+
+struct Gate {
+    held: Mutex<u64>,
+    released: Condvar,
+}
+
+impl Gate {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(0),
+            released: Condvar::new(),
+        }
+    }
+
+    fn held(&self) -> u64 {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, bytes: u64, budget: Option<u64>, others: impl Fn() -> u64) -> Held<'_> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        while *held > 0
+            && budget
+                .is_some_and(|budget| held.saturating_add(bytes).saturating_add(others()) > budget)
+        {
+            held = self
+                .released
+                .wait_timeout(held, ADMIT_EVERY)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        *held = held.saturating_add(bytes);
+        drop(held);
+        Held { gate: self, bytes }
+    }
+}
+
+pub(crate) struct Held<'a> {
+    gate: &'a Gate,
+    bytes: u64,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut held = self
+            .gate
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *held = held.saturating_sub(self.bytes);
+        drop(held);
+        self.gate.released.notify_all();
+    }
+}
+
+pub(crate) fn hold_memory(bytes: u64) -> Held<'static> {
+    IN_PROCESS.hold(bytes, budget(), children_memory)
+}
+
+#[cfg(test)]
+pub(crate) fn held_memory() -> u64 {
+    IN_PROCESS.held()
+}
+
+fn children_memory() -> u64 {
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .map(|running| running.rss.max(LEAST))
+        .fold(0, u64::saturating_add)
+}
+
 const MIB: u64 = 1024 * 1024;
 
 const LEAST: u64 = 600 * MIB;
@@ -207,6 +280,14 @@ impl Limits {
         }
     }
 
+    pub(crate) const fn time_limit(self) -> Option<Duration> {
+        self.time
+    }
+
+    pub(crate) fn memory_bytes(self) -> Option<u64> {
+        self.memory.map(|mib| mib.saturating_mul(MIB))
+    }
+
     pub(crate) fn per_batch(files: usize) -> Self {
         let (alone, all) = (Self::per_file(1), Self::per_file(files));
         let shared = alone
@@ -260,6 +341,13 @@ enum Reason {
 }
 
 impl Stopped {
+    pub(crate) fn after(tool: &str, limit: Duration) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Time(limit),
+        }
+    }
+
     pub(crate) const fn ran_out_of_time(&self) -> bool {
         matches!(self.reason, Reason::Time(_) | Reason::Cpu(_))
     }
@@ -677,6 +765,7 @@ fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
 }
 
 fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
+    let held = IN_PROCESS.held();
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -684,7 +773,7 @@ fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        fits(&live, &peaks, tool, needed, budget())
+        fits(&live, &peaks, tool, needed, held, budget())
     };
     if fitting {
         drop(running.insert(
@@ -706,12 +795,13 @@ fn fits(
     peaks: &BTreeMap<String, u64>,
     tool: &str,
     needed: u64,
+    held: u64,
     budget: Option<u64>,
 ) -> bool {
     let Some(budget) = budget else {
         return true;
     };
-    if live.is_empty() {
+    if live.is_empty() && held == 0 {
         return true;
     }
     let estimate = |tool: &str| {
@@ -721,7 +811,7 @@ fn fits(
     let reserved = live
         .iter()
         .map(|(tool, rss)| (*rss).max(estimate(tool)))
-        .fold(0_u64, u64::saturating_add);
+        .fold(held, u64::saturating_add);
     reserved.saturating_add(estimate(tool).max(needed)) <= budget
 }
 
@@ -1040,11 +1130,12 @@ mod tests {
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
         let mut peaks = BTreeMap::new();
         let budget = Some(2048 * MIB);
-        assert!(fits(&[], &peaks, "clang-tidy", 0, Some(MIB)));
+        assert!(fits(&[], &peaks, "clang-tidy", 0, 0, Some(MIB)));
         assert!(fits(
             &[("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1052,6 +1143,7 @@ mod tests {
             &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1064,12 +1156,14 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
         assert!(!fits(
             &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             budget
         ));
@@ -1079,13 +1173,15 @@ mod tests {
             &peaks,
             "clang-tidy",
             0,
+            0,
             budget
         ));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, budget));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, 0, budget));
         assert!(fits(
             &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             0,
             None
         ));
@@ -1103,9 +1199,9 @@ mod tests {
         let peaks = BTreeMap::new();
         let budget = Some(4096 * MIB);
         let live = [("clang-format", 2048 * MIB)];
-        assert!(fits(&live, &peaks, "clang-format", 0, budget));
-        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, budget));
-        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, budget));
+        assert!(fits(&live, &peaks, "clang-format", 0, 0, budget));
+        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, 0, budget));
+        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, 0, budget));
     }
 
     #[test]
@@ -1113,8 +1209,53 @@ mod tests {
         let peaks = BTreeMap::from([("java".to_owned(), 40 * MIB)]);
         let budget = Some(3 * LEAST_JAVA);
         let running = [("java", 0), ("java", 40 * MIB), ("java", 0)];
-        assert!(fits(&running[..2], &peaks, "java", 0, budget));
-        assert!(!fits(&running, &peaks, "java", 0, budget));
-        assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
+        assert!(fits(&running[..2], &peaks, "java", 0, 0, budget));
+        assert!(!fits(&running, &peaks, "java", 0, 0, budget));
+        assert!(fits(&[], &peaks, "java", 0, 0, Some(MIB)));
+        assert!(!fits(&[], &peaks, "java", 0, MIB, Some(MIB)));
+        assert!(!fits(
+            &running[..1],
+            &peaks,
+            "java",
+            0,
+            2 * LEAST_JAVA,
+            budget
+        ));
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::Gate;
+
+    #[test]
+    fn a_second_large_file_waits_until_the_budget_has_room() {
+        let gate = Gate::new();
+        let entered = AtomicBool::new(false);
+        let first = gate.hold(60, Some(100), || 0);
+        std::thread::scope(|scope| {
+            let second = scope.spawn(|| {
+                let _held = gate.hold(60, Some(100), || 0);
+                entered.store(true, Ordering::SeqCst);
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            assert!(!entered.load(Ordering::SeqCst));
+            drop(first);
+            second.join().unwrap();
+        });
+        assert!(entered.load(Ordering::SeqCst));
+        assert_eq!(gate.held(), 0);
+    }
+
+    #[test]
+    fn a_file_larger_than_the_budget_runs_alone() {
+        let gate = Gate::new();
+        let held = gate.hold(500, Some(100), || 90);
+        assert_eq!(gate.held(), 500);
+        drop(held);
+        assert_eq!(gate.held(), 0);
     }
 }

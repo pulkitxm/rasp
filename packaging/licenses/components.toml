@@ -19,6 +19,21 @@ paths = ["crates/rasp-go"]
 files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
 
 [[component]]
+name = "dart_style"
+url = "https://github.com/dart-lang/dart_style"
+version = "3.1.14"
+commit = "5a9534fad9ff2faba89596a70323d2b1f1bcf163"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-dart"]
+files = ["crates/rasp-dart/LICENSE-dart", "crates/rasp-dart/tests/cases/LICENSE"]
+
+[[component]]
+name = "Rule lists of published Dart lint packages"
+url = "https://pub.dev"
+license = "BSD-3-Clause AND MIT AND Apache-2.0"
+files = ["crates/rasp-dart/LICENSE-lint-sets"]
+
+[[component]]
 name = "ripgrep"
 url = "https://github.com/BurntSushi/ripgrep"
 version = "16.0.0"

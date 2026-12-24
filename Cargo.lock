@@ -4500,6 +4500,7 @@ dependencies = [
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-dart",
  "rasp-go",
  "rasp-grep",
  "rasp-oxc-formatter",
@@ -4565,6 +4566,19 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-dart"
+version = "0.1.6"
+dependencies = [
+ "dunce",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "url",
 ]
 
 [[package]]
