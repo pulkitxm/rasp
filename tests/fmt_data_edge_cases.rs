@@ -479,3 +479,32 @@ fn a_markdown_rule_below_a_template_tag_is_no_underline() {
         ],
     );
 }
+
+#[test]
+fn an_ignored_yaml_text_keeps_its_empty_lines() {
+    let kept = |text: &'static str| (text, text);
+    becomes(
+        "a.yaml",
+        &[
+            kept("# prettier-ignore\nb: |+\n  t\n\n\n"),
+            kept("# prettier-ignore\nb: |+\n  t\n\n\nc: 1\n"),
+            kept("- # prettier-ignore\n  b: |+\n    t\n\n"),
+            kept("# prettier-ignore\nb: |\n  t\n     \n"),
+            (
+                "# prettier-ignore\nb: |\n  t\n\n\n",
+                "# prettier-ignore\nb: |\n  t\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn an_ignored_list_in_a_markdown_quote_gets_one_empty_line() {
+    becomes(
+        "a.md",
+        &[(
+            "> <!-- prettier-ignore -->\n> - ```\n>\n> l\n",
+            "> <!-- prettier-ignore -->\n> - ```\n>\n> l\n",
+        )],
+    );
+}

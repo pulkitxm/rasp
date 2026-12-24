@@ -10,7 +10,8 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     context::YamlFormatContext,
-    print::{YamlFormatter, column_of, format_with},
+    print::{YamlFormatter, column_of, format_with, write_block_source},
+    yaml_parser::ast::BlockScalar,
 };
 
 /// A comment bridged from the parser: its span in the normalized source,
@@ -291,12 +292,19 @@ pub fn suppression_flush_bound(
 ///
 /// The suppressed range covers exactly one node (Prettier bug #13008 — ignore
 /// bleeding into ALL following nodes — is intentionally not reproduced).
-pub fn write_suppressed_node(span: Span, f: &mut YamlFormatter<'_, '_>) {
+pub fn write_suppressed_node(
+    span: Span,
+    last_block: Option<&BlockScalar>,
+    f: &mut YamlFormatter<'_, '_>,
+) {
     flush_leading_comments(span.start, f);
     // The source is already normalized to `\n`-only line breaks before parsing,
     // so the raw slice is safe for the IR (which forbids `\r`).
     let raw = f.context().source_text().text_for(&span);
-    write!(f, text(raw.trim_end()));
+    match last_block.filter(|block| block.content_start < block.span.end) {
+        Some(block) => write_block_source(raw, block, f),
+        None => write!(f, text(raw.trim_end())),
+    }
     // The verbatim text already includes inside-span comments;
     // advance the cursor so they aren't re-emitted later.
     let _ = f.context().comments().take_before(span.end);

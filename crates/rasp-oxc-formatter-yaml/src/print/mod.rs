@@ -21,7 +21,10 @@ mod mapping_item;
 mod scalar;
 mod span;
 
-pub use block::{ends_in_unterminated_block, last_descendant_end};
+pub use block::{
+    ends_in_unterminated_block, last_descendant_block_scalar, last_descendant_end,
+    write_block_source,
+};
 pub use document::{first_key_start, write_root};
 pub use span::to_span;
 
@@ -109,7 +112,7 @@ pub fn write_node_or_suppressed<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_
     let start = node.span.start;
     let is_block_collection = matches!(node.content, Content::Mapping(_) | Content::Sequence(_));
     if !is_block_collection && is_suppressed_last_before(f, start) {
-        write_suppressed_node(to_span(node.span), f);
+        write_suppressed_node(to_span(node.span), last_descendant_block_scalar(node), f);
         return true;
     }
     flush_leading_comments(suppression_flush_bound(is_block_collection, start, f), f);

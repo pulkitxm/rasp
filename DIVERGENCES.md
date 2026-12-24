@@ -2484,3 +2484,15 @@ A line that holds only `|` below a table is a text for GitHub, and so are the li
 ## Markdown: a dash text in a list gets a backslash when no marker is safe
 
 `--` in two lists that follow each other makes a rule with `-` and a rule with `*`. rasp prints `- \--`.
+
+## YAML: an ignored text keeps its empty lines
+
+```yaml
+# prettier-ignore
+b: |+
+  t
+
+
+```
+
+The empty lines are a part of the value. Prettier 3.10.3 removes them and the last line break at the end of a file. rasp prints them.

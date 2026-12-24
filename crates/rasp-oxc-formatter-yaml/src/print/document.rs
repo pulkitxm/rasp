@@ -178,10 +178,14 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             // On a line of its own, it stays verbatim from its line start, indentation included:
             // indented, a lenient parser (js-yaml) may still read it as a marker
             let line_start = node.span.start - column_of(source.as_str(), node.span.start);
-            write_suppressed_node(Span::new(line_start, node.span.end), f);
+            write_suppressed_node(
+                Span::new(line_start, node.span.end),
+                last_descendant_block_scalar(node),
+                f,
+            );
             false
         } else if head_ignores_body {
-            write_suppressed_node(to_span(node.span), f);
+            write_suppressed_node(to_span(node.span), last_descendant_block_scalar(node), f);
             true
         } else {
             write_node_or_suppressed(node, f)

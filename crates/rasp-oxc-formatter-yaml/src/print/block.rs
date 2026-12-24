@@ -31,6 +31,26 @@ fn arena_newlines<'a>(count: usize, f: &YamlFormatter<'_, 'a>) -> &'a str {
     }
 }
 
+pub fn write_block_source<'a>(
+    mut raw: &'a str,
+    block: &BlockScalar,
+    f: &mut YamlFormatter<'_, 'a>,
+) {
+    let mut breaks = 0;
+    while let Some((above, line)) = raw.rsplit_once('\n')
+        && line.len() <= block.content_indent as usize
+        && line.trim_start_matches(' ').is_empty()
+    {
+        raw = above;
+        breaks += 1;
+    }
+    write!(f, text(raw));
+    let is_last = block.span.end >= f.context().last_descendant_end();
+    if block.chomping == Chomping::Keep && (breaks > 1 || is_last && breaks == 1) {
+        write!(f, dedent_to_root(&text(arena_newlines(breaks, f))));
+    }
+}
+
 /// How many of a block scalar's trailing source newlines its own OUTPUT consumes
 /// (the effect of [`remove_unnecessary_trailing_newlines`]):
 /// none as the stream's last descendant (the output is truncated right after the last content character),

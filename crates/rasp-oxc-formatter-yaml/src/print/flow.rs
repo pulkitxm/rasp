@@ -22,7 +22,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
     let span = Span::new(flow.span.start, flow.span.end);
     let raw = f.context().source_text().text_for(&span);
     if flow.children.len() == 1 && raw.starts_with("{{") && raw.ends_with("}}") {
-        write_suppressed_node(span, f);
+        write_suppressed_node(span, None, f);
         return;
     }
     let is_empty_last_item = flow
@@ -39,7 +39,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
         for (i, item) in flow.children.iter().enumerate() {
             let start = item.span.start;
             if is_suppressed_last_before(f, start) {
-                write_suppressed_node(Span::new(start, item.span.end), f);
+                write_suppressed_node(Span::new(start, item.span.end), None, f);
             } else {
                 flush_leading_comments(start, f);
                 let entry = format_with(|f| {
@@ -75,7 +75,7 @@ pub fn write_flow_sequence<'a>(flow: &'a FlowSequence<'a>, f: &mut YamlFormatter
         for (i, entry) in flow.children.iter().enumerate() {
             let (start, end) = flow_entry_bounds(entry);
             if is_suppressed_last_before(f, start) {
-                write_suppressed_node(Span::new(start, end), f);
+                write_suppressed_node(Span::new(start, end), None, f);
             } else {
                 flush_leading_comments(start, f);
                 let entry_content = format_with(|f: &mut YamlFormatter<'_, 'a>| match entry {

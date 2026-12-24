@@ -101,7 +101,7 @@ pub fn write_mapping<'a>(
         };
 
         if is_suppressed_last_before(f, start) {
-            write_suppressed_node(to_span(item.span), f);
+            write_suppressed_node(to_span(item.span), last_block, f);
             f.context().open_key().set(item.value.is_none());
             continue;
         }
@@ -156,7 +156,7 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         };
 
         if is_suppressed_last_before(f, item.span.start) {
-            write_suppressed_node(to_span(item.span), f);
+            write_suppressed_node(to_span(item.span), last_block, f);
             continue;
         }
         flush_leading_comments(item.span.start, f);
