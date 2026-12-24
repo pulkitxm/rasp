@@ -236,3 +236,12 @@ fn a_countdown_in_an_event_handler_is_no_comment() {
 fn text_behind_dashes_on_a_line_closes_no_front_matter_in_html() {
     assert_formats("a.html", "---e\n--->\n", "---e --->\n");
 }
+
+#[test]
+fn a_condition_glued_to_text_gets_no_new_line_each_time() {
+    assert_formats(
+        "a.html",
+        "<div>a<!--[if IE]><b><![endif]-->x</div>\n",
+        "<div>\n  a<!--[if IE]><b><![endif]-->x\n</div>\n",
+    );
+}

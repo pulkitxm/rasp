@@ -282,11 +282,8 @@ pub fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
     let item = &t[id];
     match t.kind(id) {
-        NodeKind::ConditionalComment(comment) => {
-            !comment.parsed
-                // `<!--[if lt IE 9]><html><![endif]-->`: an unclosed element inside
-                || item.last_child.is_some_and(|last| t.is_unclosed(last))
-        }
+        // `<!--[if lt IE 9]><html><![endif]-->`: an unclosed element inside
+        NodeKind::ConditionalComment(_) => t.keeps_condition_content(id),
         // `<pre>` with markup inside, a Vue block that is no markup, Astro's `is:raw`
         _ => {
             (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
