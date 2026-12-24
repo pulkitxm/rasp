@@ -852,12 +852,14 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
 }
 
 pub(crate) fn readable_by_all(mode: u32) -> tempfile::Builder<'static, 'static> {
-    let mut options = tempfile::Builder::new();
+    let options = tempfile::Builder::new();
     #[cfg(unix)]
-    {
+    let options = {
         use std::os::unix::fs::PermissionsExt as _;
+        let mut options = options;
         _ = options.permissions(std::fs::Permissions::from_mode(mode));
-    }
+        options
+    };
     #[cfg(not(unix))]
     let _ = mode;
     options
