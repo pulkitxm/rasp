@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -14,9 +14,16 @@ use crate::diagnostic::Severity;
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
 pub(crate) fn is_file_name(path: &Path) -> bool {
-    FILE_NAMES
-        .iter()
-        .any(|name| path.file_name().is_some_and(|file| file == *name))
+    path.file_name().is_some_and(names_a_file)
+}
+
+pub(crate) fn names_a_file(name: &OsStr) -> bool {
+    name.as_encoded_bytes()
+        .last()
+        .is_some_and(|last| last.eq_ignore_ascii_case(&b'l'))
+        && name
+            .to_str()
+            .is_some_and(|name| is_config_name(name, cfg!(any(target_os = "macos", windows))))
 }
 
 pub(crate) fn has_file(dir: &Path) -> bool {

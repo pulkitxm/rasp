@@ -168,6 +168,28 @@ pub(crate) fn forces_excludes(invocation: &Invocation) -> bool {
         .any(|arg| arg == "--force-exclude")
 }
 
+pub(crate) fn may_list_ignored(root: &Path, config: &Config, user_args: &[OsString]) -> bool {
+    config.lint.python.contains_key("respect-gitignore")
+        || user_args.iter().any(|arg| {
+            arg.to_str().is_none_or(|arg| {
+                arg == "--no-respect-gitignore" || arg == "--config" || arg.starts_with("--config=")
+            })
+        })
+        || root.ancestors().any(|dir| {
+            [".ruff.toml", "ruff.toml", "pyproject.toml"]
+                .iter()
+                .filter_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+                .any(|text| {
+                    text.lines().map(str::trim_start).any(|line| {
+                        line.contains("respect-gitignore")
+                            || line
+                                .strip_prefix("extend")
+                                .is_some_and(|rest| rest.trim_start().starts_with('='))
+                    })
+                })
+        })
+}
+
 pub(crate) fn sets_excludes(config: &Config) -> bool {
     let sections = ruff_sections(&config.lint.python);
     let holds = |table: &toml::Table| {

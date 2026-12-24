@@ -289,7 +289,10 @@ impl Inside<'_> {
             return None;
         }
         let has = |name: &str| names.iter().any(|found| found.name == name);
-        if crate::config::FILE_NAMES.into_iter().any(has) {
+        if names
+            .iter()
+            .any(|found| crate::config::names_a_file(&found.name))
+        {
             (self.walk.configured)(dir);
         }
         let layer = if [RASPIGNORE, DOT_IGNORE, GITIGNORE, GIT]

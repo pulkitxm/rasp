@@ -1236,6 +1236,7 @@ struct Scan {
 struct Folders<'a> {
     root: &'a Path,
     last: PathBuf,
+    typed: PathBuf,
     seen: HashSet<PathBuf>,
 }
 
@@ -1244,12 +1245,25 @@ impl<'a> Folders<'a> {
         Self {
             root,
             last: PathBuf::new(),
+            typed: PathBuf::new(),
             seen: HashSet::new(),
         }
     }
 
     fn nests(&self, dir: &Path) -> bool {
         dir != self.root && dir.starts_with(self.root)
+    }
+
+    fn holds_a_config(&mut self, folder: &Path) -> bool {
+        for dir in folder.ancestors() {
+            if !self.nests(dir) || !self.seen.insert(dir.to_path_buf()) {
+                return false;
+            }
+            if config::has_file(dir) {
+                return true;
+            }
+        }
+        false
     }
 
     fn hold_a_config_above(&mut self, path: &Path) -> bool {
@@ -1260,15 +1274,30 @@ impl<'a> Folders<'a> {
             return false;
         }
         parent.clone_into(&mut self.last);
-        for dir in parent.ancestors() {
-            if !self.nests(dir) || !self.seen.insert(dir.to_path_buf()) {
-                return false;
-            }
-            if config::has_file(dir) {
-                return true;
-            }
+        self.holds_a_config(parent)
+    }
+
+    fn may_differ_for(&mut self, target: &Path) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(target) else {
+            return true;
+        };
+        if meta.is_symlink() {
+            return true;
         }
-        false
+        let Some(folder) = (if meta.is_dir() {
+            Some(target)
+        } else {
+            target.parent()
+        }) else {
+            return true;
+        };
+        if folder.as_os_str() == self.typed.as_os_str() {
+            return false;
+        }
+        folder.clone_into(&mut self.typed);
+        !folder.starts_with(self.root)
+            || folder.canonicalize().map_or(true, |real| real != folder)
+            || self.holds_a_config(folder)
     }
 }
 
@@ -1286,19 +1315,19 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut canonical = crate::canonical::Canonical::default();
     let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
     let mut folders = Folders::below(&setup.root);
-    let mut nested = targets
-        .iter()
-        .filter(|target| !(resolve && python::is_python(target) && target.is_file()))
-        .any(|target| {
-            let target = canonical.path(target).unwrap_or_else(|_| target.clone());
-            !target.starts_with(&setup.root)
-                || folders.nests(&target) && config::has_file(&target)
-                || folders.hold_a_config_above(&target)
-        });
+    let mut nested = python::may_list_ignored(
+        &setup.root,
+        &setup.tree.home(&setup.root)?.config,
+        &setup.extras.rest,
+    ) || targets.iter().any(|target| folders.may_differ_for(target))
+        || only
+            .iter()
+            .flatten()
+            .any(|path| folders.hold_a_config_above(path));
     for path in tools::walk_lintable(&targets, vendored) {
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
-            || !resolve && python::is_python(&path) && folders.hold_a_config_above(&path);
+            || folders.hold_a_config_above(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted
             || (python && python::is_python(&path))
@@ -1311,8 +1340,6 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         } else {
             path
         };
-        nested = nested
-            || resolve && (folders.hold_a_config_above(&path) || !path.starts_with(&setup.root));
         if only
             .as_ref()
             .is_none_or(|selected| selected.contains(&path))
@@ -2398,20 +2425,17 @@ struct RuffHome {
 
 fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> Result<bool> {
     let at_root = tree.home(root)?;
-    let simple = dunce::simplified(root);
-    let mut last = None;
+    let mut canonical = crate::canonical::Canonical::default();
+    let mut last = PathBuf::new();
     for file in files {
-        let dir = file.parent();
-        if dir == last {
+        let path = cwd.join(file);
+        let path = canonical.path(&path).unwrap_or(path);
+        let dir = path.parent().unwrap_or(root);
+        if dir.as_os_str() == last.as_os_str() {
             continue;
         }
-        last = dir;
-        let dir = cwd.join(dir.unwrap_or_else(|| Path::new("")));
-        let home = match dir.strip_prefix(simple) {
-            Ok(rel) if simple != root => tree.home(&root.join(rel))?,
-            _ => tree.home(&dir)?,
-        };
-        if !Arc::ptr_eq(&home, &at_root) {
+        dir.clone_into(&mut last);
+        if !Arc::ptr_eq(&tree.home(dir)?, &at_root) {
             return Ok(false);
         }
     }
@@ -2522,7 +2546,7 @@ fn ruff_runs(
 }
 
 fn force_excludes(args: &mut Vec<OsString>) {
-    args.retain(|arg| arg != "--no-force-exclude");
+    args.retain(|arg| arg != "--no-force-exclude" && arg != "--force-exclude");
     args.insert(0, "--force-exclude".into());
 }
 

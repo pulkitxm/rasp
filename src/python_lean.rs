@@ -120,6 +120,10 @@ pub(crate) const fn forces_excludes(_: &Invocation) -> bool {
     false
 }
 
+pub(crate) const fn may_list_ignored(_: &Path, _: &Config, _: &[OsString]) -> bool {
+    false
+}
+
 pub(crate) const fn sets_excludes(_: &Config) -> bool {
     false
 }

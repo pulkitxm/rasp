@@ -1273,3 +1273,109 @@ fn typed_files_of_any_python_kind_follow_their_own_config() {
         assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
     }
 }
+
+#[test]
+fn a_selection_of_excluded_files_has_no_findings() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("p/gen/x.py", "import os\n"),
+    ]);
+    let added = Command::new("git")
+        .args(["add", "."])
+        .current_dir(&repo.root)
+        .status()
+        .unwrap();
+    assert!(added.success());
+    for args in [
+        &["lint", "--staged"][..],
+        &["lint", "--force-exclude"],
+        &["lint", "--staged", "--output-format", "concise"],
+    ] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
+
+#[test]
+fn every_output_format_reads_the_config_of_each_typed_file() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[lint.python.lint]\nignore = [\"F401\"]\n"),
+        ("p/sub/x.py", "import os\n"),
+        ("ok.py", "a = 1\n"),
+    ]);
+    for format in ["json-lines", "grouped", "azure", "concise", "json"] {
+        let run = repo.rasp(
+            "",
+            &[
+                "lint",
+                "--fix",
+                "--output-format",
+                format,
+                "ok.py",
+                "p/sub/x.py",
+            ],
+        );
+        assert_eq!(run.code, Some(0), "{format}: {}", run.both());
+        assert_eq!(
+            std::fs::read_to_string(repo.root.join("p/sub/x.py")).unwrap(),
+            "import os\n",
+            "{format}"
+        );
+    }
+}
+
+#[test]
+fn files_that_git_ignores_follow_their_own_config() {
+    let own = "[lint.python.lint]\nignore = [\"F401\"]\n";
+    let flag = Repo::new(&[
+        ("rasp.toml", ""),
+        (".gitignore", "gen/\n"),
+        ("gen/rasp.toml", own),
+        ("gen/sub/x.py", "import os\n"),
+        ("ok.py", "a = 1\n"),
+    ]);
+    let run = flag.rasp("", &["lint", "--no-respect-gitignore"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let settings = Repo::new(&[
+        ("rasp.toml", ""),
+        ("pyproject.toml", "[tool.ruff]\nrespect-gitignore = false\n"),
+        (".gitignore", "gen/\n"),
+        ("gen/rasp.toml", own),
+        ("gen/sub/x.py", "import os\n"),
+        ("ok.py", "a = 1\n"),
+    ]);
+    let run = settings.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let other = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nextend-include = [\"*.pyw\"]\n"),
+        (".gitignore", "p/rasp.toml\n"),
+        ("p/rasp.toml", own),
+        ("p/x.pyw", "import os\n"),
+    ]);
+    let run = other.rasp("", &["lint"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_lead_to_the_config_of_the_real_file() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("q/rasp.toml", "[lint.python.lint]\nignore = [\"F401\"]\n"),
+        ("q/deep/x.py", "import os\n"),
+    ]);
+    let link = |to: &str, from: &str| {
+        std::os::unix::fs::symlink(to, repo.root.join(from)).unwrap();
+    };
+    link("q/deep", "link");
+    link("q/deep/x.py", "l.py");
+    let outside = tempfile::tempdir().unwrap();
+    let whole = outside.path().join("whole");
+    std::os::unix::fs::symlink(&repo.root, &whole).unwrap();
+    for path in ["q/deep", "link", "link/", "l.py", whole.to_str().unwrap()] {
+        let run = repo.rasp("", &["lint", path]);
+        assert_eq!(run.code, Some(0), "{path}: {}", run.both());
+    }
+}
