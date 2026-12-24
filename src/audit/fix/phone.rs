@@ -3,7 +3,7 @@ use std::ops::Deref;
 use scraper::ElementRef;
 
 use super::image_size::ImageSize;
-use super::page::Page;
+use super::page::{Page, is_stylesheet};
 use super::plain::{Given, Plain, UNKNOWN, declared};
 
 const PHONE: f64 = 360.0;
@@ -705,12 +705,13 @@ pub(crate) fn fits_a_phone(
     if parts.iter().any(|part| page.source.contains(part)) {
         return false;
     }
-    let far = page.named("link").any(|link| {
+    let sheets = || page.named("link").filter(is_stylesheet);
+    if sheets().any(|link| link.attr("integrity").is_some()) {
+        return false;
+    }
+    let far = sheets().any(|link| {
         link.attr("href")
             .is_some_and(|address| address.contains("//"))
-            && link
-                .attr("rel")
-                .is_some_and(|rel| rel.to_ascii_lowercase().contains("stylesheet"))
     });
     let around = Around {
         room: PHONE,

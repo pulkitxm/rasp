@@ -95,6 +95,7 @@ struct Rule {
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
     text: String,
+    glued: bool,
     plain: OnceLock<Option<Plain>>,
     rules: Vec<Rule>,
     by_id: HashMap<String, Vec<usize>>,
@@ -501,10 +502,36 @@ pub(super) fn key_of(selector: &str) -> Key {
     Key::Tag(simple.to_ascii_lowercase())
 }
 
+fn has_a_glued_comment(css: &str, clean: &str) -> bool {
+    let (css, clean) = (css.as_bytes(), clean.as_bytes());
+    let apart = |byte: Option<&u8>| {
+        byte.is_none_or(|byte| byte.is_ascii_whitespace() || b"{};,>+~".contains(byte))
+    };
+    let mut at = 0;
+    while at < css.len() {
+        if css.get(at..at + 2) != Some(b"/*") || clean.get(at) != Some(&b' ') {
+            at += 1;
+            continue;
+        }
+        let before = at.checked_sub(1).and_then(|before| css.get(before));
+        at += 2;
+        while at < css.len() && css.get(at..at + 2) != Some(b"*/") {
+            at += 1;
+        }
+        at += 2;
+        if !apart(before) && !apart(css.get(at)) {
+            return true;
+        }
+    }
+    false
+}
+
 impl Sheet {
     pub(crate) fn parse(css: &str) -> Self {
         let mut sheet = Self::default();
-        let clean = without_comments(css.trim_start_matches('\u{feff}'));
+        let css = css.trim_start_matches('\u{feff}');
+        let clean = without_comments(css);
+        sheet.glued = has_a_glued_comment(css, &clean);
         sheet.block(&clean, true, None);
         sheet.partly |= !is_balanced(&clean);
         sheet.text = clean;
@@ -1288,6 +1315,7 @@ impl Styles {
                     .plain
                     .get_or_init(|| Plain::read(&sheet.text))
                     .as_ref()
+                    .filter(|_| !sheet.glued)
             })
             .collect()
     }

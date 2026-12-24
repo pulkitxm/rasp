@@ -4849,7 +4849,7 @@ fn a_page_that_is_known_to_fit_a_phone_gets_a_viewport() {
             "<style>body{ font:16px/1.5 Arial;max-width:800px;margin:0 auto;padding:0 20px }a:hover{ color:red }</style><p>A <a href=\"/\">word</a></p>".to_owned()),
         (
             phone("@media (min-width:1000px){p{ width:700px }}", "<p>A word</p>")),
-        (phone(".a::after{ content:'';display:table;clear:both }", "<p class=\"a\">x</p>")),
+        (phone("/* all */.a::after{ content:'';display:table;clear:both }", "<p class=\"a\">x</p>")),
         ("<svg width=\"40\" height=\"40\"></svg>".to_owned()),
         (
             phone("p{ font:14px Verdana,sans-serif;border:1px solid rgba(0,0,0,.1) }", "<p>A word</p>")),
@@ -5000,6 +5000,8 @@ fn a_viewport_needs_a_yes_when_a_style_is_not_known_to_fit() {
             "<input type=\"file\" aria-label=\"x\">",
         ),
         phone("h1{ font:14px/1.5 }", "<h1>Accommodationsandthings</h1>"),
+        phone("p/**/.a{ width:900px }", "<p class=\"a\">x</p>"),
+        "<link rel=\"stylesheet\" integrity=\"sha384-x\" href=\"a.css\">".to_owned(),
     ] {
         assert!(!gets_a_viewport(&body), "{body}");
     }
