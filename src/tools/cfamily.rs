@@ -11,8 +11,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
-    DATABASE, Database, FLAGS, Flags, Folders, Refusal, flags_file, has_response_files,
-    includes_from_flags, system_folders, unknown_flags,
+    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
+    unknown_flags,
 };
 use super::tidy_sources::{
     Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
@@ -263,7 +263,7 @@ fn sysroot() -> Option<&'static str> {
     .as_deref()
 }
 
-const INCLUDES: &str = "--extra-arg=-H";
+const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
 
 const DRIVER: &str = "--extra-arg=-v";
 
@@ -278,20 +278,16 @@ pub(crate) fn lint(
     let base = tidy_args(options);
     let database = compile_commands(root, options)?;
     let flags = flags_file(root);
+    let given = Given::read(root, files, database.as_deref(), &flags);
     let results = if cache {
-        open_cache(root, files, database.as_deref(), &(&base, &flags))
+        open_cache(root, files, database.as_deref(), &(&base, &flags), &given)
     } else {
         ResultCache::off()
     };
     let tidy = Tidy {
         root,
         base,
-        preincluding: results.enabled()
-            && (includes_from_flags(&flags.join("\n"))
-                || database
-                    .as_deref()
-                    .and_then(|dir| std::fs::read_to_string(dir.join(DATABASE)).ok())
-                    .is_some_and(|text| includes_from_flags(&text))),
+        given,
         flags,
         database: Database::new(database),
         watching: results.enabled(),
@@ -331,14 +327,13 @@ fn open_cache(
     files: &[PathBuf],
     database: Option<&Path>,
     settings: &(&Vec<String>, &Vec<String>),
+    given: &Given,
 ) -> ResultCache {
     let mut key = Key::new(format!(
         "{settings:?}{database:?}{DEFAULT_CHECKS}{:?}",
         sysroot()
     ));
-    let database_file = database.map(|dir| dir.join(DATABASE));
-    if database_file.as_deref().is_some_and(has_response_files)
-        || settings.1.iter().any(|flag| flag.starts_with('@'))
+    if given.reads_other_files()
         || key.tool(&CLANG_TIDY).is_none()
         || key
             .ancestors(files, &[".clang-tidy", "_clang-tidy", FLAGS])
@@ -352,6 +347,7 @@ fn open_cache(
         "CPLUS_INCLUDE_PATH",
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
+        "INCLUDE",
     ]);
     if let Some(dir) = database {
         for above in dir.ancestors() {
@@ -367,6 +363,7 @@ fn open_cache(
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Watched {
     deps: BTreeSet<PathBuf>,
+    search: BTreeSet<PathBuf>,
     bases: BTreeSet<PathBuf>,
     missing: BTreeSet<String>,
     run_in: BTreeSet<PathBuf>,
@@ -400,7 +397,7 @@ impl Watched {
                 .strip_prefix("ignoring nonexistent directory \"")
                 .and_then(|rest| rest.strip_suffix('"'))
             {
-                watched.bases.extend(folders.each(missing));
+                watched.search.extend(folders.each(missing));
             } else if preincluding && !line.starts_with(' ') && !line.ends_with(':') {
                 let header = unescaped(line);
                 let headers = folders.each(&header).filter(|header| header.is_file());
@@ -410,11 +407,12 @@ impl Watched {
                     .strip_suffix(" (framework directory)")
                     .or_else(|| entry.strip_suffix(" (headermap)"))
                     .unwrap_or(entry);
-                watched.bases.extend(folders.each(entry));
+                watched.search.extend(folders.each(entry));
             }
         }
         watched.deps = shortened(std::mem::take(&mut watched.deps));
-        watched.bases = shortened(std::mem::take(&mut watched.bases));
+        watched.search = shortened(std::mem::take(&mut watched.search));
+        watched.bases.clone_from(&watched.search);
         watched.bases.extend(
             watched
                 .deps
@@ -433,6 +431,7 @@ impl Watched {
     fn join(self, other: Self) -> Self {
         let mut all = self;
         all.deps.extend(other.deps);
+        all.search.extend(other.search);
         all.bases.extend(other.bases);
         all.missing.extend(other.missing);
         all.run_in.extend(other.run_in);
@@ -561,6 +560,7 @@ impl Stamps {
     fn digest(&self, watched: &Watched) -> String {
         let Watched {
             deps,
+            search,
             bases,
             missing,
             run_in,
@@ -584,29 +584,32 @@ impl Stamps {
                 }
                 None => hasher.write(&[0]),
             }
+            stamp.is_some()
         };
         for path in deps.iter().chain(bases) {
-            visit(path);
+            _ = visit(path);
         }
-        let inner: BTreeSet<&Path> = deps
-            .iter()
-            .filter_map(|dep| dep.parent())
-            .flat_map(|folder| {
-                folder
-                    .ancestors()
-                    .skip(1)
-                    .filter(|base| bases.contains(*base))
-                    .filter_map(|base| folder.strip_prefix(base).ok())
-            })
-            .collect();
-        for folder in inner {
-            for shadow in bases {
-                visit(&shadow.join(folder));
+        let mut inner: BTreeMap<Component<'_>, BTreeSet<&Path>> = BTreeMap::new();
+        for folder in deps.iter().filter_map(|dep| dep.parent()) {
+            let bases = folder.ancestors().filter(|base| search.contains(*base));
+            for rest in bases.filter_map(|base| folder.strip_prefix(base).ok()) {
+                if let Some(first) = rest.components().next() {
+                    _ = inner.entry(first).or_default().insert(rest);
+                }
+            }
+        }
+        for base in bases {
+            for (first, folders) in &inner {
+                if visit(&base.join(first)) {
+                    for folder in folders {
+                        _ = visit(&base.join(folder));
+                    }
+                }
             }
         }
         for name in missing {
             for base in bases {
-                visit(&base.join(name));
+                _ = visit(&base.join(name));
             }
         }
         for folder in run_in {
@@ -721,6 +724,7 @@ impl Run {
             return self;
         };
         first.includers = self.includers.take();
+        first.cpp = self.cpp;
         first.after(self.consulted())
     }
 }
@@ -755,7 +759,7 @@ struct Tidy<'a> {
     database: Database,
     flags: Vec<String>,
     watching: bool,
-    preincluding: bool,
+    given: Given,
     searching: bool,
     views: Utf8Views,
     includers: Includers,
@@ -805,8 +809,11 @@ impl Tidy<'_> {
         let mut alone = self.read_as(rel, Flags::Alone)?;
         if alone.reads().is_ok() {
             alone.includers = alone.includers.or_else(|| run.includers.take());
+            alone.cpp = alone.cpp.or(run.cpp);
             return Ok(alone.after(run.consulted()));
         }
+        run.cpp = run.cpp.or(alone.cpp);
+        run.includers = run.includers.or_else(|| alone.includers.take());
         let consulted = alone.consulted();
         Ok(run.after(consulted))
     }
@@ -891,12 +898,7 @@ impl Tidy<'_> {
         };
         let reach = self.includers.reach(self.root, request.rel);
         drop(own.reach.insert(request.rel.to_owned(), reach.clone()));
-        let shown: usize = reach
-            .names
-            .iter()
-            .map(|name| name.len() + SHOWN.len())
-            .sum();
-        if !reach.names.contains(&missing) || shown > SHOWN_AT_MOST {
+        if !reach.names.contains(&missing) {
             return Ok(own);
         }
         let run = self.run(Request {
@@ -1031,7 +1033,13 @@ impl Tidy<'_> {
         Ok(file)
     }
 
-    fn args(&self, request: Request<'_>, config: Option<&Path>, learned: &Learned) -> Vec<String> {
+    fn args(
+        &self,
+        request: Request<'_>,
+        config: Option<&Path>,
+        found: Option<&Path>,
+        learned: &Learned,
+    ) -> Vec<String> {
         let rel = request.rel;
         let mut args = self.base.clone();
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
@@ -1077,9 +1085,9 @@ impl Tidy<'_> {
             args.extend(["--header-filter=.*", "--exclude-header-filter="].map(str::to_owned));
         }
         if request.headers || self.watching {
-            args.push(INCLUDES.to_owned());
+            args.extend(INCLUDES.map(str::to_owned));
         }
-        if self.preincluding {
+        if self.watching && self.given.includes_headers() {
             let listing = ["-header-include-file", "-"];
             args.extend(
                 listing
@@ -1105,12 +1113,7 @@ impl Tidy<'_> {
             args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
         args.extend(self.flags.iter().cloned());
-        if let Some(reach) = request.reach {
-            for folder in &reach.folders {
-                args.extend(["-idirafter".to_owned(), folder.clone()]);
-            }
-            args.extend(reach.names.iter().map(|name| format!("{SHOWN}{name}")));
-        }
+        args.extend(found.map(|file| format!("--config={}", file.display())));
         if let Some(language) = request.language {
             args.extend(["-x".to_owned(), language.to_owned()]);
         }
@@ -1126,13 +1129,15 @@ impl Tidy<'_> {
             .map(|part| self.config_of(part))
             .transpose()?;
         let config = config.as_ref().map(tempfile::NamedTempFile::path);
+        let found = request.reach.map(found_folders).transpose()?;
+        let found = found.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
         let mut learned = Learned::default();
         loop {
             let no_cuda = self.no_cuda.load(Ordering::Relaxed);
             let output = match run_tool(
                 &CLANG_TIDY,
-                &self.args(request, config, &learned),
+                &self.args(request, config, found, &learned),
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
@@ -1178,7 +1183,7 @@ impl Tidy<'_> {
             {
                 again |= learned.unknown.insert(flag);
             }
-            for flag in folders.renamed() {
+            for flag in folders.renamed(self.given.renames_folders()) {
                 again |= learned.unknown.insert(flag);
             }
             if again {
@@ -1210,7 +1215,7 @@ impl Tidy<'_> {
     fn read(&self, request: Request<'_>, output: &std::process::Output, folders: &Folders) -> Run {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let found: Vec<Found> = stdout
+        let mut found: Vec<Found> = stdout
             .lines()
             .filter_map(|line| finding(self.root, folders, line))
             .collect();
@@ -1249,6 +1254,9 @@ impl Tidy<'_> {
         } else {
             unread_config(self.root, &stderr)
         };
+        if request.reach.is_some() {
+            found.retain(|item| item.rule == COMPILE_ERROR || Path::new(&item.path).is_relative());
+        }
         let files = if request.headers {
             included(self.root, folders, &stderr, request.reach)
         } else {
@@ -1261,7 +1269,13 @@ impl Tidy<'_> {
                 .watching
                 .then(|| {
                     let main = self.root.join(request.rel);
-                    Watched::read(&stderr, main, folders, &found, self.preincluding)
+                    Watched::read(
+                        &stderr,
+                        main,
+                        folders,
+                        &found,
+                        self.given.includes_headers(),
+                    )
                 })
                 .flatten(),
             files,
@@ -1323,9 +1337,23 @@ const OUTSIDE_HEADER: [&str; 2] = [
 
 const NO_COMMAND: &str = "expected exactly one compiler job in ''";
 
-const SHOWN: &str = "--no-system-header-prefix=";
-
-const SHOWN_AT_MOST: usize = 24_000;
+fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
+    let quoted = |flag: &str| {
+        let flag = flag.replace('\\', r"\\").replace('"', "\\\"");
+        format!("\"{flag}\"\n")
+    };
+    let folders = reach
+        .folders
+        .iter()
+        .flat_map(|folder| [quoted("-idirafter"), quoted(folder)]);
+    let names = reach
+        .names
+        .iter()
+        .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
+    let file = tempfile::NamedTempFile::new()?;
+    std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
+    Ok(file)
+}
 
 fn included(
     root: &Path,

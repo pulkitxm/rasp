@@ -10,8 +10,16 @@ const RULE: &str = "clang-tidy/bugprone-sizeof-expression";
 const BUG: &[u8] = b"#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\nint z;\n";
 
 fn listed(root: &Path, file: &str, flags: &[&str]) {
-    let arguments = [&["cc"][..], flags, &["-c", file]].concat();
-    let entry = serde_json::json!([{ "directory": root, "file": file, "arguments": arguments }]);
+    listed_for(root, "cc", file, flags);
+}
+
+fn listed_for(root: &Path, compiler: &str, file: &str, flags: &[&str]) {
+    let arguments = [&[compiler][..], flags, &["-c", file]].concat();
+    let entry = serde_json::json!([{
+        "directory": dunce::simplified(root),
+        "file": file,
+        "arguments": arguments,
+    }]);
     std::fs::write(root.join("compile_commands.json"), entry.to_string()).unwrap();
 }
 
@@ -129,8 +137,12 @@ fn a_warning_about_a_flag_that_is_made_an_error_leaves_nothing_unchecked() {
 #[test]
 fn a_c_file_the_database_leaves_out_is_not_read_as_cpp() {
     let c = b"int *k(void *p) {\n  return p;\n}\n";
-    let (_dir, root) = project(&[("a.c", c), ("a.h", c), ("b.cpp", b"int b;\n")]);
-    listed(&root, "b.cpp", &["-std=c++20", "-fno-rtti"]);
+    let (_dir, root) = project(&[("a.c", c), ("a.h", c), ("data.cpp", b"int b;\n")]);
+    listed(
+        &root,
+        "data.cpp",
+        &["-std=c++20", "-fno-rtti", "-DOF=data.c"],
+    );
     clean(&lint(&root, &["."], None));
     std::fs::write(root.join("a.c"), "int k(void) { return gone; }\n").unwrap();
     let linted = lint(&root, &["a.c"], None);
@@ -150,7 +162,8 @@ fn a_c_error_in_a_header_is_kept_when_the_project_has_no_cpp() {
             .collect::<Vec<_>>()
     };
     assert_eq!(errors(), [2]);
-    std::fs::write(root.join("b.cpp"), "int b;\n").unwrap();
+    std::fs::create_dir(root.join("other")).unwrap();
+    std::fs::write(root.join("other/b.cpp"), "int b;\n").unwrap();
     assert_eq!(errors(), [0; 0]);
 }
 
@@ -177,8 +190,106 @@ fn a_database_that_is_cut_off_is_named() {
     let linted = lint(&root, &["."], None);
     assert_eq!(linted.failed.len(), 1);
     assert!(
-        linted.failed[0].contains("could not lint compile_commands.json: it cannot be read"),
+        linted.failed[0].contains("could not use compile_commands.json: it cannot be read"),
         "{:?}",
         linted.failed
+    );
+}
+
+#[test]
+fn a_database_of_clang_cl_gives_the_included_headers_too() {
+    let (dir, root) = project(&[
+        ("a.c", b"#include \"dep.h\"\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n"),
+        ("inc/dep.h", b"#define P\n"),
+    ]);
+    listed_for(&root, "clang-cl", "a.c", &["/Iinc", "/WX", "/W4"]);
+    let cache = dir.path().join("cache");
+    let lines = || lint(&root, &["a.c"], Some(&cache)).lines(RULE, "a.c");
+    assert_eq!(lines(), [0; 0]);
+    std::fs::write(root.join("inc/dep.h"), "#define P\n#define Q\n").unwrap();
+    assert_eq!(lines(), [3]);
+    std::fs::write(
+        root.join("a.c"),
+        "typedef int T;\n#include \"impl.h\"\nint a;\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("inc/impl.h"),
+        "static T im(T a) { return a + (T)sizeof(sizeof(int)); }\n",
+    )
+    .unwrap();
+    let linted = lint(&root, &["."], Some(&cache));
+    clean(&linted);
+    assert_eq!(linted.lines(RULE, "inc/impl.h"), [1]);
+}
+
+#[test]
+fn a_change_in_a_header_that_the_config_includes_is_seen() {
+    let (dir, root) = project(&[
+        (
+            ".clang-tidy",
+            b"Checks: '-*,bugprone-sizeof-expression'\nExtraArgs: ['-include', 'pre.h']\n",
+        ),
+        ("a.c", BUG),
+        ("pre.h", b"#define P\n"),
+    ]);
+    let cache = dir.path().join("cache");
+    let lines = || lint(&root, &["a.c"], Some(&cache)).lines(RULE, "a.c");
+    assert_eq!(lines(), [0; 0]);
+    std::fs::write(root.join("pre.h"), "#define P\n#define Q\n").unwrap();
+    assert_eq!(lines(), [2]);
+}
+
+#[test]
+fn a_header_in_a_nested_folder_that_comes_before_is_seen() {
+    let main = b"#include \"part/dep.h\"\n#ifdef Q\nint q(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let (dir, root) = project(&[
+        ("a.c", main),
+        ("first/part/other.h", b"\n"),
+        ("second/part/dep.h", b"#define P\n"),
+    ]);
+    listed(&root, "a.c", &["-Ifirst", "-Isecond"]);
+    let cache = dir.path().join("cache");
+    let lines = || lint(&root, &["a.c"], Some(&cache)).lines(RULE, "a.c");
+    assert_eq!(lines(), [0; 0]);
+    std::fs::write(root.join("first/part/dep.h"), "#define Q\n").unwrap();
+    assert_eq!(lines(), [3]);
+}
+
+#[test]
+fn many_headers_in_a_found_folder_are_all_found() {
+    let (_dir, root) = project(&[("src/a.c", b"")]);
+    let folder = root.join("inc/a_library_with_a_rather_long_name_of_its_own");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut main = String::new();
+    for number in 0..450 {
+        let name = format!("header_with_a_long_name_{number}.h");
+        std::fs::write(folder.join(&name), format!("#define H{number} 1\n")).unwrap();
+        main += &format!("#include <a_library_with_a_rather_long_name_of_its_own/{name}>\n");
+    }
+    std::fs::write(root.join("src/a.c"), main + "int a = H449;\n").unwrap();
+    clean(&lint(&root, &["src/a.c"], None));
+}
+
+#[test]
+fn findings_in_system_headers_of_the_same_name_are_left_out() {
+    let (_dir, root) = project(&[
+        (
+            ".clang-tidy",
+            b"Checks: '-*,bugprone-*'\nHeaderFilterRegex: '.*'\n",
+        ),
+        ("a.c", b"#include <string.h>\n#include \"dep.h\"\nint a;\n"),
+        ("inc/dep.h", b"#define P\n"),
+        ("compat/string.h", b"int gone;\n"),
+    ]);
+    let linted = lint(&root, &["a.c"], None);
+    clean(&linted);
+    assert!(
+        linted
+            .found
+            .iter()
+            .all(|(_, path, _)| Path::new(path).is_relative()),
+        "{:?}",
+        linted.found
     );
 }

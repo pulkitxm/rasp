@@ -21,7 +21,7 @@ fn entry(folder: &Path, file: &str, flags: &[&str]) -> serde_json::Value {
         .chain(flags.iter().copied())
         .chain(["-c", file])
         .collect();
-    serde_json::json!({ "directory": folder, "file": file, "arguments": arguments })
+    serde_json::json!({ "directory": dunce::simplified(folder), "file": file, "arguments": arguments })
 }
 
 fn write(root: &Path, rel: &str, entries: &[serde_json::Value]) {
@@ -122,7 +122,7 @@ fn files_that_need_no_command_are_checked_and_the_empty_database_is_a_warning() 
     assert_eq!(
         linted.failed,
         [
-            "clang-tidy could not lint build/compile_commands.json: it has no command that fits, so 1 file had to be read without a command"
+            "clang-tidy could not use build/compile_commands.json: it has no command that fits, so 1 file had to be read without a command"
         ]
     );
     assert_eq!(linted.code, Some(0));
@@ -505,7 +505,12 @@ fn a_build_folder_that_disappears_is_named_from_the_cache_too() {
 #[test]
 fn a_renamed_build_folder_does_not_move_findings_or_hide_changes() {
     let (dir, root) = project(&[("inc/dep.h", DEP), ("src/user.c", USER)]);
-    for hidden in ["-ffile-compilation-dir=.", "-fdebug-compilation-dir=."] {
+    for hidden in [
+        "-ffile-compilation-dir=.",
+        "-fdebug-compilation-dir=.",
+        "-ffile-compilation-dir=/proc/self/cwd",
+        "-fdebug-compilation-dir=/a place",
+    ] {
         std::fs::write(root.join("inc/dep.h"), DEP).unwrap();
         write(
             &root,

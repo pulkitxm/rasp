@@ -142,6 +142,7 @@ pub(crate) struct Unusable {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) fatal: bool,
 }
 
 impl std::fmt::Display for Unusable {

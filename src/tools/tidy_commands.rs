@@ -4,9 +4,9 @@ use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use regex::Regex;
 
+use super::Unusable;
 use super::lint_cache::Linted;
 use super::tidy_sources::{cleaned, compile, unescaped};
-use super::{FileFailure, Unusable};
 
 pub(super) const DATABASE: &str = "compile_commands.json";
 
@@ -99,7 +99,12 @@ impl Database {
             database.map_or_default(|path| std::fs::read_to_string(path).unwrap_or_default())
         });
         let name = rel.rsplit('/').next().unwrap_or(rel);
-        text.contains(name)
+        let ends = |c: Option<char>| c.is_none_or(|c| matches!(c, '/' | '\\' | '"' | ' '));
+        text.match_indices(name).any(|(at, _)| {
+            let (before, rest) = text.split_at(at);
+            let after = rest.strip_prefix(name).and_then(|rest| rest.chars().next());
+            ends(before.chars().next_back()) && ends(after)
+        })
     }
 
     pub(super) fn is_cut_off(&self) -> Option<Refusal> {
@@ -149,14 +154,19 @@ impl Database {
             let files = crate::style::plural(all.files.len(), "file");
             let reason = format!("it {refusal}, so {files} had to be read without a command");
             let path = path.clone();
-            match all.unchecked.len() {
-                0 => linted.failed.push(FileFailure { tool, path, reason }),
-                unchecked => linted.unusable.push(Unusable {
-                    tool,
-                    path,
-                    reason: format!("{reason}, and {unchecked} of them could not be checked"),
-                }),
-            }
+            let unchecked = all.unchecked.len();
+            let fatal = unchecked > 0;
+            let reason = if fatal {
+                format!("{reason}, and {unchecked} of them could not be checked")
+            } else {
+                reason
+            };
+            linted.unusable.push(Unusable {
+                tool,
+                path,
+                reason,
+                fatal,
+            });
         }
     }
 }
@@ -175,14 +185,52 @@ fn is_a_list(database: &Path) -> bool {
         || serde_yaml_ng::from_str::<Vec<BTreeMap<String, serde_yaml_ng::Value>>>(&text).is_ok()
 }
 
-pub(super) fn includes_from_flags(text: &str) -> bool {
-    ["-include", "-imacros", "/FI", "-FI"]
-        .iter()
-        .any(|flag| text.contains(flag))
-}
+pub(super) struct Given(String);
 
-pub(super) fn has_response_files(database: &Path) -> bool {
-    std::fs::read_to_string(database).is_ok_and(|text| text.contains("\"@") || text.contains(" @"))
+impl Given {
+    pub(super) fn read(
+        root: &Path,
+        files: &[PathBuf],
+        database: Option<&Path>,
+        flags: &[String],
+    ) -> Self {
+        let folders: BTreeSet<&Path> = files
+            .iter()
+            .filter_map(|file| file.parent())
+            .flat_map(|folder| {
+                folder
+                    .ancestors()
+                    .take_while(|above| above.starts_with(root))
+            })
+            .chain(root.ancestors())
+            .collect();
+        let configs = folders
+            .iter()
+            .flat_map(|folder| [".clang-tidy", "_clang-tidy"].map(|name| folder.join(name)));
+        let database = database.map(|dir| dir.join(DATABASE));
+        let texts = configs
+            .chain(database)
+            .filter_map(|file| std::fs::read(file).ok())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let own = std::iter::once(format!(" {}", flags.join(" ")));
+        Self(texts.chain(own).collect::<Vec<String>>().join("\n"))
+    }
+
+    fn has(&self, flags: &[&str]) -> bool {
+        flags.iter().any(|flag| self.0.contains(flag))
+    }
+
+    pub(super) fn reads_other_files(&self) -> bool {
+        self.has(&["\"@", "'@", " @", "--config", "-ivfsoverlay"])
+    }
+
+    pub(super) fn includes_headers(&self) -> bool {
+        self.has(&["-include", "-imacros", "/FI", "-FI"])
+    }
+
+    pub(super) fn renames_folders(&self) -> bool {
+        self.has(&["-compilation-dir"])
+    }
 }
 
 pub(super) fn flags_file(root: &Path) -> Vec<String> {
@@ -209,7 +257,7 @@ pub(super) fn unknown_flags(printed: &str) -> impl Iterator<Item = String> {
 
 pub(super) fn system_folders(stderr: &str) -> impl Iterator<Item = String> {
     static SYSTEM: LazyLock<Regex> = LazyLock::new(|| {
-        compile(r#""-(?:i(?:system|dirafter|withsysroot)|cxx-isystem)" "((?:[^"\\]|\\.)*)""#)
+        compile(r#""-(?:[a-z-]*isystem|idirafter|iwithsysroot)" "((?:[^"\\]|\\.)*)""#)
     });
     SYSTEM
         .captures_iter(stderr)
@@ -244,10 +292,15 @@ impl Folders {
         }
     }
 
-    pub(super) fn renamed(&self) -> impl Iterator<Item = String> {
-        self.relative.iter().flat_map(|folder| {
-            ["file", "debug"].map(|kind| format!("-f{kind}-compilation-dir={folder}"))
-        })
+    pub(super) fn renamed(&self, any: bool) -> impl Iterator<Item = String> {
+        let whole = self.run_in.iter().filter(move |_| any);
+        self.relative
+            .iter()
+            .cloned()
+            .chain(whole.map(|folder| folder.to_string_lossy().into_owned()))
+            .flat_map(|folder| {
+                ["file", "debug"].map(|kind| format!("-f{kind}-compilation-dir={folder}"))
+            })
     }
 
     pub(super) fn known(&self) -> &[PathBuf] {
@@ -274,13 +327,13 @@ impl Folders {
 
     fn inside(&self, path: PathBuf) -> PathBuf {
         let root = dunce::simplified(&self.root);
-        if dunce::simplified(&path).starts_with(root) {
-            return path;
+        if let Ok(rest) = dunce::simplified(&path).strip_prefix(root) {
+            return self.root.join(rest);
         }
         let real = |path: &Path| dunce::canonicalize(path).ok();
         real(&path)
             .zip(real(root))
-            .and_then(|(path, base)| Some(root.join(path.strip_prefix(base).ok()?)))
+            .and_then(|(path, base)| Some(self.root.join(path.strip_prefix(base).ok()?)))
             .unwrap_or(path)
     }
 }
