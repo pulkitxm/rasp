@@ -2869,6 +2869,7 @@ fn many_files_around_a_file_speak_against_the_name_of_their_folder() {
 fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() {
     let postgres = "alter table a   alter column b type text using b::text;\nupdate a set b = 1 where b like '10\\%' escape '\\'; -- don't match others\n";
     let sqlite = "SELECT   REPLACE(path, '\\', '/') AS p, datetime('now') AS n FROM files; -- the file's path\n";
+    let marks = "CREATE TABLE t (a text, id integer PRIMARY KEY AUTOINCREMENT, CHECK (substr(a, 9, 1) NOT IN ('\\', '?', '#', ':') AND a NOT IN ('x', 'y') AND substr(a, 2, 1) NOT IN ('\\', '#')));\n";
     let insert = "INSERT INTO t VALUES (1, 'windows uses \\', '0', '{\"a\": \"b\"}'), (2, 'c', 'd', 'e');\nSELECT a::text FROM t;\n";
     let plain = "INSERT INTO paths (p) VALUES   ('C:\\temp\\') ON CONFLICT DO NOTHING; -- the user's folder\n";
     let dir = project(&[
@@ -2881,6 +2882,7 @@ fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() 
         ("sqlite/a.sql", sqlite),
         ("other/a.sql", plain),
         ("postgres/b.sql", insert),
+        ("sqlite/b.sql", marks),
     ]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     drop(rasp(dir.path(), &["fmt", "."]));
@@ -2891,10 +2893,13 @@ fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() 
         ),
         ("sqlite/a.sql", "'\\', '/'"),
         ("other/a.sql", "('C:\\temp\\') ON CONFLICT"),
+        ("sqlite/b.sql", "('\\', '?', '#', ':')"),
     ] {
         let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert!(after.contains(kept), "{after}");
     }
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[test]

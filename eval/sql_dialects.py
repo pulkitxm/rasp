@@ -25,7 +25,7 @@ package.json go.mod Cargo.toml Gemfile alembic.ini manage.py settings.py
 Makefile GNUmakefile
 """.split()
 LARGE = re.compile(r"skipped (.+?): \d+ bytes is over the")
-LEFT = re.compile(r"^failed (.+?)  the file (could not be .*)$", re.MULTILINE)
+LEFT = re.compile(r"^failed (.+?)  (?:the file )?(.*)$", re.MULTILINE)
 UNREAD = re.compile(r"sqruff could not lint (.+?): (it .*)$", re.MULTILINE)
 CHOSE = re.compile(r"(\w+) for (\d+) files? \(")
 
