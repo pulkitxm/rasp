@@ -349,7 +349,8 @@ class RunTest(unittest.TestCase):
                 self.assertTrue(entry["files"] and entry["message"])
         keys = [
             tuple(
-                entry.get(key) for key in ("repo", "class", "command", "rule", "message")
+                entry.get(key)
+                for key in ("repo", "class", "command", "rule", "message")
             )
             for entry in known
         ]
