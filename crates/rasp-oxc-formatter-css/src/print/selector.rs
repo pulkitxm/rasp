@@ -105,6 +105,15 @@ pub(super) fn write_selector_list<'a>(
         }
     }
 
+    let span = to_span(list.span);
+    if has_comments_between(span.start, span.end, f) && !holds_placeholder(span, f) {
+        for &comment in f.context().comments().take_before(span.start) {
+            write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
+        }
+        value::write_verbatim(span, f);
+        return;
+    }
+
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         for (i, complex) in list.selectors.iter().enumerate() {
             if i > 0 {

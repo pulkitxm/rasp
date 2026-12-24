@@ -2104,6 +2104,28 @@ type Rows = (
 
 This holds for a comment that starts on the line of the last member. Prettier 3.10.3 moves it behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
 
+## TypeScript: a comment of several lines between a type and its `[` goes into the brackets
+
+```ts
+type Name = Row[/* the
+  key */ "name"];
+```
+
+For `(Row /* the` and `key */)["name"]` on the next line, Prettier 3.10.3 puts the `[` behind the last line of the comment. TypeScript ends the type before it: the second run of Prettier prints `type Name = Row;` and `["name"];`. rasp moves the comment behind the `[`. Before `extends` and `is` it goes behind the keyword. When a `prettier-ignore` comment stands beside it, rasp keeps the whole type as written, and before `extends` the whole conditional type with both branches.
+
+## TypeScript: several `//` comments behind `extends` or `is` stay in order
+
+```ts
+type Last<T> = T extends
+  // the first line
+  // the second line
+  (infer U)[]
+  ? U
+  : never;
+```
+
+Prettier 3.10.3 needs two runs and then prints one comment, `// the second line // the first line`. rasp keeps the comments and indents the type below them.
+
 ## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
 
 ```scss

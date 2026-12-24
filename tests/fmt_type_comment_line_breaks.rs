@@ -78,12 +78,20 @@ fn line_comments_behind_extends_and_is_stay_in_order() {
             "type X = A extends // a\n  // b\n  // c\n  (C | D)[]\n  ? 1\n  : 2;\n",
         ),
         (
-            "type X = A extends\n// a\n// prettier-ignore\n{a:1} ? 1 : 2;\n",
-            "type X = A extends\n  // a\n  // prettier-ignore\n  {a:1}\n  ? 1\n  : 2;\n",
+            "type X = A extends\n// a\n// prettier-ignore\n{a :1} ? 1 : 2;\n",
+            "type X = A extends\n  // a\n  // prettier-ignore\n  {a :1}\n  ? 1\n  : 2;\n",
         ),
         (
             "function f(x): x is\n// a\n// b\n A | B {}\n",
             "function f(x): x is\n  // a\n  // b\n  A | B {}\n",
+        ),
+        (
+            "function f(x): asserts x is\n// a\n// b\n A {}\n",
+            "function f(x): asserts x is\n  // a\n  // b\n  A {}\n",
+        ),
+        (
+            "class C { n(): asserts this is // a\n// b\nB { return 1 } }\n",
+            "class C {\n  n(): asserts this is // a\n    // b\n    B {\n    return 1;\n  }\n}\n",
         ),
     ]);
 }
@@ -93,11 +101,11 @@ fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
     assert_formats(&[
         (
             include_str!("fixtures/fuzz/comment-behind-ignored-arrow-body.ts"),
-            "const f = () =>\n  // prettier-ignore\n  ({a:1} // c\n  );\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a :1} // c\n  );\n",
         ),
         (
-            "const f = () => (\n// prettier-ignore\n{a:1} /* c */ // d\n); // e\n",
-            "const f = () =>\n  // prettier-ignore\n  ({a:1} /* c */ // d\n  ); // e\n",
+            "const f = () => (\n// prettier-ignore\n{a :1} /* c */ // d\n); // e\n",
+            "const f = () =>\n  // prettier-ignore\n  ({a :1} /* c */ // d\n  ); // e\n",
         ),
     ]);
 }
@@ -106,6 +114,6 @@ fn a_comment_behind_a_suppressed_arrow_body_is_printed_once() {
 fn a_line_comment_behind_a_type_goes_where_prettier_puts_it() {
     prettier::assert_matches_prettier(
         "a.ts",
-        "type X = (A // c\n)['a'];\ntype Y = A extends B // c\n ? 1 : 2;\n",
+        "type X = (A // c\n)['a'];\ntype Y = A extends B // c\n ? 1 : 2;\ntype Z = (| (A // c\n))[];\n",
     );
 }

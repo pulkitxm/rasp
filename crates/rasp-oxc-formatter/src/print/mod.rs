@@ -2103,31 +2103,27 @@ fn write_heritage_lookup<'a>(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        let name_end = self.parameter_name.span().end;
+        if let Some(type_annotation) = &self.type_annotation
+            && is_suppressed_across_lines(name_end, type_annotation.span().start, f)
+        {
+            FormatSuppressedNode(self.span).fmt(f);
+            return;
+        }
         if self.asserts() {
             write!(f, ["asserts", space()]);
         }
-        if let Some(type_annotation) = self.type_annotation() {
-            let parameter_name = self.parameter_name();
-            let parameter_name = FormatBeforeSameLineToken {
-                node: &parameter_name,
-                node_end: parameter_name.span().end,
-                next_start: type_annotation.span().start,
-                keeps_comments_in_parentheses: false,
-            };
-            if self.asserts() {
-                write!(f, [parameter_name.node, space(), "is", space(), type_annotation]);
-            } else if is_suppressed_across_lines(
-                parameter_name.node_end,
-                parameter_name.next_start,
-                f,
-            ) {
-                FormatSuppressedNode(self.span).fmt(f);
-            } else {
-                write_type_behind_keyword(&parameter_name, "is", &type_annotation, f);
-            }
-        } else {
+        let Some(type_annotation) = self.type_annotation() else {
             write!(f, self.parameter_name());
-        }
+            return;
+        };
+        let parameter_name = FormatBeforeSameLineToken {
+            node: &self.parameter_name(),
+            node_end: name_end,
+            next_start: type_annotation.span().start,
+            keeps_comments_in_parentheses: false,
+        };
+        write_type_behind_keyword(&parameter_name, "is", &type_annotation, f);
     }
 }
 

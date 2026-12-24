@@ -19,11 +19,18 @@ const AT_ROOT: &str = "@at-root .a /**/ .b{c:d}
  c */.d{e:f}
 @at-root #{a}/**/#{b}/**/.c{d:e}
 a{@at-root #{&}/**/.b{c:d}}
+@at-root .a /* x */, .b{c:d}
+@at-root .a,/* x */.b>.c{d:e}
+@at-root .a // x
+, .b{c:d}
+@at-root .a>.b/* x */+.c,.d>.e{f:g}
 ";
 
 const NEST: &str = "@nest .a /**/ .b{c:d}
 a{@nest & > /* b */ .c{d:e}}
+@nest .a /* b */, .c>.d{e:f}
 @supports selector(.a /**/ .b){c{d:e}}
+@supports selector(.a /* b */, .c>.d){e{f:g}}
 ";
 
 const CUSTOM_SELECTOR: &str = "@custom-selector :--a .b /**/ .c;\n";

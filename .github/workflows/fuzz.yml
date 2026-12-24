@@ -8,6 +8,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "crates/rasp-oxc-formatter*/**"
+      - "crates/rasp-svelte-fmt/**"
       - "tests/fuzz_fmt.rs"
       - "tests/fixtures/fuzz/**"
       - ".github/workflows/fuzz.yml"
