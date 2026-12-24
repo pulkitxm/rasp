@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::yaml_parser::ast::{BlockScalar, Chomping, Content, MappingItem, Node, Root};
+use crate::yaml_parser::ast::{BlockScalar, Chomping, Content, Node, Root};
 use oxc_formatter_core::{
     builders::{
         align, dedent, dedent_to_root, exact_line_breaks, hard_line_break, literal_line_break,
@@ -345,11 +345,15 @@ fn ends_at_file_end(block: &BlockScalar, f: &YamlFormatter<'_, '_>) -> bool {
 pub fn last_descendant_block_scalar<'b>(node: &'b Node<'_>) -> Option<&'b BlockScalar> {
     match &node.content {
         Content::BlockLiteral(block) | Content::BlockFolded(block) => Some(block),
-        Content::Mapping(mapping) => mapping
-            .children
-            .last()
-            .and_then(MappingItem::value_content)
-            .and_then(last_descendant_block_scalar),
+        Content::Mapping(mapping) => {
+            mapping
+                .children
+                .last()
+                .and_then(|item| {
+                    if item.value.is_none() { item.key_content() } else { item.value_content() }
+                })
+                .and_then(last_descendant_block_scalar)
+        }
         Content::Sequence(sequence) => sequence
             .children
             .last()
