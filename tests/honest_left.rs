@@ -312,4 +312,24 @@ fn standard_input_ignored_by_the_name_of_a_link_is_left_as_written() {
         assert_eq!(output.status.code(), Some(0), "{link} {}", text(&output));
         assert_eq!(output.stdout, loose, "{link}");
     }
+    let away = tempfile::tempdir().unwrap();
+    let whole = away.path().join("project");
+    std::os::unix::fs::symlink(root, &whole).unwrap();
+    write(root, "skip", b"/link/\n");
+    write(root, ".prettierignore", b"");
+    write(root, ".sqruffignore", b"/link/\n");
+    let skip = whole.join("skip");
+    let ignore = ["--strict", "--ignore-path", skip.to_str().unwrap()];
+    for folder in [root.join("link"), whole.join("link"), "link".into()] {
+        for (args, name, loose) in [
+            (&ignore[..], "a.yml", &b"a:   1\n"[..]),
+            (&["--strict"], "a.sql", b"select   a from b\n"),
+        ] {
+            let name = folder.join(name);
+            let output = piped(root, args, name.to_str().unwrap(), loose);
+            let said = text(&output);
+            assert_eq!(output.status.code(), Some(0), "{} {said}", name.display());
+            assert_eq!(output.stdout, loose, "{} {said}", name.display());
+        }
+    }
 }

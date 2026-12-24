@@ -23,6 +23,18 @@ pub(crate) fn named(path: &Path) -> anyhow::Result<PathBuf> {
     Ok(real.unwrap_or(full))
 }
 
+pub(crate) fn as_written(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
+    let full = working_folder()?.join(path);
+    let below_root = full
+        .ancestors()
+        .skip(1)
+        .filter(|folder| folder.canonicalize().is_ok_and(|real| real == root))
+        .last()
+        .and_then(|folder| full.strip_prefix(folder).ok())
+        .map(|rest| root.join(rest));
+    Ok(below_root.unwrap_or(full))
+}
+
 #[derive(Default)]
 pub(crate) struct Canonical {
     dirs: HashMap<PathBuf, PathBuf>,
