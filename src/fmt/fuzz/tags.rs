@@ -462,7 +462,10 @@ impl<'a> Reader<'a> {
             };
             after.starts_with(|c: char| c.is_ascii_alphabetic())
                 || self.dialect == Dialect::Astro && after.starts_with('>')
-                || matches!(self.dialect, Dialect::Html | Dialect::Vue) && after.starts_with("/>")
+                || matches!(self.dialect, Dialect::Html | Dialect::Vue)
+                    && after
+                        .strip_prefix('/')
+                        .is_some_and(|after| after.trim_start_matches(is_space).starts_with('>'))
         })
     }
 
@@ -857,7 +860,12 @@ impl Walk {
         }
     }
 
-    fn piece(&mut self, piece: &Piece<'_>, previous: Option<&Piece<'_>>) -> Option<()> {
+    fn piece(
+        &mut self,
+        piece: &Piece<'_>,
+        previous: Option<&Piece<'_>>,
+        is_last: bool,
+    ) -> Option<()> {
         if std::mem::take(&mut self.line) && matches!(piece, Piece::Comment(_)) {
             self.units.push("(line)".to_owned());
         }
@@ -873,7 +881,9 @@ impl Walk {
                 self.free = false;
             }
             Piece::Text(text) => {
-                self.text(text, matches!(previous, Some(Piece::Comment(_))));
+                let ends_page = is_last && previous.is_some() && self.open.is_empty();
+                let kept = ends_page || matches!(previous, Some(Piece::Comment(_)));
+                self.text(text, kept);
             }
             Piece::Code(text) => self.code(text.trim()),
             Piece::Comment(text) => {
@@ -907,7 +917,7 @@ impl Walk {
         Some(())
     }
 
-    fn text(&mut self, text: &str, after_comment: bool) {
+    fn text(&mut self, text: &str, keeps_line: bool) {
         let raw = !text.trim().is_empty()
             && self
                 .open
@@ -918,7 +928,7 @@ impl Walk {
         let body = text.trim_start_matches(is_space);
         let start = &text[..text.len() - body.len()];
         let breaks = |text: &str| astro && !body.is_empty() && text.contains('\n');
-        if after_comment && !self.gap && breaks(start) {
+        if keeps_line && (!self.gap || self.free) && breaks(start) {
             self.units.push("(line)".to_owned());
         }
         self.gap |= edge(start);
@@ -1141,8 +1151,8 @@ fn units(text: &str, dialect: Dialect) -> Read {
     };
     let walked = pieces.and_then(|pieces| {
         let mut previous = None;
-        for piece in &pieces {
-            walk.piece(piece, previous)?;
+        for (at, piece) in pieces.iter().enumerate() {
+            walk.piece(piece, previous, at + 1 == pieces.len())?;
             previous = Some(piece);
         }
         Some(())
