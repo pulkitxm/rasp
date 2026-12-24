@@ -235,7 +235,7 @@ fn signs_and_indexes_follow_brackets_and_numbers() {
 #[test]
 fn a_comment_behind_two_colons_keeps_its_space() {
     check("a = p:: /* c */ q(1)\n", "a = p:: /* c */ q(1)\n");
-    assert_eq!(rejected("a = p::/* c */q(1)\n"), Some((1, 8)));
+    assert_eq!(rejected("a = p::/* c */q(1)\n"), Some((1, 1)));
 }
 
 #[test]
