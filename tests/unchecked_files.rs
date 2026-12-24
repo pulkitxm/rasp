@@ -10,7 +10,9 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (name, text) in files {
-        std::fs::write(dir.path().join(name), text).unwrap();
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
     dir
 }
@@ -354,6 +356,18 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
             "e.vue",
             "<docs lang=\"md\">\n```js\nconst = ;\n```\n</docs>\n",
         ),
+        (
+            "i.vue",
+            "<docs lang=\"md\">\n```html\n<script>\n  const a = ...;\n</script>\n```\n</docs>\n",
+        ),
+        (
+            "j.vue",
+            "<script setup>\nconst s = html`<style>\n    ${css}\n  </style>`;\n</script>\n",
+        ),
+        (
+            "k.astro",
+            "---\nconst s = html`<style>${css}</style>`;\n---\n\n<p>x</p>\n",
+        ),
     ]);
     let output = without_tools(dir.path(), &["fmt", "--check"]);
     let text = shown(&output);
@@ -361,7 +375,7 @@ fn a_component_with_a_script_that_does_not_parse_is_named() {
         let note = format!("warning: {name} holds code that does not parse");
         assert!(text.contains(&note), "{text}");
     }
-    for name in ["c.vue", "e.vue", "h.astro"] {
+    for name in ["c.vue", "e.vue", "h.astro", "i.vue", "j.vue", "k.astro"] {
         assert!(!text.contains(&format!("{name} holds")), "{text}");
     }
 }

@@ -1,6 +1,6 @@
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -132,6 +132,7 @@ pub(crate) struct Settings {
     htmlish: HtmlishFormatOptions,
     embedded: bool,
     kept_code: AtomicBool,
+    samples: AtomicUsize,
 }
 
 impl Settings {
@@ -157,6 +158,7 @@ impl Settings {
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
             kept_code: AtomicBool::new(false),
+            samples: AtomicUsize::new(0),
         }
     }
 
@@ -380,7 +382,23 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
 }
 
 fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+    Arc::new(move |session, request| {
+        if !is_sample(&request) {
+            return Ok(dispatch(&settings, session, &request));
+        }
+        _ = settings.samples.fetch_add(1, Ordering::Relaxed);
+        let response = dispatch(&settings, session, &request);
+        _ = settings.samples.fetch_sub(1, Ordering::Relaxed);
+        Ok(response)
+    })
+}
+
+fn is_sample(request: &DispatchRequest<'_, '_>) -> bool {
+    match Language::embedded(request.language) {
+        Some(Language::Markdown) => true,
+        Some(Language::Html(_)) => request.parent_context_as::<HtmlInJsTemplate>().is_some(),
+        _ => false,
+    }
 }
 
 fn dispatch<'a>(
@@ -494,7 +512,7 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
     };
-    if is_broken_block(language, request, &ir) {
+    if settings.samples.load(Ordering::Relaxed) == 0 && is_broken_block(language, request, &ir) {
         settings.kept_code.store(true, Ordering::Relaxed);
     }
     match ir {
@@ -509,22 +527,18 @@ fn is_broken_block(
     request: &DispatchRequest<'_, '_>,
     ir: &Result<EmbeddedIr<'_>, EmbeddedError>,
 ) -> bool {
-    let within = match (language, ir) {
+    match (language, ir) {
         (Language::Js(_), Err(EmbeddedError::Syntax(_))) => {
-            request.parent_context_as::<JsInVueTemplate>().is_some()
+            request.parent_context_as::<JsInVueTemplate>().is_none()
         }
         (Language::Css(_), Err(_)) => {
             request
                 .parent_context_as::<CssInHtmlStyleAttribute>()
-                .is_some()
-                || request.parent_context_as::<CssInJsTemplate>().is_some()
+                .is_none()
+                && request.parent_context_as::<CssInJsTemplate>().is_none()
         }
-        _ => return false,
-    };
-    !within
-        && request
-            .parent_context_as::<XxxInMarkdownCodeBlock>()
-            .is_none()
+        _ => false,
+    }
 }
 
 fn breaks_template_tags(

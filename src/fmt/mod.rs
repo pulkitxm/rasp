@@ -412,10 +412,7 @@ fn format_or_leave(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            let is_page = matches!(
-                language,
-                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml)
-            );
+            let is_page = !matches!(extension(&name).as_str(), "vue" | "astro");
             let has_server_code =
                 |text: &str| matches!(group, Group::Html) && server_tags::has(text, is_page);
             if has_server_code(text) {
