@@ -15,6 +15,8 @@ const [home, chromePath, scratch] = process.argv.slice(1);
 let chrome;
 let stopping = false;
 const CLEANUP_MS = 10000;
+const LISTING_MS = 2000;
+const GONE_FOR = 5;
 
 const endChrome = () => {
   if (chrome?.exitCode !== null || chrome.signalCode !== null) return;
@@ -35,6 +37,19 @@ const clear = () => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const othersNameTheFolder = () => {
+  if (process.platform === "win32") return false;
+  const { pid, stdout } = spawnSync("ps", ["-axww", "-o", "pid=,args="], {
+    encoding: "utf8",
+    maxBuffer: Number.POSITIVE_INFINITY,
+    timeout: LISTING_MS,
+  });
+  return (stdout ?? "").split("\n").some((line) => {
+    const other = Number.parseInt(line, 10);
+    return line.includes(scratch) && other !== process.pid && other !== pid;
+  });
+};
+
 const endGroup = () => {
   try {
     process.kill(-process.pid, "SIGKILL");
@@ -46,8 +61,9 @@ const stop = async () => {
   stopping = true;
   endChrome();
   const end = Date.now() + CLEANUP_MS;
-  for (let gone = 0; gone < 5 && Date.now() < end; gone++) {
-    if (existsSync(scratch)) gone = 0;
+  for (let gone = 0; gone < GONE_FOR && Date.now() < end; gone++) {
+    const awaited = gone === GONE_FOR - 1 && othersNameTheFolder();
+    if (existsSync(scratch) || awaited) gone = 0;
     clear();
     await pause(50);
   }

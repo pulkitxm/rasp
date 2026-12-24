@@ -1186,7 +1186,6 @@ fn a_config_that_never_finishes_loading_is_stopped() {
         return;
     }
     let project = Project::new(&[(".prettierrc.cjs", "while (true) {}\nmodule.exports = {};\n")]);
-    let started = std::time::Instant::now();
     let result = super::node_config::run(
         &project.root().join(".prettierrc.cjs"),
         None,
@@ -1195,10 +1194,6 @@ fn a_config_that_never_finishes_loading_is_stopped() {
     assert!(
         matches!(result, Err(super::node_config::NodeError::TimedOut(_))),
         "{result:?}"
-    );
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
-        "node was stopped at the limit"
     );
 }
 

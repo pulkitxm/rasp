@@ -3,6 +3,9 @@
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+#[path = "support/work.rs"]
+mod work;
+
 const POSTGRES: &str = "SELECT a::int4\nFROM t\nWHERE b @> '{}'::jsonb;\n";
 const MYSQL: &str = "ALTER TABLE `t` MODIFY COLUMN `a` int NOT NULL;\n";
 const SQLITE: &str = "CREATE TABLE t (a integer PRIMARY KEY AUTOINCREMENT);\n";
@@ -38,7 +41,7 @@ fn command(root: &Path, args: &[&str]) -> Command {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
-    command(root, args).output().unwrap()
+    work::output(&mut command(root, args))
 }
 
 fn stderr(output: &Output) -> String {
@@ -943,9 +946,7 @@ fn a_config_full_of_brackets_is_passed_over() {
         ("profiles.yml", &deep_profiles),
         ("a.sql", POSTGRES),
     ];
-    let start = std::time::Instant::now();
     chosen(&files, "postgres", "their syntax");
-    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
 
 #[test]

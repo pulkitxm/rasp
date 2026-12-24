@@ -213,8 +213,11 @@ impl Cache {
         // Write the cache to a temporary file first and then rename it for an "atomic" write.
         // Protects against data loss if the process is killed during the write and races between different ruff
         // processes, resulting in a corrupted cache file. https://github.com/astral-sh/ruff/issues/8147#issuecomment-1943345964
-        let mut temp_file = tempfile_in(self.path.parent().expect("Write path must have a parent"))
-            .context("Failed to create temporary file")?;
+        let folder = self.path.parent().expect("Write path must have a parent");
+        let mut temp_file = match tempfile_in(folder) {
+            Err(err) if was_cleaned(&err, folder) => return Ok(()),
+            created => created.context("Failed to create temporary file")?,
+        };
 
         // Serialize to in-memory buffer because hyperfine benchmark showed that it's faster than
         // using a `BufWriter` and our cache files are small enough that streaming isn't necessary.
@@ -225,6 +228,9 @@ impl Cache {
             .context("Failed to write serialized cache to temporary file.")?;
 
         if let Err(err) = temp_file.persist(&self.path) {
+            if was_cleaned(&err.error, folder) {
+                return Ok(());
+            }
             // On Windows, writing to the cache file can fail if the file is still open (e.g., if
             // the user is running Ruff from multiple processes over the same directory).
             if cfg!(windows) && err.error.kind() == io::ErrorKind::PermissionDenied {
@@ -345,6 +351,18 @@ impl Cache {
 
     pub(crate) fn set_formatted(&self, path: RelativePathBuf, key: &FileCacheKey) {
         self.update(path, key, ChangeData::Formatted);
+    }
+}
+
+const INIT_RETRIES: usize = 9;
+
+fn was_cleaned(err: &io::Error, folder: &Path) -> bool {
+    match err.kind() {
+        io::ErrorKind::NotFound => true,
+        io::ErrorKind::PermissionDenied => {
+            fs::symlink_metadata(folder).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
+        }
+        _ => false,
     }
 }
 
@@ -474,7 +492,18 @@ impl<'a> PackageCacheMap<'a> {
         resolver: &Resolver,
     ) -> Self {
         fn init_cache(path: &Path) {
-            if let Err(e) = init(path) {
+            let mut outcome = init(path);
+            for _ in 0..INIT_RETRIES {
+                let cleaned = outcome.as_ref().is_err_and(|err| {
+                    err.downcast_ref::<io::Error>()
+                        .is_some_and(|err| was_cleaned(err, path))
+                });
+                if !cleaned {
+                    break;
+                }
+                outcome = init(path);
+            }
+            if let Err(e) = outcome {
                 error!("Failed to initialize cache at {}: {e:?}", path.display());
             }
         }

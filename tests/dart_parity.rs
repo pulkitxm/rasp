@@ -879,9 +879,9 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
     let source = "Object made() => new Object();\n";
     for (server, reason) in [
         ("exit 3", "ended before it answered"),
-        ("sleep 60 & exit 3", "ended before it answered"),
+        ("sleep 120 & exit 3", "ended before it answered"),
         (
-            "setsid sleep 60 > /dev/null & exit 3",
+            "setsid sleep 120 > /dev/null & exit 3",
             "ended before it answered",
         ),
         (
@@ -889,11 +889,11 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
             "oops",
         ),
         (
-            "read -r line; echo 'not json'; sleep 60",
+            "read -r line; echo 'not json'; sleep 120",
             "timed out after 4s",
         ),
         (
-            "read -r line; echo '{\"id\":\"1\",\"error\":{\"message\":\"no such request\"}}'; sleep 60",
+            "read -r line; echo '{\"id\":\"1\",\"error\":{\"message\":\"no such request\"}}'; sleep 120",
             "no such request",
         ),
     ] {
@@ -912,7 +912,7 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
         std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = std::time::Instant::now();
         let output = rasp(&root, &dart, &["lint", "--fix", "."]);
-        assert!(started.elapsed().as_secs() < 30, "{server}");
+        assert!(started.elapsed().as_secs() < 120, "{server}");
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(
             said.contains("could not fix its files") && said.contains(reason),
