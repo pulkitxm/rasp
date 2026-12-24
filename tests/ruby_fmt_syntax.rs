@@ -71,7 +71,10 @@ fn a_ruby_file_that_does_not_parse_is_never_called_formatted() {
         ("a/new.rb", NEW),
         ("a/ugly.rb", "x  =  1\n"),
         ("a/empty.rb", ""),
-        ("b/.rubocop.yml", &*format!("{QUIET}  Exclude: [\"*.rb\"]\n")),
+        (
+            "b/.rubocop.yml",
+            &*format!("{QUIET}  Exclude: [\"*.rb\"]\n"),
+        ),
         ("b/excluded.rb", BROKEN),
     ];
     let Some(project) = Project::new(&files) else {
