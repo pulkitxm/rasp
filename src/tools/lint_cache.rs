@@ -8,7 +8,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, dart, dart_inputs, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -69,6 +69,14 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["LYCHEE_"],
             whole_run: false,
         }),
+        Linter::Dart => Some(Policy {
+            tools: Vec::new(),
+            java: false,
+            configs: dart_inputs::CONFIGS,
+            home_configs: &[],
+            env_prefixes: &["DART_", "FLUTTER_", "PUB_"],
+            whole_run: true,
+        }),
         _ => None,
     }
 }
@@ -115,6 +123,7 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) unchecked: Vec<super::FileFailure>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -123,6 +132,7 @@ impl From<Vec<Found>> for Linted {
             found,
             deps: BTreeMap::new(),
             failed: Vec::new(),
+            unchecked: Vec::new(),
         }
     }
 }
@@ -145,6 +155,7 @@ pub(crate) struct Prepared {
     pending: Vec<(String, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    dart: Option<(u128, String)>,
 }
 
 impl Prepared {
@@ -155,6 +166,7 @@ impl Prepared {
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            dart: None,
         }
     }
 
@@ -162,21 +174,38 @@ impl Prepared {
         self.results.is_some()
     }
 
-    pub(crate) fn finish(self, fresh: &Linted) {
+    pub(crate) fn finish(self, root: &Path, fresh: &Linted) {
         let Some(results) = self.results else {
             return;
         };
+        if let Some((before, settings)) = &self.dart {
+            let files: Vec<PathBuf> = self.known.iter().map(|rel| root.join(rel)).collect();
+            let now = policy(Linter::Dart)
+                .and_then(|policy| namespace(root, Linter::Dart, &policy, &files, settings));
+            if now != Some(*before) {
+                return;
+            }
+        }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
             .map(|(rel, _)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
-            if !self.known.contains(&item.path) {
-                return;
-            }
-            if let Some(slot) = by_path.get_mut(&item.path) {
-                slot.push(item);
+            if self.known.contains(&item.path) {
+                if let Some(slot) = by_path.get_mut(&item.path) {
+                    slot.push(item);
+                }
+            } else {
+                let shared = root.join(&item.path);
+                let below = shared.parent().filter(|_| self.dart.is_some());
+                let is_below =
+                    |path: &String| below.is_some_and(|dir| root.join(path).starts_with(dir));
+                if !self.known.iter().any(is_below) {
+                    return;
+                }
+                let of_dir = by_path.iter_mut().filter(|(path, _)| is_below(path));
+                of_dir.for_each(|(_, slot)| slot.push(item));
             }
         }
         for (rel, pending) in self.pending {
@@ -191,8 +220,32 @@ impl Prepared {
     }
 }
 
+pub(crate) fn prepare_fix(root: &Path, files: &[PathBuf]) -> Prepared {
+    let asked: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    prepare_as(
+        root,
+        "fix",
+        Linter::Dart,
+        files.to_vec(),
+        &format!("{asked:?}"),
+    )
+}
+
 pub(crate) fn prepare(
     root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    settings: &str,
+) -> Prepared {
+    prepare_as(root, "lint", linter, files, settings)
+}
+
+fn prepare_as(
+    root: &Path,
+    kind: &str,
     linter: Linter,
     files: Vec<PathBuf>,
     settings: &str,
@@ -206,7 +259,7 @@ pub(crate) fn prepare(
     let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
         return Prepared::uncached(files);
     };
-    let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
+    let results = ResultCache::open(root, &format!("{kind}-{}", linter.tool()), namespace);
     if !results.enabled() {
         return Prepared::uncached(files);
     }
@@ -233,12 +286,19 @@ pub(crate) fn prepare(
         hits.clear();
         misses = files;
     }
+    if linter == Linter::Dart {
+        let mut shared = BTreeSet::new();
+        hits.retain(|item: &Found| {
+            known.contains(&item.path) || shared.insert(format!("{item:?}"))
+        });
+    }
     Prepared {
         hits,
         misses,
         pending,
         known,
         results: Some(results),
+        dart: (linter == Linter::Dart).then(|| (namespace, settings.to_owned())),
     }
 }
 
@@ -258,7 +318,7 @@ fn namespace(
     }
     key.ancestors(files, policy.configs)?;
     key.home(policy.home_configs);
-    if policy.whole_run {
+    if policy.whole_run && linter != Linter::Dart {
         key.files(files.iter().cloned());
     }
     if linter == Linter::Actionlint {
@@ -269,8 +329,13 @@ fn namespace(
                 .map(|name| root.join(".github").join(name)),
         );
     }
+    if linter == Linter::Dart {
+        dart::add_inputs(root, files, &mut key)?;
+    }
     key.env(policy.env_prefixes);
-    key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
+    key.finish(&format!("lint-{}", linter.tool()), |path, bytes| {
+        reads_outside_inputs(path, bytes) || dart_inputs::reads_more(path)
+    })
 }
 
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {

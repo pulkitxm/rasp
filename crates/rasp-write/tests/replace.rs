@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
 
@@ -98,6 +99,29 @@ mod unix {
             rasp_write::replace(&path, "new").unwrap();
             assert_eq!(fs::metadata(&path).unwrap().mode() & 0o7777, mode);
         }
+    }
+
+    #[test]
+    fn the_right_to_run_as_the_owner_is_kept() {
+        let (_directory, path) = file("tool");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o6755)).unwrap();
+        rasp_write::replace(&path, "new").unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o6755
+        );
+    }
+
+    #[test]
+    fn the_capabilities_of_a_program_are_kept() {
+        let (_directory, path) = file("tool");
+        let shown = path.to_str().unwrap();
+        if run("setcap", &["cap_net_raw=ep", shown]).is_none() {
+            return;
+        }
+        rasp_write::replace(&path, "new").unwrap();
+        let kept = run("getcap", &[shown]).unwrap();
+        assert!(kept.contains("cap_net_raw=ep"), "{kept}");
     }
 
     #[test]
@@ -245,4 +269,98 @@ fn a_hidden_file_stays_hidden() {
     rasp_write::replace(&path, "new").unwrap();
     assert_eq!(fs::metadata(&path).unwrap().file_attributes() & 2, 2);
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+}
+
+#[test]
+fn a_file_that_a_killed_run_left_is_removed_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |name: &str, hours: u64| {
+        let path = folder.path().join(name);
+        fs::write(&path, "half").unwrap();
+        let written = SystemTime::now() - Duration::from_hours(hours);
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(written).unwrap();
+        path
+    };
+    let forgotten = write(".rasp-aB3xY9.tmp", 1);
+    let kept = [
+        write(".rasp-aB3xY8.tmp", 0),
+        write(".rasp-notes.tmp", 1),
+        write(".rasp-aB3xY9.txt", 1),
+        write("rasp-aB3xY9.tmp", 1),
+    ];
+    let path = write("a.txt", 1);
+    rasp_write::replace(&path, "new").unwrap();
+    assert!(!forgotten.exists());
+    for path in kept {
+        assert!(path.exists(), "{}", path.display());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_another_program_holds_is_left_alone_until_it_lets_go() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const READ: u32 = 1;
+    const READ_WRITE_DELETE: u32 = 7;
+
+    let (directory, path) = file("a.txt");
+    let open = |share| {
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(&path)
+            .unwrap()
+    };
+    let old = fs::read(&path).unwrap();
+    let held = open(READ);
+    assert!(rasp_write::replace(&path, "new").is_err());
+    drop(held);
+    assert_eq!(fs::read(&path).unwrap(), old);
+    assert_eq!(names(directory.path()), ["a.txt"]);
+    let shared = open(READ_WRITE_DELETE);
+    rasp_write::replace(&path, "new").unwrap();
+    drop(shared);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    assert_eq!(names(directory.path()), ["a.txt"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_another_program_reads_for_a_moment_is_replaced_after_it() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const READ: u32 = 1;
+    const READ_WRITE: u32 = 3;
+
+    for (share, edit, known) in [
+        (READ, None, true),
+        (READ_WRITE, None, true),
+        (READ_WRITE, Some("mine"), true),
+        (READ_WRITE, Some("mine"), false),
+    ] {
+        let (directory, path) = file("a.txt");
+        let old = fs::read(&path).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(&path)
+            .unwrap();
+        let written = std::thread::scope(|scope| {
+            let _reader = scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                if let Some(edit) = edit {
+                    fs::write(&path, edit).unwrap();
+                }
+                drop(held);
+            });
+            if known {
+                rasp_write::update(&path, &old, "new")
+            } else {
+                rasp_write::replace(&path, "new")
+            }
+        });
+        assert_eq!(written.is_ok(), edit.is_none(), "{written:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), edit.unwrap_or("new"));
+        assert_eq!(names(directory.path()), ["a.txt"]);
+    }
 }

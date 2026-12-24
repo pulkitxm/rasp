@@ -18,7 +18,7 @@ const guide: CommandGuide = {
               [
                 "Filled by",
                 "`rasp run`, for every task that passes",
-                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and five linters of `rasp lint`, per file",
+                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and six linters of `rasp lint`, per file",
               ],
               [
                 "Location",
@@ -46,7 +46,7 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint and lychee per file, so a repeat run starts those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint, lychee and `dart analyze` per file, so a repeat run starts those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
             "the tool itself: its path, size and modification time, and for ktlint the Java it runs on, so an upgrade starts over;",
@@ -57,7 +57,8 @@ const guide: CommandGuide = {
           ],
         },
         "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. actionlint's key also covers the local actions a workflow names in `uses:`.",
-        "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
+        "`dart analyze` reads whole packages, so one changed file runs it again. Its key covers every Dart and YAML file of the packages it runs in, generated ones included, the options files they include, the libraries of the packages `.dart_tool/package_config.json` names, the SDK and the environment variables that start with `DART_`, `FLUTTER_` and `PUB_`. Packages in the `hosted` folder of the pub cache count by the path, size and modification time of their files, all others by content. The findings of a whole package also serve a later run on a part of it. `rasp lint --fix` skips Dart when an earlier run on the same state found nothing to fix. A package is not cached while a file of it imports one outside the package by a relative path or one that does not end in `.dart`, while a file of it has a string or a comment that never ends, while it holds a link to a folder that is not below a hidden one, while a `pubspec.yaml` in it is not valid YAML, or while its options name analyzer plugins.",
+        "Two more cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
         "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",

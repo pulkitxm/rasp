@@ -1,11 +1,18 @@
 mod actions;
 mod batch;
+pub(crate) mod cache_home;
+mod cargo_units;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+pub(crate) mod clippy_wrapper;
 pub(crate) mod dart;
+mod dart_directives;
 mod dart_fix;
+mod dart_inputs;
+mod dart_packages;
 mod docker;
+mod fix_trial;
 pub(crate) mod golang;
 pub(crate) mod java;
 pub(crate) mod kotlin;
@@ -39,6 +46,7 @@ pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -143,6 +151,17 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[derive(Debug)]
+pub(crate) struct Unchecked(pub(crate) FileFailure);
+
+impl std::fmt::Display for Unchecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for Unchecked {}
+
+#[derive(Debug)]
 pub(crate) struct FixFailure {
     tool: &'static str,
     reason: String,
@@ -193,7 +212,7 @@ pub(crate) fn run_tool(
 fn run_tool_with(
     tool: &'static managed::Tool,
     args: &[String],
-    settings: &[(&str, &Path)],
+    settings: &[(&str, &OsStr)],
     stdin: Option<&str>,
     cwd: Option<&Path>,
     limits: crate::child::Limits,
@@ -228,15 +247,25 @@ pub(crate) struct Fixed {
 
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
-        for file in files {
-            if file.before == file.after {
-                continue;
-            }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
-                Ok(()) => self.files += 1,
-                Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
-            }
+        let writers = crate::write::writers();
+        for file in files.into_iter().filter(|file| file.before != file.after) {
+            self.files += 1;
+            writers.update(&file.path, file.before, file.after);
         }
+        for unsaved in writers.finish() {
+            self.files -= 1;
+            self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
+        }
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+    }
+
+    const fn is_empty(&self) -> bool {
+        self.files == 0 && self.failures.is_empty() && self.notes.is_empty()
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
@@ -611,7 +640,7 @@ fn collect(
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let mut ready = if options.fix || online {
+        let mut ready = if options.fix && linter != Linter::Dart || online {
             lint_cache::Prepared::uncached(files)
         } else {
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
@@ -631,7 +660,7 @@ fn collect(
         match result {
             Ok(Ok(linted)) => {
                 if let Some(ready) = prepared.remove(&linter) {
-                    ready.finish(&linted);
+                    ready.finish(root, &linted);
                 }
                 found.extend(linted.found);
                 failures.extend(
@@ -639,6 +668,12 @@ fn collect(
                         .failed
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
+                );
+                failures.extend(
+                    linted
+                        .unchecked
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(Unchecked(failure)))),
                 );
             }
             Ok(Err(error)) => failures.push((linter, error)),
@@ -828,7 +863,7 @@ fn run_linter(
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -958,6 +993,8 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
+    let writers = crate::write::writers();
+    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
         let Ok(text) = std::fs::read_to_string(&absolute) else {
@@ -971,18 +1008,33 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            match engine::overwrite(&absolute, &text, updated) {
-                Ok(()) => {
-                    outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
-                }
-                Err(error) => unfixed.extend(
-                    linter(&absolute)
-                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
-                ),
-            }
+            writers.update(&absolute, text, updated);
+            _ = counts.insert(absolute, count);
         }
     }
+    for failed in writers.finish() {
+        _ = counts.remove(&failed.path);
+        let unsaved = engine::Unsaved::new(&failed.path, failed.error);
+        unfixed.extend(linter(&failed.path).map(|tool| (tool, unsaved.into())));
+    }
+    outcome.files_fixed += counts.len();
+    outcome.fixes_applied += counts.values().sum::<usize>();
+}
+
+fn unrestored(root: &Path, files: &[PathBuf]) -> Vec<EngineFailure> {
+    crate::journal::unrestored(files)
+        .into_iter()
+        .filter_map(|file| {
+            let linter = linter(file)?;
+            let failure = FileFailure {
+                tool: linter.tool(),
+                path: engine::relative(root, file),
+                reason: "rasp could not restore it, so it may hold a fix that was never checked"
+                    .to_owned(),
+            };
+            Some((linter, anyhow::Error::new(Unchecked(failure))))
+        })
+        .collect()
 }
 
 fn run_fixers(
@@ -1002,7 +1054,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()
@@ -1057,13 +1109,14 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    failures.extend(unrestored(root, files));
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) {
+        if broken.contains(&linter) && !matches!(linter, Linter::Clippy | Linter::Dart) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1084,6 +1137,9 @@ pub(crate) fn lint(
         } else {
             item.severity
         };
+        if let Some(failure) = rust::hidden_stop(&item, severity) {
+            failures.push((Linter::Clippy, anyhow::Error::new(failure)));
+        }
         if severity == Severity::Off {
             continue;
         }
@@ -1119,6 +1175,7 @@ pub(crate) fn lint(
     warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(rust::take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -1315,6 +1372,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        crate::first_look::print(root, false, &mut out)?;
         suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
@@ -1326,21 +1384,36 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
+    let mut missing = BTreeSet::new();
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    _ = missing.insert(tool.env);
+                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
+                }
+            }
         }
     }
+    if let Some(variable) = missing.first() {
+        let count = crate::style::plural(missing.len(), "tool");
+        let verb = if missing.len() == 1 { "is" } else { "are" };
+        writeln!(
+            out,
+            "{count} {verb} missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as {variable} to your own copy"
+        )?;
+    }
+    crate::first_look::print(root, true, &mut out)?;
     suggest_audit(root, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 
 #[cfg(test)]

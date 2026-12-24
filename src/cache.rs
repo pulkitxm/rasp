@@ -179,10 +179,21 @@ pub(crate) fn ruff_base(root: &Path) -> Option<PathBuf> {
 
 pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
     let repo = project_dir(&cargo_base(root)?, root)?;
-    Some(repo.join(format!(
+    Some(repo.join(workspace_key(workspace)))
+}
+
+pub(crate) fn cargo_turn(workspace: &Path) -> Option<PathBuf> {
+    let base = crate::tools::cache_home::dir()?;
+    let turns = base.join("rasp").join("cargo-turns");
+    std::fs::create_dir_all(&turns).ok()?;
+    Some(turns.join(workspace_key(workspace)))
+}
+
+fn workspace_key(workspace: &Path) -> String {
+    format!(
         "{:016x}",
         XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
-    )))
+    )
 }
 
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {

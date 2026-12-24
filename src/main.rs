@@ -28,11 +28,13 @@ mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 mod github;
 mod hooks;
 mod i18n;
+mod journal;
 mod jvm_package;
 mod lang;
 mod loc;
@@ -62,6 +64,7 @@ mod slash;
 mod spell;
 mod style;
 mod tools;
+mod unverified;
 mod workspaces;
 mod write;
 
@@ -77,7 +80,11 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    if let Some(code) = tools::clippy_wrapper::run() {
+        return code;
+    }
     child::end_with_parent();
+    journal::recover();
     footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
@@ -86,7 +93,9 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
+    let ended = cli::run();
+    child::wait_while_stopping();
+    match ended {
         Ok(code) => {
             footer::finish();
             code
