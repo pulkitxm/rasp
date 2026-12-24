@@ -426,7 +426,7 @@ pub trait RuntimeFileSystem {
     fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error>;
 }
 
-pub type SeeMessages = fn(&Path, &str, &[Message]);
+pub type SeeMessages = fn(&[Message]);
 
 static SEE_MESSAGES: std::sync::OnceLock<SeeMessages> = std::sync::OnceLock::new();
 
@@ -1018,7 +1018,7 @@ impl Runtime {
                         }
 
                         if let Some(see) = SEE_MESSAGES.get() {
-                            see(path, dep.source_text, &messages);
+                            see(&messages);
                         } else if me.linter.options().fix.is_some() {
                             let fix_result = Fixer::new(
                                 dep.source_text,

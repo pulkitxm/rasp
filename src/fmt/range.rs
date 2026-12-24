@@ -179,7 +179,31 @@ pub(super) struct Printer<F> {
     pub(super) format: F,
 }
 
+fn has_only_windows_endings(text: &str) -> bool {
+    text.contains("\r\n")
+        && memchr::memchr_iter(b'\n', text.as_bytes())
+            .all(|at| at > 0 && text.as_bytes().get(at - 1) == Some(&b'\r'))
+}
+
 pub(super) fn formatted_part(
+    original: &str,
+    formatted: &str,
+    span: Span,
+    printer: &Printer<impl Fn(&str) -> Result<String>>,
+) -> Result<String> {
+    let part = chosen_part(original, formatted, span, printer)?;
+    if part == formatted || !has_only_windows_endings(original) {
+        return Ok(part);
+    }
+    let kept = part.replace("\r\n", "\n").replace('\n', "\r\n");
+    if kept == original || kept == part || becomes(&kept, formatted, &printer.format)? {
+        Ok(kept)
+    } else {
+        Ok(part)
+    }
+}
+
+fn chosen_part(
     original: &str,
     formatted: &str,
     span: Span,

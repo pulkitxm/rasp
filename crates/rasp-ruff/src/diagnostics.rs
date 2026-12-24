@@ -181,7 +181,7 @@ impl AddAssign for FixMap {
 }
 
 fn read_source(path: &Path, source_type: SourceType) -> Result<Option<SourceKind>, SourceError> {
-    if rasp_write::held(path).is_none() {
+    if !rasp_write::is_held(path) {
         return SourceKind::from_path(path, source_type);
     }
     SourceKind::from_source_code(rasp_write::read_to_string(path)?, source_type)

@@ -454,7 +454,10 @@ impl Server {
                 match read(params) {
                     Ok(params) => self.change(params),
                     Err(refusal) => {
-                        self.lose(uri);
+                        let uri = uri.and_then(|uri| serde_json::from_value(uri).ok());
+                        if let Some(uri) = uri {
+                            self.lose(&uri);
+                        }
                         return Err(refusal);
                     }
                 }
@@ -547,11 +550,15 @@ impl Server {
             document.is_lost = false;
             document.results.clear();
         }
-        let edits: Vec<Fix> = params
+        let edits: Option<Vec<Fix>> = params
             .content_changes
             .into_iter()
             .map(|change| document.text.apply(change, encoding))
             .collect();
+        let Some(edits) = edits else {
+            self.lose(&params.text_document.uri);
+            return;
+        };
         let version = params.text_document.version.unwrap_or(document.version);
         document.changed(version, &edits, generation);
         let was_untitled = was_lost && !document.is_file;
@@ -573,17 +580,13 @@ impl Server {
         }
     }
 
-    fn lose(&mut self, uri: Option<Value>) {
+    fn lose(&mut self, uri: &Url) {
         let generation = self.next();
-        let uri: Option<Url> = uri.and_then(|uri| serde_json::from_value(uri).ok());
-        let Some(uri) = uri else {
-            return;
-        };
-        if let Some(document) = self.documents.get_mut(&uri) {
+        if let Some(document) = self.documents.get_mut(uri) {
             document.lose(generation);
-            self.give_up(&uri);
-            self.publish(&uri);
-            self.settle(&uri);
+            self.give_up(uri);
+            self.publish(uri);
+            self.settle(uri);
         }
     }
 

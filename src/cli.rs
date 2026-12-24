@@ -2726,13 +2726,14 @@ fn format_stdin(
         if level >= LogLevel::Warn {
             writeln!(
                 std::io::stderr().lock(),
-                "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                path.display()
+                "warning: {}",
+                fmt::not_text(&bytes, &path.to_string_lossy())
             )?;
         }
-        if !flags.dry() {
-            std::io::stdout().lock().write_all(&bytes)?;
+        if flags.dry() {
+            return Ok(2);
         }
+        std::io::stdout().lock().write_all(&bytes)?;
         return Ok(0);
     };
     let absolute = std::env::current_dir()?.join(path);
