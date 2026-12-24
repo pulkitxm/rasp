@@ -44,7 +44,10 @@ pub(crate) enum Outcome {
     Failed(String),
 }
 
-pub(crate) fn ask(command: &mut Command, mark: &str, limit: Duration) -> Outcome {
+pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Duration) -> Outcome {
+    let word = format!("{:016x}", random());
+    let mark = format!("rasp-{word}");
+    let mut command = command(&script.replace("MARK", &format!("\"rasp-\" + \"{word}\"")));
     _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -52,12 +55,12 @@ pub(crate) fn ask(command: &mut Command, mark: &str, limit: Duration) -> Outcome
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = match start(command, slot) {
+    let mut child = match start(&mut command, slot) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    let outcome = listen(&mut child, mark, limit).unwrap_or_else(|error| {
+    let outcome = listen(&mut child, mark.as_bytes(), limit).unwrap_or_else(|error| {
         child.kill();
         Outcome::Failed(error.to_string())
     });
@@ -65,48 +68,61 @@ pub(crate) fn ask(command: &mut Command, mark: &str, limit: Duration) -> Outcome
     outcome
 }
 
-fn listen(child: &mut ProcessTree, mark: &str, limit: Duration) -> std::io::Result<Outcome> {
+fn listen(child: &mut ProcessTree, mark: &[u8], limit: Duration) -> std::io::Result<Outcome> {
     let started = Instant::now();
     let said = pieces(child.take_stdout());
     let complained = pieces(child.take_stderr());
     let mut stdout = Vec::new();
+    let mut marks = Vec::new();
+    let mut ended = None;
     loop {
         let status = child.try_wait()?;
-        let wait = status.map_or_else(|| pause(started.elapsed()), |_| GRACE);
-        match (said.recv_timeout(wait), status) {
-            (Ok(piece), _) => {
-                stdout.extend(piece);
-                if let Some(answer) = between(&stdout, mark) {
-                    let answer = answer.to_vec();
-                    end_by_itself(child)?;
-                    return Ok(Outcome::Answered(answer));
-                }
-            }
-            (Err(_), Some(status)) => {
-                let mut stderr = Vec::new();
-                while let Ok(piece) = complained.recv_timeout(GRACE) {
-                    stderr.extend(piece);
-                }
-                return Ok(Outcome::Ended(Finished {
-                    status,
-                    stdout,
-                    stderr,
-                }));
-            }
-            (Err(RecvTimeoutError::Disconnected), None) => thread::sleep(wait),
-            (Err(RecvTimeoutError::Timeout), None) => {}
+        let wait = if status.is_some() {
+            GRACE.saturating_sub(ended.get_or_insert_with(Instant::now).elapsed())
+        } else {
+            pause(started.elapsed())
+        };
+        let piece = said.recv_timeout(wait);
+        if let Some(status) = status
+            && (piece.is_err() || wait.is_zero())
+        {
+            return Ok(Outcome::Ended(Finished {
+                status,
+                stdout,
+                stderr: last_words(&complained),
+            }));
         }
-        if started.elapsed() >= limit {
+        match piece {
+            Ok(piece) => {
+                let new = (stdout.len() + 1).saturating_sub(mark.len());
+                stdout.extend(piece);
+                let unread = stdout.get(new..).unwrap_or_default();
+                marks.extend(memchr::memmem::find_iter(unread, mark).map(|at| new + at));
+                if let [begin, end, ..] = marks[..] {
+                    let answer = stdout.get(begin + mark.len()..end).unwrap_or_default();
+                    end_by_itself(child)?;
+                    return Ok(Outcome::Answered(answer.to_vec()));
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => thread::sleep(wait),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if status.is_none() && started.elapsed() >= limit {
             child.kill();
             return Ok(Outcome::TimedOut);
         }
     }
 }
 
-fn between<'a>(said: &'a [u8], mark: &str) -> Option<&'a [u8]> {
-    let finder = memchr::memmem::Finder::new(mark);
-    let rest = said.get(finder.find(said)? + mark.len()..)?;
-    rest.get(..finder.find(rest)?)
+fn last_words(complained: &Receiver<Vec<u8>>) -> Vec<u8> {
+    let started = Instant::now();
+    let mut words = Vec::new();
+    while let Some(left) = GRACE.checked_sub(started.elapsed())
+        && let Ok(piece) = complained.recv_timeout(left)
+    {
+        words.extend(piece);
+    }
+    words
 }
 
 fn end_by_itself(child: &mut ProcessTree) -> std::io::Result<()> {
@@ -769,10 +785,13 @@ fn is_starting() -> bool {
         .any(|running| running.pid.is_none())
 }
 
-fn unused_folder() -> PathBuf {
+fn random() -> u64 {
     use std::hash::{BuildHasher as _, Hasher as _};
-    let random = std::hash::RandomState::new().build_hasher().finish();
-    let name = format!("rasp-{:08x}", random >> 32_u32);
+    std::hash::RandomState::new().build_hasher().finish()
+}
+
+fn unused_folder() -> PathBuf {
+    let name = format!("rasp-{:08x}", random() >> 32_u32);
     let usual = std::env::temp_dir();
     let short = Path::new("/tmp").join(&name);
     if cfg!(unix)

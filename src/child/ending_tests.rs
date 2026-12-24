@@ -46,6 +46,7 @@ fn a_run_that_ends_does_not_go_on_without_the_child_it_stopped() {
             .values()
             .any(|running| running.pid.is_some())
         {
+            assert!(!going_on.is_finished());
             thread::sleep(Duration::from_millis(1));
         }
         end_the_running();

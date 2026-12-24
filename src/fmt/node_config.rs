@@ -10,8 +10,6 @@ use crate::child::Outcome;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-const MARK: &str = "\u{1}rasp-prettier-config\u{1}";
-
 const SCRIPT: &str = r#"
 const [, file, spec] = process.argv;
 const { pathToFileURL } = require("node:url");
@@ -73,14 +71,16 @@ pub(super) fn evaluate(config: &Path, spec: Option<&str>) -> Result<Value, NodeE
 }
 
 pub(super) fn run(config: &Path, spec: Option<&str>, limit: Duration) -> Result<Value, NodeError> {
-    let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let config = dunce::simplified(config);
-    let mut command = Command::new("node");
-    _ = command.arg("-e").arg(script).arg(config).args(spec);
-    if let Some(dir) = config.parent() {
-        _ = command.current_dir(dir);
-    }
-    match crate::child::ask(&mut command, MARK, limit) {
+    let node = |script: &str| {
+        let mut command = Command::new("node");
+        _ = command.args(["-e", script]).arg(config).args(spec);
+        if let Some(dir) = config.parent() {
+            _ = command.current_dir(dir);
+        }
+        command
+    };
+    match crate::child::ask(SCRIPT, node, limit) {
         Outcome::Answered(json) => {
             serde_json::from_slice(&json).map_err(|error| NodeError::Failed(error.to_string()))
         }

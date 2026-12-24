@@ -13,8 +13,6 @@ use crate::child::{self, Outcome};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-const MARK: &str = "\u{1}rasp-oxlint-config\u{1}";
-
 const SCRIPT: &str = r#"
 const { pathToFileURL, fileURLToPath } = await import("node:url");
 const { registerHooks } = await import("node:module");
@@ -267,10 +265,9 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
             file.display()
         ));
     }
-    let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let mut failures = String::new();
     for runtime in runtimes {
-        match run(runtime, &script, file, limit) {
+        match run(runtime, file, limit) {
             Ok(evaluated) => return Ok(evaluated),
             Err(error) => _ = write!(failures, "\n  {}: {error}", runtime.name()),
         }
@@ -278,8 +275,8 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
     Err(format!("Could not load {}:{failures}", file.display()))
 }
 
-fn run(runtime: &Runtime, script: &str, file: &Path, limit: Duration) -> Result<Evaluated, String> {
-    match child::ask(&mut runtime.command(script, file), MARK, limit) {
+fn run(runtime: &Runtime, file: &Path, limit: Duration) -> Result<Evaluated, String> {
+    match child::ask(SCRIPT, |script| runtime.command(script, file), limit) {
         Outcome::Answered(json) => serde_json::from_slice(&json).map_err(|error| error.to_string()),
         Outcome::Ended(output) if output.status.success() => Err("printed no config".to_owned()),
         Outcome::Ended(output) => {
