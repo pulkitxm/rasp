@@ -1,0 +1,198 @@
+{
+ "category": "js",
+ "language": "Svelte",
+ "stars": 1428,
+ "url": "https://github.com/rogchap/wombat",
+ "commit": "e1bcd80dc7540fa4e2dce37e82e876e24bbc1200",
+ "group": 3,
+ "name": "rogchap/wombat",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 2,
+   "steps": 19,
+   "quality_steps": 0,
+   "setup_steps": 1,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "trailing-whitespace": 32,
+   "final-newline": 16,
+   "debug-leftovers": 1
+  },
+  "lint": {
+   "oxlint/eslint/no-self-assign": 9,
+   "actionlint/action": 6,
+   "buf/RPC_REQUEST_RESPONSE_UNIQUE": 5,
+   "oxlint/eslint/no-unused-expressions": 5,
+   "actionlint/deprecated-commands": 4,
+   "actionlint/shellcheck": 4,
+   "buf/ENUM_VALUE_PREFIX": 4,
+   "buf/RPC_REQUEST_STANDARD_NAME": 4,
+   "buf/RPC_RESPONSE_STANDARD_NAME": 4,
+   "actionlint/runner-label": 3,
+   "buf/PACKAGE_DIRECTORY_MATCH": 2,
+   "buf/SERVICE_SUFFIX": 2,
+   "buf/ENUM_ZERO_VALUE_SUFFIX": 1,
+   "oxlint/eslint/no-unused-vars": 1,
+   "oxlint/eslint/use-isnan": 1
+  },
+  "deadcode": {
+   "js:devDependencies": 1
+  },
+  "fmt": {
+   "files": 100,
+   "rewritten": 80
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 17.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.276,
+    "peak_rss_mb": 38.5,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.102,
+    "peak_rss_mb": 38.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.337,
+    "peak_rss_mb": 53.7,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "go vet",
+      "problem": "failed",
+      "message": "go vet failed in <eval-cache>/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"
+     }
+    ],
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in <eval-cache>/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n",
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.147,
+    "peak_rss_mb": 53.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "go vet",
+      "problem": "failed",
+      "message": "go vet failed in <eval-cache>/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"
+     }
+    ],
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: go vet could not run, so its files were not linted: go vet failed in <eval-cache>/repos/rogchap__wombat: go: github.com/DataDog/zstd@v1.4.8: module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online\n"
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.04,
+    "peak_rss_mb": 26.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.031,
+    "peak_rss_mb": 20.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.021,
+    "peak_rss_mb": 12.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.017,
+    "peak_rss_mb": 12.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.02,
+    "peak_rss_mb": 14.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.254,
+    "peak_rss_mb": 31.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.025,
+    "peak_rss_mb": 30.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 25.0,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 100,
+   "rewritten": 80,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": [
+  {
+   "class": "tool failure",
+   "command": "lint"
+  },
+  {
+   "class": "tool failure",
+   "command": "lint (second run)"
+  }
+ ]
+}

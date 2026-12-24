@@ -1,0 +1,169 @@
+{
+ "category": "docs",
+ "language": "Vue",
+ "stars": 3245,
+ "url": "https://github.com/vuejs/docs",
+ "commit": "f66b5825d64a722ea6abc6eaae9974aa09c0c109",
+ "group": 1,
+ "name": "vuejs/docs",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "editorconfig": [
+    ".editorconfig"
+   ],
+   "prettier": [
+    ".prettierrc"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 1,
+   "steps": 2,
+   "quality_steps": 0,
+   "setup_steps": 0,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 41,
+   "no-em-dash": 16,
+   "trailing-whitespace": 11,
+   "debug-leftovers": 3
+  },
+  "lint": {
+   "links/missing-file": 64,
+   "oxlint/eslint/no-unused-vars": 10,
+   "oxlint/eslint/no-useless-escape": 5,
+   "links/missing-fragment": 1,
+   "oxlint/eslint/no-debugger": 1,
+   "oxlint/eslint/no-unused-expressions": 1
+  },
+  "deadcode": {
+   "js:devDependencies": 1,
+   "js:exports": 1,
+   "js:files": 120,
+   "js:unlisted": 1
+  },
+  "fmt": {
+   "files": 349,
+   "rewritten": 97
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.026,
+    "peak_rss_mb": 18.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.074,
+    "peak_rss_mb": 41.7,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.077,
+    "peak_rss_mb": 39.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.246,
+    "peak_rss_mb": 39.4,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.148,
+    "peak_rss_mb": 38.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.067,
+    "peak_rss_mb": 29.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.077,
+    "peak_rss_mb": 24.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.032,
+    "peak_rss_mb": 14.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.02,
+    "peak_rss_mb": 13.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.034,
+    "peak_rss_mb": 20.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.322,
+    "peak_rss_mb": 38.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.063,
+    "peak_rss_mb": 36.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.061,
+    "peak_rss_mb": 28.0,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 349,
+   "rewritten": 97,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
