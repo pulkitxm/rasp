@@ -417,21 +417,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         };
         if let Some(error) = broken {
             let refused = syntax_errors(root, &module, files);
-            if refused.is_empty() {
-                failures.push((module.clone(), error));
-            } else {
-                vetted = true;
-                let known: HashSet<String> = found
-                    .iter()
-                    .filter(|found| found.rule == COMPILE)
-                    .map(|found| found.path.clone())
-                    .collect();
-                found.extend(
-                    refused
-                        .into_iter()
-                        .filter(|item| !known.contains(&item.path)),
-                );
-            }
+            vetted |= !refused.is_empty();
+            failures.push((module.clone(), error));
+            let known: HashSet<String> = found
+                .iter()
+                .filter(|found| found.rule == COMPILE)
+                .map(|found| found.path.clone())
+                .collect();
+            found.extend(
+                refused
+                    .into_iter()
+                    .filter(|item| !known.contains(&item.path)),
+            );
         }
         match tidied.transpose() {
             Ok(untidy) => found.extend(untidy.flatten()),

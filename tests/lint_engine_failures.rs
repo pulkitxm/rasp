@@ -286,6 +286,36 @@ fi
 }
 
 #[test]
+fn a_syntax_error_does_not_hide_that_the_other_packages_were_not_vetted() {
+    let (_dir, root) = project(&[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("a/a.go", "package a\n\nfunc size( {\n"),
+        ("b/b.go", "package b\n\nfunc Size() int { return 1 }\n"),
+        ("rasp.toml", "[rules]\n\"govet/compile\" = \"error\"\n"),
+    ]);
+    let go = script(
+        &root,
+        "fake-go",
+        "echo 'b/b.go:3:2: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
+    );
+    let env = [("RASP_GO", go.as_path())];
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "json", "."], &env);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["diagnostics"][0]["path"], "a/a.go", "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(stderr.contains("could not lint go.mod"), "{stderr}");
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[rules]\n\"govet/compile\" = \"off\"\n",
+    )
+    .unwrap();
+    let (_, stdout, stderr) = lint(&root, &["."], &env);
+    assert!(!stdout.contains("no problems"), "{stdout}{stderr}");
+    assert!(stderr.contains("could not lint go.mod"), "{stderr}");
+}
+
+#[test]
 fn go_vet_findings_survive_a_go_mod_tidy_that_cannot_run() {
     let (_dir, root, _) = go_project();
     let offline = r#"if [ "$1" = mod ]; then
