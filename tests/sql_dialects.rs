@@ -3019,3 +3019,80 @@ fn a_name_with_an_escaped_backtick_is_not_split() {
     let output = rasp(dir.path(), &["lint", "."]);
     assert_eq!(findings(&output), Vec::<String>::new());
 }
+
+#[test]
+fn a_table_named_settings_is_no_sign_of_clickhouse() {
+    let broken = "INSERT INTO settings (id, name) VALUES (1, 'al'), (2 'bob');\n";
+    let deletes = "DELETE FROM settings WHERE a = 1 1;\n";
+    for files in [
+        &[("postgres/a.sql", broken)][..],
+        &[("package.json", MYSQL2), ("db/a.sql", deletes)],
+        &[
+            ("postgres/a.sql", "SELECT a # b, c FROM settings;\n"),
+            ("postgres/b.sql", "SELECT a FROM settings;\n"),
+        ],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()).len(), 1, "{files:?}");
+        let formatted = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(formatted.status.code(), Some(2), "{formatted:?}");
+    }
+    let dir = project(&[
+        ("package.json", PG),
+        (
+            "db/a.sql",
+            "ALTER TABLE settings ADD COLUMN IF NOT EXISTS x int;\nSELECT CAST(a AS INT) AS x, CAST(b AS varchar) AS y FROM settings;\nSELECT COUNT(a) AS z, sum(b) AS w FROM settings;\n",
+        ),
+    ]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert!(stderr(&output).contains("chose postgres"), "{output:?}");
+    for rule in ["CP03", "CP05"] {
+        assert!(stdout(&output).contains(rule), "{rule}: {output:?}");
+    }
+    chosen(
+        &[(
+            "db/a.sql",
+            "SELECT a FROM t FINAL SETTINGS max_threads = 1;\n",
+        )],
+        "clickhouse",
+        "their syntax",
+    );
+}
+
+#[test]
+fn the_files_around_a_file_do_not_speak_against_its_project() {
+    let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
+    let broken = "DELETE FROM t WHERE a = 1 1;\n";
+    let around = ("db/b.sql", mergetree);
+    let dir = project(&[("package.json", MYSQL2), around, ("db/a.sql", broken)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+    let clickhouse = project(&[around, ("db/a.sql", "SELECT a FROM t PREWHERE b = 1;\n")]);
+    assert_eq!(unread(clickhouse.path()), Vec::<String>::new());
+}
+
+#[test]
+fn two_drivers_or_the_files_around_a_file_leave_out_the_other_databases() {
+    let snowflake = "SELECT * EXCLUDE (a) FROM t;\n";
+    let both = "{\"dependencies\": {\"pg\": \"8\", \"sqlite3\": \"5\"}}\n";
+    let serial = "CREATE TABLE t (a SERIAL, b JSONB);\n";
+    for files in [
+        &[("package.json", both), ("db/a.sql", snowflake)][..],
+        &[("db/b.sql", serial), ("db/a.sql", snowflake)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()).len(), 1, "{files:?}");
+    }
+    let dir = project(&[("package.json", both), ("db/a.sql", POSTGRES_ONLY)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let dir = project(&[("db/a.sql", snowflake)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_hash_in_a_project_of_postgres_is_a_comment_in_no_dialect() {
+    let dir = project(&[(
+        "postgres/a.sql",
+        "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n",
+    )]);
+    assert_eq!(unread(dir.path()).len(), 1);
+}

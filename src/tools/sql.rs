@@ -135,7 +135,8 @@ fn read_in_a_dialect<T>(
             )));
             continue;
         }
-        let mut settings = config::guess(settings.clone(), &choice);
+        let settings = config::guess(settings.clone(), &choice);
+        let mut settings = config::with_signs_of_a_hash(settings, &signs);
         if used_for == Use::Fix {
             settings = config::with_signs_of_clickhouse(settings, &signs);
         }

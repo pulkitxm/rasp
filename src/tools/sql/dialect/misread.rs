@@ -11,6 +11,7 @@ pub(crate) struct Guess {
     pub(crate) dialect: DialectKind,
     pub(crate) only_the_parser_chose: bool,
     pub(crate) shown: Option<DialectKind>,
+    pub(crate) has_no_comments_with_a_hash: bool,
 }
 
 pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {

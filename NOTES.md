@@ -9,3 +9,5 @@
 - When a sign points to `clickhouse`, `rasp lint --fix` changes the case of no type and no function, whichever dialect reads the file in the end.
 - A file that both Postgres and MySQL can read, with a `#>` or `#-` in a statement, stays unread when nothing in the project says which one it is. A guess would either miss code or change a comment.
 - `SELECT a # b` counts as an operator only where a setting or a name shows Postgres. Comments with `#` are far more common, so a driver alone is not enough. In that case no fix moves text over the `#`.
+- The files around a file do not speak against a setting, a name or a driver. When nothing else shows the database, they stand for it: a file that this database cannot read then stays unread. A project with two drivers gets only their dialects and close relatives from the parser. This leaves a few more files unread, but no broken file passes as SQL of a database that the project does not use.
+- `settings` alone is no sign of `clickhouse`, because many projects have a table with that name. `SETTINGS name =` is one.

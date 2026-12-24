@@ -11,6 +11,7 @@ use super::hash::{is_an_operator, may_be_an_operator};
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
+const ANY_NAME: &str = "_";
 const MOST_WORDS: usize = 100_000;
 
 const SIGNS: &[Sign] = &[
@@ -201,7 +202,7 @@ const SIGNS: &[Sign] = &[
     ("TIMESTAMP_TRUNC", &[(Bigquery, 4)]),
     ("TIMESTAMP_SUB", &[(Bigquery, 4)]),
     ("COUNTIF", &[(Bigquery, 4), (Clickhouse, 4)]),
-    ("SETTINGS", &[(Clickhouse, 2)]),
+    ("SETTINGS _ =", &[(Clickhouse, 2)]),
     ("*MERGETREE", &[(Clickhouse, 9)]),
     ("LOWCARDINALITY", &[(Clickhouse, 9)]),
     ("NULLABLE (", &[(Clickhouse, 6)]),
@@ -372,10 +373,14 @@ impl Words {
                 parts
                     .clone()
                     .zip(place + 1..)
-                    .all(|(part, at)| self.list.get(at).is_some_and(|word| word == part))
+                    .all(|(part, at)| self.list.get(at).is_some_and(|word| fits(word, part)))
             })
         })
     }
+}
+
+fn fits(word: &str, part: &str) -> bool {
+    word == part || (part == ANY_NAME && word.starts_with(is_word))
 }
 
 fn ends_a_name(word: &str) -> bool {

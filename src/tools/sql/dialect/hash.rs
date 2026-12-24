@@ -85,7 +85,9 @@ pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
     if comments.iter().any(|word| is_an_operator(word.raw())) {
         return true;
     }
-    if !comments.is_empty() && !WITH_COMMENTS.contains(&guess.dialect) {
+    let has_no_comments =
+        guess.has_no_comments_with_a_hash || !WITH_COMMENTS.contains(&guess.dialect);
+    if has_no_comments && !comments.is_empty() {
         return true;
     }
     if guess.shown == Some(guess.dialect) {

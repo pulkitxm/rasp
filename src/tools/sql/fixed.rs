@@ -452,14 +452,15 @@ impl Setup {
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<ParsedString> {
         let mut parsed = self.parsed(tables, path, text)?;
         let problem = parsed.tree.as_ref().and_then(|tree| {
+            let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
             if config::has_no_dialect(&self.config) {
-                let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
                 dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH)
             } else if config::is_guess(&self.config) {
                 let guess = Guess {
                     dialect: self.config.dialect_kind(),
                     only_the_parser_chose: config::only_the_parser_chose(&self.config),
                     shown: config::shown(&self.config),
+                    has_no_comments_with_a_hash: has_no_comments,
                 };
                 dialect::misread(guess, tree)
             } else {

@@ -137,6 +137,13 @@ pub(super) fn without_a_dialect(
     if used_for == Use::Fix {
         settings = with_signs_of_clickhouse(settings, signs);
     }
+    with_signs_of_a_hash(settings, signs)
+}
+
+pub(super) fn with_signs_of_a_hash(
+    mut settings: Settings,
+    signs: &super::dialect::Signs,
+) -> Settings {
     if super::dialect::has_no_comments_with_a_hash(signs) {
         mark(&mut settings, NO_HASH_COMMENTS);
     }
