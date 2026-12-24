@@ -32,13 +32,13 @@ files = [
 ]
 
 [[component]]
-name = "markup_fmt"
-url = "https://github.com/g-plane/markup_fmt"
-version = "v0.28.0"
-commit = "17c54e4fe0804f4b9ac5af8ada85a6695f0dcd68"
+name = "prettier-plugin-svelte"
+url = "https://github.com/sveltejs/prettier-plugin-svelte"
+version = "4.2.0"
+commit = "183298a9e3eabed84f7801ee6d39822384008a5b"
 license = "MIT"
-paths = ["crates/rasp-markup-fmt"]
-files = ["crates/rasp-markup-fmt/LICENSE"]
+paths = ["crates/rasp-svelte-fmt"]
+files = ["crates/rasp-svelte-fmt/LICENSE"]
 
 [[component]]
 name = "swift-format and swift-syntax"
@@ -310,13 +310,6 @@ name = "sljit"
 url = "https://github.com/zherczeg/sljit"
 license = "BSD-2-Clause"
 files = ["packaging/licenses/sljit.txt"]
-
-[[component]]
-name = "css_dataset"
-url = "https://github.com/g-plane/css_dataset"
-license = "MIT"
-stands_for = ["css_dataset"]
-files = ["packaging/licenses/css-dataset.txt"]
 
 [[component]]
 name = "difflib"

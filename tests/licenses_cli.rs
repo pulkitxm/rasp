@@ -19,7 +19,7 @@ fn the_notices_name_the_ported_code() {
     for line in [
         "Go go1.27.5 (https://github.com/golang/go)",
         "ripgrep 16.0.0 (https://github.com/BurntSushi/ripgrep)",
-        "markup_fmt v0.28.0 (https://github.com/g-plane/markup_fmt)",
+        "prettier-plugin-svelte 4.2.0 (https://github.com/sveltejs/prettier-plugin-svelte)",
         "oxc crates_v0.163.0 (https://github.com/oxc-project/oxc)",
         "aria-query v5.3.2 (https://github.com/A11yance/aria-query)",
         "Ruff and the projects it ports 0.17.7 (https://github.com/astral-sh/ruff)",

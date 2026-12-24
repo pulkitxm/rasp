@@ -29,10 +29,10 @@
       "license": "Unlicense OR MIT"
     },
     {
-      "name": "markup_fmt",
-      "url": "https://github.com/g-plane/markup_fmt",
-      "version": "v0.28.0",
-      "commit": "17c54e4fe0804f4b9ac5af8ada85a6695f0dcd68",
+      "name": "prettier-plugin-svelte",
+      "url": "https://github.com/sveltejs/prettier-plugin-svelte",
+      "version": "4.2.0",
+      "commit": "183298a9e3eabed84f7801ee6d39822384008a5b",
       "license": "MIT"
     },
     {
@@ -216,11 +216,6 @@
       "name": "sljit",
       "url": "https://github.com/zherczeg/sljit",
       "license": "BSD-2-Clause"
-    },
-    {
-      "name": "css_dataset",
-      "url": "https://github.com/g-plane/css_dataset",
-      "license": "MIT"
     },
     {
       "name": "difflib",
@@ -870,11 +865,6 @@
       "url": "https://github.com/RustCrypto/traits"
     },
     {
-      "name": "css_dataset",
-      "license": "MIT",
-      "url": "https://github.com/g-plane/css_dataset"
-    },
-    {
       "name": "cssparser",
       "license": "MPL-2.0",
       "url": "https://github.com/servo/rust-cssparser"
@@ -1490,11 +1480,6 @@
       "url": "https://github.com/BurntSushi/jiff"
     },
     {
-      "name": "jod-thread",
-      "license": "MIT OR Apache-2.0",
-      "url": "https://github.com/matklad/jod-thread"
-    },
-    {
       "name": "json-strip-comments",
       "license": "Apache-2.0",
       "url": "https://github.com/oxc-project/json-strip-comments"
@@ -1600,11 +1585,6 @@
       "url": "https://github.com/sharkdp/lscolors"
     },
     {
-      "name": "lsp-server",
-      "license": "MIT OR Apache-2.0",
-      "url": "https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server"
-    },
-    {
       "name": "markdown",
       "license": "MIT",
       "url": "https://github.com/wooorm/markdown-rs"
@@ -1613,11 +1593,6 @@
       "name": "markup5ever",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/servo/html5ever"
-    },
-    {
-      "name": "matchers",
-      "license": "MIT",
-      "url": "https://github.com/hawkw/matchers"
     },
     {
       "name": "matchit",
@@ -2370,11 +2345,6 @@
       "url": "https://github.com/astral-sh/ruff"
     },
     {
-      "name": "ruff_server",
-      "license": "MIT",
-      "url": "https://github.com/astral-sh/ruff"
-    },
-    {
       "name": "ruff_source_file",
       "license": "MIT",
       "url": "https://github.com/astral-sh/ruff"
@@ -2828,11 +2798,6 @@
       "name": "tikv-jemallocator",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/tikv/jemallocator"
-    },
-    {
-      "name": "tiny_pretty",
-      "license": "MIT",
-      "url": "https://github.com/g-plane/tiny_pretty"
     },
     {
       "name": "tinystr",
