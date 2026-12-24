@@ -1,0 +1,360 @@
+{
+ "category": "react-native",
+ "language": "TypeScript",
+ "stars": 2753,
+ "url": "https://github.com/mattermost/mattermost-mobile",
+ "commit": "e483d90b80e7ddb892767a4a647d530badcb0067",
+ "group": 3,
+ "name": "mattermost/mattermost-mobile",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "editorconfig": [
+    ".editorconfig"
+   ],
+   "eslint": [
+    ".github/actions/e2e-test-dispatch/eslint.config.mjs",
+    "eslint.config.mjs"
+   ],
+   "husky": [
+    ".husky"
+   ],
+   "prettier": [
+    ".github/actions/e2e-test-dispatch/.prettierrc.json"
+   ]
+  },
+  "hook_managers": [
+   "husky"
+  ],
+  "dev_tools": {
+   "js": [
+    "@eslint/js",
+    "@typescript-eslint/eslint-plugin",
+    "@typescript-eslint/parser",
+    "eslint",
+    "eslint-config-prettier",
+    "eslint-plugin-header",
+    "eslint-plugin-import",
+    "eslint-plugin-jest",
+    "eslint-plugin-react",
+    "eslint-plugin-react-hooks",
+    "husky",
+    "prettier",
+    "typescript-eslint"
+   ],
+   "py": []
+  },
+  "ci": {
+   "workflows": 36,
+   "jobs": 168,
+   "steps": 776,
+   "quality_steps": 7,
+   "setup_steps": 25,
+   "install_steps": 27,
+   "tools": {
+    "eslint": 1,
+    "prettier": 1,
+    "shellcheck": 1,
+    "tsc": 4
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "no-em-dash": 1508,
+   "trailing-whitespace": 892,
+   "debug-leftovers": 189,
+   "final-newline": 180,
+   "secrets": 2,
+   "max-file-size": 1
+  },
+  "lint": {
+   "swiftlint/trailing_whitespace": 737,
+   "swiftlint/line_length": 262,
+   "swiftlint/identifier_name": 131,
+   "actionlint/shellcheck": 92,
+   "oxlint/eslint/no-unused-vars": 79,
+   "sqruff/LT01": 71,
+   "swiftlint/control_statement": 39,
+   "sqruff/LT02": 34,
+   "swiftlint/colon": 30,
+   "clang-tidy/clang-diagnostic-error": 26,
+   "swiftlint/implicit_optional_initialization": 26,
+   "swiftlint/unused_closure_parameter": 24,
+   "shellcheck/SC2086": 21,
+   "swiftlint/opening_brace": 19,
+   "swiftlint/trailing_comma": 17,
+   "swiftlint/trailing_semicolon": 16,
+   "shellcheck/SC2337": 14,
+   "sqruff/LT05": 14,
+   "swiftlint/function_body_length": 13,
+   "swiftlint/comma": 12,
+   "swiftlint/force_cast": 12,
+   "swiftlint/redundant_discardable_let": 12,
+   "oxlint/eslint/no-useless-escape": 11,
+   "oxlint/typescript/no-wrapper-object-types": 11,
+   "swiftlint/no_space_in_method_call": 11,
+   "swiftlint/syntactic_sugar": 11,
+   "actionlint/syntax-check": 10,
+   "swiftlint/cyclomatic_complexity": 10,
+   "swiftlint/unused_optional_binding": 10,
+   "swiftlint/vertical_whitespace": 10,
+   "actionlint/runner-label": 9,
+   "oxlint/eslint/no-unsafe-optional-chaining": 9,
+   "oxlint/unicorn/no-useless-spread": 9,
+   "swiftlint/redundant_objc_attribute": 9,
+   "swiftlint/vertical_parameter_alignment": 8,
+   "oxlint/eslint/no-extra-boolean-cast": 5,
+   "oxlint/eslint/no-unsafe-finally": 5,
+   "oxlint/unicorn/prefer-string-starts-ends-with": 5,
+   "swiftlint/statement_position": 5,
+   "oxlint/typescript/no-unsafe-declaration-merging": 4,
+   "oxlint/typescript/prefer-as-const": 4,
+   "oxlint/unicorn/no-new-array": 4,
+   "oxlint/unicorn/no-useless-fallback-in-spread": 4,
+   "shellcheck/SC1091": 4,
+   "shellcheck/SC2329": 4,
+   "swiftlint/comment_spacing": 4,
+   "oxlint/eslint/no-unused-private-class-members": 3,
+   "oxlint/unicorn/no-await-in-promise-methods": 3,
+   "shellcheck/SC1035": 3,
+   "shellcheck/SC3010": 3,
+   "swiftlint/empty_enum_arguments": 3,
+   "swiftlint/file_length": 3,
+   "swiftlint/multiple_closures_with_trailing_closure": 3,
+   "swiftlint/trailing_newline": 3,
+   "swiftlint/type_body_length": 3,
+   "hadolint/DL3008": 2,
+   "oxlint/unicorn/no-thenable": 2,
+   "oxlint/unicorn/no-useless-length-check": 2,
+   "ruff/F401": 2,
+   "shellcheck/SC2295": 2,
+   "sqruff/LT12": 2,
+   "swiftlint/function_parameter_count": 2,
+   "swiftlint/static_over_final_class": 2,
+   "hadolint/DL3066": 1,
+   "hadolint/SC2016": 1,
+   "oxlint/eslint/no-async-promise-executor": 1,
+   "oxlint/eslint/no-import-assign": 1,
+   "oxlint/eslint/no-unassigned-vars": 1,
+   "ruff/I001": 1,
+   "ruff/SIM115": 1,
+   "shellcheck/SC2016": 1,
+   "shellcheck/SC2034": 1,
+   "shellcheck/SC2129": 1,
+   "shellcheck/SC2145": 1,
+   "shellcheck/SC2155": 1,
+   "shellcheck/SC2162": 1,
+   "shellcheck/SC2164": 1,
+   "shellcheck/SC2181": 1,
+   "shellcheck/SC2336": 1,
+   "swiftlint/block_based_kvo": 1,
+   "swiftlint/for_where": 1,
+   "swiftlint/large_tuple": 1,
+   "swiftlint/leading_whitespace": 1,
+   "swiftlint/nesting": 1,
+   "swiftlint/redundant_void_return": 1,
+   "swiftlint/shorthand_operator": 1,
+   "swiftlint/unneeded_override": 1,
+   "swiftlint/void_return": 1
+  },
+  "deadcode": {
+   "js:binaries": 1,
+   "js:dependencies": 1,
+   "js:devDependencies": 7,
+   "js:duplicates": 4,
+   "js:exports": 9,
+   "js:files": 13,
+   "js:types": 6,
+   "js:unlisted": 646
+  },
+  "fmt": {
+   "files": 4262,
+   "rewritten": 4082
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.306,
+    "peak_rss_mb": 32.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 2,
+    "seconds": 11.446,
+    "peak_rss_mb": 110.3,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "docs/database/app_database/app-database-v1.sql",
+     "docs/database/server/server-v5.sql",
+     "ios/bundleReactNative.sh",
+     "ios/uploadDebugSymbols.sh"
+    ],
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 2,
+    "seconds": 15.942,
+    "peak_rss_mb": 111.6,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "docs/database/app_database/app-database-v1.sql",
+     "docs/database/server/server-v5.sql",
+     "ios/bundleReactNative.sh",
+     "ios/uploadDebugSymbols.sh"
+    ]
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 6.681,
+    "peak_rss_mb": 158.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "sqruff",
+      "problem": "fileFailed",
+      "message": "sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12"
+     },
+     {
+      "tool": "sqruff",
+      "problem": "fileFailed",
+      "message": "sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161"
+     }
+    ],
+    "heaviest": {
+     "mb": 87.2,
+     "command": "~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy --quiet --allow-no-checks --use-color=false --checks=clang-diagnostic-*,bugprone-*,-bugprone-easily-swappable-parameters --extra-arg=-H --extra-arg=-v libraries/@mattermost/rnutils/ios/RNUtils.mm -- -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161\n",
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 5.598,
+    "peak_rss_mb": 164.1,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "sqruff",
+      "problem": "fileFailed",
+      "message": "sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12"
+     },
+     {
+      "tool": "sqruff",
+      "problem": "fileFailed",
+      "message": "sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161"
+     }
+    ],
+    "heaviest": {
+     "mb": 85.7,
+     "command": "~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck --format=json1 -- .cursor/scripts/cloud-agent-install.sh .cursor/scripts/cloud-agent-smoke.sh .cursor/scripts/cloud-agent-start.sh .github/actions/e2e-test-dispatch/run.sh detox/create_android_emulator.sh detox/maestro/lib/timezone_region.sh detox/maestro/scripts/apply_client_config_value.sh detox/maestro/scripts/reset_ios_app.sh detox/m"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\nwarning: RuboCop is not installed, so Ruby files were not linted; run `gem install rubocop`\nwarning: clang-tidy could not find headers included in 7 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: sqruff could not lint docs/database/app_database/app-database-v1.sql: it could not be parsed as ansi SQL at line 12\nwarning: sqruff could not lint docs/database/server/server-v5.sql: it could not be parsed as ansi SQL at line 161\n"
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.947,
+    "peak_rss_mb": 54.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 1.293,
+    "peak_rss_mb": 119.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.152,
+    "peak_rss_mb": 20.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.031,
+    "peak_rss_mb": 20.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.122,
+    "peak_rss_mb": 31.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 2,
+    "seconds": 9.165,
+    "peak_rss_mb": 121.2,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "ios/bundleReactNative.sh",
+     "ios/uploadDebugSymbols.sh"
+    ]
+   },
+   "fmt (second run)": {
+    "exit": 2,
+    "seconds": 1.058,
+    "peak_rss_mb": 92.1,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "ios/bundleReactNative.sh",
+     "ios/uploadDebugSymbols.sh"
+    ]
+   },
+   "fmt --check (after fmt)": {
+    "exit": 2,
+    "seconds": 0.602,
+    "peak_rss_mb": 50.5,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "docs/database/app_database/app-database-v1.sql",
+     "docs/database/server/server-v5.sql",
+     "ios/bundleReactNative.sh",
+     "ios/uploadDebugSymbols.sh"
+    ]
+   }
+  },
+  "idempotence": {
+   "files": 4262,
+   "rewritten": 4082,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 2,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": [
+  {
+   "class": "tool failure",
+   "command": "lint"
+  },
+  {
+   "class": "tool failure",
+   "command": "lint (second run)"
+  }
+ ]
+}
