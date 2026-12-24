@@ -103,8 +103,9 @@ pub fn collect_phrasing<'a>(
         }
     };
     let source = f.context().source_text().as_str();
-    let disagree = readers_disagree(children, source);
-    if disagree || leaves_markers(children, source) {
+    let emphasized = has_emphasis(children);
+    let disagree = emphasized && readers_disagree(children, source);
+    if disagree || (emphasized && leaves_markers(children, source)) {
         f.context().literal_markers().set(true);
         let parts = collect(Raw::Text, f);
         f.context().literal_markers().set(false);
@@ -149,36 +150,32 @@ fn opens_a_note_box(text: Span, first: Span, f: &MarkdownFormatter<'_, '_>) -> b
         && ["!!! ", "??? ", "???+ "].iter().any(|mark| line.starts_with(mark))
 }
 
+fn has_emphasis(children: &[Inline<'_>]) -> bool {
+    children.iter().any(|child| match child {
+        Inline::Emphasis(_) | Inline::Strong(_) => true,
+        Inline::Strikethrough(s) => has_emphasis(&s.children),
+        Inline::Link(l) => has_emphasis(&l.children),
+        _ => false,
+    })
+}
+
 fn leaves_markers(children: &[Inline<'_>], source: &str) -> bool {
-    fn used(children: &[Inline<'_>], marker: u8) -> usize {
-        children
-            .iter()
-            .map(|child| match child {
-                Inline::Emphasis(e) => {
-                    usize::from(e.marker == marker) * 2 + used(&e.children, marker)
-                }
-                Inline::Strong(s) => {
-                    usize::from(s.marker == marker) * 4 + used(&s.children, marker)
-                }
-                Inline::Strikethrough(s) => used(&s.children, marker),
-                Inline::Link(l) => used(&l.children, marker),
-                _ => 0,
-            })
-            .sum()
-    }
-    let (Some(first), Some(last)) = (children.first(), children.last()) else { return false };
-    let text = &source.as_bytes()[first.span().start as usize..last.span().end as usize];
-    let stars = used(children, b'*');
-    let lines = used(children, b'_');
-    if stars + lines == 0 {
-        return false;
-    }
-    let is_word = |at: Option<usize>| {
-        at.and_then(|at| text.get(at)).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-    };
-    let inside_word = |at: usize| is_word(at.checked_sub(1)) && is_word(Some(at + 1));
-    memchr::memchr_iter(b'*', text).count() > stars
-        || memchr::memchr_iter(b'_', text).filter(|&at| !inside_word(at)).count() > lines
+    children.iter().any(|child| match child {
+        Inline::Text(text) => {
+            let text = text.span.slice(source).as_bytes();
+            let is_word = |at: Option<usize>| {
+                at.and_then(|at| text.get(at))
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            };
+            memchr::memchr2_iter(b'*', b'_', text)
+                .any(|at| text[at] == b'*' || !is_word(at.checked_sub(1)) || !is_word(Some(at + 1)))
+        }
+        Inline::Emphasis(e) => leaves_markers(&e.children, source),
+        Inline::Strong(s) => leaves_markers(&s.children, source),
+        Inline::Strikethrough(s) => leaves_markers(&s.children, source),
+        Inline::Link(l) => leaves_markers(&l.children, source),
+        _ => false,
+    })
 }
 
 fn readers_disagree(children: &[Inline<'_>], source: &str) -> bool {
@@ -203,7 +200,10 @@ fn breaks_for_some_readers<'a>(
 ) -> Option<&'a str> {
     let source: &'a str = f.context().source_text().as_str();
     let end = previous.span().end as usize;
-    let line = end + source[end..].find('\n')?;
+    let line = end + memchr::memchr(b'\n', &source.as_bytes()[end..])?;
+    if line == 0 || source.as_bytes()[line - 1] != b' ' {
+        return None;
+    }
     let text = source[..line].trim_end_matches([' ', '\t']);
     let gap = &source[text.len()..line];
     (gap.contains('\t') && gap.ends_with("  ")).then_some(gap)

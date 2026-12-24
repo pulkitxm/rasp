@@ -320,10 +320,19 @@ fn item_makes_rule(item: &ListItem<'_>, marker: u8, f: &MarkdownFormatter<'_, '_
     let Some(first @ (Block::Paragraph(_) | Block::Heading(_))) = item.children.first() else {
         return false;
     };
-    let line = f.context().slice(first.span()).lines().next().unwrap_or_default();
-    item.checkbox.is_none()
-        && line.bytes().filter(|byte| *byte == marker).count() >= 2
-        && line.bytes().all(|byte| byte == marker || matches!(byte, b' ' | b'\t'))
+    if item.checkbox.is_some() {
+        return false;
+    }
+    let mut marks = 0;
+    for byte in f.context().slice(first.span()).bytes() {
+        match byte {
+            b'\n' | b'\r' => break,
+            b' ' | b'\t' => {}
+            _ if byte == marker => marks += 1,
+            _ => return false,
+        }
+    }
+    marks >= 2
 }
 
 /// The item's number, leading zeros dropped.

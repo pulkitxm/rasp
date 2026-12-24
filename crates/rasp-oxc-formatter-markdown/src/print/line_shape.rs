@@ -48,9 +48,9 @@ pub fn line_shape<'a>(
 
 fn is_split_delimiter_row(line: &PrintedLine<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
     let is_row = |line: &str| {
-        line.contains('|')
+        line.bytes().all(|b| matches!(b, b'|' | b'-' | b':' | b' ' | b'\t'))
+            && line.contains('|')
             && line.contains('-')
-            && line.bytes().all(|b| matches!(b, b'|' | b'-' | b':' | b' ' | b'\t'))
     };
     if !is_row(&line.text) {
         return false;

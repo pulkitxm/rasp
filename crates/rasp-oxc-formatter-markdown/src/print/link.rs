@@ -99,10 +99,14 @@ fn push_target<'a>(
             let url = decode::destination(source, destination);
             parts.push_str("](");
             let written = f.context().slice(destination.span);
-            let line = source[..span.start as usize].rsplit('\n').next().unwrap_or_default();
-            let inside_open_link =
-                line.rsplit_once("](").is_some_and(|(_, open)| !open.contains([')', ' ', '\t']));
-            if inside_open_link && url.contains(['(', ')']) && !written.contains(['<', ' ', '\n']) {
+            let inside_open_link = || {
+                let line = source[..span.start as usize].rsplit('\n').next().unwrap_or_default();
+                line.rsplit_once("](").is_some_and(|(_, open)| !open.contains([')', ' ', '\t']))
+            };
+            if memchr::memchr2(b'(', b')', url.as_bytes()).is_some()
+                && !written.contains(['<', ' ', '\n'])
+                && inside_open_link()
+            {
                 parts.push_str(written);
             } else {
                 parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
