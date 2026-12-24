@@ -8,15 +8,15 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
 
+mod doubt;
 mod names;
 mod project;
 mod syntax;
 #[cfg(test)]
 mod tests;
 mod text;
-mod trial;
 
-pub(super) use self::trial::parse;
+pub(super) use self::doubt::doubt;
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;

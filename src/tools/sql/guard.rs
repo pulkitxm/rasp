@@ -14,6 +14,7 @@ pub(super) enum Case {
     Any,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) counts_case: bool,
@@ -27,6 +28,13 @@ pub(super) struct Difference {
     line: usize,
     before: Option<String>,
     after: Option<String>,
+}
+
+impl Difference {
+    pub(super) const fn later(mut self, lines: usize) -> Self {
+        self.line += lines;
+        self
+    }
 }
 
 impl fmt::Display for Difference {
@@ -323,15 +331,29 @@ impl<'a> Side<'a> {
                 token,
                 gap,
                 after_string: self.string && quoted && token.text.starts_with('\''),
-                called: self
-                    .text
-                    .get(self.end..)
-                    .is_some_and(|rest| rest.trim_start().starts_with('(')),
+                called: self.text.get(self.end..).is_some_and(is_before_a_bracket),
                 comments: std::mem::take(&mut self.comments),
             };
             self.string = quoted && token.text.ends_with('\'');
             return Some(step);
         }
+    }
+}
+
+fn is_before_a_bracket(rest: &str) -> bool {
+    let mut rest = rest.trim_start();
+    loop {
+        let after = if let Some(line) = rest.strip_prefix("--") {
+            line.split_once('\n')
+        } else if let Some(block) = rest.strip_prefix("/*") {
+            block.split_once("*/")
+        } else {
+            return rest.starts_with('(');
+        };
+        let Some((_, after)) = after else {
+            return false;
+        };
+        rest = after.trim_start();
     }
 }
 

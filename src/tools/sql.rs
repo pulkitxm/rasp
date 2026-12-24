@@ -15,7 +15,7 @@ pub(crate) use self::dialect::{configure, take_note};
 use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
-use super::{Corrected, FileFailure, Fixed, Found};
+use super::{Corrected, FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
@@ -23,16 +23,22 @@ mod blocks;
 mod client;
 mod config;
 mod dialect;
+mod engine;
 mod extended;
 mod fixed;
 mod grammar;
 mod guard;
+mod indents;
 mod lexer;
 mod limits;
 mod literals;
 mod names;
+mod noqa;
+mod pieces;
 mod plsql;
+mod rows;
 mod rules;
+mod shapes;
 mod template;
 mod trail;
 mod withheld;
@@ -58,7 +64,7 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn read<T>(
         self,
-        read: impl Fn(&Setup) -> Result<T>,
+        read: impl Fn(&Setup, &Settings) -> Result<T>,
         failure: impl Fn(&Setup, &T) -> Option<String>,
     ) -> Result<(T, Option<String>)> {
         let Self {
@@ -69,8 +75,8 @@ impl Reader<'_> {
         } = self;
         dialect::forget(path);
         let attempt = |settings: Settings| -> Result<std::result::Result<T, (Option<T>, String)>> {
-            let setup = Setup::of(settings, text, used_for)?;
-            Ok(match read(&setup) {
+            let setup = Setup::of(settings.clone(), text, used_for)?;
+            Ok(match read(&setup, &settings) {
                 Ok(result) => match failure(&setup, &result) {
                     None => Ok(result),
                     Some(reason) => Err((Some(result), reason)),
@@ -161,27 +167,21 @@ impl Reader<'_> {
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
-    Limits::new(&settings)?.require(text)?;
-    match fix_text(path, text, settings, Use::Format)? {
-        Rewritten::Text(fixed) => Ok(fixed),
-        Rewritten::Unparsed(reason) => Err(Left(reason).into()),
-        Rewritten::Refused(difference) => Err(refused(&difference)),
-    }
-}
-
-fn fix_text(path: &Path, text: &str, settings: Settings, used_for: Use) -> Result<Rewritten> {
+    Limits::new(&settings, Use::Format)?.require(text)?;
     let reader = Reader {
         path,
         text,
         settings,
-        used_for,
+        used_for: Use::Format,
     };
-    let failure = |_: &Setup, rewritten: &Rewritten| match rewritten {
-        Rewritten::Unparsed(reason) => Some(reason.clone()),
-        _ => None,
-    };
-    let (rewritten, failed) = reader.read(|setup| setup.fix(path, text), failure)?;
-    Ok(failed.map_or(rewritten, Rewritten::Unparsed))
+    let read = |_: &Setup, settings: &Settings| pieces::format(path, settings, text);
+    let failure = |_: &Setup, rewritten: &Rewritten| rewritten.failure();
+    match crate::fmt::on_large_stacks(|| reader.read(read, failure))?? {
+        (_, Some(reason)) => Err(Left(reason).into()),
+        (Rewritten::Text(fixed), None) => Ok(fixed),
+        (Rewritten::Unparsed(unparsed), None) => Err(Left(unparsed.to_string()).into()),
+        (Rewritten::Refused(difference), None) => Err(refused(&difference)),
+    }
 }
 
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
@@ -225,12 +225,19 @@ impl std::error::Error for RefusedFix {}
 pub(crate) fn in_scope(
     root: &Path,
     files: Vec<PathBuf>,
+    formats: bool,
     stdin: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
-    crate::fmt::on_large_stack(|| within_limits(root, files, stdin))?
+    let used_for = if formats { Use::Format } else { Use::Lint };
+    crate::fmt::on_large_stack(|| within_limits(root, files, used_for, stdin))?
 }
 
-fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Result<Vec<PathBuf>> {
+fn within_limits(
+    root: &Path,
+    files: Vec<PathBuf>,
+    used_for: Use,
+    stdin: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     let ignore = IgnoreFile::new_from_root(root)
         .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
     let mut limits: HashMap<Option<PathBuf>, Option<Limits>> = HashMap::new();
@@ -248,7 +255,7 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
         let parent = file.parent().map(Path::to_path_buf);
         let limits = *limits.entry(parent).or_insert_with(|| {
             settings(&file)
-                .and_then(|settings| Limits::new(&settings))
+                .and_then(|settings| Limits::new(&settings, used_for))
                 .ok()
         });
         let reason = limits.filter(|limits| !limits.fail).and_then(|limits| {
@@ -298,30 +305,33 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    crate::fmt::on_large_stack(|| fix_files(root, files)).unwrap_or_else(|error| Err(error).into())
+fn refused_fix(file: &Path, difference: &guard::Difference) -> RefusedFix {
+    RefusedFix {
+        path: crate::skipped::shown(file),
+        difference: difference.to_string(),
+    }
 }
 
-fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
     quiet();
-    let mut fixed = Fixed::default();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        match fix_file(file, &text) {
-            Ok(Rewritten::Text(after)) => fixed.save([Corrected {
-                path: file.clone(),
-                before: text.into_bytes(),
-                after: after.into_bytes(),
-            }]),
-            Ok(Rewritten::Unparsed(reason)) => {
-                crate::skipped::report(file, &format!("it {reason}"));
+    let mut fixed = super::Fixed::default();
+    let results: Result<Vec<_>> =
+        crate::fmt::on_large_stacks(|| files.par_iter().map(|file| rewrite(file)).collect());
+    let results = match results {
+        Ok(results) => results,
+        Err(error) => return Err(error).into(),
+    };
+    for (file, result) in files.iter().zip(results) {
+        match result {
+            Ok(Outcome::Corrected(corrected, later)) => {
+                fixed.save([corrected]);
+                if let Some(difference) = later {
+                    fixed.fail(refused_fix(file, &difference));
+                }
             }
-            Ok(Rewritten::Refused(difference)) => fixed.fail(RefusedFix {
-                path: crate::skipped::shown(file),
-                difference: difference.to_string(),
-            }),
+            Ok(Outcome::Skipped(reason)) => crate::skipped::report(file, &reason),
+            Ok(Outcome::Refused(difference)) => fixed.fail(refused_fix(file, &difference)),
+            Ok(Outcome::Unchanged) => {}
             Err(error) => {
                 let path = crate::engine::relative(root, file);
                 fixed.fail(error.context(format!("cannot fix {path}")));
@@ -331,43 +341,119 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
-    let settings = settings(file)?;
-    if Limits::new(&settings)?.require(text).is_err() {
-        return Ok(Rewritten::Text(text.to_owned()));
-    }
-    fix_text(file, text, settings, Use::Fix)
+enum Outcome {
+    Corrected(Corrected, Option<guard::Difference>),
+    Skipped(String),
+    Refused(guard::Difference),
+    Unchanged,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    crate::fmt::on_large_stacks(|| lint_files(root, files))
+fn rewrite(file: &Path) -> Result<Outcome> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Ok(Outcome::Unchanged);
+    };
+    let (rewritten, later) = fix_file(file, &text)?;
+    Ok(match rewritten {
+        Rewritten::Text(after) if after == text => Outcome::Unchanged,
+        Rewritten::Text(after) => Outcome::Corrected(
+            Corrected {
+                path: file.to_owned(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            },
+            later,
+        ),
+        Rewritten::Unparsed(unparsed) => Outcome::Skipped(format!("it {unparsed}")),
+        Rewritten::Refused(difference) => Outcome::Refused(difference),
+    })
 }
+
+fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
+    let settings = settings(file)?;
+    if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
+        return Ok((Rewritten::Text(text.to_owned()), None));
+    }
+    let reader = Reader {
+        path: file,
+        text,
+        settings,
+        used_for: Use::Fix,
+    };
+    let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
+    let (fixed, failed) = reader.read(read, |_, (rewritten, _)| rewritten.failure())?;
+    Ok(match failed {
+        Some(reason) => (Rewritten::Unparsed(reason.into()), None),
+        None => fixed,
+    })
+}
+
+fn fix_until_it_stays(
+    setup: &Setup,
+    file: &Path,
+    text: &str,
+) -> Result<(Rewritten, Option<guard::Difference>)> {
+    let mut versions = vec![text.to_owned()];
+    let mut later = None;
+    while let Some(version) = versions.last() {
+        let next = match setup.fix(file, version) {
+            Ok(rewritten) => rewritten,
+            Err(error) if versions.len() == 1 => return Err(error),
+            Err(error) => Rewritten::Unparsed(error.downcast::<Left>()?.0.into()),
+        };
+        let next = match next {
+            Rewritten::Text(next) => next,
+            other if versions.len() == 1 => return Ok((other, None)),
+            Rewritten::Refused(difference) => {
+                later = Some(difference);
+                break;
+            }
+            Rewritten::Unparsed(_) => {
+                drop(versions.pop());
+                break;
+            }
+        };
+        if let Some(start) = versions.iter().position(|version| *version == next) {
+            let repeated = versions.split_off(start).into_iter();
+            let shortest = repeated.min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+            return Ok((Rewritten::Text(shortest.unwrap_or(next)), None));
+        }
+        versions.push(next);
+        if versions.len() > MOST_RUNS {
+            break;
+        }
+    }
+    Ok((Rewritten::Text(versions.pop().unwrap_or_default()), later))
+}
+
+const MOST_RUNS: usize = 5;
 
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
-fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     quiet();
-    let each: Vec<_> = files
-        .par_iter()
-        .map(|file| {
-            let mut linted = Linted::default();
-            let path = crate::engine::relative(root, file);
-            if let Err(error) = lint_file(file, &path, &mut linted) {
-                linted.failed.push(FileFailure {
-                    tool: "sqruff",
-                    path,
-                    reason: format!("{error:#}"),
-                });
-            }
-            linted
-        })
-        .collect();
-    let mut all = Linted::default();
-    for linted in each {
-        all.found.extend(linted.found);
-        all.failed.extend(linted.failed);
+    let results: Vec<_> = crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| {
+                let path = crate::engine::relative(root, file);
+                let mut linted = Linted::default();
+                if let Err(error) = lint_file(file, &path, &mut linted) {
+                    linted.failed.push(FileFailure {
+                        tool: "sqruff",
+                        path,
+                        reason: format!("{error:#}"),
+                    });
+                }
+                linted
+            })
+            .collect()
+    })?;
+    let mut linted = Linted::default();
+    for result in results {
+        linted.found.extend(result.found);
+        linted.failed.extend(result.failed);
     }
-    all
+    Ok(linted)
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
@@ -384,7 +470,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         message,
         fixes: Vec::new(),
     };
-    if let Err(error) = Limits::new(&settings)?.require(&text) {
+    if let Err(error) = Limits::new(&settings, Use::Lint)?.require(&text) {
         let rule = LARGE_FILE.to_owned();
         linted
             .found
@@ -399,9 +485,10 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     };
     let failure = |setup: &Setup, result: &LintedFile| {
         let failed = result.has_parse_or_templating_errors();
-        failed.then(|| setup.unparsed(result))
+        failed.then(|| setup.unparsed(result.violations()).to_string())
     };
-    let (result, failed) = reader.read(|setup| setup.lint(file, &text), failure)?;
+    let read = |setup: &Setup, _: &Settings| setup.lint(file, &text);
+    let (result, failed) = reader.read(read, failure)?;
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),

@@ -2,9 +2,9 @@ use std::path::Path;
 
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::super::config::{Settings, choose_dialect, with_dialect};
+use super::super::config::{Settings, choose_dialect};
 use super::super::fixed::{Setup, Use};
-use super::{names, syntax, text, trial};
+use super::{names, syntax, text};
 
 const SAMPLES: &[(&str, &[&str])] = &[
     (
@@ -219,7 +219,7 @@ fn lines_are_keys_and_values() {
 }
 
 #[test]
-fn a_trial_finds_what_sqruff_cannot_read() {
+fn a_guess_is_dropped_where_sqruff_splits_a_name() {
     let splits = "SELECT \"a\"\"b\" FROM t;";
     let fine = "SELECT \"a\" FROM t;";
     for (kind, text, fails) in [
@@ -228,12 +228,6 @@ fn a_trial_finds_what_sqruff_cannot_read() {
         (DialectKind::Ansi, splits, false),
         (DialectKind::Mysql, "SELECT \"\", \"\";", false),
         (DialectKind::Mysql, splits, false),
-        (
-            DialectKind::Bigquery,
-            "CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();",
-            true,
-        ),
-        (DialectKind::Bigquery, "SELECT 1", false),
     ] {
         for _ in 0..2 {
             let settings = choose_dialect(Settings::new(), kind);
@@ -242,18 +236,6 @@ fn a_trial_finds_what_sqruff_cannot_read() {
             assert_eq!(result.is_err(), fails, "{kind:?}: {text}");
         }
     }
-}
-
-#[test]
-fn the_dialects_with_missing_keywords_are_known() {
-    let mut found: Vec<DialectKind> = Vec::new();
-    for name in crate::tools::sql_config::SQL_DIALECTS {
-        let kind = name.parse().unwrap();
-        if !trial::missing(with_dialect(kind).get_dialect()).is_empty() {
-            found.push(kind);
-        }
-    }
-    assert_eq!(found, trial::INCOMPLETE);
 }
 
 #[test]
