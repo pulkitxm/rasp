@@ -77,7 +77,7 @@ Two more, found by hand:
 - With `QualifierAlignment: Right`, `const vector<int>q;` becomes `vector<int> const q;`. clang-format writes `constq`.
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
 - With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`, or after a macro of the same file that ends with a comma or is empty.
-- With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one.
+- With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches.
 - With `RemoveBracesLLVM`, the braces before an `else` stay around a loop such as `foreach`. clang-format removes them, and an `if` in the loop takes the `else`.
 - With `IntegerLiteralSeparator`, a number at the start of a line that a backslash continues gets its separators. clang-format tears the line apart.
 - A comment is never broken right after a backslash, since the backslash would join the next line to it.
@@ -150,7 +150,6 @@ The table comes from the state before the rules under "Macros" were complete. Of
 The check stops these files, because clang-format changes their code. They are named, left as they are, and the run exits with 2:
 
 - Trigraphs such as `??=` and `??/` next to code that has to move.
-- With `InsertBraces`, an `if` without braces around another one whose body has an `#if` with an `#else` in it.
 - With `RemoveParentheses`, parentheses after a macro from a header that stands for `else`.
 
 ## Causes of differences

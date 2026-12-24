@@ -378,6 +378,10 @@ impl Statements {
             .is_some_and(|&(last, next)| last >= range.start && next >= range.end)
     }
 
+    pub fn hold_a_directive(&self, range: &Range<usize>) -> bool {
+        holds(&self.directives, range)
+    }
+
     pub fn may_be_several(&self, range: &Range<usize>) -> bool {
         if self.is_continued(range) {
             return true;

@@ -241,3 +241,22 @@ fn a_moved_qualifier_keeps_its_distance_to_the_name() {
         "std::vector<int> const q9;\n",
     );
 }
+
+#[test]
+fn a_brace_and_its_partner_are_in_the_same_condition() {
+    let options = "InsertBraces: true\n";
+    stays(
+        options,
+        "void f() {\n  if (a)\n    if (b)\n#if X\n      c();\n#else\n      d();\n#endif\n  e();\n}\n",
+    );
+    stays(
+        options,
+        "void f() {\n  while (a)\n    for (;;)\n#ifdef X\n      c();\n#endif\n  e();\n}\n",
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "void f() {\n  if (a)\n    g(1\n#if X\n      ,\n      2\n#endif\n    );\n  e();\n}\n",
+        "void f() {\n  if (a) {\n    g(1\n#if X\n      ,\n      2\n#endif\n    );\n  }\n  e();\n}\n",
+    );
+}

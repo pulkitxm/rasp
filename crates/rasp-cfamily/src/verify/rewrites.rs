@@ -24,6 +24,9 @@ pub(super) fn difference<'a>(
     let left = normalized(style, left, names);
     let right = normalized(style, right, names);
     if may_change_braces {
+        if braces_in_conditions(&left) != braces_in_conditions(&right) {
+            return Some("a brace and its partner are not in the same `#if`".to_owned());
+        }
         return compared(&without_braces(&left), &without_braces(&right)).or_else(|| {
             match (braced(style, &left, names), braced(style, &right, names)) {
                 (Some(left), Some(right)) => compared(&left, &right),
@@ -32,6 +35,32 @@ pub(super) fn difference<'a>(
         });
     }
     compared(&left, &right)
+}
+
+fn braces_in_conditions(items: &[Item<'_>]) -> Vec<isize> {
+    let mut balances = Vec::new();
+    let mut open = Vec::new();
+    let mut balance = 0;
+    for (index, item) in items.iter().enumerate() {
+        match item.code() {
+            Some("{") => balance += 1,
+            Some("}") => balance -= 1,
+            Some("#") => match code_at(items, index + 1) {
+                Some("if" | "ifdef" | "ifndef") => open.push(std::mem::take(&mut balance)),
+                Some("else" | "elif" | "elifdef" | "elifndef") => {
+                    balances.push(std::mem::take(&mut balance));
+                }
+                Some("endif") => {
+                    balances.push(balance);
+                    balance = open.pop().unwrap_or_default();
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    balances.push(balance);
+    balances
 }
 
 fn compared(left: &[Item<'_>], right: &[Item<'_>]) -> Option<String> {

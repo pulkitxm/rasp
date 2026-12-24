@@ -3,6 +3,8 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use std::ops::Range;
+
 use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::UnwrappedLine;
@@ -144,15 +146,15 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let may_be_several = self
             .statements
             .may_be_several(&(start..self.tokens.position()));
-        if may_be_several && let Some(tok) = tok.take() {
+        let range = start..self.tokens.position();
+        if (may_be_several || self.ends_inside_a_condition(&range))
+            && let Some(tok) = tok.take()
+        {
             tok.brace_count.set(0);
         }
         if let Some(tok) = tok {
             let last = self
-                .current_lines()
-                .iter()
-                .rev()
-                .find(|line| !line.in_pp_directive && last_non_comment(line).is_some())
+                .last_code_line()
                 .filter(|line| !is_partly_kept(line))
                 .and_then(|line| line.tokens.last());
             if let Some(last) = last {
@@ -168,6 +170,39 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
 
         self.decrease_level();
+    }
+
+    fn ends_inside_a_condition(&self, body: &Range<usize>) -> bool {
+        if !self.statements.hold_a_directive(body) {
+            return false;
+        }
+        let Some(last) = self.last_code_line().and_then(|line| line.tokens.last()) else {
+            return false;
+        };
+        let mut depth = 0_usize;
+        let mut starts_a_directive = false;
+        for tok in self.all_tokens.get(body.clone()).unwrap_or_default() {
+            if tok.same(last.tok) {
+                break;
+            }
+            if std::mem::replace(&mut starts_a_directive, tok.is(Kind::Hash)) {
+                match tok.text.get() {
+                    "if" | "ifdef" | "ifndef" => depth += 1,
+                    "else" | "elif" | "elifdef" | "elifndef" if depth == 0 => return true,
+                    "endif" if depth == 0 => return true,
+                    "endif" => depth -= 1,
+                    _ => {}
+                }
+            }
+        }
+        depth > 0
+    }
+
+    fn last_code_line(&self) -> Option<&UnwrappedLine<'a>> {
+        self.current_lines()
+            .iter()
+            .rev()
+            .find(|line| !line.in_pp_directive && last_non_comment(line).is_some())
     }
 
     fn handle_attributes(&mut self) {

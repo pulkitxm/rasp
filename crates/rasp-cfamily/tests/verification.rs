@@ -155,3 +155,50 @@ fn directives_keep_their_line() {
     differs("ColumnLimit: 80", "#define A b \\\nc;", "#define A b\nc;");
     differs("ColumnLimit: 80", "#define A(b) c", "#define A (b) c");
 }
+
+#[test]
+fn braces_stay_balanced_in_every_condition() {
+    let config = "InsertBraces: true";
+    let before = "if (a)\nif (b)\n#if X\nc();\n#else\nd();\n#endif\ne();\n";
+    differs(
+        config,
+        before,
+        "if (a) {\nif (b)\n#if X\nc();\n}\n#else\nd();\n#endif\ne();\n",
+    );
+    same(
+        config,
+        before,
+        "if (a)\nif (b)\n#if X\n{\nc();\n}\n#else\nd();\n#endif\ne();\n",
+    );
+}
+
+#[test]
+fn names_that_are_joined_stay() {
+    let config = "IntegerLiteralSeparator: {Decimal: 3}";
+    let paste = "#define REG(n) reg_##n\n";
+    differs(
+        config,
+        &format!("{paste}int REG(10000);"),
+        &format!("{paste}int REG(10'000);"),
+    );
+    same(
+        config,
+        &format!("{paste}int a = 10000;"),
+        &format!("{paste}int a = 10'000;"),
+    );
+}
+
+#[test]
+fn qualifiers_stay_on_their_side_of_a_pointer_macro() {
+    let config = "QualifierAlignment: Left";
+    differs(
+        config,
+        "#define ptr int *\nptr const p;",
+        "#define ptr int *\nconst ptr p;",
+    );
+    same(
+        config,
+        "#define u32 unsigned\nu32 const p;",
+        "#define u32 unsigned\nconst u32 p;",
+    );
+}
