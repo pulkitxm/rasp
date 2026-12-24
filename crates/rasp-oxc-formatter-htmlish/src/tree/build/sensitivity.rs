@@ -32,7 +32,9 @@ impl Builder<'_> {
         if self.tree.is_sfc_block(id) {
             return Display::Block;
         }
-        if el.namespace == Namespace::Svg {
+        let in_code = |id| self.svg_elements(id).any(|el| matches!(el.key, "script" | "style"));
+        let ends_svg = ends_svg(el.key) && !in_code(self.tree.root[id].parent);
+        if el.namespace == Namespace::Svg && !ends_svg {
             return if el.key == "svg" {
                 Display::InlineBlock
             } else if self.sensitivity != WhitespaceSensitivity::Ignore && self.in_svg_text(id) {
@@ -340,4 +342,53 @@ impl Builder<'_> {
             }
         }
     }
+}
+
+fn ends_svg(name: &str) -> bool {
+    matches!(
+        name,
+        "b" | "big"
+            | "blockquote"
+            | "body"
+            | "br"
+            | "center"
+            | "code"
+            | "dd"
+            | "div"
+            | "dl"
+            | "dt"
+            | "em"
+            | "embed"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "head"
+            | "hr"
+            | "i"
+            | "img"
+            | "li"
+            | "listing"
+            | "menu"
+            | "meta"
+            | "nobr"
+            | "ol"
+            | "p"
+            | "pre"
+            | "ruby"
+            | "s"
+            | "small"
+            | "span"
+            | "strong"
+            | "strike"
+            | "sub"
+            | "sup"
+            | "table"
+            | "tt"
+            | "u"
+            | "ul"
+            | "var"
+    )
 }

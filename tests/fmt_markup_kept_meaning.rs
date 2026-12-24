@@ -268,3 +268,17 @@ fn a_block_that_closes_itself_takes_in_nothing_behind_it() {
         "<i18n src=\"a\" />\n<html>\n  <b>a</b>\n</html>\n",
     );
 }
+
+#[test]
+fn an_html_element_that_ends_an_svg_keeps_its_spaces() {
+    assert_formats(
+        "a.html",
+        "<div><svg><pre>  a  b </pre></svg></div>\n",
+        "<div>\n  <svg><pre>  a  b </pre></svg>\n</div>\n",
+    );
+    assert_formats(
+        "a.html",
+        "<div>x<svg><b> a </b></svg></div>\n",
+        "<div>\n  x<svg><b> a </b></svg>\n</div>\n",
+    );
+}

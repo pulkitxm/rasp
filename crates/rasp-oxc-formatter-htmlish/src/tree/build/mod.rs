@@ -466,8 +466,8 @@ fn is_whitespace_text(node: &Node<'_>) -> bool {
 
 /// An HTML element whose default style is `white-space: pre*`.
 fn is_pre_like(el: &Element<'_>) -> bool {
-    el.namespace != Namespace::Svg
-        && matches!(el.key, "pre" | "textarea" | "listing" | "plaintext" | "xmp")
+    matches!(el.key, "pre" | "listing")
+        || el.namespace != Namespace::Svg && matches!(el.key, "textarea" | "plaintext" | "xmp")
 }
 
 /// A void element, or one written `/>` without an end tag.
