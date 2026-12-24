@@ -103,7 +103,8 @@ module Partial
     end
 
     def note_unlisted(name)
-      return if missing.include?(name) || (required & missing).include?(BROUGHT_ALONG[name])
+      return if missing.any? { |known| own_path?(name, known) }
+      return if (required & missing).include?(BROUGHT_ALONG[name])
 
       unlisted << name
       note(name)
@@ -315,11 +316,6 @@ end
 
 module Partial
   module Correction
-    def initialize(config = nil, *rest)
-      Partial.applies(config)
-      super
-    end
-
     def autocorrect_enabled?
       super && Partial.corrects?(cop_name)
     end
@@ -328,10 +324,11 @@ end
 
 module Partial
   module SyntaxOnly
-    def enabled(*, **)
-      cops = super
-      syntax = cops & [RuboCop::Cop::Lint::Syntax]
-      Partial.syntax_only? && syntax.any? ? syntax : cops
+    def mobilize(cop_classes, config, options = {})
+      Partial.applies(config)
+      return super unless Partial.syntax_only? && cop_classes.is_a?(RuboCop::Cop::Registry)
+
+      new([RuboCop::Cop::Lint::Syntax.new(config, options)], config, options)
     end
   end
 
@@ -344,7 +341,7 @@ end
 
 RuboCop::Cop::Base.prepend(Partial::Correction)
 RuboCop::Cop::Lint::Syntax.prepend(Partial::AnyRuby)
-RuboCop::Cop::Registry.prepend(Partial::SyntaxOnly)
+RuboCop::Cop::Team.singleton_class.prepend(Partial::SyntaxOnly)
 RuboCop::ConfigLoaderResolver.prepend(Partial::Resolver)
 RuboCop::ConfigValidator.prepend(Partial::Validator)
 if defined?(RuboCop::ConfigObsoletion::ExtractedCop)

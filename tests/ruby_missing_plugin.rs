@@ -841,3 +841,58 @@ fn a_local_plugin_with_the_name_of_a_gem_can_change_the_layout() {
         shown.text
     );
 }
+
+#[test]
+fn a_gem_named_by_its_file_is_told_once() {
+    let config = format!(
+        "require: rubocop/require_tools\nRequire/MissingRequireStatement:\n  Enabled: true\n{QUIET}"
+    );
+    let Some(project) = with(&config) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(
+        shown.text.contains("rubocop/require_tools did not load"),
+        "{}",
+        shown.text
+    );
+    assert!(
+        shown.text.contains("run `gem install rubocop-require_tools`"),
+        "{}",
+        shown.text
+    );
+    assert!(!shown.text.contains("in that config"), "{}", shown.text);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let config = "inherit_gem:\n  acme-style: rubocop.yml\nAllCops:\n  DisabledByDefault: true\n  Exclude:\n    - left/**/*\n";
+    let Some(project) = Project::new(&[&[(".rubocop.yml", config), ("left/a.rb", UGLY)]]) else {
+        return;
+    };
+    let name = OsStr::from_bytes(b"\xff.rb");
+    std::fs::write(project.root.join("left").join(name), UGLY).unwrap();
+    for args in [&["fmt", "."][..], &["fmt", "--check", "."]] {
+        let shown = project.rasp(args);
+        assert_eq!(shown.code, Some(0), "{}", shown.text);
+    }
+    std::fs::write(project.root.join(name), UGLY).unwrap();
+    for args in [&["fmt", "."][..], &["fmt", "--check", "."]] {
+        let shown = project.rasp(args);
+        assert_eq!(shown.code, Some(2), "{}", shown.text);
+        assert!(
+            shown.text.contains("acme-style did not load"),
+            "{}",
+            shown.text
+        );
+    }
+    assert_eq!(
+        std::fs::read(project.root.join(name)).unwrap(),
+        UGLY.as_bytes()
+    );
+}
