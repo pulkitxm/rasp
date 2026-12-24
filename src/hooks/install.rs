@@ -117,14 +117,7 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         make_executable(&path)?;
         writeln!(out, "installed {name} -> {}", shown(&top, &path))?;
     }
-    for name in GIT_HOOKS {
-        let path = dir.join(name);
-        if !hooks.contains_key(*name) && managed(&path) {
-            std::fs::remove_file(&path)?;
-            writeln!(out, "removed {name}, it is no longer configured")?;
-            restore_backup(&path, &mut out, &top)?;
-        }
-    }
+    _ = remove_unconfigured(&top, &dir, &hooks, &mut out)?;
     crate::footer::say(format!(
         "Installed {}",
         crate::style::plural(hooks.len() - blocked.len(), "hook")
@@ -139,6 +132,34 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         )?;
         Ok(ExitCode::from(1))
     }
+}
+
+fn remove_unconfigured(
+    top: &Path,
+    dir: &Path,
+    hooks: &Hooks,
+    out: &mut impl std::io::Write,
+) -> Result<usize> {
+    let mut removed = 0;
+    for name in GIT_HOOKS {
+        let path = dir.join(name);
+        if !hooks.contains_key(*name) && managed(&path) {
+            std::fs::remove_file(&path)?;
+            removed += 1;
+            writeln!(out, "removed {name}, it is no longer configured")?;
+            restore_backup(&path, out, top)?;
+        }
+    }
+    Ok(removed)
+}
+
+pub(crate) fn prune() -> Result<ExitCode> {
+    let top = git::toplevel(&std::env::current_dir()?)?;
+    let hooks = load(&top)?;
+    let dir = git::hooks_dir(&top)?;
+    let removed = remove_unconfigured(&top, &dir, &hooks, &mut std::io::stdout().lock())?;
+    crate::footer::say(format!("Removed {}", crate::style::plural(removed, "hook")));
+    Ok(ExitCode::SUCCESS)
 }
 
 fn restore_backup(path: &Path, out: &mut impl std::io::Write, top: &Path) -> Result<()> {

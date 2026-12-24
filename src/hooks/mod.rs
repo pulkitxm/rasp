@@ -21,9 +21,20 @@ pub(crate) enum HooksCommand {
     Install {
         #[arg(long, help = "Back up and replace hooks that rasp did not write")]
         force: bool,
+        #[arg(
+            long,
+            help = "First add hooks to rasp.toml that check staged files before a commit and run the ci pipeline before a push"
+        )]
+        local_ci: bool,
     },
     #[command(about = "Remove the git hook scripts rasp wrote and restore any backups")]
-    Uninstall,
+    Uninstall {
+        #[arg(
+            long,
+            help = "Only undo `rasp hooks install --local-ci`: take its commands out of rasp.toml and keep every other hook"
+        )]
+        local_ci: bool,
+    },
     #[command(about = "Run one hook now, the way git runs it")]
     Run {
         #[arg(
@@ -58,8 +69,16 @@ pub(crate) enum HooksCommand {
 
 pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
     match command {
-        HooksCommand::Install { force } => install::install(force),
-        HooksCommand::Uninstall => install::uninstall(),
+        HooksCommand::Install {
+            force,
+            local_ci: false,
+        } => install::install(force),
+        HooksCommand::Install { force, .. } => install_local_ci(force),
+        HooksCommand::Uninstall { local_ci: false } => install::uninstall(),
+        HooksCommand::Uninstall { .. } => {
+            crate::ci::hooks::remove(&toplevel(&std::env::current_dir()?)?)?;
+            install::prune()
+        }
         HooksCommand::Run {
             all_files,
             hook,
@@ -75,6 +94,11 @@ pub(crate) fn command(command: HooksCommand) -> Result<ExitCode> {
             remove_sources,
         } => migrate::run(dry_run, remove_sources),
     }
+}
+
+pub(crate) fn install_local_ci(force: bool) -> Result<ExitCode> {
+    crate::ci::hooks::add(&toplevel(&std::env::current_dir()?)?)?;
+    install::install(force)
 }
 
 fn config_summary(hook: &HookConfig) -> String {

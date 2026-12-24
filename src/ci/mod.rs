@@ -1,5 +1,8 @@
-mod import;
+pub(crate) mod hooks;
+pub(crate) mod import;
+mod push;
 mod receipt;
+mod settings;
 mod tree;
 
 use std::io::Write as _;
@@ -11,6 +14,7 @@ use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 
 use self::receipt::{Receipt, Slot};
+use self::tree::Tree;
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
 use crate::style::{Style, duration, plural};
@@ -26,6 +30,12 @@ pub(crate) struct CiArgs {
         help = "Run only this task, or every task imported from the hosted CI job of this name; repeatable"
     )]
     jobs: Vec<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["jobs", "affected"],
+        help = "Check what a push would send: the ci pipeline for what changed since the remote has it, and the release pipeline for a tag. Reads the refs git gives a pre-push hook, or compares with the upstream branch"
+    )]
+    push: bool,
     #[command(flatten)]
     selection: SelectionOptions,
     #[command(flatten)]
@@ -65,8 +75,43 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
     args.options.outside_git_hook = true;
     match &args.command {
         Some(CiCommand::Import(args)) => import::run(args),
-        None => local(&args),
+        None if args.push => before_push(&mut args),
+        None => {
+            let loaded = pipeline::load(args.selection.config.as_deref())?;
+            hint(&loaded)?;
+            local(&loaded, DEFAULT_PIPELINE, &args)
+        }
     }
+}
+
+pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
+    if import::has_something(root)? {
+        _ = import::import(root, &[], false)?;
+    } else {
+        writeln!(
+            std::io::stdout().lock(),
+            "found no CI to import, so `rasp ci` runs rasp's own checks until rasp.toml has a ci pipeline"
+        )?;
+    }
+    crate::hooks::install_local_ci(false)
+}
+
+fn before_push(args: &mut CiArgs) -> Result<ExitCode> {
+    let loaded = pipeline::load(args.selection.config.as_deref())?;
+    for wanted in push::wanted(&loaded)? {
+        args.selection.affected = wanted.base;
+        let code = local(&loaded, wanted.target, args)?;
+        if code != ExitCode::SUCCESS {
+            if std::env::var_os("RASP_HOOK").is_some() {
+                writeln!(
+                    std::io::stdout().lock(),
+                    "the push is stopped; to push anyway, set RASP_SKIP_HOOKS=pre-push"
+                )?;
+            }
+            return Ok(code);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
@@ -105,13 +150,26 @@ fn chosen(loaded: &Loaded, jobs: &[String]) -> Result<Vec<String>> {
     Ok(names)
 }
 
-fn local(args: &CiArgs) -> Result<ExitCode> {
-    let loaded = pipeline::load(args.selection.config.as_deref())?;
-    let only = chosen(&loaded, &args.jobs)?;
-    hint(&loaded)?;
+fn passed_whole(
+    loaded: &Loaded,
+    target: &str,
+    only: &[String],
+    args: &CiArgs,
+    tree: &Tree,
+) -> Result<Option<Receipt>> {
+    let whole = SelectionOptions {
+        affected: None,
+        ..args.selection.clone()
+    };
+    let graph = pipeline::build(loaded, target, only, &whole, args.options.stops_early())?;
+    Ok(Slot::new(&graph, loaded, tree)?.load())
+}
+
+fn local(loaded: &Loaded, target: &str, args: &CiArgs) -> Result<ExitCode> {
+    let only = chosen(loaded, &args.jobs)?;
     let graph = pipeline::build(
-        &loaded,
-        DEFAULT_PIPELINE,
+        loaded,
+        target,
         &only,
         &args.selection,
         args.options.stops_early(),
@@ -119,20 +177,28 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
     let uses_receipts = !args.options.no_cache;
     let before = tree::of(&loaded.root);
     let slot = match (&before, uses_receipts) {
-        (Ok(tree), true) => Some(Slot::new(&graph, &loaded, tree)?),
+        (Ok(tree), true) => Some(Slot::new(&graph, loaded, tree)?),
         _ => None,
     };
     if !args.options.force
-        && let Some(receipt) = slot.as_ref().and_then(Slot::load)
+        && let (Some(slot), Ok(tree)) = (&slot, &before)
     {
-        return already(&receipt, args, &graph);
+        let known = match slot.load() {
+            None if args.selection.affected.is_some() => {
+                passed_whole(loaded, target, &only, args, tree)?
+            }
+            known => known,
+        };
+        if let Some(receipt) = known {
+            return already(&receipt, args, &graph);
+        }
     }
     let detail = if args.verbose {
         Detail::Everything
     } else {
         Detail::Failures
     };
-    let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
+    let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     if let (Some(slot), Ok(before)) = (&slot, &before) {
         if done.passed() {
             if tree::of(&loaded.root).is_ok_and(|after| after == *before) {

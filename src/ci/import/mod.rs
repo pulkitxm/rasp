@@ -517,6 +517,10 @@ pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
     import(&root, &args.from, args.dry_run)
 }
 
+pub(crate) fn has_something(root: &Path) -> Result<bool> {
+    Ok(!search(root, &[])?.jobs.is_empty())
+}
+
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let mut found = search(root, origins)?;
     let target = merge::Target::read(root)?;

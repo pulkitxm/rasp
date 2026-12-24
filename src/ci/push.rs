@@ -1,0 +1,192 @@
+use std::collections::BTreeSet;
+use std::io::Write as _;
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::Result;
+
+use super::tree;
+use crate::hooks::git;
+use crate::pipeline::Loaded;
+use crate::pipeline::config::DEFAULT_PIPELINE;
+
+pub(super) const RELEASE: &str = "release";
+const FIRST_BYTE: Duration = Duration::from_millis(300);
+const FIRST_BYTE_IN_A_HOOK: Duration = Duration::from_secs(5);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub(super) target: &'static str,
+    pub(super) base: Option<String>,
+}
+
+#[derive(Debug)]
+struct Ref {
+    local: String,
+    sha: String,
+    remote_sha: String,
+}
+
+fn is_zero(sha: &str) -> bool {
+    sha.bytes().all(|byte| byte == b'0')
+}
+
+fn parse(text: &str) -> Vec<Ref> {
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (local, sha, _, remote_sha) =
+                (words.next()?, words.next()?, words.next()?, words.next()?);
+            Some(Ref {
+                local: local.to_owned(),
+                sha: sha.to_owned(),
+                remote_sha: remote_sha.to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn refs(top: &Path, input: &str) -> Vec<Ref> {
+    let pushed = parse(input);
+    if !pushed.is_empty() {
+        return pushed;
+    }
+    let Some(head) = tree::commit(top, "HEAD") else {
+        return Vec::new();
+    };
+    vec![Ref {
+        local: "HEAD".to_owned(),
+        sha: head,
+        remote_sha: tree::commit(top, "@{upstream}").unwrap_or_else(|| "0".to_owned()),
+    }]
+}
+
+fn merge_base(top: &Path, commits: &[&str]) -> Option<String> {
+    let mut args = vec!["merge-base", "--octopus"];
+    args.extend(commits);
+    git::text(top, &args)
+        .ok()
+        .and_then(|text| text.lines().next().map(str::to_owned))
+}
+
+fn base(top: &Path, pushed: &Ref) -> Option<String> {
+    if !is_zero(&pushed.remote_sha) && tree::commit(top, &pushed.remote_sha).is_some() {
+        return merge_base(top, &[&pushed.remote_sha, &pushed.sha]);
+    }
+    let listed = git::text(
+        top,
+        &[
+            "rev-list",
+            "--boundary",
+            &pushed.sha,
+            "--not",
+            "--remotes",
+            "--",
+        ],
+    )
+    .ok()?;
+    if listed.is_empty() {
+        return Some(pushed.sha.clone());
+    }
+    let known: Vec<&str> = listed
+        .lines()
+        .filter_map(|line| line.strip_prefix('-'))
+        .collect();
+    let has_a_new_root = git::text(
+        top,
+        &[
+            "rev-list",
+            "--max-parents=0",
+            &pushed.sha,
+            "--not",
+            "--remotes",
+            "--",
+        ],
+    )
+    .ok()?
+    .lines()
+    .next()
+    .is_some();
+    match (known.as_slice(), has_a_new_root) {
+        ([], _) | (_, true) => None,
+        ([one], _) => Some((*one).to_owned()),
+        (several, _) => merge_base(top, several),
+    }
+}
+
+fn is_dirty(top: &Path) -> bool {
+    let head = git::text(top, &["rev-parse", "HEAD^{tree}"]).ok();
+    tree::of(top).map_or(true, |tree| Some(tree.id) != head)
+}
+
+pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
+    let mut out = std::io::stdout().lock();
+    let Ok(top) = git::toplevel(&loaded.root) else {
+        return Ok(vec![Wanted {
+            target: DEFAULT_PIPELINE,
+            base: None,
+        }]);
+    };
+    let patience = if std::env::var_os("RASP_HOOK").is_some() {
+        FIRST_BYTE_IN_A_HOOK
+    } else {
+        FIRST_BYTE
+    };
+    let input = crate::hooks::run::piped(patience).unwrap_or_default();
+    let head = tree::commit(&top, "HEAD");
+    let refs = refs(&top, &String::from_utf8_lossy(&input));
+    if refs.is_empty() {
+        writeln!(out, "there is no commit to push yet")?;
+        return Ok(Vec::new());
+    }
+    if refs.iter().all(|pushed| is_zero(&pushed.sha)) {
+        writeln!(out, "this push only deletes, there is nothing to run")?;
+        return Ok(Vec::new());
+    }
+    let has_release = loaded.config.pipelines.contains_key(RELEASE);
+    let mut bases: BTreeSet<Option<String>> = BTreeSet::new();
+    let mut releases = false;
+    let mut runs_here = false;
+    for pushed in refs.iter().filter(|pushed| !is_zero(&pushed.sha)) {
+        if tree::commit(&top, &pushed.sha) != head {
+            writeln!(
+                out,
+                "{} is not checked out here, so its commits were not checked; check it out and run `rasp ci`",
+                pushed.local
+            )?;
+            continue;
+        }
+        runs_here = true;
+        if pushed.local.starts_with("refs/tags/") {
+            if has_release {
+                releases = true;
+            } else {
+                _ = bases.insert(None);
+            }
+        } else {
+            _ = bases.insert(base(&top, pushed));
+        }
+    }
+    if runs_here && is_dirty(&top) {
+        writeln!(
+            out,
+            "note: some files differ from the commit you push; rasp checks the files as they are now"
+        )?;
+    }
+    let mut wanted = Vec::new();
+    if !bases.is_empty() {
+        let mut bases = bases.into_iter();
+        let base = bases.next().flatten().filter(|_| bases.next().is_none());
+        wanted.push(Wanted {
+            target: DEFAULT_PIPELINE,
+            base,
+        });
+    }
+    if releases {
+        wanted.push(Wanted {
+            target: RELEASE,
+            base: None,
+        });
+    }
+    Ok(wanted)
+}

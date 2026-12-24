@@ -39,7 +39,7 @@ pub(crate) struct Selection {
     options: SelectionOptions,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub(crate) struct SelectionOptions {
     #[arg(long, num_args = 0..=1, default_missing_value = "HEAD", value_name = "REF", help = "Only run workspace tasks for packages changed since REF (default HEAD) and their dependents, and limit the built-in steps to what changed")]
     pub(crate) affected: Option<String>,
