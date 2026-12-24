@@ -277,6 +277,7 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     assert_eq!(project.read("gen/b.js"), "debugger;\nlet  b;\n");
     project.write("gen/b.js", "let  b;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+    drop(watch.quiet(Duration::from_secs(1)));
     assert_eq!(project.read("gen/b.js"), "let b;\n");
 }
 
@@ -414,6 +415,12 @@ fn a_config_that_is_a_link_follows_its_target() {
     drop(watch.until(|summary| summary.names("ruff/F401")));
     project.write("shared/base.toml", "lint.ignore = [\"F401\"]\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+    project.write("shared/ignored", "a.py\n");
+    symlink("shared/ignored", project.path(".raspignore")).unwrap();
+    drop(watch.until(|summary| summary.has("removed 1 file")));
+    project.write("shared/ignored", "b.py\n");
+    project.write("shared/base.toml", "lint.ignore = []\n");
+    drop(watch.until(|summary| summary.names("ruff/F401")));
 }
 
 #[test]

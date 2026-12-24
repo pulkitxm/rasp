@@ -58,6 +58,7 @@ pub(super) fn until_settled<State>(
         settled.texts.retain(|path, _| !untouched.holds(path));
         settled.left.retain(|path| !untouched.holds(path));
         settled.later.extend(untouched.later);
+        drop(read(state, &untouched.by_git));
         let now = read(state, &settled.left);
         settled.left.clear();
         for (path, text) in now {

@@ -39,7 +39,8 @@ const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
-const LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
+const FIRST_LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
+const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
 const A_FEW: usize = 3;
@@ -141,6 +142,9 @@ struct Session<'a> {
     waiting: VecDeque<Message>,
     held: Batch,
     unwritten: BTreeSet<PathBuf>,
+    unwritten_at: Instant,
+    unwritten_pause: Duration,
+    is_quiet: bool,
     again: Batch,
     again_at: Instant,
     echo: Echo,
@@ -211,6 +215,9 @@ impl<'a> Session<'a> {
             waiting: VecDeque::new(),
             held: Batch::default(),
             unwritten: BTreeSet::new(),
+            unwritten_at: Instant::now(),
+            unwritten_pause: FIRST_LOOK_AT_THE_GATE,
+            is_quiet: false,
             again: Batch::default(),
             again_at: Instant::now(),
             echo: Echo::default(),
@@ -231,13 +238,10 @@ impl<'a> Session<'a> {
                 return Ok(End::Stopped);
             }
             self.look_again_later()?;
-            if Instant::now() >= self.again_at && self.release(|session| &mut session.again)? {
+            if self.follow_what_waited()? {
                 return Ok(End::Moved);
             }
             let Some(message) = self.next(receive)? else {
-                if self.write_what_waited()? {
-                    return Ok(End::Moved);
-                }
                 self.start_job();
                 continue;
             };
@@ -276,13 +280,13 @@ impl<'a> Session<'a> {
             return Ok(Some(message));
         }
         let wait = [
-            (!self.unwritten.is_empty()).then_some(LOOK_AT_THE_GATE),
-            (!self.again.is_empty())
-                .then(|| self.again_at.saturating_duration_since(Instant::now())),
+            (!self.unwritten.is_empty()).then_some(self.unwritten_at),
+            (!self.again.is_empty()).then_some(self.again_at),
         ];
-        let Some(wait) = wait.into_iter().flatten().min() else {
+        let Some(next) = wait.into_iter().flatten().min() else {
             return Ok(Some(receive.recv()?));
         };
+        let wait = next.saturating_duration_since(Instant::now());
         match receive.recv_timeout(wait) {
             Ok(message) => Ok(Some(message)),
             Err(RecvTimeoutError::Timeout) => Ok(None),
@@ -292,7 +296,11 @@ impl<'a> Session<'a> {
 
     fn look_again_later(&mut self) -> Result<()> {
         let unsettled = self.own().take_unsettled();
-        self.unwritten.extend(unsettled.later);
+        if !unsettled.later.is_empty() {
+            self.unwritten.extend(unsettled.later);
+            self.unwritten_pause = FIRST_LOOK_AT_THE_GATE;
+            self.unwritten_at = Instant::now() + self.unwritten_pause;
+        }
         for path in &unsettled.given_up {
             self.screen.say(&format!(
                 "{} keeps changing while it is fixed, so it is left as it is until the next save",
@@ -309,17 +317,45 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn write_what_waited(&mut self) -> Result<bool> {
-        let paths: BTreeSet<PathBuf> = self
-            .unwritten
-            .extract_if(.., |path| Gate::opens_for(path))
-            .collect();
-        for path in &paths {
-            self.tree.forget_content(path);
+    fn follow_what_waited(&mut self) -> Result<bool> {
+        let mut batch = if Instant::now() >= self.again_at {
+            std::mem::take(&mut self.again)
+        } else {
+            Batch::default()
+        };
+        if !self.unwritten.is_empty() && Instant::now() >= self.unwritten_at {
+            let ready = Gate::ready(&self.unwritten);
+            for path in &ready {
+                _ = self.unwritten.remove(path);
+                self.tree.forget_content(path);
+            }
+            batch.paths.extend(ready);
+            if self.unwritten_pause < LAST_LOOK_AT_THE_GATE {
+                self.unwritten_pause *= 2;
+                if self.unwritten_pause >= LAST_LOOK_AT_THE_GATE {
+                    self.explain_the_wait()?;
+                }
+            }
+            self.unwritten_at = Instant::now() + self.unwritten_pause;
         }
-        let mut batch = Batch::default();
-        batch.paths.extend(paths);
-        self.follow_batch(batch)
+        if batch.is_empty() {
+            return Ok(false);
+        }
+        self.is_quiet = true;
+        let has_moved = self.follow_batch(batch);
+        self.is_quiet = false;
+        has_moved
+    }
+
+    fn explain_the_wait(&self) -> Result<()> {
+        let Some(lock) = Gate::lock_above(&self.unwritten) else {
+            return Ok(());
+        };
+        self.screen.say(&format!(
+            "{} not fixed or formatted until git removes {}",
+            plural(self.unwritten.len(), "file"),
+            dunce::simplified(&lock).display()
+        ))
     }
 
     fn release(&mut self, held: impl Fn(&mut Self) -> &mut Batch) -> Result<bool> {
@@ -361,9 +397,10 @@ impl<'a> Session<'a> {
         let only = paths
             .next()
             .filter(|_| paths.next().is_none() && !batch.lost);
-        let is_soon = self
-            .last_run
-            .is_some_and(|last| last.elapsed() < LONGEST_ECHO + SOON_AFTER);
+        let is_soon = self.echo.waited
+            || self
+                .last_run
+                .is_some_and(|last| last.elapsed() < LONGEST_ECHO);
         if !is_soon || only.is_none() || only != self.echo.path.as_ref() {
             self.echo = Echo {
                 path: only.cloned(),
@@ -558,7 +595,7 @@ impl<'a> Session<'a> {
             .filter(|path| !self.tree.knows_folder(path))
             .collect();
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
-        for path in self.tree.new_outputs() {
+        for path in self.tree.just_left_out() {
             self.screen.say(&format!(
                 "{} holds what rasp watch prints, so it is not watched",
                 self.tree.relative(&path)
@@ -658,7 +695,9 @@ impl<'a> Session<'a> {
             );
         }
         self.pending.add(delta, foreign, late);
-        self.show(difference, false, what, took)?;
+        if !self.is_quiet || !difference.is_empty() {
+            self.show(difference, false, what, took)?;
+        }
         lint.finish();
         Ok(())
     }

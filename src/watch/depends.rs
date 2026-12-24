@@ -189,12 +189,8 @@ fn extension_in(path: &Path, list: &[&str]) -> bool {
         .is_some_and(|extension| list.contains(&extension))
 }
 
-pub(super) fn has_a_config_format(path: &Path) -> bool {
-    extension_in(path, &CONFIG_FORMATS)
-}
-
 fn may_be_included(path: &Path) -> bool {
-    has_a_config_format(path) || extension_in(path, &SCRIPT_CONFIG_FORMATS)
+    extension_in(path, &CONFIG_FORMATS) || extension_in(path, &SCRIPT_CONFIG_FORMATS)
 }
 
 fn names(path: &Path) -> Vec<String> {

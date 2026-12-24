@@ -67,7 +67,7 @@ fn stamp_of(meta: &std::fs::Metadata) -> Stamp {
 }
 
 #[cfg(unix)]
-fn outputs() -> Vec<Stamp> {
+fn standard_output() -> Vec<Stamp> {
     use std::os::fd::AsFd as _;
     let (out, err) = (std::io::stdout(), std::io::stderr());
     [out.as_fd(), err.as_fd()]
@@ -82,7 +82,7 @@ fn outputs() -> Vec<Stamp> {
 }
 
 #[cfg(not(unix))]
-const fn outputs() -> Vec<Stamp> {
+const fn standard_output() -> Vec<Stamp> {
     Vec::new()
 }
 
@@ -98,7 +98,13 @@ impl Known {
     }
 }
 
+type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
+
 impl Stamp {
+    const fn identity(&self) -> Identity {
+        (self.file, self.len, self.modified)
+    }
+
     pub(super) fn are_same(one: Option<Self>, two: Option<Self>) -> bool {
         one.is_none() && two.is_none()
             || one
@@ -175,12 +181,12 @@ pub(super) struct Tree {
     files: BTreeMap<PathBuf, Known>,
     outside: BTreeMap<PathBuf, Known>,
     ignored: BTreeMap<PathBuf, Known>,
-    linked: Option<BTreeSet<PathBuf>>,
-    departed: BTreeSet<(u64, u64)>,
-    printed: VecDeque<String>,
-    outputs: BTreeSet<PathBuf>,
-    output: Vec<Stamp>,
-    new_outputs: Vec<PathBuf>,
+    linked: BTreeSet<PathBuf>,
+    departed: BTreeSet<Identity>,
+    last_lines: VecDeque<String>,
+    output_files: BTreeSet<PathBuf>,
+    standard_output: Vec<Stamp>,
+    just_left_out: Vec<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -303,12 +309,12 @@ impl Tree {
             files: BTreeMap::new(),
             outside: BTreeMap::new(),
             ignored: BTreeMap::new(),
-            linked: None,
+            linked: BTreeSet::new(),
             departed: BTreeSet::new(),
-            printed: VecDeque::new(),
-            outputs: BTreeSet::new(),
-            output: outputs(),
-            new_outputs: Vec::new(),
+            last_lines: VecDeque::new(),
+            output_files: BTreeSet::new(),
+            standard_output: standard_output(),
+            just_left_out: Vec::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -358,9 +364,8 @@ impl Tree {
 
     pub(super) fn is_recent(&self, path: &Path) -> bool {
         let stamp = self.files.get(path).and_then(|known| known.stamp);
-        let is_moved = stamp.is_some_and(|stamp| {
-            stamp.settled() && stamp.file.is_some_and(|file| self.departed.contains(&file))
-        });
+        let is_moved =
+            stamp.is_some_and(|stamp| stamp.settled() && self.departed.contains(&stamp.identity()));
         !is_moved
             && stamp
                 .and_then(|stamp| stamp.modified)
@@ -388,10 +393,16 @@ impl Tree {
                 .filter(|folder| !self.folders.contains(*folder))
                 .cloned()
                 .collect();
+            let links: Vec<PathBuf> = new
+                .par_iter()
+                .flat_map_iter(|folder| configs_in(folder))
+                .filter(|path| path.is_symlink())
+                .collect();
+            self.linked.extend(links);
             if new.is_empty() || !EACH_FOLDER {
                 self.folders.extend(new);
                 let mut files = engine::kept_files(&self.root, entries, &self.config)?;
-                files.retain(|file| !self.outputs.contains(file));
+                files.retain(|file| !self.output_files.contains(file));
                 return Ok(files);
             }
             for folder in new {
@@ -427,20 +438,11 @@ impl Tree {
     }
 
     fn links_to(&mut self, paths: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
-        if !paths.iter().any(|path| depends::has_a_config_format(path)) {
-            return Vec::new();
-        }
-        let folders = &self.folders;
-        let links = self.linked.get_or_insert_with(|| {
-            folders
-                .par_iter()
-                .flat_map_iter(|folder| configs_in(folder))
-                .filter(|path| path.is_symlink())
-                .collect()
-        });
-        let is_new = |path: &&PathBuf| depends::is_config(path) && path.is_symlink();
-        links.extend(paths.iter().filter(is_new).cloned());
-        links
+        let is_new = |path: &&PathBuf| {
+            (depends::is_config(path) || shapes_the_walk(path)) && path.is_symlink()
+        };
+        self.linked.extend(paths.iter().filter(is_new).cloned());
+        self.linked
             .iter()
             .filter(|link| !paths.contains(*link))
             .filter(|link| {
@@ -477,9 +479,9 @@ impl Tree {
                 self.drop_folders(path);
             }
         }
-        let mut outputs = std::mem::take(&mut self.outputs);
+        let mut outputs = std::mem::take(&mut self.output_files);
         outputs.retain(|path| !paths.contains(path) || self.holds_what_was_printed(path));
-        self.outputs = outputs;
+        self.output_files = outputs;
         let within = if everything { &[][..] } else { &paths };
         let present: BTreeSet<PathBuf> = self.list(within)?.into_iter().collect();
         let removed: BTreeSet<PathBuf> = if everything {
@@ -509,7 +511,7 @@ impl Tree {
             if let Some(stamp) = self.files.remove(file).and_then(|known| known.stamp)
                 && stamp.settled()
             {
-                self.departed.extend(stamp.file);
+                _ = self.departed.insert(stamp.identity());
             }
         }
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
@@ -528,8 +530,8 @@ impl Tree {
                 if self.files.remove(&file).is_some() {
                     _ = delta.removed.insert(file.clone());
                 }
-                _ = self.outputs.insert(file.clone());
-                self.new_outputs.push(file);
+                _ = self.output_files.insert(file.clone());
+                self.just_left_out.push(file);
                 continue;
             }
             let known = self.files.insert(file.clone(), now);
@@ -558,19 +560,23 @@ impl Tree {
     }
 
     pub(super) fn has_printed(&mut self, line: String) {
-        self.printed.push_back(line);
-        if self.printed.len() > MOST_PRINTED {
-            drop(self.printed.pop_front());
+        self.last_lines.push_back(line);
+        if self.last_lines.len() > MOST_PRINTED {
+            drop(self.last_lines.pop_front());
         }
     }
 
     fn holds_what_was_printed(&self, file: &Path) -> bool {
-        if !self.output.is_empty()
-            && stamp(file).is_some_and(|stamp| self.output.iter().any(|out| out.file == stamp.file))
+        if !self.standard_output.is_empty()
+            && stamp(file).is_some_and(|stamp| {
+                self.standard_output
+                    .iter()
+                    .any(|out| out.file == stamp.file)
+            })
         {
             return true;
         }
-        if self.printed.is_empty() {
+        if self.last_lines.is_empty() {
             return false;
         }
         let end = || -> std::io::Result<Vec<u8>> {
@@ -582,14 +588,14 @@ impl Tree {
             Ok(end)
         };
         end().is_ok_and(|end| {
-            self.printed
+            self.last_lines
                 .iter()
                 .any(|line| memchr::memmem::find(&end, line.as_bytes()).is_some())
         })
     }
 
-    pub(super) fn new_outputs(&mut self) -> Vec<PathBuf> {
-        std::mem::take(&mut self.new_outputs)
+    pub(super) fn just_left_out(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.just_left_out)
     }
 
     pub(super) fn forget_content(&mut self, path: &Path) {

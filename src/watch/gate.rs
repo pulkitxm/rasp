@@ -8,17 +8,18 @@ use super::writers;
 use crate::hooks::git;
 
 const MOST_NAMED: usize = 50;
+const LIST: [&str; 4] = ["ls-files", "-z", "-v", "--"];
+const EDITED: [&str; 4] = ["ls-files", "-z", "-m", "--"];
 
 #[derive(Debug, Default)]
 pub(super) struct Gate {
     judged: Mutex<BTreeMap<PathBuf, Judged>>,
-    ours: Mutex<BTreeMap<PathBuf, Stamp>>,
 }
 
 #[derive(Debug, Default)]
 struct Judged {
     index: Option<Stamp>,
-    edited: BTreeSet<PathBuf>,
+    edited: BTreeMap<PathBuf, Option<Stamp>>,
 }
 
 #[derive(Debug, Default)]
@@ -75,66 +76,80 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
     if names.len() > MOST_NAMED {
         names.clear();
     }
-    let mut tracked: BTreeSet<PathBuf> = ask(top, &["ls-files", "-z", "-v", "--"], &names)?
-        .iter()
-        .filter(|line| !line.starts_with(b"S") && !line.first().is_some_and(u8::is_ascii_lowercase))
-        .filter_map(|line| line.get(2..))
-        .map(|name| top.join(git::name(name)))
-        .filter(|path| files.contains(path))
-        .collect();
-    if tracked.is_empty() {
-        return Some(tracked);
-    }
-    let changed = ask(top, &["diff-files", "-z", "--name-status", "--"], &names)?;
+    let mut by_git = BTreeSet::new();
     let mut unmerged = BTreeSet::new();
-    for pair in changed.chunks(2) {
-        let [status, name] = pair else {
+    for line in ask(top, &LIST, &names)? {
+        let (Some(tag), Some(name)) = (line.first(), line.get(2..)) else {
             return None;
         };
         let path = top.join(git::name(name));
-        if status == b"U" {
+        if *tag == b'S' || tag.is_ascii_lowercase() || !files.contains(&path) {
+            continue;
+        }
+        if *tag == b'M' {
             _ = unmerged.insert(path);
         } else {
-            _ = tracked.remove(&path);
+            _ = by_git.insert(path);
         }
     }
-    tracked.extend(unmerged.intersection(files).cloned());
-    Some(tracked)
+    if !by_git.is_empty() {
+        for name in ask(top, &EDITED, &names)? {
+            _ = by_git.remove(&top.join(git::name(&name)));
+        }
+    }
+    by_git.extend(unmerged);
+    Some(by_git)
+}
+
+fn by_repository(files: BTreeSet<PathBuf>) -> BTreeMap<Option<PathBuf>, BTreeSet<PathBuf>> {
+    let mut tops: BTreeMap<PathBuf, Option<PathBuf>> = BTreeMap::new();
+    let mut found: BTreeMap<Option<PathBuf>, BTreeSet<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let folder = file.parent().unwrap_or(&file).to_path_buf();
+        let top = tops
+            .entry(folder)
+            .or_insert_with(|| top(&file).map(Path::to_path_buf));
+        _ = found.entry(top.clone()).or_default().insert(file);
+    }
+    found
 }
 
 impl Gate {
-    pub(super) fn open_for(&self, files: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf>, Untouched) {
+    pub(super) fn admit(&self, files: &BTreeSet<PathBuf>) -> (BTreeSet<PathBuf>, Untouched) {
         let mut now = BTreeSet::new();
         let mut untouched = Untouched::default();
-        let mut by_repository: BTreeMap<&Path, BTreeSet<PathBuf>> = BTreeMap::new();
-        for file in files {
-            if writers::is_open(file) && !self.is_our_own(file) {
-                _ = untouched.later.insert(file.clone());
-            } else if let Some(top) = top(file) {
-                _ = by_repository.entry(top).or_default().insert(file.clone());
+        for (top, files) in by_repository(files.clone()) {
+            let Some(top) = top else {
+                now.extend(files);
+                continue;
+            };
+            let by_git = if is_locked(&top) {
+                BTreeSet::new()
             } else {
-                _ = now.insert(file.clone());
+                self.written_by_git(&top, &files)
+            };
+            if is_locked(&top) {
+                untouched.later.extend(files);
+            } else {
+                now.extend(&files - &by_git);
+                untouched.by_git.extend(by_git);
             }
         }
-        for (top, files) in by_repository {
-            if is_locked(top) {
-                untouched.later.extend(files);
-                continue;
-            }
-            let (edited, by_git) = self.judge(top, &files);
-            now.extend(edited);
-            untouched.by_git.extend(by_git);
+        for file in writers::being_written(&now) {
+            _ = now.remove(&file);
+            _ = untouched.later.insert(file);
         }
         (now, untouched)
     }
 
-    fn judged<T>(&self, top: &Path, index: Option<Stamp>, use_it: impl Fn(&mut Judged) -> T) -> T {
+    fn judged<T>(&self, top: &Path, use_it: impl Fn(&mut Judged) -> T) -> T {
+        let index = tree::stamp(&git_dir(top).join("index"));
         let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
         let known = judged.entry(top.to_path_buf()).or_default();
         if !Stamp::are_same(known.index, index) {
             *known = Judged {
                 index,
-                edited: BTreeSet::new(),
+                edited: BTreeMap::new(),
             };
         }
         let answer = use_it(known);
@@ -142,43 +157,53 @@ impl Gate {
         answer
     }
 
-    fn judge(
-        &self,
-        top: &Path,
-        files: &BTreeSet<PathBuf>,
-    ) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
-        let index = tree::stamp(&git_dir(top).join("index"));
-        let new = self.judged(top, index, |known| files - &known.edited);
-        let by_git = if new.is_empty() {
-            new
-        } else {
-            written_by_git(top, &new).unwrap_or_default()
-        };
-        let edited = files - &by_git;
-        self.judged(top, index, |known| {
-            known.edited.extend(edited.iter().cloned());
+    fn written_by_git(&self, top: &Path, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let stamps: BTreeMap<&PathBuf, Option<Stamp>> =
+            files.iter().map(|file| (file, tree::stamp(file))).collect();
+        let new: BTreeSet<PathBuf> = self.judged(top, |known| {
+            stamps
+                .iter()
+                .filter(|(file, stamp)| {
+                    known
+                        .edited
+                        .get(**file)
+                        .is_none_or(|before| !Stamp::are_same(*before, **stamp))
+                })
+                .map(|(file, _)| (*file).clone())
+                .collect()
         });
-        (edited, by_git)
-    }
-
-    fn is_our_own(&self, file: &Path) -> bool {
-        let ours = self.ours.lock().unwrap_or_else(PoisonError::into_inner);
-        ours.get(file)
-            .is_some_and(|ours| Stamp::are_same(Some(*ours), tree::stamp(file)))
-    }
-
-    pub(super) fn has_written(&self, files: &BTreeSet<PathBuf>) {
-        if writers::TELLS_THE_END {
-            return;
+        if new.is_empty() {
+            return new;
         }
-        let ours = files
-            .iter()
-            .filter_map(|file| Some((file.clone(), tree::stamp(file)?)));
-        *self.ours.lock().unwrap_or_else(PoisonError::into_inner) = ours.collect();
+        let by_git = written_by_git(top, &new).unwrap_or_default();
+        self.judged(top, |known| {
+            for (file, stamp) in &stamps {
+                if !by_git.contains(*file) {
+                    _ = known.edited.insert((*file).clone(), *stamp);
+                }
+            }
+        });
+        by_git
     }
 
-    pub(super) fn opens_for(path: &Path) -> bool {
-        !writers::is_open(path) && !top(path).is_some_and(is_locked)
+    pub(super) fn ready(waiting: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let mut ready: BTreeSet<PathBuf> = by_repository(waiting.clone())
+            .into_iter()
+            .filter(|(top, _)| !top.as_deref().is_some_and(is_locked))
+            .flat_map(|(_, files)| files)
+            .collect();
+        for file in writers::being_written(&ready) {
+            _ = ready.remove(&file);
+        }
+        ready
+    }
+
+    pub(super) fn lock_above(waiting: &BTreeSet<PathBuf>) -> Option<PathBuf> {
+        by_repository(waiting.clone())
+            .into_keys()
+            .flatten()
+            .find(|top| is_locked(top))
+            .map(|top| git_dir(&top).join("index.lock"))
     }
 }
 
@@ -231,8 +256,14 @@ mod tests {
         let files = BTreeSet::from([&edited, &same, &new, &both].map(Clone::clone));
         std::thread::sleep(std::time::Duration::from_millis(400));
         let gate = Gate::default();
+        std::fs::File::options()
+            .write(true)
+            .open(&same)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(9))
+            .unwrap();
         for _ in 0..2 {
-            let (now, untouched) = gate.open_for(&files);
+            let (now, untouched) = gate.admit(&files);
             assert_eq!(now, BTreeSet::from([edited.clone(), new.clone()]));
             assert_eq!(
                 untouched.by_git,
@@ -241,15 +272,16 @@ mod tests {
             assert_eq!(untouched.later, BTreeSet::new());
         }
         git(&top, &["update-index", "--skip-worktree", "b [1]"]);
-        assert!(gate.open_for(&files).0.contains(&same));
+        assert!(gate.admit(&files).0.contains(&same));
         std::fs::write(top.join(".git/index.lock"), "").unwrap();
-        assert!(!Gate::opens_for(&edited));
-        assert_eq!(gate.open_for(&files).1.later, files);
+        assert!(Gate::ready(&files).is_empty());
+        assert_eq!(Gate::lock_above(&files), Some(top.join(".git/index.lock")));
+        assert_eq!(gate.admit(&files).1.later, files);
         std::fs::remove_file(top.join(".git/index.lock")).unwrap();
-        assert!(Gate::opens_for(&edited));
+        assert_eq!(Gate::ready(&files), files);
         git(&top, &["checkout", "-q", "--", "a"]);
         std::thread::sleep(std::time::Duration::from_millis(400));
-        let (now, untouched) = gate.open_for(&BTreeSet::from([edited.clone()]));
+        let (now, untouched) = gate.admit(&BTreeSet::from([edited.clone()]));
         assert!(now.is_empty() && untouched.by_git.contains(&edited));
     }
 }

@@ -216,6 +216,14 @@ impl Watch {
         self.until(|summary| summary.has("checked the whole project"))
     }
 
+    pub(crate) fn until_said(&mut self, text: &str) {
+        let end = Instant::now() + PATIENCE;
+        while !self.seen.iter().any(|line| line.contains(text)) {
+            assert!(Instant::now() < end, "no {text}\n{}", self.seen.join("\n"));
+            drop(self.within(Duration::from_millis(50)));
+        }
+    }
+
     pub(crate) fn quiet(&mut self, quiet: Duration) -> Vec<Summary> {
         let mut summaries = Vec::new();
         while let Some(summary) = self.within(quiet) {

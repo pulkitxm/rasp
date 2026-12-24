@@ -276,8 +276,8 @@ fn side_by_side(
 }
 
 pub(super) struct Writer<'a> {
-    pub(super) runner: Runner<'a>,
-    pub(super) gate: &'a Gate,
+    runner: Runner<'a>,
+    gate: &'a Gate,
     pub(super) failed: Vec<Failure>,
     pub(super) untouched: Untouched,
 }
@@ -292,7 +292,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn open(
+    fn admit(
         &mut self,
         files: &BTreeSet<PathBuf>,
         is_for: impl Fn(&Path) -> bool,
@@ -305,7 +305,7 @@ impl<'a> Writer<'a> {
         if files.is_empty() {
             return None;
         }
-        let (now, untouched) = self.gate.open_for(&files);
+        let (now, untouched) = self.gate.admit(&files);
         self.untouched.later.extend(untouched.later);
         self.untouched.by_git.extend(untouched.by_git);
         (!now.is_empty()).then_some(now)
@@ -317,18 +317,16 @@ impl<'a> Writer<'a> {
         files: &BTreeSet<PathBuf>,
         is_for: impl Fn(&Path) -> bool,
     ) -> Option<()> {
-        if let Some(files) = self.open(files, is_for) {
+        if let Some(files) = self.admit(files, is_for) {
             let answer = self.runner.report(engine, Target::Files(&files), true)?;
-            self.gate.has_written(&files);
             self.failed.extend(answer.failed);
         }
         Some(())
     }
 
     pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
-        if let Some(files) = self.open(files, crate::cli::is_formattable) {
+        if let Some(files) = self.admit(files, crate::cli::is_formattable) {
             self.failed.extend(self.runner.format(&files)?);
-            self.gate.has_written(&files);
         }
         Some(())
     }
