@@ -79,8 +79,10 @@ fn with_ktlint(files: &[PathBuf]) -> Vec<PathBuf> {
     files
         .iter()
         .filter(|file| {
-            let is_named = std::path::absolute(file)
-                .is_ok_and(|file| file.parent().is_some_and(|dir| names_ktlint(dir, &mut known)));
+            let is_named = std::path::absolute(file).is_ok_and(|file| {
+                file.parent()
+                    .is_some_and(|dir| names_ktlint(dir, &mut known))
+            });
             !is_named || !turns_ktlint_off(file)
         })
         .cloned()

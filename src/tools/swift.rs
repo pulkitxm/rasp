@@ -327,9 +327,7 @@ fn crashed(output: &Output) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, files, |rels| {
-        check(root, rels, None)
-    })
+    super::lint_batches(SWIFTLINT.name, root, files, |rels| check(root, rels, None))
 }
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {
