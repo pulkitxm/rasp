@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ import shards
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+WIDE = Path(__file__).with_name("repos.toml")
+WIDE_KNOWN = Path(__file__).with_name("wide.toml")
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
@@ -26,6 +29,8 @@ EXAMPLES = 5
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
+    if path.resolve() == WIDE.resolve():
+        return data["repo"], tomllib.loads(WIDE_KNOWN.read_text()).get("known", [])
     return data["repo"], data.get("known", [])
 
 
@@ -95,6 +100,7 @@ def compare(path, baseline, candidate):
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
+                    "count": lost["count"],
                     "detail": f"{lost['count']} lost: {', '.join(lost['examples'])}",
                 }
             )
@@ -109,7 +115,7 @@ def matches(known, name, failure):
 
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
-    new, expected, used = [], [], set()
+    new, expected, used, most = [], [], set(), collections.Counter()
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
@@ -120,17 +126,32 @@ def judge(results, known, planned):
                 None,
             )
             row = {"repo": name, **failure}
-            if index is None:
+            if index is not None:
+                used.add(index)
+                most[index] = max(most[index], failure.get("count", 0))
+            if index is None or failure.get("count", 0) > known[index].get(
+                "count", math.inf
+            ):
                 new.append(row)
             else:
-                used.add(index)
                 expected.append({**row, "issue": known[index]["issue"]})
+    unfinished = {
+        row["repo"] for row in new if row["class"] in ("gate error", "no result")
+    }
+    checked = set(planned) - unfinished
+    if not unfinished:
+        checked.add(None)
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
+        "gone": [entry for entry in gone if entry.get("repo") in checked],
+        "fewer": [
+            {**entry, "found": most[index]}
+            for index, entry in enumerate(known)
+            if index in used and most[index] < entry.get("count", 0)
+        ],
     }
 
 
@@ -163,6 +184,12 @@ def markdown(verdict):
         for entry in verdict["gone"]:
             lines.append(
                 f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
+            )
+    if verdict["fewer"]:
+        lines += ["", "Known failures with fewer findings now, to lower their count:"]
+        for entry in verdict["fewer"]:
+            lines.append(
+                f"- {entry.get('repo', 'every repo')}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
             )
     return "\n".join(lines) + "\n"
 
