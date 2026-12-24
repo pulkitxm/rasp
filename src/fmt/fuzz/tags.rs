@@ -694,7 +694,7 @@ impl<'a> Reader<'a> {
             Value::Text(text)
         } else {
             let ends = |c: char| c == '>' || blank(c);
-            let length = self.rest().find(ends).unwrap_or(self.rest().len());
+            let length = self.rest().find(ends).unwrap_or_else(|| self.rest().len());
             let text = self.take(length);
             if expressions && text.contains('{') {
                 return None;
@@ -801,6 +801,10 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one fact about the page so far"
+)]
 struct Walk {
     dialect: Dialect,
     open: Vec<String>,
