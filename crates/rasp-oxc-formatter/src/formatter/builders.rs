@@ -1,3 +1,4 @@
+use oxc_ast::Comment;
 use oxc_span::{GetSpan, Span};
 
 use super::{JsFormatContext, prelude::*, separated::FormatSeparatedIter};
@@ -199,11 +200,16 @@ where
                 return source_text.is_next_line_empty(source_text.next_comma(end));
             }
             let is_empty_behind = source_text.is_next_line_empty(end);
-            let comments = self.fmt.comments().comments_before(end);
-            if let [first, .., last] | [first @ last] = comments {
+            let comments = self.fmt.context().comments().comments_before(end);
+            if let Some(first) = comments.first() {
                 let is_empty_before = self.fmt.lines_before_comment(first) > 1;
                 // Comments in parentheses that end the previous node still belong to it, an empty line follows them
-                if source_text.slice_range(last.span.end, end).trim_start().starts_with(')') {
+                let is_in_parentheses = comments.iter().enumerate().any(|(index, comment)| {
+                    let gap_end = comments.get(index + 1).map_or(end, |next| next.span.start);
+                    let gap = source_text.slice_range(comment.span.end, gap_end);
+                    gap.trim_start().starts_with(')')
+                });
+                if is_in_parentheses {
                     return is_empty_before;
                 }
                 if is_empty_behind {
@@ -213,7 +219,17 @@ where
                     return true;
                 }
             }
-            is_empty_behind || (content_end != end && source_text.is_next_line_empty(content_end))
+            if is_empty_behind || content_end == end {
+                return is_empty_behind;
+            }
+            // A comment on its own line in front of the `;` has printed the empty line in front of it
+            let is_printed = comments.is_empty()
+                && self
+                    .fmt
+                    .comments()
+                    .all_comments_in_range(content_end, end)
+                    .any(Comment::preceded_by_newline);
+            !is_printed && source_text.is_next_line_empty(content_end)
         })
     }
 }

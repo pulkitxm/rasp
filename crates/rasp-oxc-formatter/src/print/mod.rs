@@ -2460,19 +2460,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAssertion<'a>> {
         );
 
         let format_cast = format_with(|f| {
-            let type_annotation = format_with(|f| {
-                let type_annotation = self.type_annotation();
-                let end = type_annotation.span().end;
-                if f.comments().comments_before_character(end, b'>').is_empty() {
-                    write!(f, type_annotation);
-                } else {
-                    // Only the comments in front of the `>` stay there, or the next run moves them again
-                    write!(f, FormatNodeWithoutTrailingComments(&type_annotation));
-                    let comments = f.context().comments().comments_before_character(end, b'>');
-                    FormatTrailingComments::Comments(comments).fmt(f);
-                }
-            });
-            write!(f, ["<", group(&soft_block_indent(&type_annotation)), ">"]);
+            write!(f, ["<", group(&soft_block_indent(&self.type_annotation())), ">",]);
         });
 
         if break_after_cast {

@@ -118,7 +118,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchClause<'a>> {
         let param = format_with(|f| {
             let param = self.param();
             if param.as_ref().is_some_and(|param| f.comments().is_span_suppressed(param.span())) {
-                write!(f, group(&format_args!("(", soft_block_indent(&param), ")")));
+                let content = format_with(|f| {
+                    write!(f, param);
+                    let comments = f.context().comments().comments_before(block.span.start);
+                    if comments.iter().any(is_own_line_or_end_of_line_comment) {
+                        write!(f, FormatTrailingComments::Comments(comments));
+                    }
+                });
+                write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
             } else {
                 write!(f, param);
             }

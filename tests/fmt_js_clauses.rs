@@ -1906,6 +1906,10 @@ x = <T // prettier-ignore
 x = <T>( // k1
 // k2
 a);
+x = <
+  T // k1
+  // k2
+>a;
 x = foo()
   .a()
   // .b()
@@ -1932,6 +1936,66 @@ class A { [y /* c */]!: number; }
 class A { [y // c
 ]!: number; }
 class A { [y] /* c */ !: number; }
+z = <T /* a */>/* b */
+(<any>xxxxxxxxxxxxxxxxxxxxxxxxxx.yyyyyyyyyyyyyyyyyyyyyyyy(zzzzzzzzzzzzzzzzzzzzzzzzz, aaaaaaaaaaaaaa));
+const x = <T /* a */>( // b
+  y
+);
+const a = <T // c
+> /* d */ b;
+const a = <A<B // c
+>> // d
+b;
+try {} catch (e) /* prettier-ignore */
+// k
+{ a }
+try {} catch (e) // k
+{ a }
+try {} catch (e) /* c */
+// k
+{ a }
+try {} catch (e) // prettier-ignore
+{ a ( ) }
+class A {
+  x = 1
+
+  // c
+  ;
+  y
+}
+class A {
+  x = 1
+
+  // c
+  ;[y]
+}
+class A { x = 1 // a
+
+;
+y }
+class A { x = 1
+
+;
+y }
+class A { x = 1 // a
+
+// b
+;
+y }
+try {} catch (e) /* prettier-ignore */ /* c */
+{ a }
+try {} catch ( e  /* prettier-ignore */ ) { a }
+x = ((a
+// c
+) /* d */ /* e */) // f
+;
+
+y;
+foo(a
+// c
+) /* d */;
+
+y;
 ";
 
 const COMMENTS_BEFORE_TERMINATORS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { 'a'!
@@ -1971,6 +2035,10 @@ switch (a) { default: foo()
 // d
  }
 x = <T>(
+/* k1 */
+// k2
+a);
+x = <T>(
 // k1
 a);
 class A { [y
@@ -1982,6 +2050,19 @@ class A { [y
 class A { ['y'
 /* c */
 ]!: number; }
+z = <T>(
+/* a */
+
+/* b */
+xxxxxxxxxxxxxxxxxxxxxxxxxx.yyyyyyyyyyyyyyyyyyyyyyyy(zzzzzzzzzzzzzzzzzzzzzzzzz, aaaaaaaaaaaaaa));
+const a = <
+  T
+  // c
+>b;
+const a = <
+  T
+  /* c */
+>b;
 ";
 
 #[test]
@@ -2091,7 +2172,7 @@ fn a_comment_around_the_end_of_a_type_assertion_settles() {
         ),
         (
             "x = <T // k1\n// k2\n>a;\n",
-            "x = <\n  T // k1\n  // k2\n>a;\n",
+            "x = <\n  T // k1\n>// k2\na;\n",
         ),
     ] {
         assert_formats_to("assertion.ts", source, expected);

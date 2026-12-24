@@ -629,11 +629,18 @@ impl<'a> Comments<'a> {
                 // Own-line comments should be treated as leading comments to the following node
                 break;
             } else if trailing_count > 0
-                && source_text.bytes_contain(
-                    comments[comment_index - 1].span.end,
-                    comment.span.start,
-                    b']',
-                )
+                && [b']', b'>'].into_iter().any(|bracket| {
+                    // `<T // c⏎>// d⏎a`: a type assertion
+                    (bracket == b']'
+                        || source_text
+                            .bytes_range(enclosing_span.start, enclosing_span.end)
+                            .starts_with(b"<"))
+                        && source_text.bytes_contain(
+                            comments[comment_index - 1].span.end,
+                            comment.span.start,
+                            bracket,
+                        )
+                })
             {
                 // `[K in U // c⏎]: // d⏎[]`: inside the brackets, `// d` moves out again in the next run
                 break;
