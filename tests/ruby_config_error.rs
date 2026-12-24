@@ -183,11 +183,12 @@ fn a_config_refused_in_one_folder_does_not_stop_the_files_of_another() {
         write(&format!("legacy/aa/a{part}.rb"), "long  = 'name'\n");
         write(&format!("legacy/b{part}.rb"), "x  = 1\n");
     }
-    let names: Vec<_> = (0..cores * 4).map(|n| format!("lib{n}/a.rb")).collect();
+    let mut names: Vec<_> = (0..cores * 4).map(|n| format!("lib{n}/a.rb")).collect();
     for name in &names {
         write(&name.replace("a.rb", "Gemfile"), "");
         write(name, "x  = 1\n");
     }
+    names.extend((0..cores).map(|part| format!("legacy/b{part}.rb")));
     let output = rasp(&wrapper, project.path(), &["fmt", "."]);
     let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
     assert!(shown.contains("no cops here"), "{shown}");
@@ -195,6 +196,10 @@ fn a_config_refused_in_one_folder_does_not_stop_the_files_of_another() {
     for name in names {
         let text = std::fs::read_to_string(project.path().join(&name)).unwrap();
         assert_eq!(text, "x = 1\n", "{name}: {shown}");
+    }
+    for part in 0..cores {
+        let text = std::fs::read_to_string(project.path().join(format!("legacy/aa/a{part}.rb")));
+        assert_eq!(text.unwrap(), "long  = 'name'\n", "{part}: {shown}");
     }
 }
 

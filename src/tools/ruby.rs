@@ -309,7 +309,9 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     let mut known = HashMap::new();
     let mut configs: HashMap<&Path, bool> = HashMap::new();
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
-    let mut groups: BTreeMap<(Option<&Path>, BTreeSet<PathBuf>), Vec<usize>> = BTreeMap::new();
+    let mut starts: HashMap<Option<&Path>, &Path> = HashMap::new();
+    let mut runs = Vec::with_capacity(files.len());
+    let mut groups: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
         let configured = nearest(path, &mut configs, |dir| dir.join(CONFIG).is_file());
         let loaders = configured.map_or_default(|dir| {
@@ -322,8 +324,19 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
                 })
                 .clone()
         });
+        let start = if path.to_string_lossy().contains('*') {
+            run_folder(path).0
+        } else {
+            starts
+                .entry(path.parent())
+                .or_insert_with(|| run_folder(path).0)
+        };
+        let started_in = start
+            .ancestors()
+            .find(|dir| *known.entry(*dir).or_insert_with(|| is_project(dir)));
+        runs.push(ConfigRun::of(start, configured, started_in));
         groups
-            .entry((nearest(path, &mut known, is_project), loaders))
+            .entry((nearest(path, &mut known, is_project), started_in, loaders))
             .or_default()
             .push(index);
     }
@@ -331,17 +344,6 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     let chunks: Vec<Vec<usize>> = groups
         .into_values()
         .flat_map(|group| shared_by_size(&group, rayon::current_num_threads(), size))
-        .collect();
-    let mut folders = HashMap::new();
-    let runs: Vec<Option<ConfigRun>> = files
-        .iter()
-        .map(|(path, _)| {
-            let run = || ConfigRun::of(path);
-            if path.to_string_lossy().contains('*') {
-                return run();
-            }
-            folders.entry(path.parent()).or_insert_with(run).clone()
-        })
         .collect();
     let refused = Mutex::new(HashMap::new());
     let formatted: Vec<_> = chunks
@@ -361,57 +363,47 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ConfigRun {
-    started_in: PathBuf,
+struct ConfigRun<'a> {
+    project: Option<&'a Path>,
     config: PathBuf,
 }
 
-impl ConfigRun {
-    fn of(path: &Path) -> Option<Self> {
-        let started_in = run_folder(path).0;
-        let above = path.ancestors().skip(1).map(|dir| dir.join(CONFIG));
-        let beside = CONFIGS.iter().map(|name| started_in.join(name));
-        Some(Self {
-            started_in: started_in.to_path_buf(),
-            config: above.chain(beside).find(|config| config.is_file())?,
-        })
+impl<'a> ConfigRun<'a> {
+    fn of(start: &Path, configured: Option<&Path>, project: Option<&'a Path>) -> Option<Self> {
+        let above = configured.map(|dir| dir.join(CONFIG));
+        let mut beside = CONFIGS.iter().map(|name| start.join(name));
+        let config = above.or_else(|| beside.find(|config| config.is_file()))?;
+        Some(Self { project, config })
     }
 }
 
-fn format_unless_refused(
+fn format_unless_refused<'a>(
     files: &[Source<'_>],
-    runs: &[Option<ConfigRun>],
+    runs: &[Option<ConfigRun<'a>>],
     chunk: Vec<usize>,
-    refused: &Mutex<HashMap<ConfigRun, ConfigError>>,
+    refused: &Mutex<HashMap<ConfigRun<'a>, ConfigError>>,
 ) -> Vec<(usize, Result<Formatted>)> {
-    let known = |index: usize| {
-        let run = runs.get(index)?.as_ref()?;
-        let refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
-        refused.get(run).cloned()
-    };
-    let remember = |first: &Path, path: &Path, error: &ConfigError| {
-        let started_in = run_folder(first).0;
-        if run_folder(path).0 != started_in {
-            return;
-        }
-        let run = ConfigRun {
-            started_in: started_in.to_path_buf(),
-            config: error.path.clone(),
-        };
-        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
-        _ = refused.entry(run).or_insert_with(|| error.clone());
-    };
+    let lock = || refused.lock().unwrap_or_else(PoisonError::into_inner);
     let mut results = Vec::with_capacity(chunk.len());
     let mut asked = Vec::with_capacity(chunk.len());
     for index in chunk {
-        if let Some(error) = known(index) {
+        let run = runs.get(index).and_then(Option::as_ref);
+        if let Some(error) = run.and_then(|run| lock().get(run).cloned()) {
             results.push((index, Err(error.into())));
         } else if let Some(source) = files.get(index) {
-            asked.push((index, *source));
+            asked.push((index, run, *source));
         }
     }
-    let (indexes, sources): (Vec<usize>, Vec<Source<'_>>) = asked.into_iter().unzip();
-    results.extend(indexes.into_iter().zip(format_chunk(&sources, &remember)));
+    let sources: Vec<Source<'_>> = asked.iter().map(|(_, _, source)| *source).collect();
+    for ((index, run, _), result) in asked.into_iter().zip(format_chunk(&sources)) {
+        if let Err(error) = &result
+            && let Some(error) = error.downcast_ref::<ConfigError>()
+            && let Some(run) = run.filter(|run| run.config == error.path)
+        {
+            _ = lock().entry(run.clone()).or_insert_with(|| error.clone());
+        }
+        results.push((index, result));
+    }
     results
 }
 
@@ -446,13 +438,10 @@ enum Answer {
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(
-    files: &[Source<'_>],
-    remember: &(dyn Fn(&Path, &Path, &ConfigError) + Sync),
-) -> Results<Formatted> {
+fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
     let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
-    while let Some(rest @ [(first, _), ..]) = files.get(results.len()..) {
+    while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
         let answers = together(rest);
         if answers.is_empty() {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
@@ -473,11 +462,7 @@ fn format_chunk(
                     }),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
-                    Answer::Refused { config, reason } => {
-                        let error = refusal(config, reason);
-                        remember(first, path, &error);
-                        Err(error.into())
-                    }
+                    Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
         );
         if died && let Some((path, text)) = files.get(results.len()) {
@@ -824,8 +809,8 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, BATCH, CONFIGS, ConfigRun, argument, available, format, format_all, other_encoding,
-        shared_by_size, together,
+        Answer, BATCH, argument, available, format, format_all, other_encoding, shared_by_size,
+        together,
     };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
@@ -855,31 +840,6 @@ mod tests {
         let mut all = chunks.concat();
         all.sort_unstable();
         assert_eq!(all, many);
-    }
-
-    #[test]
-    fn a_refused_config_is_known_by_the_folder_that_starts_rubocop() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let run = |name: &str| ConfigRun::of(&root.join(name));
-        let expected = |started_in: &str, config: &str| {
-            Some(ConfigRun {
-                started_in: root.join(started_in),
-                config: root.join(config),
-            })
-        };
-        assert_eq!(run("lib/a.rb"), None);
-        for config in CONFIGS.iter().rev() {
-            write(root, config, "");
-            assert_eq!(run("lib/a.rb"), expected("", config));
-        }
-        write(root, "own/.rubocop.yml", "");
-        assert_eq!(run("own/b/a.rb"), expected("own", "own/.rubocop.yml"));
-        write(root, "own/repo/.git/HEAD", "");
-        assert_eq!(
-            run("own/repo/a.rb"),
-            expected("own/repo", "own/.rubocop.yml")
-        );
     }
 
     #[test]
