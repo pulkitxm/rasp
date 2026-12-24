@@ -252,7 +252,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         messy: ("Sources/cart.swift", "let size : Int = 1\n"),
         clean: ("Sources/clean.swift", "let count: Int = 1\n"),
-        broken: broken(&[("Sources/broken.swift", "func size( {\n")], FORMATTER),
+        broken: broken(&[("Sources/broken.swift", "func size( {\n")], EVERY),
         planted: Some(("swiftlint/colon", Level::Warn)),
         fixed: true,
         ..plain("swift")

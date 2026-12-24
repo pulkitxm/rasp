@@ -48,6 +48,7 @@ commands! {
     grep: "grep",
     files: "files",
     loc: "loc",
+    licenses: "licenses",
     hooks_install: "hooks install",
     hooks_uninstall: "hooks uninstall",
     hooks_run: "hooks run",
@@ -508,12 +509,13 @@ fn spell() {
     let repo = shop();
     drop(repo.rasp(&["spell"]).exits(0).out("no problems"));
     let typo = ["rec", "ieve"].concat();
-    repo.write("docs/note.md", format!("We {typo} mail.\n"));
+    let mail = " mail and the people of this shop read it on the same day.\n";
+    repo.write("docs/note.md", format!("We {typo}{mail}"));
     let run = repo.rasp(&["spell", "--format", "json"]).exits(1);
     let planted = ("docs/note.md".to_owned(), "typos".to_owned());
     assert_eq!(found(&run.json()), [planted], "{run}");
     drop(repo.rasp(&["spell", "--fix"]).exits(0));
-    assert_eq!(repo.read("docs/note.md"), "We receive mail.\n");
+    assert_eq!(repo.read("docs/note.md"), format!("We receive{mail}"));
 }
 
 fn schema() {
@@ -658,6 +660,11 @@ fn loc() {
     let repo = shop();
     let run = repo.rasp(&["loc", "--output", "json"]).exits(0);
     assert_eq!(run.json()["JavaScript"]["code"], 1, "{run}");
+}
+
+fn licenses() {
+    let run = Sandbox::new(&[]).rasp(&["licenses"]).exits(0);
+    assert!(run.stdout.contains("Apache License"), "{run}");
 }
 
 const HOOK: &str = "[hooks.pre-commit]\ncommands = [{ name = \"say\", run = \"echo ready\" }]\n";

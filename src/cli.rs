@@ -1338,7 +1338,11 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         {
             let path = if linted && target != path && tools::linter(&target) != tools::linter(&path)
             {
-                canonical.entry(&path).unwrap_or(path)
+                canonical
+                    .entry(&path)
+                    .ok()
+                    .filter(|entry| tools::linter(entry) == tools::linter(&path))
+                    .unwrap_or(path)
             } else {
                 target
             };

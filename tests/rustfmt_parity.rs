@@ -244,6 +244,25 @@ fn loses_an_attribute(before: &str, after: &str, reason: &str) -> bool {
         .any(|(attribute, times)| after.get(attribute).is_none_or(|left| left < times))
 }
 
+fn loses_a_conditional_import(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
+    let imports = |text: &str| {
+        text.split("#[cfg(")
+            .skip(1)
+            .filter_map(|rest| rest.split_once(")]\n"))
+            .filter_map(|(_, below)| below.strip_prefix("use ")?.split(';').next())
+            .filter(|import| {
+                import
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|word| word == token)
+            })
+            .count()
+    };
+    imports(before) > imports(after)
+}
+
 fn turns_a_fence_beside_a_condition_into_a_comment(
     before: &str,
     after: &str,
@@ -673,6 +692,7 @@ impl Found {
                 if got == text
                     && (rewrites_a_string(got, expected, reason)
                         || loses_an_attribute(got, expected, reason)
+                        || loses_a_conditional_import(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>
