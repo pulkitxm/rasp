@@ -200,12 +200,42 @@ fn ends_a_comment(cursor: &mut Cursor<'_>) -> Option<bool> {
     if (cursor.shift(), cursor.shift()) != ('/', '*') {
         return None;
     }
+    Some(goes_past_the_end(cursor))
+}
+
+fn goes_past_the_end(cursor: &mut Cursor<'_>) -> bool {
     loop {
         match cursor.shift() {
-            '\0' => return Some(false),
+            '\0' => return false,
             '*' if cursor.peek() == '/' => {
                 _ = cursor.shift();
-                return Some(true);
+                return true;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn closed_comment_or_code_of_mysql(cursor: &mut Cursor<'_>) -> bool {
+    if (cursor.shift(), cursor.shift()) != ('/', '*') {
+        return false;
+    }
+    let is_code = cursor.peek() == '!' || (cursor.peek(), cursor.peek_next()) == ('M', '!');
+    if !is_code {
+        return goes_past_the_end(cursor);
+    }
+    loop {
+        match (cursor.shift(), cursor.peek()) {
+            ('\0', _) => return false,
+            ('*', '/') => {
+                _ = cursor.shift();
+                return true;
+            }
+            ('/', '*') => {
+                _ = cursor.shift();
+                if !goes_past_the_end(cursor) {
+                    return false;
+                }
             }
             _ => {}
         }
@@ -232,6 +262,10 @@ fn end_comments_at_their_first_end(dialect: &mut Dialect) {
         }
         DialectKind::Sqlite => {
             dialect.patch_lexer_matchers(vec![flat("block_comment", closed_or_open_comment)]);
+        }
+        DialectKind::Mysql | DialectKind::Mariadb => {
+            let comment = flat("block_comment", closed_comment_or_code_of_mysql);
+            dialect.patch_lexer_matchers(vec![comment]);
         }
         _ => dialect.patch_lexer_matchers(vec![flat("block_comment", closed_comment)]),
     }

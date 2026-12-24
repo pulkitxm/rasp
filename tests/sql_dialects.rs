@@ -2299,6 +2299,26 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
 }
 
 #[test]
+fn a_task_of_a_pipeline_sees_the_signs_that_an_earlier_task_writes() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.one]\nstep = \"lint\"\n[tasks.write]\nrun = \"cp drizzle.txt drizzle.config.ts\"\ninputs = [\"drizzle.txt\"]\noutputs = [\"drizzle.config.ts\"]\n[tasks.two]\nstep = \"lint\"\ndeps = [\"write\"]\ninputs = [\"m/*.sql\"]\n[pipelines.all]\ntasks = [\"one\", \"two\"]\nparallel = 1\n",
+        ),
+        (
+            "drizzle.txt",
+            "export default { dialect: \"postgresql\", out: \"./m\" };\n",
+        ),
+        ("m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "all"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    let second = run();
+    assert!(stdout(&second).contains("two cached"), "{second:?}");
+}
+
+#[test]
 fn a_kept_result_of_a_pipeline_needs_no_signs_when_a_dialect_is_set() {
     let dir = project(&[
         (
@@ -2846,6 +2866,78 @@ fn many_files_around_a_file_speak_against_the_name_of_their_folder() {
 }
 
 #[test]
+fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() {
+    let postgres = "alter table a   alter column b type text using b::text;\nupdate a set b = 1 where b like '10\\%' escape '\\'; -- don't match others\n";
+    let sqlite = "SELECT   REPLACE(path, '\\', '/') AS p, datetime('now') AS n FROM files; -- the file's path\n";
+    let insert = "INSERT INTO t VALUES (1, 'windows uses \\', '0', '{\"a\": \"b\"}'), (2, 'c', 'd', 'e');\nSELECT a::text FROM t;\n";
+    let plain = "INSERT INTO paths (p) VALUES   ('C:\\temp\\') ON CONFLICT DO NOTHING; -- the user's folder\n";
+    let dir = project(&[
+        (
+            "prisma/migrations/migration_lock.toml",
+            "provider = \"postgresql\"\n",
+        ),
+        ("prisma/migrations/1/migration.sql", postgres),
+        ("db/postgres/a.sql", postgres),
+        ("sqlite/a.sql", sqlite),
+        ("other/a.sql", plain),
+        ("postgres/b.sql", insert),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    drop(rasp(dir.path(), &["fmt", "."]));
+    for (name, kept) in [
+        (
+            "db/postgres/a.sql",
+            "like '10\\%' escape '\\'; -- don't match others",
+        ),
+        ("sqlite/a.sql", "'\\', '/'"),
+        ("other/a.sql", "('C:\\temp\\') ON CONFLICT"),
+    ] {
+        let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert!(after.contains(kept), "{after}");
+    }
+}
+
+#[test]
+fn an_open_comment_passes_as_no_other_database() {
+    let function = "create function f1(a jsonb) returns trigger language plpgsql as $$ begin return new; end $$;\n";
+    let open = "/* files in db/*.sql */\nselect a::int from t;\ndrop table secrets;\n";
+    let mut files = vec![("a.sql".to_owned(), open)];
+    files.extend((1..7).map(|at| (format!("{at}.sql"), function)));
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let alone = "select a::int /* a /* b */ from t; /* c */\n";
+    for files in [files, vec![("a.sql", alone)]] {
+        let dir = project(&files);
+        let unread = unread(dir.path());
+        assert!(
+            unread.iter().any(|line| line.contains("a.sql")),
+            "{unread:?}"
+        );
+    }
+}
+
+#[test]
+fn a_column_without_a_type_and_a_bound_without_brackets_are_not_read() {
+    for (text, failing) in [
+        ("ALTER TABLE u ADD COLUMN IF NOT EXISTS emailtext;\n", 1),
+        ("ALTER TABLE u ADD COLUMN IF NOT EXISTS email text;\n", 0),
+        (
+            "CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN 5);\n",
+            1,
+        ),
+        (
+            "CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN (5), PARTITION p1 VALUES LESS THAN MAXVALUE);\n",
+            0,
+        ),
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), failing, "{text}");
+    }
+}
+
+#[test]
 fn a_collation_in_sqlite_is_read() {
     read_by(
         "sqlite",
@@ -3263,6 +3355,66 @@ fn a_driver_of_a_warehouse_counts_beside_that_of_the_database() {
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{driver}");
         let dir = project(&[("requirements.txt", "psycopg2==2.9\n"), ("q.sql", text)]);
         assert_eq!(unread(dir.path()).len(), 1, "{driver}");
+    }
+}
+
+#[test]
+fn a_word_in_a_manifest_is_no_driver() {
+    let text = "ALTER TABLE t DROP PRIMARY KEY;\n";
+    for (manifest, words) in [
+        ("pyproject.toml", "[project]\nkeywords = [\"duckdb\"]\n"),
+        ("pyproject.toml", "keywords = [\n  \"trino\",\n]\n"),
+        ("pyproject.toml", "[x]\nduckdb = [\"sqlglot[duckdb]>=2\"]\n"),
+        ("requirements.txt", "sqlglot[duckdb]\n"),
+        (
+            "package.json",
+            "{\"keywords\": [\"trino\", \"postgres\"]}\n",
+        ),
+    ] {
+        let dir = project(&[(manifest, words), ("q.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{words}");
+    }
+    let text = "SELECT * EXCLUDE (a) FROM t;\n";
+    for (manifest, driver) in [
+        ("requirements.txt", "duckdb\n"),
+        ("requirements.txt", "duckdb[all] >= 1.0 # note\n"),
+        ("pyproject.toml", "dependencies = [\"duckdb>=1.0\"]\n"),
+        ("pyproject.toml", "duckdb = \"^1.0\"\n"),
+        ("pyproject.toml", "duckdb = {version = \"1\"}\n"),
+        ("package.json", "{\"dependencies\": {\"duckdb\": \"^1\"}}\n"),
+        ("Cargo.toml", "[dependencies]\nduckdb = \"1\"\n"),
+    ] {
+        let dir = project(&[(manifest, driver), ("q.sql", text)]);
+        let note = note(dir.path());
+        assert!(
+            note.contains(&format!("duckdb for 1 file ({manifest})")),
+            "{driver}: {note}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_inside_the_code_of_a_mysql_comment_does_not_end_it() {
+    let trigger = "DELIMITER ;;\n/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER t1 BEFORE INSERT ON t FOR EACH ROW BEGIN\n  /* keep the time */\n  SET NEW.a = NOW();\nEND */;;\nDELIMITER ;\n";
+    let view = "SELECT 1;\n/*!50001 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let maria = "SELECT 1;\n/*M!100101 CREATE VIEW v AS SELECT a /* why */ FROM t */;\n";
+    let plain = "SELECT `a` FROM t /* a/*.b */ LIMIT 1;\n";
+    for config in ["", "[sql]\ndialect = \"mysql\"\n"] {
+        let dir = project(&[
+            ("rasp.toml", config),
+            ("mysql/a.sql", trigger),
+            ("mysql/b.sql", view),
+            ("mysql/c.sql", maria),
+            ("mysql/d.sql", plain),
+        ]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{config}");
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        drop(rasp(dir.path(), &["fmt", "."]));
+        let output = rasp(dir.path(), &["fmt", "--check", "."]);
+        assert_eq!(output.status.code(), Some(0), "{config}: {output:?}");
+        let after = std::fs::read_to_string(dir.path().join("mysql/a.sql")).unwrap();
+        assert!(after.contains("/* keep the time */\n"), "{after}");
+        assert!(after.contains("END */;;\n"), "{after}");
     }
 }
 

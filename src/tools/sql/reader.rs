@@ -26,6 +26,7 @@ struct Attempts<'a, T> {
     unchosen: Settings,
     is_set: bool,
     is_a_guess: bool,
+    leaves_a_comment_open: bool,
     reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
 }
@@ -155,7 +156,7 @@ impl<T> Attempts<'_, T> {
             }
         }
         let line = failed.line().unwrap_or(1);
-        let tries_others = !self.is_set && !failed.too_large;
+        let tries_others = !self.is_set && !failed.too_large && !self.leaves_a_comment_open;
         let has_signs = !signs.choices.is_empty();
         if tries_others
             && !has_signs
@@ -271,6 +272,8 @@ impl Reader<'_> {
             unchosen,
             is_set,
             is_a_guess: false,
+            leaves_a_comment_open: nests
+                && lexer::leaves_a_comment_open(text, DialectKind::Postgres),
             reasons: HashMap::new(),
             furthest: None,
         };

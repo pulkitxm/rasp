@@ -657,3 +657,46 @@ fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder()
         }
     }
 }
+
+#[test]
+fn a_clang_tidy_file_that_cannot_be_read_leaves_its_folder_unchecked() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    let source = "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n";
+    for rel in ["src/a.c", "broken/b.c"] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+    std::fs::write(root.join("broken/.clang-tidy"), "Checks: [\n").unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let rules: Vec<(&str, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            rules,
+            [("src/a.c", "clang-tidy/bugprone-sizeof-expression")],
+            "cached {cached}: {value}"
+        );
+        assert_eq!(value["summary"]["complete"], false, "{value}");
+        let failed = value["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{value}");
+        assert_eq!(
+            failed[0]["message"],
+            "clang-tidy could not lint broken/b.c: broken/.clang-tidy could not be read: Could not find closing ]!",
+            "{value}"
+        );
+    }
+}

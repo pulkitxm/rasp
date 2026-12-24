@@ -365,14 +365,45 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
             .map(|token| (token.start, token.text.len()))
     };
     let known: Vec<_> = strings(own).collect();
+    let comments: Vec<_> = Lexer::new(text, own)
+        .filter(|token| token.kind == Kind::Comment)
+        .map(|token| (token.start, token.start + token.text.len()))
+        .collect();
+    let ends_at_an_apostrophe = |(start, length): (usize, usize)| {
+        let end = start + length;
+        let at = comments.partition_point(|comment| comment.0 < end);
+        let before = at.checked_sub(1).and_then(|at| comments.get(at));
+        before.is_some_and(|comment| end <= comment.1)
+            && text
+                .get(end..)
+                .is_some_and(|rest| rest.starts_with(char::is_alphabetic))
+    };
     let ends_elsewhere = |(start, length): (usize, usize)| {
         known
             .binary_search_by_key(&start, |known| known.0)
             .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
     };
-    std::iter::once(flipped)
-        .chain(others)
-        .any(|other| is_whole(text, other) && strings(other).any(ends_elsewhere))
+    std::iter::once(flipped).chain(others).any(|other| {
+        is_whole(text, other)
+            && strings(other).any(ends_elsewhere)
+            && !strings(other).any(ends_at_an_apostrophe)
+            && !squeezes_a_word_between_strings(text, other)
+    })
+}
+
+fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
+    let mut end_of_string = None;
+    let mut end_of_word = None;
+    Lexer::new(text, syntax).any(|token| {
+        let end = Some(token.start + token.text.len());
+        let is_string = token.kind == Kind::Quoted;
+        let is_word = token.text.starts_with(char::is_alphanumeric);
+        let is_squeezed = is_string && end_of_word == Some(token.start);
+        let follows_a_string = end_of_string == Some(token.start);
+        end_of_word = end.filter(|_| !is_string && is_word && follows_a_string);
+        end_of_string = end.filter(|_| is_string);
+        is_squeezed
+    })
 }
 
 fn is_whole(text: &str, syntax: Syntax) -> bool {
@@ -653,9 +684,27 @@ impl<'a> Lexer<'a> {
         self.after(open + 1 + mark.len_utf8(), &format!("{close}'"))
     }
 
+    fn is_code_of_mysql(&self, open: usize) -> bool {
+        matches!(
+            self.syntax.dialect,
+            DialectKind::Mysql | DialectKind::Mariadb
+        ) && (self.starts(open, "/*!") || self.starts(open, "/*M!"))
+    }
+
     fn comment_end(&self, open: usize) -> usize {
         if !self.syntax.nests_comments() {
-            return self.after(open + 2, "*/");
+            let mut at = open + 2;
+            while self.is_code_of_mysql(open) {
+                let inner = self.after(at, "/*");
+                if inner == usize::MAX || inner > self.after(at, "*/") {
+                    break;
+                }
+                at = self.after(inner, "*/");
+                if at == usize::MAX {
+                    return at;
+                }
+            }
+            return self.after(at, "*/");
         }
         let bytes = self.text.as_bytes();
         let mut depth = 1_usize;

@@ -502,7 +502,7 @@ impl Folder<'_> {
             .flat_map(|(path, text)| {
                 known
                     .iter()
-                    .filter(|(name, _)| has_word(text, name))
+                    .filter(|(name, _)| depends_on(text, name))
                     .map(move |(_, dialect)| (*dialect, path.clone()))
             })
             .collect();
@@ -728,13 +728,45 @@ const JVM_DRIVERS: &[(&str, DialectKind)] = &[
     ("snowflake-jdbc", DialectKind::Snowflake),
 ];
 
-fn has_word(text: &str, word: &str) -> bool {
+const PLAIN_WORDS: &[&str] = &["duckdb", "trino"];
+
+fn depends_on(text: &str, name: &str) -> bool {
     let is_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '-');
-    text.match_indices(word).any(|(at, _)| {
+    let is_quoted = name.starts_with(['"', '\'']);
+    text.match_indices(name).any(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
-        let after = text.get(at + word.len()..).unwrap_or_default();
-        !before.ends_with(is_name) && !after.starts_with(is_name)
+        let after = text.get(at + name.len()..).unwrap_or_default();
+        if before.ends_with(is_name) || after.starts_with(is_name) {
+            return false;
+        }
+        if is_quoted {
+            let before = before.trim_end().trim_end_matches('(').trim_end();
+            return after.trim_start().starts_with(':') || before.ends_with("gem");
+        }
+        !PLAIN_WORDS.contains(&name) || has_a_version(before, after)
     })
+}
+
+fn has_a_version(before: &str, after: &str) -> bool {
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    let is_first = line.trim().is_empty();
+    if !is_first && !line.ends_with(['"', '\'']) {
+        return false;
+    }
+    let extras = after
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'));
+    let after = extras.map_or(after, |(_, rest)| rest);
+    let rest = after.lines().next().unwrap_or_default().trim_start();
+    if is_first && (rest.is_empty() || rest.starts_with(['#', ';'])) {
+        return true;
+    }
+    let rest = rest.trim_start_matches(['"', '\'']).trim_start();
+    let is_sign = |letter: char| "=<>~!:^ \"'".contains(letter);
+    let version = rest.trim_start_matches(is_sign);
+    let is_given = version.starts_with(|first: char| first.is_ascii_digit() || first == '*')
+        || rest.starts_with('=') && version.starts_with('{');
+    rest.starts_with('@') || rest.starts_with(is_sign) && is_given
 }
 
 const SETTINGS: [&str; 3] = ["base.py", "common.py", "production.py"];
