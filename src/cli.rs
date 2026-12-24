@@ -931,6 +931,9 @@ fn prepare(mode: python::Mode, raw: Vec<OsString>) -> Result<Prepared> {
     let setup = setup(raw, Gone::Format)?;
     let first = python::parse(mode, &setup.extras.rest, &setup.overrides)
         .unwrap_or_else(|error| error.exit());
+    if first.stdin {
+        refuse_scope(&setup.extras)?;
+    }
     prepare_parsed(mode, setup, first)
 }
 
@@ -1063,6 +1066,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
     let ruff = match ruff {
         Ok(python) if python.stdin => return lint_input(setup, python, to_file),
+        Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
     if !setup.config.files.vendored {
@@ -1148,6 +1152,19 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     finish_lint(setup, ruff, script, to_file)
 }
 
+fn names_input(args: &[OsString]) -> bool {
+    args.iter()
+        .filter_map(|arg| arg.to_str())
+        .any(|arg| arg == "-" || arg.starts_with("--stdin-file"))
+}
+
+fn refuse_scope(extras: &Extras) -> Result<()> {
+    if extras.scoped() {
+        bail!("--staged, --changed and --affected choose files, so they do not work with stdin");
+    }
+    Ok(())
+}
+
 fn lint_input(
     mut setup: Setup,
     python: python::Invocation,
@@ -1156,13 +1173,16 @@ fn lint_input(
     if let Some(path) = &python.stdin_name
         && !is_python_input(path, python::Mode::Check)
         && is_other_language(path)
+        && !python.maps(path)?
     {
         bail!(
             "{} was not checked: rasp lint reads only Python from stdin",
             path.display()
         );
     }
+    refuse_scope(&setup.extras)?;
     setup.stdin = true;
+    setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)
 }
 
@@ -1885,8 +1905,7 @@ fn finish_lint(
     to_file: Option<(PathBuf, Format)>,
 ) -> Result<ExitCode> {
     let mut unreadable = setup.unreadable.clone();
-    unreadable
-        .retain(|config| config.holds_python && ruff.as_ref().is_some_and(|python| !python.stdin));
+    unreadable.retain(|config| config.holds_python && ruff.is_some());
     let root = setup.root.clone();
     let code = lint_with(setup, ruff, script, to_file)?;
     if unreadable.is_empty() {
@@ -2166,8 +2185,15 @@ fn python_targets(
 }
 
 fn is_python_input(path: &Path, mode: python::Mode) -> bool {
-    let lower = path.with_extension(path.extension().unwrap_or_default().to_ascii_lowercase());
-    python::is_python(path) || is_python_file(&lower, mode)
+    let is_shouted = path.extension().is_some_and(|ext| {
+        ["py", "pyi", "pyw"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    });
+    is_shouted
+        || python::is_python(path)
+        || python::is_named(path, mode)
+        || (!path.starts_with("/dev") && path.is_file() && python_script(path))
 }
 
 fn is_python_file(path: &Path, mode: python::Mode) -> bool {
@@ -2184,7 +2210,7 @@ fn is_other_language(path: &Path) -> bool {
 }
 
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() || path.starts_with("/dev") || !path.is_file() {
+    if path.extension().is_some() {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else {
@@ -2348,8 +2374,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if let Some(path) = &flags.stdin_filepath {
         rest.retain(|arg| arg != "-");
         if cfg!(feature = "python") {
-            rest.insert(0, path.as_os_str().to_owned());
-            rest.insert(0, "--stdin-filename".into());
+            let mut name = OsString::from("--stdin-filename=");
+            name.push(path);
+            rest.insert(0, name);
         }
     }
     if flags.no_config {

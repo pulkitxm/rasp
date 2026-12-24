@@ -607,9 +607,24 @@ fn format_command(
     ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)
 }
 
+fn check_config(
+    check_args: &[OsString],
+    overrides: &[String],
+) -> Result<ruff::args::ConfigArguments> {
+    let matches = matches(Mode::Check, check_args, overrides)?;
+    let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
+    let sub = matches
+        .subcommand_matches(Mode::Check.subcommand())
+        .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
+    ruff::args::CheckCommand::from_arg_matches(sub)?.config_arguments(global)
+}
+
 impl Invocation {
     pub(crate) fn maps(&self, path: &Path) -> Result<bool> {
-        let (_, config) = format_command(&self.user_args, &self.overrides)?;
+        let config = match self.mode {
+            Mode::Format => format_command(&self.user_args, &self.overrides)?.1,
+            Mode::Check => check_config(&self.user_args, &self.overrides)?,
+        };
         let project = ruff::resolve::resolve(&config, Some(path))?;
         Ok(path.extension().is_some_and(|ext| {
             project

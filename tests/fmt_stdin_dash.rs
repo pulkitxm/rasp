@@ -311,3 +311,164 @@ fn lint_from_stdin_checks_only_the_input_and_changes_no_file() {
         script
     );
 }
+
+#[test]
+fn a_flag_that_chooses_files_is_refused_with_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let other = "import os\nx  =  1\n";
+    std::fs::write(dir.path().join("other.py"), other).unwrap();
+    assert!(
+        Command::new("git")
+            .args(["add", "other.py"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (command, args) in [
+        ("lint", vec!["--staged", "--fix", "-"]),
+        ("lint", vec!["--staged", "--stdin-filename", "a.py", "-"]),
+        ("fmt", vec!["--staged", "-"]),
+        ("fmt", vec!["--staged", "--stdin-filepath", "a.py"]),
+        ("fmt", vec!["--staged", "--stdin-filepath", "a.md"]),
+    ] {
+        let out = rasp(command, dir.path(), &args, "import sys\n");
+        assert_eq!(out.status.code(), Some(2), "{command} {args:?}: {out:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("other.py")).unwrap(),
+            other
+        );
+    }
+}
+
+#[test]
+fn a_wrong_flag_beside_stdin_is_named_and_changes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = "var a = 1;\ndebugger;\n";
+    std::fs::write(dir.path().join("a.js"), script).unwrap();
+    let args = ["--fix", "--line-length", "wide", "--stdin-filename", "a.py"];
+    let out = rasp("lint", dir.path(), &args, "import os\n");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--line-length"),
+        "{out:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.js")).unwrap(),
+        script
+    );
+}
+
+#[test]
+fn a_notebook_with_a_shouted_extension_is_never_read_as_a_script() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "{\"cells\": [], \"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 5}\n";
+    let out = fmt(dir.path(), &["--stdin-filepath", "N.IPYNB"], source);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+}
+
+#[test]
+fn a_mapping_in_the_config_of_a_parent_folder_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "extension = { bzl = \"python\", md = \"python\" }\n",
+    )
+    .unwrap();
+    let out = fmt(&sub, &["--stdin-filepath", "a.bzl", "-"], "x  =  'a'\n");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"x = \"a\"\n");
+    for name in ["a.bzl", "a.md"] {
+        let args = ["--select", "F", "--stdin-filename", name, "-"];
+        let out = rasp("lint", &sub, &args, "import os\n");
+        assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
+    }
+}
+
+#[test]
+fn a_path_that_begins_with_a_dash_is_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = fmt(dir.path(), &["--stdin-filepath=-notes.md"], "*  a\n");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"- a\n");
+}
+
+#[test]
+fn a_broken_config_elsewhere_does_not_touch_a_report_on_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("bad");
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(bad.join("ruff.toml"), "line-length = \"wide\"\n").unwrap();
+    std::fs::write(bad.join("b.py"), "x = 1\n").unwrap();
+    let args = ["-o", "r.json", "--stdin-filename", "a.py", "-"];
+    let out = rasp("lint", dir.path(), &args, "x = 1\n");
+    assert!(out.status.success(), "{out:?}");
+    let report = std::fs::read_to_string(dir.path().join("r.json")).unwrap();
+    assert!(!report.contains("bad/ruff.toml"), "{report}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_named_stream_is_still_linted_and_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "#!/usr/bin/env python3\nimport os\nx  =  1\n";
+    let script = dir.path().join("manage");
+    std::fs::write(&script, source).unwrap();
+    for args in [
+        vec!["lint", "/dev/stdin"],
+        vec!["fmt", "--check", "/dev/stdin"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(&args)
+            .current_dir(dir.path())
+            .stdin(std::fs::File::open(&script).unwrap())
+            .output()
+            .unwrap();
+        assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
+    }
+}
+
+#[test]
+fn the_config_of_a_parent_folder_applies_to_stdin_as_it_does_to_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "[format]\nquote-style = \"single\"\n[lint]\nselect = [\"F\"]\nignore = [\"F401\"]\n",
+    )
+    .unwrap();
+    let source = "import os\n\nx = \"a\"\n";
+    for name in ["a.py", "./a.py", "../sub/a.py"] {
+        let out = fmt(&sub, &["--stdin-filepath", name], source);
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "import os\n\nx = 'a'\n",
+            "{name}"
+        );
+        let out = rasp("lint", &sub, &["--stdin-filename", name], source);
+        assert!(out.status.success(), "{name}: {out:?}");
+    }
+    std::fs::write(sub.join("a.py"), source).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "a.py"])
+        .current_dir(&sub)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::read_to_string(sub.join("a.py")).unwrap(),
+        "import os\n\nx = 'a'\n"
+    );
+}

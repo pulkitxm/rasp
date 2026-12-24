@@ -2133,3 +2133,11 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## Python: stdin follows the config of a parent folder
+
+`ruff format --stdin-filename a.py` looks for a config only in the folder it
+runs in when the name is relative. A `ruff.toml` one folder up is skipped
+without a word, while `ruff format a.py` in the same folder follows it. An
+editor that sends the file through stdin then writes other code than the
+command line does. rasp uses the config of the parent folder in both cases.

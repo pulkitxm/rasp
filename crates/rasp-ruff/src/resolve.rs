@@ -57,7 +57,9 @@ pub fn resolve(
     // `PyprojectDiscoveryStrategy::Hierarchical`, we'll end up finding the "closest"
     // `pyproject.toml` file for every Python file later on, so these act as the
     // "default" settings.)
-    if let Some(pyproject) = pyproject::find_settings_toml(stdin_filename.unwrap_or(&cwd))? {
+    if let Some(pyproject) = pyproject::find_settings_toml(
+        stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path)),
+    )? {
         debug!(
             "Using configuration file (via parent) at: {}",
             pyproject.display()
