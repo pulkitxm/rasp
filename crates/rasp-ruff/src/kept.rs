@@ -153,6 +153,9 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
             "a comment behind the opening bracket of a loop target, move it above the loop",
         );
     }
+    if comments_behind(&output, b"await", |_| true) && statements(&output).is_none() {
+        return Err("a comment between await and its value, move it above the statement");
+    }
     let output = with_source_gaps(source, output);
     accepted(&output)?;
     Ok(output)

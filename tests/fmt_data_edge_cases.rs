@@ -379,3 +379,19 @@ fn a_python_comment_beside_a_plain_conversion_is_formatted() {
         ],
     );
 }
+
+#[cfg(feature = "python")]
+#[test]
+fn python_comments_behind_await_never_break_the_statement() {
+    refuses(
+        "a.py",
+        &["async def f():\n    t = (await  # c\n    (g()))\n"],
+    );
+    assert!(
+        run(
+            "a.py",
+            "async def f():\n    # await\n    t = await g()  # c\n"
+        )
+        .0
+    );
+}
