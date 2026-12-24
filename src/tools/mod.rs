@@ -479,7 +479,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if kotlin::is_kotlin(name) {
         return Some(Linter::Ktlint);
     }
-    if dart::is_dart(name) {
+    if dart::is_dart(name) || dart::is_dart_config(name) {
         return Some(Linter::Dart);
     }
     if rust::is_rust(name) {
@@ -1062,6 +1062,9 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
+    if !configured(config, "dart/include_file_not_found") {
+        warnings.extend(dart::uninstalled_rules(root, &mut found));
+    }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
@@ -1230,6 +1233,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
             });
     })
     .filter(|path| actions::is_workflow(path));
+    let named = roots.to_vec();
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
             entry.file_name() != ".git"
@@ -1239,6 +1243,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                     || !engine::is_vendored(entry.path()))
         });
     })
+    .filter(move |path| !dart::is_left_out(&named, path))
     .chain(workflows)
 }
 
