@@ -1,0 +1,165 @@
+{
+ "category": "kotlin",
+ "language": "Kotlin",
+ "stars": 11979,
+ "url": "https://github.com/coil-kt/coil",
+ "commit": "7a0dd412e27f452c515b10679bcc3c6feb4b6465",
+ "group": 1,
+ "name": "coil-kt/coil",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "editorconfig": [
+    ".editorconfig"
+   ],
+   "ktlint": [
+    "build.gradle.kts [ktlint]"
+   ],
+   "spotless": [
+    "build.gradle.kts [spotless]"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 8,
+   "steps": 36,
+   "quality_steps": 1,
+   "setup_steps": 9,
+   "install_steps": 0,
+   "tools": {
+    "ktlint": 1
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 30,
+   "debug-leftovers": 1,
+   "no-em-dash": 1
+  },
+  "lint": {
+   "links/missing-file": 10,
+   "links/missing-fragment": 1,
+   "swiftlint/type_name": 1
+  },
+  "deadcode": {},
+  "fmt": {
+   "files": 66,
+   "rewritten": 36
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.1,
+    "peak_rss_mb": 20.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 0.433,
+    "peak_rss_mb": 35.5,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 0.324,
+    "peak_rss_mb": 37.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.433,
+    "peak_rss_mb": 59.8,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.548,
+    "peak_rss_mb": 51.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.148,
+    "peak_rss_mb": 107.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.033,
+    "peak_rss_mb": 11.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.05,
+    "peak_rss_mb": 14.4,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.026,
+    "peak_rss_mb": 16.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.082,
+    "peak_rss_mb": 20.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.282,
+    "peak_rss_mb": 35.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.14,
+    "peak_rss_mb": 34.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.166,
+    "peak_rss_mb": 29.1,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 66,
+   "rewritten": 36,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
