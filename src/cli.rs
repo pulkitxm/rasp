@@ -2413,12 +2413,19 @@ fn without_too_deep(
 }
 
 fn blocks_by_home(prepared: &Prepared) -> Result<python::Discovered> {
-    let all = python::parse(
-        python::Mode::Format,
-        &prepared.ruff_args,
-        &prepared.overrides,
-    )?;
-    let Some(parts) = prepared.homes().split(python::Mode::Format, &all)? else {
+    let parsed;
+    let all = match &prepared.invocation {
+        Some(first) if first.user_args == prepared.ruff_args => first,
+        _ => {
+            parsed = python::parse(
+                python::Mode::Format,
+                &prepared.ruff_args,
+                &prepared.overrides,
+            )?;
+            &parsed
+        }
+    };
+    let Some(parts) = prepared.homes().split(python::Mode::Format, all)? else {
         return Ok(python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default());
     };
     let mut found = python::Discovered::default();

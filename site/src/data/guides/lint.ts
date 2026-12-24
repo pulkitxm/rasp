@@ -270,7 +270,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.terraform]`",
-              "`config` names a tflint config. The default is `.tflint.hcl` in the project root.",
+              "`config` names a tflint config. The default is `.tflint.hcl` in the package, or else in the nearest folder above it.",
             ],
             [
               "`[lint.links]`",

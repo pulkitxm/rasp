@@ -509,6 +509,16 @@ todo-comments = "warn"`}</code></pre>
     for that run. A <code>rasp.toml</code> inside a folder that the config above
     it excludes is never read, so test fixtures can hold broken configs.
   </p>
+  <p>
+    Paths in <code>[lint]</code>, such as <code>config</code> of{" "}
+    <code>[lint.java]</code> or <code>per-file-ignores</code> of{" "}
+    <code>[lint.python]</code>, start from the folder of the{" "}
+    <code>rasp.toml</code> that holds them. A linter's own config, such as{" "}
+    <code>checkstyle.xml</code>, <code>.tflint.hcl</code> or{" "}
+    <code>.swiftlint.yml</code>, comes from the package, or else from the
+    nearest folder above it that has one, up to the git root or a config with{" "}
+    <code>root = true</code>.
+  </p>
   <h3 id="per-run">What comes from the folder you run in</h3>
   <p>
     Rule and format settings follow each file. Settings for the run as a whole

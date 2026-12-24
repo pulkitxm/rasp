@@ -703,7 +703,27 @@ pub(crate) fn without_parents(path: &Path) -> PathBuf {
     clean
 }
 
+pub(crate) fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+    let rest = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .strip_prefix(root.as_os_str().as_encoded_bytes())?
+        .strip_prefix(b"/")?;
+    let plain = !rest.is_empty()
+        && !rest.starts_with(b"/")
+        && !rest.starts_with(b"./")
+        && !rest.ends_with(b"/")
+        && !rest.ends_with(b"/.")
+        && rest != b".";
+    std::str::from_utf8(rest).ok().filter(|_| plain)
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
+    if cfg!(unix)
+        && let Some(rel) = below(root, path)
+    {
+        return rel.to_owned();
+    }
     let rel = path
         .strip_prefix(root)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
@@ -922,10 +942,15 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         .flat_map_iter(|(scope, path, state)| {
             let home = &scope.group.home;
             let rel = home.rel(path);
+            let slot = if home.base.as_os_str() == request.root.as_os_str() {
+                Cow::Borrowed(rel.as_str())
+            } else {
+                Cow::Owned(relative(request.root, path))
+            };
             let result = cached_check(
                 &scope.results,
                 (path, state),
-                (&relative(request.root, path), &rel),
+                (&slot, &rel),
                 &scope.plan,
                 request.fix,
             );

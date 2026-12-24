@@ -905,6 +905,11 @@ fn paths_in_the_python_lint_settings_match_from_the_folder_of_their_config() {
     ) {
         assert_eq!(code, Some(0), "{shown}");
     }
+    std::fs::write(
+        repo.root.join("p [1]/rasp.toml"),
+        "[lint.python.lint]\nselect = [\"F\"]\nper-file-ignores = { \"tests/*.py\" = [\"F401\"] }\n",
+    )
+    .unwrap();
     std::fs::write(repo.root.join("p [1]/other.py"), UNUSED).unwrap();
     for (code, shown) in codes(&repo, &[("", &["lint"]), ("p [1]", &["lint"])]) {
         assert_eq!(code, Some(1), "{shown}");

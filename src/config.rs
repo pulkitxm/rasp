@@ -561,7 +561,7 @@ impl Tree {
         };
         let own = FILE_NAMES
             .iter()
-            .map(|name| dir.join(name))
+            .map(|name| beside(dir, name))
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, &file, above.as_deref()) => {
@@ -591,7 +591,8 @@ impl Tree {
     }
 
     fn inside(&self, dir: &Path) -> bool {
-        dir != self.root && dir.starts_with(&self.root)
+        crate::engine::below(&self.root, dir).is_some()
+            || (dir != self.root && dir.starts_with(&self.root))
     }
 
     fn beside_or_inside(&self, dir: &Path) -> bool {
@@ -677,6 +678,20 @@ impl Tree {
     }
 }
 
+fn beside(dir: &Path, name: &str) -> PathBuf {
+    let dir = dir.as_os_str();
+    let mut path = OsString::with_capacity(dir.len() + name.len() + 1);
+    path.push(dir);
+    if !dir
+        .as_encoded_bytes()
+        .ends_with(std::path::MAIN_SEPARATOR_STR.as_bytes())
+    {
+        path.push(std::path::MAIN_SEPARATOR_STR);
+    }
+    path.push(name);
+    path.into()
+}
+
 fn glob_prefix(base: &Path, dir: &Path) -> String {
     let Ok(rel) = dir.strip_prefix(base) else {
         return String::new();
@@ -759,20 +774,29 @@ fn anchor_tools(table: &mut toml::Table, dir: &Path) {
     } else {
         literal_glob(&base)
     };
+    for section in ["lint", "format"] {
+        if let Some(toml::Value::Table(section)) = python.get_mut(section) {
+            anchor_ruff(section, &base);
+        }
+    }
+    anchor_ruff(python, &base);
+}
+
+fn anchor_ruff(python: &mut toml::Table, base: &str) {
     for key in RUFF_PATHS {
         let anywhere = !matches!(*key, "src" | "namespace-packages");
         match python.get_mut(*key) {
             Some(toml::Value::Array(patterns)) => {
                 for pattern in patterns {
                     if let toml::Value::String(text) = pattern {
-                        *text = ruff_pattern(&base, text, anywhere);
+                        *text = ruff_pattern(base, text, anywhere);
                     }
                 }
             }
             Some(toml::Value::Table(rules)) => {
                 *rules = std::mem::take(rules)
                     .into_iter()
-                    .map(|(pattern, rule)| (ruff_pattern(&base, &pattern, anywhere), rule))
+                    .map(|(pattern, rule)| (ruff_pattern(base, &pattern, anywhere), rule))
                     .collect();
             }
             _ => {}
