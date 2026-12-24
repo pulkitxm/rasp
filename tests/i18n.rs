@@ -330,7 +330,10 @@ fn a_configured_locale_without_a_file_is_not_reported_as_translated() {
     let out = rasp(d, &["i18n", "check", "--no-usage"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("unknown locale fr; found de, en"), "{stderr}");
+    assert!(
+        stderr.contains("unknown locale fr; found de, en"),
+        "{stderr}"
+    );
     drop(code(
         d,
         &["i18n", "check", "--no-usage", "--locale", "de"],

@@ -53,13 +53,13 @@ const fn broken(
 
 const REACT: &[(&str, &str)] = &[(
     "package.json",
-    "{ \"name\": \"cart\", \"private\": true, \"dependencies\": { \"react\": \"19.0.0\" } }\n",
+    "{\n  \"name\": \"cart\",\n  \"private\": true,\n  \"dependencies\": {\n    \"react\": \"19.0.0\"\n  }\n}\n",
 )];
 
 const NEXT: &[(&str, &str)] = &[
     (
         "package.json",
-        "{ \"name\": \"shop\", \"private\": true, \"dependencies\": { \"next\": \"16.0.0\", \"react\": \"19.0.0\" } }\n",
+        "{\n  \"name\": \"shop\",\n  \"private\": true,\n  \"dependencies\": {\n    \"next\": \"16.0.0\",\n    \"react\": \"19.0.0\"\n  }\n}\n",
     ),
     (
         "app/layout.tsx",
@@ -87,14 +87,14 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         messy: (
             "src/cart.js",
-            "export function total( prices ) {\n  debugger\n  return !!!prices.length\n}\n",
+            "function total( prices ) {\n  return prices.length\n}\nexport { total as total }\n",
         ),
         clean: (
             "src/clean.js",
             "export function total(prices) {\n  return prices.length;\n}\n",
         ),
         broken: broken(&[("src/broken.js", "export function total( {\n")], EVERY),
-        planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
+        planted: Some(("oxlint/eslint/no-useless-rename", Level::Warn)),
         fixed: true,
         ..plain("javascript")
     },
@@ -103,7 +103,6 @@ pub(crate) const LANGUAGES: &[Language] = &[
         clean: ("src/clean.ts", "export const size: number = 1;\n"),
         broken: broken(&[("src/broken.ts", "export const size: = ;\n")], EVERY),
         planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
-        fixed: true,
         ..plain("typescript")
     },
     Language {
@@ -124,7 +123,6 @@ pub(crate) const LANGUAGES: &[Language] = &[
             EVERY,
         ),
         planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
-        fixed: true,
         ..plain("react")
     },
     Language {
@@ -145,7 +143,6 @@ pub(crate) const LANGUAGES: &[Language] = &[
             EVERY,
         ),
         planted: Some(("oxlint/eslint/no-debugger", Level::Warn)),
-        fixed: true,
         ..plain("next")
     },
     Language {
@@ -246,10 +243,13 @@ pub(crate) const LANGUAGES: &[Language] = &[
         ..plain("c")
     },
     Language {
-        messy: ("bin/cart.sh", "#!/bin/sh\nif true; then\n   echo $1\nfi\n"),
+        messy: (
+            "bin/cart.sh",
+            "#!/bin/sh\nif true; then\n   day=`date`\n   echo \"$day\"\nfi\n",
+        ),
         clean: ("bin/clean.sh", "#!/bin/sh\necho \"$1\"\n"),
         broken: broken(&[("bin/broken.sh", "#!/bin/sh\nif true; then\n")], EVERY),
-        planted: Some(("shellcheck/SC2086", Level::Warn)),
+        planted: Some(("shellcheck/SC2006", Level::Warn)),
         fixed: true,
         ..plain("shell")
     },

@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -800,12 +800,6 @@ struct Extras {
     rest: Vec<OsString>,
 }
 
-impl Extras {
-    const fn scoped(&self) -> bool {
-        self.staged || self.changed.is_some() || self.affected.is_some()
-    }
-}
-
 fn optional_ref(args: &mut std::iter::Peekable<std::vec::IntoIter<OsString>>) -> String {
     args.next_if(|next| next.to_str().is_some_and(|text| !text.starts_with('-')))
         .and_then(|next| next.into_string().ok())
@@ -1091,10 +1085,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, None) => &[],
     };
     let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
-    let nothing_given =
-        !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
-    let left_to_oxlint = nothing_given
-        || setup.flag("--no-error-on-unmatched-pattern")
+    let left_to_oxlint = setup.flag("--no-error-on-unmatched-pattern")
         || script.as_ref().is_some_and(oxlint::Invocation::standalone);
     if let Some(path) = given
         .iter()
@@ -1191,7 +1182,17 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
 
 struct Scan {
     external: Vec<PathBuf>,
-    checked: usize,
+    checked: Vec<PathBuf>,
+}
+
+impl Scan {
+    fn before_fixes(&self, setup: &Setup) -> HashMap<PathBuf, u128> {
+        if setup.flag("--fix") {
+            tools::digests(&self.checked)
+        } else {
+            HashMap::new()
+        }
+    }
 }
 
 fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
@@ -1233,7 +1234,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: checked.into_iter().collect(),
     })
 }
 
@@ -1540,6 +1541,7 @@ fn merged_lint(
     let started = std::time::Instant::now();
     let scan = scan(setup, ruff.is_some(), script.is_some())?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
+    let before = scan.before_fixes(setup);
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -1557,7 +1559,8 @@ fn merged_lint(
     found.failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.len(),
+        files_fixed: tools::changed_since(&before),
         duration: started.elapsed(),
         failed: found.failed,
         ..engine::Outcome::default()
@@ -1629,6 +1632,7 @@ fn lint_to_file(
     let (python, scripts) = languages(&lint_targets(setup));
     let scan = scan(setup, python, scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
+    let before = scan.before_fixes(setup);
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut found = match reports.outcome(setup) {
@@ -1641,7 +1645,8 @@ fn lint_to_file(
     found.failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.len(),
+        files_fixed: tools::changed_since(&before),
         duration: started.elapsed(),
         failed: found.failed,
         ..engine::Outcome::default()
@@ -1929,7 +1934,7 @@ fn lint_with(
         ))
     .then(|| {
         let (python, scripts) = languages(&lint_targets(&setup));
-        scan(&setup, python, scripts).map(|scan| scan.checked)
+        scan(&setup, python, scripts).map(|scan| scan.checked.len())
     })
     .transpose()?;
     let mut codes = vec![external];

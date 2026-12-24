@@ -612,10 +612,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Left(format!("skipped: {rel} ({stopped})")),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 

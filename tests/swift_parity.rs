@@ -108,6 +108,10 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    found(&output)
+}
+
+fn found(output: &std::process::Output) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -185,7 +189,9 @@ fn a_file_that_crashes_swiftlint_keeps_the_other_files_findings() {
     let nested = format!("let deep = {}{}\n", "[".repeat(20000), "]".repeat(20000));
     std::fs::write(root.join("Sources/App/Deep.swift"), nested).unwrap();
     for _ in 0..2 {
-        assert_eq!(rasp_findings(&root), want);
+        let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(found(&output), want);
         let report = rasp_report(&root);
         assert_eq!(report["summary"]["complete"], false, "{report}");
         let failed = report["failed"].as_array().unwrap();

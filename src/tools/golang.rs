@@ -91,6 +91,7 @@ fn go_command(go: &Path, module: &Path, online: bool) -> Command {
 }
 
 const COMPILE: &str = "govet/compile";
+const TIDY: &str = "gomod/tidy";
 
 #[derive(Default)]
 struct VetOutput {
@@ -292,7 +293,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         );
     }
     Ok(Some(Found {
-        rule: "gomod/tidy".to_owned(),
+        rule: TIDY.to_owned(),
         severity: Severity::Error,
         path: crate::engine::relative(root, &module.join("go.mod")),
         line: 1,
@@ -370,10 +371,19 @@ fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
         .collect()
 }
 
+fn relative(root: &Path, files: &[PathBuf]) -> HashSet<String> {
+    files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect()
+}
+
 fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
+    let wanted = relative(root, files);
     package_dirs(files)
         .into_par_iter()
         .flat_map_iter(|dir| vet_package(root, dir))
+        .filter(|found| wanted.contains(&found.path))
         .collect()
 }
 
@@ -399,15 +409,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     if !vetted && !failures.is_empty() {
         return Err(failures.swap_remove(0).1);
     }
+    let wanted = relative(root, files);
     let mut seen = HashSet::new();
     found.retain(|found| {
-        found.rule != COMPILE
-            || seen.insert((
-                found.path.clone(),
-                found.line,
-                found.column,
-                found.message.clone(),
-            ))
+        if found.rule != COMPILE {
+            return found.rule == TIDY || wanted.contains(&found.path);
+        }
+        seen.insert((
+            found.path.clone(),
+            found.line,
+            found.column,
+            found.message.clone(),
+        ))
     });
     let mut linted = Linted::from(found);
     linted.failed = failures

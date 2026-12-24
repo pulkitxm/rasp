@@ -1,0 +1,58 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    dir
+}
+
+fn lint(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GITHUB_ACTIONS")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+
+const RENAME: &str = "const total = 1;\nexport { total as total };\n";
+
+#[test]
+fn the_report_of_a_fix_counts_the_files_it_changed() {
+    let files = [
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n\nprint(os.name)\n"),
+        ("c.js", RENAME),
+        ("d.js", "export const size = 1;\n"),
+    ];
+    let summary = |args: &[&str]| {
+        let dir = project(&files);
+        let output = lint(dir.path(), &[args, &["--output-format", "json"]].concat());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["summary"].clone()
+    };
+    let fixed = summary(&["--fix"]);
+    assert_eq!(fixed["filesFixed"], 2, "{fixed}");
+    assert_eq!(fixed["fixesApplied"], Value::Null, "{fixed}");
+    let one = summary(&["--fix", "b.py", "c.js"]);
+    assert_eq!(one["filesFixed"], 1, "{one}");
+    let read = summary(&[]);
+    assert_eq!(read["filesFixed"], 0, "{read}");
+    assert_eq!(read["fixesApplied"], 0, "{read}");
+
+    let dir = project(&files);
+    let output = lint(dir.path(), &["--fix"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("✓ fixed 2 files"), "{text}");
+    let output = lint(dir.path(), &["--fix"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!text.contains("fixed"), "{text}");
+}

@@ -987,15 +987,23 @@ fn missing_runtimes(files: &[PathBuf]) -> (Vec<EngineFailure>, Vec<String>) {
     (failures, warnings)
 }
 
-fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
+pub(crate) fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
     files
         .par_iter()
-        .filter(|file| linter(file).is_some())
         .filter_map(|file| {
             let bytes = std::fs::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
         })
         .collect()
+}
+
+pub(crate) fn changed_since(before: &HashMap<PathBuf, u128>) -> usize {
+    let files: Vec<PathBuf> = before.keys().cloned().collect();
+    let now = digests(&files);
+    before
+        .iter()
+        .filter(|(file, digest)| now.get(*file) != Some(*digest))
+        .count()
 }
 
 fn write_fixes(
@@ -1105,7 +1113,11 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
+        let uncounted = outcome.files_fixed > 0;
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
+        if uncounted {
+            outcome.fixes_applied = 0;
+        }
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);

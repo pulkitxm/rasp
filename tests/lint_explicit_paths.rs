@@ -367,3 +367,64 @@ fn a_pyw_file_named_on_the_command_line_is_python() {
         "import os\n\nx = 1\n"
     );
 }
+
+#[test]
+fn a_named_script_that_does_not_exist_is_an_error_like_any_other_file() {
+    let dir = project();
+    for name in ["web/gone.js", "gone.ts", "gone.py", "gone.sh"] {
+        for args in [&[name][..], &["--output-format", "json", name]] {
+            let (text, code) = run(dir.path(), "lint", args);
+            assert_eq!(code, Some(2), "{args:?}: {text}");
+            assert!(
+                text.contains(&format!("no such path {name}")),
+                "{args:?}: {text}"
+            );
+            assert!(!text.contains("number_of_files"), "{args:?}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_named_go_file_does_not_report_the_other_files_of_its_package() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+    write("go.mod", "module example.com/cart\n\ngo 1.22\n");
+    write(
+        "main.go",
+        "package main\n\nfunc main() {\n\treturn\n\tprintln(size())\n}\n",
+    );
+    write(
+        "clean.go",
+        "package main\n\nfunc size() int {\n\treturn 1\n}\n",
+    );
+    let lint = |args: &[&str], go: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
+            .arg("lint")
+            .args(args)
+            .current_dir(root)
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("RASP_GO");
+        if !go {
+            _ = command.env("PATH", root);
+        }
+        let output = command.output().unwrap();
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            output.status.code(),
+        )
+    };
+    let has_go = Command::new("go").arg("version").output().is_ok();
+    for go in [false, true].into_iter().filter(|go| has_go || !go) {
+        let (text, code) = lint(&["clean.go"], go);
+        assert_eq!(code, Some(0), "{go}: {text}");
+        assert!(!text.contains("main.go"), "{go}: {text}");
+        let (text, code) = lint(&["main.go"], go);
+        assert_eq!(code, Some(1), "{go}: {text}");
+        assert!(text.contains("govet/unreachable"), "{go}: {text}");
+        let (text, _) = lint(&["."], go);
+        assert!(text.contains("main.go"), "{go}: {text}");
+    }
+}

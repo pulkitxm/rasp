@@ -36,6 +36,7 @@ commands! {
     fmt: "fmt",
     lint: "lint",
     spell: "spell",
+    schema: "schema",
     schema_validate: "schema validate",
     schema_audit_urls: "schema audit-urls",
     env_check: "env check",
@@ -114,8 +115,8 @@ fn every_command_has_help_and_a_scenario() {
         let name = path.join(" ");
         let long = empty
             .rasp(&[path.as_slice(), &["--help".to_owned()]].concat())
-            .exits(0)
-            .out("Usage: ");
+            .exits(0);
+        assert!(long.stdout.to_lowercase().contains("usage:"), "{long}");
         drop(
             empty
                 .rasp(&[path.as_slice(), &["-h".to_owned()]].concat())
@@ -293,16 +294,15 @@ fn a_planted_problem_is_found_and_fixed(language: &Language) {
     let fixed = with_toolchain(&repo, &["lint", "--fix", "--output-format", "json", "."]);
     let report = fixed.json();
     assert_eq!(report["summary"]["complete"], true, "{fixed}");
-    let applied = report["summary"]["fixesApplied"].as_u64().unwrap();
+    let written = usize::from(repo.read(messy) != before);
     assert_eq!(
-        applied > 0,
-        repo.read(messy) != before,
-        "the report of --fix and the file disagree: {fixed}"
+        report["summary"]["filesFixed"], written,
+        "the report of --fix and the files disagree: {fixed}"
     );
     let left = found(&with_toolchain(&repo, &json).json());
     assert_eq!(left, found(&report), "--fix hid a finding: {fixed}");
     if language.fixed {
-        assert!(applied > 0, "{fixed}");
+        assert_eq!(written, 1, "{fixed}");
         assert!(!left.contains(&planted), "{rule} is still there: {fixed}");
     }
 }
@@ -330,11 +330,15 @@ fn a_broken_file_is_never_clean(language: &Language) {
     }
 }
 
+fn parsed(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|error| panic!("{error} in {text}"))
+}
+
 fn shop() -> Sandbox {
     Sandbox::repo(&[
         (
             "package.json",
-            "{ \"name\": \"shop\", \"private\": true }\n",
+            "{\n  \"name\": \"shop\",\n  \"private\": true\n}\n",
         ),
         ("src/cart.js", "export const size = 1;\n"),
         ("docs/guide.md", "# Guide\n\nOpen the shop.\n"),
@@ -443,6 +447,11 @@ fn spell() {
     assert_eq!(repo.read("docs/note.md"), "We receive mail.\n");
 }
 
+fn schema() {
+    let run = shop().rasp(&["schema"]).exits(0);
+    assert!(run.json()["properties"]["rules"].is_object(), "{run}");
+}
+
 fn schema_validate() {
     let repo = shop();
     let schema =
@@ -465,7 +474,6 @@ fn schema_validate() {
             .any(|(path, _)| path == "cart.json"),
         "{run}"
     );
-    drop(repo.rasp(&["schema"]).exits(0).json());
 }
 
 fn schema_audit_urls() {
@@ -543,7 +551,7 @@ fn init() {
     let start = repo.files();
     drop(repo.rasp(&["init", "--agents", "claude"]).exits(0));
     let settings = repo.read(".claude/settings.json");
-    let _: Value = serde_json::from_str(&settings).unwrap();
+    drop(parsed(&settings));
     drop(
         repo.rasp(&["init", "--agents", "claude", "--undo"])
             .exits(0),
@@ -563,7 +571,7 @@ fn grep() {
     drop(repo.rasp(&["grep", "no-such-text"]).exits(1));
     let run = repo.rasp(&["grep", "--json", "size"]).exits(0);
     for line in run.stdout.lines() {
-        let _: Value = serde_json::from_str(line).unwrap();
+        drop(parsed(line));
     }
     drop(repo.rasp(&["grep", "("]).exits(2));
 }
@@ -762,7 +770,7 @@ fn i18n_split() {
     );
     assert!(!repo.path("locales/en").exists());
     drop(repo.rasp(&["i18n", "split", "locales/en.json"]).exits(0));
-    let nav: Value = serde_json::from_str(&repo.read("locales/en/nav.json")).unwrap();
+    let nav = parsed(&repo.read("locales/en/nav.json"));
     assert_eq!(nav["back"], "Back");
 }
 
@@ -771,7 +779,7 @@ fn i18n_merge() {
     drop(repo.rasp(&["i18n", "split", "locales/en.json"]).exits(0));
     let args = ["i18n", "merge", "locales/en", "--out", "whole.json"];
     drop(repo.rasp(&args).exits(0));
-    let value = |path: &str| serde_json::from_str::<Value>(&repo.read(path)).unwrap();
+    let value = |path: &str| parsed(&repo.read(path));
     assert_eq!(value("whole.json"), value("locales/en.json"));
 }
 
@@ -784,7 +792,7 @@ fn i18n_translate() {
         repo.rasp(&["i18n", "translate", "--apply", "reply.json"])
             .exits(0),
     );
-    let german: Value = serde_json::from_str(&repo.read("locales/de.json")).unwrap();
+    let german = parsed(&repo.read("locales/de.json"));
     assert_eq!(german["nav"]["back"], "Weiter");
 }
 
@@ -824,7 +832,7 @@ fn audit_merge() {
 fn new_package() {
     let repo = monorepo();
     drop(repo.rasp(&["new", "package", "cart"]).exits(0));
-    let manifest: Value = serde_json::from_str(&repo.read("packages/cart/package.json")).unwrap();
+    let manifest = parsed(&repo.read("packages/cart/package.json"));
     assert_eq!(manifest["name"], "cart");
     drop(repo.rasp(&["fmt", "--check", "packages/cart"]).exits(0));
     let run = repo.rasp(&["workspaces"]).exits(0);
@@ -850,7 +858,7 @@ fn run_pipeline() {
         repo.rasp(&["run", "fmt", "--report", "json=out/run.json"])
             .exits(0),
     );
-    let _: Value = serde_json::from_str(&repo.read("out/run.json")).unwrap();
+    drop(parsed(&repo.read("out/run.json")));
     repo.write("bad.json", "{ \"size\": \n");
     drop(repo.rasp(&["run"]).exits(1).out("bad.json"));
 }
