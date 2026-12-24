@@ -521,7 +521,7 @@ fn a_renamed_build_folder_does_not_move_findings_or_hide_changes() {
         clean(&linted);
         assert_eq!(places(&linted), [("src/user.c", 3)]);
         std::fs::write(root.join("inc/dep.h"), "#define DEP 4\n#define if while\n").unwrap();
-        assert!(places(&lint(&root, &["."], Some(&cache))).is_empty());
+        assert_eq!(places(&lint(&root, &["."], Some(&cache))), []);
     }
 }
 
@@ -550,7 +550,7 @@ fn a_changed_response_file_is_seen() {
     let (dir, root) = project(&[("other.c", OTHER), ("flags.rsp", b"-Dif=while\n")]);
     write(&root, NAME, &[entry(&root, "other.c", &["@flags.rsp"])]);
     let cache = dir.path().join("cache");
-    assert!(places(&lint(&root, &["."], Some(&cache))).is_empty());
+    assert_eq!(places(&lint(&root, &["."], Some(&cache))), []);
     std::fs::write(root.join("flags.rsp"), "-DWITH\n").unwrap();
     assert_eq!(places(&lint(&root, &["."], Some(&cache))), [("other.c", 2)]);
 }
