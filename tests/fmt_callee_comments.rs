@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const OWN_LINE: &str = "(function (m) {
   return m;
@@ -163,26 +168,6 @@ const CASTS: &str = "foo /** @type {A} */((x));
 foo.bar /** @type {A} */((x));
 ";
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
@@ -209,7 +194,9 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Outp
 }
 
 fn assert_matches_prettier(name: &str, text: &str) {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let expected = format_stdin(&prettier, &[], name, text);
     assert_eq!(
@@ -260,9 +247,12 @@ fn same_line_comments_after_a_callee_move_only_when_they_reach_the_argument() {
 
 #[test]
 fn comments_prettier_moves_on_its_second_pass_move_at_once() {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let source = SETTLED_BY_PRETTIERS_SECOND_PASS;
     let pass = |text: &str| {
-        let output = format_stdin(&prettier(), &[], "settled.js", text);
+        let output = format_stdin(&prettier, &[], "settled.js", text);
         assert_eq!(output.status.code(), Some(0), "prettier refused the source");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };

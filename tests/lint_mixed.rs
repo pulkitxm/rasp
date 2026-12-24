@@ -59,7 +59,7 @@ fn a_failing_engine_does_not_hide_the_others() {
         stderr.contains("shellcheck failed: config is invalid"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
 
 #[cfg(unix)]
@@ -205,7 +205,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         "the Dockerfile linter ran: {stdout}{stderr}"
     );
     for message in [
-        "warning: shellcheck could not run",
+        "rasp: shellcheck failed: ",
         "rasp: shellcheck could not check the scripts in Dockerfile: ",
         "rasp: shellcheck could not check the scripts in .github/workflows/ci.yml: ",
     ] {
@@ -281,7 +281,7 @@ fn a_tool_killed_by_a_signal_says_so() {
         stderr.contains("shellcheck failed: killed by signal 9"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
 }
 
 #[cfg(unix)]

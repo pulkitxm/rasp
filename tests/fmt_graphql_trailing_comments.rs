@@ -1,7 +1,9 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 const COMMENTS: [&str; 5] = [
@@ -46,7 +48,7 @@ fn format(source: &str) -> String {
 }
 
 fn prettier(source: &str) -> Option<String> {
-    let program = std::env::var_os("RASP_PARITY_PRETTIER").map(PathBuf::from)?;
+    let program = reference::official("RASP_PARITY_PRETTIER", "prettier")?;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("schema.graphql");
     std::fs::write(&path, source).unwrap();

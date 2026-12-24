@@ -16,8 +16,8 @@ done
 
 struct Run {
     texts: Vec<String>,
-    text: String,
     code: Option<i32>,
+    printed: String,
     log: String,
     took: Duration,
 }
@@ -52,8 +52,8 @@ fn fmt(files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        text: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
         code: output.status.code(),
+        printed: String::from_utf8([output.stdout, output.stderr].concat()).unwrap(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
@@ -77,17 +77,17 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
                 "formatted\n"
             ],
             "{ext}: {}",
-            run.text
+            run.printed
         );
         assert!(
-            run.text.contains(&format!("Slow.{ext}  "))
+            run.printed.contains(&format!("failed Slow.{ext}  "))
                 && run
-                    .text
+                    .printed
                     .contains("timed out after 2s, so it was left unformatted"),
             "{ext}: {}",
-            run.text
+            run.printed
         );
-        assert_eq!(run.code, Some(2), "{ext}: {}", run.text);
+        assert_eq!(run.code, Some(2), "{ext}: {}", run.printed);
         assert!(run.took < Duration::from_secs(20), "{ext}: {:?}", run.took);
     }
 }
@@ -98,7 +98,7 @@ fn a_large_file_is_formatted_in_a_run_of_its_own() {
         let (small, large) = (format!("A.{ext}"), format!("Large.{ext}"));
         let text = "x\n".repeat(100_000);
         let run = fmt(&[(&small, "x\n"), (&large, &text)]);
-        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.text);
+        assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.printed);
         let alone = |line: &str| line.ends_with(&large) && !line.contains(&format!(" {small} "));
         assert!(run.log.lines().any(alone), "{}", run.log);
     }

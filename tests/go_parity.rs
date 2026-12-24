@@ -1,18 +1,12 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{env} must point at the official {name} binary in CI"
-    );
-    None
-}
+use reference::official;
 
 const SOURCES: &[(&str, &str)] = &[
     ("go.mod", "module example.com/demo\n\ngo 1.27\n"),

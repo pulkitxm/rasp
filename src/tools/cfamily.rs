@@ -300,9 +300,9 @@ pub(crate) fn lint(
         .flatten()
         .map(|(path, reason)| super::FileFailure {
             tool: CLANG_TIDY.name,
-            is_excused: false,
             path,
             reason,
+            is_excused: false,
         })
         .collect();
     Ok(linted)

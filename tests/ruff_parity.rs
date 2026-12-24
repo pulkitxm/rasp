@@ -1,27 +1,16 @@
 #![cfg(feature = "python")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use reference::official;
+
 #[path = "support/tool_paths.rs"]
 mod tool_paths;
-
-fn ruff() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_RUFF") {
-        return PathBuf::from(path);
-    }
-    let name = if cfg!(windows) { "ruff.exe" } else { "ruff" };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .map(|dir| dir.join(name))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("ruff must be installed to run the parity tests"))
-}
 
 fn write(root: &Path, rel: &str, contents: &str) {
     let path = root.join(rel);
@@ -350,9 +339,12 @@ fn rasp_findings(stdout: &[u8]) -> Vec<Finding> {
 }
 
 fn compare_findings(root: &Path, ruff_json: &[String], rasp_args: &[&str], rasp_json: &[String]) {
+    let Some(ruff) = official("RASP_PARITY_RUFF", "ruff") else {
+        return;
+    };
     let ruff_json: Vec<&str> = ruff_json.iter().map(String::as_str).collect();
     let rasp_json: Vec<&str> = rasp_json.iter().map(String::as_str).collect();
-    let expected = run(&ruff(), root, &ruff_json, None);
+    let expected = run(&ruff, root, &ruff_json, None);
     let report = run(&rasp_bin(), root, &rasp_json, None);
     let actual = run(&rasp_bin(), root, rasp_args, None);
     assert_eq!(
@@ -374,6 +366,9 @@ fn compare_findings(root: &Path, ruff_json: &[String], rasp_args: &[&str], rasp_
 }
 
 fn compare(root: &Path, ruff_args: &[&str], rasp_args: &[&str], stdin: Option<&str>) {
+    let Some(ruff) = official("RASP_PARITY_RUFF", "ruff") else {
+        return;
+    };
     if stdin.is_none()
         && ruff_args.first() == Some(&"check")
         && let (Some(ruff_json), Some(rasp_json)) = (as_json(ruff_args), as_json(rasp_args))
@@ -381,7 +376,7 @@ fn compare(root: &Path, ruff_args: &[&str], rasp_args: &[&str], stdin: Option<&s
         compare_findings(root, &ruff_json, rasp_args, &rasp_json);
         return;
     }
-    let expected = run(&ruff(), root, ruff_args, stdin);
+    let expected = run(&ruff, root, ruff_args, stdin);
     let actual = run(&rasp_bin(), root, &in_ruff_format(rasp_args), stdin);
     let unordered = stdin.is_none() && ruff_args.contains(&"--diff");
     assert_eq!(
@@ -451,9 +446,12 @@ fn snapshot(root: &Path) -> Vec<(String, String)> {
 }
 
 fn mutate(ruff_args: &[&str], rasp_args: &[&str]) {
+    let Some(ruff) = official("RASP_PARITY_RUFF", "ruff") else {
+        return;
+    };
     let expected = project();
     let actual = project();
-    let ruff_out = run(&ruff(), expected.path(), ruff_args, None);
+    let ruff_out = run(&ruff, expected.path(), ruff_args, None);
     let rasp_out = run(&rasp_bin(), actual.path(), &in_ruff_format(rasp_args), None);
     assert_eq!(
         normalize(&rasp_out.stdout, actual.path()),
@@ -618,6 +616,9 @@ fn fixes_and_noqa_rewrite_files_identically() {
 
 #[test]
 fn stdin_and_explain_match() {
+    let Some(ruff) = official("RASP_PARITY_RUFF", "ruff") else {
+        return;
+    };
     let dir = project();
     check(
         dir.path(),
@@ -660,7 +661,7 @@ fn stdin_and_explain_match() {
         &["--stdin-filename", "pkg/new.py", "--range", "7:1-9:1"],
         Some(MESSY),
     );
-    let expected = run(&ruff(), dir.path(), &["rule", "F401"], None);
+    let expected = run(&ruff, dir.path(), &["rule", "F401"], None);
     let actual = run(
         &rasp_bin(),
         dir.path(),
@@ -673,7 +674,7 @@ fn stdin_and_explain_match() {
         "explain"
     );
     let expected = run(
-        &ruff(),
+        &ruff,
         dir.path(),
         &["rule", "PLR0913", "--output-format", "json"],
         None,

@@ -1,7 +1,12 @@
 #![cfg(feature = "js")]
 
-use std::path::{Path, PathBuf};
+#[path = "support/reference.rs"]
+mod reference;
+
+use std::path::Path;
 use std::process::Command;
+
+use reference::official;
 
 const PRETTIERRC: &str = r#"{
   "overrides": [
@@ -34,26 +39,6 @@ const FILES: &[(&str, &str)] = &[
     ("readme.md", "* one\n* two\n"),
 ];
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     std::fs::create_dir_all(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
@@ -73,8 +58,11 @@ fn read(root: &Path, rel: &str) -> String {
 
 #[test]
 fn the_parser_option_picks_the_language_as_in_prettier() {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let expected = project();
-    let formatted = Command::new(prettier())
+    let formatted = Command::new(&prettier)
         .args([
             "--write",
             "lerna.json",

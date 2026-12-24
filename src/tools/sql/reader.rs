@@ -56,6 +56,22 @@ impl<T> Attempts<'_, T> {
         })
     }
 
+    fn read_batches(&self) -> Result<Option<(T, Choice)>> {
+        let Reader { path, text, .. } = *self.reader;
+        let may_hold_batches = text
+            .lines()
+            .any(|line| line.trim().eq_ignore_ascii_case("go"));
+        if !may_hold_batches {
+            return Ok(None);
+        }
+        let choice = dialect::choices(path, text).choices.into_iter().next();
+        let Some(choice) = choice.filter(|choice| choice.dialect == DialectKind::Tsql) else {
+            return Ok(None);
+        };
+        let result = self.read(&self.reader.settings_for(Some(&choice)))?.ok();
+        Ok(result.map(|result| (result, choice)))
+    }
+
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
         let settings = config::read_more(self.reader.settings_for(choice));
         self.read_further(choice, settings, |_, _| true)
@@ -222,6 +238,10 @@ impl Reader<'_> {
             furthest: None,
         };
         let Some(failed) = failed else {
+            if !is_set && let Some((result, choice)) = attempts.read_batches()? {
+                dialect::remember(path, choice);
+                return Ok((result, None));
+            }
             let is_misread = Setup::of(settings.clone(), text, self.used_for)?.splits_a_tag(text);
             let covered = is_misread.then(|| attempts.read_with_covers(None));
             return Ok((covered.transpose()?.flatten().unwrap_or(result), None));

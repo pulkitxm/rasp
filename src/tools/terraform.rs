@@ -372,9 +372,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             }
             Err(error) => linted.failed.push(FileFailure {
                 tool: TFLINT.name,
-                is_excused: false,
                 path: format!("{dir}/{CONFIG}"),
                 reason: format!("{error:#}"),
+                is_excused: false,
             }),
         }
     }
@@ -430,9 +430,9 @@ fn lint_modules(
             None if !errors.is_empty() => problems.extend(errors),
             error => linted.failed.push(FileFailure {
                 tool: TFLINT.name,
-                is_excused: false,
                 path: module,
                 reason: error.unwrap_or(&problem).message.trim().to_owned(),
+                is_excused: false,
             }),
         }
     }
@@ -447,9 +447,9 @@ fn lint_modules(
             if stops && linted.failed.iter().all(|failed| failed.path != path) {
                 linted.failed.push(FileFailure {
                     tool: TFLINT.name,
-                    is_excused: false,
                     reason: format!("line {line}: {}", problem.text()),
                     path,
+                    is_excused: false,
                 });
             }
             continue;

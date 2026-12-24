@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -184,14 +187,7 @@ impl Project {
 }
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_CLANG_TIDY") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_CLANG_TIDY must point at the official clang-tidy binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_CLANG_TIDY", "clang-tidy")
 }
 
 #[test]

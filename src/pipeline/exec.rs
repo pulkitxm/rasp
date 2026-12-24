@@ -15,7 +15,7 @@ use super::config::Step;
 use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::{LeftOut, ToolFailure};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -131,7 +131,9 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         .iter()
         .any(|d| d.severity == Severity::Error);
     Ok(Finished {
-        success: step.code == Some(0) && !errors && step.failed.is_empty(),
+        success: step.code == Some(0)
+            && !errors
+            && !step.failed.iter().any(|failure| failure.fatal),
         code: step.code,
         log: step.log,
         diagnostics: step.diagnostics,
@@ -201,10 +203,12 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 .args(["fmt", "--check"])
                 .args(affected.iter())
                 .args(&node.spec.args);
+            let left_out = LeftOut::of(&mut command)?;
             let captured = capture(command)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
+                failed: left_out.read()?,
                 ..StepResult::plain(captured.code, captured.output)
             })
         }
@@ -244,8 +248,12 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
                 _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
+            let left_out = LeftOut::of(&mut command)?;
             let captured = capture(command)?;
-            Ok(StepResult::plain(captured.code, captured.output))
+            Ok(StepResult {
+                failed: left_out.read()?,
+                ..StepResult::plain(captured.code, captured.output)
+            })
         }
     }
 }

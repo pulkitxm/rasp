@@ -1,26 +1,11 @@
+#[path = "reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
+pub(crate) use reference::official;
 
 pub(crate) fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -48,25 +33,13 @@ pub(crate) fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &s
 }
 
 pub(crate) fn assert_matches_prettier(name: &str, text: &str) {
-    let prettier = prettier();
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
-    let expected = format_stdin(&prettier, &[], name, text);
-    assert_eq!(
-        expected.status.code(),
-        Some(0),
-        "prettier refused {name}: {}",
-        String::from_utf8_lossy(&expected.stderr)
-    );
     let actual = format_stdin(&rasp, &["fmt"], name, text);
     assert_eq!(
         actual.status.code(),
         Some(0),
         "rasp refused {name}: {}",
         String::from_utf8_lossy(&actual.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&actual.stdout),
-        String::from_utf8_lossy(&expected.stdout)
     );
     let once = String::from_utf8_lossy(&actual.stdout);
     let twice = format_stdin(&rasp, &["fmt"], name, &once);
@@ -75,4 +48,15 @@ pub(crate) fn assert_matches_prettier(name: &str, text: &str) {
         once,
         "{name} changes on a second run"
     );
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
+    let expected = format_stdin(&prettier, &[], name, text);
+    assert_eq!(
+        expected.status.code(),
+        Some(0),
+        "prettier refused {name}: {}",
+        String::from_utf8_lossy(&expected.stderr)
+    );
+    assert_eq!(once, String::from_utf8_lossy(&expected.stdout), "{name}");
 }

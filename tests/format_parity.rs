@@ -1,19 +1,22 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn official(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
+use reference::official;
+
+fn google_java_format() -> Option<PathBuf> {
+    let has_no_release = cfg!(all(target_os = "macos", target_arch = "x86_64"));
+    if has_no_release {
+        drop(writeln!(
+            std::io::stderr(),
+            "SKIPPED the comparison with google-java-format: it has no release for macOS on Intel"
+        ));
+        return None;
     }
-    assert!(
-        std::env::var_os("CI").is_none()
-            || (name == "google-java-format"
-                && cfg!(target_os = "macos")
-                && cfg!(target_arch = "x86_64")),
-        "{env} must point at the official {name} binary in CI"
-    );
-    None
+    official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format")
 }
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
@@ -137,7 +140,7 @@ fn c_family_matches_clang_format() {
 
 #[test]
 fn java_matches_google_java_format() {
-    let Some(gjf) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
+    let Some(gjf) = google_java_format() else {
         return;
     };
     let files = [
@@ -184,7 +187,7 @@ fn java_matches_google_java_format() {
 
 #[test]
 fn java_follows_the_google_java_format_style_of_the_build() {
-    let Some(gjf) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
+    let Some(gjf) = google_java_format() else {
         return;
     };
     let source = "package demo;\npublic class App{void go( ){int x=1;}}\n";
@@ -250,7 +253,7 @@ fn java_follows_the_google_java_format_style_of_the_build() {
 
 #[test]
 fn java_in_many_batches_matches_google_java_format_file_by_file() {
-    let Some(gjf) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
+    let Some(gjf) = google_java_format() else {
         return;
     };
     let templates = [
@@ -403,6 +406,10 @@ fn proto_findings(root: &Path) -> Vec<ProtoFinding> {
         is_whole,
         "{stderr}"
     );
+    proto_report(&output)
+}
+
+fn proto_report(output: &std::process::Output) -> Vec<ProtoFinding> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -449,8 +456,9 @@ fn a_failing_buf_module_leaves_the_findings_of_the_others() {
         .map(|(path, line, column, rule)| (format!("good/{path}"), line, column, rule))
         .collect();
     assert_eq!(expected.len(), 1);
-    assert_eq!(proto_findings(dir.path()), expected);
-    let output = rasp(dir.path(), &["lint", "."]);
+    let output = rasp(dir.path(), &["lint", "--output-format", "json", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(proto_report(&output), expected);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("buf could not lint broken: "), "{stderr}");
 }

@@ -1,3 +1,6 @@
+#[path = "support/skip.rs"]
+mod skip;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,10 +58,7 @@ fn cargo() -> Option<PathBuf> {
     if found {
         return Some(PathBuf::from("cargo"));
     }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "cargo clippy must be installed in CI"
-    );
+    skip::skip("cargo clippy is not installed");
     None
 }
 

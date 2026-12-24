@@ -1,17 +1,15 @@
 #![cfg(unix)]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn official() -> Option<PathBuf> {
-    let tool = std::env::var_os("RASP_PARITY_CLANG_FORMAT").map(PathBuf::from)?;
-    Command::new(&tool)
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success())
-        .then_some(tool)
+    reference::official("RASP_PARITY_CLANG_FORMAT", "clang-format")
 }
 
 fn alone(tool: &Path, path: &Path) -> Vec<u8> {

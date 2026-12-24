@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const SOURCE: &str = "const middlewares = strapi.config.get('middlewares') as (string | { name?: string; config?: any })[];
 export type TransferMessage = { type: 'transfer'; transferID: string } & (Action | TransferPushMessage | TransferPullMessage);
@@ -12,26 +17,6 @@ type Long = (AVeryLongTypeNameNumberOne | AVeryLongTypeNameNumberTwo | AVeryLong
 type Tuple = [AVeryLongTypeNameNumberOne | AVeryLongTypeNameNumberTwo | AVeryLongTypeNameNumberThree | Four, B];
 function f(x: (AVeryLongTypeNameNumberOne | AVeryLongTypeNameNumberTwo)[], y: string): void {}
 ";
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
 
 fn format_stdin(program: &Path, prefix: &[&str], text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -60,7 +45,9 @@ fn format_stdin(program: &Path, prefix: &[&str], text: &str) -> Output {
 
 #[test]
 fn parenthesized_unions_stay_on_one_line_when_they_fit() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let expected = format_stdin(&prettier, &[], SOURCE);
     assert_eq!(

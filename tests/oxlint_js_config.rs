@@ -1,3 +1,6 @@
+#[path = "support/skip.rs"]
+mod skip;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -62,10 +65,9 @@ fn node_strips_types() -> bool {
         [major, minor, ..] => *major > 22 || (*major == 22 && *minor >= 18),
         _ => false,
     };
-    assert!(
-        found || std::env::var_os("CI").is_none(),
-        "node 22.18 or newer must be on PATH in CI, found {version:?}"
-    );
+    if !found {
+        skip::skip(&format!("node 22.18 or newer is needed, found {version:?}"));
+    }
     found
 }
 

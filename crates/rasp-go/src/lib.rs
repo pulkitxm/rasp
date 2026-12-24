@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::{mem, thread};
 
 pub use error::{FormatError, SyntaxError};
-pub use vet::{Finding, Source, vet};
+pub use vet::{COMPILE, Finding, Source, vet};
 
 use parser::ParseFailure;
 use printer::Mode;

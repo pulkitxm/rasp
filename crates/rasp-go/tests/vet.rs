@@ -3,7 +3,10 @@ use rasp_go::{Source, vet};
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
         .iter()
-        .map(|(name, text)| Source { name, text })
+        .map(|(name, text)| Source {
+            name,
+            text: text.as_bytes(),
+        })
         .collect();
     vet(&files)
         .into_iter()
@@ -22,6 +25,43 @@ fn check(sources: &[(&str, &str)]) {
     }
     wanted.sort();
     assert_eq!(findings(sources), wanted);
+}
+
+#[test]
+fn a_file_that_is_not_utf_8_is_refused_unless_it_is_not_built() {
+    let vetted = |head: &str| {
+        let text = [head.as_bytes(), b"package a\n\n// \xff\n"].concat();
+        let found = vet(&[Source {
+            name: "a.go",
+            text: &text,
+        }]);
+        found
+            .into_iter()
+            .map(|finding| (finding.line, finding.column, finding.message))
+            .collect::<Vec<_>>()
+    };
+    let refused = (3, 4, "illegal UTF-8 encoding".to_owned());
+    assert_eq!(vetted(""), [refused]);
+    assert_eq!(vetted("//go:build never\n\n"), []);
+}
+
+#[test]
+fn two_packages_in_one_folder_are_refused() {
+    check(&[
+        ("a.go", "package a\n"),
+        (
+            "b.go",
+            "package b // want found packages a (a.go) and b (b.go)\n",
+        ),
+        ("doc.go", "package documentation\n"),
+        ("tool.go", "//go:build never\n\npackage main\n"),
+        ("a_test.go", "package a\n"),
+    ]);
+    check(&[
+        ("a.go", "package a\n"),
+        ("a_test.go", "package a_test\n"),
+        ("_old.go", "package old\n"),
+    ]);
 }
 
 #[test]
@@ -275,13 +315,20 @@ func a(t *T, x, y int, m map[int]int) bool {
 }
 
 #[test]
-fn a_package_that_does_not_parse_is_not_checked() {
+fn a_package_that_does_not_parse_reports_only_its_syntax_errors() {
     check(&[
         (
             "a.go",
             "package a\n\nfunc a() int {\n\treturn 1\n\tprintln()\n}\n",
         ),
-        ("b.go", "package a\n\nfunc {\n"),
+        (
+            "b.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
+        (
+            "c.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
     ]);
 }
 

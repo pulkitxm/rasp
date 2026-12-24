@@ -1,13 +1,11 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn mago() -> bool {
-    let found = std::env::var_os("RASP_PARITY_MAGO").is_some();
-    assert!(
-        found || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_MAGO must point at the official mago in CI"
-    );
-    found
+    reference::official("RASP_PARITY_MAGO", "mago").is_some()
 }
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {

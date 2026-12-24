@@ -660,9 +660,9 @@ fn run_halves(
     if let [path] = sources {
         linted.failed.push(FileFailure {
             tool,
-            is_excused: false,
             path: path.clone(),
             reason: stopped,
+            is_excused: false,
         });
         return Ok(linted);
     }
@@ -762,9 +762,9 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
         let (done, after) = rest.split_at_checked(index + 1).unwrap_or((rest, &[]));
         linted.failed.extend(done.last().map(|path| FileFailure {
             tool: "checkstyle",
-            is_excused: false,
             path: path.clone(),
             reason,
+            is_excused: false,
         }));
         if after.is_empty() {
             return Ok(linted);

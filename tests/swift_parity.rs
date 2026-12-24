@@ -1,3 +1,6 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -6,18 +9,21 @@ use std::process::Command;
 use rayon::prelude::*;
 
 fn official() -> Option<PathBuf> {
-    reference("RASP_PARITY_SWIFTLINT", "version", SWIFTLINT_VERSION)
+    of_version(
+        "RASP_PARITY_SWIFTLINT",
+        "SwiftLint",
+        "version",
+        SWIFTLINT_VERSION,
+    )
 }
 
-fn reference(variable: &str, version_argument: &str, version: &str) -> Option<PathBuf> {
-    let Some(path) = std::env::var_os(variable) else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "{variable} must point at version {version} of the official tool in CI"
-        );
-        return None;
-    };
-    let path = PathBuf::from(path);
+fn of_version(
+    variable: &str,
+    name: &str,
+    version_argument: &str,
+    version: &str,
+) -> Option<PathBuf> {
+    let path = reference::official(variable, name)?;
     let output = Command::new(&path)
         .arg(version_argument)
         .output()
@@ -148,6 +154,10 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         is_whole,
         "{stderr}"
     );
+    found(&output)
+}
+
+fn found(output: &std::process::Output) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -641,7 +651,15 @@ fn a_syntax_error_is_the_first_reason_fmt_gives() {
 }
 
 fn official_format() -> Option<PathBuf> {
-    reference("RASP_PARITY_SWIFT_FORMAT", "--version", SWIFT_VERSION)
+    if cfg!(windows) {
+        return None;
+    }
+    of_version(
+        "RASP_PARITY_SWIFT_FORMAT",
+        "swift-format",
+        "--version",
+        SWIFT_VERSION,
+    )
 }
 
 #[test]

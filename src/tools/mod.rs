@@ -44,7 +44,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::sql_config::{SqlConfig, configure_sql, say_sql_dialects};
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -142,6 +142,34 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct NotBuilt(String);
+
+impl std::fmt::Display for NotBuilt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotBuilt {}
+
+fn could_not_build(output: &Output, message: String) -> anyhow::Error {
+    if output.status.code().is_some() {
+        NotBuilt(message).into()
+    } else {
+        anyhow::Error::msg(message)
+    }
+}
+
+pub(crate) fn is_fatal(named: &BTreeSet<Linter>, (linter, error): &EngineFailure) -> bool {
+    let excused = error.is::<MissingRuntime>()
+        || error.is::<NotBuilt>()
+        || error
+            .downcast_ref::<FileFailure>()
+            .is_some_and(|file| file.is_excused);
+    named.contains(linter) || !excused
+}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -332,22 +360,39 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
-        return Some(Formatter::Rubocop);
-    }
     if rust::is_rust(name) {
         return Some(Formatter::Rustfmt);
-    }
-    if dart::is_dart(name) && dart::available() {
-        return Some(Formatter::Dart);
-    }
-    if kotlin::is_kotlin(name) && kotlin::available() {
-        return Some(Formatter::Ktlint);
     }
     if swift::is_swift(name) {
         return Some(Formatter::SwiftFormat);
     }
+    if let Some((formatter, needed, _)) = from_toolchain(name) {
+        return needed.is_met().then_some(formatter);
+    }
     shell::is_shell(name).then_some(Formatter::Shfmt)
+}
+
+fn from_toolchain(name: &str) -> Option<(Formatter, &'static Requirement, &'static str)> {
+    if ruby::is_ruby(name) {
+        return Some((Formatter::Rubocop, &RUBOCOP, "Ruby"));
+    }
+    if dart::is_dart(name) {
+        return Some((Formatter::Dart, &DART, "Dart"));
+    }
+    kotlin::is_kotlin(name).then_some((Formatter::Ktlint, &JAVA, "Kotlin"))
+}
+
+pub(crate) fn missing_formatter(path: &Path) -> Option<MissingRuntime> {
+    let name = path.file_name()?.to_str()?;
+    let (_, needed, language) = from_toolchain(name)?;
+    if needed.is_met() {
+        return None;
+    }
+    Some(MissingRuntime {
+        needed,
+        languages: language.to_owned(),
+        undone: "were not formatted",
+    })
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
@@ -518,10 +563,6 @@ pub(crate) fn format_all(
             not_emptied(text, result?)
         })
         .collect())
-}
-
-pub(crate) fn is_built_in(path: &Path) -> bool {
-    linter(path).is_some_and(Linter::is_built_in)
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -706,11 +747,14 @@ fn collect(
         }
         drop(prepared.insert(linter, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
+    let engines: Vec<(Linter, Vec<PathBuf>)> = work
+        .iter()
+        .map(|(linter, files, _)| (*linter, files.clone()))
+        .collect();
     let results = run_bounded(work, jobs, |(linter, files, track)| {
         run_linter(linter, root, config, &files, options, track)
     });
-    for (linter, result) in engines.into_iter().zip(results) {
+    for ((linter, sent), result) in engines.into_iter().zip(results) {
         match result {
             Ok(Ok(linted)) => {
                 if let Some(ready) = prepared.remove(&linter)
@@ -727,7 +771,18 @@ fn collect(
                 );
                 failures.extend(linted.unchecked.map(|error| (linter, error)));
             }
-            Ok(Err(error)) => failures.push((linter, error)),
+            Ok(Err(error)) => match error.downcast::<crate::child::Stopped>() {
+                Ok(stopped) => failures.extend(sent.into_iter().map(|file| {
+                    let failure = FileFailure {
+                        tool: linter.tool(),
+                        path: engine::relative(root, &file),
+                        reason: stopped.to_string(),
+                        is_excused: false,
+                    };
+                    (linter, failure.into())
+                })),
+                Err(error) => failures.push((linter, error)),
+            },
             Err(panic) => failures.push((
                 linter,
                 anyhow::anyhow!(
@@ -884,9 +939,9 @@ fn lint_batches(
         };
         Ok(FileFailure {
             tool,
-            is_excused: false,
             path: rel.clone(),
             reason,
+            is_excused: false,
         })
     };
     let mut linted = lint_cache::Linted::from(Vec::new());
@@ -947,12 +1002,12 @@ fn run_linter(
         Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
-        Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Mago => return php::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -966,6 +1021,7 @@ fn run_linter(
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
+#[derive(Debug)]
 struct Requirement {
     name: &'static str,
     install: &'static str,
@@ -1026,32 +1082,67 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
-        BTreeMap::new();
+#[derive(Debug, Clone)]
+pub(crate) struct MissingRuntime {
+    needed: &'static Requirement,
+    languages: String,
+    undone: &'static str,
+}
+
+impl MissingRuntime {
+    pub(crate) const fn name(&self) -> &'static str {
+        self.needed.name
+    }
+}
+
+impl std::fmt::Display for MissingRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is not installed, so {} files {}; {}",
+            self.needed.name, self.languages, self.undone, self.needed.install
+        )
+    }
+}
+
+impl std::error::Error for MissingRuntime {}
+
+fn missing_runtimes(files: &[PathBuf]) -> (Vec<EngineFailure>, Vec<String>) {
+    let mut missing: BTreeMap<
+        &'static str,
+        (&'static Requirement, BTreeMap<&'static str, Linter>),
+    > = BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
         if let Some((needed, language)) = requirement(engine)
             && !(needed.available)()
         {
-            skipped
+            _ = missing
                 .entry(needed.name)
-                .or_insert_with(|| (needed, BTreeSet::new()))
+                .or_insert_with(|| (needed, BTreeMap::new()))
                 .1
-                .extend([language]);
+                .insert(language, engine);
         }
     }
-    skipped
-        .into_iter()
-        .map(|(name, (needed, languages))| {
-            let languages: Vec<&str> = languages.into_iter().collect();
-            format!(
-                "{name} is not installed, so {} files {}; {}",
-                languages.join(" and "),
-                needed.fallback.unwrap_or("were not linted"),
-                needed.install
-            )
-        })
-        .collect()
+    let mut failures = Vec::new();
+    let mut warnings = Vec::new();
+    for (needed, engines) in missing.into_values() {
+        let languages: Vec<&str> = engines.keys().copied().collect();
+        let error = MissingRuntime {
+            needed,
+            languages: languages.join(" and "),
+            undone: needed.fallback.unwrap_or("were not linted"),
+        };
+        if needed.fallback.is_some() {
+            warnings.push(error.to_string());
+            continue;
+        }
+        failures.extend(
+            engines
+                .into_values()
+                .map(|engine| (engine, error.clone().into())),
+        );
+    }
+    (failures, warnings)
 }
 
 fn fixable(files: &[PathBuf]) -> Vec<PathBuf> {
@@ -1092,7 +1183,7 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
 
     let could_change =
         |item: &Found| !item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path));
-    let paths: std::collections::HashSet<&str> = found
+    let paths: HashSet<&str> = found
         .iter()
         .filter(|item| could_change(item))
         .map(|item| item.path.as_str())
@@ -1120,15 +1211,25 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     }
 }
 
-fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
+pub(crate) fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
     files
         .par_iter()
-        .filter(|file| linter(file).is_some())
         .filter_map(|file| {
             let bytes = std::fs::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
         })
         .collect()
+}
+
+pub(crate) fn changed_since(before: &HashMap<PathBuf, u128>) -> usize {
+    let files: Vec<PathBuf> = before.keys().cloned().collect();
+    let now = digests(&files);
+    before
+        .iter()
+        .filter(|(file, digest)| now.get(*file) != Some(*digest))
+        .map(|(file, _)| std::fs::canonicalize(file).unwrap_or_else(|_| file.clone()))
+        .collect::<HashSet<_>>()
+        .len()
 }
 
 fn write_fixes(
@@ -1147,9 +1248,12 @@ fn write_fixes(
     }
     let writers = crate::write::writers();
     let mut unsaved = Vec::new();
-    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
+    let mut fixed: BTreeSet<PathBuf> = BTreeSet::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
+        if absolute.is_symlink() {
+            continue;
+        }
         let text = match std::fs::read_to_string(&absolute) {
             Err(error) => {
                 if error.kind() != std::io::ErrorKind::InvalidData {
@@ -1167,7 +1271,6 @@ fn write_fixes(
             unsaved.push((absolute, crate::write::changed()));
             continue;
         }
-        let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
@@ -1177,18 +1280,17 @@ fn write_fixes(
                 continue;
             }
             writers.update(&absolute, text, updated);
-            _ = counts.insert(absolute, count);
+            _ = fixed.insert(absolute);
         }
     }
     let failed = writers.finish().into_iter();
     unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
     for (path, error) in unsaved {
-        _ = counts.remove(&path);
+        _ = fixed.remove(&path);
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    outcome.files_fixed += counts.len();
-    outcome.fixes_applied += counts.values().sum::<usize>();
+    outcome.files_fixed += fixed.len();
 }
 
 fn run_fixers(
@@ -1200,7 +1302,7 @@ fn run_fixers(
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
-            .filter(|file| linter(file) == Some(fixer))
+            .filter(|file| linter(file) == Some(fixer) && !file.is_symlink())
             .cloned()
             .collect()
     };
@@ -1236,6 +1338,7 @@ pub(crate) fn lint(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
+    named: &BTreeSet<Linter>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
@@ -1329,11 +1432,21 @@ pub(crate) fn lint(
         error.downcast_ref::<managed::NotInstalled>().is_none()
             || reported.insert(format!("{error:#}"))
     });
+    let (missing, partly) = missing_runtimes(files);
+    failures.extend(missing);
+    warnings.extend(partly);
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|failure| {
+            let (linter, error) = failure;
+            ToolFailure::new(linter.tool(), error, is_fatal(named, failure))
+        })
         .collect();
-    warnings.extend(missing_runtimes(files));
+    outcome.failed.dedup_by(|later, kept| {
+        let same = later.tool == kept.tool && later.message == kept.message;
+        kept.fatal |= same && later.fatal;
+        same
+    });
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     warnings.extend(replaced_tools(files));

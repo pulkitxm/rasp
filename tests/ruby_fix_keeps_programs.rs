@@ -1,15 +1,11 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::PathBuf;
 use std::process::Command;
 
 fn rubocop() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_RUBOCOP") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_RUBOCOP must point at the official rubocop in CI"
-    );
-    None
+    reference::official("RASP_PARITY_RUBOCOP", "rubocop")
 }
 
 fn fixed(source: &str) -> Option<String> {

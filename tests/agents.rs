@@ -1479,7 +1479,7 @@ fn mcp_lint_reports_and_fixes() {
     let found = call_tool(dir.path(), "lint", &json!({ "paths": ["app.py"] }));
     let report = &found["structuredContent"];
     assert_eq!(report["files_checked"], 1, "{found}");
-    assert_eq!(report["fixed"], 0, "{found}");
+    assert_eq!(report["files_fixed"], 0, "{found}");
     let unused = report["diagnostics"]
         .as_array()
         .unwrap()

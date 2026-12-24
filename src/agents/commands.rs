@@ -23,10 +23,10 @@ pub(super) fn tools() -> Vec<Value> {
             "errors": { "type": "integer" },
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
-            "fixed": { "type": "integer", "description": "Fixes written to files" },
+            "files_fixed": { "type": "integer", "description": "Files that fixes changed" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "files_fixed", "failed"]
     });
     vec![
         json!({
@@ -216,7 +216,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
-        "fixed": count("/summary/fixesApplied"),
+        "files_fixed": count("/summary/filesFixed"),
         "failed": items(report.get("failed"))
     }))
 }

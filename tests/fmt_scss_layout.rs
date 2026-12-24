@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const PAGES: &[&str] = &[
     "comments_beside_pairs.scss",
@@ -66,26 +71,6 @@ fn rasp(name: &str, input: &str) -> String {
     )
 }
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 #[test]
 fn style_sheets_are_laid_out_as_expected() {
     for name in PAGES {
@@ -111,10 +96,13 @@ fn line_endings_and_a_missing_last_line_do_not_change_the_layout() {
 
 #[test]
 fn the_expected_style_sheets_are_what_prettier_prints() {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     for name in PAGES {
         assert_eq!(
             piped(
-                Command::new(prettier()).args(["--stdin-filepath", name]),
+                Command::new(&prettier).args(["--stdin-filepath", name]),
                 &fixture(name)
             ),
             fixture(&format!("expected/{name}")),

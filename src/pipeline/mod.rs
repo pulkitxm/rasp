@@ -391,17 +391,22 @@ impl Printer {
             Status::Cached => style.dim("cached"),
             Status::Skipped => style.dim(outcome.reason.as_deref().unwrap_or("skipped")),
             Status::Failed => {
-                let verdict = if outcome.failed.is_empty() {
-                    "failed".to_owned()
-                } else {
+                let verdict = if outcome.failed.iter().any(|failure| failure.fatal) {
                     format!("incomplete: {}", crate::engine::describe(&outcome.failed))
+                } else {
+                    "failed".to_owned()
                 };
                 style.red(&outcome.code.map_or_else(
                     || format!("{verdict}, {}", duration(outcome.duration)),
                     |code| format!("{verdict}, exit {code}, {}", duration(outcome.duration)),
                 ))
             }
-            Status::Passed => style.dim(&duration(outcome.duration)),
+            Status::Passed if outcome.failed.is_empty() => style.dim(&duration(outcome.duration)),
+            Status::Passed => style.yellow(&format!(
+                "incomplete: {}, {}",
+                crate::engine::describe(&outcome.failed),
+                duration(outcome.duration)
+            )),
         };
         let body = !self.quiet
             && outcome.status != Status::Skipped
@@ -589,6 +594,7 @@ impl Scheduler<'_> {
             duration: Duration::ZERO,
         });
         if finished.success
+            && finished.failed.is_empty()
             && let Some(key) = self.keys.get(message.index).cloned().flatten()
         {
             let mut record = Record {

@@ -1,3 +1,6 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -6,14 +9,7 @@ const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_RUBOCOP") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_RUBOCOP must point at the official rubocop in CI"
-    );
-    None
+    reference::official("RASP_PARITY_RUBOCOP", "rubocop")
 }
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
@@ -196,7 +192,7 @@ fn a_file_that_never_ends_costs_one_time_limit() {
     let text = rasp(&root, &rubocop, &["fmt"]);
     let took = started.elapsed();
     assert!(
-        text.contains("lib/m/m.rb  rubocop") && text.contains("timed out after 8s"),
+        text.contains("failed lib/m/m.rb  rubocop") && text.contains("timed out after 8s"),
         "{text}"
     );
     assert!(took >= Duration::from_secs(8), "{took:?}\n{text}");

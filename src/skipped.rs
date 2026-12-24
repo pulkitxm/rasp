@@ -132,6 +132,7 @@ pub(crate) fn as_failures(unread: Vec<(PathBuf, String)>) -> Vec<crate::engine::
             tool: "rasp".to_owned(),
             problem: crate::engine::Problem::FileFailed,
             message: format!("{}: {reason}", shown(&path)),
+            fatal: true,
         })
         .collect()
 }

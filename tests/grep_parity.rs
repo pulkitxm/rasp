@@ -1,25 +1,11 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-fn ripgrep() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_RG") {
-        return PathBuf::from(path);
-    }
-    let name = if cfg!(windows) { "rg.exe" } else { "rg" };
-    let mut candidates: Vec<PathBuf> = std::env::var_os("PATH").map_or_default(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join(name))
-            .collect()
-    });
-    if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(Path::new(&home).join(".cargo/bin").join(name));
-    }
-    candidates
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("ripgrep must be installed to run the parity tests"))
-}
+use reference::official;
 
 fn write(root: &Path, rel: &str, contents: impl AsRef<[u8]>) {
     let path = root.join(rel);
@@ -270,7 +256,9 @@ fn piped(args: &[&'static str], input: &'static [u8]) -> Case {
 }
 
 fn check(cases: &[Case]) {
-    let rg = ripgrep();
+    let Some(rg) = official("RASP_PARITY_RG", "ripgrep") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let rg_dir = fixture("src/.rgignore");
     let rasp_dir = fixture("src/.raspignore");

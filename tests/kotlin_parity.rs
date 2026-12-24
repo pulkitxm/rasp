@@ -1,19 +1,15 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<(PathBuf, PathBuf)> {
-    if let (Some(java), Some(jar)) = (
-        std::env::var_os("RASP_PARITY_JAVA"),
-        std::env::var_os("RASP_PARITY_KTLINT"),
-    ) {
-        return Some((PathBuf::from(java), PathBuf::from(jar)));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_JAVA and RASP_PARITY_KTLINT must point at Java and the official ktlint in CI"
-    );
-    None
+    Some((
+        reference::official("RASP_PARITY_JAVA", "java")?,
+        reference::official("RASP_PARITY_KTLINT", "ktlint")?,
+    ))
 }
 
 const FILES: &[(&str, &str)] = &[

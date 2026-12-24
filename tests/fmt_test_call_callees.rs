@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const CASES: &[&str] = &[
     "it.fails('a long test name that does not fit on the line with its callback', () => {\n  run()\n})\n",
@@ -21,26 +26,6 @@ const CASES: &[&str] = &[
     "test.fixme('a long test name that does not fit on the line with its callback', () => {\n  run()\n})\n",
     "it.fails('name', () => {\n  run()\n}, 2500)\n",
 ];
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
 
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -69,7 +54,9 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Outp
 
 #[test]
 fn only_prettiers_test_callees_keep_their_callback_on_the_call_line() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     for text in CASES {
         let expected = format_stdin(&prettier, &[], "case.test.ts", text);

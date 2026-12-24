@@ -140,6 +140,58 @@ module KeepValidSyntax
   end
 end
 
+module NameBrokenSyntax
+  class << self
+    attr_accessor :found
+  end
+
+  def investigate(source, **options)
+    NameBrokenSyntax.found ||= NameBrokenSyntax.reason(source) unless source.valid_syntax?
+    super
+  end
+
+  def self.reason(source)
+    return "could not be parsed: #{source.parser_error.message}" if source.parser_error
+
+    problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+    where = "could not be parsed at line #{problem.location.line}"
+    "#{where}: #{problem.message} (read as Ruby #{source.ruby_version}; TargetRubyVersion changes it)"
+  end
+
+  module Refuse
+    def run
+      NameBrokenSyntax.found = nil
+      status = super
+      return status unless NameBrokenSyntax.found && @options[:fix_layout]
+
+      warn(NameBrokenSyntax.found)
+      2
+    end
+  end
+end
+
+module ReadAsNewest
+  private
+
+  def get_processed_source(*, **)
+    source = super
+    return source if source.valid_syntax? || !@options[:fix_layout] || configured?(source.config)
+
+    newest = RuboCop::TargetRuby.supported_versions.max
+    source.class.new(source.raw_source, newest, source.path).tap do |newer|
+      newer.config = source.config
+      newer.registry = source.registry
+    end
+  end
+
+  def configured?(config)
+    !RuboCop::TargetRuby.new(config).source.is_a?(RuboCop::TargetRuby::Default)
+  end
+end
+
+RuboCop::Runner.prepend(ReadAsNewest)
+RuboCop::CLI::Command::ExecuteRunner.prepend(NameBrokenSyntax::Refuse)
+RuboCop::Cop::Commissioner.prepend(NameBrokenSyntax)
 RuboCop::Cop::Base.prepend(KeepCode)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)

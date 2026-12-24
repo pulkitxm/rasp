@@ -331,9 +331,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 if let Err(error) = lint_file(file, &path, &mut linted) {
                     linted.failed.push(FileFailure {
                         tool: "sqruff",
-                        is_excused: false,
                         path,
                         reason: format!("{error:#}"),
+                        is_excused: false,
                     });
                 }
                 linted
@@ -382,9 +382,9 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let chosen = dialect::remembered(file);
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
-        is_excused: false,
         path: rel.to_owned(),
         reason: format!("it {reason}"),
+        is_excused: false,
     }));
     let misfires = |rule: &str| {
         chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))

@@ -370,6 +370,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "A language whose formatter comes with its SDK, such as Ruby or Dart, needs that SDK. Without it rasp prints one warning that names the language and how to install the tool, formats everything else, and the exit code comes from the other files. When you name such a file on the command line, the run exits `2`. Ruby files are read as the Ruby version RuboCop picks from `TargetRubyVersion`, `.ruby-version` or the gemspec. When none of them names one, a file that RuboCop's default version cannot read is read as the newest Ruby that RuboCop supports.",
       ],
     },
     {
@@ -381,6 +382,7 @@ const guide: CommandGuide = {
         {
           code: '[[hooks.pre-commit.commands]]\nname = "fmt"\nrun = "rasp fmt {staged_files}"',
         },
+        "This names each file, so a commit with a Ruby file fails on a machine without RuboCop. Run `rasp fmt --staged` instead to get a warning there.",
       ],
     },
     {
@@ -462,7 +464,7 @@ const guide: CommandGuide = {
           list: [
             "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
             "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
-            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped, its file is reported as `failed` and the run exits `2`. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `failed`, so the run exits `2` after it formatted the other files. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, and the run exits `2`.",
             "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page.",
@@ -477,7 +479,7 @@ const guide: CommandGuide = {
             "Code in a Markdown or MDX code block that rasp does not format itself keeps the spaces at the end of its lines.",
             "Flow files, JavaScript with an `@flow` or `@noflow` pragma in its leading comments, are refused with `Flow is not supported` and left unchanged, because rasp has no Flow parser. The run exits `2`, like any file that cannot be formatted.",
             "A YAML file that only ERB completes, such as a Rails `config/database.yml` with `<% if %>` lines, stays as written when it parses without its tags. So does a YAML file where formatting would change the Ruby inside a tag or move a line that holds only ERB tags or a tag that writes line breaks of its own, and one with `<% %>` control lines that formatting would change. The quotes around a `<%= %>` value stay as written. rasp names each such file, and both `rasp fmt` and `rasp fmt --check` exit with `2`; list it in `.prettierignore` to skip it.",
-            "A file that does not parse is reported as an error and left unchanged. The other files are still formatted. In a Svelte component, a script, a style or an expression that does not parse stays as written while the rest of the component is formatted, and a warning names the file. TypeScript that breaks only a rule the type checker enforces, such as a method body inside `declare class` or `export =` inside a namespace, is formatted, as Prettier does; a body on a `declare function` or an initializer on `declare let` is still refused, also as Prettier does. One case goes the other way: rasp formats `declare async function f(): Promise<void>;`, which Prettier refuses.",
+            "A file that does not parse is reported as an error and left unchanged. The other files are still formatted. In a Svelte, Vue or Astro component, a script or style that does not parse, and in Svelte an expression too, stays as written while the rest of the component is formatted, and a warning names the file. TypeScript that breaks only a rule the type checker enforces, such as a method body inside `declare class` or `export =` inside a namespace, is formatted, as Prettier does; a body on a `declare function` or an initializer on `declare let` is still refused, also as Prettier does. One case goes the other way: rasp formats `declare async function f(): Promise<void>;`, which Prettier refuses.",
           ],
         },
       ],

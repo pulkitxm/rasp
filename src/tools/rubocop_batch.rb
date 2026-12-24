@@ -82,6 +82,7 @@ end
 
 request['files'].each do |path, text, folder, name|
   turn.synchronize { started = now.call }
+  NameBrokenSyntax.found = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
@@ -105,7 +106,9 @@ request['files'].each do |path, text, folder, name|
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
+    result = { 'text' => status <= 1 ? text : nil }
+    result = { 'broken' => NameBrokenSyntax.found } if status > 1 && NameBrokenSyntax.found
+    answer.call(refusal ? { 'refused' => refusal } : result)
   end
 ensure
   $stdin = input

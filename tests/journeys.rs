@@ -1026,7 +1026,7 @@ fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
         cache.path(),
     );
     let first = repo.command(RASP, &["lint"]);
-    if first.out.contains("could not be installed") || first.out.contains("is not installed") {
+    if coverage::unavailable(&first.out) {
         return;
     }
     assert_eq!(first.code, Some(1), "{}", first.out);
