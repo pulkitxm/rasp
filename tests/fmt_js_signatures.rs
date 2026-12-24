@@ -259,3 +259,19 @@ fn a_tag_with_attributes_is_formatted_around_a_line_comment_in_its_name() {
     assert_matches_prettier("tags.jsx", LINE_COMMENTS_IN_TAG_NAMES);
     assert_matches_prettier("tags.tsx", "a = <A // c\n<B> c={d} />;\n");
 }
+
+const COMMENTS_ABOVE_THE_LAST_ARGUMENT: &str = r#"w.once("a" /** @type {É} */,
+  // called later
+  (c, d) => { e; });
+w("a",
+  /* N */ // d
+  (c, d) => { e; });
+w("a", // e
+  /** @type {N} */ // d
+  function (c, d) { e; });
+"#;
+
+#[test]
+fn comments_above_the_last_argument_stay_out_of_its_parameters() {
+    assert_matches_prettier("arguments.js", COMMENTS_ABOVE_THE_LAST_ARGUMENT);
+}
