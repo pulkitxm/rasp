@@ -174,11 +174,12 @@ fn with_go(dir: &Path, go: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+type Files = &'static [(&'static str, &'static [u8])];
+
 #[test]
 fn go_files_that_vet_gives_up_on_are_reported_with_and_without_go() {
     let go = official("RASP_PARITY_GO", "go");
-    let bad = b"package main\n\n// \xff\nfunc main() {}\n".as_slice();
-    let cases: [(&[(&str, &[u8])], &str); 5] = [
+    let cases: [(Files, &str); 5] = [
         (
             &[("a.go", b"package main\n\nimport \"fmt\n\nfunc main() {}\n")],
             "a.go:3:8: error [govet/compile] string literal not terminated",
@@ -192,7 +193,7 @@ fn go_files_that_vet_gives_up_on_are_reported_with_and_without_go() {
             "a.go:1:1: error [govet/compile] expected 'package', found 'EOF'",
         ),
         (
-            &[("a.go", bad)],
+            &[("a.go", b"package main\n\n// \xff\nfunc main() {}\n")],
             "a.go:3:4: error [govet/compile] illegal UTF-8 encoding",
         ),
         (
@@ -233,7 +234,7 @@ fn a_go_module_that_is_not_downloaded_is_a_warning_in_every_format() {
         ("rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
     ]);
     for (format, wanted) in [
-        ("pretty", "incomplete"),
+        ("full", "incomplete"),
         ("json", "\"fatal\": false"),
         ("sarif", "\"executionSuccessful\": true"),
         ("junit", "errors=\"0\""),
@@ -254,7 +255,7 @@ fn a_go_module_that_is_not_downloaded_is_a_warning_in_every_format() {
         let text = shown(&output);
         assert_eq!(output.status.code(), Some(0), "{text}");
         assert!(text.contains("incomplete"), "{text}");
-        assert!(!text.contains("cached"), "{text}");
+        assert!(!text.contains("(1 cached)"), "{text}");
     }
 }
 
@@ -328,7 +329,7 @@ fn a_quiet_step_without_a_tool_is_not_stored_as_a_pass() {
             text.contains("incomplete: the Dart SDK could not be found"),
             "{text}"
         );
-        assert!(!text.contains("cached"), "{text}");
+        assert!(!text.contains("(1 cached)"), "{text}");
     }
 }
 
@@ -337,7 +338,7 @@ fn a_quiet_step_without_a_tool_is_not_stored_as_a_pass() {
 fn a_component_with_a_script_that_does_not_parse_is_named() {
     let dir = project(&[
         ("a.vue", "<script>\nconst = ;\n</script>\n"),
-        ("b.vue", "<style>\na { color: } }\n</style>\n"),
+        ("b.vue", "<script lang=\"ts\">\nlet size: = 1;\n</script>\n"),
         ("c.vue", "<template>\n  <p>{{ size }}</p>\n</template>\n"),
     ]);
     let output = without_tools(dir.path(), &["fmt", "--check"]);

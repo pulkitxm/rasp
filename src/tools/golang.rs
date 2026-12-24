@@ -287,7 +287,10 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
     if output.stdout.is_empty() {
         let message = super::reason(&output);
         let hint = offline_hint(online, &String::from_utf8_lossy(&output.stderr));
-        let message = format!("go mod tidy failed in {}: {message}{hint}", module.display());
+        let message = format!(
+            "go mod tidy failed in {}: {message}{hint}",
+            module.display()
+        );
         return Err(super::could_not_build(&output, message));
     }
     Ok(Some(Found {
@@ -423,7 +426,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
                     .filter(|found| found.rule == COMPILE)
                     .map(|found| found.path.clone())
                     .collect();
-                found.extend(refused.into_iter().filter(|item| !known.contains(&item.path)));
+                found.extend(
+                    refused
+                        .into_iter()
+                        .filter(|item| !known.contains(&item.path)),
+                );
             }
         }
         match tidied.transpose() {

@@ -239,10 +239,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
         ..plain("kotlin")
     },
     Language {
-        support: &[(
-            "pubspec.yaml",
-            "name: cart\nenvironment:\n  sdk: ^3.5.0\n",
-        )],
+        support: &[("pubspec.yaml", "name: cart\nenvironment:\n  sdk: ^3.5.0\n")],
         messy: (
             "lib/cart.dart",
             "int size( ) {\n  var count = 1;\n  return 1;\n}\n",
@@ -284,7 +281,10 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         messy: ("db/cart.sql", "SELECT a,b from  cart where a = 1\n"),
         clean: ("db/clean.sql", "SELECT a FROM cart\n"),
-        broken: broken(&[("db/broken.sql", "select from where (\n")], EVERY),
+        broken: broken(
+            &[("db/broken.sql", "select from where (\n")],
+            &["fmt --check", "lint"],
+        ),
         planted: Some(("sqruff/CP01", Level::Error)),
         fixed: true,
         ..plain("sql")

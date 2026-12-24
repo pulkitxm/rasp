@@ -473,13 +473,13 @@ fn lint() {
 fn every_report_format_can_be_read_and_names_the_problem() {
     let repo = shop();
     repo.write("src/trap.py", "import os\n");
-    repo.write("notes.txt", "one  \n");
+    repo.write("bad.json", "{ \"size\": \n");
     let wanted = [
-        ("lint", "--output-format", "trap.py", "F401"),
-        ("check", "--format", "notes.txt", "trailing-whitespace"),
+        ("lint", "--output-format", "trap.py", "F401", "concise"),
+        ("check", "--format", "bad.json", "json-syntax", "compact"),
     ];
-    for (command, flag, file, rule) in wanted {
-        for format in ["json", "sarif", "gitlab", "junit", "github", "concise"] {
+    for (command, flag, file, rule, short) in wanted {
+        for format in ["json", "sarif", "gitlab", "junit", "github", short] {
             let run = repo.rasp(&[command, flag, format]).exits(1);
             assert!(holds(&run, file), "{run}");
             assert!(holds(&run, rule), "{run}");

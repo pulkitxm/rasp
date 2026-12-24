@@ -122,7 +122,11 @@ fn illegal_encoding(text: &[u8]) -> Option<SyntaxError> {
     let before = text.get(..legal)?;
     Some(SyntaxError {
         line: 1 + before.iter().filter(|byte| **byte == b'\n').count(),
-        column: 1 + before.iter().rev().take_while(|byte| **byte != b'\n').count(),
+        column: 1 + before
+            .iter()
+            .rev()
+            .take_while(|byte| **byte != b'\n')
+            .count(),
         message: "illegal UTF-8 encoding".to_owned(),
     })
 }
@@ -134,7 +138,11 @@ fn second_package(files: &[Parsed<'_>], findings: &mut Vec<Finding>) {
     let Some(other) = files.iter().find(|file| file.package() != first.package()) else {
         return;
     };
-    let pos = other.file.name.as_ident().map_or(Pos::NONE, |name| name.pos);
+    let pos = other
+        .file
+        .name
+        .as_ident()
+        .map_or(Pos::NONE, |name| name.pos);
     let message = format!(
         "found packages {} ({}) and {} ({})",
         first.package(),

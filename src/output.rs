@@ -408,11 +408,7 @@ pub(crate) fn github(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Resu
     for failure in &outcome.failed {
         annotation(
             out,
-            if failure.fatal {
-                "error"
-            } else {
-                "warning"
-            },
+            if failure.fatal { "error" } else { "warning" },
             &format!(
                 "rasp {}",
                 crate::engine::describe(std::slice::from_ref(failure))
