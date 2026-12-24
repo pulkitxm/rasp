@@ -82,6 +82,47 @@ fn a_second_check_says_what_the_first_said() {
 }
 
 #[test]
+fn a_second_fmt_leaves_what_ruff_would_move_again() {
+    let dir = project(&[
+        (
+            "moves.py",
+            "[\n    a\n    for a in\n    # foo0\n    (\n        # foo1\n        (b)\n        # foo2\n    )\n    # foo3\n]\n",
+        ),
+        ("pause.py", "x  = 1\n"),
+    ]);
+    let read = || std::fs::read_to_string(dir.path().join("moves.py")).unwrap();
+    assert!(rasp(dir.path(), &["fmt"]).status.success());
+    let first = read();
+    let fresh = rasp(dir.path(), &["fmt", "--check", "--no-cache"]);
+    assert_eq!(fresh.status.code(), Some(1), "{fresh:?}");
+    for pause in [0, 0, 2300, 0] {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        assert!(rasp(dir.path(), &["fmt"]).status.success());
+        assert_eq!(read(), first);
+    }
+    std::fs::write(dir.path().join("pause.py"), "y  = 1\n").unwrap();
+    assert!(rasp(dir.path(), &["fmt"]).status.success());
+    let pause = std::fs::read_to_string(dir.path().join("pause.py")).unwrap();
+    assert_eq!((pause.as_str(), read()), ("y = 1\n", first));
+}
+
+#[test]
+fn a_script_marker_made_valid_by_fmt_brings_its_own_settings() {
+    let dir = project(&[
+        ("ruff.toml", "preview = true\n"),
+        (
+            "tool.py",
+            "#/// script\n# [tool.ruff]\n# line-length = 20\n# ///\nvalue = [first, second, third]\n",
+        ),
+    ]);
+    assert!(rasp(dir.path(), &["fmt"]).status.success());
+    let known = rasp(dir.path(), &["fmt", "--check"]);
+    let fresh = rasp(dir.path(), &["fmt", "--check", "--no-cache"]);
+    assert_eq!(fresh.status.code(), Some(1), "{fresh:?}");
+    assert_eq!(known.status.code(), Some(1), "{known:?}");
+}
+
+#[test]
 fn a_second_fmt_changes_nothing() {
     let dir = project(TREE);
     let first = rasp(dir.path(), &["fmt"]);

@@ -1,3 +1,4 @@
+mod entered;
 mod path_order;
 mod tracked;
 mod walk;
@@ -18,7 +19,7 @@ use regex::Regex;
 use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
-use crate::jvm_package::is_jvm_package;
+pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
@@ -499,8 +500,19 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
     is_pruned_dir(start, dir, false)
 }
 
+pub(crate) use entered::{entered, note_entered};
+pub(crate) use path_order::sort as sort_by_path;
+pub(crate) use tracked::index_asked_for;
+pub(crate) use walk::{VIRTUALENV, is_virtualenv};
+
+pub(crate) fn asks_git(folder: &Path) -> bool {
+    folder
+        .file_name()
+        .is_some_and(|name| OUTPUT_DIRS.iter().any(|output| name == *output))
+}
+
 fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
-    is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
+    is_pruned_name(start, dir, vendored) || is_virtualenv(dir)
 }
 
 pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
@@ -666,7 +678,9 @@ pub(crate) fn walk_by(
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
         };
-        found.append(&mut walk.run());
+        let mut inside = walk.run();
+        entered::enter(start, &inside);
+        found.append(&mut inside);
     }
     found
 }

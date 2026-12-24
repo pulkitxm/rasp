@@ -36,6 +36,7 @@ mod i18n;
 mod jvm_package;
 mod lang;
 mod loc;
+mod memory;
 mod migrate;
 mod output;
 #[cfg(feature = "js")]

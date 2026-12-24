@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::fs;
 use std::hash::Hasher;
@@ -31,7 +32,7 @@ use twox_hash::XxHash3_64;
 use crate::args::ConfigArguments;
 use crate::recall::{Recalled, Surroundings};
 
-const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"));
+const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-2");
 
 /// [`Path`] that is relative to the package root in [`PackageCache`].
 pub(crate) type RelativePath = Path;
@@ -406,8 +407,18 @@ impl Cache {
     }
 
     pub(crate) fn is_formatted(&self, path: &RelativePath, key: &FileCacheKey) -> bool {
-        self.get(path, key)
-            .is_some_and(|entry| entry.data.formatted)
+        match self.get(path, key).map(|entry| entry.data.formatted) {
+            None | Some(KnownFormatted::No) => false,
+            Some(KnownFormatted::ByStamp) => true,
+            Some(KnownFormatted::ByContent(written)) => {
+                let same = fs::read(self.package.package_root.join(path))
+                    .is_ok_and(|bytes| XxHash3_64::oneshot(&bytes) == written);
+                if same {
+                    self.set_formatted(path.to_path_buf(), key);
+                }
+                same
+            }
+        }
     }
 
     /// Add or update a file cache at `path` relative to the package root.
@@ -434,8 +445,13 @@ impl Cache {
 
     pub(crate) fn set_formatted(&self, path: RelativePathBuf, key: &FileCacheKey) {
         if key.settled {
-            self.update(path, key, ChangeData::Formatted);
+            self.update(path, key, ChangeData::Formatted(KnownFormatted::ByStamp));
         }
+    }
+
+    pub(crate) fn set_written(&self, path: RelativePathBuf, key: &FileCacheKey, text: &[u8]) {
+        let known = KnownFormatted::ByContent(XxHash3_64::oneshot(text));
+        self.update(path, key, ChangeData::Formatted(known));
     }
 }
 
@@ -496,7 +512,15 @@ impl FileCache {
 #[derive(Debug, Default, rkyv::Deserialize, rkyv::Serialize, rkyv::Archive)]
 struct FileCacheData {
     linted: Option<Recalled>,
-    formatted: bool,
+    formatted: KnownFormatted,
+}
+
+#[derive(Debug, Default, Clone, Copy, rkyv::Deserialize, rkyv::Serialize, rkyv::Archive)]
+enum KnownFormatted {
+    #[default]
+    No,
+    ByStamp,
+    ByContent(u64),
 }
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
@@ -556,9 +580,26 @@ where
     }
 }
 
-pub(crate) struct PackageCacheMap<'a>(FxHashMap<&'a Path, Cache>);
+pub(crate) struct PackageCacheMap<'a> {
+    caches: FxHashMap<&'a Path, Cache>,
+    surroundings: AllSurroundings,
+}
 
 impl<'a> PackageCacheMap<'a> {
+    pub(crate) fn modules(&self) -> Option<BTreeSet<PathBuf>> {
+        let known: Option<Vec<_>> = self
+            .surroundings
+            .values()
+            .map(Surroundings::modules)
+            .collect();
+        Some(known?.into_iter().flatten().collect())
+    }
+
+    pub(crate) fn links(&self) -> BTreeSet<PathBuf> {
+        let surroundings = self.surroundings.values();
+        surroundings.flat_map(Surroundings::links).collect()
+    }
+
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
@@ -587,31 +628,31 @@ impl<'a> PackageCacheMap<'a> {
                 .collect(),
         );
 
-        Self(
-            package_roots
-                .iter()
-                .map(|(package, package_root)| {
-                    package_root.map(PackageRoot::path).unwrap_or(package)
-                })
-                .unique()
-                .par_bridge()
-                .map(|cache_root| {
-                    let settings = resolver.resolve(cache_root);
-                    let cache = Cache::open(
-                        cache_root.to_path_buf(),
-                        settings,
-                        Arc::clone(&surroundings),
-                    );
-                    (cache_root, cache)
-                })
-                .collect(),
-        )
+        let caches = package_roots
+            .iter()
+            .map(|(package, package_root)| package_root.map(PackageRoot::path).unwrap_or(package))
+            .unique()
+            .par_bridge()
+            .map(|cache_root| {
+                let settings = resolver.resolve(cache_root);
+                let cache = Cache::open(
+                    cache_root.to_path_buf(),
+                    settings,
+                    Arc::clone(&surroundings),
+                );
+                (cache_root, cache)
+            })
+            .collect();
+        Self {
+            caches,
+            surroundings,
+        }
     }
 }
 
 impl PackageCaches for PackageCacheMap<'_> {
     fn get(&self, package_root: &Path) -> Option<&Cache> {
-        let cache = self.0.get(package_root);
+        let cache = self.caches.get(package_root);
 
         if cache.is_none() {
             debug!("No cache found for {}", package_root.display());
@@ -621,7 +662,7 @@ impl PackageCaches for PackageCacheMap<'_> {
     }
 
     fn persist(self) -> Result<()> {
-        self.0
+        self.caches
             .into_par_iter()
             .try_for_each(|(_, cache)| cache.persist())
     }
@@ -637,7 +678,7 @@ struct Change {
 #[derive(Debug)]
 enum ChangeData {
     Linted(Option<Recalled>),
-    Formatted,
+    Formatted(KnownFormatted),
 }
 
 impl ChangeData {
@@ -646,8 +687,8 @@ impl ChangeData {
             ChangeData::Linted(recalled) => {
                 data.linted = recalled;
             }
-            ChangeData::Formatted => {
-                data.formatted = true;
+            ChangeData::Formatted(known) => {
+                data.formatted = known;
             }
         }
     }

@@ -25,7 +25,9 @@ use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
 pub use crate::findings::{Finding, Position};
+pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
+pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
 
 pub mod args;
@@ -35,6 +37,7 @@ mod diagnostics;
 mod findings;
 mod logging;
 mod printer;
+mod reach;
 mod recall;
 pub mod resolve;
 mod session;
@@ -141,6 +144,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 
 pub struct Hooks<'a> {
     pub findings: Option<&'a mut Option<Vec<Finding>>>,
+    pub reach: Option<&'a mut Option<Reach>>,
     pub before_fixing: &'a mut (dyn FnMut() -> Result<()> + Send),
 }
 
@@ -256,6 +260,7 @@ fn analyze_graph(
 pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<ExitStatus> {
     let hooks = Hooks {
         findings: None,
+        reach: None,
         before_fixing: &mut || Ok(()),
     };
     check_with(args, global_options, hooks)
@@ -494,6 +499,9 @@ fn check_with(
     } else {
         writer
     };
+    if let Some(reach) = hooks.reach {
+        *reach = diagnostics.reach.take();
+    }
     let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if let Some(findings) = hooks.findings {
         if config_arguments.log_level > LogLevel::Silent

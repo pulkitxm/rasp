@@ -4495,6 +4495,7 @@ dependencies = [
  "oxc_str",
  "percent-encoding",
  "portable-pty",
+ "postcard",
  "process-wrap",
  "proptest",
  "quick-xml",

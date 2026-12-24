@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
+use std::fs::Metadata;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{PoisonError, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, RwLock};
 
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_db::diagnostic::Severity;
@@ -37,6 +40,8 @@ pub(crate) struct Surroundings {
     src: Vec<PathBuf>,
     folders: RwLock<FxHashMap<String, Vec<usize>>>,
     sources: RwLock<FxHashMap<String, Option<usize>>>,
+    links: Mutex<BTreeSet<PathBuf>>,
+    lost_sight: AtomicBool,
 }
 
 fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
@@ -48,14 +53,6 @@ fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl Fn
         .unwrap_or_else(PoisonError::into_inner)
         .insert(name.to_owned(), found.clone());
     found
-}
-
-fn is_source(root: &Path, relative: &Path) -> bool {
-    let candidate = root.join(relative);
-    candidate.is_dir()
-        || ["py", "pyi"]
-            .iter()
-            .any(|extension| candidate.with_extension(extension).is_file())
 }
 
 impl Surroundings {
@@ -75,7 +72,67 @@ impl Surroundings {
             src: settings.linter.src.clone(),
             folders: RwLock::default(),
             sources: RwLock::default(),
+            links: Mutex::default(),
+            lost_sight: AtomicBool::new(false),
         }
+    }
+
+    pub(crate) fn lose_sight(&self) {
+        self.lost_sight.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn links(&self) -> BTreeSet<PathBuf> {
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn look(&self, path: PathBuf) -> Option<Metadata> {
+        let found = std::fs::symlink_metadata(&path).ok()?;
+        if !found.is_symlink() {
+            return Some(found);
+        }
+        let target = std::fs::metadata(&path).ok();
+        self.links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path);
+        target
+    }
+
+    fn is_source(&self, root: &Path, relative: &Path) -> bool {
+        let candidate = root.join(relative);
+        let sources = ["py", "pyi"].map(|extension| candidate.with_extension(extension));
+        self.look(candidate).is_some_and(|found| found.is_dir())
+            || sources
+                .into_iter()
+                .any(|source| self.look(source).is_some_and(|found| found.is_file()))
+    }
+
+    pub(crate) fn modules(&self) -> Option<BTreeSet<PathBuf>> {
+        if self.lost_sight.load(Ordering::Relaxed) {
+            return None;
+        }
+        let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
+        let sources = self.sources.read().unwrap_or_else(PoisonError::into_inner);
+        let above: FxHashSet<&str> = sources
+            .keys()
+            .filter_map(|module| Some(module.rsplit_once('.')?.0))
+            .collect();
+        Some(
+            above
+                .into_iter()
+                .flat_map(|above| {
+                    let first = above.split('.').next().unwrap_or(above);
+                    let roots = folders.get(first).map_or(&[][..], Vec::as_slice);
+                    roots.iter().map(|&root| {
+                        let relative: PathBuf = above.split('.').collect();
+                        self.src[root].join(relative)
+                    })
+                })
+                .collect(),
+        )
     }
 
     fn source_of(&self, module: &str) -> Option<usize> {
@@ -84,16 +141,22 @@ impl Surroundings {
             let mut parts = relative.components();
             let first = parts.next()?;
             if parts.next().is_none() {
-                return self.src.iter().position(|root| is_source(root, &relative));
+                return self
+                    .src
+                    .iter()
+                    .position(|root| self.is_source(root, &relative));
             }
             let first = first.as_os_str().to_string_lossy();
             known(&self.folders, &first, || {
                 (0..self.src.len())
-                    .filter(|&root| self.src[root].join(&*first).is_dir())
+                    .filter(|&root| {
+                        self.look(self.src[root].join(&*first))
+                            .is_some_and(|found| found.is_dir())
+                    })
                     .collect()
             })
             .into_iter()
-            .find(|&root| is_source(&self.src[root], &relative))
+            .find(|&root| self.is_source(&self.src[root], &relative))
         })
     }
 

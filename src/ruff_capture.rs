@@ -7,12 +7,13 @@ use anyhow::Result;
 use crate::python::{Invocation, PythonFiles, Session};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Tally {
     pub(crate) changed: usize,
     pub(crate) unchanged: usize,
 }
 
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Captured {
     pub(crate) code: u8,
     pub(crate) stdout: String,
@@ -21,6 +22,7 @@ pub(crate) struct Captured {
     pub(crate) tally: Option<Tally>,
     pub(crate) duration: std::time::Duration,
     pub(crate) terse: bool,
+    pub(crate) repeatable: bool,
 }
 
 impl Captured {
@@ -127,6 +129,7 @@ impl Run {
             files: formatted.attempted,
             duration: self.started.elapsed(),
             terse: self.terse,
+            repeatable: formatted.repeatable,
         });
         Ok((captured, formatted.too_deep))
     }

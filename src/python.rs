@@ -5,12 +5,14 @@ use std::io::{Read as _, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
+pub(crate) use ruff::{Reach, repeatable_warnings};
 use serde::Serialize;
 use serde_json::value::RawValue;
 
@@ -71,7 +73,7 @@ pub(crate) struct Invocation {
     pub(crate) standalone: bool,
 }
 
-static MAPPED_EXTENSIONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
 
 pub(crate) fn is_python(path: &Path) -> bool {
     path.extension()
@@ -494,15 +496,89 @@ impl HiddenFences {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
+type BlockSettings = HashMap<PathBuf, FormatterSettings>;
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct BlockKeys {
+    keys: Vec<String>,
+    files: Vec<(PathBuf, usize)>,
+}
+
+#[derive(Debug)]
+struct KnownKeys {
+    keys: Vec<String>,
+    files: HashMap<PathBuf, usize>,
+    user_args: Vec<OsString>,
+    overrides: Vec<String>,
+    settings: OnceLock<Result<BlockSettings, String>>,
+}
+
+#[derive(Debug, Clone)]
+enum BlocksFrom {
+    Ruff(BlockSettings),
+    Memory(Arc<KnownKeys>),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Blocks(BlocksFrom);
+
+impl Default for Blocks {
+    fn default() -> Self {
+        Self(BlocksFrom::Ruff(HashMap::new()))
+    }
+}
 
 impl Blocks {
-    fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
-        if self.0.is_empty() {
-            return None;
+    pub(crate) fn known(known: BlockKeys, user_args: &[OsString], overrides: &[String]) -> Self {
+        Self(BlocksFrom::Memory(Arc::new(KnownKeys {
+            keys: known.keys,
+            files: known.files.into_iter().collect(),
+            user_args: user_args.to_vec(),
+            overrides: overrides.to_vec(),
+            settings: OnceLock::new(),
+        })))
+    }
+
+    pub(crate) fn keys(&self) -> BlockKeys {
+        let BlocksFrom::Ruff(settings) = &self.0 else {
+            return BlockKeys::default();
+        };
+        let mut known = BlockKeys::default();
+        let mut places: HashMap<String, usize> = HashMap::new();
+        let mut files: Vec<_> = settings.iter().collect();
+        files.sort_unstable_by_key(|(path, _)| *path);
+        for (path, settings) in files {
+            let key = format!("{settings:?}");
+            let place = *places.entry(key).or_insert_with_key(|key| {
+                known.keys.push(key.clone());
+                known.keys.len() - 1
+            });
+            known.files.push((path.clone(), place));
         }
-        self.0.get(&path.canonicalize().ok()?)
+        known
+    }
+
+    fn settings(&self, path: &Path) -> Result<Option<&FormatterSettings>> {
+        let settings = match &self.0 {
+            BlocksFrom::Ruff(settings) => settings,
+            BlocksFrom::Memory(known) if known.files.is_empty() => return Ok(None),
+            BlocksFrom::Memory(known) => known
+                .settings
+                .get_or_init(|| {
+                    project(&known.user_args, &known.overrides)
+                        .and_then(|project| Ok(block_settings(&project.find()?)))
+                        .map_err(|error| format!("{error:#}"))
+                })
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!(error.clone()))?,
+        };
+        if settings.is_empty() {
+            return Ok(None);
+        }
+        Ok(path
+            .canonicalize()
+            .ok()
+            .and_then(|path| settings.get(&path)))
     }
 
     pub(crate) fn format(
@@ -510,25 +586,47 @@ impl Blocks {
         path: &Path,
         text: &str,
         verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
-    ) -> Option<String> {
-        let settings = self.settings(path)?;
-        let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
-            MarkdownResult::Formatted(formatted) => Some(formatted),
-            MarkdownResult::Unchanged => None,
-        };
-        let formatted = format(text)?;
-        let verbatim = verbatim_lines(text, is_fragment);
-        if verbatim.is_empty() {
-            return Some(formatted);
-        }
-        let hidden = HiddenFences::unused_in(text)?;
-        format(&hidden.hide(text, &verbatim)).map(|formatted| hidden.restore(&formatted))
+    ) -> Result<Option<String>> {
+        Ok(self
+            .settings(path)?
+            .and_then(|settings| formatted_blocks(path, text, settings, verbatim_lines)))
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
+        if let BlocksFrom::Memory(known) = &self.0 {
+            if known.files.is_empty() {
+                return String::new();
+            }
+            return path
+                .canonicalize()
+                .ok()
+                .and_then(|path| known.keys.get(*known.files.get(&path)?).cloned())
+                .unwrap_or_default();
+        }
         self.settings(path)
+            .ok()
+            .flatten()
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn formatted_blocks(
+    path: &Path,
+    text: &str,
+    settings: &FormatterSettings,
+    verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+) -> Option<String> {
+    let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
+        MarkdownResult::Formatted(formatted) => Some(formatted),
+        MarkdownResult::Unchanged => None,
+    };
+    let formatted = format(text)?;
+    let verbatim = verbatim_lines(text, is_fragment);
+    if verbatim.is_empty() {
+        return Some(formatted);
+    }
+    let hidden = HiddenFences::unused_in(text)?;
+    format(&hidden.hide(text, &verbatim)).map(|formatted| hidden.restore(&formatted))
 }
 
 fn project(user_args: &[OsString], overrides: &[String]) -> Result<ruff::Project> {
@@ -541,13 +639,15 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 }
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
-    Blocks(
-        found
-            .formattable()
-            .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "md"))
-            .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings.clone())))
-            .collect(),
-    )
+    Blocks(BlocksFrom::Ruff(block_settings(found)))
+}
+
+fn block_settings(found: &ruff::Found<'_>) -> BlockSettings {
+    found
+        .formattable()
+        .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings.clone())))
+        .collect()
 }
 
 pub(crate) struct Session {
@@ -566,6 +666,7 @@ pub(crate) struct Formatted {
     pub(crate) attempted: usize,
     pub(crate) too_deep: Vec<PathBuf>,
     pub(crate) summary: Vec<u8>,
+    pub(crate) repeatable: bool,
 }
 
 fn is_script(path: &Path) -> bool {
@@ -604,6 +705,10 @@ impl PythonFiles<'_> {
         blocks_of(&self.files)
     }
 
+    pub(crate) fn reach(&self) -> Reach {
+        self.files.reach()
+    }
+
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
         let mut files = self.files;
         files.retain(|path| !named_markdown(path.file_name()));
@@ -635,6 +740,7 @@ fn format_found(
         attempted: formatted.attempted,
         too_deep: formatted.too_deep,
         summary: formatted.summary,
+        repeatable: formatted.repeatable,
     })
 }
 
@@ -785,23 +891,31 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             crate::child::watch_signals();
             crate::fmt::on_large_stacks(|| ruff::run(invocation.args))?.map(code)
         }
-        Mode::Check => keeping_notebooks(invocation, None).map(code),
+        Mode::Check => keeping_notebooks(invocation, None, None).map(code),
     }
 }
 
-pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<(u8, Option<Found>)> {
+#[derive(Default)]
+pub(crate) struct Linted {
+    pub(crate) code: u8,
+    pub(crate) found: Option<Found>,
+    pub(crate) reach: Option<Reach>,
+}
+
+pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
     if invocation.relays() {
         return lint_notebook_stdin(&invocation, root);
     }
-    let mut found = None;
-    let status = keeping_notebooks(invocation, Some(&mut found))?;
-    Ok((
-        code(status),
-        found.map(|found| (findings(found, root), Vec::new())),
-    ))
+    let (mut found, mut reach) = (None, None);
+    let status = keeping_notebooks(invocation, Some(&mut found), Some(&mut reach))?;
+    Ok(Linted {
+        code: code(status),
+        found: found.map(|found| (findings(found, root), Vec::new())),
+        reach,
+    })
 }
 
-fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<(u8, Option<Found>)> {
+fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
         .into_iter()
@@ -811,7 +925,11 @@ fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<(u8, Opti
     args.extend(invocation.user_args.iter().cloned());
     let code = relay(invocation.mode, &args)?;
     let json = std::fs::read_to_string(&report)?;
-    Ok((code, relayed(code, &json, root)))
+    Ok(Linted {
+        code,
+        found: relayed(code, &json, root),
+        reach: None,
+    })
 }
 
 fn relayed(code: u8, json: &str, root: &Path) -> Option<Found> {
@@ -824,6 +942,7 @@ fn relayed(code: u8, json: &str, root: &Path) -> Option<Found> {
 fn keeping_notebooks(
     invocation: Invocation,
     findings: Option<&mut Option<Vec<ruff::Finding>>>,
+    reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
     let searches = !invocation.stdin && !invocation.names_no_notebook();
@@ -836,6 +955,7 @@ fn keeping_notebooks(
     let mut before = Vec::new();
     let hooks = ruff::Hooks {
         findings,
+        reach,
         before_fixing: &mut || {
             if searches {
                 before = read_notebooks(project(&selection, &overrides)?.find()?.notebooks());

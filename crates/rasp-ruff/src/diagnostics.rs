@@ -32,6 +32,7 @@ use rustc_hash::FxHashMap;
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 use crate::findings::Finding;
+use crate::reach::Reach;
 use crate::recall;
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
@@ -44,6 +45,7 @@ use crate::recall;
 pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
     pub(crate) recalled: Vec<Finding>,
+    pub(crate) reach: Option<Reach>,
     pub(crate) fixed: FixMap,
     pub(crate) notebook_indexes: FxHashMap<String, NotebookIndex>,
 }
@@ -56,6 +58,7 @@ impl Diagnostics {
         Self {
             inner: diagnostics,
             recalled: Vec::new(),
+            reach: None,
             fixed: FixMap::default(),
             notebook_indexes,
         }
@@ -321,13 +324,22 @@ pub(crate) fn lint_path(
     ) {
         Ok(script) => script,
         Err(error) => {
+            if let Some((cache, ..)) = &caching {
+                cache.surroundings(&project.settings).lose_sight();
+            }
             return Ok(Diagnostics::new(
                 vec![error.diagnostic],
                 FxHashMap::default(),
             ));
         }
     };
-    caching = caching.filter(|_| script_mode.allows(script.as_ref()));
+    caching = caching.filter(|(cache, ..)| {
+        let allowed = script_mode.allows(script.as_ref());
+        if !allowed {
+            cache.surroundings(&project.settings).lose_sight();
+        }
+        allowed
+    });
     let outer_package = package;
     let package = script.as_ref().map_or(package, |script| {
         script.package_root(path, &project.settings.linter, package, package_roots)

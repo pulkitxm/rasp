@@ -771,14 +771,19 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
+pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
+    Kind::detect(&engine::relative(root, path)).is_some()
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
+    selected: Vec<PathBuf>,
     resolver: &Resolver,
     mode: &Mode,
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
+    let selected = selected
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
@@ -1081,7 +1086,7 @@ fn format_with_blocks(
     }
     Ok(mode
         .python_blocks
-        .format(path, &formatted, verbatim_lines)
+        .format(path, &formatted, verbatim_lines)?
         .unwrap_or(formatted))
 }
 

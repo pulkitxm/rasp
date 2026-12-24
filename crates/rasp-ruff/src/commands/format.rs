@@ -17,6 +17,7 @@ use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagno
 use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
+use ruff_python_ast::script::ScriptTag;
 use ruff_python_parser::ParseError;
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
@@ -191,6 +192,10 @@ pub(crate) fn format(
         duration
     );
 
+    let sees_every_config = caches
+        .as_ref()
+        .is_none_or(|caches| caches.modules().is_some());
+
     // Store the caches.
     caches.persist()?;
 
@@ -246,6 +251,10 @@ pub(crate) fn format(
         attempted,
         too_deep,
         summary,
+        repeatable: sees_every_config
+            && errors
+                .iter()
+                .all(|error| matches!(error, FormatCommandError::Parse { .. })),
     })
 }
 
@@ -300,6 +309,11 @@ pub(crate) fn format_path(
     )
     .map_err(|error| FormatCommandError::Configuration(path.to_owned(), error))?;
     if let Some(script) = &script {
+        if script.has_ruff_table()
+            && let Some(cache) = cache
+        {
+            cache.surroundings(&project.settings).lose_sight();
+        }
         warn_incompatible_formatter_settings(std::iter::once(script.settings(&project.settings)));
     }
     let settings = match &script {
@@ -318,9 +332,17 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace(path, text).map_err(|err| {
+                rasp_write::replace(path, &text).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
+                let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
+                    || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
+                if let Some((cache, relative_path, _)) = caching.filter(|_| reads_the_same)
+                    && let Ok(key) =
+                        FileCacheKey::from_path(path, script_mode, &project.settings, cache)
+                {
+                    cache.set_written(relative_path.to_path_buf(), &key, &text);
+                }
 
                 FormatResult::Formatted
             }

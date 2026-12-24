@@ -14,11 +14,19 @@ pub(super) fn is_tracked(dir: &Path) -> bool {
     let Ok(dir) = std::path::absolute(dir) else {
         return false;
     };
+    repository_of(&dir)
+        .and_then(|top| Some((tracked_folders(&index_file(top)?)?, relative(top, &dir))))
+        .is_some_and(|(folders, rel)| folders.contains(rel.as_bytes()))
+}
+
+fn repository_of(dir: &Path) -> Option<&Path> {
     dir.ancestors()
         .skip(1)
         .find(|ancestor| ancestor.join(".git").exists())
-        .and_then(|top| Some((tracked_folders(&index_file(top)?)?, relative(top, &dir))))
-        .is_some_and(|(folders, rel)| folders.contains(rel.as_bytes()))
+}
+
+pub(crate) fn index_asked_for(dir: &Path) -> Option<PathBuf> {
+    repository_of(dir).and_then(index_file)
 }
 
 fn index_file(top: &Path) -> Option<PathBuf> {

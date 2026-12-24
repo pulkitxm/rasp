@@ -28,6 +28,7 @@ use ruff_workspace::resolver::{
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::reach::Reach;
 
 /// Run the linter over a collection of files.
 pub(crate) fn check(
@@ -190,6 +191,16 @@ pub(crate) fn check(
         a.rendering_sort_key(&context)
             .cmp(&b.rendering_sort_key(&context))
     });
+
+    if recalls && noqa.is_enabled() && fix_mode.is_generate() {
+        all_diagnostics.reach = caches.as_ref().and_then(|caches| {
+            Some(Reach {
+                modules: caches.modules()?,
+                links: caches.links(),
+                ..Reach::of(&paths, &resolver)
+            })
+        });
+    }
 
     // Store the caches.
     caches.persist()?;

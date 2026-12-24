@@ -10,6 +10,7 @@ use ruff_workspace::resolver::{
 };
 
 use crate::args::{Args, Command, ConfigArguments, FormatArguments};
+use crate::reach::Reach;
 use crate::{ExitStatus, commands, resolve, resolve_default_files};
 
 pub struct Project {
@@ -30,6 +31,7 @@ pub struct Formatted {
     pub attempted: usize,
     pub too_deep: Vec<PathBuf>,
     pub summary: Vec<u8>,
+    pub repeatable: bool,
 }
 
 impl Formatted {
@@ -39,6 +41,7 @@ impl Formatted {
             attempted: 0,
             too_deep: Vec::new(),
             summary: Vec::new(),
+            repeatable: true,
         }
     }
 }
@@ -105,6 +108,10 @@ impl Project {
 }
 
 impl Found<'_> {
+    pub fn reach(&self) -> Reach {
+        Reach::of(&self.paths, &self.resolver)
+    }
+
     pub fn formattable(&self) -> impl Iterator<Item = (&Path, &FormatterSettings)> {
         self.paths.iter().flatten().filter_map(|file| {
             let settings = self.resolver.resolve(file.path());
