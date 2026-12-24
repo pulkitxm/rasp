@@ -507,7 +507,7 @@ fn read(path: &Path) -> Option<Unit> {
 
 impl Libraries {
     fn unit(&self, path: &Path) -> Option<Arc<Unit>> {
-        cached(&self.units, path, || {
+        cached(&self.units, dunce::simplified(path), || {
             #[cfg(test)]
             self.reads
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -532,10 +532,10 @@ impl Libraries {
             };
             let files = &self.library(&library, settings).files;
             let is_whole = files.contains(path)
-                || path.canonicalize().is_ok_and(|path| {
+                || dunce::canonicalize(path).is_ok_and(|path| {
                     files
                         .iter()
-                        .any(|file| file.canonicalize().is_ok_and(|file| file == path))
+                        .any(|file| dunce::canonicalize(file).is_ok_and(|file| file == path))
                 });
             return Some(if is_whole {
                 library
@@ -543,7 +543,7 @@ impl Libraries {
                 path.to_path_buf()
             });
         }
-        let path = path.canonicalize().ok()?;
+        let path = dunce::canonicalize(path).ok()?;
         for folder in path.ancestors().skip(1) {
             let key = (settings.scope().clone(), folder.to_path_buf());
             let owners = cached(&self.owners, &key, || {
@@ -755,7 +755,7 @@ impl Libraries {
             };
             for part in &unit.parts {
                 if let Place::File(part) = settings.place(part, &file)
-                    && let Ok(part) = part.canonicalize()
+                    && let Ok(part) = dunce::canonicalize(part)
                 {
                     _ = owners.entry(part).or_insert_with(|| file.clone());
                 }
