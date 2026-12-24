@@ -203,7 +203,11 @@ fn write_definite_key<'a>(
         let on_line = comments.end_of_line_comments_after(marker_end);
         let behind_marker = if on_line.len() > before_colon { &[] } else { on_line };
         // A string does not print the comments behind it itself
-        let in_front = if stay_in_front { comments.comments_before(marker_end) } else { &[] };
+        let in_front = if stay_in_front && !key.is_computed() {
+            comments.comments_before(marker_end)
+        } else {
+            &[]
+        };
         let blocks_len = behind_marker.iter().take_while(|comment| comment.is_block()).count();
         let (blocks, line_comment) = behind_marker.split_at(blocks_len);
         let (blocks, line_comment) =

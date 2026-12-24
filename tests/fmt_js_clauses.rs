@@ -1928,6 +1928,10 @@ x = { m<T>
 ;
 
 b }
+class A { [y /* c */]!: number; }
+class A { [y // c
+]!: number; }
+class A { [y] /* c */ !: number; }
 ";
 
 const COMMENTS_BEFORE_TERMINATORS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { 'a'!
@@ -1969,6 +1973,15 @@ switch (a) { default: foo()
 x = <T>(
 // k1
 a);
+class A { [y
+// c
+]!: number; [z]?; [w]; }
+class A { [y
+/* c */
+]!: number; }
+class A { ['y'
+/* c */
+]!: number; }
 ";
 
 #[test]

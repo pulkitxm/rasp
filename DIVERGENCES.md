@@ -473,6 +473,33 @@ type A = import(
 ).B;
 ```
 
+## JavaScript and TypeScript: comments in front of a body keep their order
+
+With the source:
+
+```text
+function load() // prettier-ignore
+/* cached */ { read ( ) }
+```
+
+Prettier 3.10.3 puts the second comment in front of the first one:
+
+```text
+function load() /* cached */ {
+  // prettier-ignore
+  read ( );
+}
+```
+
+rasp moves both into the body, in the order they were written:
+
+```text
+function load() {
+  // prettier-ignore
+  /* cached */ read ( );
+}
+```
+
 ## TypeScript: a comment does not split a class member
 
 With the source:
