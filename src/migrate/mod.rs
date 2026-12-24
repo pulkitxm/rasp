@@ -3,6 +3,7 @@ mod ini;
 mod python;
 mod toml_doc;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,7 @@ impl Source {
 pub(crate) struct Files {
     top: PathBuf,
     changed: BTreeMap<PathBuf, Option<String>>,
+    found: RefCell<BTreeMap<PathBuf, Option<String>>>,
 }
 
 impl Files {
@@ -107,6 +109,7 @@ impl Files {
         Self {
             top: top.to_path_buf(),
             changed: BTreeMap::new(),
+            found: RefCell::default(),
         }
     }
 
@@ -125,11 +128,35 @@ impl Files {
         if let Some(changed) = self.changed.get(path) {
             return Ok(changed.clone());
         }
-        match crate::engine::read_text(path) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+        if let Some(found) = self.found.borrow().get(path) {
+            return Ok(found.clone());
         }
+        let found = on_disk(path)?;
+        drop(
+            self.found
+                .borrow_mut()
+                .insert(path.to_path_buf(), found.clone()),
+        );
+        Ok(found)
+    }
+
+    fn save(&self) -> Result<()> {
+        let found = |path: &Path| self.found.borrow().get(path).cloned().flatten();
+        for (path, text) in &self.changed {
+            if let Some(text) = text {
+                crate::write::amend(path, found(path).as_deref(), text)
+                    .with_context(|| format!("cannot write {}", self.shown(path)))?;
+            }
+        }
+        for (path, _) in self.changed.iter().filter(|(_, text)| text.is_none()) {
+            found(path)
+                .map_or_else(
+                    || std::fs::remove_file(path),
+                    |found| crate::write::remove(path, &found),
+                )
+                .with_context(|| format!("cannot remove {}", self.shown(path)))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn write(&mut self, path: PathBuf, text: String) {
@@ -180,6 +207,14 @@ impl Files {
         self.changed
             .get(&path)
             .map_or_else(|| path.is_file(), Option::is_some)
+    }
+}
+
+fn on_disk(path: &Path) -> Result<Option<String>> {
+    match crate::engine::read_text(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
     }
 }
 
@@ -321,14 +356,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
-    for (path, text) in &files.changed {
-        match text {
-            Some(text) => crate::write::replace(path, text)
-                .with_context(|| format!("cannot write {}", files.shown(path)))?,
-            None => std::fs::remove_file(path)
-                .with_context(|| format!("cannot remove {}", files.shown(path)))?,
-        }
-    }
+    files.save()?;
     report(&mut out, &sources)?;
     for line in removed.iter().chain(&kept) {
         writeln!(out, "{line}")?;
