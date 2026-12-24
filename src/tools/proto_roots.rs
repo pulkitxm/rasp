@@ -398,10 +398,7 @@ impl Roots {
         };
         partners.extend(every.into_iter().filter(|file| {
             file.parent().is_some_and(|folder| folders.contains(folder))
-                || self
-                    .read(file)
-                    .package()
-                    .is_some_and(|package| packages.contains(package))
+                || packages.contains(self.read(file).package_or_none())
                 || self
                     .proven_source(file)
                     .is_some_and(|source| sources.contains(&source))
@@ -417,12 +414,10 @@ impl Roots {
     ) -> BTreeSet<String> {
         let mut holding: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         for file in every {
-            if let Some(package) = self.read(file).package() {
-                holding
-                    .entry(package.to_owned())
-                    .or_default()
-                    .push(file.clone());
-            }
+            holding
+                .entry(self.read(file).package_or_none().to_owned())
+                .or_default()
+                .push(file.clone());
         }
         let mut packages = BTreeSet::new();
         let mut seen = BTreeSet::new();
@@ -434,9 +429,8 @@ impl Roots {
             let source = self.read(&file);
             let imports = source.imports.iter();
             queue.extend(imports.filter_map(|import| self.imported(dir, &file, &import.name)));
-            if let Some(package) = source.package()
-                && packages.insert(package.to_owned())
-            {
+            let package = source.package_or_none();
+            if packages.insert(package.to_owned()) {
                 queue.extend(holding.remove(package).into_iter().flatten());
             }
         }

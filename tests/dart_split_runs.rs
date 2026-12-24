@@ -278,3 +278,25 @@ fn options_that_dart_cannot_read_are_an_error() {
     ];
     assert_eq!(found, expected, "{runs}");
 }
+
+#[test]
+fn a_file_that_an_included_config_leaves_out_is_not_analyzed_after_a_split() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        (
+            "base.yaml",
+            "analyzer:\n  exclude: [lib/gen/**, \"**/*.g.dart\"]\n",
+        ),
+        ("bin/d.dart", ""),
+        ("lib/a.dart", ""),
+        ("lib/b.dart", ""),
+        ("lib/c.g.dart", ""),
+        ("lib/gen/x.dart", ""),
+        ("lib/own/analysis_options.yaml", "linter:\n"),
+        ("lib/own/e.g.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    let expected = ["bin/d.dart", "lib/a.dart", "lib/b.dart", "lib/own/e.g.dart"];
+    assert_eq!(found, expected, "{runs}");
+}

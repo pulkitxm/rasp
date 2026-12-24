@@ -219,6 +219,10 @@ pub(super) fn read(text: &str) -> Source {
 }
 
 impl Source {
+    pub(super) fn package_or_none(&self) -> &str {
+        &self.package
+    }
+
     pub(super) fn package(&self) -> Option<&str> {
         Some(self.package.as_str()).filter(|package| !package.is_empty())
     }

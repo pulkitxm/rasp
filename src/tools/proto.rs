@@ -225,6 +225,11 @@ fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
         .filter(|folder| folder.starts_with(root))
         .max_by_key(|folder| resolved(folder))
         .unwrap_or(root);
+    if let Some(proven) = below_package.filter(|proven| *proven != best && proven.starts_with(root))
+        && roots.imported_from(file).as_deref() == Some(proven)
+    {
+        return proven.to_path_buf();
+    }
     if resolved(best) > 0 || below_package == Some(best) {
         return best.to_path_buf();
     }
@@ -917,6 +922,18 @@ impl Checked<'_> {
     }
 
     fn needs(&mut self, path: String, needed: &str, error: &Annotation) {
+        let declares = |file: &str, name: &str| {
+            let source = self.roots.read(&self.root.join(file));
+            source.declares_named(name)
+        };
+        if quoted(error).is_some_and(|name| declares(&path, name) && declares(needed, name)) {
+            let reason = format!(
+                "it clashes with {needed}, which it needs: {}",
+                error.message
+            );
+            self.failed(path, reason);
+            return;
+        }
         self.failed(
             path,
             format!(
@@ -1207,7 +1224,8 @@ fn lint_module(
     let in_module = |file: &String| crate::engine::relative(dir, &root.join(file));
     let in_project = |file: &str| crate::engine::relative(root, &cleaned(&dir.join(file)));
     let mut outcome = annotate(roots, dir, &[], wanted.len())?;
-    if matches!(&outcome, Err(reason) if reason.contains(MESSAGE_SET)) {
+    let has_message_sets = matches!(&outcome, Err(reason) if reason.contains(MESSAGE_SET));
+    if has_message_sets {
         let files: Vec<String> = wanted.iter().map(in_module).collect();
         let rest = checked.message_sets(dir, &files, in_project);
         wanted = rest.iter().map(|file| in_project(file)).collect();
@@ -1264,7 +1282,11 @@ fn lint_module(
             }
         }
     }
-    if (apart || !broken_files(&annotations).is_empty()) && !wanted.is_empty() {
+    let is_partial = has_message_sets && !apart && broken_files(&annotations).is_empty();
+    if is_partial {
+        annotations.clear();
+    }
+    if (apart || is_partial || !broken_files(&annotations).is_empty()) && !wanted.is_empty() {
         checked.rest(module, &wanted, &mut annotations, apart)?;
     }
     let mut unresolved = BTreeSet::new();

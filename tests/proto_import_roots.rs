@@ -1775,3 +1775,99 @@ fn a_file_below_a_folder_with_a_line_break_in_its_name_is_linted() {
     let (_, found, _) = lint(&root, &["."]);
     assert_eq!(named(&found, NAME), ["a\nb/x.proto:3"], "{found:?}");
 }
+
+#[test]
+fn one_file_beside_a_message_set_gets_the_findings_of_the_project() {
+    let set = "syntax = \"proto2\";\npackage m.v1;\nmessage S { option message_set_wire_format = true; extensions 4 to max; }\n";
+    let one = proto("a.v1", "message A {}\n");
+    let two = proto("a.v1.sub", "message B {}\n");
+    for config in ["notes.txt", "buf.yaml"] {
+        let (_dir, root) = project(&[
+            (config, "version: v2\n"),
+            ("m/v1/set.proto", set),
+            ("a/v1/one.proto", &one),
+            ("a/v1/two.proto", &two),
+        ]);
+        let (_, whole, failed) = lint(&root, &["."]);
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        let expected = ["a/v1/one.proto:2"];
+        assert!(named(&whole, "DIRECTORY_SAME_PACKAGE").contains(&expected[0]));
+        let (code, found, failed) = lint(&root, &["a/v1/one.proto"]);
+        assert_eq!(named(&found, "DIRECTORY_SAME_PACKAGE"), expected);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(failed, Vec::<String>::new());
+        assert_eq!(code, Some(1));
+    }
+}
+
+#[test]
+fn the_package_of_a_file_outweighs_an_import_from_the_project_root() {
+    let (_dir, root) = project(&[
+        ("p1/v1/f0.proto", &proto("p1.v1", "message M0 {}\n")),
+        (
+            "svc/b/protos/p0/v1/f1.proto",
+            &part(
+                "p0.v1",
+                &["p1/v1/f0.proto"],
+                "message M1 { p1.v1.M0 x = 1; }",
+            ),
+        ),
+        (
+            "svc/b/protos/p0/v1/f2.proto",
+            &part(
+                "p0.v1",
+                &["p0/v1/f1.proto"],
+                "message M2 { p0.v1.M1 x = 1; }",
+            ),
+        ),
+    ]);
+    for args in [&["."][..], &["svc/b/protos/p0/v1/f1.proto"]] {
+        let (code, found, failed) = lint(&root, args);
+        assert_eq!(found, Vec::<String>::new());
+        assert_eq!(failed, Vec::<String>::new());
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn one_file_without_a_package_is_compared_with_the_others_beside_a_broken_file() {
+    let (_dir, root) = project(&[
+        ("x/c.proto", "syntax = \"proto3\";\nmessage C {}\n"),
+        ("y/d.proto", "syntax = \"proto3\";\nmessage D {}\n"),
+        (
+            "z/e.proto",
+            "syntax = \"proto3\";\nmessage E { Nope n = 1; }\n",
+        ),
+    ]);
+    let (_, whole, _) = lint(&root, &["."]);
+    let (_, one, _) = lint(&root, &["x/c.proto"]);
+    assert!(!named(&one, "PACKAGE_SAME_DIRECTORY").is_empty(), "{one:?}");
+    let own = whole.iter().filter(|found| found.starts_with("x/c.proto"));
+    assert_eq!(one, own.cloned().collect::<Vec<String>>());
+}
+
+#[test]
+fn a_file_that_clashes_with_its_import_is_named_with_the_clash() {
+    let option = |package: &str, imports: &str, name: &str| {
+        proto(
+            package,
+            &format!(
+                "import \"google/protobuf/descriptor.proto\";\n{imports}extend google.protobuf.FieldOptions {{ string {name} = 50001; }}\n"
+            ),
+        )
+    };
+    let (_dir, root) = project(&[
+        ("p/a/v1/a.proto", &option("a.v1", "", "one")),
+        (
+            "q/b/v1/b.proto",
+            &option("b.v1", "import \"a/v1/a.proto\";\n", "two"),
+        ),
+    ]);
+    let (code, _, failed) = lint(&root, &["."]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].contains("q/b/v1/b.proto: it clashes with p/a/v1/a.proto, which it needs"),
+        "{failed:?}"
+    );
+    assert_eq!(code, Some(1));
+}

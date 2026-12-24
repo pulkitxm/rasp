@@ -230,6 +230,30 @@ impl Included {
     }
 }
 
+impl Included {
+    fn leaves_out(&mut self, root: &Path, target: &Path, file: &Path) -> bool {
+        let mut at = file;
+        while let Some(folder) = at
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| folder.starts_with(root))
+            .find(|folder| folder.join(OPTIONS).is_file())
+        {
+            let sets = self
+                .0
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| included_excludes(folder));
+            let hidden =
+                |set: &globset::GlobSet| matches(set, folder, at) && !matches(set, folder, target);
+            if sets.iter().any(hidden) {
+                return true;
+            }
+            at = folder;
+        }
+        false
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Packages {
     packages: Vec<Package>,
@@ -387,8 +411,12 @@ fn analyzed(output: &Output) -> Result<String> {
     if !matches!(output.status.code(), Some(0..=3)) {
         bail!("dart analyze failed: {}", super::reason(output));
     }
-    Ok(String::from_utf8_lossy(&output.stderr).into_owned()
-        + &String::from_utf8_lossy(&output.stdout))
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() && !text.lines().any(|line| fields(line).len() == 8) {
+        bail!("dart analyze failed: {}", super::reason(output));
+    }
+    Ok(text)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -423,7 +451,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             included.hides(root, target)
         })
         .into_iter()
-        .map(|target| (target.path.clone(), target))
+        .filter_map(|mut target| {
+            let path = target.path.clone();
+            target
+                .files
+                .retain(|file| !included.leaves_out(root, &path, file));
+            (!target.files.is_empty()).then_some((path, target))
+        })
         .collect();
     let sizes = targets
         .iter()

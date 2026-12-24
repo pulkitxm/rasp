@@ -19,6 +19,7 @@ impl Sources {
             .map(|script| {
                 let bytes = std::fs::read(root.join(script)).unwrap_or_default();
                 let text = String::from_utf8_lossy(&bytes);
+                let text = text.replace("\\\r\n", " ").replace("\\\n", " ");
                 (script.clone(), sourced(script, &text, &known, &named))
             })
             .collect();
@@ -52,7 +53,11 @@ fn sourced(
     let folder = Path::new(script).parent().unwrap_or_else(|| Path::new(""));
     text.lines()
         .filter_map(named_after_source)
-        .flat_map(str::split_whitespace)
+        .flat_map(|named| {
+            let quote = named.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let quoted = quote.and_then(|quote| named.split(quote).nth(1));
+            quoted.into_iter().chain(named.split_whitespace())
+        })
         .map(constant_part)
         .flat_map(|path| {
             let near: Vec<String> = [cleaned(Path::new(path)), cleaned(&folder.join(path))]
@@ -116,6 +121,10 @@ mod tests {
             ("lib/four.sh", "\u{feff}. ${HERE}/../a.sh\n. lib/one.sh\n"),
             ("a.sh", "echo a. lib/one.sh\necho ./lib/two.sh\n"),
             ("empty.sh", ""),
+            (
+                "spaces.sh",
+                ". \"./a b.sh\"\n. '../x/lib/four.sh'\nsource \\\n  ./a.sh\n",
+            ),
             ("conf/other/vars.sh", ""),
             ("conf/vars.sh", ""),
             (
@@ -136,6 +145,7 @@ mod tests {
         assert_eq!(all("lib/four.sh"), [&["a.sh"], &libs[1..]].concat());
         assert_eq!(all("a.sh"), [""; 0]);
         assert_eq!(all("empty.sh"), [""; 0]);
+        assert_eq!(all("spaces.sh"), [&["a b.sh", "a.sh"], &libs[..]].concat());
         let vars = ["conf/other/vars.sh", "conf/vars.sh"];
         assert_eq!(all("elsewhere.sh"), vars);
     }
