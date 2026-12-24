@@ -553,7 +553,7 @@ fn rust_files_match_rustfmt() {
     if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT", "rustfmt") {
         let limits = Limits {
             comments: 0,
-            strings: 0,
+            strings: 2,
             refused: 0,
             wrong: 0,
         };

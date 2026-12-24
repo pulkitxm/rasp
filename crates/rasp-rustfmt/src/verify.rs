@@ -3,12 +3,13 @@
 use crate::bug;
 use crate::count::Count;
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{
     Config, FloatLiteralTrailingZero, HexLiteralCase, ImportGranularity, StyleEdition,
 };
 use crate::docs::{
-    Reading, canonical_docs, doc_line_parts, doc_lines, doc_style, spaces, without_blank_edges,
+    canonical_docs, doc_line_parts, doc_lines, doc_style, spaces, without_blank_edges,
 };
 use crate::joins::{Exact, Joins, joined_at, reads_tokens, touches};
 use crate::marks::Marks;
@@ -96,12 +97,8 @@ impl Allowed {
 }
 
 impl Allowed {
-    fn docs(self) -> Option<Reading> {
-        (self.comments || self.doc_attributes).then_some(Reading {
-            attributes: self.doc_attributes,
-            prose: self.comments,
-            code: self.comment_code,
-        })
+    fn docs(self) -> Option<bool> {
+        (self.comments || self.doc_attributes).then_some(self.comment_code)
     }
 }
 
@@ -110,10 +107,61 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
     let before_text = canonical_text(before, allowed);
     let after = after.replace("\r\n", "\n");
     let after_text = canonical_text(&after, allowed);
-    difference(&before_text, &after_text, allowed, None).and_then(|_| {
-        let marks = [marks(&before_text), marks(&after_text)];
-        difference(&before_text, &after_text, allowed, Some(&marks))
+    difference(&before_text, &after_text, allowed, None)
+        .and_then(|_| {
+            let marks = [marks(&before_text), marks(&after_text)];
+            difference(&before_text, &after_text, allowed, Some(&marks))
+        })
+        .or_else(|| {
+            allowed
+                .imports
+                .then(|| import_that_lost_a_function(&before_text, &after_text))
+                .flatten()
+        })
+}
+
+fn import_that_lost_a_function(before: &str, after: &str) -> Option<String> {
+    let words = |text| -> Vec<&str> {
+        tokens(text)
+            .filter(|(kind, _)| !is_trivia(*kind))
+            .map(|(_, token)| token)
+            .collect()
+    };
+    let (before, after) = (words(before), words(after));
+    let known = modules_named_self(&before);
+    let mut lost = modules_named_self(&after);
+    lost.retain(|name| !known.contains(name));
+    before.windows(3).find_map(|window| match window {
+        [previous, name, "("] if lost.contains(name) && !matches!(*previous, "." | ":" | "fn") => {
+            Some((*name).to_owned())
+        }
+        _ => None,
     })
+}
+
+fn modules_named_self<'a>(tokens: &[&'a str]) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    let mut open: Option<Vec<&str>> = None;
+    for (index, token) in tokens.iter().enumerate() {
+        let earlier = |back: usize| {
+            index
+                .checked_sub(back)
+                .and_then(|at| tokens.get(at))
+                .copied()
+                .unwrap_or_default()
+        };
+        match (*token, &mut open) {
+            ("use", None) => open = Some(Vec::new()),
+            (";", _) => open = None,
+            ("{", Some(names)) => names.push(earlier(3)),
+            ("}", Some(names)) => _ = names.pop(),
+            ("self", Some(names)) if matches!(earlier(1), "{" | ",") => {
+                found.extend(names.last().copied());
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 fn difference(
@@ -152,14 +200,14 @@ fn difference(
 
 fn canonical_text(text: &str, allowed: Allowed) -> Cow<'_, str> {
     let literals = canonical_literals(text, allowed);
-    let Some(reading) = allowed.docs() else {
+    let Some(reads_code) = allowed.docs() else {
         return literals;
     };
     let shebang = strip_shebang(&literals).unwrap_or(0);
     let (first, rest) = literals
         .split_at_checked(shebang)
         .unwrap_or(("", &literals));
-    Cow::Owned(format!("{first}{}", canonical_docs(rest, reading)))
+    Cow::Owned(format!("{first}{}", canonical_docs(rest, reads_code)))
 }
 
 fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
@@ -201,6 +249,72 @@ fn changed_comment(before: &Source<'_>, after: &Source<'_>, allowed: Allowed) ->
     };
     is_same(vec![before.comment_texts()], vec![after.comment_texts()])
         .and_then(|_| is_same(movable(before, allowed), movable(after, allowed)))
+        .or_else(|| moved_comment(before, after, allowed))
+}
+
+fn moved_comment(before: &Source<'_>, after: &Source<'_>, allowed: Allowed) -> Option<String> {
+    if allowed.comments {
+        return None;
+    }
+    let mut places: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (tie, _) in ties(after, allowed) {
+        let count = places.entry(tie).or_default();
+        *count = count.plus(1);
+    }
+    ties(before, allowed)
+        .into_iter()
+        .filter(|(_, is_behind_code)| *is_behind_code)
+        .find_map(|(tie, _)| match places.get_mut(&tie) {
+            Some(count) if *count > 0 => {
+                *count = count.minus(1);
+                None
+            }
+            _ => Some(tie.0),
+        })
+}
+
+fn ties(source: &Source<'_>, allowed: Allowed) -> Vec<((String, String), bool)> {
+    let mut tokens = Vec::new();
+    flatten(&source.nodes, &mut tokens);
+    let mut items = Vec::new();
+    sorted_items(&source.nodes, 0, &mut items);
+    let mut items = items.into_iter().peekable();
+    let mut last_word = "";
+    let mut read = 0;
+    let mut found = Vec::with_capacity(source.comments.len());
+    for comment in &source.comments {
+        let passed = tokens.get(read..comment.at).unwrap_or_default();
+        read = read.max(comment.at);
+        if let Some(word) = passed.iter().rfind(|word| is_word(&Leaf(word))) {
+            last_word = word;
+        }
+        while items.next_if(|(_, end)| *end < comment.at).is_some() {}
+        let item = items.peek().filter(|(start, _)| *start < comment.at);
+        let place = if let Some((start, end)) = item {
+            if allowed.imports {
+                continue;
+            }
+            let words: BTreeSet<&str> = tokens
+                .get(*start..*end)
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .filter(|word| is_word(&Leaf(word)) && *word != "self")
+                .collect();
+            words.into_iter().collect::<Vec<_>>().join(" ")
+        } else {
+            last_word.to_owned()
+        };
+        let is_behind_code = !comment.starts_line
+            && comment
+                .at
+                .checked_sub(1)
+                .and_then(|last| tokens.get(last))
+                .is_some_and(|token| *token != "}");
+        let text = comment_lines(comment.text).collect::<Vec<_>>().join("\n");
+        found.push(((text, place), is_behind_code));
+    }
+    found
 }
 
 fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
@@ -297,6 +411,18 @@ fn sort_from(chunks: &mut Vec<Vec<&str>>, from: Option<usize>, allowed: Allowed)
 }
 
 fn sorted_ranges(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>) -> usize {
+    let mut items = Vec::new();
+    let end = sorted_items(nodes, start, &mut items);
+    for (start, end) in items {
+        match out.last_mut() {
+            Some((_, last)) if *last == start => *last = end,
+            _ => out.push((start, end)),
+        }
+    }
+    end
+}
+
+fn sorted_items(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>) -> usize {
     let mut at = start;
     let mut rest = nodes;
     let mut starts_item = true;
@@ -304,10 +430,7 @@ fn sorted_ranges(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>
         if starts_item && let Some(length) = sortable_item(rest) {
             let (item, tail) = rest.split_at(length);
             let end = at.plus(item.iter().map(size).sum::<usize>());
-            match out.last_mut() {
-                Some((_, last)) if *last == at => *last = end,
-                _ => out.push((at, end)),
-            }
+            out.push((at, end));
             at = end;
             rest = tail;
             continue;
@@ -322,7 +445,7 @@ fn sorted_ranges(nodes: &[Node<'_>], start: usize, out: &mut Vec<(usize, usize)>
         for node in prefix {
             at = match node {
                 Leaf(_) => at.plus(1),
-                Group(_, inner) => sorted_ranges(inner, at.plus(1), out).plus(1),
+                Group(_, inner) => sorted_items(inner, at.plus(1), out).plus(1),
             };
         }
         rest = tail;
@@ -883,15 +1006,15 @@ fn string_value(literal: &str) -> String {
 
 pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
     let allowed = Allowed::new(config);
-    let (before, after) =
-        allowed
-            .docs()
-            .map_or((Cow::Borrowed(before), Cow::Borrowed(after)), |reading| {
-                (
-                    Cow::Owned(canonical_docs(before, reading)),
-                    Cow::Owned(canonical_docs(after, reading)),
-                )
-            });
+    let (before, after) = allowed.docs().map_or(
+        (Cow::Borrowed(before), Cow::Borrowed(after)),
+        |reads_code| {
+            (
+                Cow::Owned(canonical_docs(before, reads_code)),
+                Cow::Owned(canonical_docs(after, reads_code)),
+            )
+        },
+    );
     let (before, after) = (&before, &after);
     let (before_closing, before) = telling_tokens(before, allowed);
     let (after_closing, after) = telling_tokens(after, allowed);
@@ -956,6 +1079,7 @@ fn marker(text: &str) -> Option<String> {
         Some("/*!") => "/*!",
         Some("/**") if !matches!(text.get(3..4), Some("*" | "/")) => "/**",
         _ if text.starts_with("//") => "//",
+        _ if text.trim_matches(['/', '*']).trim().is_empty() => "/*",
         _ => return None,
     };
     Some(marker.to_owned())

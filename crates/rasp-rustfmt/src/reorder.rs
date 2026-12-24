@@ -6,10 +6,10 @@ use std::cmp::Ordering;
 
 use crate::bug::Cut;
 use crate::syntax::ast::{self, attr};
-use crate::syntax::span::{Span, sym};
+use crate::syntax::span::{BytePos, Span, sym};
 
 use crate::config::StyleEdition;
-use crate::config::{Config, GroupImportsTactic};
+use crate::config::{Config, GroupImportsTactic, ImportGranularity};
 use crate::imports::{UseSegmentKind, UseTree, normalize_use_trees_with_granularity};
 use crate::items::{is_mod_decl, rewrite_extern_crate, rewrite_mod};
 use crate::lists::{ListFormatting, ListItem, itemize_list, write_list};
@@ -97,7 +97,7 @@ fn rewrite_reorderable_or_regroupable_items(
         let list_items = itemize_list(
             context.snippet_provider,
             cloned.iter(),
-            "",
+            "\n",
             ";",
             |item| item.span().lo(),
             |item| item.span().hi(),
@@ -153,7 +153,7 @@ fn rewrite_reorderable_or_regroupable_items(
         let list_items = itemize_list(
             context.snippet_provider,
             reorderable_items.iter(),
-            "",
+            "\n",
             ";",
             |item| item.span().lo(),
             |item| item.span().hi(),
@@ -266,6 +266,55 @@ impl ReorderableItemKind {
     }
 }
 
+fn is_last_moved(context: &RewriteContext<'_>, items: &[&ast::Item]) -> bool {
+    let Some(last) = items.len().checked_sub(1).filter(|last| *last > 0) else {
+        return false;
+    };
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    if !matches!(
+        items.first().map(|item| &item.kind),
+        Some(ast::ItemKind::Use(..))
+    ) {
+        order.sort_by(|a, b| match (items.get(*a), items.get(*b)) {
+            (Some(a), Some(b)) => compare_items(a, b, context),
+            _ => Ordering::Equal,
+        });
+        return order.last() != Some(&last);
+    }
+    if context.config.imports_granularity() != ImportGranularity::Preserve
+        || context.config.group_imports() != GroupImportsTactic::Preserve
+    {
+        return true;
+    }
+    let trees: Option<Vec<UseTree>> = items
+        .iter()
+        .map(|item| UseTree::from_ast_with_normalization(context, item))
+        .collect();
+    trees.is_none_or(|trees| {
+        let Some((last, others)) = trees.split_last() else {
+            return false;
+        };
+        others.iter().any(|other| other > last)
+    })
+}
+
+fn line_comment_after(text: &str, end: usize) -> usize {
+    let line = text
+        .get(end..)
+        .and_then(|rest| rest.lines().next())
+        .unwrap_or_default()
+        .trim_end();
+    let comment = line.trim_start();
+    let is_comment = comment.starts_with("//")
+        && !comment.starts_with("//!")
+        && (!comment.starts_with("///") || comment.starts_with("////"))
+        || comment.starts_with("/*")
+            && !comment.starts_with("/*!")
+            && (!comment.starts_with("/**") || comment.starts_with("/***"))
+            && comment.find("*/") == comment.len().checked_sub(2);
+    if is_comment { line.len() } else { 0 }
+}
+
 impl FmtVisitor<'_> {
     fn walk_reorderable_or_regroupable_items(
         &mut self,
@@ -292,7 +341,16 @@ impl FmtVisitor<'_> {
         let items = items.cut(..item_length);
 
         if let [first, .., last] | [first @ last] = items {
-            let span = mk_sp(first.span().lo(), last.span().hi());
+            let end = last.span().hi();
+            let comment = if is_last_moved(&self.get_context(), items) {
+                line_comment_after(self.snippet_provider.entire_snippet(), end.to_usize())
+            } else {
+                0
+            };
+            let span = mk_sp(
+                first.span().lo(),
+                BytePos::from_usize(end.to_usize().plus(comment)),
+            );
             let rw = rewrite_reorderable_or_regroupable_items(
                 &self.get_context(),
                 items,

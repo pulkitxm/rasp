@@ -708,3 +708,110 @@ fn wrapping_leaves_markdown_that_is_not_prose() {
         );
     }
 }
+
+#[test]
+fn a_comment_stays_with_its_import_or_module() {
+    for (text, expected) in [
+        (
+            "use b;\nuse a; // about a\n\nfn f() {}\n",
+            "use a; // about a\nuse b;\n\nfn f() {}\n",
+        ),
+        (
+            "pub mod b;\nmod a; /* about a */\nfn f() {}\n",
+            "mod a; /* about a */\npub mod b;\nfn f() {}\n",
+        ),
+        (
+            "extern crate b;\nextern crate a; // about a",
+            "extern crate a; // about a\nextern crate b;\n",
+        ),
+        (
+            "use a;\nuse b;  // about b\n\nfn f() {}\n",
+            "use a;\nuse b; // about b\n\nfn f() {}\n",
+        ),
+        (
+            "mod m {\n    use c;\n    use b;\n    use a; // rasp-ignore\n}\n",
+            "mod m {\n    use a; // rasp-ignore\n    use b;\n    use c;\n}\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected);
+        assert_eq!(formatted(expected), expected);
+    }
+    let text = "use crate::a;\nuse std::b; // about b\nfn f() {}\n";
+    let config = nightly("group_imports = \"StdExternalCrate\"\n");
+    assert_eq!(
+        format(text, &config).unwrap(),
+        "use std::b; // about b\n\nuse crate::a;\nfn f() {}\n"
+    );
+}
+
+#[test]
+fn a_comment_never_moves_behind_other_code() {
+    let config = nightly("reorder_impl_items = true\n");
+    let text = "impl A {\n    fn b() {}\n    type D = u8; // about D\n    fn a() {}\n}\n";
+    let message = format(text, &config).unwrap_err().to_string();
+    assert!(message.contains("about D"), "{message}");
+    let text = "macro_rules! m {\n    ($n:ident, $v:ident) => {\n        new($n, $v// about v\n        )\n    };\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn a_tab_in_the_code_of_a_doc_comment_stays() {
+    for text in [
+        "/** a\n\n```\nlet text = \"a\n\tb\";\n```\n*/\nfn f() {}\n",
+        "/** a\n\n```text\na\n\tb\n```\n*/\nfn f() {}\n",
+        "/** a\n\n    let text = \"a\n    \tb\";\n*/\nfn f() {}\n",
+    ] {
+        assert_eq!(formatted(text), text);
+    }
+    assert_eq!(
+        formatted("/**\n\ta\n\tb\n*/\nfn  f() {}\n"),
+        "/**\n    a\n    b\n*/\nfn f() {}\n"
+    );
+}
+
+#[test]
+fn a_doc_test_survives_the_options_that_rewrite_comments() {
+    for (options, text) in [
+        (
+            "normalize_comments = true\n",
+            "/** ---\n    assert_eq!(1, 1);\ntail\n*/\npub fn f() {}\n",
+        ),
+        (
+            "normalize_doc_attributes = true\n",
+            "#[doc = \"    assert_eq!(1, 2);\"]\n/// tail\npub fn f() {}\n",
+        ),
+        (
+            "wrap_comments = true\n",
+            "/// <!-- a -->\n///     assert_eq!(1, 1); assert_eq!(2, 2); assert_eq!(3, 3); assert_eq!(\"a b\", \"a b\");\npub fn f() {}\n",
+        ),
+        (
+            "wrap_comments = true\n",
+            "/// a\n/// ===\n///     assert_eq!(1, 1); assert_eq!(2, 2); assert_eq!(3, 3); assert_eq!(\"a b\", \"a b\");\npub fn f() {}\n",
+        ),
+        (
+            "wrap_comments = true\n",
+            "#[doc = \"```\"]\n/// assert_eq!(1, 1); assert_eq!(2, 2); assert_eq!(3, 3); assert_eq!(\"a b c d\", \"a b c d\");\n#[doc = \"```\"]\npub fn f() {}\n",
+        ),
+        (
+            "wrap_comments = true\n",
+            "/// * * *\n///   Some text.\npub fn f() {}\n",
+        ),
+    ] {
+        let config = nightly(options);
+        match format(text, &config) {
+            Ok(formatted) => assert_eq!(formatted, text, "{options}"),
+            Err(error) => assert!(error.message.contains("meaning"), "{options}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn an_import_that_would_lose_a_function_is_refused() {
+    let config = nightly("imports_granularity = \"One\"\n");
+    let called = "use m::{Z, x};\nuse m::x::Y;\nuse p::*;\nfn f() {\n    x();\n}\n";
+    let message = format(called, &config).unwrap_err().to_string();
+    assert!(message.contains("`x`"), "{message}");
+    let unused = "use std::{Z, fmt};\nuse std::fmt::Debug;\nuse p::*;\nimpl A for B {\n    fn fmt(&self, f: &mut fmt::Formatter) {\n        self.fmt(f)\n    }\n}\n";
+    let merged = format(unused, &config).unwrap();
+    assert!(merged.contains("{self, Debug}"), "{merged}");
+}

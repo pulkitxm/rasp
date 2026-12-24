@@ -8,13 +8,6 @@ use rustc_literal_escaper::unescape_str;
 use crate::syntax::lexer::{DocStyle, LiteralKind, TokenKind};
 use crate::verify::tokens;
 
-#[derive(Clone, Copy)]
-pub(crate) struct Reading {
-    pub(crate) attributes: bool,
-    pub(crate) prose: bool,
-    pub(crate) code: bool,
-}
-
 pub(crate) fn doc_style(kind: TokenKind) -> Option<DocStyle> {
     match kind {
         TokenKind::LineComment { doc_style } | TokenKind::BlockComment { doc_style, .. } => {
@@ -48,14 +41,68 @@ pub(crate) fn doc_line_parts<'a>(
     lines: &[&'a str],
     shared: usize,
 ) -> impl Iterator<Item = &'a str> {
+    let mut code = CodeLines::default();
     lines.iter().flat_map(move |line| {
         let line = line.get(shared..).unwrap_or_default();
-        let indent = columns(line);
-        std::iter::repeat_n(SPACES, indent >> 6).chain([
-            SPACES.get(..indent & 63).unwrap_or_default(),
-            line.trim_start_matches([' ', '\t']),
+        let (indent, text) = line.split_at_checked(indent_of(line)).unwrap_or((line, ""));
+        let keeps_tabs = code.holds(line) && indent.contains('\t');
+        let width = if keeps_tabs { 0 } else { columns(line) };
+        std::iter::repeat_n(SPACES, width >> 6).chain([
+            if keeps_tabs {
+                indent
+            } else {
+                SPACES.get(..width & 63).unwrap_or_default()
+            },
+            text,
         ])
     })
+}
+
+#[derive(Default)]
+struct CodeLines<'a> {
+    fence: Option<&'a str>,
+    is_text_above: bool,
+}
+
+impl<'a> CodeLines<'a> {
+    fn holds(&mut self, line: &'a str) -> bool {
+        let fence = fence_of(line);
+        if let Some(open) = self.fence {
+            if fence.is_some_and(|(mark, info)| mark.starts_with(open) && info.is_empty()) {
+                self.fence = None;
+                return false;
+            }
+            return true;
+        }
+        self.fence = fence.map(|(mark, _)| mark);
+        let is_code = !self.is_text_above && columns(line) >= 4;
+        self.is_text_above = !line.trim().is_empty() && !is_code;
+        is_code
+    }
+}
+
+fn after_columns(line: &str, width: usize) -> Cow<'_, str> {
+    if width == 0 {
+        return Cow::Borrowed(line);
+    }
+    let mut column = 0;
+    for (index, byte) in line.bytes().enumerate() {
+        let next = match byte {
+            b' ' => column.plus(1),
+            b'\t' => (column | 3).plus(1),
+            _ => return Cow::Borrowed(line.get(index..).unwrap_or_default()),
+        };
+        if next >= width {
+            let rest = line.get(index.plus(1)..).unwrap_or_default();
+            return if next == width {
+                Cow::Borrowed(rest)
+            } else {
+                Cow::Owned(" ".repeat(next.minus(width)) + rest)
+            };
+        }
+        column = next;
+    }
+    Cow::Borrowed("")
 }
 
 pub(crate) fn doc_lines(comment: &str) -> (Vec<&str>, usize) {
@@ -177,29 +224,44 @@ fn indent_of(line: &str) -> usize {
 
 struct Run {
     style: DocStyle,
-    text: String,
+    parts: Vec<(bool, String)>,
     trivia: String,
 }
 
 impl Run {
-    fn finish(self, reading: Reading, out: &mut String) {
-        let text = if reading.prose {
-            canonical_markdown(&self.text, reading.code)
-        } else {
-            self.text
-                .split('\n')
-                .map(expanded)
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
+    fn new(style: DocStyle, is_attribute: bool, text: String) -> Self {
+        Self {
+            style,
+            parts: vec![(is_attribute, text)],
+            trivia: String::new(),
+        }
+    }
+
+    fn text(&self) -> String {
+        let is_mixed = self
+            .parts
+            .iter()
+            .any(|(is_attribute, _)| Some(is_attribute) != self.parts.first().map(|part| &part.0));
+        let lines = self.parts.iter().flat_map(|(is_attribute, text)| {
+            text.split('\n').map(move |line| {
+                let is_shifted = is_mixed && *is_attribute && !line.is_empty();
+                format!("{}{line}", if is_shifted { " " } else { "" })
+            })
+        });
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    fn finish(self, reads_code: bool, out: &mut String) {
+        let written = self.text();
+        let text = canonical_markdown(&written, reads_code);
         let text = text.trim_matches('\n');
         let is_blank = text.is_empty();
-        let above = if !is_blank && self.text.starts_with('\n') {
+        let above = if !is_blank && written.starts_with('\n') {
             "\n"
         } else {
             ""
         };
-        let below = if !is_blank && self.text.ends_with('\n') {
+        let below = if !is_blank && written.ends_with('\n') {
             "\n\n"
         } else {
             ""
@@ -236,35 +298,24 @@ impl Run {
     }
 }
 
-pub(crate) fn canonical_docs(text: &str, reading: Reading) -> String {
+pub(crate) fn canonical_docs(text: &str, reads_code: bool) -> String {
     let tokens: Vec<(TokenKind, &str)> = tokens(text).collect();
     let mut out = String::with_capacity(text.len());
     let mut run: Option<Run> = None;
     let mut rest = tokens.as_slice();
     while let [(kind, token), tail @ ..] = rest {
         let found = doc_style(*kind).map_or_else(
-            || {
-                reading
-                    .attributes
-                    .then(|| doc_attribute(rest))
-                    .flatten()
-                    .map(|(style, value, after)| (style, Cow::Owned(value), after))
-            },
-            |style| Some((style, Cow::Owned(doc_lines(token).0.join("\n")), tail)),
+            || doc_attribute(rest).map(|(style, value, after)| (style, value, after, true)),
+            |style| Some((style, doc_lines(token).0.join("\n"), tail, false)),
         );
-        if let Some((style, value, after)) = found {
+        if let Some((style, value, after, is_attribute)) = found {
             match &mut run {
                 Some(run) if run.style == style => {
-                    run.text.push('\n');
-                    run.text.push_str(&value);
+                    run.parts.push((is_attribute, value));
                 }
                 _ => {
-                    if let Some(run) = run.replace(Run {
-                        style,
-                        text: value.into_owned(),
-                        trivia: String::new(),
-                    }) {
-                        run.finish(reading, &mut out);
+                    if let Some(run) = run.replace(Run::new(style, is_attribute, value)) {
+                        run.finish(reads_code, &mut out);
                     }
                 }
             }
@@ -284,12 +335,12 @@ pub(crate) fn canonical_docs(text: &str, reading: Reading) -> String {
             continue;
         }
         if let Some(run) = run.take() {
-            run.finish(reading, &mut out);
+            run.finish(reads_code, &mut out);
         }
         out.push_str(token);
     }
     if let Some(run) = run {
-        run.finish(reading, &mut out);
+        run.finish(reads_code, &mut out);
     }
     out
 }
@@ -409,7 +460,7 @@ impl Markdown {
             self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
         }) {
             self.append(quoted);
-        } else if starts_item(text, self.in_paragraph && self.list.is_none()) {
+        } else if !is_rule(text) && starts_item(text, self.in_paragraph && self.list.is_none()) {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);
             self.in_paragraph = true;
@@ -419,7 +470,11 @@ impl Markdown {
         } else {
             let base = self.list.unwrap_or(indent);
             self.start(indent.saturating_sub(base), text);
-            self.in_paragraph = !starts_heading(text) && quoted != Some("");
+            self.in_paragraph = !(starts_heading(text)
+                || is_rule(text)
+                || self.in_paragraph && underlines(text)
+                || text.starts_with("<!") && text.ends_with('>')
+                || quoted == Some(""));
             self.in_quote = quoted.is_some();
         }
         if line.ends_with("  ") || text.ends_with('\\') {
@@ -463,6 +518,13 @@ fn underlines(text: &str) -> bool {
     ["=", "-"]
         .iter()
         .any(|mark| text.trim_start_matches(mark).is_empty())
+}
+
+fn is_rule(text: &str) -> bool {
+    ['-', '*', '_'].iter().any(|mark| {
+        text.matches(*mark).count() >= 3
+            && text.chars().all(|c| c == *mark || matches!(c, ' ' | '\t'))
+    })
 }
 
 fn starts_block(text: &str, interrupts: bool) -> bool {
@@ -589,6 +651,7 @@ fn inner(line: &str) -> &str {
 fn raw_end(line: &str) -> Option<&'static str> {
     let line = line.trim_start().to_ascii_lowercase();
     [
+        ("<!--", "-->"),
         ("<pre", "</pre>"),
         ("<script", "</script>"),
         ("<style", "</style>"),
@@ -612,20 +675,24 @@ struct Fence<'a> {
     indent: usize,
     in_quote: bool,
     is_rust: bool,
-    code: Vec<&'a str>,
+    code: Vec<Cow<'a, str>>,
 }
 
 fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
-    let written: Vec<String> = text
+    let written: Vec<(String, &str)> = text
         .lines()
-        .map(|line| expanded(line.get(shared..).unwrap_or_default()))
+        .map(|line| line.get(shared..).unwrap_or_default())
+        .map(|line| (expanded(line), line))
         .collect();
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
     let mut raw: Option<&str> = None;
-    let mut lines = written.iter().map(String::as_str).peekable();
-    while let Some(line) = lines.next() {
+    let mut lines = written
+        .iter()
+        .map(|(line, exact)| (line.as_str(), *exact))
+        .peekable();
+    while let Some((line, exact)) = lines.next() {
         if let Some(end) = raw {
             markdown.lines.push(line.trim_end().to_owned());
             if line.to_ascii_lowercase().contains(end) {
@@ -649,10 +716,11 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
                 markdown.lines.push(line.trim().to_owned());
                 open = None;
             } else {
-                let inside = indent_of(line).min(block.indent);
-                block
-                    .code
-                    .push(line.get(inside..).unwrap_or_default().trim_end());
+                let code = match after_columns(exact, block.indent) {
+                    Cow::Borrowed(code) => Cow::Borrowed(code.trim_end()),
+                    Cow::Owned(code) => Cow::Owned(code.trim_end().to_owned()),
+                };
+                block.code.push(code);
             }
         } else if let Some((mark, info)) = fence {
             markdown.lines.push(line.trim().to_owned());
@@ -669,7 +737,7 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
             markdown.in_paragraph = false;
             raw = Some(end);
         } else {
-            markdown.in_table |= lines.peek().is_some_and(|next| separates_table(next));
+            markdown.in_table |= lines.peek().is_some_and(|(next, _)| separates_table(next));
             markdown.line(line);
         }
     }
@@ -688,7 +756,7 @@ fn is_rust(info: &str) -> bool {
     })
 }
 
-fn push_code(lines: &mut Vec<String>, code: &[&str], reads_code: bool) {
+fn push_code(lines: &mut Vec<String>, code: &[Cow<'_, str>], reads_code: bool) {
     let digest = reads_code
         .then(|| {
             let visible: Vec<Cow<'_, str>> = code
@@ -697,7 +765,7 @@ fn push_code(lines: &mut Vec<String>, code: &[&str], reads_code: bool) {
                     hidden if hidden == "#" || hidden.starts_with("# ") => {
                         Cow::Owned(format!("//{hidden}"))
                     }
-                    _ => Cow::Borrowed(*line),
+                    _ => Cow::Borrowed(line.as_ref()),
                 })
                 .collect();
             crate::verify::digest(&visible.join("\n"))
@@ -705,6 +773,6 @@ fn push_code(lines: &mut Vec<String>, code: &[&str], reads_code: bool) {
         .flatten();
     match digest {
         Some(digest) => lines.push(digest),
-        None => lines.extend(code.iter().map(|line| (*line).to_owned())),
+        None => lines.extend(code.iter().map(ToString::to_string)),
     }
 }
