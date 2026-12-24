@@ -116,16 +116,21 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
         &args.selection,
         args.options.stops_early(),
     )?;
-    let uses_receipts = !args.options.no_cache;
-    let before = tree::of(&loaded.root);
-    let slot = match (&before, uses_receipts) {
-        (Ok(tree), true) => Some(Slot::new(&graph, &loaded, tree)?),
-        _ => None,
+    let before = if args.options.no_cache || !pipeline::is_cacheable(&graph) {
+        None
+    } else {
+        tree::of(&loaded.root).ok()
     };
+    let slot = before
+        .as_ref()
+        .map(|tree| Slot::new(&graph, &loaded, tree))
+        .transpose()?;
+    let shows_results = args.verbose || args.options.has_reports();
     if !args.options.force
+        && !shows_results
         && let Some(receipt) = slot.as_ref().and_then(Slot::load)
     {
-        return already(&receipt, args, &graph);
+        return already(&receipt, &graph);
     }
     let detail = if args.verbose {
         Detail::Everything
@@ -133,21 +138,22 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
         Detail::Failures
     };
     let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
-    if let (Some(slot), Ok(before)) = (&slot, &before) {
-        if done.passed() {
-            if tree::of(&loaded.root).is_ok_and(|after| after == *before) {
-                slot.store(graph.nodes.len(), done.elapsed)?;
-            }
-        } else {
-            slot.forget();
+    if !done.passed() {
+        if let Some(tree) = before.or_else(|| tree::of(&loaded.root).ok()) {
+            receipt::forget(&loaded.root, &tree);
         }
+    } else if let Some(slot) = slot
+        && done.is_silent()
+        && tree::of(&loaded.root).is_ok_and(|after| Some(after) == before)
+    {
+        slot.store(graph.nodes.len(), done.elapsed)?;
     }
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
 }
 
-fn already(receipt: &Receipt, args: &CiArgs, graph: &Graph) -> Result<ExitCode> {
+fn already(receipt: &Receipt, graph: &Graph) -> Result<ExitCode> {
     let style = Style::stdout();
     let age = Duration::from_secs(receipt::now().saturating_sub(receipt.finished));
     writeln!(
@@ -155,15 +161,14 @@ fn already(receipt: &Receipt, args: &CiArgs, graph: &Graph) -> Result<ExitCode> 
         "{} {}",
         style.green("✓"),
         format_args!(
-            "the {} pipeline passed for exactly these files {} ago ({} in {}), nothing to run; --force runs it again",
+            "{} {} passed for exactly these files {} ago ({} in {}), nothing to run; --force runs it again",
+            graph.kind.label(),
             graph.name,
             rough(age),
             plural(receipt.tasks, "task"),
             duration(Duration::from_millis(receipt.took_ms))
         )
     )?;
-    let done = Done::known(graph);
-    done.report("rasp ci", graph, &args.options)?;
     Ok(ExitCode::SUCCESS)
 }
 

@@ -10,7 +10,7 @@ pub(super) struct Tree {
     pub(super) id: String,
 }
 
-const LINK_DIRTY: &str = "a submodule has changes that are not committed";
+const LINK_DIRTY: &str = "a submodule or a nested repository has changes that are not committed";
 const HIDDEN: &str = "git is told to ignore changes in some tracked files";
 
 pub(super) fn of(root: &Path) -> Result<Tree> {
@@ -21,7 +21,12 @@ pub(super) fn of(root: &Path) -> Result<Tree> {
     let scratch = tempfile::tempdir().context("cannot create a temporary folder")?;
     let copy = scratch.path().join("index");
     if index.is_file() {
+        let written = std::fs::metadata(&index)?.modified()?;
         _ = std::fs::copy(&index, &copy).context("cannot copy the git index")?;
+        std::fs::File::options()
+            .write(true)
+            .open(&copy)?
+            .set_modified(written)?;
     }
     let objects = objects
         .canonicalize()
@@ -50,6 +55,7 @@ pub(super) fn of(root: &Path) -> Result<Tree> {
         ":(top)",
         ":(top,exclude,glob)**/.rasp/cache/**",
     ])?);
+    refuse_changed_links(&top, &run(&["ls-files", "-s", "-z"])?)?;
     let id = run(&["write-tree"])?;
     Ok(Tree { top, id })
 }
@@ -66,30 +72,28 @@ fn alternates(objects: &Path) -> Result<std::ffi::OsString> {
 }
 
 fn refuse_hidden_changes(top: &Path) -> Result<()> {
-    let listed = git::output(top, &["ls-files", "-z", "-v", "-s"])?;
-    let mut has_links = false;
-    for line in listed
+    let listed = git::output(top, &["ls-files", "-z", "-v"])?;
+    let hides = listed
         .split(|byte| *byte == 0)
-        .filter(|line| !line.is_empty())
-    {
-        if !matches!(line.first(), Some(b'H' | b'M')) {
-            bail!("{HIDDEN}");
-        }
-        has_links |= line
-            .get(2..)
-            .is_some_and(|mode| mode.starts_with(b"160000"));
+        .any(|line| !matches!(line.first(), None | Some(b'H' | b'M')));
+    if hides {
+        bail!("{HIDDEN}");
     }
-    if has_links {
+    Ok(())
+}
+
+fn refuse_changed_links(top: &Path, listed: &str) -> Result<()> {
+    let links = listed
+        .split('\0')
+        .filter(|line| line.starts_with("160000"))
+        .filter_map(|line| Some(top.join(line.split_once('\t')?.1)))
+        .filter(|link| link.join(".git").exists());
+    for link in links {
         let status = git::text(
-            top,
-            &["status", "--porcelain=v2", "--ignore-submodules=none"],
+            &link,
+            &["status", "--porcelain", "--ignore-submodules=none"],
         )?;
-        let is_dirty = status.lines().any(|line| {
-            line.split(' ')
-                .nth(2)
-                .is_some_and(|state| state.starts_with('S') && state.contains(['M', 'U']))
-        });
-        if is_dirty {
+        if !status.is_empty() {
             bail!("{LINK_DIRTY}");
         }
     }

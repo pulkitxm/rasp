@@ -148,7 +148,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
-            _ = command.arg(script.replace("\r\n", "\n"));
+            _ = command.arg(script);
             base_env(&mut command, node, ctx);
             let captured = capture(command)?;
             StepResult::plain(captured.code, captured.output)

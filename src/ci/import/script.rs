@@ -157,6 +157,21 @@ fn body(step: &Step) -> String {
     run
 }
 
+const READS_ENV: &str = r#"while IFS= read -r line; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
+: > "$GITHUB_ENV"
+"#;
+
 fn block(step: &Step) -> String {
     let mut text = String::new();
     if let Some((system, wanted)) = step.only_on {
@@ -184,9 +199,7 @@ fn block(step: &Step) -> String {
         text.push_str("set -e\n");
     }
     if step.run.contains("GITHUB_ENV") {
-        text.push_str(
-            "while IFS= read -r line; do export \"$line\"; done < \"$GITHUB_ENV\"\n: > \"$GITHUB_ENV\"\n",
-        );
+        text.push_str(READS_ENV);
     }
     if step.only_on.is_some() {
         text.push_str("fi\n");

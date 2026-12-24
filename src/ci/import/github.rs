@@ -6,6 +6,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
+use super::risk::{self, Project};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
@@ -216,12 +217,7 @@ impl Reader<'_> {
                 .unwrap_or_else(|| "an environment".to_owned());
             return Some(format!("deploys to {name}"));
         }
-        let is_deploy = |text: &str| {
-            text.to_ascii_lowercase()
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .any(|word| matches!(word, "deploy" | "publish" | "deployment"))
-        };
-        is_deploy(id).then(|| "publishes or deploys, going by its name".to_owned())
+        risk::is_release(id).then(|| "publishes or deploys, going by its name".to_owned())
     }
 
     fn job(&mut self, id: &str, job: &Yaml) -> Result<()> {
@@ -252,13 +248,17 @@ impl Reader<'_> {
         };
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
+        let mut refused = None;
         for leg in &legs {
             let mut scope = self.scope();
             scope.matrix.clone_from(leg);
             if let Some(text) = job.get("if").and_then(yaml::scalar) {
                 match expr::condition(&text, &scope) {
                     Some(true) => {}
-                    Some(false) => continue,
+                    Some(false) => {
+                        refused = Some(text);
+                        continue;
+                    }
                     None => {
                         undecided = Some(text);
                         continue;
@@ -271,10 +271,8 @@ impl Reader<'_> {
             built.push((leg.clone(), system, leg_job));
         }
         if built.is_empty() {
-            if let Some(text) = undecided {
-                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                self.found
-                    .leave_out(&shown, "", format!("runs only if `{text}`"));
+            if let Some(text) = undecided.or(refused) {
+                self.found.leave_out(&shown, "", only_if(&text));
             }
             return Ok(());
         }
@@ -420,15 +418,18 @@ impl Reader<'_> {
             let mut only_on = None;
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
                 only_on = one_system(&text);
+                let is_quiet = uses.as_deref().is_some_and(actions::is_ready);
                 match expr::condition(&text, scope) {
                     Some(true) => {}
-                    Some(false) => continue,
+                    Some(false) if text.contains("matrix.") || is_quiet => continue,
+                    Some(false) => {
+                        self.found.leave_out(place.job, label, only_if(&text));
+                        continue;
+                    }
                     None if only_on.is_some() => {}
-                    None if uses.as_deref().is_some_and(actions::is_ready) => continue,
+                    None if is_quiet => continue,
                     None => {
-                        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                        self.found
-                            .leave_out(place.job, label, format!("runs only if `{text}`"));
+                        self.found.leave_out(place.job, label, only_if(&text));
                         continue;
                     }
                 }
@@ -460,7 +461,7 @@ impl Reader<'_> {
     }
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
-        let (kept, dropped) = commands::without_installs(&step.run);
+        let (kept, dropped) = risk::without_installs(&step.run);
         for why in dropped {
             self.found.leave_out(place.job, label, why);
         }
@@ -468,7 +469,7 @@ impl Reader<'_> {
             return;
         }
         step.run = kept;
-        if let Some(why) = blocked(&step, place.env) {
+        if let Some(why) = blocked(&step, place.env, self.root) {
             self.found.leave_out(place.job, label, why);
             return;
         }
@@ -657,6 +658,11 @@ fn suffixes(legs: &[(Values, Job)]) -> Vec<String> {
     names
 }
 
+fn only_if(condition: &str) -> String {
+    let condition = condition.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!("runs only if `{condition}`")
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(", ")
 }
@@ -722,7 +728,7 @@ fn one_system(text: &str) -> Option<(System, bool)> {
     Some((system, wanted))
 }
 
-fn blocked(step: &Step, env: &Environment) -> Option<String> {
+fn blocked(step: &Step, env: &Environment, root: &Path) -> Option<String> {
     if let Some((_, why)) = env
         .missing
         .iter()
@@ -730,7 +736,7 @@ fn blocked(step: &Step, env: &Environment) -> Option<String> {
     {
         return Some(why.clone());
     }
-    commands::risk(&step.run).or_else(|| {
+    risk::risk_in(&step.run, &Project::at(root, step.dir.as_deref())).or_else(|| {
         script::host_variable(step)
             .map(|name| format!("reads ${name}, which only the hosted runner sets"))
     })

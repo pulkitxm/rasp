@@ -283,3 +283,210 @@ fn a_bash_task_runs_in_bash() {
     let out = exits(dir.path(), &["run", "words"], 0);
     assert!(out.contains("found two"), "{out}");
 }
+
+#[test]
+fn an_edit_right_after_staging_is_seen() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "data.txt", "good\n");
+    drop(git(root, &["add", "data.txt"]));
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"grep -q good data.txt\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["ci"], 0));
+    for _ in 0..3 {
+        write(root, "data.txt", "good\n");
+        drop(git(root, &["add", "data.txt"]));
+        write(root, "data.txt", "evil\n");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        drop(exits(root, &["ci"], 1));
+    }
+}
+
+#[test]
+fn a_task_that_is_never_cached_runs_every_time() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.message]\nrun = \"git log -1 --format=%s | grep '^feat'\"\n\n[pipelines.ci]\ntasks = [\"message\"]\n",
+    );
+    drop(git(root, &["add", "."]));
+    drop(git(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "feat: x"],
+    ));
+    drop(exits(root, &["ci"], 0));
+    drop(git(root, &["commit", "-q", "--amend", "-m", "bad message"]));
+    drop(exits(root, &["ci"], 1));
+}
+
+#[test]
+fn findings_are_shown_on_every_run() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "a.js", "debugger;\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.style]\nstep = \"lint\"\n\n[pipelines.ci]\ntasks = [\"style\"]\n",
+    );
+    for _ in 0..2 {
+        let shown = exits(root, &["ci", "--report", "json=out.json", "--verbose"], 0);
+        assert!(shown.contains("no-debugger"), "{shown}");
+        assert!(read(root, "out.json").contains("no-debugger"), "the report");
+    }
+    let shown = exits(root, &["ci"], 0);
+    assert!(!shown.contains("nothing to run"), "{shown}");
+}
+
+#[test]
+fn a_failure_takes_back_every_earlier_pass_of_the_same_files() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, ".gitignore", "broken\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"test ! -e broken\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    for args in [
+        &["ci", "--job", "unit", "--force"][..],
+        &["ci", "--force", "--no-cache"],
+        &["ci", "--force"],
+    ] {
+        drop(std::fs::remove_file(root.join("broken")));
+        drop(exits(root, &["ci", "--force"], 0));
+        write(root, "broken", "");
+        drop(exits(root, args, 1));
+        let shown = rasp(root, &["ci"]);
+        assert!(
+            !text(&shown.stdout).contains("nothing to run"),
+            "{args:?}: {}",
+            text(&shown.stdout)
+        );
+    }
+    drop(exits(root, &["ci"], 1));
+}
+
+#[test]
+fn one_job_never_speaks_for_the_pipeline() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "data.txt", "x\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.good]\nrun = \"true\"\ncache = true\n\n[tasks.bad]\nrun = \"false\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"good\", \"bad\"]\n",
+    );
+    drop(exits(root, &["ci", "--job", "good"], 0));
+    let shown = exits(root, &["ci", "--job", "good"], 0);
+    assert!(shown.contains("task good passed for exactly"), "{shown}");
+    assert!(!shown.contains("pipeline"), "{shown}");
+    drop(exits(root, &["ci"], 1));
+}
+
+#[test]
+fn changes_inside_a_nested_repository_are_seen() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "sub/a.txt", "good\n");
+    let sub = root.join("sub");
+    drop(git(&sub, &["init", "-q"]));
+    drop(git(&sub, &["config", "user.email", "dev@example.com"]));
+    drop(git(&sub, &["config", "user.name", "Dev"]));
+    drop(git(&sub, &["add", "."]));
+    drop(git(&sub, &["commit", "-q", "-m", "sub"]));
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"grep -q good sub/a.txt\"\ninputs = [\"sub/**\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["ci"], 0));
+    write(root, "sub/a.txt", "evil\n");
+    let shown = rasp(root, &["ci"]);
+    assert!(
+        !text(&shown.stdout).contains("nothing to run"),
+        "{}",
+        text(&shown.stdout)
+    );
+}
+
+#[test]
+fn a_changed_variable_or_base_is_another_run() {
+    let dir = shop();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"echo $MODE\"\ncache = true\npass_env = [\"MODE\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(git(root, &["add", "."]));
+    drop(git(root, &["commit", "-q", "--allow-empty", "-m", "one"]));
+    let is_known = |args: &[&str], mode: &str| {
+        text(&rasp_env(root, args, &[("MODE", mode)]).stdout).contains("nothing to run")
+    };
+    assert!(!is_known(&["ci"], "a"), "the first run");
+    assert!(is_known(&["ci"], "a"), "the same run");
+    assert!(!is_known(&["ci"], "b"), "another value");
+    assert!(!is_known(&["ci", "--affected"], "c"), "a first base");
+    assert!(is_known(&["ci", "--affected"], "c"), "the same base");
+    drop(git(root, &["commit", "-q", "--allow-empty", "-m", "two"]));
+    assert!(!is_known(&["ci", "--affected"], "c"), "another base");
+}
+
+#[test]
+fn a_setup_behind_a_plain_task_is_left_alone_when_all_is_cached() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", "*.log\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.gen]\nrun = \"echo gen\"\ncache = true\n\n[tasks.install]\nrun = \"echo x >> install.log\"\nsetup = true\ndeps = [\"gen\"]\n\n[tasks.unit]\nrun = \"echo unit\"\ncache = true\ndeps = [\"install\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["run", "ci"], 0));
+    assert!(
+        exits(root, &["plan", "ci"], 0).contains("0 would run"),
+        "plan"
+    );
+    drop(exits(root, &["run", "ci"], 0));
+    assert_eq!(read(root, "install.log").lines().count(), 1, "one install");
+}
+
+#[test]
+fn a_setup_without_inputs_counts_every_file() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/a.txt", "a\n");
+    write(root, "lock.txt", "one\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.install]\nrun = \"cat lock.txt\"\nsetup = true\n\n[tasks.unit]\nrun = \"grep -q one lock.txt\"\ninputs = [\"src/**\"]\ndeps = [\"install\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["run", "ci"], 0));
+    write(root, "lock.txt", "two\n");
+    drop(exits(root, &["run", "ci"], 1));
+}
+
+#[test]
+fn a_pipeline_of_thousands_of_tasks_can_start_them() {
+    use std::fmt::Write as _;
+    let dir = repo();
+    let root = dir.path();
+    let mut config = String::new();
+    let mut names = Vec::new();
+    for number in 0..5000 {
+        let name = format!("a-task-with-a-rather-long-name-{number:05}");
+        let run = if number == 0 { "run = \"true\"\n" } else { "" };
+        writeln!(config, "[tasks.{name}]\n{run}").unwrap();
+        names.push(format!("\"{name}\""));
+    }
+    writeln!(config, "[pipelines.many]\ntasks = [{}]", names.join(", ")).unwrap();
+    write(root, "rasp.toml", &config);
+    drop(exits(root, &["run", "many", "--quiet"], 0));
+}

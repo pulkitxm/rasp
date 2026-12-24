@@ -185,6 +185,10 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
+    pub(crate) fn forget(&self, key: &str) {
+        drop(std::fs::remove_file(self.record_path(key)));
+    }
+
     pub(crate) fn prepare(&self) -> Result<()> {
         std::fs::create_dir_all(self.dir.join("runs"))
             .with_context(|| format!("cannot create {}", self.dir.display()))?;

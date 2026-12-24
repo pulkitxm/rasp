@@ -4,7 +4,9 @@ mod expr;
 mod github;
 mod gitlab;
 mod merge;
+mod risk;
 mod script;
+mod shell;
 mod targets;
 mod yaml;
 
@@ -361,6 +363,38 @@ fn setup_env(install: &Install) -> BTreeMap<String, String> {
     env
 }
 
+fn is_additive(install: &Install) -> bool {
+    matches!(install.family, "python" | "go" | "cargo")
+}
+
+fn one_install_per_folder(found: &mut Found) {
+    let all: Vec<Install> = found
+        .jobs
+        .iter()
+        .flat_map(|job| job.installs.iter().cloned())
+        .filter(|install| !is_additive(install))
+        .collect();
+    let mut notes = BTreeSet::new();
+    for install in found.jobs.iter_mut().flat_map(|job| &mut job.installs) {
+        let simplest = all
+            .iter()
+            .filter(|other| other.family == install.family && other.dir == install.dir)
+            .min_by_key(|other| (other.command.split_whitespace().count(), &other.command));
+        if let Some(simplest) = simplest
+            && simplest != install
+        {
+            _ = notes.insert(format!(
+                "`{}` and `{}` install into the same folder; every task uses `{}`",
+                install.command, simplest.command, simplest.command
+            ));
+            install.clone_from(simplest);
+        }
+    }
+    for note in notes {
+        found.note(note);
+    }
+}
+
 fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
     let mut setups: Vec<Setup> = Vec::new();
     for job in jobs {
@@ -373,10 +407,7 @@ fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
             let deps = setups
                 .iter()
                 .rev()
-                .find(|other| {
-                    other.install.family == install.family
-                        && (install.family != "npm" || other.install.dir == install.dir)
-                })
+                .find(|other| other.shares_a_folder(install))
                 .map(|other| other.name.clone())
                 .into_iter()
                 .collect();
@@ -399,7 +430,35 @@ fn setups(root: &Path, jobs: &[Job], names: &mut Names<'_>) -> Vec<Setup> {
     setups
 }
 
-fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Imported {
+impl Setup {
+    fn shares_a_folder(&self, install: &Install) -> bool {
+        self.install.family == install.family
+            && (install.family != "npm" || self.install.dir == install.dir)
+    }
+}
+
+fn keep_own(found: &mut Found, own: &BTreeSet<String>) -> BTreeMap<String, String> {
+    let mut kept = BTreeMap::new();
+    let jobs = std::mem::take(&mut found.jobs);
+    for job in jobs {
+        if own.contains(&job.name) {
+            found.left_out.push(LeftOut {
+                job: job.name.clone(),
+                what: String::new(),
+                why: "rasp.toml has its own task of this name in the ci pipeline".to_owned(),
+            });
+            drop(kept.insert(job.source, job.name));
+        } else {
+            found.jobs.push(job);
+        }
+    }
+    kept
+}
+
+fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported {
+    let own = keep_own(found, &target.own());
+    one_install_per_folder(found);
+    let taken = target.taken();
     let mut names = Names {
         taken,
         used: BTreeSet::new(),
@@ -446,7 +505,11 @@ fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Importe
     for job in &found.jobs {
         let mut deps: Vec<String> = setups
             .iter()
-            .filter(|setup| job.installs.contains(&setup.install))
+            .filter(|setup| {
+                job.installs
+                    .iter()
+                    .any(|install| setup.shares_a_folder(install))
+            })
             .map(|setup| setup.name.clone())
             .collect();
         deps.extend(
@@ -456,6 +519,11 @@ fn assemble(root: &Path, found: &mut Found, taken: &BTreeSet<String>) -> Importe
                 .filter(|other| other.source != job.source && job.needs.contains(&other.source))
                 .filter(|other| other.outside.is_none())
                 .map(|other| other.name.clone()),
+        );
+        deps.extend(
+            own.iter()
+                .filter(|(source, _)| job.needs.contains(source))
+                .map(|(_, name)| name.clone()),
         );
         let scripts: Vec<&str> = job.steps.iter().map(|step| step.run.as_str()).collect();
         let is_stable = !job.uncached
@@ -520,7 +588,7 @@ pub(crate) fn run(args: &ImportArgs) -> Result<ExitCode> {
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let mut found = search(root, origins)?;
     let target = merge::Target::read(root)?;
-    let imported = assemble(root, &mut found, target.taken());
+    let imported = assemble(root, &mut found, &target);
     let mut out = std::io::stdout().lock();
     if imported.tasks.is_empty() {
         report(&found, &mut out)?;

@@ -4,6 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
+use super::risk::{self, Project};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
@@ -155,6 +156,8 @@ fn merge(base: &mut Yaml, over: &Yaml) {
     }
 }
 
+const BY_HAND: &str = "runs only when someone starts it";
+
 fn refused(name: &str, job: &Yaml) -> Option<String> {
     if job.get("trigger").is_some() {
         return Some("starts another pipeline".to_owned());
@@ -165,15 +168,18 @@ fn refused(name: &str, job: &Yaml) -> Option<String> {
             .unwrap_or_else(|| "an environment".to_owned());
         return Some(format!("deploys to {place}"));
     }
-    let is_deploy = name
-        .to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| matches!(word, "deploy" | "publish" | "deployment"));
-    if is_deploy || name == "pages" || job.get("release").is_some() || job.get("pages").is_some() {
+    if risk::is_release(name)
+        || name == "pages"
+        || job.get("release").is_some()
+        || job.get("pages").is_some()
+    {
         return Some("publishes or deploys, going by its name".to_owned());
     }
-    if yaml::text(job, "when").as_deref() == Some("manual") {
-        return Some("runs only when someone starts it".to_owned());
+    match yaml::text(job, "when").as_deref() {
+        Some("manual") => return Some(BY_HAND.to_owned()),
+        Some("on_failure") => return Some("runs only after another job failed".to_owned()),
+        Some("delayed") => return Some("runs only after a delay".to_owned()),
+        _ => {}
     }
     rules(job).or_else(|| only(job))
 }
@@ -194,6 +200,12 @@ fn holds(condition: &str) -> Holds {
     if condition.contains("CI_COMMIT_TAG") || names_other_event {
         return if is_negated { Holds::Yes } else { Holds::No };
     }
+    let compares_a_branch = condition.contains("CI_COMMIT_BRANCH")
+        || condition.contains("CI_COMMIT_REF")
+        || condition.contains("CI_MERGE_REQUEST_");
+    if compares_a_branch && (condition.contains("==") || condition.contains("=~")) {
+        return Holds::Unknown;
+    }
     let foreign = condition
         .split('$')
         .skip(1)
@@ -213,7 +225,7 @@ fn rules(job: &Yaml) -> Option<String> {
             when.as_str(),
         ) {
             (Holds::Yes, "never") if condition.is_none() => break,
-            (Holds::No, _) | (_, "never") => {}
+            (Holds::No, _) | (_, "never" | "on_failure" | "delayed") => {}
             (_, "manual") => manual = true,
             (Holds::Yes, _) => return None,
             (Holds::Unknown, _) => unknown = condition,
@@ -221,7 +233,7 @@ fn rules(job: &Yaml) -> Option<String> {
     }
     Some(match unknown {
         Some(condition) => format!("runs only if `{condition}`"),
-        None if manual => "runs only when someone starts it".to_owned(),
+        None if manual => BY_HAND.to_owned(),
         None => "runs on tags, schedules or by hand, not on a push or a merge request".to_owned(),
     })
 }
@@ -232,16 +244,14 @@ fn only(job: &Yaml) -> Option<String> {
         Yaml::Mapping(_) => yaml::strings(only.get("refs")),
         other => yaml::strings(Some(other)),
     };
-    let elsewhere = [
-        "tags",
-        "schedules",
-        "web",
-        "api",
-        "triggers",
-        "pipelines",
-        "chat",
+    let here = [
+        "branches",
+        "merge_requests",
+        "pushes",
+        "external",
+        "external_pull_requests",
     ];
-    (!refs.is_empty() && refs.iter().all(|name| elsewhere.contains(&name.as_str())))
+    (!refs.is_empty() && !refs.iter().any(|name| here.contains(&name.as_str())))
         .then(|| format!("runs only on {}", refs.join(", ")))
 }
 
@@ -395,6 +405,7 @@ impl Reader<'_> {
             }
         }
         let mut kept: Vec<String> = Vec::new();
+        let project = Project::at(self.root, None);
         for line in lines {
             let Some(line) = line else {
                 found.leave_out(
@@ -408,7 +419,7 @@ impl Reader<'_> {
                 env: looked_up.clone(),
                 ..Step::plain(line.trim_end())
             };
-            let why = commands::risk(&step.run)
+            let why = risk::risk_in(&step.run, &project)
                 .or_else(|| {
                     script::host_variable(&step)
                         .map(|name| format!("reads ${name}, which only the hosted runner sets"))

@@ -109,9 +109,18 @@ impl Slot {
         crate::write::replace(&self.path, serde_json::to_vec(&receipt)?)?;
         Ok(())
     }
+}
 
-    pub(super) fn forget(&self) {
-        drop(std::fs::remove_file(&self.path));
+pub(super) fn forget(root: &Path, tree: &Tree) {
+    let folder = Cache::new(root).dir.join("ci");
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let is_of_this_tree = std::fs::read(entry.path())
+            .ok()
+            .and_then(|text| serde_json::from_slice::<Receipt>(&text).ok())
+            .is_some_and(|receipt| receipt.tree == tree.id);
+        if is_of_this_tree {
+            drop(std::fs::remove_file(entry.path()));
+        }
     }
 }
 

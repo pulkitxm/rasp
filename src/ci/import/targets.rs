@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
+use super::risk::{self, Project};
 use super::script::Step;
 use super::{Found, Job, commands, slug, yaml};
 use crate::hooks::run::quote;
@@ -147,14 +148,14 @@ fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
     found
 }
 
-fn risk(target: &Target, targets: &[Target]) -> Option<String> {
+fn risk(root: &Path, target: &Target, targets: &[Target]) -> Option<String> {
     let mut queue = vec![target];
     let mut seen = BTreeSet::new();
     while let Some(next) = queue.pop() {
         if !seen.insert(next.name.clone()) {
             continue;
         }
-        if let Some(why) = commands::risk(&next.body.join("\n")) {
+        if let Some(why) = risk::risk_in(&next.body.join("\n"), &Project::at(root, None)) {
             return Some(why);
         }
         queue.extend(
@@ -191,7 +192,7 @@ pub(super) fn make(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("make {}", quote_word(name)),
-            why: &|target| risk(target, &targets),
+            why: &|target| risk(root, target, &targets),
         },
     ))
 }
@@ -284,7 +285,7 @@ pub(super) fn just(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("just {}", quote_word(name)),
-            why: &|target| risk(target, &targets),
+            why: &|target| risk(root, target, &targets),
         },
     ))
 }
@@ -367,7 +368,7 @@ pub(super) fn taskfile(root: &Path) -> Result<Found> {
         &Runner {
             file,
             command: &|name| format!("task {}", quote_word(name)),
-            why: &|target| risk(target, &targets),
+            why: &|target| risk(root, target, &targets),
         },
     ))
 }
@@ -447,7 +448,7 @@ pub(super) fn npm(root: &Path) -> Result<Found> {
         &Runner {
             file: "package.json".to_owned(),
             command: &|name| format!("{manager} run {}", quote_word(name)),
-            why: &|target| risk(target, &targets),
+            why: &|target| risk(root, target, &targets),
         },
     );
     let has_dependencies = ["dependencies", "devDependencies"].iter().any(|key| {

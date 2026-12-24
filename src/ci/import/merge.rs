@@ -72,6 +72,22 @@ impl Target {
         &self.taken
     }
 
+    pub(super) fn own(&self) -> BTreeSet<String> {
+        self.config
+            .pipelines
+            .get(DEFAULT_PIPELINE)
+            .into_iter()
+            .flat_map(|pipeline| &pipeline.tasks)
+            .filter(|name| {
+                self.config
+                    .tasks
+                    .get(*name)
+                    .is_some_and(|task| task.source.is_none())
+            })
+            .cloned()
+            .collect()
+    }
+
     fn still_used(&self, imported: &Imported) -> BTreeSet<String> {
         let mut used: BTreeSet<String> = self
             .config
