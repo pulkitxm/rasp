@@ -301,9 +301,10 @@ pub fn write_suppressed_node(
     // The source is already normalized to `\n`-only line breaks before parsing,
     // so the raw slice is safe for the IR (which forbids `\r`).
     let raw = f.context().source_text().text_for(&span);
-    match last_block.filter(|block| block.content_start < block.span.end) {
-        Some(block) => write_block_source(raw, block, f),
-        None => write!(f, text(raw.trim_end())),
+    if let Some(block) = last_block.filter(|block| block.content_start < block.span.end) {
+        write_block_source(raw, block, f);
+    } else {
+        write!(f, text(raw.trim_end()));
     }
     // The verbatim text already includes inside-span comments;
     // advance the cursor so they aren't re-emitted later.
