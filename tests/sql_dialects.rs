@@ -1568,7 +1568,7 @@ fn an_unread_file_fails_the_run_even_without_a_finding() {
     let output = rasp(dir.path(), &["lint", "."]);
     let said = stderr(&output);
     assert!(said.contains("could not lint a.sql"), "{said}");
-    assert_eq!(output.status.code(), Some(1), "{}\n{said}", stdout(&output));
+    assert_eq!(output.status.code(), Some(2), "{}\n{said}", stdout(&output));
 }
 
 #[test]
@@ -1988,4 +1988,23 @@ fn the_rows_of_a_rule_are_known() {
     let said = stdout(&rasp(project(&files).path(), &["lint", "."]));
     assert_eq!(said.matches("RF01").count(), 1, "{said}");
     assert!(said.contains("b.sql"), "{said}");
+}
+
+#[test]
+fn a_batch_that_ends_the_file_is_no_alias() {
+    for text in [
+        "SELECT a\nGO\n",
+        "CREATE VIEW dbo.v AS\nSELECT a\nFROM dbo.t\nGO\n",
+    ] {
+        for args in [&["fmt"][..], &["lint", "--fix"]] {
+            let dir = project(&[("a.sql", text)]);
+            let output = rasp(dir.path(), args);
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+            assert_eq!(after, text, "{args:?}");
+        }
+    }
+    let dir = project(&[("a.sql", "SELECT a AS\ngo\nFROM t;\n")]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert!(!stderr(&output).contains("tsql"), "{}", stderr(&output));
 }
