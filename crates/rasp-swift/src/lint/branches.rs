@@ -52,9 +52,9 @@ pub fn without_skipped_branches(source: &str) -> Option<Readable> {
     let mut line = 1;
     let mut counted = 0;
     let mut line_of = |position: usize| {
-        line += line_breaks(&source[counted..position]);
+        line += line_breaks(source.get(counted..position)?);
         counted = position;
-        line
+        Some(line)
     };
     for branch in &branches {
         while tokens
@@ -62,13 +62,13 @@ pub fn without_skipped_branches(source: &str) -> Option<Readable> {
             .is_some()
         {}
         while let Some((_, token)) = tokens.next_if(|(_, token)| token.start < branch.end) {
-            for byte in &mut text[token.clone()] {
+            for byte in text.get_mut(token.clone())? {
                 if !matches!(*byte, b'\n' | b'\r') {
                     *byte = b' ';
                 }
             }
         }
-        skipped.push(line_of(branch.start)..line_of(branch.end));
+        skipped.push(line_of(branch.start)?..line_of(branch.end)?);
     }
     let text = String::from_utf8(text).ok()?;
     (!skipped.is_empty()).then_some(Readable { text, skipped })
@@ -112,21 +112,21 @@ fn skipped_branches(
         if *kind == TokenKind::PoundEndif {
             continue;
         }
-        let condition = condition(source, &tokens[index..]);
+        let condition = condition(source, tokens.get(index..)?)?;
         let mut is_active = None;
         if *kind != TokenKind::PoundElse && !block.has_active_branch {
-            let text: String = condition
+            let text = condition
                 .iter()
                 .skip(1)
-                .map(|(_, token)| &source[token.clone()])
-                .collect();
+                .map(|(_, token)| source.get(token.clone()))
+                .collect::<Option<String>>()?;
             let verdict = Condition::of(&text);
             block.is_versioned = verdict.is_versioned;
             is_active = verdict.is_active;
         }
         if block.is_versioned && (block.has_active_branch || is_active == Some(false)) {
             let end = condition.last().map_or(token.end, |(_, last)| last.end);
-            let line = source[end..].split_inclusive(LINE_BREAKS).next();
+            let line = source.get(end..)?.split_inclusive(LINE_BREAKS).next();
             block.skipped_from = Some(end + line.map_or(0, str::len));
         }
         block.has_active_branch |= is_active == Some(true);
@@ -138,11 +138,13 @@ fn skipped_branches(
 fn condition<'t>(
     source: &str,
     tokens: &'t [(TokenKind, Range<usize>)],
-) -> &'t [(TokenKind, Range<usize>)] {
+) -> Option<&'t [(TokenKind, Range<usize>)]> {
+    let (_, directive) = tokens.first()?;
     let mut depth = 0_usize;
-    let mut last = 0;
-    while let Some((kind, token)) = tokens.get(last + 1) {
-        let between = &source[tokens[last].1.end..token.start];
+    let mut length = 1;
+    let mut end = directive.end;
+    for (kind, token) in tokens.iter().skip(1) {
+        let between = source.get(end..token.start)?;
         let is_directive = matches!(
             kind,
             TokenKind::PoundIf
@@ -158,9 +160,10 @@ fn condition<'t>(
             TokenKind::RightParen => depth = depth.saturating_sub(1),
             _ => {}
         }
-        last += 1;
+        length += 1;
+        end = token.end;
     }
-    &tokens[..=last]
+    tokens.get(..length)
 }
 
 impl<'a> Condition<'a> {
@@ -248,14 +251,16 @@ impl<'a> Condition<'a> {
             },
             _ => return Verdict::default(),
         };
+        let arguments = arguments.trim();
         Verdict {
             is_versioned: true,
-            is_active: match arguments.trim() {
-                text if text.starts_with(">=") => version(&text[2..]).and_then(is_newer),
-                text if text.starts_with('<') => version(&text[1..])
+            is_active: match arguments.strip_prefix(">=") {
+                Some(text) => version(text).and_then(is_newer),
+                None => arguments
+                    .strip_prefix('<')
+                    .and_then(version)
                     .and_then(is_newer)
                     .map(|is_newer| !is_newer),
-                _ => None,
             },
         }
     }

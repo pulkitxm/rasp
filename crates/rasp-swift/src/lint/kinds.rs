@@ -170,7 +170,7 @@ fn range_of_macro(file: &File<'_>, expansion: MacroExpansionExprSyntax<'_>) -> O
     match name.text() {
         "colorLiteral" | "fileLiteral" | "imageLiteral" => {
             let range = KindRange::of(*expansion, Kind::ObjectLiteral);
-            let is_on_one_line = !file.source[range.start..range.end].contains('\n');
+            let is_on_one_line = !file.part(range.start..range.end).contains('\n');
             Some(if is_on_one_line {
                 range
             } else {
@@ -373,7 +373,7 @@ fn ranges_of_comment(comment: &Comment<'_>) -> Vec<KindRange> {
     let text = comment.text;
     let mut parts = Vec::new();
     let kind = if let Some(line) = text.strip_prefix("///") {
-        doc_parts(text, 3, line, &mut parts);
+        doc_parts(3, line, &mut parts);
         Kind::DocComment
     } else if let Some(body) = text.strip_prefix("/**") {
         let body = body.strip_suffix("*/").unwrap_or_default();
@@ -384,7 +384,7 @@ fn ranges_of_comment(comment: &Comment<'_>) -> Vec<KindRange> {
         let mut start = 3;
         for line in body.split_inclusive('\n') {
             if let Some(content) = line.trim_end().get(indentation..) {
-                doc_parts(text, start + indentation, content, &mut parts);
+                doc_parts(start + indentation, content, &mut parts);
             }
             start += line.len();
         }
@@ -413,7 +413,7 @@ fn ranges_of_comment(comment: &Comment<'_>) -> Vec<KindRange> {
     ranges
 }
 
-fn doc_parts(comment: &str, start: usize, line: &str, parts: &mut Vec<KindRange>) {
+fn doc_parts(start: usize, line: &str, parts: &mut Vec<KindRange>) {
     if let Some((offset, length)) = field_name(line) {
         parts.push(KindRange {
             start: start + offset,
@@ -421,7 +421,7 @@ fn doc_parts(comment: &str, start: usize, line: &str, parts: &mut Vec<KindRange>
             kind: Kind::DocCommentField,
         });
     } else {
-        find_urls(&comment[start..start + line.len()], start, parts);
+        find_urls(line, start, parts);
     }
 }
 
@@ -443,21 +443,27 @@ fn field_name(line: &str) -> Option<(usize, usize)> {
 }
 
 fn find_urls(text: &str, offset: usize, parts: &mut Vec<KindRange>) {
-    let mut position = 0;
-    while let Some(colon) = text[position..].find(':').map(|index| position + index) {
-        let scheme = scheme_length(&text[position..colon], &text[colon..]);
-        let start = colon - scheme.unwrap_or_default();
-        let length = scheme.map_or(0, |_| url_length(&text[start..]));
-        if length == 0 {
-            position = colon + 1;
-            continue;
-        }
-        position = start + length;
-        parts.push(KindRange {
-            start: offset + start,
-            end: offset + start + without_unpaired_parentheses(&text[start..position]).len(),
-            kind: Kind::CommentUrl,
+    let mut position = offset;
+    let mut rest = text;
+    while let Some((before, after)) = rest.find(':').map(|colon| rest.split_at(colon)) {
+        let url = scheme_length(before, after).and_then(|scheme| {
+            let start = before.len() - scheme;
+            let text = rest.get(start..)?;
+            let url = text.get(..url_length(text))?;
+            (!url.is_empty()).then_some((start, url))
         });
+        let end = if let Some((start, url)) = url {
+            parts.push(KindRange {
+                start: position + start,
+                end: position + start + without_unpaired_parentheses(url).len(),
+                kind: Kind::CommentUrl,
+            });
+            start + url.len()
+        } else {
+            before.len() + 1
+        };
+        position += end;
+        rest = rest.get(end..).unwrap_or_default();
     }
 }
 
@@ -486,8 +492,9 @@ fn url_length(url: &str) -> usize {
     let start = scheme.len() + 1;
     if matches!(scheme, "im" | "mailto") {
         let user = run(rest, "-_");
-        let host = rest[user..]
-            .strip_prefix('@')
+        let host = rest
+            .get(user..)
+            .and_then(|rest| rest.strip_prefix('@'))
             .map_or(0, |host| run(host, "-_.!%"));
         return if user == 0 || host == 0 {
             0
@@ -496,7 +503,8 @@ fn url_length(url: &str) -> usize {
         };
     }
     let slashes = if scheme == "radar" { 0 } else { 2 };
-    match run(&rest[slashes..], ";/?:@&=+$,-_.!~*'()%#") {
+    let path = rest.get(slashes..).unwrap_or_default();
+    match run(path, ";/?:@&=+$,-_.!~*'()%#") {
         0 => 0,
         path => start + slashes + path,
     }
@@ -513,7 +521,7 @@ fn without_unpaired_parentheses(url: &str) -> &str {
         }
     }
     if url.ends_with(')') {
-        &url[..url.len() - unpaired]
+        url.get(..url.len() - unpaired).unwrap_or(url)
     } else {
         url
     }
@@ -761,7 +769,7 @@ mod tests {
         with_file(Path::new("a.swift"), source, |file| {
             kind_ranges(file)
                 .into_iter()
-                .map(|range| (source[range.start..range.end].to_owned(), range.kind))
+                .map(|range| (file.part(range.start..range.end).to_owned(), range.kind))
                 .collect()
         })
         .expect("the source is valid")

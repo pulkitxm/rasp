@@ -2,6 +2,8 @@ use std::path::Path;
 
 use regex::{RegexSet, RegexSetBuilder, escape};
 
+use crate::characters::split_first_character;
+
 const WILDCARDS: [char; 3] = ['*', '?', '['];
 const MAXIMUM_ALTERNATIVES: usize = 1024;
 const AND_BELOW: &str = "(?:/.*)?";
@@ -110,25 +112,24 @@ fn excluded_pattern(root: &str, entry: &str) -> String {
 fn filename_pattern(text: &str) -> String {
     let mut pattern = String::new();
     let mut rest = text;
-    while let Some(first) = rest.chars().next() {
-        let stars = rest.len() - rest.trim_start_matches('*').len();
+    while let Some((first, after_first)) = split_first_character(rest) {
         if let Some(after) = rest.strip_prefix("**/")
             && !after.is_empty()
         {
             pattern.push_str("(?:.*/)?");
             rest = after;
-        } else if stars > 0 {
+        } else if first == '*' {
             pattern.push_str(".*");
-            rest = &rest[stars..];
+            rest = rest.trim_start_matches('*');
         } else if first == '?' {
             pattern.push('.');
-            rest = &rest[1..];
+            rest = after_first;
         } else if let Some((class, after)) = Class::read(rest) {
             pattern.push_str(&class.pattern(""));
             rest = after;
         } else {
-            pattern.push_str(&escape(&rest[..first.len_utf8()]));
-            rest = &rest[first.len_utf8()..];
+            pattern.push_str(&escape(first.encode_utf8(&mut [0; 4])));
+            rest = after_first;
         }
     }
     pattern
@@ -192,8 +193,9 @@ fn alternatives(path: &str) -> Result<Vec<String>, String> {
 }
 
 fn first_braces(path: &str) -> Option<(&str, Vec<&str>, &str)> {
-    path.match_indices('{').find_map(|(open, _)| {
-        let inner = &path[open + 1..];
+    path.match_indices('{').find_map(|(open, brace)| {
+        let before = path.get(..open)?;
+        let inner = path.get(open + brace.len()..)?;
         let mut choices = Vec::new();
         let mut depth = 0_usize;
         let mut start = 0;
@@ -201,12 +203,13 @@ fn first_braces(path: &str) -> Option<(&str, Vec<&str>, &str)> {
             match byte {
                 b'{' => depth += 1,
                 b',' if depth == 0 => {
-                    choices.push(&inner[start..index]);
+                    choices.push(inner.get(start..index)?);
                     start = index + 1;
                 }
                 b'}' if depth == 0 => {
-                    choices.push(&inner[start..index]);
-                    return (index > 0).then_some((&path[..open], choices, &inner[index + 1..]));
+                    choices.push(inner.get(start..index)?);
+                    let after = inner.get(index + 1..)?;
+                    return (index > 0).then_some((before, choices, after));
                 }
                 b'}' => depth -= 1,
                 _ => {}
@@ -265,20 +268,21 @@ impl Token {
     fn all(segment: &str) -> Vec<Self> {
         let mut tokens = Vec::new();
         let mut rest = segment;
-        while let Some(first) = rest.chars().next() {
-            let class = Class::read(rest);
-            rest = class
-                .as_ref()
-                .map_or(&rest[first.len_utf8()..], |(_, after)| after);
-            match (first, class) {
-                (_, Some((class, _))) => tokens.push(Self::OneOf(class)),
-                ('*', None) => {
+        while let Some((first, after_first)) = split_first_character(rest) {
+            if let Some((class, after)) = Class::read(rest) {
+                tokens.push(Self::OneOf(class));
+                rest = after;
+                continue;
+            }
+            rest = after_first;
+            match first {
+                '*' => {
                     if !matches!(tokens.last(), Some(Self::Star)) {
                         tokens.push(Self::Star);
                     }
                 }
-                ('?', None) => tokens.push(Self::Any),
-                (literal, None) => tokens.push(Self::Literal(literal)),
+                '?' => tokens.push(Self::Any),
+                literal => tokens.push(Self::Literal(literal)),
             }
         }
         tokens
@@ -303,9 +307,9 @@ impl Class {
     fn read(text: &str) -> Option<(Self, &str)> {
         let inner = text.strip_prefix('[')?;
         let content = inner.strip_prefix('!').unwrap_or(inner);
-        let first = content.chars().next()?;
-        let end = first.len_utf8() + content[first.len_utf8()..].find(']')?;
-        let characters: Vec<char> = content[..end].chars().collect();
+        let (first, rest) = split_first_character(content)?;
+        let (others, after) = rest.split_once(']')?;
+        let characters: Vec<char> = std::iter::once(first).chain(others.chars()).collect();
         let mut ranges = Vec::new();
         let mut index = 0;
         while let Some(&start) = characters.get(index) {
@@ -324,7 +328,7 @@ impl Class {
             is_negated: content.len() < inner.len(),
             ranges,
         };
-        Some((class, &content[end + 1..]))
+        Some((class, after))
     }
 
     fn pattern(&self, never: &str) -> String {

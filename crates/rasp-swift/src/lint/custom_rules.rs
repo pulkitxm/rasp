@@ -7,6 +7,7 @@ use super::loose::loose;
 use super::options::{Options, Severity};
 use super::report::Violation;
 use super::scope::with_slashes;
+use crate::characters::split_first_character;
 
 pub const CUSTOM_RULES: &str = "custom_rules";
 const DEFAULT_MODE: &str = "default_execution_mode";
@@ -187,9 +188,9 @@ impl CustomRule {
                 });
             }
             let skipped = if whole.start() == whole.end() {
-                source[whole.end()..]
-                    .chars()
-                    .next()
+                source
+                    .get(whole.end()..)
+                    .and_then(|rest| rest.chars().next())
                     .map_or(1, char::len_utf8)
             } else {
                 0
@@ -250,8 +251,8 @@ fn named_set(text: &str) -> Option<(String, &str)> {
 
 fn control_character(text: &str) -> Option<(u32, &str)> {
     if let Some(rest) = text.strip_prefix(r"\c") {
-        let letter = rest.chars().next().filter(char::is_ascii)?;
-        return Some((u32::from(letter) & 0x1F, &rest[1..]));
+        let (letter, rest) = split_first_character(rest).filter(|(letter, _)| letter.is_ascii())?;
+        return Some((u32::from(letter) & 0x1F, rest));
     }
     let digits = text.strip_prefix(r"\0")?;
     let length = digits
@@ -263,11 +264,12 @@ fn control_character(text: &str) -> Option<(u32, &str)> {
     Some((u32::from_str_radix(digits, 8).unwrap_or(0), rest))
 }
 
-fn flags(group: &str) -> Option<(&str, char)> {
+fn flags(group: &str) -> Option<(&str, char, &str)> {
     let text = group.strip_prefix("(?")?;
     let length = text.find(|next: char| next != '-' && !next.is_ascii_alphabetic())?;
-    let end = text[length..].chars().next()?;
-    matches!(end, ':' | ')').then_some((&text[..length], end))
+    let (flags, rest) = text.split_at(length);
+    let (end, rest) = split_first_character(rest)?;
+    matches!(end, ':' | ')').then_some((flags, end, rest))
 }
 
 fn without_icu_syntax(pattern: &str) -> String {
@@ -276,7 +278,7 @@ fn without_icu_syntax(pattern: &str) -> String {
     let mut open_sets = 0_usize;
     let mut ignores_blanks = false;
     let mut groups = Vec::new();
-    while let Some(first) = rest.chars().next() {
+    while let Some((first, after_first)) = split_first_character(rest) {
         if let Some(quoted) = rest.strip_prefix(r"\Q") {
             let (text, after) = quoted.split_once(r"\E").unwrap_or((quoted, ""));
             plain.push_str(&fancy_regex::escape(text));
@@ -297,20 +299,25 @@ fn without_icu_syntax(pattern: &str) -> String {
             rest = after;
             continue;
         }
-        if let Some((_, set)) = ICU_SETS.iter().find(|(name, _)| rest.starts_with(name)) {
+        let icu_set = ICU_SETS
+            .iter()
+            .find_map(|(name, set)| Some((set, rest.strip_prefix(name)?)));
+        if let Some((set, after)) = icu_set {
             plain.push_str(set);
-            rest = &rest[2..];
+            rest = after;
             continue;
         }
-        if open_sets > 0 && rest.starts_with(r"\b") {
+        if open_sets > 0
+            && let Some(after) = rest.strip_prefix(r"\b")
+        {
             plain.push('b');
-            rest = &rest[2..];
+            rest = after;
             continue;
         }
         if open_sets == 0 && first == '(' {
-            let comment = rest.strip_prefix("(?#").and_then(|text| text.find(')'));
-            if let Some(length) = comment {
-                rest = &rest[length + 4..];
+            let comment = rest.strip_prefix("(?#");
+            if let Some((_, after)) = comment.and_then(|text| text.split_once(')')) {
+                rest = after;
                 let next = if ignores_blanks {
                     rest.trim_start()
                 } else {
@@ -322,14 +329,15 @@ fn without_icu_syntax(pattern: &str) -> String {
                 continue;
             }
             groups.push(ignores_blanks);
-            if let Some((flags, end)) = flags(rest) {
+            if let Some((flags, end, after)) = flags(rest) {
                 let (on, off) = flags.split_once('-').unwrap_or((flags, ""));
                 ignores_blanks = (ignores_blanks || on.contains('x')) && !off.contains('x');
                 if end == ')' {
                     _ = groups.pop();
-                    let length = flags.len() + 3;
-                    plain.push_str(&rest[..length]);
-                    rest = &rest[length..];
+                    plain.push_str("(?");
+                    plain.push_str(flags);
+                    plain.push(')');
+                    rest = after;
                     continue;
                 }
             }
@@ -337,13 +345,12 @@ fn without_icu_syntax(pattern: &str) -> String {
         if open_sets == 0 && first == ')' {
             ignores_blanks = groups.pop().unwrap_or(ignores_blanks);
         }
+        rest = after_first;
         if open_sets > 0 && ignores_blanks && first.is_ascii_whitespace() {
-            rest = &rest[1..];
             continue;
         }
         if open_sets > 0 && first == '~' {
             plain.push_str(r"\~");
-            rest = &rest[1..];
             continue;
         }
         match first {
@@ -351,10 +358,13 @@ fn without_icu_syntax(pattern: &str) -> String {
             ']' => open_sets = open_sets.saturating_sub(1),
             _ => {}
         }
-        let escaped = rest.chars().nth(1).filter(|_| first == '\\');
-        let length = first.len_utf8() + escaped.map_or(0, char::len_utf8);
-        plain.push_str(&rest[..length]);
-        rest = &rest[length..];
+        plain.push(first);
+        if first == '\\'
+            && let Some((escaped, after)) = split_first_character(rest)
+        {
+            plain.push(escaped);
+            rest = after;
+        }
     }
     plain
 }
@@ -384,8 +394,9 @@ fn line_starts_before_the_end(pattern: &str) -> Option<String> {
 impl KindFilter {
     fn accept(&self, ranges: &[KindRange], start: usize, end: usize) -> bool {
         let first = ranges.partition_point(|range| range.end <= start);
-        let mut kinds = ranges[first..]
+        let mut kinds = ranges
             .iter()
+            .skip(first)
             .take_while(|range| range.start < end)
             .map(|range| range.kind);
         match self {

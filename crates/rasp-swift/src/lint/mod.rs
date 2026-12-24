@@ -51,7 +51,9 @@ use rustc_hash::FxHashSet;
 use serde_yaml_ng::Value;
 
 use crate::arena::Arena;
-use crate::parser::{LanguageMode, SyntaxError, parse_source_file_despite_warnings};
+use crate::parser::{
+    INCOMPLETE_TREE, LanguageMode, ParseError, SyntaxError, parse_source_file_despite_warnings,
+};
 use branches::without_skipped_branches;
 use commands::Commands;
 use config::Configuration;
@@ -246,19 +248,23 @@ fn with_line_breaks_of(source: &str, fixed: &str) -> String {
             && old.ends_with('\n') == new.ends_with('\n')
     };
     let first = old.iter().zip(&new).take_while(is_same).count();
-    let last = old[first..]
+    let (start, old_rest) = old.split_at(first);
+    let (_, new_rest) = new.split_at(first);
+    let last = old_rest
         .iter()
         .rev()
-        .zip(new[first..].iter().rev())
+        .zip(new_rest.iter().rev())
         .take_while(is_same)
         .count();
+    let (_, end) = old_rest.split_at(old_rest.len() - last);
+    let (changed, _) = new_rest.split_at(new_rest.len() - last);
     let windows = old.iter().filter(|line| line.ends_with("\r\n")).count();
     let line_break = if windows * 2 >= old.len() {
         "\r\n"
     } else {
         "\n"
     };
-    let changed = new[first..new.len() - last].iter().map(|line| {
+    let changed = changed.iter().map(|line| {
         line.strip_suffix('\n').map_or_else(
             || (*line).to_owned(),
             |text| {
@@ -271,9 +277,8 @@ fn with_line_breaks_of(source: &str, fixed: &str) -> String {
             },
         )
     });
-    let kept = |lines: &[&str]| lines.concat();
     let middle: String = changed.collect();
-    [kept(&old[..first]), middle, kept(&old[old.len() - last..])].concat()
+    [start.concat(), middle, end.concat()].concat()
 }
 
 fn fix_once(
@@ -338,7 +343,15 @@ fn with_readable_file<T>(
     let arena = Arena::new();
     let root = parse_source_file_despite_warnings(&arena, readable, LanguageMode::Swift5)
         .map_err(|error| error.at(source))?;
-    Ok(read(&File::new(path, source, root)))
+    let result = read(&File::new(path, source, root));
+    if arena.has_broken_tree() {
+        let error = ParseError {
+            offset: 0,
+            message: INCOMPLETE_TREE.to_owned(),
+        };
+        return Err(error.at(source));
+    }
+    Ok(result)
 }
 
 fn with_line_feeds(source: &str) -> Cow<'_, str> {
@@ -349,16 +362,16 @@ fn with_line_feeds(source: &str) -> Cow<'_, str> {
     }
 }
 
-fn with_edits(source: &str, edits: &[Edit]) -> String {
+fn with_edits(source: &str, edits: &[Edit]) -> Option<String> {
     let mut text = String::with_capacity(source.len());
     let mut position = 0;
     for edit in edits {
-        text.push_str(&source[position..edit.start]);
+        text.push_str(source.get(position..edit.start)?);
         text.push_str(&edit.text);
         position = edit.end;
     }
-    text.push_str(&source[position..]);
-    text
+    text.push_str(source.get(position..)?);
+    Some(text)
 }
 
 fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
@@ -366,9 +379,9 @@ fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
     edits.dedup_by(|a, b| (a.start, a.end, &a.text) == (b.start, b.end, &b.text));
     loop {
         let overlapping: FxHashSet<Location> = edits
-            .windows(2)
-            .filter(|pair| pair[1].start < pair[0].end)
-            .map(|pair| pair[1].location)
+            .array_windows()
+            .filter(|[previous, next]| next.start < previous.end)
+            .map(|[_, next]| next.location)
             .collect();
         if overlapping.is_empty() {
             return edits;
@@ -379,32 +392,32 @@ fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
 
 fn with_valid_edits(file: &File<'_>, source: &str, policy: Policy, edits: Vec<Edit>) -> String {
     let edits = without_overlaps(edits);
-    let is_valid = |edits: &[Edit]| {
-        let text = with_edits(source, edits);
-        with_file(file.path, &text, |after| {
+    if edits.is_empty() {
+        return source.to_owned();
+    }
+    let valid_text = |edits: &[Edit]| {
+        let text = with_edits(source, edits)?;
+        let is_valid = with_file(file.path, &text, |after| {
             policy.keeps_meaning(file.root.raw(), after.root.raw(), edits)
-        })
-        .unwrap_or(false)
+        });
+        is_valid.unwrap_or(false).then_some(text)
     };
-    if edits.is_empty() || is_valid(&edits) {
-        return with_edits(source, &edits);
+    if let Some(text) = valid_text(&edits) {
+        return text;
     }
     let mut locations: Vec<_> = edits.iter().map(|edit| edit.location).collect();
     locations.sort_unstable();
     locations.dedup();
     let valid: FxHashSet<Location> = valid_locations(&locations, &|locations| {
-        is_valid(&edits_at(&edits, |location| {
+        let edits = edits_at(&edits, |location| {
             locations.binary_search(&location).is_ok()
-        }))
+        });
+        valid_text(&edits).is_some()
     })
     .into_iter()
     .collect();
     let edits = edits_at(&edits, |location| valid.contains(&location));
-    if is_valid(&edits) {
-        with_edits(source, &edits)
-    } else {
-        source.to_owned()
-    }
+    valid_text(&edits).unwrap_or_else(|| source.to_owned())
 }
 
 fn valid_locations(
@@ -417,7 +430,7 @@ fn valid_locations(
     if locations.len() < 2 {
         return Vec::new();
     }
-    let (first, second) = locations.split_at(locations.len() / 2);
+    let (first, second) = locations.split_at(locations.len().div_euclid(2));
     [
         valid_locations(first, is_valid),
         valid_locations(second, is_valid),

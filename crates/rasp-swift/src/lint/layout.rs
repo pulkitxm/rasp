@@ -60,7 +60,7 @@ pub fn blank_lines(blanks: &[TriviaPiece<'_>], start: usize) -> Option<Range<usi
     for piece in blanks {
         let length = piece.byte_len();
         if let Some(count) = newline_count(*piece) {
-            first.get_or_insert(position + length / count.max(1));
+            first.get_or_insert(position + length.checked_div(count).unwrap_or(length));
             last = position + length;
         }
         position += length;

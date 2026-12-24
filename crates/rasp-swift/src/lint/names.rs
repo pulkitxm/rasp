@@ -11,8 +11,8 @@ use crate::syntax::{
     SyntaxCollection,
 };
 
-static ALPHANUMERIC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}]$").expect("the pattern is valid"));
+static ALPHANUMERIC: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}]$").ok());
 
 pub struct Limits {
     pub min: Levels,
@@ -131,7 +131,10 @@ fn is_alphanumeric(c: char) -> bool {
     if c.is_ascii() {
         c.is_ascii_alphanumeric()
     } else {
-        ALPHANUMERIC.is_match(c.encode_utf8(&mut [0; 4]))
+        ALPHANUMERIC.as_ref().map_or_else(
+            || c.is_alphanumeric(),
+            |regex| regex.is_match(c.encode_utf8(&mut [0; 4])),
+        )
     }
 }
 

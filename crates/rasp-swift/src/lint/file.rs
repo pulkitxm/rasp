@@ -1,5 +1,6 @@
 use std::cell::OnceCell;
 use std::path::Path;
+use std::slice::SliceIndex;
 
 use rustc_hash::FxHashMap;
 
@@ -110,7 +111,9 @@ impl<'a> File<'a> {
     pub fn indentation(&self, position: usize) -> &'a str {
         let line = self.lines.get(self.line_number(position) - 1);
         let text = line.map_or("", |line| line.text);
-        &text[..text.len() - text.trim_start_matches([' ', '\t']).len()]
+        text.split(|character| !matches!(character, ' ' | '\t'))
+            .next()
+            .unwrap_or_default()
     }
 
     pub fn location(&self, position: usize) -> Location {
@@ -118,8 +121,15 @@ impl<'a> File<'a> {
         let start = self.lines.get(line - 1).map_or(0, |line| line.start);
         Location {
             line,
-            character: Some(self.source[start..position].encode_utf16().count() + 1),
+            character: Some(self.part(start..position).encode_utf16().count() + 1),
         }
+    }
+
+    pub fn part(&self, range: impl SliceIndex<str, Output = str>) -> &'a str {
+        self.source.get(range).unwrap_or_else(|| {
+            self.root.arena().report_broken_tree();
+            ""
+        })
     }
 
     pub fn text(&self, node: Syntax<'_>) -> &'a str {
@@ -133,7 +143,7 @@ impl<'a> File<'a> {
             .comments
             .partition_point(|comment| comment.start < start);
         let last = self.comments.partition_point(|comment| comment.start < end);
-        &self.comments[first..last.max(first)]
+        self.comments.get(first..last).unwrap_or_default()
     }
 }
 

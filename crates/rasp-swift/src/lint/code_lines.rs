@@ -36,7 +36,10 @@ pub fn lines_with_code(file: &File<'_>, is_code: impl Fn(&TokenSyntax<'_>) -> bo
             line = line_at(&file.lines, line, token.start_position());
             let end = token.end_position_before_trailing_trivia();
             let end = line_at(&file.lines, line, end);
-            has_code[line..=end].fill(true);
+            match has_code.get_mut(line..=end) {
+                Some(lines) => lines.fill(true),
+                None => file.root.arena().report_broken_tree(),
+            }
         }
     }
     has_code
@@ -44,7 +47,9 @@ pub fn lines_with_code(file: &File<'_>, is_code: impl Fn(&TokenSyntax<'_>) -> bo
 
 fn line_at(lines: &[Line<'_>], known: usize, position: usize) -> usize {
     known
-        + lines[known..]
+        + lines
+            .get(known..)
+            .unwrap_or_default()
             .iter()
             .take_while(|line| line.start <= position)
             .count()

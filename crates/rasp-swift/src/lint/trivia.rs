@@ -12,6 +12,14 @@ pub fn has_comment(trivia: Trivia<'_>) -> bool {
     trivia.iter().any(|piece| piece.is_comment())
 }
 
+pub fn length_through(trivia: Trivia<'_>, last: usize) -> usize {
+    trivia
+        .iter()
+        .take(last + 1)
+        .map(|piece| piece.byte_len())
+        .sum()
+}
+
 pub fn has_block_comment(trivia: Trivia<'_>) -> bool {
     trivia.iter().any(|piece| {
         matches!(

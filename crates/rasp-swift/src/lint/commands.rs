@@ -43,17 +43,17 @@ impl<'a> Command<'a> {
                 let TriviaPiece::LineComment(text) = comment.piece else {
                     return None;
                 };
-                let start = text.find(PREFIX)?;
+                let (before, command) = text.split_once(PREFIX)?;
                 let end = file.location(comment.end());
                 let range = (
-                    file.location(comment.start + start).character?,
+                    file.location(comment.start + before.len()).character?,
                     end.character?,
                 );
-                let follows_word = text[..start]
+                let follows_word = before
                     .ends_with(|character: char| !character.is_whitespace() && character != '/');
                 Some(Self {
                     follows_word,
-                    ..Self::parse(&text[start + PREFIX.len()..], end.line, range)
+                    ..Self::parse(command, end.line, range)
                 })
             })
             .collect()
@@ -75,8 +75,8 @@ impl<'a> Command<'a> {
             _ => Modifier::Invalid,
         });
         let names = tail
-            .find(COMMENT_DELIMITER)
-            .map_or(tail, |index| &tail[..index]);
+            .split_once(COMMENT_DELIMITER)
+            .map_or(tail, |(names, _)| names);
         Self {
             action,
             rules: names.split_whitespace().collect(),
