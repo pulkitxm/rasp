@@ -198,14 +198,14 @@ issue = 794
 repo = "ggml-org/llama.cpp"
 class = "tool failure"
 command = "lint"
-reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on ggml-backend.cpp and ggml-backend-meta.cpp, where every other check runs"
 issue = 794
 
 [[known]]
 repo = "ggml-org/llama.cpp"
 class = "tool failure"
 command = "lint (second run)"
-reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
+reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on ggml-backend.cpp and ggml-backend-meta.cpp, where every other check runs"
 issue = 794
 
 [[known]]
