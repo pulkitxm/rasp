@@ -665,7 +665,7 @@ pub(crate) fn format_file(
             format: |text: &str| format_or_leave(path, kind, text, &settings.options, &left),
         };
         let settled = stable::settle(text, &printer.format)
-            .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
+            .map(|settled| left_for_template(kind, text, &settings.options, settled, left.get()))?;
         let kept = left.get();
         if kept == Kept::Page && matches!(settled, Settled::Clean) {
             resolver.leave(rel, TEMPLATE);
@@ -1204,7 +1204,7 @@ fn native(
         format: |text: &str| format_with_blocks(path, kind, text, options, mode, &left),
     };
     let settled = stable::settle(text, &printer.format)
-        .map(|settled| left_for_template(kind, text, options, settled));
+        .map(|settled| left_for_template(kind, text, options, settled, left.get()));
     let part = left.get() == Kept::Part;
     match settled {
         Ok(Settled::Clean) if left.get() == Kept::Page => (kept(rel, TEMPLATE, mode), None),
@@ -1229,7 +1229,16 @@ fn native(
     }
 }
 
-fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled) -> Settled {
+fn left_for_template(
+    kind: Kind,
+    text: &str,
+    options: &Options,
+    settled: Settled,
+    kept: Kept,
+) -> Settled {
+    if kept == Kept::Page && matches!(settled, Settled::Becomes { .. }) {
+        return Settled::Left(TEMPLATE.to_owned());
+    }
     if matches!(settled, Settled::Clean) && leaves_template(kind, text, options) {
         return Settled::Left("is completed by ERB".to_owned());
     }
