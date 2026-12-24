@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -39,9 +40,9 @@ pub(crate) fn loads_scripts(module: &str) -> bool {
     module.contains("handleClientScriptLoad:")
 }
 
-pub(crate) fn asks_for(text: &str) -> Vec<String> {
+pub(crate) fn asks_for(text: &str) -> HashSet<String> {
     static ASKED: OnceLock<Option<Regex>> = OnceLock::new();
-    found_by(&ASKED, r"[\w$]\((\d+)\)", text)
+    found_by(&ASKED, r#"[\w$]\((\d[\de]*|"[^"\s]+")\)"#, text)
         .into_iter()
         .map(str::to_owned)
         .collect()
@@ -350,20 +351,36 @@ mod tests {
         for chunk in [
             format!("(self.w=[]).push([[1],{{{loader},5:(e,t,r)=>{{var n=r(77);n()}}}}])"),
             format!(
-                "T.push([1,{},5,(a,b)=>{{b.exports=a.r(77)}}])",
+                "T.push([t,{},5,(a,b)=>{{b.exports=a.r(77)}}])",
                 loader.replacen(':', ",", 1)
             ),
         ] {
             let own = own_code(path, chunk);
             assert!(!own.text.contains("Props"), "{}", own.text);
             assert_eq!(own.loaders, ["77"]);
-            assert_eq!(asks_for(&own.text), ["77"]);
+            assert!(asks_for(&own.text).contains("77"));
+        }
+        for (key, ids) in [
+            ("1e3:", vec!["1e3"]),
+            ("\"aB3x\":", vec!["\"aB3x\""]),
+            ("77,78,", vec!["78", "77"]),
+            ("...x,", Vec::new()),
+        ] {
+            let module = loader.replacen("77:", key, 1);
+            let chunk = if key.ends_with(':') {
+                format!("(self.w=[]).push([[1],{{{module}}}])")
+            } else {
+                format!("T.push([t,{module}])")
+            };
+            let own = own_code(path, chunk);
+            assert_eq!(own.loaders, ids);
+            assert_eq!(own.text.contains("Props"), ids.is_empty(), "{}", own.text);
         }
         let list = "96517,(e,t)=>{Symbol.for(\"react.lazy\");x(\"Minified React error #\"+n+\"; visit \")},22737,(e,t)=>{own()}";
         for chunk in [
             format!("(globalThis.T||=[]).push([1,{list}])"),
-            format!("T.push([1,(()=>{{\"use strict\";return[{list}]}})()])"),
-            format!("(()=>{{\"use strict\";T.push([1,...[{list}]])}})()"),
+            format!("T.push([t,(()=>{{\"use strict\";return[{list}]}})()])"),
+            format!("(()=>{{\"use strict\";T.push([t,...[{list}]])}})()"),
         ] {
             let text = own_code(path, chunk).text;
             assert!(text.contains("own()") && !text.contains("React"), "{text}");

@@ -1,4 +1,5 @@
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -16,7 +17,8 @@ const COMMON: [&str; 5] = ["html", "head", "body", "meta", "title"];
 const HEAD: [&str; 3] = ["link", "script", "style"];
 const ENOUGH: usize = 3;
 const DEEPEST: usize = 16;
-const LONGEST: usize = 256 * 1024;
+const LONGEST: usize = 64 * 1024;
+const IN_ALL: usize = 4 * 1024 * 1024;
 const SAYING: [&str; 11] = [
     "a", "button", "h1", "h2", "h3", "h4", "h5", "h6", "label", "p", "summary",
 ];
@@ -136,11 +138,29 @@ fn telling(source: &str) -> Vec<Part> {
         .collect()
 }
 
+fn without_comments(source: &str) -> Cow<'_, str> {
+    static COMMENTS: OnceLock<Option<Regex>> = OnceLock::new();
+    COMMENTS
+        .get_or_init(|| {
+            Regex::new(concat!(
+                r"(?s)\{#.*?#\}|\{\{!--.*?--\}\}|\{\{![^-].*?\}\}|\{\{--.*?--\}\}",
+                r"|\{\{-?\s*/\*.*?\*/\s*-?\}\}|<%--.*?--%>|<%#.*?%>|<%\s*/\*.*?\*/\s*%>",
+            ))
+            .ok()
+        })
+        .as_ref()
+        .map_or(Cow::Borrowed(source), |comments| {
+            comments.replace_all(source, "")
+        })
+}
+
 fn without_optional(source: &str) -> String {
     static STEPS: OnceLock<Option<Regex>> = OnceLock::new();
     static ENDS: OnceLock<Option<Regex>> = OnceLock::new();
     static OPENS: OnceLock<Option<Regex>> = OnceLock::new();
     static CODE: OnceLock<Option<Regex>> = OnceLock::new();
+    let source = without_comments(source);
+    let source = source.as_ref();
     let known = |known: &'static OnceLock<Option<Regex>>, shape: &str| {
         known.get_or_init(|| Regex::new(shape).ok()).as_ref()
     };
@@ -181,6 +201,13 @@ fn without_optional(source: &str) -> String {
             2 => {
                 let assigns = word == "set" && said.contains('=');
                 (ended.contains(word) && !assigns, ends)
+            }
+            3 if whole.as_str().starts_with("<?") => {
+                let goes_on = matches!(word, "case" | "default" | "else" | "elseif");
+                (
+                    said.ends_with([':', '{']) && !goes_on,
+                    said.starts_with('}') || ends,
+                )
             }
             3 => (code.is_match(said), said.starts_with('}') || ends),
             _ => {
@@ -225,6 +252,7 @@ struct Texts {
     names: HashSet<String>,
     by_stem: HashMap<String, Vec<String>>,
     filled: RefCell<HashMap<String, Option<Rc<str>>>>,
+    used: Cell<usize>,
 }
 
 fn plain(path: &str) -> String {
@@ -296,11 +324,12 @@ impl Texts {
             let text = self
                 .named(name)
                 .and_then(|path| self.filled(path, depth + 1))
-                .filter(|text| text.len() <= left);
+                .filter(|text| text.len() <= left && self.used.get() < IN_ALL);
             text.map_or_else(
                 || found.get(0).map_or("", |all| all.as_str()).to_owned(),
                 |text| {
                     left = left.saturating_sub(text.len());
+                    self.used.set(self.used.get().saturating_add(text.len()));
                     text.to_string()
                 },
             )
@@ -456,6 +485,11 @@ mod tests {
             "{% for section in x %}<i class=\"i\">{{ section.title }}</i>{% endfor %}",
             "{% if a %}<i class=\"i\">{{ error }}{{ block.super }}{{ filter }}</i>{% endif %}",
             "{% capture a %}<i class=\"i\">a</i>{% endcapture %}{% set b = 1 %}",
+            "{{ if .X }}{{/* draft */}}<i class=\"i\">a</i>{{ end }}",
+            "{{ if .X }}{{- /* draft */ -}}<i class=\"i\">a</i>{{ end }}",
+            "{% if a %}{# {% endif %} #}<i class=\"i\">a</i>{% endif %}",
+            "<?php $a = 1; if ($x): ?><i class=\"i\">a</i><?php else: ?><b id=\"b\">a</b><?php endif; ?>",
+            "<?php foreach ($a as $b) { ?><i class=\"i\">a</i><?php } if ($c) d(); ?>",
             "{% set a %}<i class=\"i\">a</i>{% endset %}",
             "@hasSection('a')<i class=\"i\">a</i>@endif",
             "@env('a')<i class=\"i\">a</i>@endenv",

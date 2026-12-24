@@ -11,6 +11,7 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, in_svg, is_stylesheet};
+use super::scripts::Script;
 use super::scripts::data_key;
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
@@ -628,7 +629,7 @@ impl<'a> Doctor<'a> {
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
-        } else if styles.sizes_by_place(image) && is_moved(entry, image) {
+        } else if is_moved(entry, image) && styles.sizes_by_place(image) {
             Some(
                 "a script of the page may move it to a place where the CSS sizes it in another way",
             )
@@ -1776,20 +1777,9 @@ fn names_vertical(entry: &SitePage) -> bool {
 
 fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
     static MOVES: OnceLock<Option<Regex>> = OnceLock::new();
-    static UNWRAPS: OnceLock<Option<Regex>> = OnceLock::new();
-    let unwraps = || {
-        entry.scripts.iter().any(|script| {
-            script.recall("unwraps", || {
-                UNWRAPS
-                    .get_or_init(|| Regex::new(r"\.\.\.[\w$.]+\.(?:childNodes|children)\b").ok())
-                    .as_ref()
-                    .is_none_or(|unwraps| unwraps.is_match(script))
-            })
-        })
-    };
-    unwraps()
-        || acts_on(entry, image, "moves", |script| {
-            MOVES
+    static INSIDES: OnceLock<Option<Regex>> = OnceLock::new();
+    let moves = |script: &str| {
+        MOVES
             .get_or_init(|| {
                 Regex::new(concat!(
                     r"\b(?:cloneNode|appendChild|prepend|insertBefore|replaceWith|replaceChildren|replaceChild)\b",
@@ -1800,7 +1790,40 @@ fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
             })
             .as_ref()
             .is_none_or(|moves| moves.is_match(script))
-        })
+    };
+    let insides = |script: &str| {
+        INSIDES
+            .get_or_init(|| {
+                Regex::new(concat!(
+                    r"\.(?:childNodes|firstChild|lastChild|firstElementChild|lastElementChild)\b",
+                    r"|(?:\.\.\.|\bfrom\()[\w$.]+\.children\b",
+                ))
+                .ok()
+            })
+            .as_ref()
+            .is_none_or(|insides| insides.is_match(script))
+    };
+    let moves = |script: &Script| script.recall("moves", || moves(script));
+    entry.recall("moves insides", || {
+        entry
+            .scripts
+            .iter()
+            .any(|script| moves(script) && script.recall("reaches inside", || insides(script)))
+    }) || acts_on(entry, image, "moves", moves)
+        || image
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|parent| {
+                let name = parent.value().name();
+                entry.recall(&format!("moves <{name}"), || {
+                    entry.scripts.iter().any(|script| {
+                        moves(script)
+                            && ['"', '\'', '`']
+                                .iter()
+                                .any(|mark| script.contains(&format!("{mark}{name}{mark}")))
+                    })
+                })
+            })
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
@@ -1813,28 +1836,29 @@ fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {
             })
             || (script.contains("assign(") && (script.contains("src:") || script.contains("src :")))
     };
-    acts_on(entry, image, "swaps", assigns)
+    acts_on(entry, image, "swaps", |script| {
+        script.recall("swaps", || assigns(script))
+    })
 }
 
 fn acts_on(
     entry: &SitePage,
     image: &ElementRef<'_>,
     question: &str,
-    acts: impl Fn(&str) -> bool,
+    acts: impl Fn(&Script) -> bool,
 ) -> bool {
     let named = |name: &str| {
         entry.recall(&format!("{question} {name}"), || {
-            entry
-                .scripts
-                .iter()
-                .any(|script| says(script, name) && acts(script))
+            entry.scripts.iter().any(|script| {
+                acts(script) && script.recall(&format!("says {name}"), || says(script, name))
+            })
         })
     };
     entry.recall(question, || {
         entry
             .scripts
             .iter()
-            .any(|script| script.contains(".images") && acts(script))
+            .any(|script| acts(script) && script.recall("images", || script.contains(".images")))
     }) || named("img")
         || std::iter::once(*image)
             .chain(image.ancestors().filter_map(ElementRef::wrap))

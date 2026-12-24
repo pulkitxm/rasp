@@ -77,6 +77,30 @@ fn modules(program: &Program<'_>) -> Vec<Span> {
     found
 }
 
+fn ids_of(before: &str, module: &str) -> Vec<String> {
+    let is_id = |id: &str| {
+        id.starts_with(|c: char| c.is_ascii_digit())
+            && id.chars().all(|c| c.is_ascii_digit() || c == 'e')
+            || id.len() > 2 && id.starts_with('"') && id.ends_with('"')
+    };
+    let key = module.split([':', '(']).next().unwrap_or_default().trim();
+    if is_id(key) {
+        return vec![key.to_owned()];
+    }
+    let mut found = Vec::new();
+    let mut before = before.trim_end();
+    while let Some(rest) = before.strip_suffix(',') {
+        let start = rest.rfind([',', '[']).map_or(0, |at| at + 1);
+        let id = rest.get(start..).unwrap_or_default().trim();
+        if !is_id(id) {
+            break;
+        }
+        found.push(id.to_owned());
+        before = rest.get(..start).unwrap_or_default();
+    }
+    found
+}
+
 pub(crate) fn without_modules(text: &str, dropped: impl Fn(&str) -> bool) -> Option<Own> {
     let spans = with_program("chunk.js", text, modules)?;
     let mut kept = String::new();
@@ -86,18 +110,17 @@ pub(crate) fn without_modules(text: &str, dropped: impl Fn(&str) -> bool) -> Opt
         let (start, end) = (span.start as usize, span.end as usize);
         if start >= from && dropped(text.get(start..end)?) {
             if loads_scripts(text.get(start..end)?) {
-                let before = text.get(..start)?.trim_end_matches([',', ':']);
-                let digits = |c: char| !c.is_ascii_digit();
-                let named = text.get(start..end)?.split(digits).next()?;
-                let listed = before.rsplit(digits).next()?;
-                loaders.extend([named, listed].map(str::to_owned));
+                let ids = ids_of(text.get(..start)?, text.get(start..end)?);
+                if ids.is_empty() {
+                    continue;
+                }
+                loaders.extend(ids);
             }
             kept.push_str(text.get(from..start)?);
             from = end;
         }
     }
     kept.push_str(text.get(from..)?);
-    loaders.retain(|id| !id.is_empty());
     Some(Own {
         text: kept,
         loaders,

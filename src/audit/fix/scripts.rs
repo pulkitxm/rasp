@@ -48,6 +48,7 @@ pub(crate) struct Script {
     imports: OnceCell<Vec<Import>>,
     lists: OnceCell<Option<(String, Vec<String>)>>,
     loaders: Vec<String>,
+    asks: OnceCell<HashSet<String>>,
     parts: Memo,
     known: Memo,
 }
@@ -105,12 +106,17 @@ impl Script {
         Self {
             text: own.text,
             loaders: own.loaders,
+            asks: OnceCell::new(),
             words: OnceCell::new(),
             imports: OnceCell::new(),
             lists: OnceCell::new(),
             parts: Memo::default(),
             known: Memo::default(),
         }
+    }
+
+    fn asks(&self) -> &HashSet<String> {
+        self.asks.get_or_init(|| asks_for(&self.text))
     }
 
     fn lists(&self) -> Option<&(String, Vec<String>)> {
@@ -469,7 +475,7 @@ impl Scripts {
             && found
                 .scripts
                 .iter()
-                .any(|script| asks_for(script).iter().any(|id| loaders.contains(id)));
+                .any(|script| loaders.iter().any(|id| script.asks().contains(*id)));
         found.unseen |= found.scripts.iter().any(|script| {
             script.recall("loads more", || {
                 loads_more(script.lists().map_or(script, |(text, _)| text))

@@ -4678,6 +4678,18 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
         format!(
             "{small}{auto}<script>document.images[0].attributeStyleMap.set(\"height\", 1)</script>\n"
         ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\"),b=document.body;b.append(w.firstChild)</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\"),b=document.body;while(w.firstChild)w.before(w.firstChild)</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\"),b=document.body;Array.from(w.childNodes).forEach(n=>b.append(n))</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>const w=document.querySelector(\"div\"),b=document.body;b.append(w)</script>\n"
+        ),
     ] {
         let page = whole(
             &head,

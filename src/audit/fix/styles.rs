@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use scraper::{ElementRef, Selector};
 
@@ -148,7 +149,8 @@ pub(crate) struct Sheet {
     anywhere: Vec<usize>,
     unclear: Vec<Declaration>,
     sizing: Vec<String>,
-    placed: Vec<String>,
+    placed: BTreeSet<String>,
+    places: OnceLock<Vec<Selector>>,
     boxing: Vec<String>,
     shifting: bool,
     pub(crate) partly: bool,
@@ -753,8 +755,10 @@ impl Sheet {
         if named && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
-        if found.iter().any(sizes_or_auto) {
-            self.placed.extend(last_part(&plain).map(str::to_owned));
+        if found.iter().any(sizes_or_auto)
+            && let Some(part) = last_part(&plain)
+        {
+            _ = self.placed.insert(part.to_owned());
         }
         let index = self.rules.len();
         self.rules.push(Rule {
@@ -1248,10 +1252,16 @@ impl Styles {
     }
 
     pub(crate) fn sizes_by_place(&self, element: &ElementRef<'_>) -> bool {
-        let parts: BTreeSet<&String> = self.sheets.iter().flat_map(|sheet| &sheet.placed).collect();
-        parts
-            .into_iter()
-            .any(|part| Selector::parse(part).is_ok_and(|part| part.matches(element)))
+        self.sheets.iter().any(|sheet| {
+            sheet
+                .places
+                .get_or_init(|| {
+                    let parsed = sheet.placed.iter().map(|part| Selector::parse(part));
+                    parsed.filter_map(Result::ok).collect()
+                })
+                .iter()
+                .any(|part| part.matches(element))
+        })
     }
 
     pub(crate) fn boxed_when(&self, switched: Switched<'_>) -> Option<Vec<Selector>> {
