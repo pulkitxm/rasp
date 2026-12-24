@@ -10,7 +10,7 @@ pub(super) struct Sources {
     root: PathBuf,
     real_root: Option<PathBuf>,
     texts: HashMap<String, String>,
-    names: Vec<(String, Vec<String>)>,
+    names: Vec<(String, Vec<Named>)>,
     find_name: Option<AhoCorasick>,
     folders: HashMap<String, Vec<String>>,
 }
@@ -18,7 +18,7 @@ pub(super) struct Sources {
 impl Sources {
     pub(super) fn read(root: &Path, scripts: &[PathBuf]) -> Self {
         let mut texts = HashMap::new();
-        let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut names: BTreeMap<String, Vec<Named>> = BTreeMap::new();
         for path in scripts {
             let Ok(bytes) = std::fs::read(path) else {
                 continue;
@@ -29,7 +29,10 @@ impl Sources {
             }
             let rel = crate::engine::relative(root, path);
             let name = rel.rsplit('/').next().unwrap_or(&rel);
-            names.entry(unquoted(name)).or_default().push(rel.clone());
+            names.entry(unquoted(name)).or_default().push(Named {
+                rel: rel.clone(),
+                plain: unquoted(&rel),
+            });
             drop(texts.insert(rel, unquoted(&text)));
         }
         let folders = texts
@@ -72,6 +75,7 @@ impl Sources {
             return Vec::new();
         };
         let dir = folder(rel);
+        let plain_dir = unquoted(dir);
         let mut bases = vec![String::new(), dir.to_owned()];
         bases.extend(source_paths(&self.root, dir, text));
         bases.extend(self.folders.get(dir).into_iter().flatten().cloned());
@@ -80,7 +84,7 @@ impl Sources {
             let Some(line) = sourcing_line(text, name.start()) else {
                 continue;
             };
-            let Some((name, rels)) = self.names.get(name.pattern().as_usize()) else {
+            let Some((name, scripts)) = self.names.get(name.pattern().as_usize()) else {
                 continue;
             };
             let written = format!("{line}{name}");
@@ -92,11 +96,10 @@ impl Sources {
                 .collect();
             if resolved.is_empty() {
                 resolved = self.behind_a_link(&bases, path).into_iter().collect();
-                resolved.extend(
-                    rels.iter()
-                        .filter(|rel| spells(&written, rel, dir))
-                        .cloned(),
-                );
+                let spelled = scripts
+                    .iter()
+                    .filter(|script| script.is_spelled(&written, &plain_dir));
+                resolved.extend(spelled.map(|script| script.rel.clone()));
             }
             found.extend(resolved);
         }
@@ -124,20 +127,25 @@ fn unquoted(text: &str) -> String {
         .replace(['\\', '"', '\''], "")
 }
 
-fn spells(written: &str, rel: &str, dir: &str) -> bool {
-    let rel = unquoted(rel);
-    let below = rel
-        .strip_prefix(&unquoted(dir))
-        .and_then(|rest| rest.strip_prefix('/'));
-    [Some(rel.as_str()), below]
-        .into_iter()
-        .flatten()
-        .any(|path| {
-            path.contains(char::is_whitespace)
-                && written
-                    .strip_suffix(path)
-                    .is_some_and(|before| before.is_empty() || before.ends_with(['/', ' ', '\t']))
-        })
+struct Named {
+    rel: String,
+    plain: String,
+}
+
+impl Named {
+    fn is_spelled(&self, written: &str, plain_dir: &str) -> bool {
+        let is_end = |path: &str| {
+            written
+                .strip_suffix(path)
+                .is_some_and(|before| before.is_empty() || before.ends_with(['/', '=', ' ', '\t']))
+        };
+        is_end(&self.plain)
+            || self
+                .plain
+                .strip_prefix(plain_dir)
+                .and_then(|below| below.strip_prefix('/'))
+                .is_some_and(is_end)
+    }
 }
 
 #[expect(
@@ -252,6 +260,13 @@ mod tests {
             (". \"${BASH_SOURCE%/*}/../bin/lib/a.sh\"", "a.sh", false),
             (". `dirname $0`/lib/a.sh", "a.sh", true),
             ("# shellcheck source=lib/a.sh\n. \"$x\"", "a.sh", true),
+            (
+                "# shellcheck source=\"lib/my a.sh\"\n. \"$x\"",
+                "my a.sh",
+                true,
+            ),
+            (". ./lib/a=b.sh", "a=b.sh", true),
+            (". './lib/$a.sh'", "$a.sh", true),
             (". ./b.sh; . ./lib/a.sh", "a.sh", true),
             ("x=`. ./lib/a.sh; a`", "a.sh", true),
             ("a). ./lib/a.sh;;", "a.sh", true),
