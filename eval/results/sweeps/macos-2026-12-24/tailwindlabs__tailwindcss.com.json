@@ -1,0 +1,175 @@
+{
+ "category": "docs",
+ "language": "MDX",
+ "stars": 162,
+ "url": "https://github.com/tailwindlabs/tailwindcss.com",
+ "commit": "7f92c2213315c195dae583d68752da4042da3ade",
+ "group": 3,
+ "name": "tailwindlabs/tailwindcss.com",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {
+   "eslint": [
+    "eslint.config.mjs"
+   ],
+   "prettier": [
+    "package.json [prettier]"
+   ]
+  },
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [
+    "eslint",
+    "eslint-config-next",
+    "prettier",
+    "prettier-plugin-svelte",
+    "prettier-plugin-tailwindcss"
+   ],
+   "py": []
+  },
+  "ci": {
+   "workflows": 0,
+   "jobs": 0,
+   "steps": 0,
+   "quality_steps": 0,
+   "setup_steps": 0,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "no-em-dash": 419,
+   "trailing-whitespace": 45,
+   "invisible-unicode": 15,
+   "final-newline": 6,
+   "debug-leftovers": 1
+  },
+  "lint": {
+   "links/missing-file": 121,
+   "links/missing-fragment": 27,
+   "oxlint/eslint/no-unused-vars": 12,
+   "oxlint/eslint/no-useless-escape": 6,
+   "links/broken": 1,
+   "oxlint/eslint/no-unused-expressions": 1
+  },
+  "deadcode": {
+   "js:dependencies": 2,
+   "js:exports": 24,
+   "js:files": 283
+  },
+  "fmt": {
+   "files": 168,
+   "rewritten": 0
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.098,
+    "peak_rss_mb": 20.6,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 0,
+    "seconds": 0.116,
+    "peak_rss_mb": 49.2,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 0,
+    "seconds": 0.055,
+    "peak_rss_mb": 48.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.257,
+    "peak_rss_mb": 48.6,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.156,
+    "peak_rss_mb": 49.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.123,
+    "peak_rss_mb": 68.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.068,
+    "peak_rss_mb": 31.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.039,
+    "peak_rss_mb": 15.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.023,
+    "peak_rss_mb": 14.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.029,
+    "peak_rss_mb": 21.0,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 0.042,
+    "peak_rss_mb": 26.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.038,
+    "peak_rss_mb": 24.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.037,
+    "peak_rss_mb": 25.3,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 168,
+   "rewritten": 0,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}

@@ -1,0 +1,158 @@
+{
+ "category": "java",
+ "language": "Java",
+ "stars": 33576,
+ "url": "https://github.com/Blankj/AndroidUtilCode",
+ "commit": "7b4caf9e5440046b3fefb63b6b6e2ead7ebaf809",
+ "group": 3,
+ "name": "Blankj/AndroidUtilCode",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 1,
+   "jobs": 1,
+   "steps": 3,
+   "quality_steps": 0,
+   "setup_steps": 1,
+   "install_steps": 0,
+   "tools": {}
+  }
+ },
+ "findings": {
+  "check": {
+   "final-newline": 258,
+   "trailing-whitespace": 17,
+   "invisible-unicode": 2,
+   "max-file-size": 1
+  },
+  "lint": {
+   "shellcheck/SC2005": 7,
+   "shellcheck/SC2046": 7,
+   "shellcheck/SC2086": 5,
+   "actionlint/action": 2,
+   "shellcheck/SC2154": 1,
+   "shellcheck/SC2162": 1,
+   "shellcheck/SC2218": 1
+  },
+  "deadcode": null,
+  "fmt": {
+   "files": 298,
+   "rewritten": 297
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 1,
+    "seconds": 0.033,
+    "peak_rss_mb": 18.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 1,
+    "seconds": 3.192,
+    "peak_rss_mb": 554.1,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 1,
+    "seconds": 2.942,
+    "peak_rss_mb": 563.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 0.178,
+    "peak_rss_mb": 26.3,
+    "rss_source": "wait4",
+    "orphans": null,
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 0.183,
+    "peak_rss_mb": 26.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.08,
+    "peak_rss_mb": 34.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 0,
+    "seconds": 0.027,
+    "peak_rss_mb": 11.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 1,
+    "seconds": 0.041,
+    "peak_rss_mb": 15.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.022,
+    "peak_rss_mb": 15.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.045,
+    "peak_rss_mb": 20.7,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 0,
+    "seconds": 1.159,
+    "peak_rss_mb": 43.8,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt (second run)": {
+    "exit": 0,
+    "seconds": 0.08,
+    "peak_rss_mb": 41.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check (after fmt)": {
+    "exit": 0,
+    "seconds": 0.076,
+    "peak_rss_mb": 31.4,
+    "rss_source": "wait4",
+    "orphans": null
+   }
+  },
+  "idempotence": {
+   "files": 298,
+   "rewritten": 297,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 0,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": []
+}
