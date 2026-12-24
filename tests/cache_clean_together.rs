@@ -90,3 +90,29 @@ fn a_project_that_cleans_the_cache_leaves_what_ruff_stored_for_another() {
     assert!(output.status.success());
     assert!(other.join("entry").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn what_a_stopped_clean_left_is_gone_after_the_next() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("rasp");
+    let left = ["", "results", "cargo-target", "ruff"]
+        .map(|base| cache.join(base).join(".removed-stopped/folder/deep"));
+    for left in &left {
+        std::fs::create_dir_all(left).unwrap();
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["cache", "clean"])
+        .current_dir(project.path())
+        .env("XDG_CACHE_HOME", home.path())
+        .env_remove("RASP_CACHE_DIR")
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    for left in &left {
+        assert!(!left.exists(), "{}", left.display());
+    }
+}

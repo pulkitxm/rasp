@@ -84,10 +84,12 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
     if std::fs::write(&checked, b"").is_err() {
         return;
     }
+    if let Some(cache) = base.parent() {
+        removal::finish(cache);
+    }
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
     };
-    removal::finish(base);
     _ = trim(base, keep, max);
 }
 
@@ -152,13 +154,14 @@ pub(crate) fn dir_inside(root: &Path) -> Option<String> {
 
 pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
     if let Some(dir) = configured_dir(root) {
-        return Some(dir.join("results"));
+        return Some(dir.join(RESULTS));
     }
     etcetera::choose_base_strategy()
         .ok()
-        .map(|base| base.cache_dir().join("rasp").join("results"))
+        .map(|base| base.cache_dir().join("rasp").join(RESULTS))
 }
 
+pub(crate) const RESULTS: &str = "results";
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
 pub(crate) const RUFF_CACHE: &str = "ruff";
 
@@ -1057,7 +1060,6 @@ fn clean_named(
     let Some(named) = base else {
         return Ok(None);
     };
-    removal::finish(&named);
     let target = if all {
         named.clone()
     } else {
@@ -1082,6 +1084,9 @@ fn clean_named(
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
+    if let Some(cache) = base_dir(root).as_deref().and_then(Path::parent) {
+        removal::finish(cache);
+    }
     let stale = stale_keys(&bases(root));
     let mut cleaned = Cleaned {
         removed: None,
@@ -1092,7 +1097,6 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     let Some(base) = base_dir(root) else {
         return Ok(cleaned);
     };
-    removal::finish(&base);
     let target = if all {
         base.clone()
     } else {

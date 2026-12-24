@@ -302,18 +302,20 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
+        removal::finish(&self.dir);
         let paths = entries
             .map(|entry| Ok(entry?.path()))
             .collect::<Result<Vec<_>>>()?;
         let kept = [
-            "results",
+            crate::cache::RESULTS,
             crate::cache::CARGO_TARGET,
             crate::cache::RUFF_CACHE,
         ];
         let mut removed = false;
-        removal::finish(&self.dir);
         for path in paths {
-            if removal::is_aside(&path) || kept.iter().any(|kept| path.ends_with(kept)) {
+            if (removal::is_aside(&path) && path.is_dir())
+                || kept.iter().any(|kept| path.ends_with(kept))
+            {
                 continue;
             }
             if path.is_dir() {

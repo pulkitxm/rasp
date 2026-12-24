@@ -2,28 +2,29 @@ use std::io::{ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tempfile::TempDir;
+
 const ATTEMPTS: usize = 200;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".removed-";
 
 pub(crate) fn folder(folder: &Path) -> Result<()> {
-    let Some(aside) = folder.parent().and_then(|parent| {
-        tempfile::Builder::new()
-            .prefix(ASIDE)
-            .tempdir_in(parent)
-            .ok()
-    }) else {
-        return until_gone(folder, |folder| std::fs::remove_dir_all(folder));
-    };
-    let moved = aside.path().join("folder");
-    if until_gone(folder, |folder| std::fs::rename(folder, &moved)).is_err() {
-        return until_gone(folder, |folder| std::fs::remove_dir_all(folder));
+    for _ in 1..ATTEMPTS {
+        let Some(aside) = aside_of(folder) else {
+            break;
+        };
+        let moved = aside.path().join("folder");
+        match std::fs::rename(folder, &moved) {
+            Ok(()) => {
+                return until_gone(&moved, |moved| std::fs::remove_dir_all(moved))
+                    .inspect_err(|_| drop(std::fs::rename(&moved, folder)));
+            }
+            Err(_) if is_gone(folder) => return Ok(()),
+            Err(error) if removed_by_others_too(error.kind()) => std::thread::sleep(PAUSE),
+            Err(_) => break,
+        }
     }
-    if is_gone(&moved) {
-        return Ok(());
-    }
-    until_gone(&moved, |moved| std::fs::remove_dir_all(moved))
-        .inspect_err(|_| drop(std::fs::rename(&moved, folder)))
+    until_gone(folder, |folder| std::fs::remove_dir_all(folder))
 }
 
 pub(crate) fn file(file: &Path) -> Result<()> {
@@ -35,21 +36,34 @@ pub(crate) fn is_aside(path: &Path) -> bool {
         .is_some_and(|name| name.as_encoded_bytes().starts_with(ASIDE.as_bytes()))
 }
 
-pub(crate) fn finish(base: &Path) {
-    finish_older_than(super::KEEP_UNFINISHED, base);
+pub(crate) fn finish(cache: &Path) {
+    let folders = [
+        cache.to_path_buf(),
+        cache.join(super::RESULTS),
+        cache.join(super::CARGO_TARGET),
+        cache.join(super::RUFF_CACHE),
+    ];
+    let left: Vec<PathBuf> = folders
+        .iter()
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
+        .filter(|path| is_aside(path))
+        .collect();
+    for path in left {
+        if let Some(aside) = aside_of(&path) {
+            let moved = aside.path().join("folder");
+            if std::fs::rename(path, &moved).is_ok() {
+                drop(until_gone(&moved, |moved| std::fs::remove_dir_all(moved)));
+            }
+        }
+    }
 }
 
-fn finish_older_than(age: Duration, base: &Path) {
-    let aside: Vec<PathBuf> = std::fs::read_dir(base)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| is_aside(path) && super::older_than(path, age))
-        .collect();
-    for path in aside {
-        drop(std::fs::remove_dir_all(path));
-    }
+fn aside_of(path: &Path) -> Option<TempDir> {
+    tempfile::Builder::new()
+        .prefix(ASIDE)
+        .tempdir_in(path.parent()?)
+        .ok()
 }
 
 fn until_gone(path: &Path, remove: impl Fn(&Path) -> Result<()>) -> Result<()> {
@@ -77,9 +91,7 @@ const fn removed_by_others_too(error: ErrorKind) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use super::{ASIDE, file, finish, finish_older_than, folder};
+    use super::{ASIDE, file, finish, folder};
 
     #[test]
     fn what_others_removed_is_gone() {
@@ -110,17 +122,44 @@ mod tests {
     }
 
     #[test]
-    fn what_a_stopped_removal_left_is_removed_an_hour_later() {
-        let dir = tempfile::tempdir().unwrap();
-        let left = dir.path().join(format!("{ASIDE}left"));
-        let other = dir.path().join("other");
-        std::fs::create_dir_all(left.join("folder")).unwrap();
+    fn what_a_stopped_removal_left_is_removed_by_the_next() {
+        let cache = tempfile::tempdir().unwrap();
+        let left = ["", "results", "cargo-target", "ruff"]
+            .map(|base| cache.path().join(base).join(format!("{ASIDE}left")));
+        for left in &left {
+            std::fs::create_dir_all(left.join("folder/deep")).unwrap();
+        }
+        let other = cache.path().join("ruff/other");
         std::fs::create_dir_all(&other).unwrap();
-        finish(dir.path());
-        assert!(left.exists());
-        finish_older_than(Duration::ZERO, dir.path());
-        assert!(!left.exists());
+        finish(cache.path());
+        for left in &left {
+            assert!(!left.exists(), "{}", left.display());
+        }
         assert!(other.exists());
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn a_folder_is_removed_although_others_finish_what_was_left() {
+        let cache = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            let removing: Vec<_> = (0..4)
+                .map(|at| {
+                    let tree = cache.path().join(at.to_string());
+                    scope.spawn(move || {
+                        for _ in 0..50 {
+                            std::fs::create_dir_all(tree.join("deep")).unwrap();
+                            folder(&tree).unwrap();
+                            assert!(!tree.exists());
+                        }
+                    })
+                })
+                .collect();
+            while removing.iter().any(|removing| !removing.is_finished()) {
+                finish(cache.path());
+            }
+        });
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
     }
 
     #[test]

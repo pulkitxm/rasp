@@ -23,12 +23,12 @@ pub(super) fn to(
     let mut heard = Heard::new(mark);
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(match rest(&said, &mut heard, started, limit) {
+            return Ok(match rest(&said, &mut heard) {
                 Some(answer) => Outcome::Answered(answer),
                 None => Outcome::Ended(Finished {
                     status,
                     stdout: heard.stdout,
-                    stderr: last_words(&complained, started, limit),
+                    stderr: last_words(&complained),
                 }),
             });
         }
@@ -79,28 +79,24 @@ impl<'mark> Heard<'mark> {
     }
 }
 
-fn rest(
-    said: &Receiver<Vec<u8>>,
-    heard: &mut Heard<'_>,
-    started: Instant,
-    limit: Duration,
-) -> Option<Vec<u8>> {
+fn rest(said: &Receiver<Vec<u8>>, heard: &mut Heard<'_>) -> Option<Vec<u8>> {
+    let mut looks = LOOKS;
     for _ in 0..MOST_LEFT_BEHIND {
-        let answer = heard.hear(before_silence(said)?);
-        if answer.is_some() || started.elapsed() >= limit {
+        let answer = heard.hear(before_silence(said, &mut looks)?);
+        if answer.is_some() {
             return answer;
         }
     }
     None
 }
 
-fn last_words(complained: &Receiver<Vec<u8>>, started: Instant, limit: Duration) -> Vec<u8> {
+fn last_words(complained: &Receiver<Vec<u8>>) -> Vec<u8> {
     let ended = Instant::now();
+    let mut looks = LOOKS;
     let mut words = Vec::new();
     let mut taken = 0;
     while (taken < MOST_LEFT_BEHIND || ended.elapsed() < GRACE)
-        && started.elapsed() < limit.saturating_add(GRACE)
-        && let Some(piece) = before_silence(complained)
+        && let Some(piece) = before_silence(complained, &mut looks)
     {
         words.extend(piece);
         taken += 1;
@@ -108,12 +104,12 @@ fn last_words(complained: &Receiver<Vec<u8>>, started: Instant, limit: Duration)
     words
 }
 
-fn before_silence(pieces: &Receiver<Vec<u8>>) -> Option<Vec<u8>> {
-    for _ in 0..LOOKS {
+fn before_silence(pieces: &Receiver<Vec<u8>>, looks: &mut u32) -> Option<Vec<u8>> {
+    while *looks > 0 {
         match pieces.recv_timeout(GRACE / LOOKS) {
             Ok(piece) => return Some(piece),
             Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => *looks -= 1,
         }
     }
     None
@@ -178,10 +174,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::{
-        GRACE, Heard, LARGEST_PIPE, MOST_LEFT_BEHIND, MOST_WAITING, PIECE, first_pieces,
+        GRACE, Heard, LARGEST_PIPE, LOOKS, MOST_LEFT_BEHIND, MOST_WAITING, PIECE, first_pieces,
         last_words, pieces_as_they_are_read, rest,
     };
 
@@ -216,39 +212,30 @@ mod tests {
         (program, said)
     }
 
-    const SLOW: Duration = Duration::from_millis(100);
-
     #[test]
-    fn an_answer_that_was_given_before_the_end_is_heard_however_late_it_is_read() {
-        let (program, _) = program(MOST_LEFT_BEHIND - 1, b"<mark>7<mark>", SLOW);
+    fn an_answer_is_heard_behind_all_that_was_said_before_it() {
+        let (program, _) = program(MOST_LEFT_BEHIND - 1, b"<mark>7<mark>", Duration::ZERO);
         let said = pieces_as_they_are_read(Some(program));
-        let started = Instant::now();
         let mut heard = Heard::new(b"<mark>");
-        assert_eq!(
-            rest(&said, &mut heard, started, Duration::MAX),
-            Some(b"7".to_vec())
-        );
-        assert!(started.elapsed() > GRACE, "{:?}", started.elapsed());
-    }
-
-    #[test]
-    fn a_complaint_is_heard_however_late_it_is_read() {
-        let (program, _) = program(MOST_LEFT_BEHIND - 1, b"broken", SLOW);
-        let complained = first_pieces(Some(program));
-        let words = last_words(&complained, Instant::now(), Duration::MAX);
-        assert!(words.ends_with(b"broken"), "{} bytes", words.len());
+        assert_eq!(rest(&said, &mut heard), Some(b"7".to_vec()));
     }
 
     #[test]
     fn a_program_that_never_falls_silent_is_left() {
         let endless = || Some(std::io::repeat(b'x'));
-        let mut heard = Heard::new(b"<mark>");
-        let started = Instant::now();
         let said = pieces_as_they_are_read(endless());
-        assert_eq!(rest(&said, &mut heard, started, Duration::MAX), None);
+        assert_eq!(rest(&said, &mut Heard::new(b"<mark>")), None);
         let complained = first_pieces(endless());
-        let words = last_words(&complained, started, Duration::MAX);
-        assert_eq!(words.len(), LARGEST_PIPE);
+        assert_eq!(last_words(&complained).len(), LARGEST_PIPE);
+    }
+
+    #[test]
+    fn a_program_that_speaks_now_and_then_is_left() {
+        let seldom = GRACE / LOOKS * 5;
+        let (program, said) = program(MOST_LEFT_BEHIND, b"end", seldom);
+        let words = pieces_as_they_are_read(Some(program));
+        assert_eq!(rest(&words, &mut Heard::new(b"<mark>")), None);
+        assert!(said.load(Ordering::SeqCst) < MOST_LEFT_BEHIND);
     }
 
     #[test]
@@ -256,7 +243,7 @@ mod tests {
         assert!(LARGEST_PIPE.div_ceil(PIECE) + MOST_WAITING + 1 < MOST_LEFT_BEHIND);
         let (program, said) = program(1000, b"end", Duration::ZERO);
         let waiting = pieces_as_they_are_read(Some(program));
-        thread::sleep(SLOW);
+        thread::sleep(Duration::from_millis(100));
         for received in 0..=1000 {
             let ahead = said.load(Ordering::SeqCst).saturating_sub(received);
             assert!(ahead <= MOST_WAITING + 2, "{ahead} pieces wait");
