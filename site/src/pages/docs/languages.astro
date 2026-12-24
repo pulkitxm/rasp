@@ -175,7 +175,7 @@ const overview: string[][] = [
     "PHP",
     "mago 1.66.3",
     "mago 1.66.3",
-    "managed",
+    "formatter compiled in, linter managed",
     "`mago.toml`",
     "`mago/strict-types`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, typos and ports of prettier-plugin-svelte and gofmt. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, typos and ports of prettier-plugin-svelte and gofmt. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
           ],
           [
             "Managed",
@@ -425,7 +425,7 @@ const sections: Section[] = [
     blocks: [
       "`.proto` files go through buf 1.76.0. `rasp fmt` matches `buf format`, and `rasp lint` runs `buf lint` in the module that holds each file, honoring `buf.yaml`, with findings named `buf/<rule>`.",
       "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder, because the build takes it from a dependency, gives a warning instead of errors.",
-      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt`, `rasp lint` reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual.",
+      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]`, `[analyzer]`, `[guard]`, `[twig]` and `extension-hosts` settings, and it formats the files named `.php` whatever `extensions` in `[source]` says.",
       "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged. `rasp fmt` runs RuboCop for a file in the nearest folder above it that has a RuboCop config, and `rasp lint` in the nearest one that has a config and a `Gemfile`, or else in the project root, so that an `Exclude` of a shared or plugin config counts from there, as it does when you run `rubocop` in that folder. The search stops at the folder holding `.git` and before your home folder. A file with no config above it is formatted from its own folder. Without RuboCop, Ruby files are not formatted.",
     ],
   },
@@ -459,10 +459,10 @@ const sections: Section[] = [
   <h1>Languages</h1>
   <p class="lead">
     rasp formats and lints more than twenty languages from one binary. Web
-    languages, Python and SQL run on engines compiled into rasp. Other languages
-    run through their official tool at a pinned version, so{" "}
-    <code>rasp fmt</code> and <code>rasp lint</code> give the same result as
-    that tool, reported in rasp's own output.
+    languages, Python and SQL run on engines compiled into rasp, and so does the
+    PHP formatter. Other languages run through their official tool at a pinned
+    version, so <code>rasp fmt</code> and <code>rasp lint</code> give the same
+    result as that tool, reported in rasp's own output.
   </p>
   <h2 id="overview">Overview</h2>
   <div class="engines">

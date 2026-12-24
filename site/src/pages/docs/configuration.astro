@@ -440,7 +440,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       skipped: path (clang-format used more than 120s of processor time)
     </code>{" "}
     and leaves it as it is, and <code>rasp fmt --check</code> names it and fails
-    with exit code 2. In <code>rasp lint</code>, the file is listed under{" "}
+    with exit code 2. A PHP file that passes a limit in mago's formatter is
+    reported as <code>failed</code>, and <code>rasp fmt</code> exits with 2
+    too. In <code>rasp lint</code>, the file is listed under{" "}
     <code>failed</code>, so the run is incomplete, and a linter that checks a
     batch runs the batch's other files again, the Java linters by halving the
     batch until the file is found. A Dockerfile that crashes hadolint is listed

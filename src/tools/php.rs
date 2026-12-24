@@ -81,7 +81,7 @@ pub(crate) const CONFIG_NAMES: [&str; 8] = [
     "mago.dist.json",
 ];
 
-const OLDEST_PHP: &str = "7.4";
+pub(super) const OLDEST_PHP: &str = "7.4";
 
 fn oldest_allowed(constraint: &str) -> Option<(u32, u32)> {
     let version = Regex::new(r"(<=?|!=)?\s*v?(\d+)(?:\.(\d+))?[\d.*x]*").ok()?;
@@ -109,22 +109,24 @@ fn project_php(dir: &Path) -> Option<String> {
     })
 }
 
-fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
+pub(super) fn project_version(dir: &Path, fallback: Option<&str>) -> Option<String> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
         || dir
             .ancestors()
             .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
     if configured {
-        return Vec::new();
+        return None;
     }
-    project_php(dir)
-        .or_else(|| fallback.map(str::to_owned))
-        .map_or_default(|version| {
-            vec![
-                format!("--php-version={version}"),
-                "--allow-unsupported-php-version".to_owned(),
-            ]
-        })
+    project_php(dir).or_else(|| fallback.map(str::to_owned))
+}
+
+fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
+    project_version(dir, fallback).map_or_default(|version| {
+        vec![
+            format!("--php-version={version}"),
+            "--allow-unsupported-php-version".to_owned(),
+        ]
+    })
 }
 
 fn workspace(root: &Path, file: &Path) -> PathBuf {
@@ -134,31 +136,6 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
         .unwrap_or(root)
         .to_path_buf()
-}
-
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let root = dir
-        .ancestors()
-        .find(|d| d.join("mago.toml").is_file())
-        .unwrap_or(dir);
-    let mut args = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
-    args.extend([
-        "fmt".to_owned(),
-        "--stdin-input".to_owned(),
-        format!("--stdin-filepath={}", path.display()),
-    ]);
-    let output = run_tool(
-        &MAGO,
-        &args,
-        Some(text),
-        Some(root),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 #[derive(Deserialize)]

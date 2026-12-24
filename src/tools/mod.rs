@@ -16,6 +16,10 @@ pub(crate) mod managed;
 mod message;
 mod mirror;
 pub(crate) mod php;
+#[cfg(feature = "php")]
+pub(crate) mod php_format;
+#[cfg(feature = "php")]
+mod php_meaning;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
@@ -64,6 +68,7 @@ pub(crate) enum Formatter {
     ClangFormat,
     GoogleJavaFormat,
     Buf,
+    #[cfg(feature = "php")]
     Mago,
     Rubocop,
     #[cfg(feature = "sql")]
@@ -290,6 +295,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
     }
+    #[cfg(feature = "php")]
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
@@ -345,9 +351,6 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    if formatter == Formatter::Mago && text.is_empty() {
-        return Ok(String::new());
-    }
     if docker::is_image(path, text) {
         return Ok(text.to_owned());
     }
@@ -362,7 +365,8 @@ pub(crate) fn format(
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
-        Formatter::Mago => php::format(path, text),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
@@ -460,6 +464,8 @@ pub(crate) fn format_all(
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         Formatter::SwiftFormat => swift::format_all(files),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))

@@ -158,6 +158,9 @@ toml_writer (https://github.com/toml-rs/toml)
 arc-swap (https://github.com/vorner/arc-swap)
     Copyright (c) 2017 arc-swap developers
 
+ariadne (https://github.com/zesterer/ariadne)
+    Copyright (c) 2021-2022 Joshua Barretto
+
 arrayvec (https://github.com/bluss/arrayvec)
     Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
 
@@ -529,6 +532,7 @@ natord (https://github.com/lifthrasiir/rust-natord)
     Copyright (c) 2014, Kang Seonghoon.
 
 new_debug_unreachable (https://github.com/mbrubeck/rust-debug-unreachable)
+ordered-float (https://github.com/reem/rust-ordered-float)
     Copyright (c) 2015 Jonathan Reem
 
 nix (https://github.com/nix-rust/nix)
@@ -639,6 +643,7 @@ quick-xml (https://github.com/tafia/quick-xml)
     Copyright (c) 2016 Johann Tuffe
 
 rand (https://github.com/rust-random/rand)
+rand_core (https://github.com/rust-random/rand)
     Copyright 2018 Developers of the Rand project
     Copyright (c) 2014 The Rust Project Developers
 
@@ -1600,9 +1605,13 @@ SOFTWARE
 
 ==============================================================================
 
+blake3 (https://github.com/BLAKE3-team/BLAKE3)
+    Copyright 2019 Jack O'Connor and Samuel Neves
+
 borsh-derive (https://github.com/near/borsh-rs)
     Copyright 2019 Near
 
+codespan-reporting (https://github.com/brendanzab/codespan)
 is-macro (https://github.com/dudykr/ddbase.git)
 json-strip-comments (https://github.com/oxc-project/json-strip-comments)
 ring: once_cell (https://github.com/briansmith/ring)
@@ -1790,6 +1799,46 @@ unicode-general-category (https://github.com/yeslogic/unicode-general-category)
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+==============================================================================
+
+mago 1.66.3 (https://github.com/carthage-software/mago)
+    commit 022001f1602c17c78972b5346422b4772cda8638
+
+mago-allocator (https://github.com/carthage-software/mago)
+mago-database (https://github.com/carthage-software/mago)
+mago-formatter (https://github.com/carthage-software/mago)
+mago-formatter-core (https://github.com/carthage-software/mago)
+mago-php-version (https://github.com/carthage-software/mago)
+mago-reporting (https://github.com/carthage-software/mago)
+mago-span (https://github.com/carthage-software/mago)
+mago-syntax (https://github.com/carthage-software/mago)
+mago-syntax-core (https://github.com/carthage-software/mago)
+mago-text-edit (https://github.com/carthage-software/mago)
+
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2024-present Seifeddine Gmati <azjezz@carthage.software>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 
@@ -4052,6 +4101,26 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
 
+rand (https://github.com/rust-random/rand)
+rand_core (https://github.com/rust-random/rand)
+
+------------------------------------------------------------------------------
+
+Copyrights in the Rand project are retained by their contributors. No
+copyright assignment is required to contribute to the Rand project.
+
+For full authorship information, see the version control history.
+
+Except as otherwise noted (below and/or in individual files), Rand is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+
+The Rand project includes code from the Rust project
+published under these same licenses.
+
+==============================================================================
+
 ruff_unicode_names2 (https://github.com/astral-sh/ruff)
 ruff_unicode_names2: data (https://github.com/astral-sh/ruff)
 
@@ -5191,6 +5260,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+
+blink-alloc (https://github.com/zakarumych/blink-alloc)
+
+------------------------------------------------------------------------------
+
+Copyright 2022 The blink-alloc Project Developers
+
+Licensed under the Apache License, Version 2.0, <license/LICENSE-APACHE or
+http://apache.org/licenses/LICENSE-2.0> or the MIT license <license/LICENSE-MIT or
+http://opensource.org/licenses/MIT>, at your option. This file may not be
+copied, modified, or distributed except according to those terms.
 
 ==============================================================================
 

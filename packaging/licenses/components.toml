@@ -251,6 +251,26 @@ files = [
 ]
 
 [[component]]
+name = "mago"
+url = "https://github.com/carthage-software/mago"
+version = "1.66.3"
+commit = "022001f1602c17c78972b5346422b4772cda8638"
+license = "MIT"
+stands_for = [
+  "mago-allocator",
+  "mago-database",
+  "mago-formatter",
+  "mago-formatter-core",
+  "mago-php-version",
+  "mago-reporting",
+  "mago-span",
+  "mago-syntax",
+  "mago-syntax-core",
+  "mago-text-edit",
+]
+files = ["packaging/licenses/mago.txt"]
+
+[[component]]
 name = "misspell spelling data"
 url = "https://github.com/client9/misspell"
 license = "MIT"

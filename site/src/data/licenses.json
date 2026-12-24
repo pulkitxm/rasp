@@ -169,6 +169,13 @@
       "license": "CC-BY-SA-3.0"
     },
     {
+      "name": "mago",
+      "url": "https://github.com/carthage-software/mago",
+      "version": "1.66.3",
+      "commit": "022001f1602c17c78972b5346422b4772cda8638",
+      "license": "MIT"
+    },
+    {
       "name": "misspell spelling data",
       "url": "https://github.com/client9/misspell",
       "license": "MIT"
@@ -349,6 +356,11 @@
       "name": "argmax",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/sharkdp/argmax"
+    },
+    {
+      "name": "ariadne",
+      "license": "MIT",
+      "url": "https://github.com/zesterer/ariadne"
     },
     {
       "name": "arrayvec",
@@ -566,6 +578,16 @@
       "url": "https://github.com/bitflags/bitflags"
     },
     {
+      "name": "blake3",
+      "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "url": "https://github.com/BLAKE3-team/BLAKE3"
+    },
+    {
+      "name": "blink-alloc",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/zakarumych/blink-alloc"
+    },
+    {
       "name": "block-buffer",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/RustCrypto/utils"
@@ -724,6 +746,11 @@
       "name": "cobs",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/jamesmunns/cobs.rs"
+    },
+    {
+      "name": "codespan-reporting",
+      "license": "Apache-2.0",
+      "url": "https://github.com/brendanzab/codespan"
     },
     {
       "name": "colorchoice",
@@ -1576,6 +1603,56 @@
       "url": "https://github.com/sharkdp/lscolors"
     },
     {
+      "name": "mago-allocator",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-database",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-formatter",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-formatter-core",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-php-version",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-reporting",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-span",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-syntax-core",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-text-edit",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "markdown",
       "license": "MIT",
       "url": "https://github.com/wooorm/markdown-rs"
@@ -1764,6 +1841,11 @@
       "name": "option-ext",
       "license": "MPL-2.0",
       "url": "https://github.com/soc/option-ext.git"
+    },
+    {
+      "name": "ordered-float",
+      "license": "MIT",
+      "url": "https://github.com/reem/rust-ordered-float"
     },
     {
       "name": "ordermap",
@@ -2137,6 +2219,11 @@
     },
     {
       "name": "rand",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/rust-random/rand"
+    },
+    {
+      "name": "rand_core",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/rust-random/rand"
     },
