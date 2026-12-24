@@ -2256,3 +2256,14 @@ Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, wh
 ## Markdown: a line of stars that would join into a rule gets a backslash
 
 `**` with `*` on the next line is a text. Prettier 3.10.3 prints `** *`, which is a horizontal rule. rasp prints `\** *`. A line of `---` in emphasis gets a backslash too, as it does outside emphasis, because without its indent it makes a heading of the line above.
+
+## Markdown: two lists in one item keep the empty line between them
+
+```md
+- a
+  1. b
+
+  - c
+```
+
+Prettier 3.10.3 removes the empty line, and `a` is no longer a paragraph of its own on the page. rasp keeps it.

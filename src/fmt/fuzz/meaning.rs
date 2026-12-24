@@ -235,13 +235,14 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
     if empty_key(after) || after.starts_with(':') || after.lines().any(empty_pair) {
         return Ok(false);
     }
-    if opens_with_a_hash(before) {
+    let colon_ends_anchor = |word: &str| word.starts_with('&') && word.ends_with(':');
+    if opens_with_a_hash(before) || before.split_whitespace().any(colon_ends_anchor) {
         return Ok(false);
     }
     compare(before, after, |text| {
         let text = text
             .replace(['\u{85}', '\u{2028}', '\u{2029}'], "x")
-            .trim_start_matches('\u{feff}')
+            .trim_start_matches([' ', '\n', '\r', '\u{feff}'])
             .replace('\u{feff}', "x");
         serde_yaml_ng::Deserializer::from_str(&text)
             .map(|document| {
@@ -354,7 +355,15 @@ pub(super) fn json(before: &str, after: &str) -> Result<bool, String> {
             .replace('\u{2029}', "\n\u{2029}")
     };
     lexed(&split(before), &split(after), &JSON, |token| match token {
-        Token::Text(text) => Some(json_text(unquoted(text))),
+        Token::Text(text) => {
+            let text = json_text(unquoted(text));
+            let is_fraction = text.contains('.')
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                && text.parse::<f64>().is_ok();
+            Some(if is_fraction { canonical(&text) } else { text })
+        }
         Token::Code(_) | Token::Number(_) | Token::Comment(_) => verbatim(token),
     })
 }
@@ -697,7 +706,10 @@ fn cells(line: &str) -> usize {
 }
 
 fn page(text: &str) -> String {
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{85}', "x");
     let opening = text
         .lines()
         .next()
@@ -719,8 +731,8 @@ fn page(text: &str) -> String {
         }
         _ => text,
     };
-    let text = if text.starts_with("+++\n+++\n") {
-        text.replacen("+++\n+++\n", "+++\n+++\n\n", 1)
+    let text = if text.starts_with("+++") && text.lines().nth(1) == Some("+++") {
+        text.replacen("\n+++\n", "\n+++\n\n", 1)
     } else {
         text
     };
@@ -740,9 +752,11 @@ fn page(text: &str) -> String {
         };
         let content = line.trim_start_matches([' ', '\t']);
         let opener = content.trim_start_matches(['>', ' ']).chars().next();
+        let is_code = line.starts_with("    ") || line.starts_with('\t');
         if ["```", "~~~"]
             .iter()
             .any(|run| content.trim_start_matches(['>', ' ']).starts_with(run))
+            && !(is_code && page.last().is_none_or(|last| last.trim().is_empty()))
         {
             fence = match fence {
                 None => opener,
@@ -777,6 +791,14 @@ fn page(text: &str) -> String {
             page.push(line[..quotes(&line)].to_owned());
         }
         let blank = |line: &str| line.len() == quotes(line);
+        let looks_like_a_row = !content.starts_with("- ")
+            && content.contains('|')
+            && content
+                .chars()
+                .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'));
+        if looks_like_a_row && !is_delimiter_row(&line) {
+            line = line.replace('|', "!");
+        }
         if indent < 4
             && is_delimiter_row(&line)
             && let Some(header) = page.pop()
@@ -810,7 +832,7 @@ fn page(text: &str) -> String {
         if below_tag && indent < 4 && !blank(&line) {
             page.push(String::new());
         }
-        let is_tag = content.starts_with("{%");
+        let is_tag = content.starts_with("{%") && content.contains("%}");
         below_tag = indent >= 4 && (below_tag || after_tag);
         after_tag = is_tag;
         match page.last_mut().filter(|last| {
@@ -839,12 +861,17 @@ fn page(text: &str) -> String {
 }
 
 fn is_delimiter_row(line: &str) -> bool {
-    line.contains('|')
-        && !line.trim_start_matches(['>', ' ']).starts_with("- ")
-        && line.contains('-')
-        && line
-            .chars()
-            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t' | '>'))
+    let line = line.trim_start_matches(['>', ' ']).trim_end();
+    let inside = line.strip_prefix('|').unwrap_or(line);
+    let inside = inside.strip_suffix('|').unwrap_or(inside);
+    line.contains(['|', ':'])
+        && !line.starts_with("- ")
+        && inside.split('|').all(|cell| {
+            let cell = cell.trim();
+            let cell = cell.strip_prefix(':').unwrap_or(cell);
+            let cell = cell.strip_suffix(':').unwrap_or(cell);
+            !cell.is_empty() && cell.bytes().all(|byte| byte == b'-')
+        })
 }
 
 fn rendered(text: &str) -> Vec<String> {

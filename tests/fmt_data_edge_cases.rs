@@ -252,6 +252,7 @@ fn a_joined_or_unindented_markdown_line_stays_text() {
         "a.md",
         &[
             ("**\n*\n", "\\** *\n"),
+            ("a\n**\n*\n", "a\n\\** *\n"),
             ("*a\n    ---\nb*\n", "_a\n\\---\nb_\n"),
             ("{{a}}\n\n  {% b\n%}\n", "{{a}}\n\n  {% b\n%}\n"),
         ],
@@ -267,5 +268,24 @@ fn a_yaml_key_keeps_its_tag_and_its_kind() {
             ("- ? &a # c\n   b\n", "- ? &a # c\n    b\n"),
             ("!!set\n-:\n?:\nb:\n", "!!set\n-:\n?:\n? b\n"),
         ],
+    );
+}
+
+#[test]
+fn two_lists_in_a_markdown_item_keep_the_empty_line_between_them() {
+    becomes(
+        "a.md",
+        &[
+            ("* a\n  1. b\n\n  * c\n", "- a\n  1. b\n\n  - c\n"),
+            ("- a\n\n  - b\n  1. c\n", "- a\n\n  - b\n  1. c\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_yaml_text_key_at_the_end_of_a_file_gets_no_line_break() {
+    becomes(
+        "a.yaml",
+        &[("? |\n k", "? |\n  k"), ("? |\n k\n", "? |\n  k\n")],
     );
 }
