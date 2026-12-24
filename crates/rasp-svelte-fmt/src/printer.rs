@@ -1625,7 +1625,20 @@ fn attach_comments(root: &mut Root<'_>) {
             }
         }
         if let Some((first, last)) = attached {
-            root.children.drain(first..=last);
+            let nodes = &root.children;
+            let glued = |node: Option<&Node<'_>>| node.is_some_and(|node| !node.is_blank_text());
+            let joins = glued(first.checked_sub(1).and_then(|at| nodes.get(at)))
+                && glued(nodes.get(last + 1));
+            let blank = nodes
+                .get(first..=last)
+                .and_then(|nodes| nodes.iter().find(|node| node.is_blank_text()))
+                .filter(|_| joins)
+                .map(|node| Node {
+                    start: node.start,
+                    end: node.end,
+                    kind: Kind::Text(" "),
+                });
+            root.children.splice(first..=last, blank);
         }
         comments.reverse();
         part.comments = comments;

@@ -85,3 +85,12 @@ fn a_condition_around_an_unfinished_tag_gets_no_new_lines() {
         "a<!--[if IE]><p<![endif]-->b\n",
     );
 }
+
+#[test]
+fn words_around_a_comment_and_a_style_stay_apart() {
+    assert_formats(
+        "a.svelte",
+        "o<!-- c -->\n<style></style>p\n",
+        "o p\n\n<!-- c -->\n<style></style>\n",
+    );
+}
