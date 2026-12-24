@@ -1266,6 +1266,27 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
 struct Scan {
     external: Vec<PathBuf>,
     checked: usize,
+    python: usize,
+    scripts: usize,
+}
+
+impl Scan {
+    fn checked(&self, found: &engine::Outcome, unread: usize) -> usize {
+        let did_not_run = |tool: &str| {
+            found
+                .failed
+                .iter()
+                .any(|failure| failure.tool == tool && failure.problem == engine::Problem::Failed)
+        };
+        let mut left = found.skipped.len() + found.files_failed + unread;
+        if did_not_run("oxlint") {
+            left += self.scripts;
+        }
+        if did_not_run("ruff") {
+            left += self.python;
+        }
+        self.checked.saturating_sub(left)
+    }
 }
 
 fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
@@ -1279,12 +1300,12 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
+    let (mut python_files, mut script_files) = (0, 0);
     let mut canonical = crate::canonical::Canonical::default();
     for path in tools::walk_lintable(&targets, setup.config.files.vendored) {
         let linted = tools::linter(&path).is_some();
-        let lintable = linted
-            || (python && python::is_python(&path))
-            || (scripts && oxlint::is_lintable(&path));
+        let is_python = python && python::is_python(&path);
+        let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
         if !lintable || !path.is_file() {
             continue;
         }
@@ -1300,7 +1321,13 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             if linted {
                 external.push(path.clone());
             }
-            _ = checked.insert(path);
+            if checked.insert(path) && !linted {
+                *if is_python {
+                    &mut python_files
+                } else {
+                    &mut script_files
+                } += 1;
+            }
         }
     }
     external.sort();
@@ -1308,6 +1335,8 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     Ok(Scan {
         external,
         checked: checked.len(),
+        python: python_files,
+        scripts: script_files,
     })
 }
 
@@ -1660,12 +1689,11 @@ fn merged_lint(
     found.failed.extend(unreadable);
     setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
+    let files_checked = scan.checked(&found, unread);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan
-            .checked
-            .saturating_sub(found.skipped.len() + found.files_failed + unread),
+        files_checked,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -1759,12 +1787,11 @@ fn lint_to_file(
     found.failed.extend(unreadable);
     setup.add_reported(&mut found.skipped);
     let unread = crate::skipped::unread_files();
+    let files_checked = scan.checked(&found, unread);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan
-            .checked
-            .saturating_sub(found.skipped.len() + found.files_failed + unread),
+        files_checked,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,

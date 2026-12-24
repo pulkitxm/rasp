@@ -108,7 +108,7 @@ pub(super) const fn java_for_google_java_format() -> MissingFormatter {
 
 pub(crate) enum Unavailable {
     Missing(MissingFormatter),
-    Owned(LeftAlone),
+    Owned(Formatter, LeftAlone),
     LeftAlone,
 }
 
@@ -132,7 +132,7 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
         return None;
     }
     if let Err(owner) = needed::formatted_here(formatter, path) {
-        return Some(Unavailable::Owned(owner));
+        return Some(Unavailable::Owned(formatter, owner));
     }
     Some(if needed::is_left_alone(formatter, path, text) {
         Unavailable::LeftAlone

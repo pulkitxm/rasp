@@ -502,6 +502,24 @@ impl Plan {
             && self.engine_layers().all(is_quiet)
     }
 
+    pub(crate) fn sets(&self, rule: &str) -> bool {
+        self.engine_layers()
+            .any(|rules| rules.get(rule).is_some_and(|level| *level != Severity::Off))
+    }
+
+    pub(crate) fn may_report(&self, rule: &str) -> bool {
+        let family = rule.split('/').next().unwrap_or(rule);
+        let level = |rules: &BTreeMap<String, Severity>| {
+            rules.get(rule).or_else(|| rules.get(family)).copied()
+        };
+        level(&self.engine_levels) != Some(Severity::Off)
+            || self
+                .overrides
+                .iter()
+                .filter_map(|o| level(&o.rules))
+                .any(|level| level != Severity::Off)
+    }
+
     fn engine_layers(&self) -> impl Iterator<Item = &BTreeMap<String, Severity>> {
         std::iter::once(&self.engine_levels).chain(self.overrides.iter().map(|o| &o.rules))
     }

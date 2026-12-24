@@ -1397,3 +1397,97 @@ fn an_empty_path_does_not_hide_a_program_that_is_named() {
     assert!(!ran.both().contains("is not installed"), "{}", ran.both());
     assert!(ran.stderr.contains("not here"), "{}", ran.both());
 }
+
+#[test]
+fn a_formatter_that_is_turned_off_does_not_mind_another_owner() {
+    for (config, setting, file, tool) in [
+        (
+            "build.gradle.kts",
+            "plugins { id(\"com.ncorti.ktfmt.gradle\") }\n",
+            "a.kt",
+            "ktlint",
+        ),
+        (".swiftformat", "--indent 2\n", "a.swift", "swift-format"),
+    ] {
+        let off = format!("[fmt]\noff = [\"{tool}\"]\n");
+        let project = Bare::new(&[(config, setting), (file, "x"), ("rasp.toml", &off)]);
+        let ran = project.rasp(&["fmt", "--check", "--strict", file]);
+        assert_eq!(ran.code, Some(0), "{file}: {}", ran.both());
+        let ran = project.piped(
+            &["fmt", "--check", "--strict", "--stdin-filepath", file],
+            "x",
+        );
+        assert_eq!(ran.code, Some(0), "{file}: {}", ran.both());
+        project.write("rasp.toml", "");
+        let ran = project.rasp(&["fmt", "--check", "--strict", file]);
+        assert_eq!(ran.code, Some(2), "{file}: {}", ran.both());
+        assert!(ran.both().contains("belongs to"), "{file}: {}", ran.both());
+    }
+}
+
+#[test]
+fn a_script_config_that_needs_node_makes_its_run_incomplete() {
+    let project = Bare::new(&[
+        (
+            "oxlint.config.ts",
+            "const make = () => ({ rules: {} });\nexport default make();\n",
+        ),
+        ("a.js", "debugger;\n"),
+        ("a.py", "A = 1\n"),
+    ]);
+    for args in [&["lint"][..], &["lint", "--output-format", "json"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(2), "{args:?}: {}", ran.both());
+        assert!(ran.stderr.contains("Install Node.js"), "{}", ran.both());
+    }
+    let ran = project.rasp(&["lint", "--output-format", "json"]);
+    assert_eq!(ran.report()["filesChecked"], 1, "{}", ran.both());
+    assert_eq!(ran.report()["summary"]["complete"], false);
+    let project = Bare::new(&[
+        (
+            "prettier.config.js",
+            "module.exports = (() => ({ semi: Boolean(process.pid) }))();\n",
+        ),
+        ("a.js", "a()\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(ran.both().contains("install Node.js"), "{}", ran.both());
+}
+
+#[test]
+fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
+    let go = Bare::new(&[
+        ("a.go", "package a\n"),
+        ("rasp.toml", "[rules]\ngovet = \"off\"\n"),
+    ]);
+    let ran = go.rasp(&["init"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(!ran.stdout.contains("turned off"), "{}", ran.both());
+    assert!(!ran.stdout.contains("not installed"), "{}", ran.both());
+    for (rules, is_needed) in [
+        ("shellcheck = \"off\"\n", false),
+        ("\"actionlint/shellcheck\" = \"off\"\n", false),
+        (
+            "shellcheck = \"off\"\n\"actionlint/shellcheck\" = \"warn\"\n",
+            true,
+        ),
+        (
+            "\"actionlint/shellcheck\" = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = { actionlint = \"warn\" }\n",
+            true,
+        ),
+    ] {
+        let project = Bare::new(&[
+            (".github/workflows/ci.yml", "on: push\n"),
+            ("rasp.toml", &format!("[rules]\n{rules}")),
+        ]);
+        let output = project
+            .command(&["init"])
+            .env("RASP_ACTIONLINT", project.nothing.join("actionlint"))
+            .output()
+            .unwrap();
+        let ran = Ran::new(&output);
+        assert_eq!(ran.code, Some(if is_needed { 2 } else { 0 }), "{rules}{}", ran.both());
+        assert_eq!(ran.both().contains("shellcheck"), is_needed, "{}", ran.both());
+    }
+}

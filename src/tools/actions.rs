@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -76,7 +76,7 @@ pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
-    without_shellcheck: &HashSet<PathBuf>,
+    without_shellcheck: &BTreeSet<PathBuf>,
 ) -> Result<Linted> {
     let shellcheck = files
         .iter()

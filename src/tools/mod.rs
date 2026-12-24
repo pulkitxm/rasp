@@ -639,6 +639,20 @@ struct Collected {
 }
 
 impl Collected {
+    fn leave_out(&mut self, paths: &HashSet<String>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.found.retain(|item| !paths.contains(&item.path));
+        self.skipped.retain(|file| !paths.contains(&file.path));
+        self.unlinted.retain(|path| !paths.contains(path));
+        self.failures.retain(|(_, error)| {
+            error
+                .downcast_ref::<FileFailure>()
+                .is_none_or(|failure| !paths.contains(&failure.path))
+        });
+    }
+
     fn skip(&mut self, root: &Path, files: &[PathBuf], reason: &str) {
         self.skipped.extend(
             files
@@ -681,7 +695,8 @@ struct Lintable<'a> {
     plan: &'a Plan,
     by_linter: BTreeMap<Linter, Vec<PathBuf>>,
     turned_off: Vec<Skipped>,
-    without_shellcheck: HashSet<PathBuf>,
+    only_sourced: HashSet<String>,
+    without_shellcheck: BTreeSet<PathBuf>,
 }
 
 impl<'a> Lintable<'a> {
@@ -697,7 +712,8 @@ impl<'a> Lintable<'a> {
             plan,
             by_linter,
             turned_off: Vec::new(),
-            without_shellcheck: HashSet::new(),
+            only_sourced: HashSet::new(),
+            without_shellcheck: BTreeSet::new(),
         };
         lintable.turn_off(config);
         lintable
@@ -710,24 +726,32 @@ impl<'a> Lintable<'a> {
             let Some(switch) = plan.switch(linter.families(config)) else {
                 continue;
             };
-            let off = files.extract_if(.., |file| switch.is_off(&relative(file)));
-            self.turned_off
-                .extend(off.map(|file| Skipped::new(&relative(&file), crate::skipped::TURNED_OFF)));
+            let mut off: Vec<PathBuf> = files
+                .extract_if(.., |file| switch.is_off(&relative(file)))
+                .collect();
+            self.turned_off.extend(
+                off.iter()
+                    .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
+            );
+            if *linter == Linter::Shellcheck && !files.is_empty() {
+                off.retain(|file| std::fs::File::open(file).is_ok());
+                self.only_sourced.extend(off.iter().map(relative));
+                files.append(&mut off);
+                files.sort();
+            }
         }
         self.by_linter.retain(|_, files| !files.is_empty());
-        let shellcheck = [
-            plan.switch(&["shellcheck", actions::SHELLCHECK_RULE]),
-            plan.switch(&[actions::SHELLCHECK_RULE]),
-        ];
+        let shellcheck = plan.switch(&["shellcheck", actions::SHELLCHECK_RULE]);
         let workflows = self.by_linter.get(&Linter::Actionlint);
         self.without_shellcheck = workflows
             .into_iter()
             .flatten()
             .filter(|file| {
-                shellcheck
-                    .iter()
-                    .flatten()
-                    .any(|switch| switch.is_off(&relative(file)))
+                let path = relative(file);
+                plan.engine_level(actions::SHELLCHECK_RULE, &path) == Severity::Off
+                    || shellcheck
+                        .as_ref()
+                        .is_some_and(|switch| switch.is_off(&path))
             })
             .cloned()
             .collect();
@@ -753,11 +777,15 @@ fn collect(
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let reduced = linter == Linter::Actionlint && !lintable.without_shellcheck.is_empty();
-        let mut ready = if options.fix || online || reduced {
+        let mut ready = if options.fix || online {
             lint_cache::Prepared::uncached(files)
         } else {
-            lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
+            lint_cache::prepare(
+                root,
+                linter,
+                files,
+                &lint_settings(linter, config, lintable),
+            )
         };
         collected.found.append(&mut ready.hits);
         let mut misses = std::mem::take(&mut ready.misses);
@@ -836,6 +864,7 @@ fn collect(
     }
     collected.skipped.extend(left_out.into_values().flatten());
     collected.skipped.retain(|file| file.reason != UNREAD);
+    collected.leave_out(&lintable.only_sourced);
     collected
 }
 
@@ -1055,9 +1084,12 @@ fn lint_batches(
     Ok(linted)
 }
 
-fn lint_settings(linter: Linter, config: &Config) -> String {
+fn lint_settings(linter: Linter, config: &Config, lintable: &Lintable<'_>) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Actionlint if !lintable.without_shellcheck.is_empty() => {
+            format!("{:?}", lintable.without_shellcheck)
+        }
         _ => String::new(),
     }
 }
@@ -1511,7 +1543,7 @@ fn uses(ecosystem: &str, config: &Config) -> (Option<Formatter>, Option<Linter>)
         "dart" => (Some(Formatter::Dart), Some(Linter::Dart)),
         "rust" => (Some(Formatter::Rustfmt), Some(Linter::Clippy)),
         "ruby" => (Some(Formatter::Rubocop), Some(Linter::Rubocop)),
-        "go" => (None, Some(Linter::Govet)),
+        "go" => (Some(Formatter::Gofmt), Some(Linter::Govet)),
         "java" => (
             java::formats_on_jvm(&config.fmt.java).then_some(Formatter::GoogleJavaFormat),
             Some(Linter::Java),
@@ -1520,7 +1552,11 @@ fn uses(ecosystem: &str, config: &Config) -> (Option<Formatter>, Option<Linter>)
     }
 }
 
-fn is_tool_off(config: &Config, plan: &Plan, tool: &'static str) -> bool {
+fn is_tool_off(config: &Config, plan: &Plan, ecosystem: &str, tool: &'static str) -> bool {
+    if ecosystem == "github-actions" && tool == shell::SHELLCHECK.name {
+        return !plan.may_report(actions::SHELLCHECK_RULE)
+            || (plan.is_off_everywhere(&[tool]) && !plan.sets(actions::SHELLCHECK_RULE));
+    }
     let formatter = serde_json::from_value(tool.into()).ok();
     let linter = Linter::ALL
         .iter()
@@ -1564,7 +1600,7 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
         for tool in eco
             .tools
             .iter()
-            .filter(|tool| tool.native() && !is_tool_off(config, &plan, tool.name))
+            .filter(|tool| tool.native() && !is_tool_off(config, &plan, eco.name, tool.name))
         {
             let path = tool.binary()?;
             writeln!(
