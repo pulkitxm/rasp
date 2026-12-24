@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::lint_cache::Linted;
+use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::shell_sources::{self, Sources};
 use super::step_sources::{Links, may_read_others};
@@ -316,7 +316,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut crashed = Vec::new();
     let mut ran = false;
-    for (chunk, beside) in grouped(root, &rels) {
+    let links = Links::read(root, &rels);
+    for (script, through) in links.through() {
+        let through = through.iter().cloned();
+        let through = through.map(|link| Dependency::observe(link, true));
+        drop(linted.deps.insert(script.to_owned(), through.collect()));
+    }
+    for (chunk, beside) in grouped(&links, &rels) {
         match check(root, chunk, &beside, Flow::Followed) {
             Ok(found) => {
                 linted.found.extend(found);
@@ -359,14 +365,13 @@ const FEW: usize = 32;
 
 const LONGEST: usize = if cfg!(windows) { 28_000 } else { 120_000 };
 
-fn grouped<'a>(root: &Path, rels: &'a [String]) -> Vec<(&'a [String], BTreeSet<String>)> {
+fn grouped<'a>(links: &Links<'_>, rels: &'a [String]) -> Vec<(&'a [String], BTreeSet<String>)> {
     if rels.len() <= TOGETHER {
         return rels
             .chunks(TOGETHER)
             .map(|all| (all, BTreeSet::new()))
             .collect();
     }
-    let links = Links::read(root, rels);
     let long = |names: &[String]| names.iter().map(|name| name.len() + 3).sum::<usize>();
     let mut groups = Vec::new();
     let mut queue: VecDeque<&[String]> = rels.chunks(TOGETHER).collect();

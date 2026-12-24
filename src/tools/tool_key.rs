@@ -75,7 +75,8 @@ impl Key {
             self.candidates
                 .extend(names.iter().map(|name| home.join(name)));
         }
-        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let shared = ["XDG_CONFIG_HOME", "APPDATA"].map(std::env::var_os);
+        for config in shared.into_iter().flatten() {
             self.candidates.extend(
                 names
                     .iter()
@@ -150,7 +151,9 @@ impl Key {
         reject: impl Fn(&Path, &[u8]) -> bool,
     ) -> Option<u128> {
         for candidate in std::mem::take(&mut self.candidates) {
-            if let Ok(bytes) = std::fs::read(&candidate) {
+            if candidate.is_file()
+                && let Ok(bytes) = std::fs::read(&candidate)
+            {
                 if reject(&candidate, &bytes) {
                     return None;
                 }

@@ -26,8 +26,12 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
+            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
@@ -94,9 +98,10 @@ impl Dependency {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(_) if content => std::fs::read(&path).map_or(State::Missing, |bytes| {
-                State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
-            }),
+            Ok(meta) if content && meta.is_file() => std::fs::read(&path)
+                .map_or(State::Missing, |bytes| {
+                    State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
+                }),
             Ok(_) => State::File,
         };
         Self {
@@ -310,8 +315,12 @@ fn namespace(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
-        && String::from_utf8_lossy(bytes).contains("external-sources")
+        .is_some_and(|name| {
+            name.ends_with("shellcheckrc") || [".editorconfig", "editorconfig.ini"].contains(&name)
+        })
+        && String::from_utf8_lossy(bytes)
+            .to_lowercase()
+            .contains("external-sources")
 }
 
 #[expect(

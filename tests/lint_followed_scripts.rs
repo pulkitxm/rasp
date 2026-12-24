@@ -149,3 +149,70 @@ fn a_changed_file_that_the_options_make_shellcheck_follow_is_seen() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_changed_editorconfig_or_list_of_files_is_seen() {
+    let (dir, root) = project();
+    let cache = dir.path().join("cache");
+    let quoted = |options: &str| {
+        let found = lint(&root, Some(&cache), options);
+        found.iter().any(|(_, message)| message.contains("globbing"))
+    };
+    write(&root, "a.sh", "#!/bin/sh\necho $1\n");
+    write(&root, ".editorconfig", "[*]\nshellcheck.disable=SC2086\n");
+    assert!(!quoted(""));
+    assert!(!quoted(""));
+    write(&root, ".editorconfig", "[*]\n");
+    assert!(quoted(""));
+
+    let named = |options: &str| {
+        let found = lint(&root, Some(&cache), options);
+        found.iter().any(|(_, message)| message.contains("name"))
+    };
+    write(&root, "a.sh", "#!/bin/sh\n. ./env.inc\necho \"$name\"\n");
+    write(
+        &root,
+        ".editorconfig",
+        "[*]\nshellcheck.external-sources=true\n",
+    );
+    for options in ["", "--files-from=list"] {
+        write(&root, "list", "env.inc\n");
+        write(&root, "env.inc", "#!/bin/sh\nexport name=x\n");
+        assert!(!named(options), "{options}");
+        write(&root, "env.inc", "#!/bin/sh\nexport other=x\n");
+        assert!(named(options), "{options}");
+        write(&root, ".editorconfig", "");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_points_to_another_script_is_seen() {
+    let (dir, root) = project();
+    let cache = dir.path().join("cache");
+    write(&root, "run.sh", "#!/bin/sh\n. ./env.sh\necho \"$v\"\n");
+    write(&root, "lib/a.sh", "#!/bin/sh\nexport v=1\n");
+    write(&root, "lib/b.sh", "#!/bin/sh\nexport w=1\n");
+    std::os::unix::fs::symlink("lib/a.sh", root.join("env.sh")).unwrap();
+    assert_eq!(lint(&root, Some(&cache), ""), []);
+    assert_eq!(lint(&root, Some(&cache), ""), []);
+    std::fs::remove_file(root.join("env.sh")).unwrap();
+    std::os::unix::fs::symlink("lib/b.sh", root.join("env.sh")).unwrap();
+    assert_ne!(lint(&root, Some(&cache), ""), []);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_step_that_names_a_pipe_or_a_device_does_not_stop_the_run() {
+    let (dir, root) = project();
+    let cache = dir.path().join("cache");
+    write(&root, "ci/env.sh", "#!/bin/sh\nexport port=80\n");
+    write(
+        &root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          . ./ci/env.sh && head -c 8 </dev/zero\n          source /dev/stdin <./pipe\n",
+    );
+    let made = Command::new("mkfifo").arg(root.join("pipe")).status();
+    assert!(made.unwrap().success());
+    drop(lint(&root, Some(&cache), ""));
+}

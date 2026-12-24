@@ -30,6 +30,7 @@ struct Personal {
     folders: Vec<String>,
     has_options: bool,
     configs: Vec<PathBuf>,
+    editor: Option<PathBuf>,
 }
 
 impl Personal {
@@ -39,6 +40,9 @@ impl Personal {
             .or_else(|| std::env::var_os("APPDATA").filter(|_| cfg!(windows)))
             .map(PathBuf::from)
             .or_else(|| Some(home.as_ref()?.join(".config")));
+        let editor = shared
+            .as_ref()
+            .map(|folder| folder.join("editorconfig.ini"));
         let shared = shared.map(|folder| folder.join("shellcheckrc"));
         let own = home.map(|home| home.join(".shellcheckrc"));
         let options = std::env::var("SHELLCHECK_OPTS").unwrap_or_default();
@@ -46,6 +50,7 @@ impl Personal {
             folders: option_paths(&options),
             has_options: !options.trim().is_empty(),
             configs: own.into_iter().chain(shared).collect(),
+            editor,
         }
     }
 }
@@ -71,7 +76,8 @@ impl<'a> Sources<'a> {
         let parsed = |script: &String| {
             let bytes = std::fs::read(root.join(script)).unwrap_or_default();
             let text = String::from_utf8_lossy(&bytes);
-            let config = configured(&personal.configs, root, script);
+            let config = configured(&personal.configs, root, script)
+                + &from_editor(personal.editor.as_deref(), root, script);
             let settings = config
                 .lines()
                 .filter(|line| !line.trim_start().starts_with('#'));
@@ -134,8 +140,7 @@ impl<'a> Sources<'a> {
             let mut found = Vec::new();
             let sourced = read.sourced.get_or_insert_with(|| (self.ask)(&at));
             let paths = sourced.iter().map(|path| from_script(script, path));
-            for path in paths.flat_map(|path| folders.iter().map(move |folder| folder.join(&path)))
-            {
+            for path in paths.flat_map(|path| looked_up(&path, folders)) {
                 let same = self
                     .resolved
                     .entry(path)
@@ -147,6 +152,18 @@ impl<'a> Sources<'a> {
         }
         reached
     }
+}
+
+fn looked_up(path: &Path, folders: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    let below: PathBuf = path
+        .components()
+        .filter(|part| !matches!(part, Component::RootDir | Component::Prefix(_)))
+        .collect();
+    let mut paths: Vec<PathBuf> = folders.iter().map(|folder| folder.join(&below)).collect();
+    if path.has_root() {
+        paths.push(path.to_path_buf());
+    }
+    paths
 }
 
 pub(super) fn not_followed(message: &str) -> Option<String> {
@@ -222,6 +239,33 @@ fn configured(personal: &[PathBuf], root: &Path, script: &str) -> String {
     String::from_utf8_lossy(&config).into_owned()
 }
 
+fn from_editor(personal: Option<&Path>, root: &Path, script: &str) -> String {
+    let script = root.join(script);
+    let near = script.ancestors().skip(1);
+    let near = near.map(|dir| dir.join(".editorconfig"));
+    let mut settings = String::new();
+    for path in near.chain(personal.map(Path::to_path_buf)) {
+        if !path.is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(path).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let mut is_topmost = false;
+        for (name, value) in text.lines().filter_map(|line| line.split_once('=')) {
+            let (name, value) = (name.trim().to_lowercase(), value.trim());
+            is_topmost |= name == "root" && value.eq_ignore_ascii_case("true");
+            if let Some(name) = name.strip_prefix("shellcheck.") {
+                let value = value.trim_matches('"');
+                settings.push_str(&format!("\n{name}=\"{value}\""));
+            }
+        }
+        if is_topmost {
+            break;
+        }
+    }
+    settings
+}
+
 fn option_paths(options: &str) -> Vec<String> {
     let mut paths = Vec::new();
     let mut words = options.split_whitespace();
@@ -260,7 +304,7 @@ mod tests {
         }
         let names = scripts.iter().map(|(name, _)| (*name).to_owned());
         names
-            .filter(|name| !name.ends_with("shellcheckrc"))
+            .filter(|name| !name.ends_with("shellcheckrc") && !name.ends_with(".editorconfig"))
             .collect()
     }
 
@@ -288,7 +332,7 @@ mod tests {
             (".//lib//a.sh", &["lib/a.sh"]),
             ("./lib/../lib/a.sh", &["lib/a.sh"]),
             ("./missing/../lib/a.sh", &[]),
-            ("/lib/a.sh", &[]),
+            ("/lib/a.sh", &["lib/a.sh"]),
             ("x/a.sh", &[]),
             ("a b.sh", &["a b.sh"]),
             ("SCRIPTDIR/lib/a.sh", &["lib/a.sh"]),
@@ -385,6 +429,7 @@ mod tests {
         let other = ("other/v.sh", "");
         let rc = |text| (".shellcheckrc", text);
         let plain = ("bin/a.sh", ". v.sh");
+        let editor = |text| (".editorconfig", text);
         for (scripts, expected) in [
             (vec![plain], &[][..]),
             (vec![rc("source-path=lib\n"), plain], &["lib/v.sh"][..]),
@@ -393,6 +438,26 @@ mod tests {
                 vec![rc("source-path=SCRIPTDIR/../lib"), plain],
                 &["lib/v.sh"],
             ),
+            (
+                vec![rc("source-path=lib"), ("bin/a.sh", ". /v.sh")],
+                &["lib/v.sh"],
+            ),
+            (
+                vec![editor("[*]\r\nshellcheck.source-path = lib\r\n"), plain],
+                &["lib/v.sh"],
+            ),
+            (
+                vec![
+                    editor("[*]\nshellcheck.source-path=other\n"),
+                    (
+                        "bin/.editorconfig",
+                        "root = true\n[*]\nshellcheck.source-path=\"lib\"",
+                    ),
+                    plain,
+                ],
+                &["lib/v.sh"],
+            ),
+            (vec![editor("[*]\nsource-path=lib\n"), plain], &[]),
             (vec![rc("source-path=../lib"), plain], &[]),
             (vec![rc("source-path=SCRIPTDIR"), plain], &[]),
             (vec![rc("#source-path=lib"), plain], &[]),

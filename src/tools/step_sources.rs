@@ -12,7 +12,17 @@ use super::tidy_sources::compile;
 static READS: LazyLock<Regex> =
     LazyLock::new(|| compile(r#"(?:^|[^\w.]|\\n)(?:source\b|\.["']?[ \t])"#));
 
-const SPACE: &str = "\u{0}";
+const SPACE: char = '\u{0}';
+
+const QUOTE: char = '\u{1}';
+
+const DOUBLE: char = '\u{2}';
+
+const LONGEST_PATH: usize = 4096;
+
+const LARGEST_SCRIPT: u64 = 16 * 1024 * 1024;
+
+const MOST_NAMES: usize = 20_000;
 
 pub(super) fn may_read_others(text: &str) -> bool {
     text.lines().any(|line| READS.is_match(line)) || text.contains(".\\\n")
@@ -20,17 +30,32 @@ pub(super) fn may_read_others(text: &str) -> bool {
 
 pub(super) fn read_by_steps(root: &Path, workflows: &[PathBuf]) -> Option<BTreeSet<PathBuf>> {
     let mut named = BTreeSet::new();
-    let mut queue: Vec<String> = workflows.iter().filter_map(|file| read(file)).collect();
-    let steps: Vec<String> = queue.iter().flat_map(|text| scalars(text)).collect();
-    queue.extend(steps);
+    let mut queue = Vec::new();
+    for text in workflows.iter().filter_map(|file| read(file)) {
+        queue.extend(scalars(&text)?);
+        queue.push(text);
+    }
     while let Some(text) = queue.pop() {
         if text.contains("source-path") {
             return None;
         }
-        for name in reading_lines(&joined(&text)).flat_map(names).flatten() {
-            let path = root.join(name);
-            if named.insert(path.clone()) && path.is_file() {
-                queue.extend(read(&path));
+        for word in reading_lines(&joined(&text)).flat_map(words) {
+            for end in ends(&word) {
+                let path = root.join(end);
+                if !named.insert(path.clone()) {
+                    continue;
+                }
+                let script = std::fs::metadata(&path)
+                    .ok()
+                    .filter(std::fs::Metadata::is_file);
+                if named.len() > MOST_NAMES
+                    || script
+                        .as_ref()
+                        .is_some_and(|script| script.len() > LARGEST_SCRIPT)
+                {
+                    return None;
+                }
+                queue.extend(script.and_then(|_| read(&path)));
             }
         }
     }
@@ -42,29 +67,28 @@ fn read(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn scalars(text: &str) -> Vec<String> {
+fn scalars(text: &str) -> Option<Vec<String>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut found = Vec::new();
     for document in serde_yaml_ng::Deserializer::from_str(text) {
-        let Ok(document) = Yaml::deserialize(document) else {
-            break;
-        };
-        let mut queue = vec![document];
+        let mut queue = vec![Yaml::deserialize(document).ok()?];
         while let Some(value) = queue.pop() {
             match value {
                 Yaml::String(text) => found.push(text),
                 Yaml::Sequence(values) => queue.extend(values),
                 Yaml::Mapping(entries) => queue.extend(entries.into_iter().map(|(_, value)| value)),
+                Yaml::Tagged(tagged) => queue.push(tagged.value),
                 _ => {}
             }
         }
     }
-    found
+    Some(found)
 }
 
 fn joined(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace("\\\n", "")
-        .replace("\\ ", SPACE)
+        .replace("\\ ", &SPACE.to_string())
 }
 
 fn reading_lines(text: &str) -> impl Iterator<Item = &str> {
@@ -73,27 +97,135 @@ fn reading_lines(text: &str) -> impl Iterator<Item = &str> {
 
 const ALIKE: usize = 64;
 
-pub(super) struct Links<'a>(HashMap<&'a str, Vec<&'a String>>);
+struct Index<'a>(HashMap<&'a str, Vec<&'a String>>);
+
+impl<'a> Index<'a> {
+    fn new(scripts: &'a [String]) -> Self {
+        let mut sorted: Vec<&String> = scripts.iter().collect();
+        sorted.sort();
+        let mut by_end: HashMap<&str, Vec<&String>> = HashMap::new();
+        for script in sorted {
+            let starts = script.match_indices('/').map(|(at, _)| at + 1);
+            for end in std::iter::once(0).chain(starts) {
+                let end = script.get(end..).unwrap_or(script);
+                by_end.entry(end).or_default().push(script);
+            }
+        }
+        Self(by_end)
+    }
+
+    fn whole(&self, path: &str) -> Option<&'a String> {
+        let found = self.0.get(path)?;
+        let at = found.binary_search_by(|script| script.as_str().cmp(path));
+        found.get(at.ok()?).copied()
+    }
+
+    fn alike(&self, script: &str, word: &str) -> Vec<&'a String> {
+        let name = word.rsplit('/').next().unwrap_or(word);
+        if !ends(name).any(|name| self.0.contains_key(name)) {
+            return Vec::new();
+        }
+        let Some(found) = ends(word).find_map(|end| self.0.get(settled("", end).as_str())) else {
+            return Vec::new();
+        };
+        if found.len() <= ALIKE {
+            return found.clone();
+        }
+        let own = folder(script);
+        let mut named: Vec<&String> = ends(word)
+            .flat_map(|end| [settled(own, end), settled("", end)])
+            .filter_map(|path| self.whole(&path))
+            .collect();
+        named.extend(nearest(found, own));
+        named
+    }
+}
+
+fn nearest<'a>(found: &[&'a String], own: &str) -> Vec<&'a String> {
+    let mut near = own;
+    while !near.is_empty() {
+        let inside = format!("{near}/");
+        let start = found.partition_point(|script| **script < inside);
+        let within = found.get(start..).unwrap_or_default().iter().copied();
+        let within: Vec<&String> = within
+            .take_while(|script| script.starts_with(&inside))
+            .take(ALIKE)
+            .collect();
+        if !within.is_empty() {
+            return within;
+        }
+        near = folder(near);
+    }
+    found.iter().copied().take(ALIKE).collect()
+}
+
+fn folder(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+fn settled(own: &str, path: &str) -> String {
+    let mut parts = Vec::new();
+    for part in own.split('/').chain(path.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." => _ = parts.pop(),
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+struct Reads<'a> {
+    scripts: Vec<&'a String>,
+    links: Vec<PathBuf>,
+}
+
+pub(super) struct Links<'a>(HashMap<&'a str, Reads<'a>>);
 
 impl<'a> Links<'a> {
     pub(super) fn read(root: &Path, scripts: &'a [String]) -> Self {
-        let mut named: HashMap<&str, Vec<&String>> = HashMap::new();
-        for script in scripts {
-            let name = script.rsplit('/').next().unwrap_or(script);
-            named.entry(name).or_default().push(script);
-        }
+        let index = Index::new(scripts);
+        let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let reads = |script: &'a String| {
             let text = joined(&read(&root.join(script)).unwrap_or_default());
-            let found: BTreeSet<&String> = reading_lines(&text)
-                .flat_map(names)
-                .flat_map(|ends| {
-                    let mut ends = ends.iter().map(|end| alike(&named, script, end));
-                    ends.find(|found| !found.is_empty()).unwrap_or_default()
-                })
+            let words: BTreeSet<String> = reading_lines(&text).flat_map(words).collect();
+            let mut found: BTreeSet<&String> = words
+                .iter()
+                .flat_map(|word| index.alike(script, word))
                 .collect();
-            (!found.is_empty()).then(|| (script.as_str(), Vec::from_iter(found)))
+            let named: BTreeSet<&str> = words.iter().flat_map(|word| ends(word)).collect();
+            let mut links = BTreeSet::new();
+            for (own, name) in ["", folder(script)]
+                .iter()
+                .flat_map(|own| named.iter().map(move |name| (own, name)))
+            {
+                let path = Path::new(own).join(name.trim_start_matches('/'));
+                if std::fs::symlink_metadata(root.join(&path)).is_err() {
+                    continue;
+                }
+                let real = std::fs::canonicalize(root.join(&path)).ok();
+                if real.as_ref() == Some(&real_root.join(settled(own, name))) {
+                    continue;
+                }
+                let real = real
+                    .as_ref()
+                    .and_then(|real| real.strip_prefix(&real_root).ok());
+                let real = real.map(|real| real.to_string_lossy().replace('\\', "/"));
+                found.extend(real.and_then(|real| index.whole(&real)));
+                _ = links.insert(root.join(path));
+            }
+            let reads = Reads {
+                scripts: Vec::from_iter(found),
+                links: Vec::from_iter(links),
+            };
+            (!reads.scripts.is_empty() || !reads.links.is_empty()).then(|| (script.as_str(), reads))
         };
         Self(scripts.par_iter().filter_map(reads).collect())
+    }
+
+    pub(super) fn through(&self) -> impl Iterator<Item = (&'a str, &[PathBuf])> {
+        let through = self.0.iter();
+        through.map(|(script, reads)| (*script, reads.links.as_slice()))
     }
 
     pub(super) fn beside(&self, chunk: &[String]) -> Vec<String> {
@@ -102,7 +234,8 @@ impl<'a> Links<'a> {
         let mut beside = Vec::new();
         let mut queue: VecDeque<&str> = chunk.iter().map(String::as_str).collect();
         while let Some(script) = queue.pop_front() {
-            for read in self.0.get(script).into_iter().flatten().copied() {
+            let reads = self.0.get(script).map(|reads| reads.scripts.iter());
+            for read in reads.into_iter().flatten().copied() {
                 if !own.contains(read) && seen.insert(read) {
                     beside.push(read.clone());
                     queue.push_back(read);
@@ -113,55 +246,38 @@ impl<'a> Links<'a> {
     }
 }
 
-fn alike<'a>(named: &HashMap<&str, Vec<&'a String>>, script: &str, end: &str) -> Vec<&'a String> {
-    let end = end.trim_start_matches("./");
-    let name = end.rsplit('/').next().unwrap_or(end);
-    let mut found: Vec<&String> = named
-        .get(name)
-        .into_iter()
-        .flatten()
-        .copied()
-        .filter(|path| Path::new(path).ends_with(end))
-        .collect();
-    if found.len() > ALIKE {
-        let shared = |path: &str| {
-            let (path, own) = (Path::new(path).components(), Path::new(script).components());
-            path.zip(own)
-                .take_while(|(one, other)| one == other)
-                .count()
-        };
-        let most = found.iter().map(|path| shared(path)).max();
-        found.retain(|path| *path == end || Some(shared(path)) == most);
-    }
-    found
-}
-
-fn names(line: &str) -> Vec<Vec<String>> {
+fn words(line: &str) -> BTreeSet<String> {
+    let escaped = line
+        .replace("\\'", &QUOTE.to_string())
+        .replace("\\\"", &DOUBLE.to_string())
+        .replace(['"', '\'', '\\'], "");
     let bare = line.replace(['"', '\'', '\\'], "");
     let ends_command = |c: char| ";&|)}".contains(c);
     let divided = |c: char| c.is_whitespace() || "\"'`;&|()<>={}".contains(c);
     let loose = bare
         .split_whitespace()
         .map(|word| word.trim_end_matches(ends_command));
-    let words: BTreeSet<String> = line
-        .split(divided)
+    line.split(divided)
         .chain(line.split(['"', '\'']))
         .chain(line.split('"'))
         .chain(line.split('\''))
         .chain(bare.split(divided))
+        .chain(escaped.split(divided))
         .chain(loose)
-        .map(|word| word.replace(SPACE, " ").trim().to_owned())
-        .collect();
-    words
-        .into_iter()
         .map(|word| {
-            let shorter = word.match_indices(['/', '=']);
-            let shorter = shorter.filter_map(|(at, _)| Some(word.get(at + 1..)?.to_owned()));
-            let ends: Vec<String> = shorter.filter(|end| !end.is_empty()).collect();
-            let whole = Some(word).filter(|word| !word.is_empty());
-            whole.into_iter().chain(ends).collect()
+            let word = word.replace(SPACE, " ").replace(QUOTE, "'");
+            word.replace(DOUBLE, "\"").trim().to_owned()
         })
+        .filter(|word| !word.is_empty())
         .collect()
+}
+
+fn ends(word: &str) -> impl Iterator<Item = &str> {
+    let starts = word.match_indices(['/', '=']).map(|(at, _)| at + 1);
+    std::iter::once(0)
+        .chain(starts)
+        .filter_map(|at| word.get(at..))
+        .filter(|end| !end.is_empty() && end.len() <= LONGEST_PATH)
 }
 
 pub(super) fn options_read_others(options: &str) -> bool {
@@ -171,7 +287,7 @@ pub(super) fn options_read_others(options: &str) -> bool {
             |long| {
                 let name = long.split('=').next().unwrap_or(long);
                 !name.is_empty()
-                    && ["external-sources", "rcfile", "source-path"]
+                    && ["external-sources", "files-from", "rcfile", "source-path"]
                         .iter()
                         .any(|option| option.starts_with(name))
             },
@@ -211,6 +327,9 @@ mod tests {
             ("  . ./ci/\"env\".sh", "./ci/env.sh"),
             ("  . ci/env\\.sh", "ci/env.sh"),
             ("  { . ci/env.sh; }", "ci/env.sh"),
+            ("\u{feff}run: >\n  source\n  ci/env.sh", "ci/env.sh"),
+            ("run: !x >\n  source\n  ci/env.sh", "ci/env.sh"),
+            ("  . \"$D/ci/env.sh\" && tar xf /dev/urandom", "ci/env.sh"),
         ] {
             std::fs::write(&file, text).unwrap();
             let found = read_by_steps(root, std::slice::from_ref(&file)).unwrap();
@@ -220,7 +339,61 @@ mod tests {
         let found = read_by_steps(root, std::slice::from_ref(&file)).unwrap();
         assert!(found.is_empty(), "{found:?}");
         std::fs::write(&file, "# shellcheck source-path=ci\n. env.sh\n").unwrap();
+        assert!(read_by_steps(root, std::slice::from_ref(&file)).is_none());
+        std::fs::write(&file, "a: 1\na: 2\nrun: >\n  source\n  ci/env.sh\n").unwrap();
         assert!(read_by_steps(root, &[file]).is_none());
+    }
+
+    #[test]
+    fn a_long_line_stays_small() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = format!(
+            ". ./a/lib.sh '). {}'\n",
+            "<a href=/x/y>b</a>".repeat(60_000)
+        );
+        std::fs::write(dir.path().join("run.sh"), &line).unwrap();
+        std::fs::write(dir.path().join("w.yml"), format!("run: {line}")).unwrap();
+        let scripts = ["a/lib.sh", "run.sh"].map(str::to_owned);
+        let links = Links::read(dir.path(), &scripts);
+        assert_eq!(links.beside(&scripts[1..]), ["a/lib.sh"]);
+        let found = read_by_steps(dir.path(), &[dir.path().join("w.yml")]).unwrap();
+        assert!(found.contains(&dir.path().join("./a/lib.sh")));
+        assert!(found.len() < 4096, "{}", found.len());
+        let many: String = (0..30_000).map(|at| format!(". ./{at}.sh\n")).collect();
+        std::fs::write(dir.path().join("w.yml"), many).unwrap();
+        assert!(read_by_steps(dir.path(), &[dir.path().join("w.yml")]).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_script_behind_a_link_is_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in ["a", "b"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("common.sh"), "x=1\n").unwrap();
+        }
+        std::os::unix::fs::symlink("a/common.sh", root.join("env.sh")).unwrap();
+        std::os::unix::fs::symlink("b", root.join("lib")).unwrap();
+        std::os::unix::fs::symlink("gone.sh", root.join("later.sh")).unwrap();
+        let scripts = ["a/common.sh", "b/common.sh", "run.sh"].map(str::to_owned);
+        for (text, expected, through) in [
+            (". ./env.sh", &["a/common.sh"][..], &["env.sh"][..]),
+            (
+                ". ./lib/common.sh",
+                &["a/common.sh", "b/common.sh"],
+                &["lib/common.sh"],
+            ),
+            (". ./later.sh", &[], &["later.sh"]),
+            (". ./a/common.sh", &["a/common.sh"], &[]),
+        ] {
+            std::fs::write(root.join("run.sh"), text).unwrap();
+            let links = Links::read(root, &scripts);
+            assert_eq!(links.beside(&scripts[2..]), expected, "{text}");
+            let found: Vec<_> = links.through().flat_map(|(_, links)| links).collect();
+            let through: Vec<_> = through.iter().map(|link| root.join(link)).collect();
+            assert_eq!(found, through.iter().collect::<Vec<_>>(), "{text}");
+        }
     }
 
     #[test]
@@ -276,6 +449,8 @@ mod tests {
             (". ./a\\&b\\(c\\).sh", &["a&b(c).sh"]),
             (". ./\"x=\"'y'.sh", &["x=y.sh"]),
             (". ./c/li\\\nb.sh", &["c/lib.sh"]),
+            (". ./it\\'s.sh", &["it's.sh"]),
+            (". /c/lib.sh", &["c/lib.sh"]),
         ] {
             std::fs::write(root.join("run.sh"), text).unwrap();
             let links = Links::read(root, &scripts);
@@ -289,11 +464,14 @@ mod tests {
     fn of_many_scripts_with_one_name_the_nearest_is_linked() {
         let dir = tempfile::tempdir().unwrap();
         let mut scripts: Vec<String> = (0..90).map(|at| format!("p{at}/lib.sh")).collect();
-        scripts.extend(["lib.sh".to_owned(), "p7/sub/run.sh".to_owned()]);
+        scripts.extend(["lib.sh", "p7/sub/run.sh", "p7/sub/lib.sh"].map(str::to_owned));
         std::fs::create_dir_all(dir.path().join("p7/sub")).unwrap();
         std::fs::write(dir.path().join("p7/sub/run.sh"), ". ../lib.sh\n").unwrap();
         let links = Links::read(dir.path(), &scripts);
-        assert_eq!(links.beside(&scripts[91..]), ["lib.sh", "p7/lib.sh"]);
+        assert_eq!(
+            links.beside(&scripts[91..92]),
+            ["lib.sh", "p7/lib.sh", "p7/sub/lib.sh"]
+        );
     }
 
     #[test]
@@ -325,10 +503,18 @@ mod tests {
             "--rcfile=a",
             "--rcfile a",
             "-P lib",
+            "--files-from=list",
         ] {
             assert!(options_read_others(options), "{options}");
         }
-        for options in ["", "-e SC2034", "--severity=error", "-s bash", "--"] {
+        for options in [
+            "",
+            "-e SC2034",
+            "--severity=error",
+            "--format=gcc",
+            "-s bash",
+            "--",
+        ] {
             assert!(!options_read_others(options), "{options}");
         }
     }
