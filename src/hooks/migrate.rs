@@ -1027,7 +1027,7 @@ impl Kept<'_> {
                     },
                     regex: filters.regex.clone().filter(|_| !unfiltered),
                     exclude_regex: filters.exclude_regex.clone().filter(|_| !unfiltered),
-                    always_run: always && takes_them,
+                    always_run: always,
                     ..HookCommand::default()
                 }
             }
@@ -1123,12 +1123,13 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 };
                 let command = kept.command(&mut delegated, mapped.as_ref(), filters.as_ref());
                 if delegated.contains(&id)
-                    && migration
+                    && let Some(known) = migration
                         .hook(hook)
                         .commands
-                        .iter()
-                        .any(|known| known.run == command.run)
+                        .iter_mut()
+                        .find(|known| known.run == command.run)
                 {
+                    known.always_run |= command.always_run;
                     continue;
                 }
                 migration.command(hook, command);
@@ -1173,7 +1174,7 @@ fn run_once_through_pre_commit(
     delegated: &[String],
 ) {
     for (name, hook) in &mut migration.hooks {
-        let mut ours = hook
+        let ours = hook
             .commands
             .split_off(imported.get(name).copied().unwrap_or(0));
         let left: Vec<String> = ours
@@ -1182,13 +1183,19 @@ fn run_once_through_pre_commit(
             .filter_map(|command| command.name.clone())
             .filter(|name| delegated.contains(name))
             .collect();
-        ours.retain(|command| {
-            command.run.starts_with("pre-commit run ")
-                || command
-                    .name
-                    .as_ref()
-                    .is_none_or(|name| !left.contains(name))
-        });
+        let (mut ours, doubled): (Vec<HookCommand>, Vec<HookCommand>) =
+            ours.into_iter().partition(|command| {
+                command.run.starts_with("pre-commit run ")
+                    || command
+                        .name
+                        .as_ref()
+                        .is_none_or(|name| !left.contains(name))
+            });
+        for command in &mut ours {
+            command.always_run |= doubled
+                .iter()
+                .any(|other| other.name == command.name && other.always_run);
+        }
         hook.commands.append(&mut ours);
     }
 }

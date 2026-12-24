@@ -665,6 +665,25 @@ fn a_push_that_only_deletes_files_still_runs_a_command_that_always_runs() {
 }
 
 #[test]
+fn a_command_that_always_runs_is_skipped_without_its_folder() {
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ run = \"echo first\", root = \"gone\", always_run = true }, { run = \"echo second > ran.log\" }]\n",
+    );
+    let root = dir.path();
+    let run = rasp(root, &["hooks", "run", "pre-commit"]);
+    let shown = text(&run.stderr);
+    assert!(run.status.success(), "{shown}");
+    assert!(shown.contains("there is no folder gone"), "{shown}");
+    assert_eq!(read(root, "ran.log"), "second\n");
+    let listed = rasp(root, &["hooks", "list"]);
+    assert!(
+        text(&listed.stdout).contains("[root gone] [always run]"),
+        "{}",
+        text(&listed.stdout)
+    );
+}
+
+#[test]
 fn a_run_on_all_files_passes_them_to_a_command_that_always_runs() {
     let dir = repo(
         "[hooks.pre-commit]\ncommands = [{ run = \"echo [{files}] >> ran.log\", glob = \"*.py\", always_run = true }]\n",

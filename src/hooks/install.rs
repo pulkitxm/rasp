@@ -250,6 +250,9 @@ pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
             if let Some(root) = &command.root {
                 _ = write!(line, " [root {root}]");
             }
+            if command.always_run {
+                line.push_str(" [always run]");
+            }
             writeln!(out, "{line}")?;
         }
     }

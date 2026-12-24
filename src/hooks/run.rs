@@ -477,6 +477,12 @@ fn plan(
         _ => {}
     }
     let filter = Filter::new(command)?;
+    if command.always_run
+        && let Some(root) = &filter.root
+        && !ctx.top.join(root).is_dir()
+    {
+        return Ok(Plan::Skip(format!("there is no folder {root}")));
+    }
     let mut script = command.run.clone();
     let mut used_files = false;
     let mut chosen: Vec<(String, String)> = Vec::new();

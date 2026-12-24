@@ -402,6 +402,29 @@ fn a_hook_that_always_runs_is_not_skipped_for_lack_of_files() {
     assert_eq!(run_of(&message, "commit-msg"), ["check-message {1}"]);
 }
 
+#[test]
+fn a_hook_listed_twice_always_runs_when_one_of_the_two_does() {
+    let twice = |a: &str, b: &str| format!("{a}\n      - {b}");
+    for config in [
+        remote(&twice(
+            "{ id: gen, files: ^a/ }",
+            "{ id: gen, always_run: true }",
+        )),
+        local(&twice(
+            "{ id: gen, language: system, entry: a, always_run: true }",
+            "{ id: gen, language: python, entry: b }",
+        )),
+        local(&twice(
+            "{ id: gen, language: system, entry: a, always_run: true, pass_filenames: false }",
+            "{ id: gen, language: python, entry: b }",
+        )),
+    ] {
+        let (commands, text) = migrated(&config);
+        assert_eq!(commands.len(), 1, "{text}");
+        assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
+    }
+}
+
 fn always_runs(command: &toml::Table) -> Option<bool> {
     command.get("always_run").and_then(toml::Value::as_bool)
 }
@@ -422,7 +445,7 @@ fn a_local_hook_that_always_runs_keeps_its_file_types() {
         "{ id: x, language: system, entry: check, types: [python], always_run: true, pass_filenames: false }",
     ));
     assert_eq!(commands[0]["run"].as_str(), Some("check"), "{text}");
-    assert_eq!(always_runs(&commands[0]), None, "{text}");
+    assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
     assert!(globs(&commands[0]).is_empty(), "{text}");
 }
 

@@ -236,7 +236,7 @@ const sections: Section[] = [
             ],
             [
               "`always_run`",
-              "`true` to run the command even when no file matches. A file placeholder is then empty, so do not combine it with a command that takes the whole project when it gets no files, such as `rasp fmt {files}`.",
+              "`true` to run the command even when no file matches. A file placeholder is then empty, so do not combine it with a command that takes the whole project when it gets no files, such as `rasp fmt {files}`. It is still skipped when its `root` does not exist.",
             ],
             [
               "`root`",
