@@ -606,9 +606,10 @@ pub(super) fn imported(
     import: &str,
 ) -> Option<PathBuf> {
     let above = file.ancestors().skip(1);
-    std::iter::once(dir)
+    let named = folders.iter().map(PathBuf::as_path);
+    named
+        .chain([dir])
         .chain(above.take_while(|folder| folder.starts_with(dir)))
-        .chain(folders.iter().map(PathBuf::as_path))
         .map(|folder| folder.join(import))
         .find(|imported| imported.is_file())
 }

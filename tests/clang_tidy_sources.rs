@@ -535,11 +535,56 @@ fn a_part_beside_c_sources_of_a_compile_database_is_read_as_its_own_language() {
     let database = serde_json::json!([{
         "directory": root,
         "file": "box.c",
-        "arguments": ["clang", "-c", "box.c"],
+        "arguments": ["clang", "-std=c11", "-c", "box.c"],
     }]);
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
     let linted = lint(&root, &["."], None);
     assert!(linted.failed.is_empty(), "{:?}", linted.failed);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
     assert_eq!(linted.lines(RULE, "box.inl"), [4], "{:?}", linted.found);
+}
+
+#[test]
+fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_project() {
+    let (_dir, root) = project(&[
+        ("src/part.inl", PART.as_bytes()),
+        ("src/middle.inl", MIDDLE.as_bytes()),
+        ("src/whole.cpp", whole("src").as_bytes()),
+        ("src/slip.cpp", SLIP.as_bytes()),
+    ]);
+    std::fs::create_dir(root.join("build")).unwrap();
+    let entry = |file: &str| {
+        serde_json::json!({
+            "directory": root.join("build"),
+            "file": file,
+            "arguments": ["clang++", "-c", file],
+        })
+    };
+    let database = serde_json::json!([entry("../src/whole.cpp"), entry("../src/slip.cpp")]);
+    std::fs::write(
+        root.join("build/compile_commands.json"),
+        database.to_string(),
+    )
+    .unwrap();
+    let linted = lint(&root, &["."], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    assert!(linted.errors().is_empty(), "{:?}", linted.found);
+    assert_eq!(
+        linted.lines(RULE, "src/part.inl"),
+        [2],
+        "{:?}",
+        linted.found
+    );
+    assert_eq!(
+        linted.lines(RULE, "src/slip.cpp"),
+        [2],
+        "{:?}",
+        linted.found
+    );
+    let paths = linted.found.iter().map(|found| &found.1);
+    assert!(
+        paths.clone().all(|path| path.starts_with("src/")),
+        "{:?}",
+        linted.found
+    );
 }

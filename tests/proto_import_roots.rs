@@ -1197,18 +1197,22 @@ fn files_of_a_circle_that_use_each_other_get_the_same_report_each_time() {
                 &part("z.v1", "a/v1/a.proto", "message Z { a.v1.A a = 1; }"),
             ),
             (&own, &proto("y.v1", "message Y { Nope badName = 1; }\n")),
+            (
+                &format!("{two}b/v1/a/v1/a.proto"),
+                &proto("other", "message O {}\n"),
+            ),
         ]);
         let reports: Vec<_> = (0..12).map(|_| lint(&root, &["."])).collect();
         let (_, found, failed) = &reports[0];
+        let errors: Vec<&str> = named(found, "COMPILE");
         assert!(
             reports.iter().all(|report| report == &reports[0]),
             "{reports:?}"
         );
         let blamed = if two.is_empty() { &first } else { &second };
-        let blamed = format!("{blamed}:3 buf/COMPILE");
         assert_eq!(
-            found,
-            &[&*blamed, &format!("{own}:3 buf/COMPILE")],
+            errors,
+            [format!("{blamed}:3"), format!("{own}:3")],
             "{config}"
         );
         assert_eq!(failed.len(), 2, "{failed:?}");

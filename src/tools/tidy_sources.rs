@@ -34,15 +34,12 @@ pub(super) fn unknown_to_clang(rel: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn utf16_sources<'text>(
-    root: &'text Path,
-    printed: &'text str,
-) -> impl Iterator<Item = PathBuf> {
+pub(super) fn utf16_sources(printed: &str) -> impl Iterator<Item = &str> {
     static UTF16: LazyLock<Regex> =
         LazyLock::new(|| compile(r"UTF-16 \([LB]E\) byte order mark detected in '([^\n]+)'"));
     UTF16
         .captures_iter(printed)
-        .filter_map(|caught| Some(cleaned(&root.join(caught.get(1)?.as_str()))))
+        .filter_map(|caught| Some(caught.get(1)?.as_str()))
 }
 
 fn utf16(bytes: &[u8]) -> Option<String> {

@@ -87,16 +87,15 @@ impl Cycle {
         let text = String::from_utf8_lossy(&bytes);
         let line = text.lines().nth(import.line.checked_sub(1)?)?;
         let line = line.trim_start_matches('\u{feff}');
-        let (before, after) = line.split_once(&*import.name)?;
-        let keyword = before.rfind("import").and_then(|at| before.get(..at));
+        let (before, after) = line.split_once(&*import.name).unwrap_or((line, ""));
+        let start = before.rfind("import").and_then(|at| before.get(..at));
         let rest = after.split_inclusive(';').next().unwrap_or(after);
-        let start = keyword.unwrap_or("").chars().count() + 1;
-        let shown = [before, &import.name, rest];
+        let end = line.strip_suffix(after).unwrap_or(line);
         Some(Link {
             path: crate::engine::relative(&self.dir, file),
             line: import.line,
-            start,
-            end: shown.iter().map(|part| part.chars().count()).sum::<usize>() + 1,
+            start: start.unwrap_or("").chars().count() + 1,
+            end: end.chars().chain(rest.chars()).count() + 1,
             import: import.name.clone(),
         })
     }

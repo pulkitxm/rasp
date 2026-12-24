@@ -270,7 +270,7 @@ pub(crate) fn lint(
         includers: Includers::default(),
         whole: Mutex::default(),
         no_cuda: AtomicBool::new(false),
-        listed: OnceLock::new(),
+        listing: OnceLock::new(),
     };
     let merged = Merged::default();
     let failures = if results.enabled() {
@@ -524,7 +524,7 @@ struct Tidy<'a> {
     includers: Includers,
     whole: Mutex<HashMap<(String, Option<PathBuf>), Slot>>,
     no_cuda: AtomicBool,
-    listed: OnceLock<BTreeSet<PathBuf>>,
+    listing: OnceLock<Listing>,
 }
 
 impl Tidy<'_> {
@@ -536,11 +536,22 @@ impl Tidy<'_> {
     }
 
     fn listed(&self, rel: &str) -> bool {
-        let Some(database) = &self.database else {
-            return false;
-        };
-        let listed = self.listed.get_or_init(|| listed(database));
-        listed.contains(&cleaned(&self.root.join(rel)))
+        self.listing()
+            .is_some_and(|listing| listing.files.contains_key(&self.root.join(rel)))
+    }
+
+    fn listing(&self) -> Option<&Listing> {
+        let database = self.database.as_ref()?;
+        Some(self.listing.get_or_init(|| listing(database)))
+    }
+
+    fn folders(&self, rel: &str) -> Vec<PathBuf> {
+        let mut folders = vec![self.root.to_path_buf()];
+        if let Some(listing) = self.listing() {
+            folders.splice(0..0, listing.folders.iter().cloned());
+            folders.splice(0..0, listing.files.get(&self.root.join(rel)).cloned());
+        }
+        folders
     }
 
     fn check(&self, rel: &str, extra: &[String]) -> Result<Run> {
@@ -552,6 +563,11 @@ impl Tidy<'_> {
 
     fn check_part(&self, rel: &str, language: &str, extra: &[String]) -> Result<Run> {
         let mut run = self.run(rel, Some(language), None, extra)?;
+        if self.database.is_some() && run.error.as_ref().is_some_and(|error| of_c(error)) {
+            let mut extra = extra.to_vec();
+            extra.push("--extra-arg=-std=gnu++17".to_owned());
+            run = self.run(rel, Some(language), None, &extra)?;
+        }
         let error = run.error.take();
         let Some(error) = error.filter(|_| run.partial || run.failure.is_none()) else {
             return self.with_definitions(rel, run);
@@ -670,7 +686,7 @@ impl Tidy<'_> {
                 other.then_some(part),
                 &extra.map(str::to_owned),
             )?;
-            let files = included(self.root, &run.stderr).collect();
+            let files = included(self.root, &self.folders(source), &run.stderr).collect();
             drop(slot.whole.set(Whole { run, files }));
         }
         drop(running);
@@ -768,6 +784,7 @@ impl Tidy<'_> {
     ) -> Result<Run> {
         let config = config_of.map(|part| self.config_of(part)).transpose()?;
         let config = config.as_ref().map(tempfile::NamedTempFile::path);
+        let folders = self.folders(rel);
         let mut unread = BTreeSet::new();
         let mut crashed = BTreeSet::new();
         loop {
@@ -806,7 +823,8 @@ impl Tidy<'_> {
             let mut shown = false;
             for path in [&stdout, &stderr]
                 .into_iter()
-                .flat_map(|text| utf16_sources(self.root, text))
+                .flat_map(|text| utf16_sources(text))
+                .map(|printed| printed_path(&folders, printed))
             {
                 if unread.insert(path.clone()) {
                     shown |= self.views.add(&path)?;
@@ -820,7 +838,7 @@ impl Tidy<'_> {
             {
                 continue;
             }
-            let mut run = self.read(rel, &output);
+            let mut run = self.read(rel, &folders, &output);
             if run.failure.is_none() && !crashed.is_empty() {
                 run.partial = true;
                 run.failure = Some(left_out(&crashed));
@@ -829,12 +847,12 @@ impl Tidy<'_> {
         }
     }
 
-    fn read(&self, rel: &str, output: &std::process::Output) -> Run {
+    fn read(&self, rel: &str, folders: &[PathBuf], output: &std::process::Output) -> Run {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         let found: Vec<Found> = stdout
             .lines()
-            .filter_map(|line| finding(self.root, line))
+            .filter_map(|line| finding(self.root, folders, line))
             .collect();
         let unplaced = || {
             stdout
@@ -892,6 +910,10 @@ fn left_out(crashed: &BTreeSet<String>) -> String {
     )
 }
 
+fn of_c(error: &str) -> bool {
+    error.contains("-std=") && error.contains("not allowed with 'C++'")
+}
+
 fn lacks_definition(found: &Found) -> bool {
     matches!(
         &*found.rule,
@@ -906,13 +928,32 @@ struct Compiled {
     file: PathBuf,
 }
 
-fn listed(database: &Path) -> BTreeSet<PathBuf> {
+#[derive(Default)]
+struct Listing {
+    files: BTreeMap<PathBuf, PathBuf>,
+    folders: BTreeSet<PathBuf>,
+}
+
+fn listing(database: &Path) -> Listing {
     let text = std::fs::read(database.join("compile_commands.json")).unwrap_or_default();
     let entries: Vec<Compiled> = serde_json::from_slice(&text).unwrap_or_default();
-    entries
-        .into_iter()
-        .map(|entry| cleaned(&database.join(entry.directory).join(entry.file)))
-        .collect()
+    let mut listing = Listing::default();
+    for entry in entries {
+        let folder = cleaned(&database.join(entry.directory));
+        let file = cleaned(&folder.join(entry.file));
+        _ = listing.folders.insert(folder.clone());
+        _ = listing.files.entry(file).or_insert(folder);
+    }
+    listing
+}
+
+fn printed_path(folders: &[PathBuf], printed: &str) -> PathBuf {
+    let mut places = folders.iter().map(|folder| cleaned(&folder.join(printed)));
+    let first = places.next().unwrap_or_else(|| PathBuf::from(printed));
+    if first.is_file() {
+        return first;
+    }
+    places.find(|place| place.is_file()).unwrap_or(first)
 }
 
 const CUDA_MISSING: &str = "cannot find CUDA installation";
@@ -924,11 +965,11 @@ fn is_cuda(rel: &str) -> bool {
         .is_some_and(|(_, ext)| matches!(ext, "cu" | "cuh"))
 }
 
-fn included<'text>(root: &'text Path, stderr: &'text str) -> impl Iterator<Item = String> {
+fn included(root: &Path, folders: &[PathBuf], stderr: &str) -> impl Iterator<Item = String> {
     stderr
         .lines()
         .filter_map(header)
-        .map(|header| crate::engine::relative(root, &cleaned(&root.join(header))))
+        .map(|header| crate::engine::relative(root, &printed_path(folders, &header)))
 }
 
 fn header(line: &str) -> Option<String> {
@@ -949,7 +990,7 @@ fn unescaped(printed: &str) -> String {
     path
 }
 
-fn finding(root: &Path, line: &str) -> Option<Found> {
+fn finding(root: &Path, folders: &[PathBuf], line: &str) -> Option<Found> {
     let caps = DIAGNOSTIC.captures(line)?;
     let text = |i: usize| caps.get(i).map_or("", |m| m.as_str());
     let number = |i: usize| text(i).parse().unwrap_or(1);
@@ -961,7 +1002,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         } else {
             Severity::Warn
         },
-        path: crate::engine::relative(root, &cleaned(&root.join(text(1)))),
+        path: crate::engine::relative(root, &printed_path(folders, text(1))),
         line,
         column,
         end_line: line,
