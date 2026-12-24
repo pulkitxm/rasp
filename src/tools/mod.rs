@@ -27,7 +27,8 @@ mod python_steps;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
-pub(crate) mod rust_format;
+mod rust_scope;
+pub(crate) mod rustfmt;
 pub(crate) mod shell;
 mod shell_scripts;
 #[cfg(feature = "sql")]
@@ -334,7 +335,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if ruby::is_ruby(name) && ruby::available() {
         return Some(Formatter::Rubocop);
     }
-    if rust::is_rust(name) && rust::can_format() {
+    if rust::is_rust(name) {
         return Some(Formatter::Rustfmt);
     }
     if dart::is_dart(name) && dart::available() {
@@ -350,6 +351,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    let text = text.trim_start_matches('\u{feff}');
     if formatted.trim().is_empty() && !text.trim().is_empty() {
         bail!("the formatter printed nothing, so the file was left as it is");
     }
@@ -366,14 +368,19 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
     false
 }
 
-#[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy())
-        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
-}
-
-#[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
+    let name = path.to_string_lossy();
+    if rust::is_rust(&name) {
+        return rustfmt::keeps_code(path, before, after).unwrap_or(false);
+    }
+    #[cfg(feature = "sql")]
+    if sql::is_sql(&name) {
+        return sql::keeps_code(path, before, formatted, after).unwrap_or(false);
+    }
+    #[cfg(not(feature = "sql"))]
+    {
+        _ = formatted;
+    }
     true
 }
 
@@ -396,7 +403,7 @@ pub(crate) fn format(
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
         Formatter::Terraform => terraform::format(path, text),
-        Formatter::Rustfmt => rust::format(path, text),
+        Formatter::Rustfmt => rustfmt::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
@@ -474,14 +481,13 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 8] = [
+pub(crate) const BATCHED: [Formatter; 7] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
     Formatter::Dart,
-    Formatter::Rustfmt,
     Formatter::SwiftFormat,
 ];
 
@@ -498,7 +504,6 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
-        Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         Formatter::SwiftFormat => swift::format_all(files),
         _ => Ok(files
             .iter()
@@ -739,7 +744,7 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes()
+    rustfmt::take_notes()
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
@@ -1323,7 +1328,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
-    ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
+    ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),

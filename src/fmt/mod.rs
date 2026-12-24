@@ -634,6 +634,10 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
+        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
+        {
+            return Ok(None);
+        }
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         let printer = external_printer(formatter, path, resolver.external());
         return settled_text(resolver, rel, text, settled, |formatted| {
@@ -735,6 +739,8 @@ fn settle_external(
     }
 }
 
+pub(crate) const NOT_UTF_8: &str = "could not be read as UTF-8 text";
+
 fn unparsed_note(path: &str, parser: Parser) -> String {
     format!(
         "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
@@ -746,16 +752,31 @@ fn template_note(path: &str) -> String {
     format!("{path} holds template code that a new layout could break, so it was left unformatted")
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
-    let bytes = std::fs::read(root.join(path)).ok()?;
-    let reason = if std::str::from_utf8(&bytes).is_err() {
-        "could not be read as UTF-8 text"
+fn not_text(root: &Path, path: &str) -> std::io::Result<&'static str> {
+    let bytes = std::fs::read(root.join(path))?;
+    Ok(if std::str::from_utf8(&bytes).is_err() {
+        NOT_UTF_8
     } else if bytes.contains(&0) {
         "contains a NUL byte"
     } else {
         "names another encoding than UTF-8"
+    })
+}
+
+fn unread_rust(root: &Path, path: &str) -> FileOutcome {
+    if crate::tools::rustfmt::is_opted_out(&root.join(path)) {
+        return FileOutcome::Clean;
+    }
+    let message = match not_text(root, path) {
+        Ok(reason) => format!("{reason}, so it was left unformatted"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return FileOutcome::Skipped,
+        Err(error) => error.to_string(),
     };
-    Some(format!("{path} {reason}, so it was left unformatted"))
+    FileOutcome::Failed(Failed {
+        path: path.to_owned(),
+        message,
+        missing: None,
+    })
 }
 
 impl Report {
@@ -787,9 +808,12 @@ pub(crate) fn run(
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            crate::tools::rust::is_rust(&path.to_string_lossy())
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
+    let selected = crate::tools::rustfmt::in_scope(selected);
     let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
         .into_iter()
         .filter_map(|path| {
@@ -856,10 +880,20 @@ pub(crate) fn run(
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
+        let outcome = match outcome {
+            FileOutcome::NotText(path) if crate::tools::rust::is_rust(&path) => {
+                unread_rust(request.root, &path)
+            }
+            other => other,
+        };
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                report.notes.extend(not_text_note(request.root, &path));
+                if let Ok(reason) = not_text(request.root, &path) {
+                    report
+                        .notes
+                        .push(format!("{path} {reason}, so it was left unformatted"));
+                }
                 continue;
             }
             FileOutcome::Left(note) => {
@@ -1117,6 +1151,9 @@ fn external_caches(
 }
 
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
+    if tool == crate::tools::Formatter::Rustfmt {
+        return engine::read_bytes(path).and_then(|bytes| String::from_utf8(bytes).ok());
+    }
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
@@ -1147,6 +1184,17 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
+    if tool == crate::tools::Formatter::Rustfmt
+        && let Some(reason) = std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| crate::skipped::size_over_limit(meta.len()))
+    {
+        return Some(if crate::tools::rustfmt::is_opted_out(path) {
+            FileOutcome::Clean
+        } else {
+            kept(rel, &reason, mode)
+        });
+    }
     let printer = external_printer(tool, path, config);
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
@@ -1159,7 +1207,8 @@ fn external(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
+        return (tool == crate::tools::Formatter::Rustfmt || !engine::skip_by_name(rel))
+            .then(|| FileOutcome::NotText(rel.to_owned()));
     };
     let settled = stable::settle(&text, &printer.format);
     Some(match settled {

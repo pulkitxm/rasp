@@ -715,6 +715,28 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
     }
 }
 
+pub(crate) fn without_parents(path: PathBuf) -> PathBuf {
+    let is_parent = |part| part == std::path::Component::ParentDir;
+    let (true, Some(folder), Some(name)) = (
+        path.components().any(is_parent),
+        path.parent(),
+        path.file_name(),
+    ) else {
+        return path;
+    };
+    let mut plain = PathBuf::new();
+    for part in folder.components() {
+        if is_parent(part) {
+            _ = plain.pop();
+        } else {
+            plain.push(part);
+        }
+    }
+    let real = dunce::canonicalize(folder).unwrap_or_else(|_| plain.clone());
+    let is_same = dunce::canonicalize(&plain).is_ok_and(|plain| plain == real);
+    if is_same { plain } else { real }.join(name)
+}
+
 pub(crate) fn skip_by_name(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if SKIPPED_NAMES.contains(&name) {

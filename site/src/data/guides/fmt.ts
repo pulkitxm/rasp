@@ -32,7 +32,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, and other languages through their official formatter at a pinned version. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust through a port of rustfmt compiled into rasp, and other languages through their official formatter at a pinned version. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",
@@ -51,8 +51,9 @@ const guide: CommandGuide = {
         "Before rasp writes a SQL file, it reads the old and the new text with a second reader that sqruff has no part in, and compares them word by word: names, values, strings, operators and comments. White space may differ, the case of a word may differ only where a capitalisation rule fixed that very word, and a comma or an operator may move past a comment. When anything else differs, the file stays as it was, rasp names it with the line, and `rasp fmt` ends with exit code 2. A file that sqruff cannot parse also stays as it was and is named in a warning, so check that the dialect is right when you see one. When no config sets a dialect, rasp [chooses one](/docs/languages/) for each file that `ansi` cannot read, and says which. With `--range`, a SQL file stays as it was when formatting only those lines would change the code or the case of a name. In both cases `rasp fmt --check` ends with exit code 2, because it could not check the file.",
         "Client commands such as `\\connect` and template tags such as `{{ ref('a') }}` stay byte for byte in a SQL file, and the SQL around them is formatted. Such a file is formatted as a whole, up to 1 MiB.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
+        "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         { h3: "Official tools" },
-        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
+        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
@@ -88,12 +89,6 @@ const guide: CommandGuide = {
                 "`.kt`, `.kts`",
                 "ktlint 2.0.0",
                 "managed jar, runs on your Java",
-              ],
-              [
-                "Rust",
-                "`.rs`",
-                "rustfmt, with the edition from `Cargo.toml`",
-                "toolchain",
               ],
               ["Swift", "`.swift`", "swift-format", "toolchain"],
               ["Dart", "`.dart`", "dart format", "toolchain"],
@@ -317,7 +312,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code. A `.rs` file is different: rustfmt fails on it, so rasp names it as a failure and exits `2`.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
         "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",
       ],
@@ -384,6 +379,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
         "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt under several `rustfmt.toml` files. With stable options every file has to be byte for byte the same, except where rustfmt changes the text of a string or a line break in a doc comment. With nightly options, a few more files differ, because rasp keeps a comment, a blank `///` line or an attribute that rustfmt loses, keeps a comment behind its import, or formats code that rustfmt gives up on.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {

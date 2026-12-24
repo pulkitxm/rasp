@@ -34,6 +34,7 @@ members = [
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
   "crates/rasp-ruff",
+  "crates/rasp-rustfmt",
   "crates/rasp-write",
 ]
 
@@ -67,6 +68,7 @@ rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
+rasp-rustfmt = { version = "=0.1.6", path = "crates/rasp-rustfmt" }
 indicatif = "0.18"
 memchr = "2.8"
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
@@ -191,6 +193,7 @@ rustls-native-certs = "0.8.5"
 webpki-root-certs = "1.0.12"
 
 [build-dependencies]
+flate2 = "1.1"
 serde_json = "1.0"
 typos-dict = { version = "0.14.6", optional = true }
 

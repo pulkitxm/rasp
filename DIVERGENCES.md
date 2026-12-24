@@ -2520,6 +2520,126 @@ Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. P
 
 Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.
 
+## Rust: files that rustfmt would damage are left alone
+
+rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was written, apart from its indent and the spaces at the end of code lines. The rest of the file is formatted, and rasp does not name the macro. For example, rustfmt turns this:
+
+```rust
+unsafe mod inner;
+trait T {
+    #![allow(dead_code)]
+}
+```
+
+into this:
+
+```rust
+mod inner;
+trait T {}
+```
+
+`crates/rasp-rustfmt/PARITY.md` lists every kind of damage that was found.
+
+## Rust: a module that may define macros keeps its place
+
+rustfmt 1.11.0 sorts neighbouring `mod` and `extern crate` lines, but not those with `#[macro_use]`, because the modules below one can use its macros. It does not look into `cfg_attr`, so it turns this:
+
+```rust
+#[cfg_attr(test, macro_use)]
+mod macros;
+mod a;
+```
+
+into this, where `a` no longer sees the macros:
+
+```rust
+mod a;
+#[cfg_attr(test, macro_use)]
+mod macros;
+```
+
+rasp keeps the order.
+
+## Rust: one run is enough
+
+For a few files, a second run of rustfmt changes its own output. rasp formats such a file until nothing changes, so it prints what rustfmt prints after its last run.
+
+## Rust: a macro gets the tokens that were written
+
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, changes `1.0` to `1.` or back with the nightly option `float_literal_trailing_zero`, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, drops an empty `<>` and a `+` at the end of bounds, writes `;` after `break` or `return` at the end of a block, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+
+`stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
+
+## Rust: a comment stays with its import
+
+rustfmt 1.11.0 sorts `use`, `mod` and `extern crate` lines with the comments behind them, but it does not see a comment behind the last line. It turns this:
+
+```rust
+use std::fs;
+use std::env; // only for HOME
+```
+
+into this:
+
+```rust
+use std::env;
+use std::fs; // only for HOME
+```
+
+rasp moves the comment with its line. Elsewhere, when a comment behind a word would end up behind another word, rasp leaves the file or the macro as it was written.
+
+## Rust: a range never moves code out of the file
+
+`rasp fmt --range` keeps the changes that touch the chosen lines. Sorting `mod a;` above `mod z;` changes two places, so a range that covers one of them would delete a line or write it twice. rasp formats more lines around the range until the result holds all the code, up to the whole file, and it compares the tokens before it writes. If they still differ, it leaves the file as it was. With `--check` that is an error, because the lines were not checked.
+
+## Rust: an import that may be a function stays beside its module
+
+This needs a nightly toolchain and `imports_granularity = "One"` or `"Crate"`. rustfmt 1.11.0 can join `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function or a macro `x` next to the module `x`, `self` imports the module only and the code no longer compiles, or calls another `x`. `use alloc::{vec, vec::Vec};` in a `no_std` crate loses `vec!` like that.
+
+rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or names `x` in an attribute, and for every import with a visibility, because other files may use the function. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a use in another file of a private import.
+
+## Rust: a block doc comment keeps its stars
+
+rustfmt 1.11.0 moves the stars of a block doc comment below each other:
+
+```rust
+/**
+  * one
+    * nested
+*/
+fn f() {}
+```
+
+rustdoc removes stars only when the same indent stands before all of them. So this list turns into a paragraph once the stars are aligned. rustfmt also removes two spaces at the end of a line in such a comment, which are a line break in Markdown. It writes tabs in front of code as spaces too, also inside a string of a doctest. rasp keeps a block doc comment as it was written when the text that rustdoc reads would change. The other docs of the same item count too, that is `///`, `#[doc = "..."]` and `//!`: a line with only spaces after `/**` separates the comment from the docs above, and rustfmt removes it. A `doc` inside `#[cfg_attr(...)]` is not looked at. In the body of a `macro_rules!`, a doc comment that would change keeps the whole macro as it was written, apart from its indent and the spaces at the end of code lines. With `hard_tabs = true` and a `tab_spaces` other than 4, that includes indented lines, because Markdown counts a tab as 4 columns.
+
+## Rust: a comment keeps its meaning under nightly options
+
+`wrap_comments`, `normalize_comments` and `format_code_in_doc_comments` need a nightly toolchain. With them, rustfmt 1.11.0 can join a heading with the paragraph above it, split the address of a link, or move the second half of a long line of indented code out of the code. It turns this:
+
+```rust
+/// Some words that are long enough to wrap them.
+/// # Heading
+fn f() {}
+```
+
+into this with `wrap_comments = true` and `comment_width = 40`:
+
+```rust
+/// Some words that are long enough to
+/// wrap them. # Heading
+fn f() {}
+```
+
+rasp keeps such a comment as it was written, or makes only the changes that need no option, and formats the rest of the file.
+
+## Rust: the value of a loop stays unused
+
+rustfmt 1.11.0 removes the `;` after every loop. Two runs turn `|| { loop { break 1 }; }` into `|| loop { break 1; }`, which returns 1 instead of nothing. rasp keeps the `;` when the loop contains a `break` with a value, or a macro call that could hide one.
+
+## Rust: a file that opts out is left untouched
+
+With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. It also formats a file with `#![rustfmt::skip]` when a module with `#[cfg_attr(.., path = "..")]` leads to it. rasp leaves the file untouched in both cases.
+
 ## JavaScript: a line comment behind the `(` of a named function stays there
 
 ```text

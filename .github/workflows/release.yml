@@ -219,6 +219,7 @@ jobs:
         run: |
           scripts/fetch-binaries.sh "$TAG" bin
           python3 scripts/build-wheels.py "$TAG" bin dist
+          python3 scripts/check-package-licenses.py dist/*.whl
           uvx --from twine twine check --strict dist/*.whl
           uvx --from "$(ls dist/*manylinux*x86_64*.whl)" rasp --version
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
@@ -258,8 +259,10 @@ jobs:
           mkdir -p context/linux-amd64 context/linux-arm64
           install -m 755 bin/x86_64-unknown-linux-musl/rasp context/linux-amd64/rasp
           install -m 755 bin/aarch64-unknown-linux-musl/rasp context/linux-arm64/rasp
+          cp LICENSE THIRD-PARTY-LICENSES.txt context/
           cp packaging/docker/Dockerfile context/Dockerfile
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "licenses=$(jq -r .expression site/src/data/licenses.json)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
@@ -282,6 +285,10 @@ jobs:
             echo "Docker: GHCR only, DOCKERHUB_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - name: Check the licenses in the image before it is published
+        run: |
+          docker build --quiet --build-arg TARGETARCH=amd64 --tag rasp-licenses context
+          scripts/check-image-licenses.sh rasp-licenses
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: context
@@ -290,7 +297,7 @@ jobs:
           tags: ${{ steps.hub.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/pulkitxm/rasp
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=${{ steps.stage.outputs.licenses }}
             org.opencontainers.image.version=${{ steps.stage.outputs.version }}
       - name: Run the published image
         env:
@@ -403,7 +410,7 @@ jobs:
           fi
           scripts/fetch-binaries.sh "$TAG" bin
           sudo snap install snapcraft --classic
-          scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
+          sudo env "PATH=$PATH" scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
           sudo snap install --dangerous snaps/*.snap
           rasp --version
           snapcraft upload --release=stable snaps/*.snap

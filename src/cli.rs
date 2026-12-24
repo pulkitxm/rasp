@@ -210,6 +210,8 @@ enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
+    #[command(about = "Print the licenses of rasp and of the third-party software in it")]
+    Licenses,
 }
 
 #[derive(Debug, Subcommand)]
@@ -276,6 +278,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
+        Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
@@ -2703,15 +2706,35 @@ fn format_stdin(
 ) -> Result<u8> {
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let absolute = engine::without_parents(std::env::current_dir()?.join(path));
+    let is_ignored = |text: Option<&str>| {
+        anyhow::Ok(
+            resolver.ignored(&absolute)
+                || tools::in_scope(root, vec![absolute.clone()], true, text)?.is_empty(),
+        )
+    };
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => {
-            if level >= LogLevel::Warn {
+            let is_failure = tools::rust::is_rust(&path.to_string_lossy())
+                && !is_ignored(None)?
+                && !tools::rustfmt::leaves_out(&absolute)
+                && !tools::rustfmt::is_opted_out(&absolute);
+            let (word, lowest) = if is_failure {
+                ("error", LogLevel::Error)
+            } else {
+                ("warning", LogLevel::Warn)
+            };
+            if level >= lowest {
                 writeln!(
                     std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
+                    "{word}: {} {}, so it was left unformatted",
+                    path.display(),
+                    fmt::NOT_UTF_8
                 )?;
+            }
+            if is_failure {
+                return Ok(2);
             }
             if !flags.dry() {
                 std::io::stdout().lock().write_all(error.as_bytes())?;
@@ -2719,11 +2742,8 @@ fn format_stdin(
             return Ok(0);
         }
     };
-    let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], true, Some(&text))?.is_empty();
-    let formatted = if ignored {
+    let formatted = if is_ignored(Some(&text))? {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
@@ -2775,6 +2795,16 @@ fn format_stdin(
         out.write_all(formatted.as_bytes())?;
     }
     Ok(u8::from(flags.dry() && differs))
+}
+
+fn print_licenses() -> Result<ExitCode> {
+    const OWN: &str = include_str!("../LICENSE");
+    const OTHERS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.gz"));
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{OWN}")?;
+    _ = std::io::copy(&mut flate2::read::GzDecoder::new(OTHERS), &mut out)?;
+    crate::footer::say_beside_data("Printed the licenses");
+    Ok(ExitCode::SUCCESS)
 }
 
 fn list_rules(json: bool) -> Result<ExitCode> {
