@@ -637,7 +637,7 @@ fn mask_dotted_hyphens<'a>(
     text: &'a str,
     variant: CssVariant,
 ) -> Result<&'a str, usize> {
-    if variant == CssVariant::Scss {
+    if variant == CssVariant::Scss || !text.contains(".-") {
         return Ok(text);
     }
     let source = text.as_bytes();
