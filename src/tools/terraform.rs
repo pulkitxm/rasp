@@ -499,9 +499,10 @@ fn lint_modules(
         }
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         match unplaced.filter(|_| !own_config) {
-            Some(error) => linted
+            Some(error) if files.contains_key(dir) => linted
                 .failed
                 .push(unlinted(dir, error.message.trim().to_owned())),
+            Some(_) => {}
             None => problems.extend(report.errors),
         }
     }

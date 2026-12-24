@@ -17,6 +17,10 @@ case "$folder" in
   broken/) echo boom >&2; exit 137 ;;
   hangs*) exec sleep 60 ;;
 esac
+if [ -f "${folder}wrong.json" ]; then
+  printf '{"issues":[],"errors":[%s]}' "$(cat "${folder}wrong.json")"
+  exit 1
+fi
 printf '{"issues":[{"rule":{"name":"fake","severity":"warning"},"message":"seen","range":{"filename":"%smain.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}],"errors":[]}' "$folder"
 "#;
 
@@ -145,17 +149,19 @@ fn a_tflint_that_cannot_run_is_reported_even_where_no_folder_is_linted() {
 
 #[test]
 fn only_the_named_folder_is_reported_when_none_is_linted() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let project = project(&root, &["envs/.hidden/"]);
-    let (stdout, _) = lint_named(&root, &project, &["envs/.hidden/main.tf"]);
-    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(report["summary"]["complete"], true, "{stdout}");
-    assert_eq!(
-        report["diagnostics"].as_array().unwrap().len(),
-        0,
-        "{stdout}"
-    );
+    let placed = r#"{"message":"wrong","range":{"filename":"main.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}"#;
+    let unplaced = r#"{"message":"wrong"}"#;
+    for error in [placed, unplaced] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = project(&root, &["", "envs/.hidden/"]);
+        write(&project, "wrong.json", error);
+        let (named, _) = lint_named(&root, &project, &["envs/.hidden/main.tf"]);
+        let (root_too, _) = lint_named(&root, &project, &["main.tf"]);
+        assert!(!named.contains("wrong"), "{named}");
+        assert!(!named.contains("tflint/"), "{named}");
+        assert!(root_too.contains("wrong"), "{root_too}");
+    }
 }
 
 #[test]

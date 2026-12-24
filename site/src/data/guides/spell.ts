@@ -6,7 +6,7 @@ const verb = ["recie", "ve"].join("");
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp spell` finds misspelled words in code, comments, strings and docs. It uses the typos engine and dictionary compiled into rasp, so it is fast enough to run on every commit and quiet enough to trust: it only flags known misspellings, not every word it does not recognize.",
+  lead: "`rasp spell` finds misspelled words in code, comments, strings and docs. It uses the dictionary and rules of typos, compiled into rasp, so it is fast enough to run on every commit and quiet enough to trust: it only flags known misspellings, not every word it does not recognize.",
   sections: [
     {
       title: "How it works",
@@ -191,7 +191,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp spell` replaces typos and codespell. It runs the dictionary and tokenizer of typos-cli 1.53 in process, so its findings are the ones `typos` reports, at the same lines and columns. There is no parity suite in CI for it. `rasp hooks migrate` turns typos and codespell hooks into `rasp spell`.",
+        "`rasp spell` replaces typos and codespell. It uses the dictionary of typos-cli 1.53 and splits text into words by the same rules, so its findings are the ones `typos` reports, at the same lines and columns. Tests in CI compare both. `rasp hooks migrate` turns typos and codespell hooks into `rasp spell`.",
       ],
     },
     {
