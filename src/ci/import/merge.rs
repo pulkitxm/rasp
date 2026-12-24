@@ -30,6 +30,10 @@ pub(super) struct Change {
 }
 
 impl Target {
+    pub(super) fn allow(&self) -> Vec<String> {
+        self.config.ci.allow.clone()
+    }
+
     pub(super) fn read(root: &Path, origins: &[Origin]) -> Result<Self> {
         let name = FILE_NAMES
             .into_iter()

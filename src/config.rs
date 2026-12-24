@@ -70,6 +70,13 @@ pub(crate) struct CustomRule {
     pub(crate) replace: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CiConfig {
+    #[serde(default)]
+    pub(crate) allow: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Agents {
@@ -158,6 +165,8 @@ pub(crate) struct Config {
     pub(crate) custom: Vec<CustomRule>,
     #[serde(default)]
     pub(crate) agents: Agents,
+    #[serde(default)]
+    pub(crate) ci: CiConfig,
     #[serde(default)]
     pub(crate) fmt: FmtConfig,
     #[serde(default)]

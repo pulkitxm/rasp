@@ -6,7 +6,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
-use super::risk::{self, Project};
+use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
@@ -15,7 +15,7 @@ const MOST_LEGS: usize = 8;
 const MOST_COMBINATIONS: usize = 256;
 const DEEPEST: usize = 4;
 
-pub(super) fn find(root: &Path) -> Result<Found> {
+pub(super) fn find(root: &Root) -> Result<Found> {
     let mut found = Found::default();
     let mut files: Vec<String> = std::fs::read_dir(root.join(DIR)).map_or_default(|entries| {
         entries
@@ -118,7 +118,7 @@ fn not_ci(workflow: &Yaml) -> Option<String> {
 }
 
 struct Reader<'a> {
-    root: &'a Path,
+    root: &'a Root,
     file: String,
     workflow: &'a Yaml,
     repository: Option<String>,
@@ -839,7 +839,7 @@ fn one_system(text: &str) -> Option<(System, bool)> {
     Some((system, wanted))
 }
 
-fn blocked(step: &Step, env: &Environment, root: &Path) -> Option<String> {
+fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
     if let Some((_, why)) = env
         .missing
         .iter()
@@ -847,7 +847,13 @@ fn blocked(step: &Step, env: &Environment, root: &Path) -> Option<String> {
     {
         return Some(why.clone());
     }
-    risk::risk_in(&step.run, &Project::at(root, step.dir.as_deref())).or_else(|| {
+    let project = Project::at(root, step.dir.as_deref()).with_values(&step.env);
+    let why = if step.lang == Lang::Python {
+        risk::risk_of_text("step.py", &step.run, &project)
+    } else {
+        risk::risk_in(&step.run, &project)
+    };
+    why.or_else(|| {
         script::host_variable(step)
             .map(|name| format!("reads ${name}, which only the hosted runner sets"))
     })

@@ -112,7 +112,7 @@ pub(super) fn only_shows(script: &str) -> bool {
                 )
             });
         command.writes.is_empty()
-            && (asks_version || matches!(name, "echo" | "pwd" | "ls" | "date" | "uname"))
+            && (asks_version || matches!(name, "" | "echo" | "pwd" | "ls" | "date" | "uname"))
     }) && !script.contains("<<")
 }
 

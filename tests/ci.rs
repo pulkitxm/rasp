@@ -528,9 +528,10 @@ fn setup_tasks_that_share_what_they_need_are_looked_at_once() {
             } else {
                 String::new()
             };
-            config.push_str(&format!(
+            let task = format!(
                 "[tasks.{side}{level}]\nrun = \"echo x\"\nsetup = true\ncache = true\ninputs = [\"data.txt\"]\n{needs}\n"
-            ));
+            );
+            config.push_str(&task);
         }
     }
     config += "[tasks.unit]\nrun = \"echo x\"\ncache = true\ndeps = [\"a0\", \"b0\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";

@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
-use super::risk::{self, Project};
+use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
 use super::{Found, Job, commands, slug, yaml};
 
@@ -37,7 +37,7 @@ const SECRETS: &[&str] = &[
     "KEY",
 ];
 
-pub(super) fn find(root: &Path) -> Result<Found> {
+pub(super) fn find(root: &Root) -> Result<Found> {
     let mut found = Found::default();
     let Some(text) = yaml::read(root, FILE)? else {
         return Ok(found);
@@ -335,7 +335,7 @@ fn inherits(job: &Yaml, what: &str) -> bool {
 }
 
 struct Reader<'a> {
-    root: &'a Path,
+    root: &'a Root,
     config: &'a Yaml,
 }
 

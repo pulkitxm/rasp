@@ -835,6 +835,7 @@ fn an_install_inside_a_job_never_runs_beside_the_shared_one() {
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
     assert_eq!(config.matches("npm ci").count(), 1, "shared: {config}");
+    write(root, "prepare.sh", "mkdir -p gen\n");
     write(root, CI, &two("./prepare.sh"));
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");

@@ -8,8 +8,11 @@ pub(super) struct Command {
     pub(super) words: Words,
     pub(super) writes: Vec<String>,
     pub(super) is_wrapped: bool,
+    pub(super) is_module: bool,
     pub(super) through_xargs: bool,
     pub(super) scope: Vec<usize>,
+    pub(super) sets: Vec<(String, String)>,
+    pub(super) defines: Option<String>,
 }
 
 pub(super) fn joined(script: &str) -> String {
@@ -42,9 +45,38 @@ struct Line {
     word: String,
     into: Into,
     cases: usize,
+    awaits_pattern: bool,
 }
 
 impl Line {
+    fn is_in_a_test(&self) -> bool {
+        self.words.iter().any(|word| word == "[[") && !self.words.iter().any(|word| word == "]]")
+    }
+
+    fn is_in_a_pattern(&self) -> bool {
+        let is_case = self.words.iter().find(|word| !is_keyword(word));
+        let starts_one = is_case.is_some_and(|word| word == "case")
+            && (self.words.iter().any(|word| word == "in") || self.word == "in");
+        let ends_all = self.words.is_empty() && self.word == "esac"
+            || self.words.first().is_some_and(|word| word == "esac");
+        starts_one || self.awaits_pattern && !ends_all
+    }
+
+    fn end_pattern(&mut self, scope: &[usize]) -> Option<Command> {
+        self.end_word();
+        let opens = self
+            .words
+            .iter()
+            .find(|word| !is_keyword(word))
+            .is_some_and(|word| word == "case");
+        self.awaits_pattern = false;
+        if opens {
+            return self.end(scope);
+        }
+        self.words.clear();
+        None
+    }
+
     fn end_word(&mut self) {
         if self.word.is_empty() {
             return;
@@ -65,15 +97,25 @@ impl Line {
         let writes = std::mem::take(&mut self.writes);
         let first = words.iter().find(|word| !is_keyword(word));
         match first.map(String::as_str) {
-            Some("case") => self.cases += 1,
-            Some("esac") => self.cases = self.cases.saturating_sub(1),
+            Some("case") => {
+                self.cases += 1;
+                self.awaits_pattern = words.last().is_some_and(|word| word == "in");
+            }
+            Some("esac") => {
+                self.cases = self.cases.saturating_sub(1);
+                self.awaits_pattern = false;
+            }
             _ => {}
         }
         if first.is_some_and(|word| SHELLS.contains(&program(word))) {
             words.extend(reads);
         }
         let command = unwrapped(&words);
-        (!command.words.is_empty() || !writes.is_empty()).then(|| Command {
+        let is_empty = command.words.is_empty()
+            && writes.is_empty()
+            && command.sets.is_empty()
+            && command.defines.is_none();
+        (!is_empty).then(|| Command {
             writes,
             scope: scope.to_vec(),
             ..command
@@ -127,18 +169,46 @@ impl<'a> Parser<'a> {
     }
 
     fn arithmetic(&mut self) {
+        drop(self.enclosed('(', ')', true));
+    }
+
+    fn enclosed(&mut self, open: char, close: char, is_quoted: bool) -> String {
         let mut text = String::new();
         let mut depth = 1_usize;
-        for c in self.chars.by_ref() {
-            match c {
-                '(' => depth += 1,
-                ')' => depth -= 1,
-                _ => {}
+        let mut quote = None;
+        while let Some(c) = self.chars.next() {
+            if c == '\\' {
+                text.push(c);
+                text.extend(self.chars.next());
+                continue;
+            }
+            if c == '"' || c == '\'' && !is_quoted {
+                quote = match quote {
+                    None => Some(c),
+                    Some(open) if open == c => None,
+                    other => other,
+                };
+            }
+            if quote.is_some() {
+                text.push(c);
+                continue;
+            }
+            if c == open {
+                depth += 1;
+            } else if c == close {
+                depth -= 1;
             }
             if depth == 0 {
                 break;
             }
             text.push(c);
+        }
+        if depth > 0 {
+            self.found.push(Command {
+                words: vec!["$".to_owned()],
+                scope: self.scope.clone(),
+                ..Command::default()
+            });
         }
         if self.scope.len() < DEEPEST && text.contains(['$', '`']) {
             let mut inner = Parser::new(&text);
@@ -147,6 +217,7 @@ impl<'a> Parser<'a> {
             let found = inner.without(self.scope.len());
             self.absorb(found);
         }
+        text
     }
 
     fn without(self, outer: usize) -> Vec<Command> {
@@ -249,13 +320,19 @@ impl<'a> Parser<'a> {
         while self.chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
         let mut mark = String::new();
         let mut is_literal = false;
+        let mut quote = None;
         while let Some(c) = self.chars.next_if(|c| {
-            !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '(' | ')' | '<' | '>')
+            quote.is_some() && *c != '\n'
+                || !c.is_whitespace() && !matches!(c, ';' | '|' | '&' | '(' | ')' | '<' | '>')
         }) {
-            if matches!(c, '\'' | '"' | '\\') {
-                is_literal = true;
-            } else {
-                mark.push(c);
+            match (quote, c) {
+                (Some(open), c) if c == open => quote = None,
+                (None, '\'' | '"') => {
+                    is_literal = true;
+                    quote = Some(c);
+                }
+                (None, '\\') => is_literal = true,
+                _ => mark.push(c),
             }
         }
         self.heredocs.push(Heredoc {
@@ -315,6 +392,12 @@ impl<'a> Parser<'a> {
                     self.substitution();
                     line.word.push('$');
                 }
+                (_, '$') if self.chars.next_if_eq(&'{').is_some() => {
+                    let inside = self.enclosed('{', '}', quote.is_some());
+                    line.word.push_str("${");
+                    line.word.push_str(&inside);
+                    line.word.push('}');
+                }
                 (None, '$') if self.chars.next_if_eq(&'\'').is_some() => {
                     quote = Some(Quote::Escaped);
                 }
@@ -327,12 +410,29 @@ impl<'a> Parser<'a> {
                 (None, '#') if line.word.is_empty() => {
                     while self.chars.next_if(|c| *c != '\n').is_some() {}
                 }
+                (None, '(' | ')' | '|' | '&' | '<' | '>') if line.is_in_a_test() => {
+                    line.word.push(c);
+                }
+                (None, '(' | '|') if line.is_in_a_pattern() => line.end_word(),
+                (None, ')') if line.is_in_a_pattern() => {
+                    let command = line.end_pattern(&self.scope);
+                    line.awaits_pattern = false;
+                    self.found.extend(command);
+                }
                 (None, '&') if self.chars.peek() == Some(&'>') => line.end_word(),
                 (None, '>') => self.redirect(&mut line),
                 (None, '<') => self.input(&mut line),
                 (None, '\n') => {
                     self.end(&mut line);
                     self.bodies();
+                }
+                (None, '(') if line.word.ends_with('=') => {
+                    drop(self.enclosed('(', ')', false));
+                    line.word.push('$');
+                }
+                (None, '(') if !line.word.is_empty() && self.chars.next_if_eq(&')').is_some() => {
+                    line.words.insert(0, "function".to_owned());
+                    self.end(&mut line);
                 }
                 (None, '(') => {
                     self.end(&mut line);
@@ -349,7 +449,15 @@ impl<'a> Parser<'a> {
                         return;
                     }
                 }
-                (None, ';' | '|' | '&') => self.end(&mut line),
+                (None, ';') => {
+                    self.end(&mut line);
+                    let ends_an_arm = self.chars.next_if(|c| matches!(c, ';' | '&')).is_some();
+                    if ends_an_arm {
+                        _ = self.chars.next_if_eq(&'&');
+                    }
+                    line.awaits_pattern |= ends_an_arm && line.cases > 0;
+                }
+                (None, '|' | '&') => self.end(&mut line),
                 (None, _) if c.is_whitespace() => line.end_word(),
                 _ => line.word.push(c),
             }
@@ -396,6 +504,7 @@ const WRAPPERS: &[&[&str]] = &[
     &["xvfb-run"],
     &["cross-env"],
     &["dotenv"],
+    &["shx"],
     &["npx"],
     &["bunx"],
     &["uvx"],
@@ -407,7 +516,6 @@ const WRAPPERS: &[&[&str]] = &[
     &["pnpm", "dlx"],
     &["yarn", "exec"],
     &["yarn", "dlx"],
-    &["yarn", "run"],
     &["uv", "run"],
     &["poetry", "run"],
     &["pipenv", "run"],
@@ -422,10 +530,14 @@ const WRAPPERS: &[&[&str]] = &[
     &["py", "-m"],
 ];
 
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    })
+pub(super) fn assignment(word: &str) -> Option<(&str, &str)> {
+    let (name, value) = word.split_once('=')?;
+    let name = name.strip_suffix('+').unwrap_or(name);
+    let name = name.split_once('[').map_or(name, |(name, _)| name);
+    let is_name = !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    is_name.then_some((name, value))
 }
 
 fn is_duration(word: &str) -> bool {
@@ -501,8 +613,21 @@ fn unwrapped(words: &[String]) -> Command {
     let mut rest = words;
     while let Some((first, after)) = rest.split_first() {
         if first == "function" {
+            command.defines = after.first().cloned();
             rest = after.get(1..).unwrap_or_default();
             continue;
+        }
+        if first == "command"
+            && after
+                .first()
+                .is_some_and(|flag| flag == "-v" || flag == "-V")
+        {
+            break;
+        }
+        if let Some((name, value)) = assignment(first) {
+            let is_whole = !first.contains("+=") && !first.contains('[');
+            let value = if is_whole { value } else { "$" };
+            command.sets.push((name.to_owned(), value.to_owned()));
         }
         if values.contains(&first.as_str()) {
             rest = after.get(1..).unwrap_or_default();
@@ -510,7 +635,7 @@ fn unwrapped(words: &[String]) -> Command {
         }
         let is_flag = command.is_wrapped && first.starts_with('-');
         let is_time = command.is_wrapped && is_duration(first);
-        if is_assignment(first) || is_keyword(first) || is_flag || is_time {
+        if assignment(first).is_some() || is_keyword(first) || is_flag || is_time {
             rest = after;
             continue;
         }
@@ -524,6 +649,7 @@ fn unwrapped(words: &[String]) -> Command {
             break;
         };
         command.is_wrapped = true;
+        command.is_module = wrapper.last() == Some(&"-m");
         command.through_xargs |= *wrapper == ["xargs"];
         values = wrapper.first().map_or(&[], |name| values_of(name));
         rest = rest.get(wrapper.len()..).unwrap_or_default();
@@ -560,6 +686,7 @@ mod tests {
         commands(script)
             .into_iter()
             .map(|command| command.words)
+            .filter(|words| !words.is_empty())
             .collect()
     }
 
@@ -627,7 +754,10 @@ mod tests {
             "a body is not a command"
         );
         let deep = "(".repeat(20_000);
-        assert!(words(&deep).is_empty(), "deep nesting");
+        assert!(
+            words(&deep).iter().all(|words| words == &["$"]),
+            "deep nesting"
+        );
     }
 
     #[test]
