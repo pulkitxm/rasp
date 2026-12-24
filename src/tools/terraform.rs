@@ -134,16 +134,12 @@ fn with_end_of(text: &str, mut formatted: String) -> String {
     formatted
 }
 
-const MOST_FILES: usize = 128;
-const WORTH_A_SECOND_PASS: usize = 32;
+const BATCH: usize = 256;
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
-    batches::format(
-        files,
-        batches::share(files.len(), MOST_FILES).max(WORTH_A_SECOND_PASS),
-        &format_together,
-        &|path, text| format(path, text).map(Formatted::from),
-    )
+    batches::format(files, BATCH, &format_together, &|path, text| {
+        format(path, text).map(Formatted::from)
+    })
 }
 
 fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
@@ -152,10 +148,9 @@ fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
     for (index, (_, text)) in files.iter().enumerate() {
         std::fs::write(dir.path().join(name(index)), text)?;
     }
-    let twice = files.len() <= WORTH_A_SECOND_PASS;
     let mut args = ["fmt", "-no-color"].map(str::to_owned).to_vec();
     for index in 0..files.len() {
-        args.extend(std::iter::repeat_n(name(index), if twice { 2 } else { 1 }));
+        args.extend([name(index), name(index)]);
     }
     let output = run_tool(
         &TERRAFORM,
@@ -191,7 +186,7 @@ fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
             let formatted = std::fs::read_to_string(dir.path().join(name))?;
             let listed = changes == usize::from(formatted != *text);
             Ok(Ok(Formatted {
-                settled: twice && listed && text.ends_with('\n') == formatted.ends_with('\n'),
+                settled: listed && text.ends_with('\n') == formatted.ends_with('\n'),
                 passes: 1,
                 text: with_end_of(text, formatted),
             }))

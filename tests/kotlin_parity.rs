@@ -727,3 +727,37 @@ fn semicolons_of_empty_loops_and_of_text_stay() {
         }
     });
 }
+
+#[test]
+fn a_file_that_overflows_the_stack_of_ktlint_costs_only_its_own_result() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let deep = format!(
+        "package demo\n\nval x = \"x\"{}\n",
+        " + \"x\"".repeat(20_000)
+    );
+    let (_dir, root) = project(&[("src/main/kotlin/Deep.kt", &deep)]);
+    let model = root.join("src/main/kotlin/Model.kt");
+    let before = std::fs::read_to_string(&model).unwrap();
+    let lint = rasp(&root, &java, &["lint", "--output-format", "json"]);
+    let text = String::from_utf8_lossy(&lint.stdout).into_owned();
+    assert!(!lint.status.success(), "{text}");
+    let report: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(report["failed"].to_string().contains("Deep.kt"), "{text}");
+    assert!(
+        report["diagnostics"].to_string().contains("Model.kt"),
+        "{text}"
+    );
+    let fmt = rasp(&root, &java, &["fmt"]);
+    let told = format!(
+        "{}{}",
+        String::from_utf8_lossy(&fmt.stdout),
+        String::from_utf8_lossy(&fmt.stderr)
+    );
+    assert!(!fmt.status.success(), "{told}");
+    assert!(told.contains("Deep.kt"), "{told}");
+    assert_ne!(std::fs::read_to_string(&model).unwrap(), before, "{told}");
+    let kept = std::fs::read_to_string(root.join("src/main/kotlin/Deep.kt")).unwrap();
+    assert!(kept == deep, "{told}");
+}

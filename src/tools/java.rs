@@ -686,7 +686,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-fn crashed(stderr: &str) -> Option<Crashed> {
+pub(super) fn crashed(stderr: &str) -> Option<Crashed> {
     ["java.lang.StackOverflowError", "java.lang.OutOfMemoryError"]
         .into_iter()
         .find(|error| stderr.contains(error))

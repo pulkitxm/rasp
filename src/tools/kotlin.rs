@@ -132,16 +132,13 @@ fn flags_for(
     {
         return Vec::new();
     }
-    let mut flags = vec!["-XX:+UseSerialGC", "-Xss4m"];
+    let mut flags = vec!["-XX:+UseSerialGC"];
     if compiler == Compiler::Quick {
         flags.push("-XX:TieredStopAtLevel=1");
     }
     for options in options {
         flags.retain(|flag| match *flag {
             "-XX:+UseSerialGC" => !options.contains("GC"),
-            "-Xss4m" => !["-Xss", "ThreadStackSize"]
-                .iter()
-                .any(|stack| options.contains(stack)),
             _ => !options.contains("Tiered"),
         });
     }
@@ -444,8 +441,8 @@ fn lint_reports(
     ];
     args.extend(rest);
     let output = ktlint(&args, None, cwd, limits)?;
-    let out_of_memory = String::from_utf8_lossy(&output.stderr).contains("OutOfMemoryError");
-    if out_of_memory || output.status.code().is_none() {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if super::java::crashed(&stderr).is_some() || output.status.code().is_none() {
         return Err(Crashed(failure(&output)).into());
     }
     let text = std::fs::read_to_string(&report).unwrap_or_default();
@@ -567,8 +564,8 @@ mod run_tests {
     #[test]
     fn flags_never_contradict_what_the_user_set() {
         let flags = |options: &[&str]| flags_for(Compiler::Quick, options.iter().map(Into::into));
-        assert_eq!(flags(&[]).len(), 3);
-        assert_eq!(flags(&["-Dfile.encoding=UTF-8"]).len(), 3);
+        assert_eq!(flags(&[]).len(), 2);
+        assert_eq!(flags(&["-Dfile.encoding=UTF-8"]).len(), 2);
         for options in ["@file", "-XX:Flags=a", "-XX:VMOptionsFile=a"] {
             assert_eq!(flags(&["-Da=b", options]), [""; 0], "{options}");
         }
@@ -576,13 +573,7 @@ mod run_tests {
             flags(&["-XX:+UseG1GC", "-Xss1m"]),
             ["-XX:TieredStopAtLevel=1"]
         );
-        assert_eq!(
-            flags(&["-XX:-TieredCompilation"]),
-            ["-XX:+UseSerialGC", "-Xss4m"]
-        );
-        assert_eq!(
-            flags_for(Compiler::Full, []),
-            ["-XX:+UseSerialGC", "-Xss4m"]
-        );
+        assert_eq!(flags(&["-XX:-TieredCompilation"]), ["-XX:+UseSerialGC"]);
+        assert_eq!(flags_for(Compiler::Full, []), ["-XX:+UseSerialGC"]);
     }
 }
