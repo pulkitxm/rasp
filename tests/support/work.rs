@@ -1,5 +1,3 @@
-use std::fs::File;
-use std::io::{Read as _, Seek as _};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
@@ -9,25 +7,18 @@ mod effort;
 const MOST_WORK: Duration = Duration::from_mins(1);
 
 pub(crate) fn output(command: &mut Command) -> Output {
-    let [mut stdout, mut stderr] = [(), ()].map(|()| tempfile::tempfile().unwrap());
+    let [stdout, stderr] = [(), ()].map(|()| tempfile::NamedTempFile::new().unwrap());
     let mut child = command
         .stdin(Stdio::null())
-        .stdout(stdout.try_clone().unwrap())
-        .stderr(stderr.try_clone().unwrap())
+        .stdout(stdout.reopen().unwrap())
+        .stderr(stderr.reopen().unwrap())
         .spawn()
         .unwrap();
     let status = effort::end_of(&mut child, MOST_WORK)
         .unwrap_or_else(|endless| panic!("{command:?} does not end: {endless:?}"));
     Output {
         status,
-        stdout: printed(&mut stdout),
-        stderr: printed(&mut stderr),
+        stdout: std::fs::read(stdout).unwrap(),
+        stderr: std::fs::read(stderr).unwrap(),
     }
-}
-
-fn printed(file: &mut File) -> Vec<u8> {
-    let mut printed = Vec::new();
-    file.rewind().unwrap();
-    _ = file.read_to_end(&mut printed).unwrap();
-    printed
 }

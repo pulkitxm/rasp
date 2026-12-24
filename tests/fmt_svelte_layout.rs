@@ -1109,7 +1109,8 @@ fn many_comments_or_tags_in_strings_do_not_slow_a_page_down() {
             .current_dir(project.path()),
     );
     assert!(output.status.success(), "{output:?}");
-    assert!(std::fs::read_to_string(&path).unwrap() == page);
+    let unchanged = std::fs::read_to_string(&path).unwrap() == page;
+    assert!(unchanged, "the page changed");
 }
 
 #[test]

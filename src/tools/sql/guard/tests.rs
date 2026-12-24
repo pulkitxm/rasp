@@ -463,12 +463,12 @@ fn long_lines_are_compared_in_linear_time() {
     const TRIES: usize = 4;
 
     let texts = [
-        (DialectKind::Ansi, "", "(1, 'a'), ", 100_000),
-        (DialectKind::Tsql, "", "[a ", 100_000),
-        (DialectKind::Ansi, "", "{{ ${ $( ", 50_000),
-        (DialectKind::Postgres, "", "+", 300_000),
-        (DialectKind::Postgres, "", "COPY t FROM stdin;\n", 30_000),
-        (DialectKind::Exasol, "CREATE SCRIPT s AS\n", "\n", 300_000),
+        (DialectKind::Ansi, "", "(1, 'a'), ", 12_500),
+        (DialectKind::Tsql, "", "[a ", 12_500),
+        (DialectKind::Ansi, "", "{{ ${ $( ", 6_250),
+        (DialectKind::Postgres, "", "+", 37_500),
+        (DialectKind::Postgres, "", "COPY t FROM stdin;\n", 3_750),
+        (DialectKind::Exasol, "CREATE SCRIPT s AS\n", "\n", 37_500),
     ];
     for (dialect, start, piece, count) in texts {
         let time = |count, runs| {
@@ -482,8 +482,8 @@ fn long_lines_are_compared_in_linear_time() {
         let mut in_parts = std::time::Duration::MAX;
         let mut at_once = std::time::Duration::MAX;
         let linear = (0..TRIES).any(|_| {
-            in_parts = in_parts.min(time(count / PARTS, PARTS));
-            at_once = at_once.min(time(count, 1));
+            in_parts = in_parts.min(time(count, PARTS));
+            at_once = at_once.min(time(count * PARTS, 1));
             at_once < in_parts * MOST_TIMES_AS_LONG
         });
         assert!(

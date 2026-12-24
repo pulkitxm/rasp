@@ -80,6 +80,6 @@ fn what_a_crash_handler_writes_after_rasp_was_killed_is_removed() {
     assert_eq!(said, "ready\n");
     drop(worker.stdin.take());
     assert!(handler.wait().unwrap().success());
-    drop(worker.wait().unwrap());
+    _ = worker.wait().unwrap();
     assert!(!scratch.exists(), "{}", scratch.display());
 }
