@@ -388,7 +388,7 @@ fn a_named_script_that_does_not_exist_is_an_error_like_any_other_file() {
 fn a_named_go_file_does_not_report_the_other_files_of_its_package() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
     let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
     write("go.mod", "module example.com/cart\n\ngo 1.22\n");
     write(

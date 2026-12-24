@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use reference::official;
+pub(crate) use reference::official;
 
 fn run(command: &mut Command, text: &str) -> String {
     let mut child = command

@@ -165,7 +165,7 @@ impl ToolFailure {
         Self {
             tool: missing
                 .map(|missing| missing.tool)
-                .or_else(|| runtime.map(|runtime| runtime.name()))
+                .or_else(|| runtime.map(super::tools::MissingRuntime::name))
                 .unwrap_or(tool)
                 .to_owned(),
             problem: if missing.is_some() {

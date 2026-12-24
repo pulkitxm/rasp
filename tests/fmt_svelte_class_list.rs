@@ -1,7 +1,5 @@
 #![cfg(all(feature = "markup", feature = "js"))]
 
-#[path = "support/reference.rs"]
-mod reference;
 #[path = "support/svelte.rs"]
 mod svelte;
 
@@ -87,7 +85,7 @@ const url = (file) => require("url").pathToFileURL(path.join(root, file)).href;
 "#;
 
 fn svelte_sources() -> Option<PathBuf> {
-    let plugin = reference::official("RASP_PARITY_PRETTIER_SVELTE", "prettier-plugin-svelte")?;
+    let plugin = svelte::official("RASP_PARITY_PRETTIER_SVELTE", "prettier-plugin-svelte")?;
     let sources = plugin
         .ancestors()
         .map(|dir| dir.join("svelte/src"))
