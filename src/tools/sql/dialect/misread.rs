@@ -2,13 +2,19 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
+use super::slip::has_a_slip;
+
 pub(crate) fn misread(
     dialect: DialectKind,
     tree: &ErasedSegment,
     reads_more: bool,
+    only_the_parser_chose: bool,
 ) -> Option<&'static str> {
     if splits_a_name(tree) {
         return Some("sqruff reads a name with a quote in it as two names");
+    }
+    if only_the_parser_chose && has_a_slip(tree) {
+        return Some("only a dialect that nothing points to reads it, and it looks like a slip");
     }
     if dialect == DialectKind::Tsql {
         if calls_without_exec(tree, reads_more) {

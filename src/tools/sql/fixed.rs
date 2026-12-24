@@ -85,7 +85,7 @@ impl From<String> for Unparsed {
         Self {
             reason,
             line: None,
-                hint: None,
+            hint: None,
             too_large: false,
         }
     }
@@ -440,7 +440,7 @@ impl Setup {
         };
         plain
             .get_or_init(|| {
-                let settings = config::choose_dialect(Settings::new(), dialect);
+                let settings = config::guess_dialect(Settings::new(), dialect, true);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -491,8 +491,12 @@ impl Setup {
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
             && let Some(tree) = &parsed.tree
-            && let Some(misread) =
-                dialect::misread(self.config.dialect_kind(), tree, self.reads_more)
+            && let Some(misread) = dialect::misread(
+                self.config.dialect_kind(),
+                tree,
+                self.reads_more,
+                config::only_the_parser_chose(&self.config),
+            )
         {
             let error = SQLParseError {
                 description: misread.to_owned(),

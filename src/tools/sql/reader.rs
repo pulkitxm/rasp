@@ -53,7 +53,7 @@ where
         })
     }
 
-    fn read_more(&mut self, dialect: Option<DialectKind>) -> Result<Option<T>> {
+    fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
         let Reader {
             path,
             text,
@@ -63,7 +63,7 @@ where
         if self.reader.is_too_large_as_a_whole() {
             return Ok(None);
         }
-        let settings = config::read_more(self.reader.settings_for(dialect));
+        let settings = config::read_more(self.reader.settings_for(choice));
         let setup = Setup::of(settings.clone(), text, used_for)?;
         let Some(line) = setup.unread_line(path, text)? else {
             return Ok(self.read(&settings)?.ok());
@@ -73,7 +73,7 @@ where
             self.furthest = Some(Furthest {
                 line,
                 settings,
-                dialect,
+                dialect: choice.map(|choice| choice.dialect),
             });
         }
         Ok(None)
@@ -114,7 +114,7 @@ impl Reader<'_> {
         };
         let mut reasons = HashMap::new();
         for choice in &signs.choices {
-            match attempts.read(&self.settings_for(Some(choice.dialect)))? {
+            match attempts.read(&self.settings_for(Some(choice)))? {
                 Ok(result) => return Ok(self.chose(result, choice)),
                 Err((_, reason)) => drop(reasons.insert(choice.dialect, reason)),
             }
@@ -124,8 +124,17 @@ impl Reader<'_> {
             .first()
             .map_or(Sign::Syntax, |choice| choice.sign);
         attempts.is_a_guess = !is_set && sign != Sign::Proof;
+        let line = failed.line().unwrap_or(1);
+        let tries_others = !is_set && !failed.too_large;
+        let has_signs = !signs.choices.is_empty();
+        if tries_others
+            && !has_signs
+            && let Some(found) = self.read_as_another(&attempts, &signs, line)?
+        {
+            return Ok(found);
+        }
         for choice in &signs.choices {
-            if let Some(result) = attempts.read_more(Some(choice.dialect))? {
+            if let Some(result) = attempts.read_more(Some(choice))? {
                 return Ok(self.chose(result, choice));
             }
         }
@@ -134,18 +143,17 @@ impl Reader<'_> {
         {
             return Ok((result, None));
         }
+        if tries_others
+            && has_signs
+            && let Some(found) = self.read_as_another(&attempts, &signs, line)?
+        {
+            return Ok(found);
+        }
         let hint = template::hint(text);
-        if !is_set && !failed.too_large {
-            for choice in self.others(&signs, failed.line().unwrap_or(1)) {
-                if let Ok(result) = attempts.read(&self.settings_for(Some(choice.dialect)))? {
+        if tries_others && sign == Sign::Syntax && hint.is_none() {
+            for choice in dialect::near(path, text, &signs) {
+                if let Some(result) = attempts.read_more(Some(&choice))? {
                     return Ok(self.chose(result, &choice));
-                }
-            }
-            if sign == Sign::Syntax && hint.is_none() {
-                for choice in dialect::near(path, text, &signs) {
-                    if let Some(result) = attempts.read_more(Some(choice.dialect))? {
-                        return Ok(self.chose(result, &choice));
-                    }
                 }
             }
         }
@@ -179,17 +187,35 @@ impl Reader<'_> {
         }
     }
 
+    fn read_as_another<T, Read, Failure>(
+        &self,
+        attempts: &Attempts<'_, T, Read, Failure>,
+        signs: &Signs,
+        line: usize,
+    ) -> Result<Option<(T, Option<Unparsed>)>>
+    where
+        Read: Fn(&Setup, &Settings) -> Result<T>,
+        Failure: Fn(&Setup, &T) -> Option<Unparsed>,
+    {
+        for choice in self.others(signs, line) {
+            if let Ok(result) = attempts.read(&self.settings_for(Some(&choice)))? {
+                return Ok(Some(self.chose(result, &choice)));
+            }
+        }
+        Ok(None)
+    }
+
     fn chose<T>(&self, result: T, choice: &Choice) -> (T, Option<Unparsed>) {
         dialect::remember(self.path, choice.clone());
         (result, None)
     }
 
-    fn settings_for(&self, dialect: Option<DialectKind>) -> Settings {
+    fn settings_for(&self, choice: Option<&Choice>) -> Settings {
         let settings = self.settings.clone();
-        match dialect {
-            Some(dialect) => config::choose_dialect(settings, dialect),
-            None => settings,
-        }
+        let Some(Choice { dialect, sign, .. }) = choice else {
+            return settings;
+        };
+        config::guess_dialect(settings, *dialect, *sign == Sign::Parser)
     }
 
     fn is_too_large_as_a_whole(&self) -> bool {
@@ -199,12 +225,7 @@ impl Reader<'_> {
     fn others(&self, signs: &Signs, line: usize) -> impl Iterator<Item = Choice> {
         let reads_the_statement = move |choice: &Choice| {
             let setup = if config::sets_templater(&self.settings) {
-                Setup::of(
-                    self.settings_for(Some(choice.dialect)),
-                    self.text,
-                    Use::Lint,
-                )
-                .ok()
+                Setup::of(self.settings_for(Some(choice)), self.text, Use::Lint).ok()
             } else {
                 Setup::plain(choice.dialect)
             };

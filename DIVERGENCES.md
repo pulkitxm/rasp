@@ -582,6 +582,11 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
+- Where nothing but the parser points to a dialect, rasp does not take one for a
+  file with a comma before `)`, two values without a comma such as `(2 'bob')`, a
+  `SELECT` of nothing, a query that starts with `FROM`, or statements without a
+  `;` between them. `clickhouse`, `duckdb`, `postgres` and `bigquery` read some of
+  these, so a mistake would pass.
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
   known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
   `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
@@ -597,8 +602,8 @@ missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
 ## SQL: a file that sqruff cannot parse gets a second reading
 
 One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
-file. When no reading above succeeds, rasp reads the file once more, in the same
-dialects, with two additions. A file that sqruff can parse never gets this
+file. When no dialect that something points to reads the file, rasp reads it once
+more, in the same dialects, with two additions. A file that sqruff can parse never gets this
 second reading, so its findings and its formatting stay those of sqruff.
 
 - Grammar rules for statements that the dialects of sqruff lack, for `ansi`,
@@ -629,8 +634,7 @@ the syntax of another SQL file shows, in a folder above it or directly below one
 of those, inside the project. Without such a file, or when
 a driver in some part of the project names its database, it tries none of them:
 the grammars of sqruff also read broken SQL, so that a forgotten comma would pass
-in a dialect that the project does not use. Other dialects are never tried here,
-because their grammars read even more of it.
+in a dialect that the project does not use.
 
 sqruff checks a fix by parsing the changed statement again. In the second reading
 rasp makes that check with the added rules, so such a statement is formatted too.

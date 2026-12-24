@@ -12,6 +12,7 @@ use self::project::{Evidence, Rank};
 mod misread;
 mod names;
 mod project;
+mod slip;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ pub(super) enum Sign {
     Proof,
     Driver,
     Syntax,
+    Parser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +173,7 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     };
     let choice = match first {
         Some(first) if first.dialect == dialect => first.clone(),
-        None if tried.is_none() => because("nothing points to another that reads it"),
+        None if tried.is_none() => because("nothing points to another"),
         _ => because("it reads the most of them"),
     };
     drop(run().tried.insert(file.to_path_buf(), choice));
@@ -429,7 +431,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         .filter(move |dialect| !is_tried(dialect) && seen.insert(*dialect))
         .map(|dialect| Choice {
             dialect,
-            sign: Sign::Syntax,
+            sign: Sign::Parser,
             why: "the first that can read them".to_owned(),
         })
 }
@@ -468,7 +470,7 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
     near.filter(|dialect| NEAR.contains(dialect) && seen.insert(*dialect))
         .map(|dialect| Choice {
             dialect,
-            sign: Sign::Syntax,
+            sign: Sign::Parser,
             why: "the syntax of other files of the project".to_owned(),
         })
         .collect()

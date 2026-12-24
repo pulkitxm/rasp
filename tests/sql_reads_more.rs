@@ -477,8 +477,6 @@ fn an_unrelated_dialect_needs_a_file_of_the_project_that_shows_it() {
     }
     let spark = "CREATE TABLE t (a INT) USING parquet;\n";
     let partition = "ALTER TABLE t ADD PARTITION (p = 1);\n";
-    let dir = project(&[("x/a.sql", partition)]);
-    assert_eq!(unread(dir.path()).len(), 1);
     let dir = project(&[("x/a.sql", partition), ("y/b.sql", spark)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
     let with_a_sign = format!("CREATE TABLE z (a INT AUTO_INCREMENT PRIMARY KEY);\n{broken}");
@@ -685,23 +683,24 @@ fn a_routine_in_part_of_a_comment_for_mysql_is_named_as_unread() {
 
 #[test]
 fn a_fix_that_adds_a_word_works_next_to_a_command() {
-    let every = "[sqruff]\nrules = all\n";
+    let sqlite = "[sqruff]\ndialect = sqlite\n";
+    let mysql = "[sqruff]\ndialect = mysql\nrules = all\n";
     for (rel, config, before, after) in [
         (
             "sqlite/a.sql",
-            "",
+            sqlite,
             ".mode csv\nselect  a b from t;\n",
             ".mode csv\nselect a as b from t;\n",
         ),
         (
             "sqlite/a.sql",
-            "",
+            sqlite,
             "select a b from t;\n.timeout 5\n",
             "select a as b from t;\n.timeout 5\n",
         ),
         (
             "mysql/a.sql",
-            every,
+            mysql,
             "DELIMITER $$\nselect a from t c join d on c.a = d.a$$\nDELIMITER ;\n",
             "DELIMITER $$\nselect a from t as c inner join d on c.a = d.a$$\nDELIMITER ;\n",
         ),

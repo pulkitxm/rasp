@@ -48,10 +48,18 @@ pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
     }
 }
 
-pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
+pub(super) fn choose_dialect(settings: Settings, dialect: DialectKind) -> Settings {
+    guess_dialect(settings, dialect, false)
+}
+
+pub(super) fn guess_dialect(
+    mut settings: Settings,
+    dialect: DialectKind,
+    only_the_parser_chose: bool,
+) -> Settings {
     set_dialect(&mut settings, dialect);
     if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(GUESS.to_owned(), Value::Bool(true)));
+        drop(core.insert(GUESS.to_owned(), Value::Bool(only_the_parser_chose)));
     }
     settings
 }
@@ -72,6 +80,10 @@ pub(super) fn reads_more(config: &FluffConfig) -> bool {
 
 pub(super) fn is_guess(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).is_some()
+}
+
+pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
+    core(&config.raw, GUESS).and_then(Value::as_bool) == Some(true)
 }
 
 pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
