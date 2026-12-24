@@ -10,6 +10,13 @@ Choices made while finishing `rasp lsp`:
 - A selection in a file with Windows line endings keeps them. `rasp fmt` on the whole file still writes the line endings of the config.
 - `rasp fmt --check` exits with 2 for text on stdin that it cannot read. For files on disk it still prints a warning only, as the docs say.
 - A clippy or go vet run that is under way outlives an editor and a server that are both killed on macOS, which has no signal for the death of a parent. It ends when the tool is done.
+- The server shows for a file what a run on the whole project finds in it. Naming an excluded file on the command line can find more, for example in files that `.eslintignore` lists.
+
+Known limits:
+
+- A selection of one item in a long Markdown list can change other lists nearby, because the growth of a selection goes in steps of four times the last one.
+- On Linux and macOS, findings of ruff in a file with a backslash in its name are shown on the first line.
+- `rasp lint` counts bytes instead of characters in the column of a syntax error in a script. The server's place is right.
 
 Next steps:
 

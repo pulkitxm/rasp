@@ -1922,6 +1922,16 @@ fn a_type_aware_run_ends_with_the_text_it_was_started_for() {
     });
     assert_eq!(client.stop(), Some(0));
     until("a run outlived the server", || running() == 0);
+    if cfg!(target_os = "linux") {
+        let mut client =
+            Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
+        client.open(&path, "f();\n");
+        until("the linter never started", || {
+            started().lines().count() == 5
+        });
+        drop(client);
+        until("a run outlived a killed server", || running() == 0);
+    }
 }
 
 #[cfg(unix)]
