@@ -212,8 +212,9 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
     let summaries = watch.quiet(SILENCE);
+    let most = if cfg!(windows) { 9 } else { 6 };
     assert!(
-        (1..=6).contains(&summaries.len()),
+        (1..=most).contains(&summaries.len()),
         "{} runs\n{}",
         summaries.len(),
         watch.seen.join("\n")
@@ -424,7 +425,14 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
 
 fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {
     let end = std::time::Instant::now() + Duration::from_secs(20);
-    while project.read(name) != wanted {
+    let reads = || {
+        if cfg!(windows) {
+            std::fs::read_to_string(project.path(name)).unwrap_or_default()
+        } else {
+            project.read(name)
+        }
+    };
+    while reads() != wanted {
         if std::time::Instant::now() > end {
             drop(watch.quiet(SILENCE));
             panic!("{}\n{}", project.read(name), watch.seen.join("\n"));

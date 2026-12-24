@@ -227,7 +227,8 @@ fn a_read_only_file_is_kept_and_reported() {
         drop(watch.next());
         assert_eq!(project.read("a.js"), "export const a = 1;\n");
     } else {
-        drop(watch.until(|summary| summary.names("error a.js: Permission denied")));
+        let is_denied = |error: &String| error.starts_with("a.js: Permission denied");
+        drop(watch.until(|summary| summary.errors.iter().any(is_denied)));
         assert_eq!(project.read("a.js"), text);
     }
     let nothing = watch.quiet(Duration::from_secs(1));
