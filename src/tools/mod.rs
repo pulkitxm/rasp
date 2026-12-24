@@ -3,8 +3,8 @@ pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod dart;
+mod dart_copies;
 mod dart_fix;
-mod dart_format;
 mod docker;
 pub(crate) mod golang;
 mod include_stamps;
@@ -446,7 +446,7 @@ pub(crate) fn format_all(
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Mago => Ok(php::format_all(files)),
-        Formatter::Dart => Ok(dart_format::format_all(files)),
+        Formatter::Dart => Ok(dart::format_all(files)),
         Formatter::Rustfmt => Ok(rust_format::format_all(files)),
         _ => Ok(files
             .iter()

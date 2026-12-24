@@ -22,7 +22,9 @@ done
 fn dart_files_take_few_runs_and_a_file_left_out_runs_alone() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let dart = tools.path().join("dart");
+    let dart = tools.path().join("bin/dart");
+    std::fs::create_dir_all(tools.path().join("bin")).unwrap();
+    std::fs::write(tools.path().join("version"), "3.10.0\n").unwrap();
     std::fs::write(&dart, DART).unwrap();
     std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
     let folder = project.path().join("a b");
