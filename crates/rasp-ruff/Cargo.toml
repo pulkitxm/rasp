@@ -60,7 +60,7 @@ ruff_text_size = { version = "0.0.24" }
 ruff_workspace = { version = "0.0.24" }
 rustc-hash = { version = "2.0.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.197", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "1.0.113", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.113", default-features = false, features = ["raw_value", "std"] }
 shellexpand = { version = "3.0.0", default-features = false, features = ["base-0", "tilde"] }
 strum = { version = "0.28.0", default-features = false, features = ["std", "strum_macros"] }
 tempfile = { version = "3.9.0", default-features = false, features = ["getrandom"] }

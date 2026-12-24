@@ -961,18 +961,33 @@ fn run_commands(
     } else {
         restage_files(ctx.top, &restage, &dirty)
     };
-    let apart = aside.map_or_else(|| Ok(Vec::new()), Unstaged::put_back)?;
-    if !failed && !apart.is_empty() {
+    let back = aside.map_or_else(unstaged::Back::default, Unstaged::put_back);
+    if let Some(told) = back.others_told() {
+        writeln!(
+            std::io::stderr(),
+            "{} the hooks or you changed lines on or right next to your unstaged edits; {told}",
+            if failed {
+                style.yellow("warning:")
+            } else {
+                style.red("error:")
+            }
+        )?;
+    }
+    if !failed && !back.apart.is_empty() {
         writeln!(
             std::io::stderr(),
             "{} a hook changed lines on or right next to your unstaged edits; {} is as you left it and only the staged version has the changes of the hook, commit again to use it",
             style.red("error:"),
-            apart.join(", ")
+            back.apart.join(", ")
         )?;
     }
+    if let Some(told) = back.failed_told() {
+        writeln!(std::io::stderr(), "{} {told}", style.red("error:"))?;
+    }
+    let is_back = back.apart.is_empty() && back.others.is_empty() && back.failed.is_empty();
     let (outcomes, restaged) = (outcomes?, restaged?);
     report(&outcomes, restaged, started.elapsed(), style)?;
-    Ok(if failed || !apart.is_empty() || problems > 0 {
+    Ok(if failed || !is_back || problems > 0 {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

@@ -1,5 +1,6 @@
 mod actions;
 mod batch;
+pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -228,14 +229,14 @@ pub(crate) struct Fixed {
 
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
-        for file in files {
-            if file.before == file.after {
-                continue;
-            }
-            match engine::overwrite(&file.path, &file.before, &file.after) {
-                Ok(()) => self.files += 1,
-                Err(error) => self.fail(engine::Unsaved::new(&file.path, error)),
-            }
+        let writers = crate::write::writers();
+        for file in files.into_iter().filter(|file| file.before != file.after) {
+            self.files += 1;
+            writers.update(&file.path, file.before, file.after);
+        }
+        for unsaved in writers.finish() {
+            self.files -= 1;
+            self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
 
@@ -322,12 +323,13 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy())
+        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
     true
 }
 
@@ -678,16 +680,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -958,31 +952,42 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
+    let writers = crate::write::writers();
+    let mut unsaved = Vec::new();
+    let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let Ok(text) = std::fs::read_to_string(&absolute) else {
-            continue;
+        let text = match std::fs::read_to_string(&absolute) {
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::InvalidData {
+                    unsaved.push((absolute, error));
+                }
+                continue;
+            }
+            Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            unsaved.push((absolute, crate::write::changed()));
             continue;
         }
         let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            match engine::overwrite(&absolute, &text, updated) {
-                Ok(()) => {
-                    outcome.files_fixed += 1;
-                    outcome.fixes_applied += count;
-                }
-                Err(error) => unfixed.extend(
-                    linter(&absolute)
-                        .map(|tool| (tool, engine::Unsaved::new(&absolute, error).into())),
-                ),
-            }
+            writers.update(&absolute, text, updated);
+            _ = counts.insert(absolute, count);
         }
     }
+    let failed = writers.finish().into_iter();
+    unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
+    for (path, error) in unsaved {
+        _ = counts.remove(&path);
+        let unsaved = engine::Unsaved::new(&path, error);
+        unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
+    }
+    outcome.files_fixed += counts.len();
+    outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
 fn run_fixers(
@@ -1002,7 +1007,7 @@ fn run_fixers(
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
         (Linter::Clippy, &|root, files| {
-            rust::fix(root, files, online).into()
+            rust::fix(root, files, online)
         }),
         (Linter::Swiftlint, &|root, files| {
             swift::fix(root, files).into()
@@ -1310,6 +1315,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        crate::first_look::print(root, false, &mut out)?;
         suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
@@ -1321,21 +1327,36 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
+    let mut missing = BTreeSet::new();
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    _ = missing.insert(tool.env);
+                    writeln!(out, "{}: {}", eco.name, tool.why_missing(&error))?;
+                }
+            }
         }
     }
+    if let Some(variable) = missing.first() {
+        let count = crate::style::plural(missing.len(), "tool");
+        let verb = if missing.len() == 1 { "is" } else { "are" };
+        writeln!(
+            out,
+            "{count} {verb} missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as {variable} to your own copy"
+        )?;
+    }
+    crate::first_look::print(root, true, &mut out)?;
     suggest_audit(root, &mut out)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 
 #[cfg(test)]

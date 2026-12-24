@@ -36,12 +36,15 @@ mod commands;
 mod diagnostics;
 mod findings;
 mod logging;
+pub mod notebook;
 mod printer;
 mod reach;
 mod recall;
 pub mod resolve;
 mod session;
 mod stdin;
+mod unchanged;
+mod unsaved;
 mod version;
 
 #[derive(Copy, Clone, Debug)]
@@ -145,7 +148,6 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 pub struct Hooks<'a> {
     pub findings: Option<&'a mut Option<Vec<Finding>>>,
     pub reach: Option<&'a mut Option<Reach>>,
-    pub before_fixing: &'a mut (dyn FnMut() -> Result<()> + Send),
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
@@ -261,7 +263,6 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     let hooks = Hooks {
         findings: None,
         reach: None,
-        before_fixing: &mut || Ok(()),
     };
     check_with(args, global_options, hooks)
 }
@@ -336,10 +337,6 @@ fn check_with(
     } else {
         FixMode::Generate
     };
-    if fix_mode.is_apply() {
-        (hooks.before_fixing)()?;
-    }
-
     let cache = !cli.no_cache;
     let noqa = !cli.ignore_noqa;
     let mut printer_flags = PrinterFlags::empty();
@@ -522,7 +519,11 @@ fn check_with(
         )?;
     }
 
+    let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
+        if unsaved {
+            return Ok(ExitStatus::Failure);
+        }
         let max_severity = diagnostics
             .inner
             .iter()

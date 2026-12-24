@@ -285,6 +285,7 @@ pub(crate) fn format_path(
         return Ok(FormatResult::Unchanged);
     }
 
+    let notebook = crate::unchanged::notebook(path, source_type);
     // Extract the sources from the file.
     let unformatted = match SourceKind::from_path(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
@@ -332,7 +333,11 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace(path, &text).map_err(|err| {
+                let read = crate::unchanged::text(&unformatted, notebook.as_deref());
+                if unformatted.as_ipy_notebook().is_some() {
+                    text = crate::notebook::in_order(read, text);
+                }
+                rasp_write::update(path, read, &text).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)

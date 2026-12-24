@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Result, bail};
-use ruff_python_ast::{PySourceType, SourceType};
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::resolver::{
     ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
@@ -119,17 +118,6 @@ impl Found<'_> {
                 && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
             (!excluded).then_some((file.path(), &settings.formatter))
         })
-    }
-
-    pub fn notebooks(&self) -> impl Iterator<Item = &Path> {
-        self.paths
-            .iter()
-            .flatten()
-            .map(ResolvedFile::path)
-            .filter(|path| {
-                let extension = &self.resolver.resolve(path).linter.extension;
-                extension.get_source_type(path) == SourceType::Python(PySourceType::Ipynb)
-            })
     }
 
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {

@@ -78,7 +78,12 @@ impl SuppressionTracking {
             ))
         })?;
 
-        let json = serde_json::from_str::<serde_json::Value>(&string).map_err(|error| {
+        let text = string.trim_start_matches('\u{feff}');
+        if text.trim().is_empty() {
+            return Ok(Self::default());
+        }
+
+        let json = serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
             let ext = path.extension().and_then(OsStr::to_str);
             let err = match ext {
                 // syntax error
@@ -110,13 +115,17 @@ impl SuppressionTracking {
         &self.suppressions
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), OxcDiagnostic> {
+    pub fn save(&self, path: &Path, read: Option<&[u8]>) -> Result<(), OxcDiagnostic> {
         let content = serde_json::to_string_pretty(&self).map_err(|err| {
             OxcDiagnostic::error(format!("Failed to serialize suppression file: {err}"))
         })?;
 
-        rasp_write::replace(path, content).map_err(|err| {
-            OxcDiagnostic::error(format!("Failed to write suppression file: {err}"))
+        let saved = match read {
+            Some(read) => rasp_write::update(path, read, content),
+            None => rasp_write::create_new(path, content),
+        };
+        saved.map_err(|err| {
+            OxcDiagnostic::error(format!("cannot write {}: {err}", path.display()))
         })?;
 
         Ok(())

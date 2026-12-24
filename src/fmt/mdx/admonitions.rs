@@ -1,4 +1,4 @@
-use crate::fmt::liquid_code::fence_marker;
+use crate::fmt::markdown_lines::fence_marker;
 use oxc_formatter_markdown::mdx::{Marker, marker};
 
 pub(super) enum Line<'l> {
