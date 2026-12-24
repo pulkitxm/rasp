@@ -1,0 +1,337 @@
+{
+ "category": "c",
+ "language": "C",
+ "stars": 28538,
+ "url": "https://github.com/meta/zstd",
+ "commit": "6b69fd7c7df1e3568d25217e1f1ca14e128c5718",
+ "group": 2,
+ "name": "meta/zstd",
+ "rasp": "rasp 0.1.6",
+ "inventory": {
+  "configs": {},
+  "hook_managers": [],
+  "dev_tools": {
+   "js": [],
+   "py": []
+  },
+  "ci": {
+   "workflows": 12,
+   "jobs": 93,
+   "steps": 291,
+   "quality_steps": 1,
+   "setup_steps": 1,
+   "install_steps": 3,
+   "tools": {
+    "shellcheck": 1
+   }
+  }
+ },
+ "findings": {
+  "check": {
+   "trailing-whitespace": 349,
+   "final-newline": 25,
+   "no-em-dash": 21
+  },
+  "lint": {
+   "clang-tidy/bugprone-signed-bitwise": 2266,
+   "shellcheck/SC2086": 225,
+   "clang-tidy/bugprone-macro-parentheses": 185,
+   "clang-tidy/bugprone-implicit-widening-of-multiplication-result": 182,
+   "clang-tidy/bugprone-narrowing-conversions": 149,
+   "clang-tidy/clang-diagnostic-error": 135,
+   "ruff/UP032": 72,
+   "clang-tidy/bugprone-suspicious-include": 52,
+   "shellcheck/SC1091": 45,
+   "ruff/UP031": 44,
+   "actionlint/shellcheck": 42,
+   "shellcheck/SC2034": 38,
+   "clang-tidy/bugprone-assignment-in-if-condition": 35,
+   "clang-tidy/bugprone-branch-clone": 34,
+   "clang-tidy/bugprone-suspicious-string-compare": 33,
+   "clang-tidy/bugprone-reserved-identifier": 27,
+   "shellcheck/SC2006": 25,
+   "shellcheck/SC2068": 20,
+   "clang-tidy/bugprone-inc-dec-in-conditions": 19,
+   "clang-tidy/bugprone-multi-level-implicit-pointer-conversion": 19,
+   "shellcheck/SC2181": 16,
+   "shellcheck/SC1007": 15,
+   "clang-tidy/bugprone-unchecked-string-to-number-conversion": 13,
+   "shellcheck/SC2154": 13,
+   "shellcheck/SC2268": 13,
+   "ruff/UP006": 12,
+   "ruff/UP045": 12,
+   "shellcheck/SC2046": 12,
+   "shellcheck/SC3043": 11,
+   "clang-tidy/bugprone-signal-handler": 9,
+   "ruff/BLE001": 9,
+   "ruff/PLW1510": 9,
+   "shellcheck/SC2094": 9,
+   "clang-tidy/bugprone-switch-missing-default-case": 8,
+   "ruff/F841": 8,
+   "shellcheck/SC2145": 8,
+   "clang-tidy/clang-diagnostic-comment": 7,
+   "ruff/PLR1722": 7,
+   "shellcheck/SC2155": 7,
+   "ruff/F401": 6,
+   "ruff/I001": 6,
+   "ruff/UP004": 6,
+   "ruff/W605": 6,
+   "shellcheck/SC2045": 6,
+   "ruff/SIM102": 5,
+   "shellcheck/SC2003": 5,
+   "shellcheck/SC2035": 5,
+   "clang-tidy/bugprone-unhandled-code-paths": 4,
+   "ruff/EXE001": 4,
+   "shellcheck/SC2064": 4,
+   "shellcheck/SC2210": 4,
+   "shellcheck/SC2251": 4,
+   "clang-tidy/bugprone-command-processor": 3,
+   "clang-tidy/bugprone-suspicious-realloc-usage": 3,
+   "ruff/UP034": 3,
+   "ruff/UP035": 3,
+   "shellcheck/SC1115": 3,
+   "shellcheck/SC2000": 3,
+   "shellcheck/SC2016": 3,
+   "shellcheck/SC2059": 3,
+   "shellcheck/SC2148": 3,
+   "shellcheck/SC2176": 3,
+   "shellcheck/SC2223": 3,
+   "ruff/B026": 2,
+   "ruff/FURB105": 2,
+   "ruff/FURB167": 2,
+   "ruff/SIM117": 2,
+   "shellcheck/SC2015": 2,
+   "shellcheck/SC2091": 2,
+   "clang-tidy/bugprone-exception-escape": 1,
+   "clang-tidy/bugprone-infinite-loop": 1,
+   "clang-tidy/bugprone-misplaced-widening-cast": 1,
+   "clang-tidy/bugprone-unsafe-functions": 1,
+   "clang-tidy/clang-diagnostic-main": 1,
+   "hadolint/DL3003": 1,
+   "hadolint/DL3018": 1,
+   "links/missing-file": 1,
+   "links/missing-fragment": 1,
+   "ruff/E722": 1,
+   "ruff/FLY002": 1,
+   "ruff/PIE808": 1,
+   "ruff/PLR1704": 1,
+   "ruff/PLW1507": 1,
+   "ruff/PYI034": 1,
+   "ruff/RUF010": 1,
+   "ruff/RUF013": 1,
+   "ruff/RUF059": 1,
+   "ruff/SIM103": 1,
+   "ruff/SIM115": 1,
+   "ruff/TRY002": 1,
+   "ruff/UP022": 1,
+   "shellcheck/SC1001": 1,
+   "shellcheck/SC2001": 1,
+   "shellcheck/SC2012": 1,
+   "shellcheck/SC2129": 1,
+   "shellcheck/SC2139": 1,
+   "shellcheck/SC2142": 1,
+   "shellcheck/SC2158": 1,
+   "shellcheck/SC2164": 1,
+   "shellcheck/SC2172": 1,
+   "shellcheck/SC2209": 1,
+   "shellcheck/SC2231": 1,
+   "shellcheck/SC2238": 1,
+   "shellcheck/SC2254": 1,
+   "shellcheck/SC2259": 1,
+   "shellcheck/SC2269": 1,
+   "shellcheck/SC2320": 1,
+   "shellcheck/SC2329": 1,
+   "shellcheck/SC2336": 1,
+   "shellcheck/SC3028": 1,
+   "shellcheck/SC3040": 1,
+   "shellcheck/SC3054": 1
+  },
+  "deadcode": {
+   "python:function": 3,
+   "python:method": 1,
+   "python:variable": 9
+  },
+  "fmt": {
+   "files": 490,
+   "rewritten": 442
+  }
+ },
+ "stability": {
+  "orphans_tracked": false,
+  "timeout_s": 600,
+  "budget_s": 2700,
+  "commands": {
+   "check": {
+    "exit": 0,
+    "seconds": 0.038,
+    "peak_rss_mb": 22.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt --check": {
+    "exit": 2,
+    "seconds": 174.57,
+    "peak_rss_mb": 2018.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "doc/zstd_manual.html",
+     "tests/libzstd_builds.sh"
+    ],
+    "deterministic": true
+   },
+   "fmt --check (second run)": {
+    "exit": 2,
+    "seconds": 182.184,
+    "peak_rss_mb": 1969.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "doc/zstd_manual.html",
+     "tests/libzstd_builds.sh"
+    ]
+   },
+   "lint": {
+    "exit": 1,
+    "seconds": 9.897,
+    "peak_rss_mb": 330.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "clang-tidy",
+      "problem": "fileFailed",
+      "message": "clang-tidy could not lint build/single_file_libs/examples/testcard-dxt1.inl: unable to handle compilation, expected exactly one compiler job in ''"
+     },
+     {
+      "tool": "clang-tidy",
+      "problem": "fileFailed",
+      "message": "clang-tidy could not lint build/single_file_libs/examples/testcard-zstd.inl: unable to handle compilation, expected exactly one compiler job in ''"
+     }
+    ],
+    "heaviest": {
+     "mb": 329.8,
+     "command": "~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck --format=json1 -- build/single_file_libs/build_decoder_test.sh build/single_file_libs/build_library_test.sh build/single_file_libs/combine.sh build/single_file_libs/create_single_file_decoder.sh build/single_file_libs/create_single_file_library.sh contrib/gen_html/gen-zstd-manual.sh contrib/linux-kernel/btrfs-benchmark.sh contrib/linux-k"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: clang-tidy could not lint build/single_file_libs/examples/testcard-dxt1.inl: unable to handle compilation, expected exactly one compiler job in ''\nwarning: clang-tidy could not lint build/single_file_libs/examples/testcard-zstd.inl: unable to handle compilation, expected exactly one compiler job in ''\n",
+    "deterministic": true
+   },
+   "lint (second run)": {
+    "exit": 1,
+    "seconds": 9.685,
+    "peak_rss_mb": 331.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "tool_failures": [
+     {
+      "tool": "clang-tidy",
+      "problem": "fileFailed",
+      "message": "clang-tidy could not lint build/single_file_libs/examples/testcard-dxt1.inl: unable to handle compilation, expected exactly one compiler job in ''"
+     },
+     {
+      "tool": "clang-tidy",
+      "problem": "fileFailed",
+      "message": "clang-tidy could not lint build/single_file_libs/examples/testcard-zstd.inl: unable to handle compilation, expected exactly one compiler job in ''"
+     }
+    ],
+    "heaviest": {
+     "mb": 330.9,
+     "command": "(shellcheck)"
+    },
+    "classes": [
+     "tool failure"
+    ],
+    "stderr_tail": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\nwarning: clang-tidy could not lint build/single_file_libs/examples/testcard-dxt1.inl: unable to handle compilation, expected exactly one compiler job in ''\nwarning: clang-tidy could not lint build/single_file_libs/examples/testcard-zstd.inl: unable to handle compilation, expected exactly one compiler job in ''\n"
+   },
+   "spell": {
+    "exit": 1,
+    "seconds": 0.157,
+    "peak_rss_mb": 35.1,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "deadcode": {
+    "exit": 1,
+    "seconds": 0.031,
+    "peak_rss_mb": 20.5,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "grep": {
+    "exit": 0,
+    "seconds": 0.038,
+    "peak_rss_mb": 17.3,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "files": {
+    "exit": 0,
+    "seconds": 0.028,
+    "peak_rss_mb": 16.2,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "loc": {
+    "exit": 0,
+    "seconds": 0.038,
+    "peak_rss_mb": 24.9,
+    "rss_source": "wait4",
+    "orphans": null
+   },
+   "fmt": {
+    "exit": 2,
+    "seconds": 1.706,
+    "peak_rss_mb": 73.0,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "doc/zstd_manual.html",
+     "tests/libzstd_builds.sh"
+    ]
+   },
+   "fmt (second run)": {
+    "exit": 2,
+    "seconds": 0.211,
+    "peak_rss_mb": 66.1,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "doc/zstd_manual.html",
+     "tests/libzstd_builds.sh"
+    ]
+   },
+   "fmt --check (after fmt)": {
+    "exit": 2,
+    "seconds": 0.196,
+    "peak_rss_mb": 47.5,
+    "rss_source": "wait4",
+    "orphans": null,
+    "unformattable": [
+     "doc/zstd_manual.html",
+     "tests/libzstd_builds.sh"
+    ]
+   }
+  },
+  "idempotence": {
+   "files": 490,
+   "rewritten": 442,
+   "second_run_rewrote": [],
+   "check_after_fmt_exit": 2,
+   "idempotent": true
+  },
+  "parity": {}
+ },
+ "failures": [
+  {
+   "class": "tool failure",
+   "command": "lint"
+  },
+  {
+   "class": "tool failure",
+   "command": "lint (second run)"
+  }
+ ]
+}
