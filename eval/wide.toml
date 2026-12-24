@@ -2944,14 +2944,6 @@ issue = 794
 repo = "ventoy/Ventoy"
 class = "lost finding"
 command = "lint"
-rule = "clang-tidy/clang-diagnostic-incompatible-library-redeclaration"
-reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
-issue = 794
-
-[[known]]
-repo = "ventoy/Ventoy"
-class = "lost finding"
-command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
