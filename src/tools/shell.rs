@@ -1,15 +1,13 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
+use aho_corasick::AhoCorasick;
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-use super::lint_cache::Linted;
+use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool};
-use sources::Sources;
-
-mod sources;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -308,65 +306,123 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], quiet: &[PathBuf]) -> Result<
         })
         .cloned()
         .collect();
-    if quiet.is_empty() {
-        return super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
-            check(root, rels, &[])
-        });
+    let mut linted = super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
+        check(root, rels, &[])
+    })?;
+    let readers = readers(&scripts, quiet);
+    if readers.is_empty() {
+        return Ok(linted);
     }
-    let sources = Sources::read(root, &[&scripts, quiet].concat());
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
-        with_sources(root, rels, &sources)
-    })
-}
-
-const MOST_SOURCED: usize = 8000;
-
-fn with_sources(root: &Path, rels: &[String], scripts: &Sources) -> Result<Vec<Found>> {
-    let mut sourced = scripts.of(rels);
-    let mut length = 0;
-    let fits = sourced
+    let Ok(followed) = super::lint_batches(SHELLCHECK.name, root, &readers, |rels| {
+        check(root, rels, &["--external-sources"])
+    }) else {
+        return Ok(linted);
+    };
+    let mut settled: HashSet<String> = readers
         .iter()
-        .take_while(|rel| {
-            length += rel.len() + 1;
-            length <= MOST_SOURCED
-        })
-        .count();
-    if fits < sourced.len() && rels.len() > 1 {
-        let (first, second) = rels.split_at(rels.len().div_ceil(2));
-        let mut found = with_sources(root, first, scripts)?;
-        found.extend(with_sources(root, second, scripts)?);
-        return Ok(found);
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    for failure in followed.failed.iter().chain(&linted.failed) {
+        _ = settled.remove(&failure.path);
     }
-    sourced.truncate(fits);
-    let result = check(root, rels, &sourced);
-    let is_too_much = |error: &anyhow::Error| error.is::<crate::child::Stopped>();
-    if rels.len() == 1 && !sourced.is_empty() && result.as_ref().is_err_and(is_too_much) {
-        return check(root, rels, &[]);
-    }
-    result
+    let names: HashSet<&str> = scripts
+        .iter()
+        .chain(quiet)
+        .filter_map(|file| name(file))
+        .collect();
+    let (unread, found): (Vec<Found>, Vec<Found>) = followed
+        .found
+        .into_iter()
+        .filter(|item| settled.contains(&item.path))
+        .partition(|item| item.rule == NOT_FOLLOWED);
+    let unread: HashSet<_> = unread
+        .into_iter()
+        .map(|item| (item.path, item.line, item.column))
+        .collect();
+    linted.found.retain(|item| {
+        if !settled.contains(&item.path) {
+            return true;
+        }
+        if item.rule != NOT_FOLLOWED {
+            return false;
+        }
+        let sourced = not_followed(&item.message);
+        if let Some(path) = sourced {
+            let read = Dependency::observe(root.join(path), true);
+            linted.deps.entry(item.path.clone()).or_default().push(read);
+        }
+        unread.contains(&(item.path.clone(), item.line, item.column))
+            || !sourced
+                .and_then(|path| path.rsplit('/').next())
+                .is_some_and(|name| names.contains(name))
+    });
+    linted.found.extend(found);
+    Ok(linted)
 }
 
-fn check(root: &Path, rels: &[String], sourced: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
-    args.extend(rels.iter().chain(sourced).cloned());
+const NOT_FOLLOWED: &str = "shellcheck/SC1091";
+
+fn not_followed(message: &str) -> Option<&str> {
+    let (path, _) = message
+        .strip_prefix("Not following: ")?
+        .split_once(" was not specified as input")?;
+    Some(path)
+}
+
+fn name(file: &Path) -> Option<&str> {
+    file.file_name()?.to_str()
+}
+
+fn readers(scripts: &[PathBuf], quiet: &[PathBuf]) -> Vec<PathBuf> {
+    let mut names: BTreeSet<&str> = quiet.iter().filter_map(|file| name(file)).collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut left: Vec<(&PathBuf, String)> = scripts
+        .iter()
+        .filter_map(|file| Some((file, unquoted(&std::fs::read(file).ok()?))))
+        .collect();
+    let mut readers = Vec::new();
+    while !names.is_empty() {
+        let names_one = AhoCorasick::new(names.iter().map(|name| unquoted(name.as_bytes())));
+        let (found, others) = left.into_iter().partition(|(_, text)| {
+            names_one
+                .as_ref()
+                .map_or(true, |pattern| pattern.is_match(text))
+        });
+        left = others;
+        let found: Vec<(&PathBuf, String)> = found;
+        names = found.iter().filter_map(|(file, _)| name(file)).collect();
+        readers.extend(found.into_iter().map(|(file, _)| file.clone()));
+    }
+    readers.sort_unstable();
+    readers
+}
+
+fn unquoted(text: &[u8]) -> String {
+    String::from_utf8_lossy(text)
+        .replace("\\\n", "")
+        .replace(['\\', '"', '\''], "")
+}
+
+fn check(root: &Path, rels: &[String], options: &[&str]) -> Result<Vec<Found>> {
+    let mut args = vec!["--format=json1".to_owned()];
+    args.extend(options.iter().map(|option| (*option).to_owned()));
+    args.push("--".to_owned());
+    args.extend_from_slice(rels);
     let output = run_tool(
         &SHELLCHECK,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(rels.len() + sourced.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
     let report: Report = super::report("shellcheck", &output)?;
-    let sourced: HashSet<&String> = sourced.iter().collect();
-    let wanted = report
-        .comments
-        .into_iter()
-        .filter(|comment| !sourced.contains(&comment.file));
     let mut found = Vec::new();
-    for comment in wanted {
+    for comment in report.comments {
         let severity = match comment.level.as_str() {
             "error" | "warning" => Severity::Error,
             _ => Severity::Warn,
@@ -404,7 +460,34 @@ fn check(root: &Path, rels: &[String], sourced: &[String]) -> Result<Vec<Found>>
 
 #[cfg(test)]
 mod tests {
-    use super::is_shader;
+    use std::path::{Path, PathBuf};
+
+    use super::{is_shader, readers};
+
+    #[test]
+    fn scripts_that_may_source_a_quiet_one_are_found_through_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str| -> PathBuf {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let scripts = [
+            file("a.sh", ". ./b.sh\n"),
+            file("b.sh", ". \\\n $'./my'\\ \"li\\\nb.sh\"\n"),
+            file("c.sh", ". ./d.sh\n"),
+            file("d.sh", ". ./c.sh\n"),
+        ];
+        let quiet = [dir.path().join("lib/my lib.sh")];
+        let found = readers(&scripts, &quiet);
+        let names: Vec<&Path> = found
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(Path::new)
+            .collect();
+        assert_eq!(names, [Path::new("a.sh"), Path::new("b.sh")]);
+        assert!(readers(&scripts, &[]).is_empty());
+    }
 
     #[test]
     fn shader_headers_are_told_from_scripts() {

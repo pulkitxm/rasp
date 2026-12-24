@@ -76,15 +76,21 @@ pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
 
 fn shellcheck(root: &Path) -> Result<PathBuf> {
     let binary = shell::SHELLCHECK.binary()?;
-    let binary = if binary.components().nth(1).is_some() {
-        root.join(binary)
-    } else {
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .map(|dir| root.join(dir).join(&binary))
+    let on_path = || {
+        let program = if cfg!(windows) && binary.extension().is_none() {
+            binary.with_extension("exe")
+        } else {
+            binary.clone()
+        };
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|dir| root.join(dir).join(&program))
             .find(|path| path.is_file())
-            .unwrap_or(binary)
     };
-    let binary = std::path::absolute(&binary)?;
+    let binary = if binary.components().nth(1).is_some() {
+        std::path::absolute(root.join(binary))?
+    } else {
+        on_path().map_or(Ok(binary), std::path::absolute)?
+    };
     let limits = crate::child::Limits::per_file(1);
     drop(
         crate::child::output(Command::new(&binary).arg("--version"), None, limits)
