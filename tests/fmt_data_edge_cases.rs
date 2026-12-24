@@ -662,3 +662,38 @@ fn a_comment_below_a_yaml_text_that_ends_in_an_empty_line_keeps_the_end_marker()
         ],
     );
 }
+
+#[test]
+fn markdown_below_open_blocks_tags_and_ignore_comments_stays_in_its_block() {
+    becomes(
+        "a.md",
+        &[
+            ("- <0>\n  - a\n\n    -\n", "- <0>\n  - a\n\n    -\n"),
+            ("<e\n\u{c}>\n", "<e\n\u{c}>\n"),
+            ("><0>\n    >\n", "> <0>\n>     >\n"),
+            ("[See  \nA]\n\n[See A]: x\n", "[See  \nA]\n\n[See A]: x\n"),
+            (" - c\n{{}}\n\n  <!--\n", "- c\n{{}}\n\n <!--\n"),
+            (
+                "<!--prettier-ignore-->\n[^h]:\n",
+                "<!--prettier-ignore-->\n[^h]:\n",
+            ),
+            (
+                "><!--prettier-ignore-->\n>```\n>>\n",
+                "> <!--prettier-ignore-->\n> ```\n>>\n",
+            ),
+            (
+                "<!--prettier-ignore-->\n -\n      i\n",
+                "<!--prettier-ignore-->\n -\n      i\n",
+            ),
+            ("* *\n\n       <\n", "- -\n\n       <\n"),
+            ("*a***b*c***\n", "*a***b*c***\n"),
+            ("[l]:[\n<b>\n-\n", "[l]: [\n    <b>\n-\n"),
+            (" \u{feff}-\n- d\n", " \u{feff}-\n\n- d\n"),
+            ("{{}}\n[l]:[\n\n[k]:i\n", "{{}}\n[l]:[\n\n[k]: i\n"),
+            (
+                "- g\n  <!--prettier-ignore-->\n\n  i\n",
+                "- g\n  <!--prettier-ignore-->\n\n  i\n",
+            ),
+        ],
+    );
+}

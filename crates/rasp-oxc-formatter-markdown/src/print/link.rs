@@ -12,7 +12,7 @@ use oxc_formatter_core::{
 };
 use oxc_markdown_parser::{
     Constructs, Segment, Span,
-    ast::{Definition, Image, Inline, Link, LinkKind, ReferenceKind},
+    ast::{Definition, HardBreakKind, Image, Inline, Link, LinkKind, ReferenceKind},
     decode, lexical,
 };
 
@@ -22,7 +22,7 @@ use super::{
     MarkdownFormatter, format_with,
     inline::{InlineParent, collect_inlines},
     join_pieces,
-    parts::Parts,
+    parts::{Parts, Sep},
     text as words, with_depth,
 };
 
@@ -139,7 +139,7 @@ fn push_target<'a>(
 fn open_target(source: &str, link: Span) -> Option<&str> {
     let before = &source[..link.start as usize];
     let open = &before[before.rfind("](")? + 2..];
-    (!open.trim_start().contains('\n')).then_some(open)
+    (!open.contains("\n\n")).then_some(open)
 }
 
 fn title_in_open_title<'a>(
@@ -149,13 +149,19 @@ fn title_in_open_title<'a>(
     f: &MarkdownFormatter<'_, 'a>,
 ) -> Option<&'a str> {
     let source = f.context().source_text().as_str();
-    let inside = title.first().zip(title.last())?;
-    let written = source.get(inside.0.span.start as usize..inside.1.span.end as usize)?;
-    if written == printed || written.contains('\n') {
+    let written = join_pieces(title, f);
+    let opens = |line: &str| super::opens_or_underlines(line.trim());
+    if written == printed || written.split('\n').skip(1).any(opens) {
         return None;
     }
-    let open = open_target(source, span)?;
-    (open.contains(['"', '\'', '(']) && !open.contains(')')).then_some(written)
+    let before = &source[..span.start as usize];
+    before
+        .rmatch_indices("](")
+        .take(4)
+        .map(|(at, _)| &before[at + 2..])
+        .take_while(|open| !open.contains("\n\n") && !open.contains(')'))
+        .any(|open| open.contains(['"', '\'', '(']))
+        .then_some(written)
 }
 
 fn has_blank_edge(source: &str, destination: Span) -> bool {
@@ -173,13 +179,25 @@ fn collect_raw_children<'a>(
 ) {
     let cx = words::TextContext { is_link: true, ..words::TextContext::default() };
     for child in children {
-        if let Inline::SoftBreak(_) = child {
-            words::push_whitespace(true, &cx, parts, f);
-        } else {
-            let literal = f.context().literal_markers();
-            let outer = literal.replace(literal.get() || !matches!(child, Inline::Text(_)));
-            words::push_text(f.context().slice(child.span()), cx, parts, f);
-            literal.set(outer);
+        match child {
+            Inline::SoftBreak(_) => words::push_whitespace(true, &cx, parts, f),
+            Inline::HardBreak(b) if b.kind == HardBreakKind::Spaces => {
+                parts.push_str("  ");
+                parts.push_sep(Sep::LiteralLine);
+            }
+            _ => {
+                let literal = f.context().literal_markers();
+                let outer = literal.replace(literal.get() || !matches!(child, Inline::Text(_)));
+                let mut text = f.context().slice(child.span());
+                while let Some((line, below)) = text.split_once("  \n") {
+                    words::push_text(line.trim_end_matches(' '), cx, parts, f);
+                    parts.push_str("  ");
+                    parts.push_sep(Sep::LiteralLine);
+                    text = below.trim_start_matches([' ', '\t', '>']);
+                }
+                words::push_text(text, cx, parts, f);
+                literal.set(outer);
+            }
         }
     }
 }

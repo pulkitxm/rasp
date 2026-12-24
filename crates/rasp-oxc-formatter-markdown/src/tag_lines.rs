@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, CodeBlockKind, ListItem, Root};
+use oxc_markdown_parser::ast::{Block, CodeBlockKind, HeadingKind, ListItem, Root};
 
 use crate::print::opens_or_underlines;
 
@@ -18,6 +18,12 @@ struct Edit {
     reached: Option<usize>,
 }
 
+pub fn is_false_tag(text: &str) -> bool {
+    text.strip_prefix('<').is_some_and(|name| {
+        !name.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
+    })
+}
+
 fn prefix_of(before: &str) -> String {
     before.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }).collect()
 }
@@ -28,15 +34,23 @@ fn list_below(source: &str, tag: Range<usize>) -> Option<Edit> {
     if !before.chars().all(|c| matches!(c, '>' | ' ')) {
         return None;
     }
+    let above = source[..line_start].trim_end_matches('\n');
+    if above.len() + 1 == line_start
+        && above.lines().next_back().is_some_and(|l| !l.trim().is_empty())
+    {
+        return None;
+    }
     let mut at = tag.start;
     for line in source[tag].split_inclusive('\n') {
         let text = line.trim_start_matches([' ', '\t', '>']);
         if at > line_start + before.len() + 3
             && line.len() - text.len() < before.len() + 4
             && opens_or_underlines(text.trim_end())
-            && !text.starts_with('<')
             && !text.trim_end().bytes().all(|byte| matches!(byte, b'-' | b'='))
         {
+            if text.starts_with('<') {
+                return None;
+            }
             return Some(Edit { at, until: at, before: format!("{before}\n"), reached: None });
         }
         at += line.len();
@@ -58,9 +72,7 @@ pub fn join_tag_lines(
             let start = html.span.start as usize;
             let text = source[start..].trim_start_matches([' ', '\t']);
             tags.push(source.len() - text.len());
-            if text.strip_prefix('<').is_some_and(|name| {
-                !name.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
-            }) {
+            if is_false_tag(text) {
                 false_tags.push(html.span);
             }
         }
@@ -93,18 +105,24 @@ pub fn join_tag_lines(
     if !false_tags.is_empty() {
         let mut texts = Vec::new();
         visit(&root.children, source, &mut Vec::new(), &mut |block, _| match block {
-            Block::Paragraph(paragraph) => texts.push(paragraph.span.start as usize),
-            Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented) => {
-                let start = code.span.start as usize;
+            Block::Paragraph(paragraph) => {
+                texts.push((paragraph.span.start as usize, 0));
+            }
+            Block::Heading(heading) if matches!(heading.kind, HeadingKind::Setext { .. }) => {
+                texts.push((heading.span.start as usize, 0));
+            }
+            Block::CodeBlock(indented) if matches!(indented.kind, CodeBlockKind::Indented) => {
+                let start = indented.span.start as usize;
                 let code = source[start..].trim_start_matches([' ', '\t']);
-                texts.push(source.len() - code.len());
+                texts.push((source.len() - code.len(), indented.span.end as usize));
             }
             _ => {}
         });
         texts.extend(false_tags.iter().map(|tag| {
             let start = tag.start as usize;
-            source.len() - source[start..].trim_start_matches([' ', '\t']).len()
+            (source.len() - source[start..].trim_start_matches([' ', '\t']).len(), 0)
         }));
+        texts.sort_unstable();
         for tag in &false_tags {
             lines.extend(list_below(source, tag.start as usize..tag.end as usize));
         }
@@ -116,19 +134,44 @@ pub fn join_tag_lines(
                 let Some(line_end) = source[end..].find('\n') else { continue };
                 end + line_end + 1
             };
-            let text = source[next..].trim_start_matches([' ', '\t', '>']);
+            let is_indented = source[next..].starts_with("    ");
+            let text = source[next..]
+                .trim_start_matches(|c| matches!(c, ' ' | '\t') || c == '>' && !is_indented);
             let text = source.len() - text.len();
             let start = tag.start as usize;
+            let opens_tag = |line: &str| {
+                let line = line.trim_start_matches([' ', '\t', '>']);
+                line.starts_with('<') && opens_or_underlines(line)
+            };
+            if source[start..end].lines().skip(1).any(opens_tag) {
+                continue;
+            }
             let line_start = source[..start].rfind('\n').map_or(0, |at| at + 1);
             let before = &source[line_start..start];
             let depth = |prefix: &str| prefix.matches('>').count();
-            if texts.contains(&text) && depth(&source[next..text]) <= depth(before) {
-                let line = source[text..].lines().next().unwrap_or_default().trim_end();
+            let Ok(found) = texts.binary_search_by_key(&text, |&(start, _)| start) else {
+                continue;
+            };
+            let end = texts[found].1;
+            if depth(&source[next..text]) > depth(before) {
+                continue;
+            }
+            let (mut at, mut text) = (next, text);
+            loop {
+                let line = source[text..].lines().next().unwrap_or_default();
                 let mut before = prefix_of(before);
-                if opens_or_underlines(line) {
+                if opens_or_underlines(line.trim_end()) {
                     before.push_str(if before.ends_with('>') { "     " } else { "    " });
                 }
-                lines.push(Edit { at: next, until: text, before, reached: None });
+                lines.push(Edit { at, until: text, before, reached: None });
+                at = text + line.len() + 1;
+                if at >= end {
+                    break;
+                }
+                text = source.len() - source[at..].trim_start_matches([' ', '\t']).len();
+                if source[text..].starts_with('\n') || text >= end {
+                    break;
+                }
             }
         }
         lines.sort_by_key(|line| line.at);

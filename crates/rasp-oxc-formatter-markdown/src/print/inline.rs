@@ -104,7 +104,13 @@ pub fn collect_phrasing<'a>(
     };
     let source = f.context().source_text().as_str();
     let emphasized = has_emphasis(children);
-    let disagree = emphasized && readers_disagree(children, &mut pairing::PairReader::new(source));
+    let holds_tab_line = || {
+        let (first, last) = (children.first()?.span(), children.last()?.span());
+        Some(f.context().source_text().bytes_contain(first.start, last.end, b'\x0b'))
+    };
+    let disagree = emphasized
+        && (readers_disagree(children, &mut pairing::PairReader::new(source))
+            || holds_tab_line().unwrap_or_default());
     if disagree || (emphasized && leaves_markers(children, source)) {
         f.context().literal_markers().set(true);
         let parts = collect(Raw::Text, f);
@@ -163,7 +169,22 @@ fn has_emphasis(children: &[Inline<'_>]) -> bool {
     })
 }
 
+fn shares_a_run(children: &[Inline<'_>]) -> bool {
+    let mut open = None;
+    children.iter().any(|child| {
+        let (span, marker) = match child {
+            Inline::Emphasis(e) => (e.span, e.marker),
+            Inline::Strong(s) => (s.span, s.marker),
+            _ => return false,
+        };
+        open.replace((span.end, marker)) == Some((span.start, marker))
+    })
+}
+
 fn leaves_markers(children: &[Inline<'_>], source: &str) -> bool {
+    if shares_a_run(children) {
+        return true;
+    }
     children.iter().any(|child| match child {
         Inline::Text(text) => {
             let text = text.span.slice(source).as_bytes();

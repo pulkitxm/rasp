@@ -143,7 +143,12 @@ pub fn source_line_at<'a>(
 ) -> (u32, &'a str) {
     let end = children.last().map_or(start, |last| last.span().end);
     let raw = f.context().source_text().slice_range(start, end.max(start));
-    let line = raw.trim_start_matches(HTML_WHITESPACE);
+    let mut line = raw.trim_start_matches(HTML_WHITESPACE);
+    if children.first().is_some_and(|first| first.span().start < start)
+        && let Some(feed) = raw[..raw.len() - line.len()].rfind('\u{c}')
+    {
+        line = &raw[feed..];
+    }
     let base = start + u32::try_from(raw.len() - line.len()).unwrap_or(0);
     (base, memchr::memchr(b'\n', line.as_bytes()).map_or(line, |end| &line[..end]))
 }

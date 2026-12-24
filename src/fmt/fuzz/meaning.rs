@@ -1503,6 +1503,19 @@ fn opens_html(inside: &str) -> bool {
         || end > 0 && blocks.contains(&format!(" {} ", name[..end].to_lowercase()))
 }
 
+fn opens_tag(inside: &str) -> bool {
+    inside.strip_prefix('<').is_some_and(|name| {
+        opens_html(inside)
+            || inside.trim_end().ends_with('>')
+                && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/')
+    })
+}
+
+fn is_heading(inside: &str) -> bool {
+    let text = inside.trim_start_matches('#');
+    text.len() < inside.len() && (text.is_empty() || text.starts_with([' ', '\t']))
+}
+
 fn is_rule(line: &str) -> bool {
     let line = line.trim_start_matches(['>', ' ']);
     ['-', '*', '_'].iter().any(|mark| {
@@ -1569,6 +1582,23 @@ impl Page {
         self.fence.is_some()
     }
 
+    fn is_below_a_deeper_line(&self, header_depth: usize) -> bool {
+        let depth = |line: &str| line[..quotes(line)].matches('>').count();
+        self.lines
+            .iter()
+            .rev()
+            .take_while(|above| {
+                let text = &above[quotes(above)..];
+                !is_blank(above)
+                    && !["```", "~~~"].iter().any(|fence| text.starts_with(fence))
+                    && !is_heading(text)
+                    && !above.trim_end().ends_with("]:")
+                    && item_width(&above[quotes(above)..]) == 0
+                    && !opens_html(&above[quotes(above)..])
+            })
+            .any(|above| depth(above) > header_depth && !above[quotes(above)..].starts_with("<!--"))
+    }
+
     fn row(&mut self, line: String, indent: usize) -> String {
         if self.in_table {
             let inside = &line[quotes(&line)..];
@@ -1579,7 +1609,7 @@ impl Page {
                 .is_some_and(|last| depth(last) != depth(&line))
                 || item_width(inside) > 0
                 || is_rule(inside)
-                || inside.starts_with('#')
+                || is_heading(inside)
                 || opens_html(inside)
                 || ["```", "~~~"].iter().any(|fence| inside.starts_with(fence));
             let inner = if quotes(&line) < self.item {
@@ -1593,7 +1623,9 @@ impl Page {
             }
             self.in_table = false;
             if !opens || opens_html(inside) {
-                self.lines.push(line[..quotes(&line)].to_owned());
+                let is_code = self.item == 0 && line.starts_with("    ");
+                let start = if is_code { 0 } else { quotes(&line) };
+                self.lines.push(line[..start].to_owned());
             }
         }
         if !is_delimiter_row(&line) {
@@ -1623,26 +1655,20 @@ impl Page {
             _ => shown.clone(),
         };
         let name = header[quotes(&header)..].trim();
-        let is_other = matches!(name, "-" | "*" | "+")
-            || name.starts_with('#')
+        let is_bare = matches!(name, "-" | "*" | "+");
+        let is_text = (is_bare || name.starts_with(|c: char| c.is_ascii_digit() && c != '1'))
+            && self.item == 0
+            && !self.ends_blank();
+        let width = if is_text { 0 } else { item_width(name) };
+        let is_other = is_bare && !is_text
+            || is_heading(name)
+            || name.starts_with("-->")
             || name.starts_with("<!--")
             || (header.starts_with("    ") && quotes(&header) >= self.item + 4)
             || is_rule(&header)
             || (item_width(name) > 0 || quotes(&header) >= self.item) && quotes(&line) < self.item;
         let depth = |line: &str| line[..quotes(line)].matches('>').count();
-        let is_lazy = self
-            .lines
-            .iter()
-            .rev()
-            .take_while(|above| {
-                !is_blank(above)
-                    && !above.trim_end().ends_with("]:")
-                    && item_width(&above[quotes(above)..]) == 0
-                    && !opens_html(&above[quotes(above)..])
-            })
-            .any(|above| {
-                depth(above) > depth(&header) && !above[quotes(above)..].starts_with("<!--")
-            });
+        let is_lazy = self.is_below_a_deeper_line(depth(&header));
         if is_blank(&header)
             || is_other
             || is_lazy
@@ -1652,9 +1678,19 @@ impl Page {
                 && !self.ends_in_open_fence()
                 && !self.ends_in_empty_item())
             || depth(&header) != depth(&line)
-            || cells(&header[quotes(&header) + item_width(name).min(name.len())..]) != cells(&line)
+            || cells(&header[quotes(&header) + width.min(name.len())..]) != cells(&line)
         {
             self.lines.push(shown);
+            let ticks: usize = self
+                .lines
+                .iter()
+                .rev()
+                .take_while(|above| !is_blank(above))
+                .map(|above| above.matches('`').count())
+                .sum();
+            if ticks % 2 == 1 {
+                return line;
+            }
             return line.replace('|', "\\|");
         }
         self.in_table = true;
@@ -1662,12 +1698,16 @@ impl Page {
         if !self.ends_blank() && !self.ends_in_empty_item() {
             self.lines.push(start.to_owned());
         }
-        let bar = if name.starts_with('|') || item_width(name) > 0 {
+        let bar = if name.starts_with('|') || width > 0 {
             ""
         } else {
             "|"
         };
-        let end = if name.contains('|') { "" } else { "|" };
+        let end = match name.contains('|') {
+            true if name.ends_with('\\') => " |",
+            true => "",
+            false => "|",
+        };
         self.lines.push(format!("{start}{bar}{name}{end}"));
         line[..quotes(&line)].to_owned() + &"| - ".repeat(cells(&line)) + "|"
     }
@@ -1677,6 +1717,18 @@ impl Page {
             .iter()
             .any(|mark| content.starts_with(mark));
         let is_item = |line: &str| item_width(&line[quotes(line)..]) > 0;
+        let depth = |line: &str| line[..quotes(line)].matches('>').count();
+        let tag_below_false_tag = opens_tag(&content[quotes(content)..])
+            && !opens_html(&content[quotes(content)..])
+            && self
+                .lines
+                .iter()
+                .rev()
+                .take_while(|above| !is_blank(above))
+                .any(|above| {
+                    let text = &above[quotes(above)..];
+                    text.starts_with('<') && !opens_tag(text) && depth(above) > depth(line)
+                });
         let item = indent < 4
             && self.outer_item == 0
             && is_item(content)
@@ -1687,7 +1739,7 @@ impl Page {
                 .last()
                 .is_some_and(|last| last.contains('|') && !is_item(last));
         let below_empty_item = indent < 2 && self.ends_in_empty_item() && content.starts_with('[');
-        if (note && !self.ends_blank()) || item || below_empty_item {
+        if (note && !self.ends_blank()) || item || below_empty_item || tag_below_false_tag {
             self.lines.push(line[..quotes(line)].to_owned());
         }
         if self.tag.below && indent < 4 && !is_blank(line) {
@@ -1708,7 +1760,13 @@ impl Page {
     }
 
     fn ends_in_empty_item(&self) -> bool {
-        let is_bare = |line: &str| matches!(line[quotes(line)..].trim(), "-" | "*" | "+");
+        let is_bare = |line: &str| {
+            let marks = line[quotes(line)..].split_whitespace();
+            (1..=2).contains(&marks.clone().count())
+                && marks
+                    .into_iter()
+                    .all(|mark| matches!(mark, "-" | "*" | "+"))
+        };
         let Some(last) = self.lines.last().filter(|last| is_bare(last)) else {
             return false;
         };
@@ -1736,9 +1794,12 @@ impl Page {
             .rev()
             .take_while(|above| !is_blank(above))
             .map(|above| &above[quotes(above)..])
+            .take_while(|above| !above.starts_with("<!--"))
             .scan(false, |closed, above| {
                 *closed |= above.contains("]:");
-                Some(*closed && above.starts_with('[') && !above.starts_with("[^"))
+                let is_name = !["[^", "[]"].iter().any(|start| above.starts_with(start))
+                    && above.trim_end() != "[";
+                Some(*closed && above.starts_with('[') && is_name)
             })
             .any(|opens| opens);
         let continues = !below_definition
@@ -1852,11 +1913,26 @@ impl Page {
         if !inside.is_empty() && inside.chars().all(|c| matches!(c, '\u{b}' | '\u{c}')) {
             line = line.replace(['\u{b}', '\u{c}'], "x");
         }
+        let ends_in_address = line.ends_with('\\')
+            && line.rsplit([' ', '>', '\t']).next().is_some_and(|word| {
+                ["http://", "https://"]
+                    .iter()
+                    .any(|start| word.starts_with(start))
+            });
+        if inside.starts_with("\\)") {
+            line = line.replacen("\\)", "&#41;", 1);
+        }
+        if inside.trim_matches([' ', '\t', '\u{c}']) == "[^" {
+            line = line.replace("[^", "[x");
+        }
+        if ends_in_address {
+            line.push('\\');
+        }
         let written = line.clone();
         let is_row = |c: char| matches!(c, '|' | '-' | ':') || c.is_whitespace();
         let below_rule = indent >= 4
             && (self.lines.last().is_some_and(|last| is_rule(last))
-                || self.item == 0 && self.ends_blank());
+                || self.item == 0 && (self.lines.is_empty() || self.ends_blank()));
         if !inside.starts_with("- ")
             && !below_rule
             && inside.contains('-')
@@ -1870,7 +1946,12 @@ impl Page {
             .rfind('>')
             .map_or(indent, |at| quotes(content).saturating_sub(at + 2));
         self.track_item(&line, inside, indent);
-        let line = self.row(line, indent_inside);
+        let line = if below_rule && indent_inside < indent {
+            self.in_table = false;
+            line
+        } else {
+            self.row(line, indent_inside)
+        };
         let underlines = ['-', '=']
             .iter()
             .any(|mark| inside.trim_end().chars().all(|c| c == *mark));
@@ -1881,9 +1962,18 @@ impl Page {
                     .and_then(|note| note.split_once("]: "));
                 target.is_some_and(|(_, target)| !target.contains(char::is_whitespace))
             });
-        if below_note {
-            self.lines.push(String::new());
+        let below_open_note =
+            below_note && self.lines.last().is_some_and(|last| last.ends_with("]: "));
+        if below_open_note && let Some(last) = self.lines.last_mut() {
+            last.push_str(inside);
+            return;
         }
+        let line = if below_note {
+            self.lines.push(String::new());
+            line.trim_start().to_owned()
+        } else {
+            line
+        };
         let line = if below_note && underlines {
             line.replacen(inside, &format!("\\{inside}"), 1)
         } else {
@@ -1956,15 +2046,24 @@ fn page(text: &str) -> String {
         .replace('\u{85}', "x")
         .replace("[^]", "[\\^]");
     let mut text = without_front_blanks(text);
-    if let Some(rest) = text
-        .strip_prefix("+++")
-        .map(|rest| rest.trim_start_matches([' ', '\t']))
-        .filter(|rest| rest.starts_with('\n'))
-        .and_then(|rest| rest.trim_start_matches('\n').strip_prefix("+++"))
-        .map(|rest| rest.trim_start_matches([' ', '\t']))
-        .filter(|rest| rest.is_empty() || rest.starts_with('\n'))
+    let is_mark = |line: &str| line.trim_end_matches([' ', '\t']) == "+++";
+    if text.lines().next().is_some_and(is_mark)
+        && let Some(end) = text.lines().skip(1).position(is_mark)
     {
-        text = format!("+++\n\n+++\n{rest}");
+        let lines = |from: usize, count: usize| {
+            let lines: Vec<&str> = text.lines().skip(from).take(count).collect();
+            lines.join("\n")
+        };
+        let front = lines(1, end);
+        let front = if front.trim().is_empty() {
+            "+++\n\n+++\n".to_owned()
+        } else {
+            format!("```\n{front}\n```\n\n")
+        };
+        text = front + &lines(end + 2, usize::MAX) + "\n";
+    }
+    if !text.starts_with('\u{feff}') {
+        text = text.replace('\u{feff}', "x");
     }
     let text = if column_of(text.trim_start_matches('\n')) < 4 {
         text.trim_start()
@@ -1984,8 +2083,18 @@ fn page(text: &str) -> String {
     let front = front_lines(text);
     for (at, line) in text.lines().enumerate() {
         let is_shown = page.fence.is_none();
+        let shown = line.trim_end_matches([' ', '\t']);
+        let end = &line[shown.len()..];
+        let is_broken = !end.contains('\t') || end.ends_with("  ");
+        let line = if is_broken || !shown.ends_with('>') {
+            line
+        } else {
+            shown
+        };
         let line = if is_shown {
-            line.replace('\u{b}', "x")
+            line.replace("<!\u{b}", "<!.")
+                .replace('\u{b}', "x")
+                .replace("[\t]", "[ ]")
         } else {
             line.to_owned()
         };
@@ -1994,9 +2103,11 @@ fn page(text: &str) -> String {
         } else if is_shown
             && !line.is_empty()
             && line.contains('\u{c}')
-            && line.chars().all(|c| matches!(c, '\u{c}' | ' '))
+            && line[quotes(&line)..]
+                .chars()
+                .all(|c| matches!(c, '\u{c}' | ' '))
         {
-            page.lines.push("&#32;".to_owned());
+            page.lines.push(line[..quotes(&line)].to_owned() + "&#32;");
         } else {
             page.add(&line);
         }
@@ -2484,6 +2595,9 @@ fn the_markdown_check_finds_what_changes_a_page() {
         ),
         ("a\n\n\u{c}b\n", "a\n"),
         ("- [ ]\n  a\n", "- [ ] a\n"),
+        ("a\\\nb\n", "a\\ b\n"),
+        ("# a\n|-\n", "| # a |\n| --- |\n"),
+        ("><0>\n<0>\n", "> <0>\n\n<0>\n"),
         ("-\n  [x] a\n", "- [x] a\n"),
     ] {
         assert!(markdown(before, after).is_err(), "{before:?} -> {after:?}");
