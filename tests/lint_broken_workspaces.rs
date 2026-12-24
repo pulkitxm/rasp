@@ -740,19 +740,22 @@ fn an_error_line_of_a_compiler_wrapper_does_not_make_the_run_incomplete() {
 }
 
 #[cfg(unix)]
-fn wrapper_that_kills(root: &Path, crates: &[&str], line: &str) -> String {
+fn wrapper(root: &Path, body: &str) -> String {
     use std::os::unix::fs::PermissionsExt as _;
 
+    let path = root.join("wrapper.txt");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\nexec \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.display().to_string()
+}
+
+#[cfg(unix)]
+fn wrapper_that_kills(root: &Path, crates: &[&str], line: &str) -> String {
     let cases: Vec<String> = crates
         .iter()
         .map(|name| format!("*\"--crate-name {name} \"*) {line}exit 1 ;; "))
         .collect();
-    let cases = cases.concat();
-    let path = root.join("wrapper.txt");
-    let text = format!("#!/bin/sh\ncase \"$*\" in {cases}esac\nexec \"$@\"\n");
-    std::fs::write(&path, text).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.display().to_string()
+    wrapper(root, &format!("case \"$*\" in {}esac", cases.concat()))
 }
 
 #[cfg(unix)]
@@ -861,4 +864,161 @@ fn a_killed_compiler_does_not_hide_what_a_compile_error_stopped() {
         assert!(stderr.contains(line), "{stdout}{stderr}");
     }
     assert!(!stderr.contains("beta/Cargo.toml"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn one_killed_compile_of_a_source_with_two_is_never_a_clean_run() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"twice\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"src/lib.rs\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "mod part;\n\npub fn part() -> usize {\n    part::size()\n}\n",
+        ),
+        ("src/part.rs", "pub fn size() -> usize {\n    1\n}\n"),
+    ]);
+    for (sign, named) in [
+        (" --test ", "`twice` (lib test)"),
+        (" --crate-type lib ", "`twice` (lib)"),
+        (" --crate-name twice ", "`twice` (lib test), `twice` (lib)"),
+    ] {
+        let wrapper = wrapper(
+            &root,
+            &format!(
+                "case \" $* \" in *\"--crate-name twice \"*) case \" $* \" in *\"{sign}\"*) kill -9 $$ ;; esac ;; esac"
+            ),
+        );
+        for path in [".", "src/lib.rs", "src/part.rs"] {
+            drop(std::fs::remove_dir_all(root.join("target")));
+            std::fs::create_dir_all(root.join("target")).unwrap();
+            let (_, stdout, stderr) = lint_with(
+                &root,
+                &["--no-cache", "--output-format", "concise", path],
+                &[("RUSTC_WRAPPER", &wrapper)],
+            );
+            assert!(
+                stderr.contains(&format!(
+                    "clippy could not lint Cargo.toml: error: could not compile {named}\n"
+                )),
+                "{sign} {path}: {stdout}{stderr}"
+            );
+            assert!(stdout.contains("incomplete"), "{sign} {path}: {stdout}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_compiler_killed_after_it_reported_an_error_is_named() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"early\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "pub mod other;\n\npub fn same(x: u8) -> bool {\n    x == x\n}\n",
+        ),
+        ("src/other.rs", "pub fn other() {}\n"),
+        ("target/.keep", ""),
+    ]);
+    let wrapper = wrapper(
+        &root,
+        "case \"$*\" in *\"--crate-name early \"*) \"$@\"; kill -9 $$ ;; esac",
+    );
+    for path in [".", "src/lib.rs", "src/other.rs"] {
+        let (_, stdout, stderr) = lint_with(
+            &root,
+            &["--no-cache", "--output-format", "concise", path],
+            &[("RUSTC_WRAPPER", &wrapper)],
+        );
+        assert!(
+            stderr.contains("could not compile `early` (lib"),
+            "{path}: {stdout}{stderr}"
+        );
+        assert!(stdout.contains("incomplete"), "{path}: {stdout}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_killed_target_whose_source_is_outside_its_package_is_named() {
+    if !has_clippy() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"far\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "far/Cargo.toml",
+            "[package]\nname = \"far\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"../shared/far.rs\"\n",
+        ),
+        ("shared/far.rs", LIBRARY),
+        ("target/.keep", ""),
+    ]);
+    let wrapper = wrapper(
+        &root,
+        "case \"$*\" in *\"--crate-name far \"*) kill -9 $$ ;; esac",
+    );
+    let (_, stdout, stderr) = lint_with(
+        &root,
+        &["--no-cache", "--output-format", "concise", "."],
+        &[("RUSTC_WRAPPER", &wrapper)],
+    );
+    assert!(
+        stderr.contains("could not compile `far` (lib"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn a_color_setting_that_cargo_refuses_does_not_hide_a_file_that_waits() {
+    if !has_clippy() {
+        return;
+    }
+    let package = |name: &str, rest: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}")
+    };
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"base\", \"user\"]\nresolver = \"3\"\n",
+        ),
+        ("base/Cargo.toml", &package("base", "")),
+        (
+            "base/src/lib.rs",
+            "pub fn size() -> usize {\n    \"text\"\n}\n",
+        ),
+        (
+            "user/Cargo.toml",
+            &package("user", "\n[dependencies]\nbase = { path = \"../base\" }\n"),
+        ),
+        (
+            "user/src/lib.rs",
+            "pub fn size() -> usize {\n    base::size()\n}\n",
+        ),
+    ]);
+    let (code, stdout, stderr) = lint_with(
+        &root,
+        &["--output-format", "concise", "user/src/lib.rs"],
+        &[("CARGO_TERM_COLOR", "sometimes")],
+    );
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains(
+            "clippy could not lint user/Cargo.toml: base/src/lib.rs, line 2: mismatched types"
+        ),
+        "{stderr}"
+    );
 }

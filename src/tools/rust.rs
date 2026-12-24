@@ -383,12 +383,10 @@ fn workspaces(files: &[PathBuf]) -> Workspaces {
     let mut workspaces = Workspaces::default();
     for manifest in manifests {
         let Some(output) = program("RASP_CARGO", "cargo").and_then(|cargo| {
-            Command::new(cargo)
+            plain(&cargo)
                 .args(["locate-project", "--workspace", "--message-format=plain"])
                 .arg("--manifest-path")
                 .arg(&manifest)
-                .env("CARGO_TERM_COLOR", "never")
-                .env("CARGO_TERM_PROGRESS_WHEN", "never")
                 .output()
                 .ok()
         }) else {
@@ -440,6 +438,16 @@ impl Target {
             "bin" => same_package,
             _ => true,
         })
+    }
+
+    fn title(&self) -> String {
+        match self.kind.first().map(String::as_str) {
+            Some(kind @ ("bin" | "test" | "bench" | "example")) => {
+                format!("{kind} \"{}\"", self.name)
+            }
+            Some("custom-build") => "build script".to_owned(),
+            _ => "lib".to_owned(),
+        }
     }
 }
 
@@ -497,6 +505,15 @@ fn ignored(root: &Path, path: &Path) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+fn plain(cargo: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    _ = command
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env("CARGO_TERM_VERBOSE", "false");
+    command
+}
+
 #[derive(Deserialize)]
 struct Metadata {
     target_directory: PathBuf,
@@ -506,7 +523,7 @@ fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf
     if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
         return None;
     }
-    let output = Command::new(cargo)
+    let output = plain(cargo)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(workspace)
         .stderr(Stdio::null())
@@ -572,7 +589,7 @@ fn run_clippy(cargo: &Path, root: &Path, workspace: &Path, online: bool) -> Resu
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
     let locked = had_lock && !ignored(root, &lock);
-    let mut command = Command::new(cargo);
+    let mut command = plain(cargo);
     _ = command
         .arg("clippy")
         .args([
@@ -581,9 +598,6 @@ fn run_clippy(cargo: &Path, root: &Path, workspace: &Path, online: bool) -> Resu
             "--keep-going",
             "--message-format=json",
         ])
-        .env("CARGO_TERM_COLOR", "never")
-        .env("CARGO_TERM_PROGRESS_WHEN", "never")
-        .env("CARGO_TERM_VERBOSE", "false")
         .current_dir(workspace);
     if locked {
         _ = command.arg("--locked");
@@ -859,18 +873,30 @@ impl Package {
             .all(|feature| on.contains(feature.as_str()))
     }
 
-    fn was_killed(&self, target: &Target, killed: &BTreeSet<String>) -> bool {
-        let own = format!("`{}` (", self.name);
-        let kind = match target.kind.first().map(String::as_str) {
-            Some(kind @ ("bin" | "test" | "bench" | "example")) => {
-                format!("{kind} \"{}\"", target.name)
-            }
-            _ => "lib".to_owned(),
-        };
+    fn killed<'run>(&self, killed: &'run BTreeSet<String>) -> impl Iterator<Item = &'run str> {
+        let package = format!("`{}` (", self.name);
         killed
             .iter()
-            .filter_map(|name| name.strip_prefix(&own)?.strip_prefix(&kind))
+            .filter_map(move |name| name.strip_prefix(&package))
+    }
+
+    fn was_killed(&self, target: &Target, killed: &BTreeSet<String>) -> bool {
+        let title = target.title();
+        self.killed(killed)
+            .filter_map(|name| name.strip_prefix(&title))
             .any(|rest| rest.starts_with([')', ' ']))
+    }
+
+    fn may_miss(&self, file: &Path, killed: &BTreeSet<String>) -> bool {
+        let mut own = self
+            .targets
+            .iter()
+            .filter(|target| real(&target.src_path) == file)
+            .peekable();
+        if own.peek().is_none() {
+            return self.killed(killed).next().is_some();
+        }
+        own.any(|target| self.was_killed(target, killed))
     }
 
     fn targets_of(&self, file: &Path) -> Vec<&Target> {
@@ -897,7 +923,7 @@ impl Package {
 }
 
 fn members(cargo: &Path, workspace: &Path) -> BTreeMap<PathBuf, Package> {
-    Command::new(cargo)
+    plain(cargo)
         .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
         .current_dir(workspace)
         .output()
@@ -931,7 +957,8 @@ fn cause<'run>(
     errors
         .iter()
         .find(others)
-        .or_else(|| errors.first().filter(|_| run.killed.is_empty()))
+        .or_else(|| errors.first())
+        .filter(|_| run.killed.is_empty())
 }
 
 fn unchecked_files(
@@ -941,38 +968,42 @@ fn unchecked_files(
     wanted: &BTreeSet<String>,
     run: &Clippy,
 ) -> Vec<FileFailure> {
-    let killed = |failed: Vec<FileFailure>| {
-        let names: Vec<&str> = run.killed.iter().map(String::as_str).collect();
-        let killed = (!names.is_empty()).then(|| FileFailure {
-            tool: Linter::Clippy.tool(),
-            path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
-            reason: format!("error: could not compile {}", names.join(", ")),
-        });
-        failed.into_iter().chain(killed).collect()
-    };
+    let names: Vec<&str> = run.killed.iter().map(String::as_str).collect();
+    let killed = (!names.is_empty()).then(|| FileFailure {
+        tool: Linter::Clippy.tool(),
+        path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
+        reason: format!("error: could not compile {}", names.join(", ")),
+    });
     let Some(built) = run.built.as_ref().filter(|_| run.broken.is_none()) else {
-        return killed(Vec::new());
+        return killed.into_iter().collect();
     };
-    let mut unexplained = false;
+    let mut hidden_by_kill = false;
     let members = members(cargo, workspace);
     let mut stopped: BTreeMap<(&str, usize), (&BuildError, BTreeSet<PathBuf>)> = BTreeMap::new();
     for path in wanted {
         let file = real(&root.join(path));
-        if built.checked(&file) {
+        let checked = built.checked(&file);
+        if checked && (run.killed.is_empty() || hidden_by_kill) {
             continue;
         }
-        let Some(manifest) = manifest(&root.join(path)) else {
+        let Some((manifest, package, member)) = manifest(&root.join(path)).and_then(|manifest| {
+            let package = real(&manifest);
+            let member = members.get(&package)?;
+            Some((manifest, package, member))
+        }) else {
+            hidden_by_kill = true;
             continue;
         };
-        let package = real(&manifest);
-        let Some(member) = members.get(&package) else {
+        hidden_by_kill |= member.may_miss(&file, &run.killed);
+        if checked {
             continue;
-        };
+        }
         let targets = member.targets_of(&file);
-        let told = targets.iter().any(|target| {
-            let source = real(&target.src_path);
-            run.errors.iter().any(|error| error.target == source)
-        });
+        let is_open = targets.is_empty()
+            || targets.iter().any(|target| {
+                let source = real(&target.src_path);
+                member.builds(target) && run.errors.iter().all(|error| error.target != source)
+            });
         let error = targets.into_iter().find_map(|target| {
             let source = real(&target.src_path);
             let mut own = run
@@ -989,7 +1020,7 @@ fn unchecked_files(
             })
         });
         let Some(error) = error else {
-            unexplained |= !told;
+            hidden_by_kill |= is_open;
             continue;
         };
         let shown = run
@@ -1003,7 +1034,7 @@ fn unchecked_files(
             _ = manifests.insert(manifest);
         }
     }
-    let stopped = stopped
+    stopped
         .into_values()
         .filter_map(|(error, manifests)| {
             let others = match manifests.len() {
@@ -1019,12 +1050,8 @@ fn unchecked_files(
                 ),
             })
         })
-        .collect();
-    if unexplained {
-        killed(stopped)
-    } else {
-        stopped
-    }
+        .chain(killed.filter(|_| hidden_by_kill))
+        .collect()
 }
 
 fn placed(root: &Path, workspace: &Path, name: &str) -> String {
@@ -1032,25 +1059,39 @@ fn placed(root: &Path, workspace: &Path, name: &str) -> String {
 }
 
 fn cargo_error(stderr: &str) -> Option<String> {
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| {
-            line.strip_prefix("error: ").is_none_or(|text| {
-                text.starts_with("process didn't exit successfully")
-                    || text.starts_with("could not compile")
-            })
-        })
-        .collect();
-    (!lines.is_empty()).then(|| super::message::message(&lines.join("\n")))
+    let lines: Vec<&str> = stderr.lines().collect();
+    let mut errors = lines.iter().enumerate().filter_map(|(at, line)| {
+        let text = line.strip_prefix("error: ")?;
+        let is_own = !text.starts_with("process didn't exit successfully")
+            && !text.starts_with("could not compile");
+        is_own.then_some((text, at))
+    });
+    let is_build_script = |(text, _): &(&str, usize)| text.starts_with(BUILD_SCRIPT);
+    let first = errors.next()?;
+    let (_, at) = if is_build_script(&first) {
+        errors.filter(is_build_script).fold(first, Ord::min)
+    } else {
+        first
+    };
+    Some(super::message::message(&lines.get(at..)?.join("\n")))
 }
 
 fn killed_targets(stderr: &str) -> BTreeSet<String> {
-    stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("error: could not compile "))
-        .filter(|rest| !rest.contains(" due to "))
-        .map(|rest| rest.split("; ").next().unwrap_or(rest).to_owned())
-        .collect()
+    let mut lines = stderr.lines().filter(|line| !line.is_empty()).peekable();
+    let mut killed = BTreeSet::new();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("error: could not compile ") else {
+            continue;
+        };
+        let (name, has_errors) = rest
+            .split_once(" due to ")
+            .map_or((rest, false), |(name, _)| (name, true));
+        if !has_errors || lines.peek() == Some(&"Caused by:") {
+            let name = name.split("; ").next().unwrap_or(name);
+            _ = killed.insert(name.to_owned());
+        }
+    }
+    killed
 }
 
 pub(crate) fn available() -> bool {
@@ -1058,6 +1099,7 @@ pub(crate) fn available() -> bool {
 }
 
 const FIX_PASSES: usize = 4;
+const BUILD_SCRIPT: &str = "failed to run custom build command for";
 
 type Edits = BTreeMap<String, (String, String)>;
 
@@ -1200,7 +1242,30 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
 
 #[cfg(test)]
 mod tests {
-    use super::{lockfile_refused, relative_inside};
+    use super::{cargo_error, killed_targets, lockfile_refused, relative_inside};
+
+    #[test]
+    fn the_reason_does_not_depend_on_which_build_script_failed_first() {
+        let failed = |name: &str| {
+            format!("error: failed to run custom build command for `{name} v0.1.0 (/w/{name})`\n")
+        };
+        let other = "error: could not compile `z` (lib) due to 1 previous error\n";
+        let wanted = cargo_error(&failed("x"));
+        assert!(wanted.is_some());
+        for order in [["x", "y"], ["y", "x"]] {
+            let said = format!("{other}{}", order.map(failed).concat());
+            let first = cargo_error(&said).and_then(|text| text.lines().next().map(str::to_owned));
+            assert_eq!(first, wanted, "{said}");
+        }
+        assert_eq!(cargo_error(other), None);
+    }
+
+    #[test]
+    fn a_compiler_was_killed_when_cargo_counts_no_error_or_names_a_cause() {
+        let said = "error: could not compile `a` (lib) due to 2 previous errors; 1 warning emitted\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `b` (lib test); 1 warning emitted\nerror: could not compile `c` (test \"t\") due to 1 previous error\n\nCaused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\nerror: could not compile `d` (lib)\n";
+        let killed: Vec<String> = killed_targets(said).into_iter().collect();
+        assert_eq!(killed, ["`b` (lib test)", "`c` (test \"t\")", "`d` (lib)"]);
+    }
 
     #[test]
     fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {
