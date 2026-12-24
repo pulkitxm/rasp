@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use ignore::{DirEntry, WalkBuilder, WalkState};
@@ -98,22 +97,24 @@ struct Seen {
     is_root: bool,
     is_hidden: bool,
     is_dir: bool,
+    is_left_out: bool,
     kind: Kind,
 }
 
 impl Seen {
-    fn of(entry: DirEntry) -> Self {
+    fn of(entry: &DirEntry, is_left_out: bool) -> Self {
         let file_type = entry.file_type();
         Self {
             is_root: entry.depth() == 0,
-            is_hidden: entry.depth() > 0 && is_hidden(&entry),
+            is_hidden: entry.depth() > 0 && is_hidden(entry),
+            is_left_out,
             is_dir: file_type.is_some_and(|kind| kind.is_dir()),
             kind: if file_type.is_some_and(|kind| kind.is_file()) {
                 Kind::File
             } else {
                 Kind::Unknown
             },
-            path: entry.into_path(),
+            path: entry.path().to_path_buf(),
         }
     }
 }
@@ -176,8 +177,8 @@ impl Tree {
         for dir in rest {
             _ = builder.add(dir);
         }
-        let left_out = Arc::new(AtomicBool::new(false));
-        let leaves_out = Arc::clone(&left_out);
+        let (send, receive) = mpsc::channel();
+        let left_out = send.clone();
         _ = builder.hidden(false).filter_entry(move |entry| {
             if entry.file_name() == ".git" {
                 return false;
@@ -186,22 +187,20 @@ impl Tree {
                 && entry.depth() > 0
                 && entry.file_type().is_some_and(|kind| kind.is_dir())
                 && engine::is_vendored(entry.path());
-            if is_left_out {
-                leaves_out.store(true, Ordering::Relaxed);
-            }
-            !is_left_out
+            !is_left_out || left_out.send(Ok(Seen::of(entry, true))).is_err()
         });
-        let (send, receive) = mpsc::channel();
         builder.build_parallel().run(|| {
             let send = send.clone();
-            Box::new(move |entry| match send.send(entry.map(Seen::of)) {
-                Ok(()) => WalkState::Continue,
-                Err(_) => WalkState::Quit,
-            })
+            Box::new(
+                move |entry| match send.send(entry.map(|entry| Seen::of(&entry, false))) {
+                    Ok(()) => WalkState::Continue,
+                    Err(_) => WalkState::Quit,
+                },
+            )
         });
         drop(send);
+        drop(builder);
         self.keep(receive.into_iter().collect());
-        self.is_certain &= !left_out.load(Ordering::Relaxed);
     }
 
     fn keep(&mut self, seen: Vec<Result<Seen, ignore::Error>>) {
@@ -209,6 +208,7 @@ impl Tree {
         let mut roots = HashSet::new();
         let mut hidden = HashSet::new();
         let mut code = Vec::new();
+        let mut left_out = Vec::new();
         for entry in seen {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -227,7 +227,9 @@ impl Tree {
             if languages.any() {
                 code.push((entry.path.clone(), languages));
             }
-            if !entry.is_dir {
+            if entry.is_left_out {
+                left_out.push(entry.path);
+            } else if !entry.is_dir {
                 self.files.push(Walked {
                     path: entry.path,
                     kind: entry.kind,
@@ -246,6 +248,12 @@ impl Tree {
             }
         }
         self.is_certain &= all == self.shown;
+        if self.is_certain && !self.shown.all() {
+            left_out.retain(|path| is_shown(path, &roots, &hidden));
+            if !left_out.is_empty() {
+                self.shown = self.shown.with(Languages::walk(&left_out));
+            }
+        }
     }
 
     pub(crate) fn files(&self) -> &[Walked] {
@@ -373,7 +381,7 @@ mod tests {
 
     #[test]
     fn one_walk_finds_what_a_walk_of_each_kind_finds() {
-        let trees: [&[(&str, &str)]; 11] = [
+        let trees: [&[(&str, &str)]; 16] = [
             &[],
             &[("a.ts", ""), ("b/c.ts", ""), ("b/d.sh", "")],
             &[("a.ts", ""), ("b/c.py", "")],
@@ -386,6 +394,23 @@ mod tests {
                 ("d.md", ""),
             ],
             &[("vendor/a.py", ""), ("b.py", ""), ("c.js", "")],
+            &[("vendor/a.md", ""), ("b/vendor/c.js", ""), ("d.py", "")],
+            &[("b/.c/vendor/a.py", ""), ("vendor/.d.py", ""), ("d.js", "")],
+            &[
+                ("vendor/a.py", ""),
+                ("b.js", ""),
+                (".gitignore", "vendor/*.py\n"),
+            ],
+            &[
+                ("vendor/.a.py", ""),
+                ("b.js", ""),
+                ("vendor/.gitignore", "!.a.py\n"),
+            ],
+            &[
+                ("external/vendor/a.py", ""),
+                ("b.js", ""),
+                (".ignore", "/external/vendor\n"),
+            ],
             &[("out/a.py", ""), ("b.ts", ""), (".gitignore", "out/\n")],
             &[("next.js/readme.md", ""), ("m.py/readme.md", "")],
             &[("a \u{e9}/b c.ts", ""), ("a \u{e9}/.x/b c.py", "")],
