@@ -1,15 +1,15 @@
 mod depends;
-mod displaced;
 mod findings;
+mod gate;
 mod handover;
 mod job;
 mod own;
 mod python_files;
 mod report;
-mod repository;
 mod runs;
 mod stop;
 mod tree;
+mod writers;
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -24,9 +24,9 @@ use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
 pub(crate) use self::handover::{expand, read};
 
-use self::displaced::Displaced;
 use self::findings::{Difference, Engine, Failure, Findings};
-use self::job::{InTime, Job, Known, Lint, Outcome, Running, Whole};
+use self::gate::Gate;
+use self::job::{InTime, Job, Known, Lint, Outcome, Running, Whole, Writer};
 use self::own::{Own, until_settled};
 use self::report::{Screen, Summary};
 use self::runs::{Answer, Runner, Target};
@@ -39,7 +39,7 @@ const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
-const LOOK_AT_GIT_AGAIN: Duration = Duration::from_millis(30);
+const LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
 const A_FEW: usize = 3;
 
 #[derive(Debug, Args)]
@@ -131,10 +131,10 @@ struct Session<'a> {
     send: Sender<Message>,
     waiting: VecDeque<Message>,
     held: Batch,
-    behind_git: Batch,
+    unwritten: BTreeSet<PathBuf>,
     again: Batch,
     again_at: Instant,
-    displaced: Arc<Mutex<Displaced>>,
+    gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
 }
@@ -200,10 +200,10 @@ impl<'a> Session<'a> {
             send,
             waiting: VecDeque::new(),
             held: Batch::default(),
-            behind_git: Batch::default(),
+            unwritten: BTreeSet::new(),
             again: Batch::default(),
             again_at: Instant::now(),
-            displaced: Arc::default(),
+            gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
         })
@@ -224,8 +224,7 @@ impl<'a> Session<'a> {
                 return Ok(End::Moved);
             }
             let Some(message) = self.next(receive)? else {
-                let behind = !self.behind_git.is_empty() && !repository::is_busy(&self.tree.root);
-                if behind && self.release(|session| &mut session.behind_git)? {
+                if self.write_what_waited()? {
                     return Ok(End::Moved);
                 }
                 self.start_job();
@@ -265,10 +264,8 @@ impl<'a> Session<'a> {
         if let Some(message) = self.waiting.pop_front() {
             return Ok(Some(message));
         }
-        let keeps = self.give_back();
         let wait = [
-            (!self.behind_git.is_empty()).then_some(LOOK_AT_GIT_AGAIN),
-            keeps.then_some(LOOK_AGAIN),
+            (!self.unwritten.is_empty()).then_some(LOOK_AT_THE_GATE),
             (!self.again.is_empty())
                 .then(|| self.again_at.saturating_duration_since(Instant::now())),
         ];
@@ -284,6 +281,7 @@ impl<'a> Session<'a> {
 
     fn look_again_later(&mut self) -> Result<()> {
         let unsettled = self.own().take_unsettled();
+        self.unwritten.extend(unsettled.later);
         for path in &unsettled.given_up {
             self.screen.say(&format!(
                 "{} keeps changing while it is fixed, so it is left as it is until the next save",
@@ -300,17 +298,17 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn give_back(&self) -> bool {
-        let own = self.own();
-        let mut displaced = self.displaced();
-        displaced.give_back(&own);
-        !displaced.is_empty()
-    }
-
-    fn displaced(&self) -> MutexGuard<'_, Displaced> {
-        self.displaced
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn write_what_waited(&mut self) -> Result<bool> {
+        let paths: BTreeSet<PathBuf> = self
+            .unwritten
+            .extract_if(.., |path| Gate::opens_for(path))
+            .collect();
+        for path in &paths {
+            self.tree.forget_content(path);
+        }
+        let mut batch = Batch::default();
+        batch.paths.extend(paths);
+        self.follow_batch(batch)
     }
 
     fn release(&mut self, held: impl Fn(&mut Self) -> &mut Batch) -> Result<bool> {
@@ -335,10 +333,6 @@ impl<'a> Session<'a> {
         }
         batch.paths.retain(|path| !self.again.paths.contains(path));
         if batch.is_empty() {
-            return Ok(false);
-        }
-        if self.args.writes() && repository::is_busy(&self.tree.root) {
-            self.behind_git.add(batch);
             return Ok(false);
         }
         if self.is_another_folder()? || self.has_moved(&batch)? {
@@ -632,22 +626,19 @@ impl<'a> Session<'a> {
         delta: &Delta,
         arrived: &BTreeSet<&PathBuf>,
     ) -> BTreeSet<PathBuf> {
-        let foreign: BTreeSet<PathBuf> = {
-            let own = self.own();
-            present
-                .iter()
-                .filter(|path| {
-                    delta.changed.contains(*path)
-                        || (self.tree.is_recent(path) && self.is_saved(path, arrived))
-                })
-                .filter(|path| !own.holds(path, self.tree.content(path)))
-                .cloned()
-                .collect()
-        };
-        if !self.args.writes() || foreign.is_empty() {
-            return foreign;
-        }
-        &foreign - &repository::as_git_has_them(&foreign)
+        let own = self.own();
+        present
+            .iter()
+            .filter(|path| {
+                delta.changed.contains(*path)
+                    || (self.tree.is_recent(path) && self.is_saved(path, arrived))
+            })
+            .filter(|path| {
+                let content = self.tree.content(path);
+                content.is_some() && !own.holds(path, content)
+            })
+            .cloned()
+            .collect()
     }
 
     fn is_saved(&self, path: &Path, arrived: &BTreeSet<&PathBuf>) -> bool {
@@ -657,6 +648,7 @@ impl<'a> Session<'a> {
     }
 
     fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
+        self.unwritten.retain(|path| !files.contains(path));
         let mut failed: Vec<Failure> = Vec::new();
         let args = self.args;
         let settled = until_settled(
@@ -670,10 +662,18 @@ impl<'a> Session<'a> {
                     .collect()
             },
             |session, files| {
-                session.displaced().keep(files);
-                let linted = depends::fixed_at_once(files);
-                failed = job::write(session.runner(), args, files, &linted)?;
-                Some(())
+                let mut writer = Writer::new(session.runner(), &session.gate);
+                if args.fix && args.runs(Engine::Check) {
+                    writer.fix(Engine::Check, files, |_| true)?;
+                }
+                if args.fix && args.runs(Engine::Lint) {
+                    writer.fix(Engine::Lint, files, depends::is_fixed_at_once)?;
+                }
+                if args.fmt {
+                    writer.format(files)?;
+                }
+                failed = writer.failed;
+                Some(writer.untouched)
             },
         )?;
         self.own().settle(settled);
@@ -703,7 +703,7 @@ impl<'a> Session<'a> {
             Known {
                 units: self.findings.units(),
                 own: Arc::clone(&self.own),
-                displaced: Arc::clone(&self.displaced),
+                gate: Arc::clone(&self.gate),
             },
             send,
         ));
@@ -746,7 +746,7 @@ impl<'a> Session<'a> {
         };
         running.cancel();
         drop(running.join());
-        _ = self.give_back();
+
         let left: Vec<Message> = self.waiting.drain(..).chain(receive.try_iter()).collect();
         if left.iter().any(|message| matches!(message, Message::Stop)) {
             drop(self.send.send(Message::Stop));
@@ -757,7 +757,7 @@ impl<'a> Session<'a> {
         self.running.is_none()
             && self.pending.is_empty()
             && self.held.is_empty()
-            && self.behind_git.is_empty()
+            && self.unwritten.is_empty()
             && self.again.is_empty()
             && !self
                 .waiting

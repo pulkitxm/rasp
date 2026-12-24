@@ -105,7 +105,7 @@ const guide: CommandGuide = {
         "`--fix` and `--fmt` rewrite only files whose text you change while rasp watches, never the rest of the project, not the files that a changed ignore file brings back, and not a file that you only move or rename. A file that rasp wrote itself does not start another fix.",
         "Files that git writes, as in a branch switch, a merge or a rebase, are checked but not rewritten: rasp leaves a file alone when its text is what the git index holds, and waits while git holds `index.lock`.",
         "You can keep saving while rasp fixes a file. When the file on disk is no longer the text that rasp read, rasp leaves your version in place and starts again with it.",
-        "A program may still be writing a file when rasp fixes it. rasp keeps the file it replaced open for 30 seconds, and when more text arrives in it, puts the whole text back and fixes that. A program that goes on writing to the same open file after a longer pause loses that text, so leave such files, for example logs, out of the project or out of `--fmt`.",
+        "A program may still be writing a file when rasp fixes it. rasp keeps the file it replaced open for 30 seconds, and when more text arrives in it, puts the whole text back and fixes that. (On Windows a file that a program is still writing can usually not be replaced, and rasp says so.) A program that goes on writing to the same open file after a longer pause loses that text, so leave such files, for example logs, out of the project or out of `--fmt`.",
       ],
     },
     {

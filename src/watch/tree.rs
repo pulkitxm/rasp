@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
-use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
+use notify_debouncer_mini::notify::RecursiveMode;
 use notify_debouncer_mini::{
     Config as Debounce, DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer_opt,
 };
@@ -14,6 +14,7 @@ use rayon::prelude::*;
 use super::depends;
 use super::own::Text;
 use super::python_files::PythonFiles;
+use super::writers::Listening;
 use crate::config::Config;
 use crate::engine;
 
@@ -40,27 +41,49 @@ struct Known {
     content: Option<u128>,
 }
 
-#[cfg(unix)]
 pub(super) fn stamp(path: &Path) -> Option<Stamp> {
+    std::fs::metadata(path).ok().map(|meta| stamp_of(&meta))
+}
+
+#[cfg(unix)]
+fn stamp_of(meta: &std::fs::Metadata) -> Stamp {
     use std::os::unix::fs::MetadataExt as _;
-    let meta = std::fs::metadata(path).ok()?;
-    Some(Stamp {
+    Stamp {
         len: meta.len(),
         modified: meta.modified().ok(),
         changed: Some((meta.ctime(), meta.ctime_nsec())),
         file: Some((meta.dev(), meta.ino())),
-    })
+    }
 }
 
 #[cfg(not(unix))]
-pub(super) fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some(Stamp {
+fn stamp_of(meta: &std::fs::Metadata) -> Stamp {
+    Stamp {
         len: meta.len(),
         modified: meta.modified().ok(),
         changed: None,
         file: None,
-    })
+    }
+}
+
+#[cfg(unix)]
+fn outputs() -> Vec<Stamp> {
+    use std::os::fd::AsFd as _;
+    let (out, err) = (std::io::stdout(), std::io::stderr());
+    [out.as_fd(), err.as_fd()]
+        .into_iter()
+        .filter_map(|output| {
+            let file = std::fs::File::from(output.try_clone_to_owned().ok()?);
+            file.metadata().ok()
+        })
+        .filter(std::fs::Metadata::is_file)
+        .map(|meta| stamp_of(&meta))
+        .collect()
+}
+
+#[cfg(not(unix))]
+const fn outputs() -> Vec<Stamp> {
+    Vec::new()
 }
 
 impl Known {
@@ -154,9 +177,10 @@ pub(super) struct Tree {
     ignored: BTreeMap<PathBuf, Known>,
     printed: VecDeque<String>,
     outputs: BTreeSet<PathBuf>,
+    output: Vec<Stamp>,
     new_outputs: Vec<PathBuf>,
     folders: BTreeSet<PathBuf>,
-    debouncer: Debouncer<RecommendedWatcher>,
+    debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
 }
 
@@ -185,7 +209,9 @@ fn folders_above(root: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
     let above: BTreeSet<PathBuf> = starts
         .iter()
         .flat_map(|start| start.ancestors().skip(1))
-        .filter(|folder| EACH_FOLDER || folder.starts_with(top) || holds_a_config(folder))
+        .filter(|folder| {
+            cfg!(not(target_os = "macos")) || folder.starts_with(top) || holds_a_config(folder)
+        })
         .map(Path::to_path_buf)
         .collect();
     above
@@ -274,6 +300,7 @@ impl Tree {
             ignored: BTreeMap::new(),
             printed: VecDeque::new(),
             outputs: BTreeSet::new(),
+            output: outputs(),
             new_outputs: Vec::new(),
             folders: BTreeSet::new(),
             debouncer,
@@ -408,6 +435,9 @@ impl Tree {
                 self.drop_folders(path);
             }
         }
+        let mut outputs = std::mem::take(&mut self.outputs);
+        outputs.retain(|path| !paths.contains(path) || self.holds_what_was_printed(path));
+        self.outputs = outputs;
         let within = if everything { &[][..] } else { &paths };
         let present: BTreeSet<PathBuf> = self.list(within)?.into_iter().collect();
         let removed: BTreeSet<PathBuf> = if everything {
@@ -489,6 +519,11 @@ impl Tree {
     }
 
     fn holds_what_was_printed(&self, file: &Path) -> bool {
+        if !self.output.is_empty()
+            && stamp(file).is_some_and(|stamp| self.output.iter().any(|out| out.file == stamp.file))
+        {
+            return true;
+        }
         if self.printed.is_empty() {
             return false;
         }

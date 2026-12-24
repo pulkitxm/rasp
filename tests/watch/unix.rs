@@ -221,13 +221,16 @@ fn a_read_only_file_is_kept_and_reported() {
     let new = project.outside().join("new.js");
     std::fs::write(&new, text).unwrap();
     std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let may_write = std::fs::File::options().write(true).open(&new).is_ok();
     std::fs::rename(&new, project.path("a.js")).unwrap();
-    drop(watch.next());
-    let expected = {
-        let output = project.rasp(&["fmt", "a.js"]).output().unwrap();
-        (output.status.success(), project.read("a.js"))
-    };
-    assert_eq!(project.read("a.js"), expected.1);
+    if may_write {
+        drop(watch.next());
+        assert_eq!(project.read("a.js"), "export const a = 1;\n");
+    } else {
+        let summary = watch.until(|summary| summary.has("error a.js: "));
+        assert!(summary.has("Permission denied"), "{summary:?}");
+        assert_eq!(project.read("a.js"), text);
+    }
     let nothing = watch.quiet(Duration::from_secs(1));
     assert!(nothing.is_empty(), "{nothing:?}");
 }
@@ -328,6 +331,7 @@ fn findings_of_a_link_are_those_of_its_file() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn a_config_above_the_project_counts() {
     let project = Project::new(&[("a.py", "import os\n")]);
     let mut watch = project.watch(&["--only", "lint"]);

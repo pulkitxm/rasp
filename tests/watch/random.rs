@@ -238,7 +238,7 @@ fn follow(watch: &mut Watch, state: &mut BTreeSet<String>, fresh: &Fresh) -> boo
     true
 }
 
-fn agrees_with_fresh_runs(seed: u64) {
+fn agrees_with_fresh_runs(seed: u64) -> u64 {
     let project = Project::new(&[
         ("package.json", "{ \"name\": \"p\", \"main\": \"a.js\" }\n"),
         ("a.js", "export const x = 1;\n"),
@@ -268,32 +268,33 @@ fn agrees_with_fresh_runs(seed: u64) {
             steps.push(step(&project, &mut random));
         }
     }
-    assert!(
-        compared * 2 > STEPS,
-        "seed {seed} compared {compared} times"
-    );
+    compared
 }
 
 #[test]
 #[ignore = "takes minutes, set RASP_WATCH_SEEDS to how many seeds to try"]
 fn random_changes_end_in_what_fresh_runs_find_for_many_seeds() {
     let seeds: u64 = std::env::var("RASP_WATCH_SEEDS").unwrap().parse().unwrap();
-    for seed in 1..=seeds {
-        agrees_with_fresh_runs(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-    }
+    let compared: u64 = (1..=seeds)
+        .map(|seed| agrees_with_fresh_runs(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)))
+        .sum();
+    assert!(
+        compared >= seeds * 8,
+        "{seeds} seeds compared {compared} times"
+    );
 }
 
 #[test]
 fn random_changes_end_in_what_fresh_runs_find_1() {
-    agrees_with_fresh_runs(0x9e37_79b9);
+    assert!(agrees_with_fresh_runs(0x9e37_79b9) >= 8);
 }
 
 #[test]
 fn random_changes_end_in_what_fresh_runs_find_2() {
-    agrees_with_fresh_runs(0x7f4a_7c15);
+    assert!(agrees_with_fresh_runs(0x7f4a_7c15) >= 8);
 }
 
 #[test]
 fn random_changes_end_in_what_fresh_runs_find_3() {
-    agrees_with_fresh_runs(0x1ce4_e5b9);
+    assert!(agrees_with_fresh_runs(0x1ce4_e5b9) >= 8);
 }

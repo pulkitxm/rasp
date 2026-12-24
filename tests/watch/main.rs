@@ -409,7 +409,8 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
 
     let project = Project::new(&[("b.js", "export const b = 1;\n")]);
     let mut watch = ready(&project, &["--fix", "--fmt", "--only", "check"]);
-    for pause in [5, 40, 120, 500] {
+    let longest = if cfg!(target_os = "linux") { 900 } else { 120 };
+    for pause in [5, 40, 120, longest] {
         let mut file = std::fs::File::create(project.path("a.js")).unwrap();
         for part in 0..4 {
             writeln!(file, "export   const p{pause}_{part}={part}").unwrap();
@@ -417,17 +418,55 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
         }
         drop(file);
         let wanted = [0, 1, 2, 3].map(|part| format!("export const p{pause}_{part} = {part};\n"));
-        let wanted = wanted.concat();
-        let end = std::time::Instant::now() + Duration::from_secs(20);
-        while project.read("a.js") != wanted {
-            assert!(
-                std::time::Instant::now() < end,
-                "{pause} {}\n{}",
-                project.read("a.js"),
-                watch.seen.join("\n")
-            );
-            std::thread::sleep(Duration::from_millis(20));
+        until_it_reads(&project, &mut watch, "a.js", &wanted.concat());
+        drop(watch.quiet(SILENCE));
+    }
+}
+
+fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while project.read(name) != wanted {
+        if std::time::Instant::now() > end {
+            drop(watch.quiet(SILENCE));
+            panic!("{}\n{}", project.read(name), watch.seen.join("\n"));
         }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_file_that_was_renamed_is_never_put_over_its_successor() {
+    let project = Project::new(&[("b.js", "export const b = 1;\n")]);
+    let mut watch = ready(&project, &["--fix", "--fmt", "--only", "check"]);
+    project.write("a.js", "export const a = 1;\n");
+    drop(watch.next());
+    project.rename("a.js", "c.js");
+    let new = "export const important = 1;\n";
+    project.write("a.js", new);
+    drop(watch.quiet(SILENCE));
+    project.write_in_place("c.js", "export  const c = 2;\n");
+    until_it_reads(&project, &mut watch, "c.js", "export const c = 2;\n");
+    drop(watch.quiet(SILENCE));
+    assert_eq!(project.read("a.js"), new);
+}
+
+#[test]
+fn files_are_checked_and_not_written_while_git_works() {
+    let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    project.git(&["init", "-q"]);
+    std::fs::create_dir_all(project.path("sub/.git")).unwrap();
+    let mut watch = ready(&project, &["--fmt", "--only", "check"]);
+    for (lock, name) in [(".git", "a.js"), ("sub/.git", "sub/b.js")] {
+        let lock = project.path(lock).join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        project.write(name, "debugger;\nlet  x;\n");
+        let found = format!("{name}:1:1");
+        drop(watch.until(|summary| summary.names(&found)));
+        drop(watch.quiet(SILENCE));
+        assert_eq!(project.read(name), "debugger;\nlet  x;\n");
+        std::fs::remove_file(lock).unwrap();
+        until_it_reads(&project, &mut watch, name, "debugger;\nlet x;\n");
         drop(watch.quiet(SILENCE));
     }
 }
@@ -448,6 +487,8 @@ fn a_file_that_holds_its_own_output_is_not_watched() {
     assert!(watch.seen.iter().any(|line| line.contains("out.log holds")));
     project.write("a.js", "export const a = 1;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+    project.write("out.log", "<<<<<<< a\n=======\n>>>>>>> b\n");
+    drop(watch.until(|summary| summary.names("out.log:1:1")));
 }
 
 #[test]
@@ -517,15 +558,7 @@ fn a_file_that_is_saved_twice_with_the_same_text_is_formatted() {
             std::thread::sleep(Duration::from_millis(15 + round * 4));
         }
         let wanted = format!("let a{round};\n");
-        let end = std::time::Instant::now() + Duration::from_secs(20);
-        while project.read("a.js") != wanted {
-            assert!(
-                std::time::Instant::now() < end,
-                "{round}\n{}",
-                watch.quiet(SILENCE).len()
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        until_it_reads(&project, &mut watch, "a.js", &wanted);
     }
 }
 

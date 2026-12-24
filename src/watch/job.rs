@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::displaced::Displaced;
 use super::findings::{Covered, Engine, Failure};
+use super::gate::{Gate, Untouched};
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
@@ -38,7 +38,7 @@ pub(super) enum Whole {
 pub(super) struct Known {
     pub(super) units: BTreeSet<String>,
     pub(super) own: Arc<Mutex<Own>>,
-    pub(super) displaced: Arc<Mutex<Displaced>>,
+    pub(super) gate: Arc<Gate>,
 }
 
 #[derive(Debug)]
@@ -164,7 +164,7 @@ struct Work {
     python: Arc<PythonFiles>,
     fmt: bool,
     own: Arc<Mutex<Own>>,
-    displaced: Arc<Mutex<Displaced>>,
+    gate: Arc<Gate>,
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
     fixing: BTreeSet<PathBuf>,
@@ -204,7 +204,7 @@ impl Running {
             python: Arc::clone(&watched.python),
             fmt: args.fmt,
             own: known.own,
-            displaced: known.displaced,
+            gate: known.gate,
             cancelled: Arc::clone(&cancelled),
             gives_way: Arc::clone(&gives_way),
             fixing: fixing.clone(),
@@ -275,43 +275,63 @@ fn side_by_side(
     })
 }
 
-pub(super) fn write(
-    runner: Runner<'_>,
-    args: &WatchArgs,
-    files: &BTreeSet<PathBuf>,
-    linted: &BTreeSet<PathBuf>,
-) -> Option<Vec<Failure>> {
-    let mut failed = Vec::new();
-    if args.fix && args.runs(Engine::Check) {
-        failed.extend(
-            runner
-                .report(Engine::Check, Target::Files(files), true)?
-                .failed,
-        );
-    }
-    if args.fix && args.runs(Engine::Lint) && !linted.is_empty() {
-        failed.extend(
-            runner
-                .report(Engine::Lint, Target::Files(linted), true)?
-                .failed,
-        );
-    }
-    if args.fmt {
-        failed.extend(format(runner, files)?);
-    }
-    Some(failed)
+pub(super) struct Writer<'a> {
+    pub(super) runner: Runner<'a>,
+    pub(super) gate: &'a Gate,
+    pub(super) failed: Vec<Failure>,
+    pub(super) untouched: Untouched,
 }
 
-fn format(runner: Runner<'_>, files: &BTreeSet<PathBuf>) -> Option<Vec<Failure>> {
-    let formatted: BTreeSet<PathBuf> = files
-        .iter()
-        .filter(|file| crate::cli::is_formattable(file))
-        .cloned()
-        .collect();
-    if formatted.is_empty() {
-        return Some(Vec::new());
+impl<'a> Writer<'a> {
+    pub(super) fn new(runner: Runner<'a>, gate: &'a Gate) -> Self {
+        Self {
+            runner,
+            gate,
+            failed: Vec::new(),
+            untouched: Untouched::default(),
+        }
     }
-    runner.format(&formatted)
+
+    fn open(
+        &mut self,
+        files: &BTreeSet<PathBuf>,
+        is_for: impl Fn(&Path) -> bool,
+    ) -> Option<BTreeSet<PathBuf>> {
+        let files: BTreeSet<PathBuf> = files
+            .iter()
+            .filter(|file| !self.untouched.holds(file) && is_for(file))
+            .cloned()
+            .collect();
+        if files.is_empty() {
+            return None;
+        }
+        let (now, untouched) = self.gate.open_for(&files);
+        self.untouched.later.extend(untouched.later);
+        self.untouched.by_git.extend(untouched.by_git);
+        (!now.is_empty()).then_some(now)
+    }
+
+    pub(super) fn fix(
+        &mut self,
+        engine: Engine,
+        files: &BTreeSet<PathBuf>,
+        is_for: impl Fn(&Path) -> bool,
+    ) -> Option<()> {
+        if let Some(files) = self.open(files, is_for) {
+            let answer = self.runner.report(engine, Target::Files(&files), true)?;
+            self.gate.has_written(&files);
+            self.failed.extend(answer.failed);
+        }
+        Some(())
+    }
+
+    pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
+        if let Some(files) = self.open(files, crate::cli::is_formattable) {
+            self.failed.extend(self.runner.format(&files)?);
+            self.gate.has_written(&files);
+        }
+        Some(())
+    }
 }
 
 impl Work {
@@ -452,18 +472,13 @@ impl Work {
             &self.fixing,
             |(), files| texts(files),
             |(), files| {
-                self.displaced
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .keep(files);
-                let runner = self.writer();
-                failed = runner
-                    .report(Engine::Lint, Target::Files(files), true)?
-                    .failed;
+                let mut writer = Writer::new(self.writer(), &self.gate);
+                writer.fix(Engine::Lint, files, |_| true)?;
                 if self.fmt {
-                    failed.extend(format(runner, files)?);
+                    writer.format(files)?;
                 }
-                Some(())
+                failed = writer.failed;
+                Some(writer.untouched)
             },
         )?;
         self.own

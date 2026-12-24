@@ -224,10 +224,15 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
 
 fn import_names(path: &Path) -> Vec<String> {
     let of = |path: &Path| Some(path.file_stem()?.to_string_lossy().into_owned());
-    let folder = path
-        .parent()
-        .filter(|_| of(path).is_some_and(|stem| stem == "index"));
-    folder.map_or_else(|| of(path), of).into_iter().collect()
+    let ended = |name: &str| ["'", "\"", "`", ".", "/index"].map(|end| format!("/{name}{end}"));
+    let Some(stem) = of(path) else {
+        return Vec::new();
+    };
+    let stem = stem.strip_suffix(".d").unwrap_or(&stem);
+    let folder = path.parent().filter(|_| stem == "index").and_then(of);
+    let mut names = ended(stem).to_vec();
+    names.extend(folder.iter().flat_map(|folder| ended(folder)));
+    names
 }
 
 fn mentioning_in_turn(files: &[&PathBuf], start: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
@@ -376,12 +381,8 @@ pub(super) fn is_linted(path: &Path) -> bool {
     language(path).is_some()
 }
 
-pub(super) fn fixed_at_once(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter(|file| language(file).is_some_and(is_built_in))
-        .cloned()
-        .collect()
+pub(super) fn is_fixed_at_once(file: &Path) -> bool {
+    language(file).is_some_and(is_built_in)
 }
 
 pub(super) fn fixed_later(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {

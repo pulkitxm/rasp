@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::gate::Untouched;
 use super::tree::Stamp;
 
 const MOST_ROUNDS: usize = 5;
@@ -29,12 +30,14 @@ pub(super) struct Unsettled {
     pub(super) again: BTreeSet<PathBuf>,
     pub(super) pause: Duration,
     pub(super) given_up: BTreeSet<PathBuf>,
+    pub(super) later: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Settled {
     texts: Texts,
     left: BTreeSet<PathBuf>,
+    later: BTreeSet<PathBuf>,
     rounds: BTreeMap<PathBuf, Vec<Text>>,
 }
 
@@ -42,7 +45,7 @@ pub(super) fn until_settled<State>(
     state: &mut State,
     files: &BTreeSet<PathBuf>,
     mut read: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Texts,
-    mut write: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Option<()>,
+    mut write: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Option<Untouched>,
 ) -> Option<Settled> {
     let mut settled = Settled {
         texts: read(state, files),
@@ -51,7 +54,10 @@ pub(super) fn until_settled<State>(
     };
     let mut rewritten = BTreeSet::new();
     for _ in 0..MOST_ROUNDS {
-        write(state, &settled.left)?;
+        let untouched = write(state, &settled.left)?;
+        settled.texts.retain(|path, _| !untouched.holds(path));
+        settled.left.retain(|path| !untouched.holds(path));
+        settled.later.extend(untouched.later);
         let now = read(state, &settled.left);
         settled.left.clear();
         for (path, text) in now {
@@ -101,6 +107,7 @@ impl Own {
     }
 
     pub(super) fn settle(&mut self, mut settled: Settled) {
+        self.unsettled.later.extend(settled.later);
         for (path, text) in settled.texts {
             if settled.left.contains(&path) {
                 let rounds = self.tries.entry(path.clone()).or_default();
@@ -175,7 +182,7 @@ mod tests {
                     if let Some(text) = saves.pop_front() {
                         self.save(text);
                     }
-                    Some(())
+                    Some(Untouched::default())
                 },
             );
             (rounds, settled.unwrap())
@@ -207,6 +214,34 @@ mod tests {
         let same = ["a"; 9];
         let (rounds, settled) = file.settle(&same, str::to_owned);
         assert_eq!((rounds, settled.left.len()), (2, 0));
+    }
+
+    #[test]
+    fn a_file_that_may_not_be_written_now_is_not_our_own() {
+        let file = File::new();
+        file.save("a ");
+        let files = BTreeSet::from([file.path.clone()]);
+        for is_later in [true, false] {
+            let settled = until_settled(
+                &mut (),
+                &files,
+                |(), files| texts(files),
+                |(), files| {
+                    let (later, by_git) = if is_later {
+                        (files.clone(), BTreeSet::new())
+                    } else {
+                        (BTreeSet::new(), files.clone())
+                    };
+                    Some(Untouched { later, by_git })
+                },
+            );
+            let mut own = Own::default();
+            own.settle(settled.unwrap());
+            assert!(!own.holds(&file.path, Some(crate::cache::content(b"a "))));
+            let unsettled = own.take_unsettled();
+            assert_eq!(unsettled.later.contains(&file.path), is_later);
+            assert!(unsettled.again.is_empty());
+        }
     }
 
     fn tries(own: &mut Own, file: &File, mut next: impl FnMut(&str) -> String) -> Vec<u128> {

@@ -110,6 +110,9 @@ impl Project {
             .current_dir(&self.root)
             .env("GIT_CONFIG_GLOBAL", self.dir.path().join("none"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
             .output()
             .unwrap();
         assert!(output.status.success(), "{args:?} {output:?}");
