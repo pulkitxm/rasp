@@ -159,13 +159,21 @@ fn code_end(dialect: Dialect, text: &str) -> Option<usize> {
                 None
             }
             b'`' => Some(template_end(bytes, at + 1, &mut open)?),
+            b'"' | b'\'' if dialect == Dialect::Astro && before == b'=' => {
+                let end = rest[1..].iter().position(|other| *other == byte)?;
+                Some(at + end + 2)
+            }
             b'"' | b'\'' => string_end(rest).map(|length| at + length),
             b'/' if rest.starts_with(b"//") => {
                 Some(at + rest.iter().position(|byte| *byte == b'\n')?)
             }
             b'/' if rest.starts_with(b"/*") => Some(at + 4 + text.get(at + 2..)?.find("*/")?),
             b'<' if dialect == Dialect::Astro && rest.starts_with(b"<!--") => {
-                Some(at + 7 + text.get(at + 4..)?.find("-->")?)
+                let after = text.get(at + 4..)?;
+                let end = after.find("-->");
+                let operand = before.is_ascii_alphanumeric() || matches!(before, b')' | b']');
+                end.filter(|end| !operand || !after[..*end].contains('}'))
+                    .map(|end| at + 7 + end)
             }
             b'/' if b"(,=:[!&|?{};+\n".contains(&before) => {
                 regex_end(rest).map(|length| at + length)
@@ -279,6 +287,10 @@ impl<'a> Reader<'a> {
                 let end = rest.find('>')?;
                 let declaration = self.take(end + 1);
                 self.pieces.push(Piece::Declaration(declaration));
+            } else if self.dialect == Dialect::Astro
+                && (rest.starts_with("<//") || rest.starts_with("</*"))
+            {
+                return None;
             } else if self.is_end_tag(rest) {
                 self.at += 2;
                 let after = self.rest();
@@ -457,7 +469,7 @@ impl<'a> Reader<'a> {
         let length = first + self.name_length(&['>', '/', '=']);
         self.at -= first;
         let name = self.take(length);
-        if name.contains('<') || expressions && name.contains(['{', '}', '=']) {
+        if expressions && name.contains(['<', '{', '}', '=']) {
             return None;
         }
         let after = self.rest().trim_start_matches(|c| self.is_blank(c));
@@ -643,11 +655,7 @@ impl Walk {
                 self.gap = false;
                 self.free = false;
             }
-            Piece::Text(text) => {
-                let after_comment =
-                    matches!(previous, Some(Piece::Comment(_) | Piece::Declaration(_)));
-                self.text(text, after_comment);
-            }
+            Piece::Text(text) => self.text(text),
             Piece::Code(text) => self.code(text.trim()),
             Piece::Comment(text) => {
                 let inner = text.trim();
@@ -679,12 +687,12 @@ impl Walk {
         Some(())
     }
 
-    fn text(&mut self, text: &str, after_comment: bool) {
+    fn text(&mut self, text: &str) {
         let astro = self.dialect == Dialect::Astro;
         let edge = |text: &str| !(text.is_empty() || astro && text.contains('\n'));
         let body = text.trim_start_matches(is_space);
         let start = &text[..text.len() - body.len()];
-        self.gap |= edge(start) || after_comment && !start.is_empty() && !body.is_empty();
+        self.gap |= edge(start);
         let trimmed = body.trim_end_matches(is_space);
         for word in trimmed.split(is_space).filter(|word| !word.is_empty()) {
             self.word(word);
