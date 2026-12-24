@@ -95,6 +95,53 @@ fn check_fails_for_a_page_with_template_code() {
     );
 }
 
+#[cfg(feature = "markup")]
+const BROKEN_PARTS: [(&str, &str); 3] = [
+    ("input.svelte", "<input {1a} />\n"),
+    ("script.svelte", "<script>\n  let a = ;\n</script>\n"),
+    (
+        "own dir/style.svelte",
+        "<style>\n  a { color: }}\n</style>\n",
+    ),
+];
+
+#[cfg(feature = "markup")]
+#[test]
+fn check_fails_for_a_svelte_file_with_code_that_does_not_parse() {
+    for (name, page) in BROKEN_PARTS {
+        check_fails_for(
+            &[(name, page.as_bytes())],
+            name,
+            "holds code that does not parse, so it was not checked",
+        );
+        let dir = project();
+        let (code, text) = piped(dir.path(), name, page.as_bytes());
+        assert_eq!(code, Some(2), "{name}: {text}");
+        assert!(text.contains("holds code that does not parse"), "{text}");
+    }
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn a_svelte_file_with_code_that_does_not_parse_is_formatted_around_it() {
+    let dir = project();
+    let page = b"<p   class='a'>b</p>\n<input {1a} />\n";
+    write(dir.path(), "a.svelte", page);
+    let (code, text) = piped(dir.path(), "a.svelte", page);
+    assert_eq!(code, Some(1), "{text}");
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a.svelte holds code"), "{text}");
+    let (code, text) = code_and_text(command(dir.path(), &["fmt"]));
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.svelte")).unwrap(),
+        "<p class=\"a\">b</p>\n<input {1a} />\n"
+    );
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(2), "{text}");
+}
+
 #[test]
 fn check_fails_for_a_file_over_the_size_limit() {
     let big = big_script();

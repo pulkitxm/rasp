@@ -361,8 +361,10 @@ enum Kept {
 
 const TEMPLATE: &str = "holds template code that a new layout could break";
 
+const PART: &str = "holds code that does not parse";
+
 fn part_note(path: &str) -> String {
-    format!("{path} holds code that does not parse, so that code stays as written")
+    format!("{path} {PART}, so that code stays as written")
 }
 
 #[cfg(test)]
@@ -678,14 +680,18 @@ pub(crate) fn format_file(
         (settled, left.get())
     })?;
     let settled = settled?;
-    match left {
-        Kept::Page if matches!(settled, Settled::Clean) => resolver.leave(rel, TEMPLATE),
-        Kept::Part => resolver.warn(part_note(rel)),
-        _ => {}
+    if left == Kept::Page && matches!(settled, Settled::Clean) {
+        resolver.leave(rel, TEMPLATE);
     }
-    Ok(Some(settled_text(
-        resolver, path, rel, text, settled, range,
-    )))
+    let formatted = settled_text(resolver, path, rel, text, settled, range);
+    if left == Kept::Part {
+        if formatted == text {
+            resolver.keep(PART, part_note(rel));
+        } else {
+            resolver.warn(part_note(rel));
+        }
+    }
+    Ok(Some(formatted))
 }
 
 fn formatted_range(
@@ -1183,7 +1189,13 @@ fn native(
         Ok(Settled::Clean) if left.get() == Kept::Page => (kept(rel, TEMPLATE, mode), None),
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode);
-            (outcome, (left.get() == Kept::Part).then(|| part_note(rel)))
+            if left.get() != Kept::Part {
+                (outcome, None)
+            } else if matches!(outcome, FileOutcome::Clean) && !mode.write {
+                (kept(rel, PART, mode), None)
+            } else {
+                (outcome, Some(part_note(rel)))
+            }
         }
         Err(error) => {
             let failed = Failed {

@@ -29,8 +29,12 @@ SKIPS = (
     re.compile(r"^warning: skipped (?P<path>.+?): (?P<reason>.+)$"),
     re.compile(r"^warning: (?P<path>.+?) (?P<reason>was left as it was: .+)$"),
     re.compile(
-        r"^warning: (?P<path>.+?) (?P<reason>(?:could not|contains|names|is) [^/\\]*)"
+        r"^warning: (?P<path>.+?) (?P<reason>(?:could not|contains|names|holds|is) [^/\\]*)"
         r", so it was left unformatted$"
+    ),
+    re.compile(
+        r"^warning: (?P<path>.+?) (?P<reason>holds code that does not parse)"
+        r", so that code stays as written$"
     ),
     re.compile(r"^failed (?P<path>.+?)  (?P<reason>.+)$"),
 )

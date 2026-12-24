@@ -458,15 +458,20 @@ impl Resolver {
     }
 
     pub(crate) fn leave(&self, rel: &str, reason: &str) {
+        self.keep(reason, super::stable::left(rel, reason));
+    }
+
+    pub(crate) fn keep(&self, reason: &str, note: String) {
         *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(super::stable::unchecked(reason));
-        self.warn(super::stable::left(rel, reason));
+        self.warn(note);
     }
 
     pub(crate) fn unsettled(&self, rel: &str) {
-        *self.left.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(super::stable::unchecked(&super::stable::never_settles()));
-        self.warn(super::stable::unsettled(rel));
+        self.keep(
+            &super::stable::never_settles(),
+            super::stable::unsettled(rel),
+        );
     }
 
     pub(crate) fn unchecked(&self) -> Option<String> {

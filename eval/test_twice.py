@@ -42,6 +42,8 @@ class Parsing(unittest.TestCase):
                 "warning: skipped: x.sh (shfmt used more than 4096 MiB of memory)",
                 "warning: a.sh was left as it was: its formatter still changes its own output after 16 runs",
                 "warning: src/my file.js could not be read as UTF-8 text, so it was left unformatted",
+                "warning: page.html holds template code that a new layout could break, so it was left unformatted",
+                "warning: App.svelte holds code that does not parse, so that code stays as written",
                 "failed c.go  gofmt: expected declaration",
                 "failed d.c  clang-format 23.1.8 could not be installed: offline",
                 "formatted ok.js  +1 -1",
@@ -50,12 +52,14 @@ class Parsing(unittest.TestCase):
         self.assertEqual(
             {(skip["path"], skip["kind"]) for skip in twice.skips(output)},
             {
+                ("App.svelte", "other"),
                 ("a.h", "time"),
                 ("a.sh", "other"),
                 ("b.h", "time"),
                 ("big.js", "size"),
                 ("c.go", "other"),
                 ("d.c", "tool"),
+                ("page.html", "other"),
                 ("src/my file.js", "other"),
                 ("x.sh", "memory"),
             },
