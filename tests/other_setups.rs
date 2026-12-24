@@ -347,11 +347,13 @@ fn a_priority_that_cannot_be_read_is_named() {
         ),
     ] {
         let (_dir, root) = project(&[engine, (name, build), ("A.java", "class A {}\n")]);
+        let official = "ran the official pmd for category/java/errorprone.xml; rasp reads the rules of a category from a rules file only";
         let expected: Vec<String> = setting
             .map(|setting| {
                 format!("the build sets `{setting}` for PMD in a way that rasp cannot read, so it is not followed")
             })
             .into_iter()
+            .chain((name == "build.gradle").then(|| official.to_owned()))
             .collect();
         assert_eq!(warnings(&rasp(&root, &["lint", "."])), expected, "{build}");
     }
