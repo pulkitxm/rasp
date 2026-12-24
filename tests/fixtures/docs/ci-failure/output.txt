@@ -8,5 +8,5 @@ summary
   style       failed   2ms
   test-black  skipped  skipped, style did not pass
   test-green  skipped  skipped, style did not pass
-✗ pipeline ci: 0 passed (0 cached), 1 failed, 2 skipped in 5ms
 run one again with `rasp ci --job style`
+✗ pipeline ci: 0 passed (0 cached), 1 failed, 2 skipped in 7ms

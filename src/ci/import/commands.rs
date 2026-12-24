@@ -100,6 +100,30 @@ pub(super) fn settings(env: &BTreeMap<String, String>) -> BTreeMap<String, Strin
         .collect()
 }
 
+pub(super) fn only_shows(script: &str) -> bool {
+    let found = commands(script);
+    found.iter().all(|command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        let asks_version = command.words.len() == 2
+            && command.words.last().is_some_and(|word| {
+                matches!(
+                    word.as_str(),
+                    "--version" | "-v" | "-V" | "version" | "-version"
+                )
+            });
+        command.writes.is_empty()
+            && (asks_version || matches!(name, "echo" | "pwd" | "ls" | "date" | "uname"))
+    }) && !script.contains("<<")
+}
+
+pub(super) fn installs_midway(script: &str) -> bool {
+    script
+        .lines()
+        .flat_map(|line| line.split("&&"))
+        .filter_map(install)
+        .any(|install| !matches!(install.family, "python" | "go" | "cargo"))
+}
+
 pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     let mut installs = Vec::new();
     let is_plain = step.env.is_empty()
@@ -110,6 +134,7 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
         return (installs, Some(step));
     }
     let mut rest: Vec<&str> = step.run.lines().collect();
+    let mut held: Vec<&str> = Vec::new();
     while let Some(first) = rest.first() {
         if first.trim().is_empty() {
             _ = rest.remove(0);
@@ -119,6 +144,8 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
                 ..found
             });
             _ = rest.remove(0);
+        } else if only_shows(first) && !first.trim_end().ends_with('\\') {
+            held.push(rest.remove(0));
         } else {
             break;
         }
@@ -126,7 +153,8 @@ pub(super) fn split_installs(step: Step) -> (Vec<Install>, Option<Step>) {
     if installs.is_empty() {
         return (installs, Some(step));
     }
-    let run = rest.join("\n");
+    held.extend(rest);
+    let run = held.join("\n");
     let left = (!run.trim().is_empty()).then(|| Step {
         run,
         name: step.name.clone(),
@@ -172,17 +200,7 @@ pub(super) fn writes(script: &str) -> bool {
         })
 }
 
-pub(super) fn reads_git(script: &str) -> bool {
-    commands(script)
-        .iter()
-        .map(|command| &command.words)
-        .any(|words| {
-            words.first().is_some_and(|word| program(word) == "git")
-                && !words.iter().any(|word| word == "submodule")
-        })
-}
-
-pub(super) fn depends_on_the_day(script: &str) -> bool {
+pub(super) fn is_dated(words: &[String]) -> bool {
     const FRESH: &[&str] = &[
         "audit",
         "outdated",
@@ -195,13 +213,9 @@ pub(super) fn depends_on_the_day(script: &str) -> bool {
         "trivy",
         "grype",
     ];
-    commands(script)
-        .iter()
-        .flat_map(|command| &command.words)
-        .any(|word| {
-            word.split([':', '-']).any(|part| FRESH.contains(&part))
-                || FRESH.contains(&word.as_str())
-        })
+    words.iter().any(|word| {
+        word.split([':', '-']).any(|part| FRESH.contains(&part)) || FRESH.contains(&word.as_str())
+    })
 }
 
 #[cfg(test)]

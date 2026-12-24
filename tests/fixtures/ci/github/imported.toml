@@ -30,6 +30,8 @@ npm run lint -- --max-warnings 0
 [tasks.build]
 source = ".github/workflows/ci.yml#build"
 deps = ["npm-ci-web", "ci-lint"]
+outputs = ["web/dist"]
+cache = true
 env = { CI = "true", ORCHARD_ENV = "test" }
 shell = "bash"
 run = '''
@@ -62,7 +64,7 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test
 )
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do
   case "${line%%=*}" in
     '') ;;
     *'<<'*)
@@ -110,7 +112,7 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test
 )
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do
   case "${line%%=*}" in
     '') ;;
     *'<<'*)
@@ -158,7 +160,7 @@ export DATA="$RASP_ROOT/data dir"
 echo "ROUND=2" >> "$GITHUB_ENV"
 cargo test --all-features
 )
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do
   case "${line%%=*}" in
     '') ;;
     *'<<'*)

@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 
 use super::{Imported, Origin};
-use crate::ci::settings::{Change, File, leave_at_end, table};
+use crate::ci::settings::{Change, File, comment_lines, leave_at_end, table};
 use crate::config::Config;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
 
@@ -270,20 +270,12 @@ fn after_comments(comments: &str, text: &str) -> String {
     format!("{comments}{line}{text}")
 }
 
-fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
-    text.and_then(|text| text.as_str())
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with('#'))
-        .fold(String::new(), |all, line| all + line + "\n")
-}
-
 fn comments_of(item: &Item) -> String {
     let Some(table) = item.as_table() else {
         return String::new();
     };
     let mut found = comment_lines(table.decor().prefix());
+    found.push_str(&comment_lines(table.decor().suffix()));
     for (key, item) in table {
         let above = table.key(key).and_then(|key| key.leaf_decor().prefix());
         found.push_str(&comment_lines(above));

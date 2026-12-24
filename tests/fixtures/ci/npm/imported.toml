@@ -40,7 +40,7 @@ run = "pnpm run test:unit"
 
 [tasks.test-types]
 source = "package.json#test:types"
-deps = ["pnpm-install"]
+deps = ["pnpm-install", "test-unit"]
 cache = true
 env = { CI = "true" }
 shell = "bash"

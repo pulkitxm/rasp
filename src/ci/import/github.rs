@@ -138,7 +138,7 @@ struct Environment {
 impl Environment {
     fn add(&mut self, value: Option<&Yaml>, scope: &mut Scope) {
         for (name, value) in yaml::entries(value) {
-            let Some(text) = yaml::scalar(value) else {
+            let Some(text) = yaml::scalar(value).filter(|_| is_name(&name)) else {
                 continue;
             };
             drop(self.known.remove(&name));
@@ -392,6 +392,10 @@ impl Reader<'_> {
     fn leg(&mut self, shown: &str, job: &Yaml, scope: &mut Scope, system: System) -> Result<Job> {
         let mut env = Environment::default();
         env.add(self.workflow.get("env"), scope);
+        let container = job
+            .get("container")
+            .and_then(|container| container.get("env"));
+        env.add(container, scope);
         env.add(job.get("env"), scope);
         let default = |key: &str| {
             [job, self.workflow]
@@ -540,7 +544,11 @@ impl Reader<'_> {
                 .entry(name.clone())
                 .or_insert_with(|| value.clone());
         }
-        if !built.steps.is_empty() {
+        let is_early = built
+            .steps
+            .iter()
+            .all(|step| step.lang != Lang::Python && commands::only_shows(&step.run));
+        if !is_early {
             built.steps.push(step);
             return;
         }
@@ -908,9 +916,14 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
         Some(other) => return Err(format!("runs in the shell {other}")),
     }
     if let Some(shell) = shell.filter(|shell| shell.contains("{0}")) {
-        found.is_loose = !shell
-            .split_whitespace()
-            .any(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('e'));
+        let has = |flag: char, name: &str| {
+            shell.split_whitespace().any(|word| {
+                word == name
+                    || word.starts_with('-') && !word.starts_with("--") && word.contains(flag)
+            })
+        };
+        found.is_loose = !has('e', "errexit");
+        found.refuses_unset = has('u', "nounset");
         if found.lang == Lang::Bash && !shell.contains("pipefail") {
             found.lang = Lang::Shell;
         }

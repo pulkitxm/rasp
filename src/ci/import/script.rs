@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::hooks::run::quote;
@@ -47,6 +47,7 @@ pub(super) struct Step {
     pub(super) lang: Lang,
     pub(super) may_fail: bool,
     pub(super) is_loose: bool,
+    pub(super) refuses_unset: bool,
     pub(super) only_on: Option<(System, bool)>,
 }
 
@@ -75,6 +76,7 @@ impl Step {
             && self.lang == Lang::Shell
             && !self.may_fail
             && !self.is_loose
+            && !self.refuses_unset
             && self.only_on.is_none()
     }
 
@@ -109,6 +111,12 @@ const PROVIDED: &[(&str, &str)] = &[
 const HOST_ONLY: &[&str] = &["GITHUB_", "RUNNER_", "ACTIONS_", "CI_"];
 
 pub(super) fn host_variable(step: &Step) -> Option<String> {
+    let assigned: BTreeSet<&str> = step
+        .run
+        .split([' ', '\t', '\n', ';'])
+        .filter_map(|word| word.split_once('='))
+        .map(|(name, _)| name)
+        .collect();
     let texts = std::iter::once(&step.run).chain(step.env.values());
     for text in texts {
         for (at, _) in text.match_indices('$') {
@@ -122,19 +130,16 @@ pub(super) fn host_variable(step: &Step) -> Option<String> {
             let is_known = matches!(name.as_str(), "GITHUB_ENV" | "GITHUB_PATH")
                 || PROVIDED.iter().any(|(known, _)| *known == name);
             let is_host = HOST_ONLY.iter().any(|prefix| name.starts_with(prefix));
-            if is_host && !is_known && !step.env.contains_key(&name) && !assigns(&step.run, &name) {
+            if is_host
+                && !is_known
+                && !step.env.contains_key(&name)
+                && !assigned.contains(name.as_str())
+            {
                 return Some(name);
             }
         }
     }
     None
-}
-
-fn assigns(script: &str, name: &str) -> bool {
-    let assignment = format!("{name}=");
-    script
-        .split([' ', '\t', '\n', ';'])
-        .any(|word| word.starts_with(&assignment))
 }
 
 fn heredoc_mark(body: &str) -> String {
@@ -159,7 +164,7 @@ fn body(step: &Step) -> String {
     run
 }
 
-const READS_ENV: &str = r#"while IFS= read -r line; do
+const READS_ENV: &str = r#"while IFS= read -r line || [ -n "$line" ]; do
   case "${line%%=*}" in
     '') ;;
     *'<<'*)
@@ -174,7 +179,7 @@ done < "$GITHUB_ENV"
 : > "$GITHUB_ENV"
 "#;
 
-const READS_PATH: &str = r#"while IFS= read -r line; do
+const READS_PATH: &str = r#"while IFS= read -r line || [ -n "$line" ]; do
   [ -z "$line" ] || export PATH="$line:$PATH"
 done < "$GITHUB_PATH"
 : > "$GITHUB_PATH"
@@ -198,6 +203,12 @@ fn block(step: &Step) -> String {
     }
     if step.lang == Lang::Bash {
         text.push_str("set -o pipefail\n");
+    }
+    if step.refuses_unset {
+        text.push_str("set -u\n");
+    }
+    if step.lang != Lang::Python && super::shell::commands(&step.run).is_empty() {
+        text.push_str(":\n");
     }
     for (name, value) in &step.env {
         _ = writeln!(text, "export {name}={}", value_word(value));

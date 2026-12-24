@@ -235,11 +235,11 @@ fn keeps_line_endings_the_byte_order_mark_and_a_missing_final_newline() {
     write(
         root,
         "rasp.toml",
-        "\u{feff}# caf\u{e9}\r\n[files]\r\nexclude = [\"vendor/**\"]",
+        "\u{feff}# jos\u{e9}\r\n[files]\r\nexclude = [\"vendor/**\"]",
     );
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
-    assert!(config.starts_with("\u{feff}# caf\u{e9}\r\n"), "{config:?}");
+    assert!(config.starts_with("\u{feff}# jos\u{e9}\r\n"), "{config:?}");
     assert_eq!(
         config.matches('\n').count(),
         config.matches("\r\n").count(),
@@ -308,8 +308,8 @@ fn imports_from_a_folder_inside_the_project() {
     let dir = project(".");
     let root = dir.path();
     write(root, CI, WORKFLOW);
-    write(root, "packages/caf\u{e9}/note.txt", "x");
-    drop(ok(&root.join("packages/caf\u{e9}"), &["ci", "import"]));
+    write(root, "packages/jos\u{e9}/note.txt", "x");
+    drop(ok(&root.join("packages/jos\u{e9}"), &["ci", "import"]));
     assert!(
         root.join("rasp.toml").exists(),
         "at the root of the project"
@@ -734,4 +734,128 @@ fn gitlab_conditions_with_several_parts_are_read_whole() {
     let config = read(root, "rasp.toml");
     assert!(config.contains("either-ran"), "{config}");
     assert!(!config.contains("both-ran"), "{config}");
+}
+
+fn workflow(steps: &str) -> String {
+    format!("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n{steps}")
+}
+
+#[test]
+fn scripts_of_package_json_keep_their_order_and_their_hooks() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"scripts": {"ci": "npm run lint && npm run build && npm run test", "lint": "true", "build": "mkdir -p dist", "pretest": "exit 7", "test": "npm run one && npm run two", "one": "true", "two": "true"}}"#,
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(
+        config.contains("run = \"npm run test\""),
+        "with its hook: {config}"
+    );
+    assert!(
+        config.contains("deps = [\"npm-build\"]") || config.contains("deps = [\"build\"]"),
+        "after the build: {config}"
+    );
+}
+
+#[test]
+fn a_step_left_with_a_comment_is_valid() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        &workflow(
+            "      - run: |\n          # needed by the tests\n          sudo apt-get install -y libssl-dev\n      - run: '# nothing'\n        env:\n          A: b\n      - run: echo ran\n",
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let out = ok(root, &["ci", "--verbose"]);
+    assert!(out.contains("ran"), "{out}");
+}
+
+#[test]
+fn strict_shells_stay_strict() {
+    let dir = project(".");
+    let root = dir.path();
+    for (shell, run) in [
+        ("bash -euo pipefail {0}", "echo $NOT_SET_HERE"),
+        ("bash -o errexit {0}", "false; echo done"),
+    ] {
+        write(
+            root,
+            CI,
+            &workflow(&format!("      - run: {run}\n        shell: {shell}\n")),
+        );
+        drop(ok(root, &["ci", "import"]));
+        let out = rasp(root, &["ci"]);
+        assert_eq!(out.status.code(), Some(1), "{shell}: {}", text(&out.stdout));
+    }
+}
+
+#[test]
+fn a_variable_of_the_runner_only_blocks_the_lines_that_read_it() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "variables:\n  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n  FULL: x/$IMAGE_TAG\ntest:\n  script:\n    - echo run the tests\n    - echo build $FULL\nflaky:\n  script: [exit 3]\n  allow_failure:\n    exit_codes: 3\n",
+    );
+    let out = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("run the tests"), "{config}");
+    assert!(!config.contains("echo build"), "{config}");
+    assert!(
+        out.contains("CI_REGISTRY_IMAGE") || out.contains("CI_COMMIT_REF_SLUG"),
+        "{out}"
+    );
+    drop(ok(root, &["ci"]));
+}
+
+#[test]
+fn an_install_inside_a_job_never_runs_beside_the_shared_one() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"scripts": {"lint": "true", "test": "true"}}"#,
+    );
+    write(root, "package-lock.json", "{}");
+    let two = |steps: &str| {
+        format!(
+            "on: push\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {steps}\n      - run: npm ci\n      - run: npm run lint\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n      - run: npm test\n"
+        )
+    };
+    write(root, CI, &two("node --version"));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert_eq!(config.matches("npm ci").count(), 1, "shared: {config}");
+    write(root, CI, &two("./prepare.sh"));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("parallel = 1"), "{config}");
+}
+
+#[test]
+fn an_import_is_the_same_before_and_after_a_build() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, ".gitignore", "dist/\n");
+    write(
+        root,
+        CI,
+        &workflow(
+            "      - run: npm run build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n",
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let first = read(root, "rasp.toml");
+    std::fs::create_dir_all(root.join("dist")).unwrap();
+    drop(ok(root, &["ci", "import"]));
+    assert_eq!(read(root, "rasp.toml"), first);
 }

@@ -678,9 +678,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </ul>
   <p>
     Input files are found by walking the task directory. Files ignored by{" "}
-    <code>.gitignore</code> and other ignore files are skipped, as are{" "}
+    <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
-    <code>outputs</code>. Hidden files are included.
+    <code>outputs</code>. Hidden files are included. A pass is stored only when
+    the files are the same after the run as before it.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
@@ -755,6 +756,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>RASP_ROOT</code>
     </dt>
     <dd>The project root.</dd>
+    <dt>
+      <code>RASP_RUNNING</code>
+    </dt>
+    <dd>
+      Marks the pipelines that are running, so one that starts itself is
+      stopped.
+    </dd>
     <dt>
       <code>RASP_PACKAGE</code>, <code>RASP_PACKAGE_DIR</code>
     </dt>

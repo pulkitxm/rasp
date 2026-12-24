@@ -198,7 +198,9 @@ fn outputs<'a>(root: &Path, paths: impl Iterator<Item = &'a str>) -> (Vec<String
             && !base.contains("..")
             && !line.contains("${{")
             && base.split('/').any(|part| GENERATED.contains(&part))
-            && crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", base]);
+            && [base, &format!("{base}/")]
+                .iter()
+                .any(|path| crate::hooks::git::succeeds(root, &["check-ignore", "-q", "--", path]));
         if is_ours {
             if !found.iter().any(|known| known == relative) {
                 found.push(relative.to_owned());
@@ -276,6 +278,18 @@ fn in_dir(install: &Install) -> String {
     )
 }
 
+fn runs_own_scripts(root: &Path, prefix: &str) -> bool {
+    let package = std::fs::read_to_string(root.join(format!("{prefix}package.json")))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let scripts = package.as_ref().and_then(|package| package.get("scripts"));
+    scripts.is_some_and(|scripts| {
+        ["preinstall", "install", "postinstall", "prepare"]
+            .iter()
+            .any(|name| scripts.get(name).is_some())
+    })
+}
+
 fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>) {
     let prefix = install
         .dir
@@ -298,6 +312,10 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
     if !has(lock) {
         return (None, Vec::new());
     }
+    let made = vec![format!("{prefix}{made}")];
+    if program != "composer" && runs_own_scripts(root, &prefix) {
+        return (None, made);
+    }
     let manifests: &[&str] = if program == "composer" {
         &["composer.json"]
     } else {
@@ -319,7 +337,7 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
             .filter(|file| program != "composer" && has(file))
             .map(|file| format!("{prefix}{file}")),
     );
-    (Some(inputs), vec![format!("{prefix}{made}")])
+    (Some(inputs), made)
 }
 
 fn ancestors(jobs: &[Job], start: usize) -> BTreeSet<usize> {
@@ -344,6 +362,14 @@ fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
         .filter(|(_, job)| job.outside.is_none())
     {
         for step in &job.steps {
+            if commands::installs_midway(&step.run)
+                && let Some(other) = jobs.iter().find(|other| {
+                    other.source != job.source
+                        && other.installs.iter().any(|install| install.dir == step.dir)
+                })
+            {
+                return Some((job.name.clone(), other.name.clone()));
+            }
             if commands::writes(&step.run) {
                 let dir = step.dir.clone().unwrap_or_default();
                 let clash = writers.iter().find(|(other, used)| {
@@ -508,6 +534,29 @@ fn keep_own(found: &mut Found, own: &BTreeSet<String>) -> BTreeMap<String, Strin
     kept
 }
 
+fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
+    let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let missing: Vec<(String, String)> = found
+        .jobs
+        .iter()
+        .flat_map(|job| job.needs.iter().map(move |need| (job, need)))
+        .filter(|(_, need)| {
+            !own.contains_key(*need) && !found.jobs.iter().any(|other| other.source == **need)
+        })
+        .filter_map(|(job, need)| Some((job.name.clone(), need.split_once('#')?.1.to_owned())))
+        .collect();
+    for (name, need) in missing {
+        left.entry(need).or_default().push(name);
+    }
+    for (need, mut names) in left {
+        names.dedup();
+        found.note(format!(
+            "without {need}, which stays on hosted CI: {}",
+            names.join(", ")
+        ));
+    }
+}
+
 fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     one_install_per_folder(found);
@@ -529,20 +578,7 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
     if setups.iter().any(|setup| uses_pip(&setup.install)) {
         found.note("pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`");
     }
-    let left: BTreeSet<(String, String)> = found
-        .jobs
-        .iter()
-        .flat_map(|job| job.needs.iter().map(move |need| (job, need)))
-        .filter(|(_, need)| {
-            !own.contains_key(*need) && !found.jobs.iter().any(|other| other.source == **need)
-        })
-        .filter_map(|(job, need)| Some((job.name.clone(), need.split_once('#')?.1.to_owned())))
-        .collect();
-    for (name, need) in left {
-        found.note(format!(
-            "{name} runs without {need}, which stays on hosted CI"
-        ));
-    }
+    note_missing_needs(found, &own);
     let compares = |job: &Job| {
         job.steps
             .iter()
@@ -592,11 +628,13 @@ fn assemble(root: &Path, found: &mut Found, target: &merge::Target) -> Imported 
                 .filter(|(source, _)| job.needs.contains(source))
                 .map(|(_, name)| name.clone()),
         );
-        let scripts: Vec<&str> = job.steps.iter().map(|step| step.run.as_str()).collect();
         let is_stable = !job.uncached
-            && !scripts
-                .iter()
-                .any(|run| commands::depends_on_the_day(run) || commands::reads_git(run));
+            && !job.steps.iter().any(|step| {
+                risk::reads_more_than_files(
+                    &step.run,
+                    &risk::Project::at(root, step.dir.as_deref()),
+                )
+            });
         let mut env = job.env.clone();
         if job.steps.iter().any(runs_pip) {
             _ = env
@@ -642,8 +680,14 @@ fn search(root: &Path, origins: &[Origin]) -> Result<Found> {
     if !hosted.jobs.is_empty() {
         return Ok(hosted);
     }
+    let mut hosted = hosted;
     for origin in Origin::RUNNERS {
         let mut found = origin.find(root)?;
+        if found.jobs.is_empty() {
+            hosted.left_out.append(&mut found.left_out);
+            hosted.files.append(&mut found.files);
+            hosted.read.push(*origin);
+        }
         if !found.jobs.is_empty() {
             drop(found.left_out.splice(0..0, hosted.left_out));
             drop(found.notes.splice(0..0, hosted.notes));

@@ -123,7 +123,7 @@ fn a_failure_shows_its_output_and_how_to_run_it_again() {
 fn the_same_files_are_not_run_twice_even_across_a_commit() {
     let dir = shop();
     let root = dir.path();
-    write(root, "caf\u{e9} menu.txt", "tea\n");
+    write(root, "jos\u{e9} menu.txt", "tea\n");
     drop(exits(root, &["ci"], 0));
     assert_eq!(runs(root), 1, "first run");
     let out = exits(root, &["ci"], 0);
@@ -560,4 +560,66 @@ fn a_pipeline_of_many_tasks_can_start_them() {
     writeln!(config, "[pipelines.many]\ntasks = [{}]", names.join(", ")).unwrap();
     write(root, "rasp.toml", &config);
     drop(exits(root, &["run", "many", "--quiet"], 0));
+}
+
+#[test]
+fn a_change_the_ignore_files_hide_is_seen_when_git_tracks_the_file() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, ".gitignore", ".rasp/\n*.log\n");
+    write(root, ".ignore", "listed.txt\n");
+    write(root, "forced.log", "good\n");
+    write(root, "listed.txt", "good\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"grep -q good forced.log && grep -q good listed.txt\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(git(root, &["add", "-Af", "forced.log", "listed.txt"]));
+    drop(exits(root, &["ci"], 0));
+    assert!(exits(root, &["ci"], 0).contains("cached"), "unchanged");
+    for file in ["forced.log", "listed.txt"] {
+        write(root, file, "bad\n");
+        drop(exits(root, &["ci"], 1));
+        write(root, file, "good\n");
+        drop(exits(root, &["ci"], 0));
+    }
+}
+
+#[test]
+fn a_pass_over_files_that_changed_meanwhile_is_not_kept() {
+    let dir = shop();
+    let root = dir.path();
+    write(root, "data.txt", "bad\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"if [ -e go ]; then echo good > data.txt; fi; grep -q good data.txt\"\ncache = true\ninputs = [\"data.txt\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    write(root, "go", "");
+    drop(exits(root, &["ci"], 0));
+    std::fs::remove_file(root.join("go")).unwrap();
+    write(root, "data.txt", "bad\n");
+    drop(exits(root, &["ci"], 1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_that_can_no_longer_run_is_not_a_cached_pass() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = shop();
+    let root = dir.path();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(root.join("t.sh"), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    write(root, "t.sh", "#!/bin/sh\ntrue\n");
+    mode(0o755);
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"./t.sh\"\ncache = true\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    drop(exits(root, &["ci"], 0));
+    mode(0o644);
+    drop(exits(root, &["ci"], 1));
 }
