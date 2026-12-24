@@ -22,7 +22,8 @@ pub(crate) fn folder(folder: &Path) -> Result<()> {
     if is_gone(&moved) {
         return Ok(());
     }
-    std::fs::remove_dir_all(&moved).inspect_err(|_| drop(std::fs::rename(&moved, folder)))
+    until_gone(&moved, |moved| std::fs::remove_dir_all(moved))
+        .inspect_err(|_| drop(std::fs::rename(&moved, folder)))
 }
 
 pub(crate) fn file(file: &Path) -> Result<()> {

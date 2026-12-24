@@ -8,6 +8,7 @@ use crate::process_tree::ProcessTree;
 
 const PIECE: usize = 64 * 1024;
 const LARGEST_PIPE: usize = 1024 * 1024;
+const LOOKS: u32 = 20;
 const MOST_WAITING: usize = 8;
 const MOST_LEFT_BEHIND: usize = LARGEST_PIPE / PIECE + MOST_WAITING + 8;
 
@@ -85,7 +86,7 @@ fn rest(
     limit: Duration,
 ) -> Option<Vec<u8>> {
     for _ in 0..MOST_LEFT_BEHIND {
-        let answer = heard.hear(said.recv_timeout(GRACE).ok()?);
+        let answer = heard.hear(before_silence(said)?);
         if answer.is_some() || started.elapsed() >= limit {
             return answer;
         }
@@ -99,12 +100,23 @@ fn last_words(complained: &Receiver<Vec<u8>>, started: Instant, limit: Duration)
     let mut taken = 0;
     while (taken < MOST_LEFT_BEHIND || ended.elapsed() < GRACE)
         && started.elapsed() < limit.saturating_add(GRACE)
-        && let Ok(piece) = complained.recv_timeout(GRACE)
+        && let Some(piece) = before_silence(complained)
     {
         words.extend(piece);
         taken += 1;
     }
     words
+}
+
+fn before_silence(pieces: &Receiver<Vec<u8>>) -> Option<Vec<u8>> {
+    for _ in 0..LOOKS {
+        match pieces.recv_timeout(GRACE / LOOKS) {
+            Ok(piece) => return Some(piece),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+    None
 }
 
 fn end_by_itself(child: &mut ProcessTree, said: &Receiver<Vec<u8>>) -> std::io::Result<()> {
