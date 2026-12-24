@@ -27,7 +27,7 @@ use super::withheld::{folds_names, never_changes_case};
 use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
-const TOO_LARGE: &str = "Maximum parse";
+pub(super) const TOO_LARGE: &str = "Maximum parse";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug)]

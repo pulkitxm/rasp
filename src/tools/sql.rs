@@ -12,7 +12,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use self::config::{Settings, settings};
 use self::dialect::{Choice, Sign};
 pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Rewritten, Setup, TOO_LARGE, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
@@ -97,10 +97,14 @@ impl Reader<'_> {
             dialect::choices(path, text)
         };
         let chosen = |dialect| config::choose_dialect(settings.clone(), dialect);
+        let mut reasons = HashMap::new();
         for choice in &choices {
-            if let Ok(result) = attempt(chosen(choice.dialect))? {
-                dialect::remember(path, choice.clone());
-                return Ok((result, None));
+            match attempt(chosen(choice.dialect))? {
+                Ok(result) => {
+                    dialect::remember(path, choice.clone());
+                    return Ok((result, None));
+                }
+                Err((_, reason)) => drop(reasons.insert(choice.dialect, reason)),
             }
         }
         let hint = template::hint(text);
@@ -143,7 +147,12 @@ impl Reader<'_> {
             }
         }
         let tried = if let Some((_, settings, choice)) = furthest {
-            if let Err((_, found)) = attempt(settings)? {
+            if let Some(found) = choice.and_then(|choice| reasons.remove(&choice)) {
+                reason = found;
+            }
+            if let Err((_, found)) = attempt(settings)?
+                && !found.contains(TOO_LARGE)
+            {
                 reason = found;
             }
             choice
