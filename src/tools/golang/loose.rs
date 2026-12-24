@@ -108,15 +108,12 @@ pub(crate) fn outside_modules(root: &Path, files: &[PathBuf]) -> Option<String> 
         .iter()
         .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
         .filter_map(|file| file.parent())
+        .chain([root])
         .collect();
     let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
     let names = super::partial::covering(root, root, &chosen, &every).join(", ");
-    let (files, are) = if count == 1 {
-        ("file", "is")
-    } else {
-        ("files", "are")
-    };
+    let files = if count == 1 { "file is" } else { "files are" };
     Some(format!(
-        "{count} Go {files} {are} in no module, so go vet cannot load them and they were only checked for what vet finds without types: {names}"
+        "{count} Go {files} in no module, so go vet only ran the checks that need no types: {names}"
     ))
 }

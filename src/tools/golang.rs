@@ -163,13 +163,29 @@ fn is_inside(rel: &str) -> bool {
         .all(|part| matches!(part, Component::Normal(_)))
 }
 
-fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
+fn package_dir(module: &Path, heading: &str, file: &str) -> Option<PathBuf> {
+    let mut rel = heading.split_whitespace().nth(1)?;
+    if Path::new(file).is_absolute() || module.join(file).is_file() {
+        return None;
+    }
+    while let Some((_, below)) = rel.split_once('/') {
+        rel = below;
+        let dir = module.join(rel);
+        if dir.join(file).is_file() {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+fn compile_error(root: &Path, module: &Path, package: &str, line: &str) -> Option<Found> {
     let error = ["vet: ", "vet.exe: "]
         .iter()
         .find_map(|program| line.strip_prefix(program))
         .unwrap_or(line);
     let (posn, message) = error.split_once(": ")?;
-    let (path, line, column) = position(root, module, posn)?;
+    let dir = package_dir(module, package, posn.split(':').next().unwrap_or_default());
+    let (path, line, column) = position(root, dir.as_deref().unwrap_or(module), posn)?;
     is_inside(&path).then(|| Found {
         rule: COMPILE.to_owned(),
         severity: Severity::Error,
@@ -200,7 +216,11 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
     let mut unread = None;
     let mut heading = None;
     let mut remark = false;
+    let mut package = "";
     for line in lines {
+        if line.starts_with('#') {
+            package = line;
+        }
         if line.starts_with(char::is_whitespace) && remark {
             continue;
         }
@@ -209,7 +229,7 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
             heading = None;
         } else if line.starts_with('#') {
             unread = unread.or_else(|| heading.take());
-        } else if let Some(error) = compile_error(root, module, line) {
+        } else if let Some(error) = compile_error(root, module, package, line) {
             heading = None;
             found.push(error);
         } else if line.starts_with(char::is_whitespace) {
@@ -559,7 +579,7 @@ mod tests {
         let root = Path::new("/repo");
         for program in ["", "vet: ", "vet.exe: "] {
             let line = format!("{program}t/a.go:7:9: undefined: gone");
-            let found = compile_error(root, root, &line).unwrap();
+            let found = compile_error(root, root, "", &line).unwrap();
             assert_eq!(
                 (&*found.rule, &*found.path, found.line, found.column),
                 (COMPILE, "t/a.go", 7, 9)

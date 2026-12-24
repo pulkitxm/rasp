@@ -319,6 +319,28 @@ fn a_package_that_go_cannot_build_does_not_hide_the_findings_of_the_others() {
     );
 }
 
+#[test]
+fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("pkg/native/a.go", "package native\n\nimport \"C\"\n"),
+        ("pkg/native/bridge.c", "\n#include \"no_such_file.h\"\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
+    assert!(
+        report
+            .rules
+            .contains(&"pkg/native/bridge.c:2 govet/compile".to_owned()),
+        "{:?} {:?}",
+        report.rules,
+        report.failed
+    );
+    assert_eq!(report.code, Some(1));
+}
+
 fn loose_files() -> Vec<(&'static str, String)> {
     let assign = |name: &str| format!("func {name}(x int) {{\n\tx = x\n}}\n");
     vec![
@@ -380,7 +402,7 @@ fn go_files_outside_every_module_are_checked_without_types_and_told() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert!(
         report.stderr.contains(
-            "warning: 8 Go files are in no module, so go vet cannot load them and they were only checked for what vet finds without types: broken, empty, scripts one, whole\n"
+            "warning: 8 Go files are in no module, so go vet only ran the checks that need no types: broken, empty, scripts one, whole\n"
         ),
         "{}",
         report.stderr
