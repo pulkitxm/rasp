@@ -487,6 +487,8 @@ pub fn collect_inlines<'a>(
                     && parent.paragraph
                     && !parent.after_checkbox
                     && !is_safe
+                    && !raw.starts_with("{{")
+                    && !raw.starts_with("{%")
                     && (line_opens_block(
                         source_line_at(children, t.span.start, f)
                             .1

@@ -247,3 +247,10 @@ fn many_iframes_format_in_linear_time() {
     let empty = "<iframe src=\"a\" />\n".repeat(40_000);
     assert_formats_in_time("empty.vue", &format!("<template>\n{empty}</template>\n"));
 }
+
+#[test]
+fn markdown_with_many_open_template_tags_formats_in_linear_time() {
+    assert_formats_in_time("open.md", &"{{< a\n".repeat(100_000));
+    let far = "{% a\n{{% b\n".repeat(50_000);
+    assert_formats_in_time("far.md", &format!("{far}%}}\n"));
+}

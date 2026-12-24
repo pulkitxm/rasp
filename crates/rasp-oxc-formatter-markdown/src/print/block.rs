@@ -320,7 +320,7 @@ pub fn write_blocks<'a>(
 ) {
     let mut index = 0;
     let mut below_liquid = false;
-    let mut below_margin_list = false;
+    let mut list_above: Option<&List<'_>> = None;
     let mut passed = 0;
     let mut tagged_lists = TaggedLists::default();
     while index < blocks.len() {
@@ -383,9 +383,9 @@ pub fn write_blocks<'a>(
 
         if parent == Parent::Root
             && below_liquid
-            && !below_margin_list
             && let Some(indent) =
                 line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
+            && !list_above.is_some_and(|list| would_join(list, indent.len(), f))
         {
             write!(f, text(indent));
             if matches!(block, Block::Liquid(_)) {
@@ -413,13 +413,24 @@ pub fn write_blocks<'a>(
             let below_tag = index > 0
                 && matches!(block, Block::Liquid(_))
                 && !f.context().has_blank_between(blocks[index - 1].span().end, block.span().start);
-            below_margin_list = matches!(block, Block::List(_)) || below_margin_list && below_tag;
+            list_above = match block {
+                Block::List(list) => Some(list),
+                _ => list_above.filter(|_| below_tag),
+            };
             index += 1;
             continue;
         }
-        below_margin_list = false;
+        list_above = None;
         index += 1;
     }
+}
+
+fn would_join(list: &List<'_>, indent: usize, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let Some(item) = list.children.last() else { return false };
+    let source = f.context().source_text().as_str();
+    let marker = item.marker.end - item.marker.start;
+    let written = column_of(source, item.marker.end) + usize::from(item.padding);
+    indent < written && indent > marker as usize
 }
 
 fn line_indent<'a>(block: &Block<'_>, f: &MarkdownFormatter<'_, 'a>) -> Option<&'a str> {
