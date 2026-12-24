@@ -208,6 +208,13 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(made["variants"][-1]["status"], "unstable")
         self.assertNotIn("runs_ms", made["variants"][-1])
 
+    def test_a_timed_run_over_the_limit_is_not_called_unstable(self):
+        self.bench["limit"] = 1
+        script = "import pathlib, time; p = pathlib.Path('n'); n = int(p.read_text()) if p.exists() else 0; p.write_text(str(n + 1)); time.sleep(5 if n == 5 else 0)"
+        made = wide.measure(self.case("", script), ["a"], self.root, self.bench)
+        self.assertEqual(made["variants"][-1]["status"], "over limit")
+        self.assertNotIn("runs_ms", made["variants"][-1])
+
     def test_a_run_over_the_limit_is_stopped_and_named(self):
         self.bench["limit"] = 0.3
         made = wide.measure(

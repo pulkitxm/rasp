@@ -757,7 +757,9 @@ def measure(case, files, root, bench):
             for offset in range(len(live)):
                 entry, once = live[(turn + offset) % len(live)]
                 elapsed, cpu, code, expired = once()
-                if expired or code != entry["exit"]:
+                if expired:
+                    entry["status"] = "over limit"
+                elif code != entry["exit"] and entry["status"] != "over limit":
                     entry["status"] = "unstable"
                     entry["output"] = f"exit {code} after exit {entry['exit']}"
                 entry["runs_ms"].append(round(elapsed * 1000, 3))
@@ -765,7 +767,7 @@ def measure(case, files, root, bench):
                     entry["cpu_ms"].append(cpu * 1000)
         for entry, _ in live:
             cpu = entry.pop("cpu_ms")
-            if entry["status"] == "unstable":
+            if entry["status"] not in wide_report.MEASURED:
                 del entry["runs_ms"]
             elif cpu:
                 entry["cpu_ms"] = round(statistics.median(cpu), 1)
