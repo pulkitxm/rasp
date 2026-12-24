@@ -14,3 +14,5 @@
 - The components of the Dart formatter (#814) and of mago (#901) were added to that manifest.
 - #806 counts processor time for the limits of tools, #901 counts from the last output of the PHP process. Both hold: the clock starts again with every output of that process.
 - #411 is contained in #901.
+
+Progress: all six are merged with main at 9198b0dd. fmt, clippy --all-targets, the lint and format check of rasp on itself, scripts/licenses.py --check, the eval unit tests, the action tests and the site build pass. The whole test suite is running with the parity tools of CI.
