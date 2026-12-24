@@ -192,7 +192,7 @@ fn parity(var: &str) -> Option<PathBuf> {
     None
 }
 
-const FIELD: &str = "class Old {\n    static class var {}\n    var held = new var();\n    void f() {\n        String unused = \"é\";\n    }\n}\n";
+const FIELD: &str = "class Old {\n    static class var {}\n    var held = new var();\n    void f() {\n        String spare = \"é\";\n    }\n}\n";
 
 #[test]
 fn pmd_checks_valid_java_of_every_level() {
@@ -202,9 +202,9 @@ fn pmd_checks_valid_java_of_every_level() {
     let dir = tempfile::tempdir().unwrap();
     let windows = FIELD.replace('\n', "\r\n");
     let marked = format!("\u{feff}{FIELD}");
-    let new = "class New {\n    int f(Object o) {\n        return switch (o) {\n            case int i when i > 3 -> i;\n            case String _ -> 1;\n            default -> 0;\n        };\n    }\n    void g() {\n        String unused = \"\"\"\n            é\n            \"\"\";\n    }\n}\n";
-    let sealed = "sealed interface Shape permits Dot {}\n\nrecord Dot(int x) implements Shape {\n    void g() {\n        int unused = 1;\n    }\n}\n";
-    let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String unused = \"x\";\n        while (enum.hasMoreElements()) {\n            enum.nextElement();\n        }\n    }\n}\n";
+    let new = "class New {\n    int f(Object o) {\n        return switch (o) {\n            case int i when i > 3 -> i;\n            case String _ -> 1;\n            default -> 0;\n        };\n    }\n    void g() {\n        String spare = \"\"\"\n            é\n            \"\"\";\n    }\n}\n";
+    let sealed = "sealed interface Shape permits Dot {}\n\nrecord Dot(int x) implements Shape {\n    void g() {\n        int spare = 1;\n    }\n}\n";
+    let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String spare = \"x\";\n        while (enum.hasMoreElements()) {\n            Object next = enum.nextElement();\n        }\n    }\n}\n";
     write(
         dir.path(),
         &[
