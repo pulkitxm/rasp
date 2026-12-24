@@ -255,7 +255,7 @@ const PROJECT: [&str; 10] = [
 
 type Source<'a> = (&'a Path, &'a str);
 
-type Group<'a> = (&'a Path, Option<&'a Path>, BTreeSet<PathBuf>);
+type Group<'a> = (Option<&'a Path>, Option<&'a Path>, BTreeSet<PathBuf>);
 
 fn is_project(dir: &Path) -> bool {
     PROJECT.iter().any(|name| dir.join(name).is_file()) || !gemspecs(dir).is_empty()
@@ -363,7 +363,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut known = HashMap::new();
     let mut configs: HashMap<&Path, bool> = HashMap::new();
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
-    let mut folders: HashMap<Option<&Path>, &Path> = HashMap::new();
+    let mut own_options: HashMap<Option<&Path>, Option<&Path>> = HashMap::new();
     let mut groups: BTreeMap<Group<'_>, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
         let configured = nearest(path, &mut configs, |dir| dir.join(CONFIG).is_file());
@@ -377,28 +377,30 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
                 })
                 .clone()
         });
-        let dir = *folders.entry(path.parent()).or_insert_with(|| folder(path));
+        let own = *own_options
+            .entry(path.parent())
+            .or_insert_with(|| Some(folder(path)).filter(|dir| dir.join(".rubocop").is_file()));
         groups
-            .entry((dir, nearest(path, &mut known, is_project), loaders))
+            .entry((own, nearest(path, &mut known, is_project), loaders))
             .or_default()
             .push(index);
     }
-    let groups: Vec<(&Path, Vec<usize>, OnceLock<ConfigError>)> = groups
-        .into_iter()
-        .map(|((dir, ..), group)| (dir, group, OnceLock::new()))
+    let groups: Vec<(Vec<usize>, OnceLock<ConfigError>)> = groups
+        .into_values()
+        .map(|group| (group, OnceLock::new()))
         .collect();
-    let chunks: Vec<(&Path, &[usize], &OnceLock<ConfigError>)> = groups
+    let chunks: Vec<(&[usize], &OnceLock<ConfigError>)> = groups
         .iter()
-        .flat_map(|(dir, group, refused)| {
+        .flat_map(|(group, refused)| {
             let share = group.len().div_ceil(rayon::current_num_threads());
             group
                 .chunks(share.clamp(1, BATCH))
-                .map(move |chunk| (*dir, chunk, refused))
+                .map(move |chunk| (chunk, refused))
         })
         .collect();
     let formatted: Vec<_> = chunks
         .into_par_iter()
-        .flat_map_iter(|(dir, chunk, refused)| {
+        .flat_map_iter(|(chunk, refused)| {
             let sources: Vec<Source<'_>> = chunk
                 .iter()
                 .filter_map(|index| files.get(*index).copied())
@@ -407,7 +409,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .get()
                 .filter(|error| sources.iter().all(|(path, _)| governs(&error.path, path)));
             let results = known.map_or_else(
-                || format_chunk(dir, &sources),
+                || format_chunk(&sources),
                 |error| sources.iter().map(|_| Err(error.clone().into())).collect(),
             );
             if let Some(Err(error)) = results.first()
@@ -446,10 +448,10 @@ enum Answer {
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(dir: &Path, files: &[Source<'_>]) -> Vec<Result<String>> {
+fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
-        let answers = together(dir, rest);
+        let answers = together(rest);
         if answers.is_empty() {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
             break;
@@ -532,10 +534,10 @@ fn reason(output: &Output) -> String {
     super::reason(output)
 }
 
-fn together(dir: &Path, files: &[Source<'_>]) -> Vec<Answer> {
+fn together(files: &[Source<'_>]) -> Vec<Answer> {
     let answers = || {
         let scratch = tempfile::tempdir().ok()?;
-        ask(dir, files, scratch.path())?;
+        ask(files, scratch.path())?;
         std::fs::read_to_string(scratch.path().join("answers")).ok()
     };
     answers()
@@ -545,10 +547,16 @@ fn together(dir: &Path, files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(dir: &Path, files: &[Source<'_>], scratch: &Path) -> Option<()> {
-    let sources: Vec<(String, &str)> = files
+fn ask(files: &[Source<'_>], scratch: &Path) -> Option<()> {
+    let (first, _) = files.first()?;
+    let sources: Vec<(String, &str, String)> = files
         .iter()
-        .map(|(path, text)| path.to_str().map(|_| (name_in(dir, path), *text)))
+        .map(|(path, text)| {
+            _ = path.to_str()?;
+            let dir = folder(path);
+            let whole = std::path::absolute(dir).ok()?;
+            Some((name_in(dir, path), *text, whole.to_str()?.to_owned()))
+        })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
     let request = serde_json::json!({ "seconds": seconds, "files": sources }).to_string();
@@ -560,7 +568,13 @@ fn ask(dir: &Path, files: &[Source<'_>], scratch: &Path) -> Option<()> {
         "--version".to_owned(),
     ];
     let limits = crate::child::Limits::per_file(2);
-    drop(run(Mode::Batch, &args, Some(&request), dir, limits));
+    drop(run(
+        Mode::Batch,
+        &args,
+        Some(&request),
+        folder(first),
+        limits,
+    ));
     Some(())
 }
 
