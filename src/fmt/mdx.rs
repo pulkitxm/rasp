@@ -11,7 +11,7 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Marker, Markup, Script, is_balanced, lines, module_end};
+use oxc_formatter_markdown::mdx::{Marker, Markup, Script, is_balanced, marker, module_end};
 
 use super::as_written;
 use super::oxc::Language;
@@ -434,7 +434,8 @@ impl Marks {
 
     fn attributes(self, text: &str) -> String {
         let end = text.trim_end();
-        let attributes = end.rfind('{').and_then(|at| text.split_at_checked(at));
+        let start = end.find("]{").map(|at| at + 1).or_else(|| end.find('{'));
+        let attributes = start.and_then(|at| text.split_at_checked(at));
         match attributes {
             Some((before, attributes))
                 if end.ends_with('}')
@@ -451,13 +452,12 @@ impl Marks {
 
     fn prepared(self, body: &str) -> Result<String, String> {
         let mut out = String::with_capacity(body.len());
-        let mut fence: Option<&str> = None;
         let mut admonitions = Admonitions::default();
         let mut starts = true;
         let mut rest = body;
         while !rest.is_empty() {
             if starts
-                && fence.is_none()
+                && !admonitions.is_in_code()
                 && (rest.starts_with("import ") || rest.starts_with("export "))
                 && let Some(end) = module_end(rest)
                 && let Some((code, after)) = rest.split_at_checked(end)
@@ -476,45 +476,23 @@ impl Marks {
                 continue;
             }
             let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
-            let text = line.trim_start_matches([' ', '\t', '>']).trim_end();
-            let run = text
-                .chars()
-                .take_while(|c| matches!(c, '`' | '~') && text.starts_with(*c))
-                .count();
-            let (marker, info) = text.split_at(run);
-            if fence.is_some() && admonitions.ends_at(line) {
-                return Err("an admonition ends inside of a code block".to_owned());
-            }
-            let is_text = fence.is_none() && run < 3;
-            let read = if fence.is_none() {
-                admonitions.read(line)
-            } else {
-                Line::Plain
-            };
-            if admonitions.is_unclear() {
-                return Err("a list is not in line with the block around it".to_owned());
-            }
-            match fence {
-                Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
-                None if run >= 3 => fence = Some(marker),
-                _ => {}
-            }
             starts = line.trim().is_empty();
-            match read {
+            match admonitions.read(line)? {
                 Line::Marker { before, text } => {
                     out.extend([&before, "###### "]);
                     out.push(self.marker);
                     out.push_str(&self.attributes(text));
                 }
-                Line::Outside if is_text => {
+                Line::Outside => {
                     let text = line.trim_end();
                     out.push_str(text);
                     out.push(self.outside);
                     out.push_str(line.strip_prefix(text).unwrap_or_default());
                 }
-                _ => match heading_id(line).and_then(|at| line.split_at_checked(at)) {
-                    Some((before, id)) if is_text => out.extend([before, "\\", id]),
-                    _ => out.push_str(line),
+                Line::Code => out.push_str(line),
+                Line::Plain => match heading_id(line).and_then(|at| line.split_at_checked(at)) {
+                    Some((before, id)) => out.extend([before, "\\", id]),
+                    None => out.push_str(line),
                 },
             }
             rest = after;
@@ -989,8 +967,7 @@ impl Outline {
         matches!(node, Node::Paragraph(_))
             && self
                 .text_of(node)
-                .and_then(|text| lines(text).next())
-                .and_then(|line| line.marker)
+                .and_then(|text| marker(text.lines().next()?, true))
                 .is_some_and(|(marker, _)| marker == Marker::Alert)
     }
 

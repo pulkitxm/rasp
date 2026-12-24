@@ -22,7 +22,7 @@ use crate::{
 use super::{
     ast::{Align, Kind, Node},
     chars::trim_end,
-    markers::lines,
+    markers::holds_marker,
     path::Path,
     phrasing::{Phrasing, Piece, print_label, print_title, print_url},
     preprocess::{item_marker, slice},
@@ -170,7 +170,7 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
 }
 
 fn holds_markers(source: &str, paragraph: &Node) -> bool {
-    slice(source, paragraph.position).is_ok_and(|raw| lines(raw).any(|line| line.marker.is_some()))
+    slice(source, paragraph.position).is_ok_and(|raw| holds_marker(raw))
 }
 
 fn phrasing(path: &Path<'_>, f: &Fmt<'_, '_>) -> Vec<Piece> {

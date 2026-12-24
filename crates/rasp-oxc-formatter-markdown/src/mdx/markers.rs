@@ -6,13 +6,7 @@ pub enum Marker {
     Alert,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct Line<'s> {
-    pub prefix: &'s str,
-    pub marker: Option<(Marker, &'s str)>,
-}
-
-fn marker(line: &str, is_first: bool) -> Option<(Marker, &str)> {
+pub fn marker(line: &str, is_first: bool) -> Option<(Marker, &str)> {
     if let Some(rest) = line.strip_prefix("[!") {
         let (word, after) = rest.split_once(']')?;
         let is_alert = is_first
@@ -37,12 +31,8 @@ fn marker(line: &str, is_first: bool) -> Option<(Marker, &str)> {
     Some((kind, name))
 }
 
-pub fn lines(block: &str) -> impl Iterator<Item = Line<'_>> {
-    block.lines().enumerate().map(|(index, line)| {
-        let content = line.trim_start_matches([' ', '\t', '>']);
-        Line {
-            prefix: line.strip_suffix(content).unwrap_or_default(),
-            marker: marker(content, index == 0),
-        }
+pub fn holds_marker(block: &str) -> bool {
+    block.lines().enumerate().any(|(index, line)| {
+        marker(line.trim_start_matches([' ', '\t', '>']), index == 0).is_some()
     })
 }

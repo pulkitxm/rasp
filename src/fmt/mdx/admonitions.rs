@@ -1,9 +1,17 @@
-use oxc_formatter_markdown::mdx::{Marker, lines};
+use crate::fmt::liquid_code::fence_marker;
+use oxc_formatter_markdown::mdx::{Marker, marker};
 
 pub(super) enum Line<'l> {
     Plain,
     Marker { before: String, text: &'l str },
     Outside,
+    Code,
+}
+
+struct Fence {
+    marker: String,
+    quotes: usize,
+    indent: usize,
 }
 
 struct Open {
@@ -22,6 +30,7 @@ struct Item {
 pub(super) struct Admonitions {
     open: Vec<Open>,
     items: Vec<Item>,
+    fence: Option<Fence>,
     quotes: usize,
     is_below_text: bool,
     is_unclear: bool,
@@ -35,8 +44,14 @@ struct Place<'l> {
 }
 
 impl<'l> Place<'l> {
-    fn of(line: &'l str) -> Self {
-        let content = line.trim_start_matches([' ', '\t', '>']);
+    fn of(line: &'l str, most_quotes: usize) -> Self {
+        let mut content = line.trim_start_matches([' ', '\t']);
+        for _ in 0..most_quotes {
+            let Some(after) = content.strip_prefix('>') else {
+                break;
+            };
+            content = after.trim_start_matches([' ', '\t']);
+        }
         let prefix = line.strip_suffix(content).unwrap_or_default();
         let inside = prefix.rsplit_once('>').map_or(prefix, |(_, after)| {
             after.strip_prefix(' ').unwrap_or(after)
@@ -122,8 +137,7 @@ fn starts_with_text(text: &str) -> bool {
 
 impl Admonitions {
     fn closed_by(&self, place: &Place<'_>) -> Option<usize> {
-        let marker = lines(place.content).next()?.marker?.0;
-        let Marker::Close(closing) = marker else {
+        let (Marker::Close(closing), _) = marker(place.content.trim_end(), false)? else {
             return None;
         };
         self.open.iter().position(|open| {
@@ -131,12 +145,27 @@ impl Admonitions {
         })
     }
 
-    pub(super) const fn is_unclear(&self) -> bool {
-        self.is_unclear
+    pub(super) const fn is_in_code(&self) -> bool {
+        self.fence.is_some()
     }
 
-    pub(super) fn ends_at(&self, line: &str) -> bool {
-        self.closed_by(&Place::of(line)).is_some()
+    fn stays_in_code(&mut self, line: &str) -> Result<bool, String> {
+        let Some(fence) = &self.fence else {
+            return Ok(false);
+        };
+        let place = Place::of(line, fence.quotes);
+        let text = place.content.trim_end();
+        if self.closed_by(&place).is_some() {
+            return Err("an admonition ends inside of a code block".to_owned());
+        }
+        let is_left =
+            place.quotes < fence.quotes || (!text.is_empty() && place.indent < fence.indent);
+        let is_closed = text.starts_with(&fence.marker)
+            && fence_marker(text).is_some_and(|marker| marker == text);
+        if is_left || is_closed {
+            self.fence = None;
+        }
+        Ok(!is_left)
     }
 
     fn leave(&mut self, place: &Place<'_>, is_below_text: bool) -> bool {
@@ -184,8 +213,19 @@ impl Admonitions {
         (text, indent)
     }
 
-    pub(super) fn read<'l>(&mut self, line: &'l str) -> Line<'l> {
-        let place = Place::of(line);
+    pub(super) fn read<'l>(&mut self, line: &'l str) -> Result<Line<'l>, String> {
+        if self.stays_in_code(line)? {
+            return Ok(Line::Code);
+        }
+        let read = self.read_text(line);
+        if self.is_unclear {
+            return Err("a list is not in line with the block around it".to_owned());
+        }
+        Ok(read)
+    }
+
+    fn read_text<'l>(&mut self, line: &'l str) -> Line<'l> {
+        let place = Place::of(line, usize::MAX);
         if place.content.trim().is_empty() {
             self.is_below_text = false;
             return Line::Plain;
@@ -206,7 +246,16 @@ impl Admonitions {
         let is_outside = self.leave(&place, is_below_text);
         let (text, column) = self.enter(&place);
         let before = line.strip_suffix(text).unwrap_or_default();
-        if let Some((Marker::Open(size), name)) = lines(text).next().and_then(|line| line.marker)
+        if let Some(marker) = fence_marker(text.trim_end()) {
+            self.is_below_text = false;
+            self.fence = Some(Fence {
+                marker: marker.to_owned(),
+                quotes: self.quotes,
+                indent: self.items.last().map_or(0, |item| item.start),
+            });
+            return Line::Code;
+        }
+        if let Some((Marker::Open(size), name)) = marker(text.trim_end(), false)
             && is_admonition(text, name, before)
         {
             self.is_below_text = false;

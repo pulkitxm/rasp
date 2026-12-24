@@ -24,7 +24,7 @@ use oxc_formatter_core::{
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
-pub use markers::{Marker, lines};
+pub use markers::{Marker, marker};
 pub use script::{Script, is_balanced, module_end};
 
 #[expect(clippy::missing_errors_doc)]

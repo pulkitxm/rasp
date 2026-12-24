@@ -522,6 +522,62 @@ fn an_item_with_a_wide_marker_is_formatted() {
 }
 
 #[test]
+fn a_code_block_that_starts_a_list_item_ends_where_mdx_ends_it() {
+    for text in [
+        "1. ```bash\n   npm i\n   ```\n2. Then run it\n:::tip\nUse it.\n:::\n",
+        "- ```bash\n  npm i\n  ```\n\n:::note\n> a\n:::\n\n* a\n",
+    ] {
+        assert_kept(text, "change what MDX reads");
+    }
+    for text in [
+        "1. ```bash\n   npm i\n   ```\n\n## Next {#next}\n",
+        ":::tip\n\n1. ```bash\n   npm i\n   ```\n\n:::\n",
+        ":::tip\n\n````md\n> ```js\n> a;\n> ```\n````\n\n:::\n\n## Next {#next}\n",
+    ] {
+        assert_eq!(
+            formatted(&format!("*  x\n\n{text}")),
+            format!("- x\n\n{text}")
+        );
+    }
+}
+
+#[test]
+fn a_quoted_fence_does_not_end_the_code_block_around_it() {
+    let code = "md\n> ```js\n> a;\n> ```\n";
+    assert_eq!(
+        formatted(&format!(
+            "```{code}```\n\n:::note\n\n## Next {{#next}}\n\n:::\n"
+        )),
+        format!("````{code}````\n\n:::note\n\n## Next {{#next}}\n\n:::\n")
+    );
+}
+
+#[test]
+fn a_code_block_that_is_left_open_ends_with_its_list_item() {
+    assert_eq!(
+        formatted("- ```sh\n  npm i\n\n## Next {#next}\n"),
+        "- ```sh\n  npm i\n  ```\n\n## Next {#next}\n"
+    );
+}
+
+#[test]
+fn code_in_three_backticks_within_a_line_opens_no_code_block() {
+    assert_eq!(
+        formatted(":::note\n\n```npm i``` installs it.\n\n:::\n"),
+        ":::note\n\n`npm i` installs it.\n\n:::\n"
+    );
+}
+
+#[test]
+fn a_brace_in_an_attribute_of_an_admonition_is_text() {
+    let text = ":::note[Title]{#my-id data-x=\"{y}\"}\n\nText\n\n:::\n";
+    assert_eq!(
+        formatted(&format!("*  x\n\n{text}")),
+        format!("- x\n\n{text}")
+    );
+}
+
+#[test]
 fn a_lone_plus_below_a_line_break_is_no_list() {
     assert_kept("*  x\n\na  \n+\n", "change what MDX reads");
     assert_kept("1.  x\n+\n", "change what MDX reads");
@@ -652,6 +708,7 @@ fn admonitions_and_alerts_keep_their_lines_at_any_wrap() {
             ":::note\nHello.\n:::\n",
             ":::note A title that is longer than a line\nHello _you_.\n:::\n",
             "Above.\n:::tip\nHello.\n:::\n",
+            "::: warning\nHello.\n:::\n",
             ":::note\n\n- a\n- b\n  :::\n",
             "> [!NOTE]\n> text one\n> two\n",
             "- > [!TIP]\n  > text\n\n  :::note\n  Hello.\n  :::\n",
