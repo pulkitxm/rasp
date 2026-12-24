@@ -991,6 +991,7 @@ struct Kept<'a> {
     hook: &'a str,
     local: bool,
     always: bool,
+    with_names: bool,
 }
 
 impl Kept<'_> {
@@ -1005,13 +1006,15 @@ impl Kept<'_> {
             hook,
             local,
             always,
+            with_names,
         } = self;
         let by_files = takes_files(hook);
+        let runs_without_files = local && always && by_files;
+        let unfiltered = !by_files || runs_without_files;
         match (mapped, filters) {
-            (Some(Mapped::Command(run)), Some(filters)) if by_files || local => {
-                let always = local && always && by_files;
-                let takes_them = run.contains("{files}");
-                let unfiltered = !by_files || (always && !takes_them);
+            (Some(Mapped::Command(run)), Some(filters))
+                if (by_files || local) && !(runs_without_files && run.contains("{files}")) =>
+            {
                 HookCommand {
                     name: Some(id.to_owned()),
                     run: run.replace(" {files}", handed_to_local(hook)),
@@ -1027,14 +1030,18 @@ impl Kept<'_> {
                     },
                     regex: filters.regex.clone().filter(|_| !unfiltered),
                     exclude_regex: filters.exclude_regex.clone().filter(|_| !unfiltered),
-                    always_run: always,
                     ..HookCommand::default()
                 }
             }
             _ => HookCommand {
                 name: Some(id.to_owned()),
-                run: delegate(delegated, id, hook),
-                always_run: always && by_files,
+                run: delegate(
+                    delegated,
+                    id,
+                    hook,
+                    !always || (hook == "pre-push" && with_names),
+                ),
+                always_run: always && hook == "pre-push" && with_names,
                 ..HookCommand::default()
             },
         }
@@ -1120,6 +1127,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     hook,
                     local,
                     always,
+                    with_names: pass_filenames,
                 };
                 let command = kept.command(&mut delegated, mapped.as_ref(), filters.as_ref());
                 if delegated.contains(&id)
@@ -1236,7 +1244,7 @@ fn manifest_stage(id: &str) -> Option<&'static str> {
     .then_some("commit-msg")
 }
 
-fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str) -> String {
+fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str, with_files: bool) -> String {
     if !delegated.iter().any(|known| known == id) {
         delegated.push(id.to_owned());
     }
@@ -1250,6 +1258,7 @@ fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str) -> String {
         "post-rewrite" => " --rewrite-command {1}",
         "pre-rebase" => " --pre-rebase-upstream {1}",
         "post-commit" => "",
+        _ if !with_files => "",
         _ => " --files {files}",
     };
     let id = super::run::quote(id);

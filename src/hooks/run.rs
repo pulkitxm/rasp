@@ -168,6 +168,19 @@ impl Context<'_> {
         Ok(files)
     }
 
+    fn only_deletes_refs(&self) -> bool {
+        let refs = self
+            .stdin
+            .as_deref()
+            .filter(|_| self.hook == "pre-push")
+            .map_or_default(String::from_utf8_lossy);
+        let mut pushed = refs
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .peekable();
+        pushed.peek().is_some() && pushed.all(|local| local == ZERO_SHA)
+    }
+
     fn natural(&self, lists: &mut Lists) -> Result<Vec<String>> {
         if let Some(files) = &lists.natural {
             return Ok(files.clone());
@@ -477,11 +490,15 @@ fn plan(
         _ => {}
     }
     let filter = Filter::new(command)?;
-    if command.always_run
-        && let Some(root) = &filter.root
-        && !ctx.top.join(root).is_dir()
-    {
-        return Ok(Plan::Skip(format!("there is no folder {root}")));
+    if command.always_run {
+        if ctx.only_deletes_refs() {
+            return Ok(Plan::Skip("only deletes remote branches".to_owned()));
+        }
+        if let Some(root) = &filter.root
+            && !ctx.top.join(root).is_dir()
+        {
+            return Ok(Plan::Skip(format!("there is no folder {root}")));
+        }
     }
     let mut script = command.run.clone();
     let mut used_files = false;

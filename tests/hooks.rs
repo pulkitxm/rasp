@@ -654,6 +654,12 @@ fn a_push_that_only_deletes_files_still_runs_a_command_that_always_runs() {
     let refused = git_in(root, &push);
     assert!(!refused.status.success(), "{}", text(&refused.stderr));
     assert_eq!(read(root, "push.log"), "[lib]\n[]\n");
+    drop(git(
+        root,
+        &["push", "-q", "--no-verify", "origin", "HEAD:side"],
+    ));
+    drop(git(root, &["push", "-q", "origin", ":side"]));
+    assert_eq!(read(root, "push.log"), "[lib]\n[]\n");
     write(root, "rasp.toml", &command(", glob = \"lib\""));
     let passed = git_in(root, &push);
     assert!(passed.status.success(), "{}", text(&passed.stderr));

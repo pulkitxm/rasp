@@ -301,6 +301,13 @@ fn a_hook_id_that_is_used_twice_runs_through_pre_commit_once() {
 }
 
 fn run_of(config: &str, hook: &str) -> Vec<String> {
+    commands_of(config, hook)
+        .iter()
+        .map(|command| command["run"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn commands_of(config: &str, hook: &str) -> Vec<toml::Table> {
     let dir = tempfile::tempdir().unwrap();
     let git = Command::new("git")
         .args(["init", "-q"])
@@ -321,7 +328,7 @@ fn run_of(config: &str, hook: &str) -> Vec<String> {
         .as_array()
         .unwrap_or_else(|| panic!("{text}"))
         .iter()
-        .map(|command| command["run"].as_str().unwrap().to_owned())
+        .map(|command| command.as_table().unwrap().clone())
         .collect()
 }
 
@@ -387,66 +394,83 @@ fn a_known_commit_message_hook_without_stages_goes_to_commit_msg() {
     );
 }
 
-#[test]
-fn a_hook_that_always_runs_is_not_skipped_for_lack_of_files() {
-    let run = "pre-commit run no-commit-to-branch --hook-stage pre-commit --files {files}";
-    for (always, runs) in [("true", Some(true)), ("false", None)] {
-        let hook = format!("{{ id: no-commit-to-branch, always_run: {always} }}");
-        let (commands, text) = migrated(&remote(&hook));
-        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
-        assert_eq!(always_runs(&commands[0]), runs, "{text}");
-    }
-    let message = local(
-        "{ id: x, language: system, entry: check-message, stages: [commit-msg], always_run: true }",
-    );
-    assert_eq!(run_of(&message, "commit-msg"), ["check-message {1}"]);
-}
-
-#[test]
-fn a_hook_listed_twice_always_runs_when_one_of_the_two_does() {
-    let twice = |a: &str, b: &str| format!("{a}\n      - {b}");
-    for config in [
-        remote(&twice(
-            "{ id: gen, files: ^a/ }",
-            "{ id: gen, always_run: true }",
-        )),
-        local(&twice(
-            "{ id: gen, language: system, entry: a, always_run: true }",
-            "{ id: gen, language: python, entry: b }",
-        )),
-        local(&twice(
-            "{ id: gen, language: system, entry: a, always_run: true, pass_filenames: false }",
-            "{ id: gen, language: python, entry: b }",
-        )),
-    ] {
-        let (commands, text) = migrated(&config);
-        assert_eq!(commands.len(), 1, "{text}");
-        assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
-    }
-}
-
 fn always_runs(command: &toml::Table) -> Option<bool> {
     command.get("always_run").and_then(toml::Value::as_bool)
 }
 
 #[test]
-fn a_local_hook_that_always_runs_keeps_its_file_types() {
-    let (commands, text) = migrated(&local(
-        "{ id: x, language: system, entry: check, types: [python], always_run: true }",
-    ));
-    assert_eq!(commands[0]["run"].as_str(), Some("check {files}"), "{text}");
-    assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
-    assert!(globs(&commands[0]).contains(&"*.py"), "{text}");
-    let push = local(
-        "{ id: x, language: system, entry: check, types: [python], always_run: true, stages: [pre-push] }",
+fn a_hook_that_always_runs_is_not_skipped_for_lack_of_files() {
+    let in_commit = "pre-commit run x --hook-stage pre-commit";
+    let in_push = "pre-commit run x --hook-stage pre-push";
+    let push = "stages: [pre-push]";
+    let entry = "language: system, entry: check, types: [python]";
+    let with_names = format!("{in_push} --files {{files}}");
+    for (config, hook, run, always) in [
+        (
+            remote("{ id: x, always_run: true }"),
+            "pre-commit",
+            in_commit,
+            None,
+        ),
+        (
+            local(&format!("{{ id: x, {entry}, always_run: true }}")),
+            "pre-commit",
+            in_commit,
+            None,
+        ),
+        (
+            remote(&format!("{{ id: x, always_run: true, {push} }}")),
+            "pre-push",
+            &with_names,
+            Some(true),
+        ),
+        (
+            local(&format!("{{ id: x, {entry}, always_run: true, {push} }}")),
+            "pre-push",
+            &with_names,
+            Some(true),
+        ),
+        (
+            remote(&format!(
+                "{{ id: x, always_run: true, pass_filenames: false, {push} }}"
+            )),
+            "pre-push",
+            in_push,
+            None,
+        ),
+        (
+            local(&format!(
+                "{{ id: x, {entry}, always_run: true, pass_filenames: false, {push} }}"
+            )),
+            "pre-push",
+            "check",
+            None,
+        ),
+        (
+            local(
+                "{ id: x, language: system, entry: check, stages: [commit-msg], always_run: true }",
+            ),
+            "commit-msg",
+            "check {1}",
+            None,
+        ),
+    ] {
+        let commands = commands_of(&config, hook);
+        assert_eq!(commands.len(), 1, "{config}");
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{config}");
+        assert_eq!(always_runs(&commands[0]), always, "{config}");
+        assert!(globs(&commands[0]).is_empty(), "{config}");
+    }
+}
+
+#[test]
+fn a_hook_listed_twice_always_runs_when_one_of_the_two_does() {
+    let config = remote(
+        "{ id: gen, files: ^a/, stages: [pre-push] }\n      - { id: gen, always_run: true, stages: [pre-push] }",
     );
-    assert_eq!(run_of(&push, "pre-push"), ["check {files}"]);
-    let (commands, text) = migrated(&local(
-        "{ id: x, language: system, entry: check, types: [python], always_run: true, pass_filenames: false }",
-    ));
-    assert_eq!(commands[0]["run"].as_str(), Some("check"), "{text}");
-    assert_eq!(always_runs(&commands[0]), Some(true), "{text}");
-    assert!(globs(&commands[0]).is_empty(), "{text}");
+    let commands = commands_of(&config, "pre-push");
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    assert_eq!(always_runs(&commands[0]), Some(true), "{commands:?}");
 }
 
 #[test]
