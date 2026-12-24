@@ -152,7 +152,7 @@ mod tests {
         assert!(!is_open(&path));
         drop(reader);
         let mut writer = Command::new("sh")
-            .args(["-c", "exec 3>>\"$0\"; echo; read -r line"])
+            .args(["-c", "exec 3>>\"$0\"; echo; read -r line; true"])
             .arg(&path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
