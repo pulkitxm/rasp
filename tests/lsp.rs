@@ -553,10 +553,15 @@ fn an_answer_for_an_older_text_is_refused() {
 }
 
 #[cfg(unix)]
-fn fake_shellcheck(dir: &Path) -> std::path::PathBuf {
+const UNQUOTED: &str = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
+
+#[cfg(unix)]
+const BACKTICKS: &str = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":12,"level":"style","code":2006,"message":"Use $(...) notation instead of legacy backticks.","fix":{"replacements":[{"line":2,"endLine":2,"column":6,"endColumn":7,"precedence":1,"insertionPoint":"beforeStart","replacement":"$("},{"line":2,"endLine":2,"column":11,"endColumn":12,"precedence":1,"insertionPoint":"beforeStart","replacement":")"}]}}]}"#;
+
+#[cfg(unix)]
+fn fake_shellcheck(dir: &Path, found: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let path = dir.join("shellcheck");
-    let found = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
     std::fs::write(
         &path,
         format!(
@@ -571,12 +576,44 @@ fn fake_shellcheck(dir: &Path) -> std::path::PathBuf {
 
 #[cfg(unix)]
 #[test]
+fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_an_outside_tool() {
+    let plain = "#!/bin/sh\necho `date`\n";
+    let marked = format!("{MARK}{plain}");
+    let texts = [plain, marked.as_str()];
+    for (saved, open) in texts
+        .iter()
+        .flat_map(|saved| texts.map(|open| (saved, open)))
+    {
+        let dir = project(&[("a.sh", saved)]);
+        let path = dir.path().join("a.sh");
+        let tools = tempfile::tempdir().unwrap();
+        let tool = fake_shellcheck(tools.path(), BACKTICKS);
+        let cache = tools.path().join("cache");
+        let mut client = Client::start_with(
+            dir.path(),
+            &json!({}),
+            &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
+        );
+        client.open(&path, open);
+        let is_found = |item: &Value| item["code"].as_str().unwrap().contains("SC2006");
+        while !client.published(&path, 1).iter().any(is_found) {}
+        for only in ["quickfix", "source.fixAll"] {
+            let actions = client.actions(&path, &everywhere(), &[only]);
+            let edits = &actions[0]["edit"]["changes"][uri(&path)];
+            let expected = open.replace("`date`", "$(date)");
+            assert_eq!(apply(open, edits), expected, "{saved:?} {open:?} {only}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
     let text = "#!/bin/sh\necho $1\n";
     let dir = project(&[("a.sh", text)]);
     let path = dir.path().join("a.sh");
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path());
+    let tool = fake_shellcheck(tools.path(), UNQUOTED);
     let cache = tools.path().join("cache");
     let mut client = Client::start_with(
         dir.path(),
@@ -1101,7 +1138,7 @@ fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
 fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
     let dir = project(&[]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path());
+    let tool = fake_shellcheck(tools.path(), UNQUOTED);
     let cache = tools.path().join("cache");
     let path = dir.path().join("a.sh");
     let cases: [(&[u8], &str); 3] = [
@@ -1136,7 +1173,7 @@ fn an_outside_tool_runs_when_only_line_endings_or_encoding_differ() {
 fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
     let dir = project(&[("a.sh", "#!/bin/sh\n")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path());
+    let tool = fake_shellcheck(tools.path(), UNQUOTED);
     let path = dir.path().join("a.sh");
     let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
     client.open(&path, "#!/bin/sh\necho $1\n");
@@ -1477,7 +1514,7 @@ fn findings_of_an_outside_tool_end_when_the_file_is_no_longer_checked() {
     let dir = project(&[("a.sh", text)]);
     let path = dir.path().join("a.sh");
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path());
+    let tool = fake_shellcheck(tools.path(), UNQUOTED);
     let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
     client.open(&path, text);
     drop(client.published(&path, 1));
@@ -1792,6 +1829,39 @@ fn framed(kind: u8, message: &Value) -> Vec<u8> {
 
 #[cfg(unix)]
 #[test]
+fn a_type_aware_run_ends_with_the_text_it_was_started_for() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let config = r#"{ "plugins": ["typescript"], "options": { "typeAware": true }, "rules": { "typescript/await-thenable": "error" } }"#;
+    let dir = project(&[(".oxlintrc.json", config), ("a.ts", "f();\n")]);
+    let path = dir.path().join("a.ts");
+    let tools = tempfile::tempdir().unwrap();
+    let (tool, log) = (tools.path().join("tsgolint"), tools.path().join("log"));
+    let script = format!(
+        "#!/bin/sh\necho $$ >> '{}'\nexec sleep 600\n",
+        log.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = || std::fs::read_to_string(&log).unwrap_or_default();
+    let running = || started().lines().filter(|pid| is_running(pid)).count();
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
+    client.open(&path, "f();\n");
+    for run in 1..=3 {
+        until("the linter never started", || {
+            started().lines().count() == run
+        });
+        until("an earlier run was left behind", || running() == 1);
+        client.replace(&path, i64::try_from(run).unwrap() + 1, "g();\n");
+    }
+    until("the linter never started", || {
+        started().lines().count() == 4
+    });
+    assert_eq!(client.stop(), Some(0));
+    until("a run outlived the server", || running() == 0);
+}
+
+#[cfg(unix)]
+#[test]
 fn type_aware_rules_read_and_fix_the_unsaved_text() {
     use std::os::unix::fs::PermissionsExt as _;
     let config = r#"{ "plugins": ["typescript"], "options": { "typeAware": true }, "rules": { "typescript/await-thenable": "error" } }"#;
@@ -1900,7 +1970,7 @@ fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
     let text = "#!/bin/sh\necho 1\n";
     let dir = project(&[("rasp.toml", "[x\n"), ("c.sh", text)]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path());
+    let tool = fake_shellcheck(tools.path(), UNQUOTED);
     let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_SHELLCHECK", &tool)]);
     let path = dir.path().join("c.sh");
     let uri = uri(&path);

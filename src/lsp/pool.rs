@@ -272,7 +272,7 @@ fn start(work: &Work) -> std::io::Result<ProcessTree> {
                 .current_dir(&job.folder);
         }
     }
-    ProcessTree::foreground(
+    ProcessTree::spawn(
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

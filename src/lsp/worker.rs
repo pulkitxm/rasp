@@ -196,7 +196,7 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 }
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
-    let marked = job.marked || is_marked(&job.file);
+    let marked = is_marked(&job.file) || job.source == Source::Buffer && job.marked;
     let was_external = is_external(&job.file);
     if job.source == Source::Buffer {
         let mut text = if marked {
