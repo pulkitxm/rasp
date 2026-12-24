@@ -245,6 +245,31 @@ fn a_range_is_formatted_alone() {
 }
 
 #[test]
+fn a_range_in_a_file_with_windows_line_endings_is_refused_or_formatted_alone() {
+    let many = "para\r\n\r\n".repeat(20);
+    let text = format!("x\r\n\r\n1) x\r\n2) y\r\n\r\n{many}* far\r\n\r\n\r\n");
+    let dir = project(&[("a.md", &text)]);
+    let path = dir.path().join("a.md");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, &text);
+    let params = |last: u32| {
+        json!({
+            "textDocument": { "uri": uri(&path) },
+            "range": { "start": { "line": 2, "character": 0 }, "end": { "line": last, "character": 0 } },
+            "options": { "tabSize": 2, "insertSpaces": true },
+        })
+    };
+    let edits = client.ask("textDocument/rangeFormatting", &params(3));
+    assert_eq!(edits.unwrap(), json!([]));
+    let said = client.wait(|message| message["method"] == "window/showMessage");
+    let said = said["params"]["message"].as_str().unwrap().to_owned();
+    assert!(said.contains("needs more than the chosen lines"), "{said}");
+    let edits = client.ask("textDocument/rangeFormatting", &params(4));
+    let updated = apply(&text, &edits.unwrap());
+    assert_eq!(updated, text.replace("1) x\r\n2) y\r\n", "1. x\n2. y\n"));
+}
+
+#[test]
 fn a_range_that_ends_on_a_wide_character_stays_alone() {
     let text = "const  a = 1 // \u{e9}\nconst  b = 2\nconst  c = 3\n";
     let dir = project(&[("a.ts", text)]);
@@ -488,6 +513,26 @@ fn a_cancelled_request_is_answered_as_cancelled() {
     );
     client.tell("$/cancelRequest", &json!({ "id": id }));
     assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
+}
+
+#[test]
+fn an_id_can_be_used_again_after_it_was_cancelled() {
+    let dir = project(&[("a.py", "x  =  1\n")]);
+    let path = dir.path().join("a.py");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "x  =  1\n");
+    drop(client.published(&path, 1));
+    let params = json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } });
+    for _ in 0..5 {
+        let id = client.begin("textDocument/formatting", &params);
+        client.tell("$/cancelRequest", &json!({ "id": id }));
+        let again = json!({ "jsonrpc": "2.0", "id": id, "method": "textDocument/formatting", "params": params });
+        let again = again.to_string();
+        client.raw(format!("Content-Length: {}\r\n\r\n{again}", again.len()).as_bytes());
+        assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
+        let edits = client.finish(id).unwrap();
+        assert_eq!(apply("x  =  1\n", &edits), "x = 1\n");
+    }
 }
 
 #[test]

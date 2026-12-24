@@ -53,7 +53,7 @@ enum Event {
         run: u64,
         analysis: Box<Analysis>,
     },
-    Answered(RequestId, Result<Reply, Refusal>),
+    Answered(u64, Result<Reply, Refusal>),
 }
 
 #[derive(Debug)]
@@ -107,7 +107,7 @@ struct Server {
     watches: bool,
     folders: Vec<PathBuf>,
     documents: BTreeMap<Url, Document>,
-    asks: BTreeMap<String, (RequestId, Ask)>,
+    asks: BTreeMap<u64, (RequestId, Ask)>,
     count: u64,
     said: BTreeSet<String>,
     is_down: bool,
@@ -690,7 +690,9 @@ impl Server {
             NumberOrString::Number(id) => RequestId::from(id),
             NumberOrString::String(id) => RequestId::from(id),
         };
-        let mut found = self.asks.remove(&id.to_string()).is_some();
+        let asked = self.asks.len();
+        self.asks.retain(|_, (asked, _)| *asked != id);
+        let mut found = self.asks.len() != asked;
         for document in self.documents.values_mut() {
             let before = document.waiting.len();
             document.waiting.retain(|(waiting, _)| *waiting != id);
@@ -766,8 +768,8 @@ impl Server {
                 run,
                 analysis,
             } => self.analyzed(&uri, slot, run, *analysis),
-            Event::Answered(id, reply) => {
-                if let Some((id, ask)) = self.asks.remove(&id.to_string()) {
+            Event::Answered(ticket, reply) => {
+                if let Some((id, ask)) = self.asks.remove(&ticket) {
                     let answer = self.complete(ask, reply);
                     self.respond(id, answer);
                 }
@@ -917,7 +919,7 @@ impl Server {
         asked: Asked,
         start: impl FnOnce(&Pool<Event>, Digest) -> Cancel,
     ) {
-        let asked_by = id.clone();
+        let ticket = self.next();
         let read: Reader = match asked {
             Asked::Format => replies::formatted_whole,
             Asked::FormatRange => replies::formatted,
@@ -926,7 +928,7 @@ impl Server {
             }
         };
         let encoding = self.shape.encoding;
-        let digest = Box::new(move |ended| Event::Answered(asked_by, read(ended, &text, encoding)));
+        let digest = Box::new(move |ended| Event::Answered(ticket, read(ended, &text, encoding)));
         let cancel = start(&self.pool, digest);
         let ask = Ask {
             asked,
@@ -934,7 +936,7 @@ impl Server {
             generation,
             cancel,
         };
-        drop(self.asks.insert(id.to_string(), (id, ask)));
+        drop(self.asks.insert(ticket, (id, ask)));
     }
 
     fn resolve(&mut self, id: RequestId, action: CodeAction) -> Answer {
