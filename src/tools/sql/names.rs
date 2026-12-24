@@ -263,29 +263,54 @@ fn arguments_with_a_unit(call: &str) -> usize {
     }
 }
 
+#[derive(Default)]
+struct Open {
+    is_type: bool,
+    commas: usize,
+    first: usize,
+}
+
+impl Open {
+    const fn add(&mut self, commas: usize, first: usize) {
+        if self.commas == 0 {
+            self.first = first;
+        }
+        self.commas += commas;
+    }
+}
+
 fn arguments_from_first_comma(tokens: &[Token<'_>]) -> HashMap<usize, usize> {
-    let mut open: Vec<(&str, Option<(usize, usize)>)> = Vec::new();
+    let mut open: Vec<Open> = Vec::new();
     let mut found = HashMap::new();
     let mut previous = "";
     for token in tokens {
-        let text = token.text;
         if token.kind == Kind::Symbol {
-            match text {
-                "(" | "[" | "{" => open.push((text, None)),
-                "<" if among(previous, NESTED_TYPES) => open.push((text, None)),
-                ")" | "]" | "}" => found.extend(open.pop().and_then(|(_, call)| call)),
-                ">" if open.last().is_some_and(|(bracket, _)| *bracket == "<") => {
-                    _ = open.pop();
+            match token.text {
+                "(" | "[" | "{" => open.push(Open::default()),
+                "<" if among(previous, NESTED_TYPES) => open.push(Open {
+                    is_type: true,
+                    ..Open::default()
+                }),
+                ">" if open.last().is_some_and(|last| last.is_type) => _ = open.pop(),
+                ")" | "]" | "}" => {
+                    while let Some(comparison) = open.pop_if(|last| last.is_type) {
+                        if let Some(outer) = open.last_mut().filter(|_| comparison.commas > 0) {
+                            outer.add(comparison.commas, comparison.first);
+                        }
+                    }
+                    if let Some(call) = open.pop().filter(|call| call.commas > 0) {
+                        _ = found.insert(call.first, call.commas + 1);
+                    }
                 }
                 "," => {
-                    if let Some((_, call)) = open.last_mut() {
-                        call.get_or_insert((token.start, 1)).1 += 1;
+                    if let Some(last) = open.last_mut() {
+                        last.add(1, token.start);
                     }
                 }
                 _ => {}
             }
         }
-        previous = text;
+        previous = token.text;
     }
     found
 }

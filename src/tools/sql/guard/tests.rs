@@ -376,6 +376,16 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
 
 const NAMES: &[(DialectKind, &str, &str)] = &[
     (
+        DialectKind::Clickhouse,
+        "select greatest(dateadd(day, f(if(t.row < 3, 1, 2))), b, c)",
+        "select greatest(dateadd(DAY, f(if(t.row < 3, 1, 2))), b, c)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select greatest(date_add(day, if(t.map < 3, 1, 2)), b, c)",
+        "select greatest(date_add(DAY, if(t.map < 3, 1, 2)), b, c)",
+    ),
+    (
         DialectKind::Tsql,
         "select top 10 month(day)",
         "select top 10 month(DAY)",
@@ -450,6 +460,16 @@ const NAMES: &[(DialectKind, &str, &str)] = &[
 ];
 
 const UNITS: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Databricks,
+        "select datediff(day, if(t.row < 3, a, b), c)",
+        "select datediff(DAY, if(t.row < 3, a, b), c)",
+    ),
+    (
+        DialectKind::Databricks,
+        "select datediff(day, t.map < 3, c)",
+        "select datediff(DAY, t.map < 3, c)",
+    ),
     (
         DialectKind::Tsql,
         "select top 10 datediff(day, a, b)",
