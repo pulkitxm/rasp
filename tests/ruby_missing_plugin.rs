@@ -858,7 +858,9 @@ fn a_gem_named_by_its_file_is_told_once() {
         shown.text
     );
     assert!(
-        shown.text.contains("run `gem install rubocop-require_tools`"),
+        shown
+            .text
+            .contains("run `gem install rubocop-require_tools`"),
         "{}",
         shown.text
     );
@@ -895,4 +897,53 @@ fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
         std::fs::read(project.root.join(name)).unwrap(),
         UGLY.as_bytes()
     );
+}
+
+#[test]
+fn a_cached_result_ends_when_a_gem_is_installed_updated_or_removed() {
+    const CLEAN: &str = "def one\n  1\nend\n";
+    let config = "inherit_gem:\n  acme-style: rubocop.yml\n";
+    let Some(project) = Project::new(&[&[("sub/.rubocop.yml", config), ("sub/a.rb", CLEAN)]])
+    else {
+        return;
+    };
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    let source = project.root.join("sub/a.rb");
+    let source = std::fs::File::options().write(true).open(source).unwrap();
+    source.set_modified(then).unwrap();
+    let gems = project.root.with_file_name("gems");
+    let cache = project.root.with_file_name("cache");
+    let inherited = std::env::var_os("GEM_PATH").unwrap_or_default();
+    let paths = std::iter::once(gems.clone()).chain(std::env::split_paths(&inherited));
+    let paths = std::env::join_paths(paths).unwrap();
+    let variables = [
+        ("GEM_PATH", paths.to_str().unwrap()),
+        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
+        ("RASP_NO_CACHE", ""),
+    ];
+    let spec = |version: &str| gems.join(format!("specifications/acme-style-{version}.gemspec"));
+    let install = |version: &str, width: usize| {
+        let text = format!(
+            "Gem::Specification.new do |s|\n  s.name = 'acme-style'\n  s.version = '{version}'\n  s.summary = 'style'\n  s.authors = ['acme']\nend\n"
+        );
+        write(&spec(version), &text);
+        write(
+            &gems.join(format!("gems/acme-style-{version}/rubocop.yml")),
+            &format!("{QUIET}Layout/IndentationWidth:\n  Width: {width}\n"),
+        );
+    };
+    let check = |code: i32| {
+        let shown = project.rasp_with(&["fmt", "--check", "."], &variables);
+        assert_eq!(shown.code, Some(code), "{}", shown.text);
+    };
+    check(2);
+    install("1.0.0", 2);
+    check(0);
+    check(0);
+    install("1.1.0", 6);
+    check(1);
+    for version in ["1.0.0", "1.1.0"] {
+        std::fs::remove_file(spec(version)).unwrap();
+    }
+    check(2);
 }
