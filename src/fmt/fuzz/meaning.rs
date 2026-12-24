@@ -2444,6 +2444,11 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
     (
         go,
+        "package p\nconst(_=0X1.P3)",
+        "package p\n\nconst (\n\t_ = 0x1.p3\n)\n",
+    ),
+    (
+        go,
         "package p\nimport\"\\x61\"",
         "package p\n\nimport \"a\"\n",
     ),
@@ -2540,6 +2545,7 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "import a // b\nval c = 1\nval d = c",
             "import a // b\nval d = c\nval c = 1",
         ),
+        (go, "var a = 0x1.P3", "var a = 0x1.p4"),
         (go, "package p\n\n// +build a\n", "package p\n"),
         (go, "package p\nimport\"\\x61\"", "package p\nimport \"b\""),
     ];

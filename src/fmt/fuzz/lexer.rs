@@ -110,7 +110,15 @@ pub(super) fn numeric(rest: &str) -> Option<usize> {
     }
     let prefix = rest.get(..2).unwrap_or_default().to_ascii_lowercase();
     if matches!(prefix.as_str(), "0x" | "0b" | "0o") {
-        return Some(word(rest, '0', false));
+        let whole = word(rest, '0', false);
+        let power = rest[whole..].strip_prefix('.').and_then(|behind| {
+            let digits = behind.trim_start_matches(|c: char| c.is_ascii_hexdigit() || c == '_');
+            let power = digits.strip_prefix(['p', 'P'])?;
+            let power = power.strip_prefix(['+', '-']).unwrap_or(power);
+            let end = power.trim_start_matches(|c: char| c.is_ascii_digit());
+            (end.len() < power.len()).then_some(rest.len() - end.len())
+        });
+        return Some(power.unwrap_or(whole));
     }
     let mut length = if rest.starts_with('.') {
         0
