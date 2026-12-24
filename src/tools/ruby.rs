@@ -643,7 +643,6 @@ fn run_in(
     }
     let mut command = command(scratch, mode, args, dir)?;
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", Path::new(command.get_program()).display()))
 }
 
 fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Command> {
@@ -850,9 +849,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         .into_par_iter()
         .map(|(dir, chunk)| {
             let mut fixed = Fixed::default();
-            if let Err(error) = fix_chunk(root, dir, &chunk, &mut fixed) {
-                fixed.fail(error);
-            }
+            super::fix_or_split(
+                &chunk,
+                &|file| crate::engine::relative(root, file),
+                &|files, fixed| fix_chunk(root, dir, files, fixed),
+                &mut fixed,
+            );
             fixed
         })
         .reduce(Fixed::default, Fixed::and)
@@ -873,7 +875,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         match found {
             Ok(found) => {
                 is_any_read = true;
-                linted.found.extend(found);
+                linted.append(found);
             }
             Err(error) => {
                 let inside = dir.strip_prefix(root).ok();
@@ -891,21 +893,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     {
         return Err(error);
     }
-    linted.failed = failed
-        .into_iter()
-        .map(|(path, error)| FileFailure {
-            tool: "rubocop",
-            path,
-            reason: format!("{error:#}"),
-        })
-        .collect();
+    let failed = failed.iter();
+    linted
+        .failed
+        .extend(failed.map(|(path, error)| FileFailure::new("rubocop", path, error)));
     Ok(linted)
 }
 
-type Checked<'a> = (&'a Path, Result<Vec<Found>>);
+type Checked<'a> = (&'a Path, Result<Linted>);
 
 fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Checked<'a>> {
-    let found = lint_chunk(root, dir, files);
+    let found = lint_split(root, dir, files);
     if found.is_ok() {
         return vec![(dir, found)];
     }
@@ -923,24 +921,34 @@ fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Chec
     }
     configs
         .into_par_iter()
-        .map(|(config, files)| (config, lint_chunk(root, dir, &files)))
+        .map(|(config, files)| (config, lint_split(root, dir, &files)))
         .collect()
 }
 
-fn lint_chunk(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Vec<Found>> {
+fn lint_split(root: &Path, dir: &Path, files: &[&PathBuf]) -> Result<Linted> {
+    let rels: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    super::lint_or_split("rubocop", &rels, |rels| {
+        lint_chunk(root, dir, rels).map(Linted::from)
+    })
+}
+
+fn lint_chunk(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),
         "--force-exclusion".to_owned(),
     ];
-    args.extend(files.iter().map(|path| argument(dir, path)));
+    args.extend(rels.iter().map(|rel| argument(dir, &root.join(rel))));
     let output = run(
         Mode::Lint,
         &args,
         None,
         dir,
-        crate::child::Limits::per_file(files.len()),
+        crate::child::Limits::per_file(rels.len()),
     )?;
     let report = serde_json::from_slice::<Report>(&std::fs::read(&report)?);
     let Some(report) = report.ok().filter(|_| finished(&output)) else {

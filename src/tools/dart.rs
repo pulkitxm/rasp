@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -74,7 +75,6 @@ fn run(
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", dart.display()))
 }
 
 #[derive(Default, Deserialize)]
@@ -362,9 +362,9 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
@@ -383,31 +383,39 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             .unwrap_or_else(|| file.clone());
         *targets.entry(target).or_default() += 1;
     }
-    let mut found = Vec::new();
-    let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    let sizes: BTreeMap<String, usize> = targets
+        .iter()
+        .map(|(target, files)| (crate::engine::relative(root, target), *files))
+        .collect();
+    let seen = Mutex::new(BTreeSet::new());
+    let check = |rels: &[String]| {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(
-            run_targets
-                .iter()
-                .map(|target| target.display().to_string()),
-        );
+        args.extend(rels.iter().map(|rel| root.join(rel).display().to_string()));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = run(
             &args,
             None,
             root,
-            crate::child::Limits::per_file(files.len()),
+            crate::child::Limits::per_file(rels.iter().filter_map(|rel| sizes.get(rel)).sum()),
         )?;
         let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
-        );
-    }
-    Ok(found)
+        let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(text
+            .lines()
+            .filter(|line| seen.insert((*line).to_owned()))
+            .filter_map(|line| finding(root, line))
+            .filter(|item| wanted.contains(&item.path))
+            .collect())
+    };
+    let runs = runs(targets).into_iter().map(|targets| {
+        let linted = super::lint_batches("dart analyze", root, &targets, check);
+        let targets: Vec<String> = targets
+            .iter()
+            .map(|target| crate::engine::relative(root, target))
+            .collect();
+        (super::first_of(&targets), linted)
+    });
+    super::gather("dart analyze", runs)
 }
 
 #[cfg(test)]

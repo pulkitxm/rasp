@@ -60,6 +60,8 @@
               ./src
               ./schema
               ./plugin
+              ./LICENSE
+              ./THIRD-PARTY-NOTICES.txt
             ];
           };
           cargoLock = {
@@ -68,6 +70,7 @@
           };
           buildInputs = [ pkgs.rust-jemalloc-sys ];
           doCheck = false;
+          postInstall = "install -Dm644 LICENSE THIRD-PARTY-NOTICES.txt -t $out/share/licenses/rasp-cli";
           meta = {
             description = manifest.description;
             homepage = "https://rasp.pulkit.page";

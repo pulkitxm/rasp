@@ -46,13 +46,13 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint, lychee and sqruff per file, so a repeat run uses those tools only for files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint, lychee and sqruff per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
-            "the tool itself: its path, size and modification time, and for ktlint the Java it runs on, so an upgrade starts over;",
+            "the tool itself: its path, size and modification time, so an upgrade starts over;",
             "the `[lint]` settings and `[rules]` levels rasp passes to the tool;",
-            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.hadolint.yaml` and `.hadolint.yml`, `.editorconfig` for ktlint, `lychee.toml` and `.lycheeignore`, plus `.github/actionlint.yaml` for actionlint;",
-            "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` (and `NO_COLOR`), `KTLINT_`, `ACTIONLINT_` and `LYCHEE_`;",
+            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.hadolint.yaml` and `.hadolint.yml`, `.editorconfig` for Kotlin, `lychee.toml` and `.lycheeignore`, plus `.github/actionlint.yaml` for actionlint;",
+            "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` (and `NO_COLOR`), `ACTIONLINT_` and `LYCHEE_`;",
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },

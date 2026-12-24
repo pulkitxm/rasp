@@ -81,27 +81,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
         lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
     });
-    let mut linted = Linted::from(Vec::new());
+    let found = runs
+        .into_iter()
+        .map(|run| super::unpanicked(ACTIONLINT.name, run).map(Linted::from));
+    let mut linted = super::gather(ACTIONLINT.name, rels.iter().cloned().zip(found))?;
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
             path: rel.clone(),
             reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
+            stopped: false,
         });
-    }
-    for (rel, run) in rels.iter().zip(runs) {
-        match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => {
-                let stopped = error.downcast::<crate::child::Stopped>()?;
-                linted.failed.push(FileFailure {
-                    tool: ACTIONLINT.name,
-                    path: rel.clone(),
-                    reason: stopped.to_string(),
-                });
-            }
-        }
     }
     Ok(linted)
 }

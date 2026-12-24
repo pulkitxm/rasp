@@ -83,5 +83,6 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         ],
         "{report}"
     );
+    assert_eq!(output.status.code(), Some(2), "{report}");
     assert!(!is_running(&helper));
 }

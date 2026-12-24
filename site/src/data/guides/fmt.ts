@@ -86,8 +86,8 @@ const guide: CommandGuide = {
               [
                 "Kotlin",
                 "`.kt`, `.kts`",
-                "ktlint 2.0.0",
-                "managed jar, runs on your Java",
+                "ktlint 2.0.0, reimplemented",
+                "compiled in",
               ],
               [
                 "Rust",
@@ -412,7 +412,7 @@ const guide: CommandGuide = {
           list: [
             "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
             "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
-            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped. Its file is left as it was and reported as `failed`, the other files are formatted, and the run exits `2`, with `--check` too. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
             "A file whose brackets, blocks or tags are nested more than 1,000 levels deep stays as written and is reported as failed. So does a JavaScript or TypeScript file whose syntax tree is more than 10,000 levels deep.",
             "Under a memory limit (`ulimit -v`, `ulimit -d` or strict overcommit on Linux), rasp starts fewer threads. When not even one 64 MiB stack fits, it uses a smaller stack and lowers the nesting limits to match. A file past a lowered limit is named as nested too deep `under this memory limit`, rasp exits 2, and no result of that run is cached. A file that nests in a way the limit does not count, such as a very long chain of conditional expressions, can still stop rasp there with a stack overflow and a non-zero exit code.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",

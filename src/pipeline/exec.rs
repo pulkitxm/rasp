@@ -14,7 +14,7 @@ use super::config::Step;
 use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::ToolFailure;
+use crate::engine::{Problem, ToolFailure};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -204,6 +204,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
+                failed: unformatted(captured.code, &captured.output),
                 ..StepResult::plain(captured.code, captured.output)
             })
         }
@@ -322,6 +323,25 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
             })
             .collect(),
     )
+}
+
+fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
+    let named = |marker: &str| -> Vec<ToolFailure> {
+        output
+            .lines()
+            .filter_map(|line| line.strip_prefix(marker))
+            .map(|failure| ToolFailure {
+                tool: "rasp fmt".to_owned(),
+                problem: Problem::Unformatted,
+                message: failure.to_owned(),
+            })
+            .collect()
+    };
+    let failed = named("failed ");
+    if failed.is_empty() && code == Some(2) {
+        return named("error: ");
+    }
+    failed
 }
 
 fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
@@ -557,7 +577,21 @@ fn oxlint_rule(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rebase, parse_lint};
+    use super::{Rebase, parse_lint, unformatted};
+
+    #[test]
+    fn a_file_that_was_not_formatted_is_named_in_every_output_mode() {
+        let named = |code, output| -> Vec<String> {
+            unformatted(code, output)
+                .into_iter()
+                .map(|failure| failure.message)
+                .collect()
+        };
+        assert_eq!(named(Some(2), "failed A.kt  crashed\n"), ["A.kt  crashed"]);
+        assert_eq!(named(Some(2), "error: A.kt: crashed\n"), ["A.kt: crashed"]);
+        assert_eq!(named(Some(1), " failed to load\n"), Vec::<String>::new());
+        assert_eq!(named(Some(1), "error: in a diff\n"), Vec::<String>::new());
+    }
 
     #[test]
     fn parse_lint_reads_ruff_oxlint_and_rasp_documents() {

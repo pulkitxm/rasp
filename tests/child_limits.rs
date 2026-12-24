@@ -66,7 +66,7 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
-fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
+fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
@@ -77,52 +77,40 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (slow timed out after 1s)"),
+        text.contains("deploy.sh  slow timed out after 1s"),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[test]
-fn a_batched_kotlin_format_past_the_time_limit_skips_its_files() {
+fn a_batched_format_past_the_time_limit_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
-        std::fs::write(
-            dir.path().join(format!("{name}.kt")),
-            format!("class {name}\n"),
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(dir.path().join(format!("{name}.tf")), "a = 1\n")
+            .unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let slow = fake(
-        tools.path(),
-        "slowjava",
-        &if cfg!(windows) {
-            format!("if \"%1\"==\"-version\" exit /b 0\r\n{}", slow_body())
-        } else {
-            format!("[ \"$1\" = -version ] && exit 0\n{}", slow_body())
-        },
-    );
+    let slow = fake(tools.path(), "slow", slow_body());
     let started = Instant::now();
-    let output = rasp_with(dir.path(), "RASP_JAVA", &slow)
-        .env("RASP_KTLINT", &slow)
+    let output = rasp_with(dir.path(), "RASP_TERRAFORM", &slow)
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("skipped: {name}.kt (slowjava timed out after 1s)")),
+            text.contains(&format!("{name}.tf  slow timed out after 1s")),
             "{text}"
         );
     }
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]
 #[test]
-fn a_formatter_past_the_memory_limit_is_skipped() {
+fn a_formatter_past_the_memory_limit_fails_the_run() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
     }
@@ -140,10 +128,10 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),
+        text.contains("deploy.sh  hungry used more than 100 MiB of memory"),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]
@@ -232,4 +220,34 @@ fn a_killed_rasp_takes_its_formatter_down() {
     drop(child.wait());
     std::thread::sleep(Duration::from_secs(8));
     assert!(!ended.exists(), "the formatter outlived rasp");
+}
+
+#[test]
+fn a_pipeline_report_names_the_file_that_was_not_formatted() {
+    let dir = project("[limits]\ntimeout = 1\n[tasks.style]\nstep = \"fmt\"\n");
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "slow", slow_body());
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "style"])
+        .args(["--report", "sarif=out.sarif", "--report", "markdown=out.md"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_SHFMT", &slow)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    let read = |name| {
+        std::fs::read_to_string(dir.path().join(name)).unwrap_or_else(|error| panic!("{error}"))
+    };
+    let sarif: serde_json::Value =
+        serde_json::from_str(&read("out.sarif")).unwrap_or_else(|error| panic!("{error}"));
+    let invocation = &sarif["runs"][0]["invocations"][0];
+    assert_eq!(invocation["executionSuccessful"], false, "{sarif}");
+    let named = invocation["toolExecutionNotifications"][0]["message"]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(named.contains("deploy.sh"), "{sarif}");
+    assert!(read("out.md").contains("deploy.sh"), "{}", read("out.md"));
 }

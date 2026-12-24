@@ -76,3 +76,9 @@ jobs:
         with:
           name: java-fuzz-${{ matrix.shard }}
           path: target/java-fuzz
+
+  kotlin:
+    name: Kotlin
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: 60

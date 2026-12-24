@@ -255,6 +255,17 @@ pub fn current() -> Option<Work> {
         .flatten()
 }
 
+pub fn carry_on(work: Option<Work>) -> Option<Working> {
+    work.map(|work| {
+        _ = WORK.try_with(|works| {
+            if let Ok(mut works) = works.try_borrow_mut() {
+                works.start(work.engine, &work.path, work.optional);
+            }
+        });
+        Working(())
+    })
+}
+
 fn stops(crashes: &[Crash]) -> Vec<String> {
     let mut stopped: Vec<String> = Vec::new();
     for (earlier, crash) in crashes.iter().enumerate() {
@@ -500,6 +511,21 @@ mod tests {
         assert_eq!(current().unwrap().engine, "fmt");
         drop(outer);
         assert_eq!(current(), None);
+    }
+
+    #[test]
+    fn another_thread_can_carry_on_the_work() {
+        let _outer = working("ktlint", Path::new("a.kt")).unwrap();
+        let work = current();
+        let seen = std::thread::spawn(move || {
+            assert_eq!(current(), None);
+            let carried = carry_on(work);
+            let seen = current();
+            drop(carried);
+            (seen, current())
+        });
+        assert_eq!(seen.join().unwrap(), (current(), None));
+        assert!(carry_on(None).is_none());
     }
 
     #[cfg(unix)]

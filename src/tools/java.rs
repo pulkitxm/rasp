@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -214,12 +215,11 @@ fn run_java(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let java = super::kotlin::java()
+    let java = super::jvm::java()
         .context("Java linting needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = super::kotlin::jvm(java);
+    let mut command = super::jvm::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -589,7 +589,7 @@ fn with_choice(
             let mut linted = built_in(root, files, &rules, limits)?;
             linted.found.extend(left_out);
             match undecided(root, &rules, &linted)? {
-                Some(reason) if super::kotlin::java().is_some() => {
+                Some(reason) if super::jvm::java().is_some() => {
                     (prepared(root, options, build)?, reason)
                 }
                 _ => return Ok(linted),
@@ -597,7 +597,7 @@ fn with_choice(
         }
         Choice::Official { prepared, reason } => (prepared, reason),
     };
-    if super::kotlin::java().is_none() {
+    if super::jvm::java().is_none() {
         return Ok(Linted::default());
     }
     let name = if rules.config == GOOGLE {
@@ -663,44 +663,68 @@ fn run_chunks(
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
-        run_halves(tool, sources, &run)
+        let halving = Halving {
+            tool,
+            run: &run,
+            is_any_done: Cell::new(false),
+            stops: Cell::new(0),
+        };
+        halving.lint(sources)
     });
-    let mut linted = Linted::default();
-    for run in runs {
-        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
-    }
-    Ok(linted)
+    let runs = runs.into_iter().map(|run| super::unpanicked(tool, run));
+    super::gather(
+        tool,
+        chunks.iter().map(|chunk| super::first_of(chunk)).zip(runs),
+    )
 }
 
-fn run_halves(
+struct Halving<R> {
     tool: &'static str,
-    sources: &[String],
-    run: &impl Fn(&[String]) -> Result<Linted>,
-) -> Result<Linted> {
-    let stopped = match run(sources) {
-        Ok(linted) => return Ok(linted),
-        Err(error) => match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.to_string(),
-            Err(other) => other.downcast::<crate::child::Stopped>()?.to_string(),
-        },
-    };
-    let mut linted = Linted::default();
-    if let [path] = sources {
-        linted.failed.push(FileFailure {
-            tool,
-            path: path.clone(),
-            reason: stopped,
-        });
-        return Ok(linted);
+    run: R,
+    is_any_done: Cell<bool>,
+    stops: Cell<usize>,
+}
+
+impl<R: Fn(&[String]) -> Result<Linted>> Halving<R> {
+    fn lint(&self, sources: &[String]) -> Result<Linted> {
+        let error = match (self.run)(sources) {
+            Err(error) if error.is::<Crashed>() || error.is::<crate::child::Stopped>() => error,
+            done => {
+                self.is_any_done.set(self.is_any_done.get() || done.is_ok());
+                return done;
+            }
+        };
+        let mut linted = Linted::default();
+        if let [path] = sources {
+            if error.is::<crate::child::Stopped>() {
+                self.stops.set(self.stops.get() + 1);
+            }
+            linted
+                .failed
+                .push(FileFailure::new(self.tool, path, &error));
+            return Ok(linted);
+        }
+        for half in sources.chunks(sources.len().div_ceil(2)) {
+            if !self.is_any_done.get() && self.stops.get() >= super::GIVES_UP_AFTER {
+                let left = half
+                    .iter()
+                    .map(|path| FileFailure::new(self.tool, path, &error));
+                linted.failed.extend(left);
+                continue;
+            }
+            match self.lint(half) {
+                Ok(half) => linted.append(half),
+                Err(error) if error.is::<super::managed::NotInstalled>() => return Err(error),
+                Err(error) => {
+                    let first = super::first_of(half);
+                    linted
+                        .failed
+                        .push(FileFailure::new(self.tool, &first, &error));
+                }
+            }
+        }
+        Ok(linted)
     }
-    for half in sources.chunks(sources.len().div_ceil(2)) {
-        let half = run_halves(tool, half, run)?;
-        linted.found.extend(half.found);
-        linted.failed.extend(half.failed);
-    }
-    Ok(linted)
 }
 
 #[derive(Debug)]
@@ -787,36 +811,30 @@ fn built_in(root: &Path, files: &[&PathBuf], rules: &Rules, limits: Limits) -> R
         Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
         _ => vec![false; files.len()],
     };
-    let runs: Vec<Result<Vec<Found>, String>> = crate::fmt::on_large_stacks(|| {
+    let tool = match rules {
+        Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
+        Rules::Quickstart | Rules::Pmd(_) => PMD.name,
+    };
+    let runs: Vec<Result<Vec<Found>, FileFailure>> = crate::fmt::on_large_stacks(|| {
         (files.par_iter(), firsts)
             .into_par_iter()
             .map(|(file, is_first)| {
-                if let Some(reason) = rasp_crash::left_out(ENGINE, file) {
-                    rasp_crash::tell(ENGINE, file);
-                    return Err(reason);
+                let path = crate::engine::relative(root, file);
+                if let Some(left_out) = FileFailure::left_out(ENGINE, file, &path) {
+                    return Err(left_out);
                 }
                 let _working = rasp_crash::working(ENGINE, file);
-                check(root, file, rules, limits, is_first).map_err(|error| error.to_string())
+                check(root, file, rules, limits, is_first)
+                    .map_err(|error| FileFailure::new(tool, &path, &error))
             })
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
-    for (file, run) in files.iter().zip(runs) {
-        let reason = match run {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(reason) => reason,
-        };
-        linted.failed.push(FileFailure {
-            tool: match rules {
-                Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
-                Rules::Quickstart | Rules::Pmd(_) => PMD.name,
-            },
-            path: crate::engine::relative(root, file),
-            reason,
-        });
+    for run in runs {
+        match run {
+            Ok(found) => linted.found.extend(found),
+            Err(failure) => linted.failed.push(failure),
+        }
     }
     Ok(linted)
 }
@@ -952,6 +970,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
             tool: "checkstyle",
             path: path.clone(),
             reason,
+            stopped: false,
         }));
         if after.is_empty() {
             return Ok(linted);

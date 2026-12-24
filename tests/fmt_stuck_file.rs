@@ -6,18 +6,23 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const FORMATTER: &str = r#"#!/bin/sh
-case "$*" in *-version*) exit 0 ;; esac
-echo "$*" >> "$LOG"
-case "$*" in *Slow.*) sleep 60 ;; esac
-for file in "$@"; do
-  case "$file" in *.kt) echo formatted > "$file" ;; esac
-done
+case "$*" in
+  *" -")
+    text=$(cat)
+    case "$text" in *slow*) sleep 60 ;; esac
+    echo formatted
+    ;;
+  *)
+    if grep -q slow ./*.tf; then sleep 60; fi
+    for file in ./*.tf; do echo formatted > "$file"; done
+    ;;
+esac
 "#;
 
 struct Run {
     texts: Vec<String>,
-    stderr: String,
-    log: String,
+    report: String,
+    code: Option<i32>,
     took: Duration,
 }
 
@@ -33,15 +38,12 @@ fn fmt(files: &[(&str, &str)]) -> Run {
     let formatter = tools.path().join("formatter");
     write(&formatter, FORMATTER);
     std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let log = tools.path().join("runs.log");
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(dir.path())
-        .env("RASP_JAVA", &formatter)
-        .env("RASP_KTLINT", &formatter)
+        .env("RASP_TERRAFORM", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
-        .env("LOG", &log)
         .output()
         .unwrap();
     Run {
@@ -50,36 +52,38 @@ fn fmt(files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
-        stderr: String::from_utf8(output.stderr).unwrap(),
-        log: std::fs::read_to_string(log).unwrap(),
+        report: String::from_utf8(output.stdout).unwrap(),
+        code: output.status.code(),
     }
 }
 
 #[test]
-fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
-    let names = ["A.kt", "B.kt", "Slow.kt", "Y.kt", "Z.kt"];
-    let run = fmt(&names.map(|name| (name, "x\n")));
+fn a_file_that_the_formatter_never_finishes_fails_alone() {
+    let run = fmt(&[
+        ("a.tf", "x\n"),
+        ("b.tf", "x\n"),
+        ("stuck.tf", "slow\n"),
+        ("y.tf", "x\n"),
+        ("z.tf", "x\n"),
+    ]);
     assert_eq!(
         run.texts,
         [
             "formatted\n",
             "formatted\n",
-            "x\n",
+            "slow\n",
             "formatted\n",
             "formatted\n"
         ],
         "{}",
-        run.stderr
+        run.report
     );
-    assert!(run.stderr.contains("skipped: Slow.kt ("), "{}", run.stderr);
+    assert!(
+        run.report
+            .contains("stuck.tf  formatter timed out after 2s"),
+        "{}",
+        run.report
+    );
+    assert_eq!(run.code, Some(2), "{}", run.report);
     assert!(run.took < Duration::from_secs(20), "{:?}", run.took);
-}
-
-#[test]
-fn a_large_file_is_formatted_in_a_run_of_its_own() {
-    let text = "x\n".repeat(100_000);
-    let run = fmt(&[("A.kt", "x\n"), ("Large.kt", &text)]);
-    assert_eq!(run.texts, ["formatted\n", "formatted\n"], "{}", run.stderr);
-    let alone = |line: &str| line.ends_with("Large.kt") && !line.contains(" A.kt ");
-    assert!(run.log.lines().any(alone), "{}", run.log);
 }
