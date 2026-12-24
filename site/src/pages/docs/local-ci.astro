@@ -101,6 +101,19 @@ run = "npm ci"`;
     both hooks out again and leaves your own as they are.
   </p>
 
+  <h2 id="agents">Coding agents</h2>
+  <pre><code>rasp init --agents</code></pre>
+  <p>
+    This tells the coding agents of the project to run <code>rasp ci</code>{" "}
+    before every commit, push and release. It adds a short section to{" "}
+    <code>CLAUDE.md</code>, <code>AGENTS.md</code> and the files the other
+    agents read, and gives them a <code>ci</code> tool through{" "}
+    <a href="/docs/commands/mcp/">
+      <code>rasp mcp</code>
+    </a>
+    . See <a href="/docs/agents/#local-ci">Coding agents</a>.
+  </p>
+
   <h2>What is imported</h2>
   <table>
     <thead>

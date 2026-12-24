@@ -47,6 +47,14 @@ rasp check --changed
 
 rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands to see the rest.
 
+## Before a commit, a push or a release
+
+```sh
+rasp ci
+```
+
+This runs the project's CI on this machine. Tasks that passed on the same files come from a cache. When a task fails, fix the cause, run `rasp ci --job <task>` until it passes, then run `rasp ci` again.
+
 ## MCP
 
-When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format` and `lint` with `fix: true` write files: pass `dry_run: true` first to see the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, `audit` when asked about the speed, accessibility or SEO of a site (build it first), and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.
+When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format` and `lint` with `fix: true` write files: pass `dry_run: true` first to see the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, `audit` when asked about the speed, accessibility or SEO of a site (build it first), `ci` before a commit, push or release, and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.

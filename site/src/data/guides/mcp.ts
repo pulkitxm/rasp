@@ -10,7 +10,7 @@ const guide: CommandGuide = {
         "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks MCP protocol version `2025-06-18` and supports `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
         "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
         "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
-        "When it starts, the server tells the client: call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes and `explain` for any rule id.",
+        "When it starts, the server tells the client: call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, and `explain` for any rule id.",
       ],
     },
     {
@@ -34,6 +34,11 @@ const guide: CommandGuide = {
                 "`audit`",
                 "Runs Lighthouse on every page of a built site or of live URLs, as [`rasp audit web`](/docs/commands/audit/) does. Returns the problems grouped by cause with their pages, points, element, source file when known and what to change, and the pages with the lowest scores. A second call continues where a cancelled one stopped.",
                 "`target` (a folder in the project or a URL, default `[audit.web]`), `pages`, `include`, `exclude` (arrays), `sitemap`, `static_only` (booleans), `sample`, `runs` (integers), `form_factor` (`mobile` or `desktop`)",
+              ],
+              [
+                "`ci`",
+                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and the end of the output of those that failed. Tasks that passed on the same files come from the cache.",
+                "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
                 "`explain`",

@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use toml_edit::{Array, ArrayOfTables, InlineTable, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, Item, Table, Value};
 
 use super::settings::{File, table};
 use crate::hooks::config::HookConfig;
@@ -120,7 +120,7 @@ pub(crate) fn add(root: &Path) -> Result<()> {
             let hook = hooks
                 .entry(check.hook)
                 .or_insert_with(|| Item::Table(new_hook(check.hook)));
-            if let Some(inline) = hook.as_inline_table().map(InlineTable::clone) {
+            if let Some(inline) = hook.as_inline_table().cloned() {
                 *hook = Item::Table(inline.into_table());
             }
             let hook = hook

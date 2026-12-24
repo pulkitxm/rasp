@@ -161,6 +161,15 @@ pub(super) fn leave_at_end(document: &mut DocumentMut, comments: &str) {
     }
 }
 
+pub(super) fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
+    text.and_then(|text| text.as_str())
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('#'))
+        .fold(String::new(), |all, line| all + line + "\n")
+}
+
 pub(super) fn table<'a>(
     document: &'a mut DocumentMut,
     key: &str,
@@ -172,7 +181,15 @@ pub(super) fn table<'a>(
         Item::Table(table)
     });
     if let Some(inline) = item.as_inline_table() {
-        *item = Item::Table(inline.clone().into_table());
+        let comment = comment_lines(inline.decor().suffix());
+        let mut table = inline.clone().into_table();
+        if !comment.is_empty() {
+            table
+                .decor_mut()
+                .set_suffix(format!(" {}", comment.trim_end()));
+            table.set_implicit(false);
+        }
+        *item = Item::Table(table);
     }
     item.as_table_mut()
         .with_context(|| format!("{key} in {file} is not a table"))

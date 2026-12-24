@@ -35,3 +35,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands whose name and text are the ones the install wrote.
 - pre-push compares with the commit the remote has. When that commit is unknown here, or the push brings a new root, the whole pipeline runs.
 - Pushed commits that are not checked out are named and not checked: rasp runs on the work tree and never checks out anything.
+
+## Coding agents (`rasp init --agents`)
+
+- The section is found by its two comments. Undo compares the words between them, so a formatter may rewrap it, and an edited section is kept and named.
+- The bytes around the section stay as they are, with line endings, BOM and a missing final newline.
+- The `ci` tool of the MCP server starts `rasp ci` as a child process, so a cancelled call stops every task it started. It takes no lock: a run can take minutes, and the agent must be able to format meanwhile. A pass over files that changed during the run is not cached.
