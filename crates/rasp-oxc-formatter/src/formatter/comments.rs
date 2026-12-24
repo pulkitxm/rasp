@@ -120,7 +120,6 @@ use oxc_formatter_core::SourceText;
 use oxc_span::{GetSpan, SourceType, Span};
 
 use super::trivia::is_jsdoc_comment;
-use crate::utils::statement_body::is_own_line_or_end_of_line_comment;
 
 /// Saved comment cursor state for [`Comments::snapshot`] / [`Comments::restore`].
 #[derive(Clone, Copy)]
@@ -386,9 +385,12 @@ impl<'a> Comments<'a> {
         self.comments_before_while(pos, Comment::is_line)
     }
 
-    /// Returns comments that are on their own line and end before or at the given position.
+    /// Returns comments that are on their own line and end before or at the given position,
+    /// up to a type cast, which stays in front of its parenthesis.
     pub fn own_line_comments_before(&self, pos: u32) -> &'a [Comment] {
-        self.comments_before_while(pos, Comment::preceded_by_newline)
+        self.comments_before_while(pos, |comment| {
+            comment.preceded_by_newline() && !self.is_type_cast_comment_followed_by_paren(comment)
+        })
     }
 
     /// The leading run of [`Self::comments_before_iter`] satisfying `predicate`, as a slice.
@@ -457,17 +459,31 @@ impl<'a> Comments<'a> {
     }
 
     /// The pending comments before the first type of a heritage clause: those that print in front of the keyword, then the others.
-    /// All print in front of it when one behind it ends its line or has a line of its own (`class A extends // c`).
-    pub(crate) fn split_at_heritage_keyword(
+    /// One that ends the line of the keyword goes in front of it with those before it (`class A extends // c`);
+    /// one on its own line only before a superclass, else it leads the first type.
+    pub(crate) fn split_around_heritage_keyword(
         &self,
         first_type_start: u32,
+        is_superclass: bool,
     ) -> (&'a [Comment], &'a [Comment]) {
+        let comments = self.comments_before(first_type_start);
         let (before, behind) = self.split_at_token_before(first_type_start);
-        let moves = behind.iter().any(is_own_line_or_end_of_line_comment)
-            && !behind.iter().any(|comment| {
-                self.is_suppression_comment(comment) || self.is_type_cast_comment(comment)
-            });
-        if moves { (self.comments_before(first_type_start), &[]) } else { (before, behind) }
+        let moved = behind
+            .iter()
+            .take_while(|comment| {
+                !self.is_suppression_comment(comment) && !self.has_type_cast_tag(comment)
+            })
+            .enumerate()
+            .filter(|(_, comment)| {
+                if comment.preceded_by_newline() {
+                    is_superclass
+                } else {
+                    comment.followed_by_newline()
+                }
+            })
+            .last()
+            .map_or(0, |(last, _)| last + 1);
+        comments.split_at(before.len() + moved)
     }
 
     /// Comments sitting between `pos` and a closing source paren (a lexical byte scan, see the module doc).

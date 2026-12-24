@@ -361,3 +361,116 @@ fn operators_in_a_cast_print_as_the_content_of_its_parentheses() {
 fn comments_behind_catch_finally_do_and_for_keep_to_their_clause() {
     assert_matches_prettier("clauses.js", COMMENTS_BEHIND_KEYWORDS);
 }
+
+const COMMENTS_IN_HERITAGE_CLAUSES: &str = "class A extends // c
+// d
+B {a}
+class A implements
+// c
+B {a}
+class A implements
+// c
+B, C {a}
+class A implements // c
+// d
+B, C {a}
+class A implements
+/* c */ B, C {a}
+class A implements /* c
+ */ B, C {a}
+interface A extends
+// c
+B {a}
+interface A extends
+// c
+B, C {a}
+interface A extends // c
+// d
+B, C {a}
+interface A extends
+/** c */ B, C {a}
+interface A extends /* c
+ */ B, C {a}
+class A<T> extends // c
+(/* d */ B) {a}
+interface A extends // c
+/* d */ B {a}
+";
+
+#[test]
+fn a_comment_leaves_a_heritage_clause_only_from_the_line_of_its_keyword() {
+    assert_matches_prettier("heritage.ts", COMMENTS_IN_HERITAGE_CLAUSES);
+}
+
+const LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN: &str = "class A { x // c
+ = // é
+ 1; y = 2 }
+class A { x: 1 // c
+ = // d
+ foo(1, 2); y = 2 }
+let x // c
+ = // d
+ 1; y = 2
+class A { accessor x // c
+ = // d
+ foo(1, 2) }
+";
+
+#[test]
+fn two_line_comments_around_an_equals_sign_stay_with_their_value() {
+    assert_matches_prettier("values.ts", LINE_COMMENTS_ON_BOTH_SIDES_OF_AN_EQUALS_SIGN);
+}
+
+const COMMENTS_AROUND_A_CATCH_PARAMETER: &str = "try {} catch (e /* a */ // one
+) /* b */ // two
+{}
+try {} catch (e) /* c
+ */ {}
+try {} catch (e) /* c
+ */ {a}
+try {} catch (e // d
+) // e
+  {a}
+";
+
+#[test]
+fn comments_around_a_catch_parameter_keep_their_order() {
+    assert_matches_prettier("catch.ts", COMMENTS_AROUND_A_CATCH_PARAMETER);
+}
+
+const COMMENTS_AROUND_A_DEFINITE_MARKER: &str = "class A { f! /* é */ : string }
+class A { f /* c */ ! : string }
+class A { f /* c */ ! /* d */ : string; g }
+";
+
+#[test]
+fn a_definite_marker_stays_on_the_line_of_its_member() {
+    assert_matches_prettier("definite.ts", COMMENTS_AROUND_A_DEFINITE_MARKER);
+}
+
+const COMMENTS_OF_THE_FIRST_MEMBER: &str = "type A = // from x
+  /* k */ B | C;
+type A = // from x
+  /* k */ | B | C;
+type A = // from x
+  /** k */
+ B | C;
+";
+
+#[test]
+fn a_comment_of_the_first_member_follows_a_line_comment() {
+    assert_matches_prettier("members.ts", COMMENTS_OF_THE_FIRST_MEMBER);
+}
+
+const CASTS_BEHIND_LINE_COMMENTS: &str = "(a = // z
+/** @type {X} */ (b)) => c;
+function f(a = // z
+/** @type {X} */ (b)) {}
+function f({ a = // z
+/** @type {X} */ (b) }) {}
+";
+
+#[test]
+fn a_type_cast_stays_in_front_of_its_parenthesis_in_a_default_value() {
+    assert_matches_prettier("casts.js", CASTS_BEHIND_LINE_COMMENTS);
+}

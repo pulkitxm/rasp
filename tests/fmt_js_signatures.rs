@@ -206,7 +206,7 @@ fn a_comment_in_front_of_the_type_parameters_of_a_class_without_heritage_prints(
     );
 }
 
-const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = r"declare function f(a: B): C /* é */;
+const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = "declare function f(a: B): C /* é */;
 declare function f(a: B): C // c
 ;
 function f(a: B): C /* c */; function f(a) {}
@@ -224,7 +224,7 @@ fn a_comment_behind_a_signature_without_body_stays_in_front_of_the_semicolon() {
     );
 }
 
-const COMMENTS_BEHIND_MEMBER_MARKERS: &str = r"class A { f! /* é */ : string }
+const COMMENTS_BEHIND_MEMBER_MARKERS: &str = "class A { f! /* é */ : string }
 class A { f? /* c */ (): string }
 class A { f /* c */ ? : string }
 interface A { f? /* c */ : string }
@@ -268,4 +268,20 @@ a = <A // c
 fn a_tag_with_attributes_is_formatted_around_a_line_comment_in_its_name() {
     assert_matches_prettier("tags.jsx", LINE_COMMENTS_IN_TAG_NAMES);
     assert_matches_prettier("tags.tsx", "a = <A // c\n<B> c={d} />;\n");
+}
+
+const COMMENTS_ABOVE_THE_LAST_ARGUMENT: &str = r#"w.once("a" /** @type {É} */,
+  // called later
+  (c, d) => { e; });
+w("a",
+  /* N */ // d
+  (c, d) => { e; });
+w("a", // e
+  /** @type {N} */ // d
+  function (c, d) { e; });
+"#;
+
+#[test]
+fn comments_above_the_last_argument_stay_out_of_its_parameters() {
+    assert_matches_prettier("arguments.js", COMMENTS_ABOVE_THE_LAST_ARGUMENT);
 }

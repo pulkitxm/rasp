@@ -17,7 +17,7 @@ use crate::utils::{
     format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     statement_body::{
         is_own_line_or_end_of_line_comment, write_comments_between_blocks,
-        write_head_body_separator, write_head_body_separator_moving_into_body,
+        write_head_body_separator_moving_into_body,
     },
 };
 
@@ -133,7 +133,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchClause<'a>> {
         } else {
             write!(f, ["catch", space(), param]);
             if self.param().is_some() {
-                write_head_body_separator(block.span.start, f);
+                write_head_body_separator_moving_into_body(block.span.start, |_| false, f);
                 write!(f, block);
             } else {
                 write_block_after_keyword(&block, f);
@@ -170,6 +170,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
             _ => &[],
         };
 
+        // Re-queried after the cursor advanced:
+        // the pattern may have printed part of the earlier `trailing_comments` slice already.
+        // One run: a block comment behind a line comment waits with it for the end of the line
+        let write_trailing = |f: &mut JsFormatter<'_, 'a>| {
+            let comments = f.context().comments();
+            let trailing = match comments_behind_paren.last() {
+                Some(last) => comments.comments_before(last.span.end),
+                None => comments.comments_before_character(self.span().end, b')'),
+            };
+            write!(f, FormatTrailingComments::Comments(trailing));
+        };
+
         if leading_comment_with_break
             || trailing_comment_with_break
             || comments_behind_paren
@@ -182,20 +194,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                     write!(f, [FormatLeadingComments::Comments(leading_comments)]);
                     write!(f, self.pattern());
                     write!(f, self.type_annotation());
-                    // Re-queried after the cursor advanced:
-                    // the pattern may have printed part of the earlier `trailing_comments` slice already
-                    let remaining =
-                        f.context().comments().comments_before_character(self.span().end, b')');
-                    write!(f, FormatTrailingComments::Comments(remaining));
-                    write!(f, FormatTrailingComments::Comments(comments_behind_paren));
+                    write_trailing(f);
                 }))
             );
         } else {
             write!(f, self.pattern());
             write!(f, self.type_annotation());
-            let remaining = f.context().comments().comments_before_character(self.span().end, b')');
-            write!(f, FormatTrailingComments::Comments(remaining));
-            write!(f, FormatTrailingComments::Comments(comments_behind_paren));
+            write_trailing(f);
         }
 
         // Bound the trailing print at the `)`:

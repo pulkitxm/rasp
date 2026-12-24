@@ -48,7 +48,7 @@ pub use embedded::{
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
-    alias_union_breaks_after_operator, alias_union_owns_break,
+    alias_union_breaks_after_operator, alias_union_owns_break, first_member_comment,
     is_line_ending_trailing_jsdoc_comment, should_hug_type, type_alias_left_end,
     union_prints_itself,
 };
@@ -1871,18 +1871,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
         // Determines whether to use group mode for formatting the `extends` clause.
         // 1. If there are multiple `extends`, we always use group mode.
         // 2. If there is a single `extends` that is a member expression without type arguments, we use group mode.
-        // 3. If there are comments between the `id` and the `extends`, we use group mode.
-        // 4. If a comment after `extends` starts or ends its line, we use group mode.
+        // 3. If there are comments that print between the `id` and the `extends`, we use group mode.
         let group_mode = extends.len() > 1
             || extends.as_ref().first().is_some_and(|first| {
                 (first.type_name.is_qualified_name() && first.type_arguments.is_none()) || {
                     let prev_span = type_parameters.as_ref().map_or(id.span(), GetSpan::span);
-                    let (before_keyword, after_keyword) =
-                        f.context().comments().split_at_token_before(first.span().start);
+                    let (before_keyword, _) =
+                        f.comments().split_around_heritage_keyword(first.span().start, false);
                     before_keyword.iter().any(|comment| comment.span.end > prev_span.end)
-                        || after_keyword.iter().any(|comment| {
-                            comment.preceded_by_newline() || comment.followed_by_newline()
-                        })
                 }
             });
 
@@ -1914,8 +1910,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
                 return;
             };
 
-            let (before_keyword, after_keyword) =
-                f.context().comments().split_at_heritage_keyword(first_extend.span().start);
+            let (before_keyword, after_keyword) = f
+                .context()
+                .comments()
+                .split_around_heritage_keyword(first_extend.span().start, false);
             write!(f, FormatTrailingComments::Comments(before_keyword));
             let own_line_block = class::has_own_line_block(after_keyword);
 

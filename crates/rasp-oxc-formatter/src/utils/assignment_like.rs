@@ -17,13 +17,16 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
-        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
-        type_alias_left_end, write_static,
+        alias_union_owns_break, embed_hug, first_member_comment,
+        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, write_static,
     },
     utils::{
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
+        },
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
+        statement_body::is_own_line_or_end_of_line_comment,
         tailwindcss::{collapsed_class_list_width, tailwind_context_for_callee},
         typecast::is_cast_target,
     },
@@ -167,6 +170,32 @@ fn format_left_trailing_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
 /// The minimum number of overlapping characters between left and right hand side
 const MIN_OVERLAP_FOR_BREAK: u8 = 3;
 
+/// The key of a class property and its `!`, which no line break may precede:
+/// only comments that bring none stay in front of it.
+fn write_definite_key<'a>(
+    key: &AstNode<'_, 'a, PropertyKey<'a>>,
+    definite: bool,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    if definite {
+        let comments = f.comments().comments_before_character(key.span().end, b'!');
+        let stay_in_front = comments.iter().all(|comment| {
+            comment.is_block()
+                && !comment.is_multiline_block()
+                && !is_own_line_or_end_of_line_comment(comment)
+        });
+        let end = comments
+            .last()
+            .filter(|_| stay_in_front)
+            .map_or(key.span().end, |comment| comment.span.end);
+        let content = format_with(|f| format_property_key(key, f));
+        format_content_without_comments_after(&content, end, f);
+        write!(f, "!");
+    } else {
+        format_property_key(key, f);
+    }
+}
+
 impl<'a, 'b> AssignmentLike<'a, 'b> {
     fn write_left(&self, f: &mut JsFormatter<'_, 'a>) -> bool {
         match self {
@@ -283,20 +312,13 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                format_property_key(&property.key(), f);
+                write_definite_key(&property.key(), property.definite, f);
                 if property.optional {
                     write!(f, "?");
                 }
-                if property.definite {
-                    write!(f, "!");
-                }
                 write!(f, FormatTypeAnnotation(property.type_annotation()));
                 if property.value.is_some() {
-                    let left_end = property
-                        .type_annotation
-                        .as_ref()
-                        .map_or(property.key.span().end, |annotation| annotation.span.end);
-                    format_left_trailing_comments(left_end, f);
+                    format_left_trailing_comments(self.left_end(), f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -317,17 +339,10 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, ["override", space()]);
                 }
                 write!(f, ["accessor", space()]);
-                format_property_key(&property.key(), f);
-                if property.definite {
-                    write!(f, "!");
-                }
+                write_definite_key(&property.key(), property.definite, f);
                 write!(f, FormatTypeAnnotation(property.type_annotation()));
                 if property.value.is_some() {
-                    let left_end = property
-                        .type_annotation
-                        .as_ref()
-                        .map_or(property.key.span().end, |annotation| annotation.span.end);
-                    format_left_trailing_comments(left_end, f);
+                    format_left_trailing_comments(self.left_end(), f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -1069,7 +1084,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             }
             let (right_leading_run, operator_line_run) = if moves_comments_to_right {
                 let right_start = self.right_start().unwrap_or_default();
-                (f.context().comments().comments_before(right_start), &[][..])
+                let mut run = f.context().comments().comments_before(right_start);
+                // The union prints the comment of its first member itself
+                if let AssignmentLike::TSTypeAliasDeclaration(declaration) = self
+                    && let AstNodeKind::TSUnionType(union) = declaration.type_annotation().as_kind()
+                    && first_member_comment(&union, f).is_some()
+                    && let [rest @ .., _] = run
+                {
+                    run = rest;
+                }
+                (run, &[][..])
             } else {
                 (&[][..], operator_end.map_or(&[][..], |end| Self::operator_line_run(end, f)))
             };
@@ -1084,7 +1108,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 AssignmentLike::PropertyDefinition(_) | AssignmentLike::AccessorProperty(_)
             );
             let mut flushes_past_right = (is_assignment_like_node || is_class_property)
-                && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
+                && operator_line_run.is_empty() == printed_line_comment_before_operator
                 && right_leading_run.is_empty()
                 && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
             let natural_layout = flushes_past_right.then(|| {

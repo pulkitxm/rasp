@@ -103,6 +103,9 @@ fn embedded_code_that_keeps_its_members_is_formatted() {
 #[test]
 fn a_moved_comment_in_a_template_keeps_the_file_formattable() {
     let cases = [
+        ("a.astro", "{a /* one\n two */ && <b/>}\n"),
+        ("a.astro", "{a.map((b) => <b/> /* one\n two */)}\n"),
+        ("a.astro", "<p>x</p>\n{a(/* one\n two */ b)}\n"),
         (
             "a.vue",
             "<template><li v-for=\"(a, b /* one\n two */) in c\">x</li></template>\n",

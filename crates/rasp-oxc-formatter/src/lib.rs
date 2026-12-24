@@ -221,7 +221,8 @@ pub fn format_to_ir<'a>(
                 source_type,
                 js_context.options().clone(),
                 root,
-                embedded_in,
+                // The host's children element prints its tags here, without which the copy would not parse
+                JsEmbeddedIn { jsx_markup: None, ..embedded_in },
                 None,
             );
             if let Err(EmbeddedError::Unformattable(error)) = masked

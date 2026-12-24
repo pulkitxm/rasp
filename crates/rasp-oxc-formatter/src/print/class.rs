@@ -389,7 +389,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
             if let Some(first_heritage) = first_heritage {
                 let comments = f.context().comments();
                 let (comments, _) = if self.id.is_some() {
-                    comments.split_at_heritage_keyword(first_heritage)
+                    comments.split_around_heritage_keyword(first_heritage, super_class.is_some())
                 } else {
                     comments.split_at_token_before(first_heritage)
                 };
@@ -605,6 +605,14 @@ fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>)
         return true;
     }
 
+    if heritage.is_none()
+        && class.id.is_some()
+        && let Some(implements) = class.implements.first()
+    {
+        let start = implements.span().start;
+        return !comments.split_around_heritage_keyword(start, false).0.is_empty();
+    }
+
     let id_span = class.id.as_ref().map(GetSpan::span);
     let type_parameters_span = class.type_parameters.as_ref().map(|t| t.span);
     let super_class_span = heritage.map(|heritage| heritage.expression.span());
@@ -700,9 +708,9 @@ impl<'a, 'b> FormatClassElementWithSemicolon<'a, 'b> {
 /// See DIVERGENCES.md#string-binary-keyword-class-key
 /// An own-line block comment right after a heritage keyword keeps its line:
 /// inlined (`extends /* c */` + break), a second pass would glue the type to it.
-/// A `//` inlines (`extends // c` + break), as Prettier prints it, and stays put.
+/// A `//` inlines (`extends // c` + break), as Prettier prints it.
 pub fn has_own_line_block(after_keyword: &[Comment]) -> bool {
-    after_keyword.iter().any(|c| c.is_block() && c.preceded_by_newline())
+    after_keyword.iter().any(|c| c.is_block() && c.preceded_by_newline() && c.followed_by_newline())
 }
 
 fn is_binary_keyword_key(key: &PropertyKey<'_>) -> bool {
