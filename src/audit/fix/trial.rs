@@ -339,16 +339,10 @@ pub(crate) fn build(command: &str, root: &Path, journal: Option<&Journal>) -> Re
     if said.trim().is_empty() {
         said = String::from_utf8_lossy(&finished.stdout).into_owned();
     }
-    let lines: Vec<&str> = said
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let tail = lines
-        .get(lines.len().saturating_sub(SAID)..)
-        .unwrap_or_default()
-        .join("\n");
+    let tail = telling(&said);
     bail!(
-        "{command} failed ({}){}{tail}",
+        "{command} failed in {} ({}){}{tail}",
+        root.display(),
         finished.status,
         if tail.is_empty() {
             " and said nothing"
@@ -356,6 +350,25 @@ pub(crate) fn build(command: &str, root: &Path, journal: Option<&Journal>) -> Re
             ": "
         }
     )
+}
+
+fn telling(said: &str) -> String {
+    let lines: Vec<&str> = said
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let last = lines.len().saturating_sub(SAID);
+    let of_npm = |line: &str| line.trim_start().to_ascii_lowercase().starts_with("npm ");
+    let first = lines
+        .iter()
+        .position(|line| !of_npm(line) && line.to_ascii_lowercase().contains("error"));
+    lines
+        .iter()
+        .skip(first.map_or(last, |first| first.min(last)))
+        .take(SAID)
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 struct Attempt {

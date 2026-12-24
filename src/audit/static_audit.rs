@@ -358,6 +358,7 @@ fn blocking_rules(
         };
         let deferred = attr(&script, "async").is_some()
             || attr(&script, "defer").is_some()
+            || attr(&script, "nomodule").is_some()
             || attr(&script, "type").is_some_and(|t| t.eq_ignore_ascii_case("module"));
         if !deferred && in_head(&script) {
             emitter.emit(
@@ -549,7 +550,7 @@ mod tests {
 
     #[test]
     fn clean_page_has_no_findings() {
-        let html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<script src=\"/a.js\" defer></script>\n</head>\n<body><img src=\"a.png\" alt=\"\" width=\"1\" height=\"1\"></body></html>\n";
+        let html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<script src=\"/a.js\" defer></script>\n<script src=\"/old.js\" nomodule></script>\n</head>\n<body><img src=\"a.png\" alt=\"\" width=\"1\" height=\"1\"></body></html>\n";
         assert!(rules(html).is_empty(), "{:?}", rules(html));
     }
 

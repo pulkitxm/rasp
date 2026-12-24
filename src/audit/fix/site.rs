@@ -292,6 +292,11 @@ impl Site {
         size
     }
 
+    pub(crate) fn is_missing(&self, page: &SitePage, reference: &str) -> bool {
+        self.local(page, reference)
+            .is_some_and(|path| !path.exists())
+    }
+
     pub(crate) fn sheets_of(&self, only: &BTreeSet<String>) -> BTreeSet<PathBuf> {
         let sheets = Sheets::default();
         let mut found = BTreeSet::new();
@@ -440,6 +445,12 @@ impl SitePage {
         self.page
             .styles
             .sets_only_when(element, property, &|name| self.may_switch(name))
+    }
+
+    pub(crate) fn always_sets(&self, element: &ElementRef<'_>, property: &str) -> bool {
+        self.page
+            .styles
+            .sets_everywhere(element, property, &|name| self.may_switch(name))
     }
 
     pub(crate) fn names_in_scripts(&self, word: &str) -> bool {

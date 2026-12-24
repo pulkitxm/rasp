@@ -20,6 +20,10 @@ use crate::hooks::git;
 pub(crate) type Files = BTreeMap<PathBuf, String>;
 type Order = (usize, PathBuf, usize, usize);
 type Element = (usize, usize);
+
+const NOT_FOUND: &str = "rasp did not find its source";
+const EXPORTED: &str = "Next.js writes it from the `metadata` or `viewport` export of a layout or a page, so it belongs there";
+
 type Owners = HashMap<Element, Option<Element>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -575,7 +579,7 @@ impl<'a> Planner<'a> {
             Located::Nowhere(places) => {
                 let reason = sources.closed_to(wanted).unwrap_or_else(|| {
                     if places.is_empty() {
-                        "rasp did not find its source"
+                        NOT_FOUND
                     } else {
                         "no tag in the source is certainly this one"
                     }
@@ -722,7 +726,19 @@ impl<'a> Planner<'a> {
     fn find(&self, step: &Step) -> Result<Spot, Blocked> {
         match self.site.home(step.page).map(|home| &home.nature) {
             Some(Nature::Itself(tracked)) => self.on_page(step, tracked),
-            Some(Nature::Built) => self.in_source(step, self.sources),
+            Some(Nature::Built) => self.in_source(step, self.sources).map_err(|blocked| {
+                let exported = self.sources.next
+                    && blocked.reason == NOT_FOUND
+                    && matches!(
+                        step.fix,
+                        "document-title" | "meta-description" | "meta-viewport"
+                    );
+                if exported {
+                    Blocked::new(EXPORTED, blocked.places)
+                } else {
+                    blocked
+                }
+            }),
             Some(Nature::Untracked) | None => Err(Blocked::new(
                 "the audited folder is not in git and rasp found no source for it",
                 Vec::new(),

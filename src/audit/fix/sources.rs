@@ -45,6 +45,7 @@ struct Unread {
 
 #[derive(Debug, Default)]
 pub(crate) struct Sources {
+    pub(crate) next: bool,
     pub(crate) files: Vec<SourceFile>,
     unread: Vec<Unread>,
     by_name: HashMap<String, Shelf>,
@@ -325,6 +326,7 @@ fn stand_in(component: &str) -> Option<&'static str> {
 }
 
 struct Projects {
+    next: bool,
     root: PathBuf,
     foreign: BTreeSet<PathBuf>,
     shared: BTreeSet<PathBuf>,
@@ -353,8 +355,12 @@ impl Projects {
             }
         }
         let own = |dir: &Path| folders.iter().any(|folder| folder.starts_with(dir));
+        let next = packages
+            .iter()
+            .any(|(dir, (_, needs))| own(dir) && needs.contains("next"));
         if !packages.keys().any(|dir| own(dir)) {
             return Self {
+                next,
                 root: root.to_path_buf(),
                 foreign,
                 shared: BTreeSet::new(),
@@ -412,6 +418,7 @@ impl Projects {
                 .map(|dir| dir.to_path_buf()),
         );
         Self {
+            next,
             root: root.to_path_buf(),
             foreign,
             shared,
@@ -641,6 +648,7 @@ impl Sources {
             .iter()
             .map(|file| file.path.as_path())
             .collect();
+        sources.next = projects.next;
         sources.unread = paths
             .par_iter()
             .filter(|path| !known.contains(path.as_path()))
@@ -854,6 +862,7 @@ impl Sources {
         }
         if !SINGLE.contains(&wanted.name.as_str())
             && let Some((file, tag)) = self.surest(&certain, wanted, ignoring, own)
+            && self.speakers(wanted).is_empty()
         {
             return Located::One(file, tag);
         }
@@ -888,17 +897,24 @@ impl Sources {
             .iter()
             .copied()
             .filter(|(file, tag)| {
-                self.get(*file, *tag).is_some_and(|(_, tag)| {
-                    URLS.iter().any(|name| {
-                        !ignoring.contains(name)
-                            && tag
-                                .attr(name)
-                                .and_then(|attr| attr.value.text())
-                                .is_some_and(|url| {
-                                    !matches!(url.trim(), "" | "#")
-                                        && wanted.attr(name).is_some_and(|built| !built.is_empty())
-                                })
-                    })
+                self.get(*file, *tag).is_some_and(|(file, tag)| {
+                    let page = matches!(
+                        file.dialect,
+                        Dialect::Html | Dialect::Markdown | Dialect::Template
+                    );
+                    !page
+                        && URLS.iter().any(|name| {
+                            !ignoring.contains(name)
+                                && tag
+                                    .attr(name)
+                                    .and_then(|attr| attr.value.text())
+                                    .is_some_and(|url| {
+                                        !matches!(url.trim(), "" | "#")
+                                            && wanted
+                                                .attr(name)
+                                                .is_some_and(|built| !built.is_empty())
+                                    })
+                        })
                 })
             })
             .collect();

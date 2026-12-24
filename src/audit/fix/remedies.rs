@@ -543,10 +543,14 @@ impl<'a> Doctor<'a> {
         if loaded_by_script(image) {
             return Err("a script swaps this image for another one".to_owned());
         }
-        let natural = self
-            .site
-            .picture(self.entry, src)
-            .ok_or_else(|| "rasp cannot read the size of the image file".to_owned())?;
+        let natural = self.site.picture(self.entry, src).ok_or_else(|| {
+            if self.site.is_missing(self.entry, src) {
+                "its image file is not in the folder"
+            } else {
+                "rasp cannot read the size of the image file"
+            }
+            .to_owned()
+        })?;
         if natural.width <= 2 || natural.height <= 2 {
             return Err("the image file is only a placeholder".to_owned());
         }
@@ -1630,11 +1634,12 @@ fn keeps_its_size(
             .iter()
             .all(|property| styles.values(image, property).is_empty())
     };
-    let aligned = loose(parent, "align-items") && loose(image, "align-self");
+    let aligned = !entry.names_in_scripts("stretch")
+        && loose(parent, "align-items")
+        && loose(image, "align-self");
     if flex {
         aligned
-            && styles.sets_everywhere(parent, "align-items")
-            && !entry.may_lose(parent, "align-items")
+            && entry.always_sets(parent, "align-items")
             && styles.values(parent, "place-items").is_empty()
             && unset(&["place-self", "flex", "flex-grow", "flex-basis"])
     } else {

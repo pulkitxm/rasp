@@ -2185,7 +2185,7 @@ fn a_header_value_that_the_build_prints_is_hidden() {
             &[("TOKEN", secret)],
         );
         let said = said(&output);
-        assert!(said.contains("failed (exit"), "{said}");
+        assert!(said.contains(" failed in ") && said.contains(" (exit"), "{said}");
         assert!(!said.contains("supersecretvalue"), "{said}");
     }
 }
@@ -4005,4 +4005,344 @@ fn a_page_that_loads_what_a_bundler_names_is_built() {
     assert!(said(&output).contains("1 fix made"), "{}", said(&output));
     assert_eq!(read(dir.path(), "site/demo/index.html"), bundled);
     assert!(read(dir.path(), "site/index.html").contains("noopener"));
+}
+
+fn paths_and_lines(output: &Output, rule: &str) -> Vec<(String, u64)> {
+    report(output)["fixes"]["repairs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|repair| repair["rule"] == rule)
+        .map(|repair| {
+            (
+                repair["file"].as_str().unwrap().to_owned(),
+                repair["line"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_tag_that_writes_the_address_out_is_the_source() {
+    let image = "<img src=\"/a.png\" alt=\"Logo\">";
+    let dir = built(
+        &[
+            ("src/pages/index.astro", &whole("", image)),
+            (
+                "src/components/Unused.astro",
+                "---\nconst { src, alt } = Astro.props;\n---\n<img src={src} alt={alt}>\n",
+            ),
+            (
+                "src/components/Card.astro",
+                "---\nconst logo = '/a.png';\n---\n<Image src={logo} alt=\"Logo\" />\n",
+            ),
+        ],
+        &whole("", image),
+    );
+    let output = proposed(&dir, "dist");
+    assert_eq!(
+        paths_and_lines(&output, "image-dimensions"),
+        [("src/pages/index.astro".to_owned(), 9)],
+        "{}",
+        said(&output)
+    );
+
+    let twice = format!("{image}\n");
+    let dir = built(
+        &[
+            ("src/components/One.astro", &twice),
+            ("src/components/Two.astro", &twice),
+        ],
+        &whole("", image),
+    );
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+}
+
+#[test]
+fn a_page_is_matched_to_the_file_at_its_own_path() {
+    let page = |body: &str, script: &str| whole(script, body);
+    let source = "<script type=\"module\" src=\"/src/m.js\"></script>\n";
+    let made = "<script type=\"module\" src=\"/assets/m.js\"></script>\n";
+    let names = ["index.html", "sub/index.html", "about.html"];
+    let files_of: Vec<(&str, String)> = names
+        .iter()
+        .map(|name| (*name, page(LINK, source)))
+        .collect();
+    let mut all: Vec<(&str, &str)> = files_of
+        .iter()
+        .map(|(name, text)| (*name, text.as_str()))
+        .collect();
+    all.push(("src/m.js", "console.log(1)"));
+    let dir = built(&all, &page(LINK, made));
+    write(dir.path(), "dist/sub/index.html", page(LINK, made));
+    write(dir.path(), "dist/about.html", page(LINK, made));
+    write(dir.path(), "dist/assets/m.js", "console.log(1)");
+    let output = proposed(&dir, "dist");
+    let mut found = paths_and_lines(&output, "noopener");
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("about.html".to_owned(), 10),
+            ("index.html".to_owned(), 10),
+            ("sub/index.html".to_owned(), 10)
+        ],
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_tag_in_a_comment_does_not_hide_the_real_one() {
+    let real = format!(
+        "export default function P() {{\n  return <main>\n    {{/* {LINK} */}}\n    {LINK}\n  </main>;\n}}\n"
+    );
+    let page = whole("", &format!("<main>{LINK}</main>"));
+    let dir = built(&[("app/page.jsx", &real)], &page);
+    let output = proposed(&dir, "dist");
+    assert_eq!(
+        paths_and_lines(&output, "noopener"),
+        [("app/page.jsx".to_owned(), 4)],
+        "{}",
+        said(&output)
+    );
+    let quoted = real.replace("{/* ", "{'").replace(" */}", "'}");
+    let dir = built(&[("app/page.jsx", &quoted)], &page);
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+}
+
+#[test]
+fn an_imported_image_named_like_a_word_gets_its_size() {
+    let source = |use_it: &str| {
+        format!(
+            "---\nimport logo from '../logo.png';\n{use_it}---\n{}",
+            whole(
+                "",
+                "<p>The logo of us</p><img src={logo.src} alt=\"Company logo\">"
+            )
+        )
+    };
+    let page = whole(
+        "",
+        "<p>The logo of us</p><img src=\"/_astro/logo.ds1pDTqw.png\" alt=\"Company logo\">",
+    );
+    for (use_it, sized) in [
+        ("", true),
+        ("const size = 'big';\n", true),
+        ("logo = other;\n", false),
+        ("let logo = other;\n", false),
+        ("change(logo);\n", false),
+    ] {
+        let dir = built(&[("src/pages/index.astro", &source(use_it))], &page);
+        write(dir.path(), "src/logo.png", png(300, 200));
+        write(dir.path(), "dist/_astro/logo.ds1pDTqw.png", png(300, 200));
+        let output = proposed(&dir, "dist");
+        assert_eq!(
+            !paths_and_lines(&output, "image-dimensions").is_empty(),
+            sized,
+            "{use_it}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_font_link_is_told_from_other_stylesheets() {
+    let head = |own: &str| {
+        format!(
+            "<link href=\"https://fonts.googleapis.com/css2?family=Inter\" rel=\"stylesheet\">\n<link rel=\"stylesheet\" href=\"{own}\">\n"
+        )
+    };
+    let dir = built(
+        &[("src/index.html", &whole(&head("s.css"), "BODY"))],
+        &whole(&head("s.css"), "<p>x</p>"),
+    );
+    write(dir.path(), "dist/s.css", "p{color:red}");
+    let output = proposed(&dir, "dist");
+    assert_eq!(
+        paths_and_lines(&output, "font-display"),
+        [("src/index.html".to_owned(), 7)],
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_theme_in_a_hidden_folder_is_a_source() {
+    let page = whole("", LINK);
+    let layout = format!("<template>\n  {LINK}\n</template>\n");
+    let dir = project(&[
+        (
+            "package.json",
+            r#"{"scripts":{"build":"vitepress build docs"}}"#,
+        ),
+        (".gitignore", "dist/\ncache/\n"),
+        ("docs/.vitepress/dist/index.html", &page),
+        ("docs/.vitepress/cache/Layout.vue", &layout),
+        ("docs/.vitepress/theme/Layout.vue", &layout),
+        ("docs/index.md", "# Hi\n"),
+    ]);
+    track(dir.path());
+    let output = proposed(&dir, "docs/.vitepress/dist");
+    assert_eq!(
+        paths_and_lines(&output, "noopener"),
+        [("docs/.vitepress/theme/Layout.vue".to_owned(), 2)],
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn an_image_in_a_row_or_a_grid_gets_its_size_when_nothing_stretches_it() {
+    for (parent, image, sized) in [
+        ("display:flex;align-items:center", "", true),
+        (
+            "display:flex;align-items:flex-start;flex-direction:column",
+            "",
+            true,
+        ),
+        ("display:grid", "", true),
+        (
+            "display:grid;grid-template-columns:1fr 1fr;align-items:center",
+            "",
+            true,
+        ),
+        ("display:flex", "", false),
+        ("display:flex;align-items:stretch", "", false),
+        ("display:flex;align-items:var(--a)", "", false),
+        (
+            "display:flex;align-items:center",
+            "align-self:stretch",
+            false,
+        ),
+        ("display:flex;align-items:center", "flex:1", false),
+        ("display:flex;align-items:center", "min-width:0", false),
+        ("display:flex;align-items:center", "max-height:40px", false),
+        ("display:grid;justify-items:stretch", "", false),
+        ("display:grid;place-items:stretch", "", false),
+        ("display:grid", "justify-self:stretch", false),
+        ("display:grid", "height:unset", false),
+    ] {
+        let style = format!(
+            "<style>.r{{{parent}}}\n.r img{{max-width:100%;height:auto;{image}}}</style>\n"
+        );
+        let page = whole(
+            &style,
+            "<div class=\"r\"><img src=\"a.png\" alt=\"x\"><p>Text</p></div>",
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        let now = read(dir.path(), "site/index.html");
+        assert_eq!(
+            now.contains("width=\"300\""),
+            sized,
+            "{parent} | {image}: {}",
+            said(&output)
+        );
+    }
+    let only_wide = "<style>.r{display:flex}\n@media (min-width:600px){.r{align-items:center}}\nimg{max-width:100%;height:auto}</style>\n";
+    let page = whole(
+        only_wide,
+        "<div class=\"r\"><img src=\"a.png\" alt=\"x\"></div>",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(300, 200));
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    assert_eq!(read(dir.path(), "site/index.html"), page);
+}
+
+#[test]
+fn the_code_of_a_framework_does_not_make_a_fix_unsafe() {
+    let runtime = "function f(e){e.setAttribute('width','1');document.querySelector('a[rel]')}";
+    let framework = format!(
+        "(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[1],{{1:()=>{{{runtime}}}}}]);__NEXT_DATA__;"
+    );
+    let body = "<main><img src=\"/a.png\" alt=\"Fox\"><a href=\"https://x.example/\" target=\"_blank\">X</a></main>";
+    let page = |file: &str| {
+        whole(
+            &format!("<script src=\"/_next/static/chunks/{file}\" async></script>\n"),
+            &format!("{body}<script>self.__next_f.push([1,\"rel width href\"])</script>"),
+        )
+    };
+    let source = "export default function P() {\n  return <main><img src=\"/a.png\" alt=\"Fox\" /><a href=\"https://x.example/\" target=\"_blank\">X</a></main>;\n}\n";
+    for (file, text, safe) in [
+        ("polyfills-1.js", framework.as_str(), true),
+        ("webpack-1.js", framework.as_str(), true),
+        ("app.js", runtime, false),
+    ] {
+        let dir = built(&[("app/page.jsx", source)], &page(file));
+        write(
+            dir.path(),
+            &format!("dist/_next/static/chunks/{file}"),
+            text,
+        );
+        let output = rasp(
+            dir.path(),
+            &[
+                "dist",
+                "--static-only",
+                "--fix",
+                "--dry-run",
+                "--output-format",
+                "json",
+            ],
+            &[],
+        );
+        assert_eq!(
+            count(&output, "planned") == 2,
+            safe,
+            "{file}: {}",
+            said(&output)
+        );
+        if !safe {
+            let why = left(&output, "image-dimensions");
+            assert!(
+                why.contains("needs --unsafe, because a script of the page"),
+                "{why}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_next_project_is_told_where_its_description_belongs() {
+    let page = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>x</title><meta property=\"og:description\" content=\"All about foxes\"></head><body><p>All about foxes</p></body></html>";
+    let dir = built(
+        &[
+            (
+                "package.json",
+                r#"{"scripts":{"build":"next build"},"dependencies":{"next":"16.0.0"}}"#,
+            ),
+            (
+                "app/page.jsx",
+                "export default function P() { return <p>All about foxes</p>; }\n",
+            ),
+        ],
+        page,
+    );
+    let output = proposed(&dir, "dist");
+    let why = left(&output, "meta-description");
+    assert!(why.contains("`metadata`"), "{why}: {}", said(&output));
+}
+
+#[test]
+fn a_failed_build_shows_its_error_and_its_folder() {
+    let page = whole("", LINK);
+    let dir = built(&[("src/index.html", &page)], &page);
+    let noise = "echo noise; ".repeat(20);
+    let command = format!("echo 'x.js: Syntax ERROR near }}'; {noise} exit 3");
+    let output = rasp(
+        dir.path(),
+        &["dist", "--static-only", "--fix", "--build", &command],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let text = said(&output);
+    assert!(text.contains("Syntax ERROR near"), "{text}");
+    assert!(text.contains(" failed in "), "{text}");
 }

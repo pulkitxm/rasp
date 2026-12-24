@@ -909,14 +909,22 @@ impl Styles {
                 })
     }
 
-    pub(crate) fn sets_everywhere(&self, element: &ElementRef<'_>, property: &str) -> bool {
-        self.rules(element)
-            .filter(|rule| rule.screens.every)
-            .flat_map(|rule| rule.declarations.iter())
-            .any(|declaration| declaration.property == property)
-            || declarations(element.attr("style").unwrap_or_default())
-                .iter()
-                .any(|declaration| declaration.property == property)
+    pub(crate) fn sets_everywhere(
+        &self,
+        element: &ElementRef<'_>,
+        property: &str,
+        switched: Switched<'_>,
+    ) -> bool {
+        let sets = |found: &[Declaration]| found.iter().any(|found| found.property == property);
+        sets(&declarations(element.attr("style").unwrap_or_default()))
+            || self
+                .rules(element)
+                .filter(|rule| rule.screens.every && sets(&rule.declarations))
+                .any(|rule| {
+                    rule.text
+                        .as_ref()
+                        .is_none_or(|text| relaxed(text, switched).is_none())
+                })
     }
 
     pub(crate) fn sets_only_when(
