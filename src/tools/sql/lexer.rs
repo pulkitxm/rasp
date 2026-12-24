@@ -379,9 +379,10 @@ fn is_whole(text: &str, syntax: Syntax) -> bool {
     let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
     Lexer::new(text, syntax).all(|token| {
         let is_stray = token.text.starts_with('\\');
+        let stray = text.get(token.start..).unwrap_or_default();
+        let after = text.len() - stray.trim_start_matches('\\').len();
         if syntax.escapes {
-            (token.complete || token.text.starts_with('`'))
-                && !(is_stray && is_quote(token.start + 1))
+            (token.complete || token.text.starts_with('`')) && !(is_stray && is_quote(after))
         } else {
             token.complete && !is_stray
         }

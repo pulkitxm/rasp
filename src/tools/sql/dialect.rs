@@ -29,6 +29,7 @@ const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
 const MOST_FOLDERS_BESIDE: usize = 1000;
+const FILES_AGAINST_A_NAME: usize = 5;
 const MOST_REASONS: usize = 2;
 const MOST_TRIES: usize = 4;
 const FOLDERS_WITHOUT_A_PROJECT: usize = 3;
@@ -317,10 +318,10 @@ fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
     votes
 }
 
-fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<DialectKind> {
+fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<(DialectKind, usize)> {
     let all: usize = votes.values().sum();
     let (dialect, most) = votes.iter().max_by_key(|(_, files)| **files)?;
-    (most * 4 > all * 3).then_some(*dialect)
+    (most * 4 > all * 3).then_some((*dialect, *most))
 }
 
 struct Project {
@@ -605,6 +606,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         }
         choices.push(choice);
     }
+    let is_covered = !choices.is_empty();
     let inside = file.strip_prefix(&project.top).unwrap_or(&file);
     choices.extend(names::dialects(inside).into_iter().map(|(dialect, name)| {
         of(
@@ -628,7 +630,11 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     choices.extend(clear.map(syntax));
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| neighbours(&folder.votes));
-    let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
+    let around = around.filter(|(around, files)| {
+        let speaks_against_a_name = !is_covered && *files >= FILES_AGAINST_A_NAME;
+        speaks_against_a_name || named.is_none_or(|named| are_kin(named, *around))
+    });
+    let around = around.map(|(around, _)| around);
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);

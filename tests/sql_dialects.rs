@@ -2803,6 +2803,49 @@ fn a_backslash_at_the_end_of_a_string_of_postgres_is_read() {
 }
 
 #[test]
+fn backslashes_before_a_string_leave_no_doubt_about_the_strings_of_postgres() {
+    let clear = "SELECT a::int[] AS b FROM t;\n";
+    let text = "SELECT\n    CONCAT('/', REPLACE(REPLACE(a::text, '\\', '\\\\'), '/', '\\/'), '/') AS b,\n    CONCAT('/', REPLACE(REPLACE(a, '\\', '\\\\'), '/', '\\/'), '/c/') AS c\nFROM t;\n";
+    let dir = project(&[("a.sql", text), ("b.sql", clear), ("c.sql", clear)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    for kept in ["'\\', '\\\\'", "'\\/'"] {
+        assert_eq!(after.matches(kept).count(), 2, "{after}");
+    }
+}
+
+#[test]
+fn many_files_around_a_file_speak_against_the_name_of_their_folder() {
+    let spark = "CREATE TABLE t (a INT) USING parquet;\n";
+    let text = "SELECT f1, f1 IS DISTINCT FROM 2 AS `not 2` FROM t;\n";
+    for (files, failing) in [(4, 1), (5, 0)] {
+        let names: Vec<_> = (0..files)
+            .map(|at| format!("postgreSQL/{at}.sql"))
+            .collect();
+        let mut shown: Vec<_> = names.iter().map(|name| (name.as_str(), spark)).collect();
+        shown.push(("postgreSQL/a.sql", text));
+        let dir = project(&shown);
+        let unread = unread(dir.path());
+        let of_a = unread.iter().filter(|line| line.contains("a.sql"));
+        assert_eq!(of_a.count(), failing, "{files}: {unread:?}");
+    }
+    let schema = PRISMA.to_owned();
+    let names: Vec<_> = (0..6)
+        .map(|at| format!("prisma/migrations/{at}/migration.sql"))
+        .collect();
+    let mut shown: Vec<_> = names.iter().map(|name| (name.as_str(), spark)).collect();
+    shown.push(("prisma/schema.prisma", schema.as_str()));
+    shown.push(("prisma/migrations/a/migration.sql", text));
+    let dir = project(&shown);
+    let unread = unread(dir.path());
+    assert!(
+        unread.iter().any(|line| line.contains("migrations/a/")),
+        "{unread:?}"
+    );
+}
+
+#[test]
 fn a_collation_in_sqlite_is_read() {
     read_by(
         "sqlite",

@@ -708,7 +708,6 @@ const DRIVERS: &[(&str, DialectKind)] = &[
     ("\"@duckdb/node-api\"", DialectKind::Duckdb),
     ("\"@duckdb/duckdb-wasm\"", DialectKind::Duckdb),
     ("duckdb", DialectKind::Duckdb),
-    ("pyspark", DialectKind::Sparksql),
     ("github.com/trinodb/trino-go-client", DialectKind::Trino),
     ("trino", DialectKind::Trino),
 ];
