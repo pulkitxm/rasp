@@ -99,7 +99,9 @@ fn push_target<'a>(
             let url = decode::destination(source, destination);
             parts.push_str("](");
             let written = f.context().slice(destination.span);
-            let inside_open_link = source[..span.start as usize].ends_with("](");
+            let line = source[..span.start as usize].rsplit('\n').next().unwrap_or_default();
+            let inside_open_link =
+                line.rsplit_once("](").is_some_and(|(_, open)| !open.contains([')', ' ', '\t']));
             if inside_open_link && url.contains(['(', ')']) && !written.contains(['<', ' ', '\n']) {
                 parts.push_str(written);
             } else {
@@ -246,7 +248,7 @@ fn print_url<'a>(
     for (i, c) in url.char_indices() {
         match c {
             '\\' if bytes.get(i + 1).is_none_or(u8::is_ascii_punctuation) => out.push_str("\\\\"),
-            '&' if decode::entity(url, i).is_some() => out.push_str("\\&"),
+            '&' if decode::entity(url, i).is_some() => out.push_str("&amp;"),
             '<' | '>' if needs_brackets => {
                 out.push('\\');
                 out.push(c);
@@ -300,7 +302,7 @@ fn print_title<'a>(title: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
     for (i, c) in title.char_indices() {
         match c {
             '\\' => out.push_str("\\\\"),
-            '&' if decode::entity(title, i).is_some() => out.push_str("\\&"),
+            '&' if decode::entity(title, i).is_some() => out.push_str("&amp;"),
             _ if Some(c) == quote => {
                 out.push('\\');
                 out.push(c);

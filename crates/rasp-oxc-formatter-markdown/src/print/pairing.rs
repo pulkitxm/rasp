@@ -147,7 +147,7 @@ pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
 }
 
 fn commonmark_applies(runs: &[Run]) -> bool {
-    runs.len() <= 64 && runs.iter().all(|run| run.marker != b'~')
+    runs.len() <= 64
 }
 
 fn commonmark_pairs(runs: &[Run]) -> Vec<Pair> {
@@ -165,7 +165,11 @@ fn commonmark_pairs(runs: &[Run]) -> Vec<Pair> {
             start.marker == end.marker
                 && start.can_open
                 && left[index] > 0
-                && !forbidden_by_three(start, end)
+                && if end.marker == b'~' {
+                    start.len == end.len && end.len <= 2
+                } else {
+                    !forbidden_by_three(start, end)
+                }
         });
         let Some(opener) = opener else {
             if !end.can_open {
@@ -174,10 +178,10 @@ fn commonmark_pairs(runs: &[Run]) -> Vec<Pair> {
             closer += 1;
             continue;
         };
-        let strong = left[opener] >= 2 && left[closer] >= 2;
+        let strong = end.marker != b'~' && left[opener] >= 2 && left[closer] >= 2;
         found.push(Pair { opener, closer, strong });
         left[opener + 1..closer].fill(0);
-        let used = if strong { 2 } else { 1 };
+        let used = if strong || end.len == 2 && end.marker == b'~' { 2 } else { 1 };
         left[opener] -= used;
         left[closer] -= used;
     }

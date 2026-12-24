@@ -176,6 +176,27 @@ fn ends_in_open_tag(block: &Block<'_>) -> bool {
     }
 }
 
+fn definition_below_tag(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    index > 0
+        && matches!(siblings[index], Block::Definition(_))
+        && !f
+            .context()
+            .has_blank_between(siblings[index - 1].span().end, siblings[index].span().start)
+        && (matches!(siblings[index - 1], Block::Liquid(_))
+            || definition_below_tag(siblings, index - 1, f))
+}
+
+fn lazily_continues(block: &Block<'_>) -> bool {
+    match block {
+        Block::Heading(heading) => matches!(heading.kind, HeadingKind::Setext { .. }),
+        _ => matches!(block, Block::Paragraph(_) | Block::Definition(_)),
+    }
+}
+
 fn ends_in_open_row(block: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
     match block {
         Block::Blockquote(quote) => quote.children.last(),
@@ -583,7 +604,9 @@ pub fn double_gap(
                 || liquid
                 || directive_in_text
                 || code_below_tag
-                || (matches!(node, Block::Paragraph(_)) && ends_in_open_row(previous, f))
+                || (matches!(node, Block::Paragraph(_))
+                    && definition_below_tag(siblings, index - 1, f))
+                || (lazily_continues(node) && ends_in_open_row(previous, f))
                 || remainder_after_definition())))
 }
 
@@ -708,7 +731,8 @@ pub fn write_block<'a>(
         Block::List(l) => list::write_list(l, siblings, index, f),
         Block::Definition(d)
             if index > 0
-                && matches!(siblings[index - 1], Block::Liquid(_))
+                && (matches!(siblings[index - 1], Block::Liquid(_))
+                    || ends_in_open_row(&siblings[index - 1], f))
                 && !f.context().has_blank_between(siblings[index - 1].span().end, d.span.start) =>
         {
             write_verbatim(d.span, f);

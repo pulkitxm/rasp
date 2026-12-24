@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, ListItem, Root};
+use oxc_markdown_parser::ast::{Block, CodeBlockKind, ListItem, Root};
 
 #[derive(Clone, Copy)]
 pub enum Container {
@@ -56,10 +56,14 @@ pub fn join_tag_lines(
     });
     if !false_tags.is_empty() {
         let mut texts = Vec::new();
-        visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
-            if let Block::Paragraph(paragraph) = block {
-                texts.push(paragraph.span.start as usize);
+        visit(&root.children, source, &mut Vec::new(), &mut |block, _| match block {
+            Block::Paragraph(paragraph) => texts.push(paragraph.span.start as usize),
+            Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented) => {
+                let start = code.span.start as usize;
+                let code = source[start..].trim_start_matches([' ', '\t']);
+                texts.push(source.len() - code.len());
             }
+            _ => {}
         });
         for tag in false_tags {
             let end = tag.end as usize;

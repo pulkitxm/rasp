@@ -275,7 +275,8 @@ fn uses_alternate_marker(
         _ => {
             !ordered
                 && run_makes_rule(&siblings[start..], *b"-*", f)
-                && !run_makes_rule(&siblings[start..], *b"*-", f)
+                && (!run_makes_rule(&siblings[start..], *b"*-", f)
+                    || run_joins_empty_lists(&siblings[start..]))
         }
     };
     first_alternate ^ ((index - start) % 2 == 1)
@@ -289,6 +290,17 @@ fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_,
         })
         .zip(markers.iter().cycle())
         .any(|(list, marker)| list.children.iter().any(|item| item_makes_rule(item, *marker, f)))
+}
+
+fn run_joins_empty_lists(run: &[Block<'_>]) -> bool {
+    run.iter()
+        .step_by(2)
+        .map_while(|block| match block {
+            Block::List(list) if !is_ordered(list) => Some(list),
+            _ => None,
+        })
+        .flat_map(|list| &list.children)
+        .any(|item| empty_lists_below(item).is_some_and(|lists| lists >= 2))
 }
 
 fn empty_lists_below(item: &ListItem<'_>) -> Option<usize> {

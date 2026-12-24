@@ -690,7 +690,7 @@ pub fn collect_inlines<'a>(
                     Inline::Image(img) => link::collect_image(img, parts, f),
                     Inline::HtmlInline(h) => {
                         // Verbatim, continuation indentation included (mdast's `html` value is the source slice)
-                        parts.push_lines(join_pieces(&h.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&h.pieces, f), f));
                     }
                     Inline::WikiLink(w) => {
                         let raw = f.context().slice(w.span);
@@ -706,11 +706,11 @@ pub fn collect_inlines<'a>(
                         parts.push_str("]]");
                     }
                     Inline::Liquid(l) => {
-                        parts.push_lines(join_pieces(&l.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&l.pieces, f), f));
                     }
                     // Printed as written: remark-math trims math spans, but the match may be accidental
                     Inline::MathSpan(m) => {
-                        parts.push_lines(join_pieces(&m.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&m.pieces, f), f));
                     }
                     // Printed as written; single-line by construction.
                     _ => parts.push_str(raw),
@@ -967,14 +967,14 @@ fn has_word_before<'a>(
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
-    let joins = |c: char| is_word_char(c) || c == '\u{b}';
+    let joins = |c: char| is_word_char(c) || matches!(c, '\u{b}' | '\u{feff}');
     i > 0
         && matches!(&children[i - 1], Inline::Text(t)
             if f.context().slice(t.span).chars().next_back().is_some_and(joins))
 }
 
 fn has_word_after<'a>(children: &'a [Inline<'a>], i: usize, f: &MarkdownFormatter<'_, 'a>) -> bool {
-    let joins = |c: char| is_word_char(c) || c == '\u{b}';
+    let joins = |c: char| is_word_char(c) || matches!(c, '\u{b}' | '\u{feff}');
     matches!(children.get(i + 1), Some(Inline::Text(t))
         if f.context().slice(t.span).chars().next().is_some_and(joins))
 }
@@ -1054,6 +1054,29 @@ pub fn print_code_span<'a>(code: &'a CodeSpan<'a>, f: &MarkdownFormatter<'_, 'a>
         return source;
     }
     f.allocator().alloc_concat_strs_array([&fence, padding, &value, padding, &fence])
+}
+
+fn without_quoting_tabs<'a>(value: &'a str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
+    let quotes = |line: &str| {
+        let text = line.trim_start_matches([' ', '\t']);
+        text.starts_with('>') && line[..line.len() - text.len()].contains('\t')
+    };
+    if f.context().quotes() == 0 || !value.lines().skip(1).any(quotes) {
+        return value;
+    }
+    let mut out = oxc_allocator::StringBuilder::with_capacity_in(value.len() + 4, f.allocator());
+    for (i, line) in value.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if i > 0 && quotes(line) {
+            out.push_str("    ");
+            out.push_str(line.trim_start_matches([' ', '\t']));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into_str()
 }
 
 fn after_wide_brackets(text: &str) -> Option<&str> {

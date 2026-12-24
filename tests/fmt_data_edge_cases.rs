@@ -514,3 +514,25 @@ fn an_ignored_list_in_a_markdown_quote_gets_one_empty_line() {
         )],
     );
 }
+
+#[test]
+fn markdown_beside_tags_quotes_and_marks_reads_the_same_on_github() {
+    becomes(
+        "a.md",
+        &[
+            ("[r\n]: x\n    [^1]: y\n", "[r ]: x\n    [^1]: y\n"),
+            ("+++'\n+++\nb\n", "+++'\n+++\nb\n"),
+            ("> <e\n\t>\n", "> <e\n>     >\n"),
+            ("{{ a }}\n[l]: b\nc\n", "{{ a }}\n[l]: b\nc\n"),
+            ("*~***-*\n", "*~***-*\n"),
+            ("a *d*\u{feff} b\n", "a *d*\u{feff} b\n"),
+            ("> <0>\n    a\n", "> <0>\n> a\n"),
+            (
+                "> e||\n> -|-\n> |\n1\n-\n",
+                "> | e   |     |\n> | --- | --- |\n> |\n1\n-\n",
+            ),
+            ("[](-[](\\))\n", "[](-[](\\))\n"),
+            ("[a](b \"&amp;quot;\")\n", "[a](b \"&amp;quot;\")\n"),
+        ],
+    );
+}

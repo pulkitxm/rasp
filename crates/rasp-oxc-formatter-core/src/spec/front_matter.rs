@@ -56,7 +56,9 @@ pub fn parse_front_matter(text: &str) -> Option<FrontMatter<'_>> {
 pub fn parse_page_front_matter(text: &str) -> Option<FrontMatter<'_>> {
     let is_blank = |c: char| matches!(c, ' ' | '\t' | '\r');
     let opening = text.lines().next()?.get(3..)?;
-    if opening.trim_matches(is_blank) != opening.trim() {
+    if opening.trim_matches(is_blank) != opening.trim()
+        || opening.trim().starts_with(|c: char| !c.is_alphanumeric())
+    {
         return None;
     }
     parse_closed_by(text, |rest| {
