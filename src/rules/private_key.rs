@@ -23,15 +23,26 @@ static HEX_BYTE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2,16}[uUlL]*\b|\\x[0-9A-Fa-f]{2}").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
 static KEY_START: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let any = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
+    Regex::new(&format!(
+        concat!(
+            "MII[A-Za-z]{any}[AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
+            "|MI[GH]{any}AgE(?:AMB|BB)",
+            "|M[C-H]{any}CAQEE[GHIMQ]",
+            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
+            "|M[C-H]{any}w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
+            "|MII[A-Za-z]{any}[DTjz][A-D]{any}Bg[ko]qhkiG9w0B(?:BQ|DAE)",
+            "|MI[GH]{any}M{any}{any}GC[Si]qGSIb3DQE[FM]",
+            "|b3BlbnNzaC1rZXktdjEA",
+        ),
+        any = any
+    ))
+    .ok()
+});
+static BEFORE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        "MII[A-Za-z][A-Za-z0-9+/][AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
-        "|MI[GH][A-Za-z0-9+/]AgE(?:AMB|BB)",
-        "|M[C-H][A-Za-z0-9+/]CAQEE[GHIMQ]",
-        "|M[C-H][A-Za-z0-9+/]CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
-        "|M[C-H][A-Za-z0-9+/]w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
-        "|MII[A-Za-z][A-Za-z0-9+/][DTjz][A-D][A-Za-z0-9+/]Bg[ko]qhkiG9w0B(?:BQ|DAE)",
-        "|MI[GH][A-Za-z0-9+/]M[A-Za-z0-9+/]{2}GC[Si]qGSIb3DQE[FM]",
-        "|b3BlbnNzaC1rZXktdjEA",
+        r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}",
+        r"|\[[0-9;]{1,11}m)[+/]*$"
     ))
     .ok()
 });
@@ -78,10 +89,7 @@ const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
 const OPENSSH_START: &str = "b3Blbn";
-const ESCAPES_BEFORE_A_KEY: [&str; 16] = [
-    r"\n", r"\r", r"\t", r"\u000A", r"\u000a", r"\u000D", r"\u000d", "%0A", "%0a", "%0D", "%0d",
-    "%22", "%27", "%3D", "%3d", "%20",
-];
+const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
 
 struct Block<'a> {
@@ -172,9 +180,13 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
     let mut reach = first.end + GAP;
     let mut length = start.len();
     let mut last = start.clone();
+    let whole = key_chars_by_its_start(&start);
     for (place, line) in lines {
         if length >= shortest || place.start > reach || line.get(..3) == start.get(..3) {
             break;
+        }
+        if line.len() < start.len() && whole == Some(length + line.len()) {
+            return true;
         }
         if line == last || !is_key_piece(&line) {
             continue;
@@ -195,10 +207,23 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
 }
 
 fn may_start_a_key(before: &str) -> bool {
-    !before.ends_with(|c| is_key_char(c) || c == '\\')
-        || ESCAPES_BEFORE_A_KEY
-            .iter()
-            .any(|escape| before.ends_with(escape))
+    let near = before.floor_char_boundary(before.len().saturating_sub(LONGEST_BEFORE_A_KEY));
+    before
+        .get(near..)
+        .zip(BEFORE_KEY.as_ref())
+        .is_some_and(|(before, allowed)| allowed.is_match(before))
+}
+
+fn key_chars_by_its_start(start: &str) -> Option<usize> {
+    let mut bits = start.bytes().skip(1).map(|char| match char {
+        b'A'..=b'Z' => char - b'A',
+        b'a'..=b'z' => char - b'a' + 26,
+        b'0'..=b'9' => char - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    });
+    let length = (bits.next()? & 15) << 4 | bits.next()? >> 2;
+    (length < 128).then(|| ((usize::from(length) + 2) * 8).div_ceil(6))
 }
 
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {

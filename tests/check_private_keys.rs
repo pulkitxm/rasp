@@ -1041,6 +1041,22 @@ fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
             format!("const query = 'a=1&key=%22{key}%22';\n"),
         ),
         ("equals.js", format!("const query = 'a=1&key%3D{key}';\n")),
+        (
+            "quote.json",
+            format!("{{ \"body\": \"{{\\u0022key\\u0022:\\u0022{key}\\u0022}}\" }}\n"),
+        ),
+        ("byte.py", format!("body = 'key=\\x22{key}\\x22'\n")),
+        ("added.patch", format!("+const key = `\n+{key}\n+`;\n")),
+        ("comment.js", format!("//{key}\n")),
+        ("color.log", format!("\u{1b}[31m{key}\u{1b}[0m\n")),
+        (
+            "slash.json",
+            format!("{{ \"key\": \"{}\" }}\n", key.replacen("EowI", "G\\/AI", 1)),
+        ),
+        (
+            "slash.url",
+            format!("a=1&key={}\n", key.replacen("EowI", "G%2FAI", 1)),
+        ),
     ];
     for (file, text) in &files {
         std::fs::write(
@@ -1098,5 +1114,30 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
             panic!("the check did not end in 40 seconds");
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = format!("MC4CAQAwBQYDK2VwBCIEI{}", pieces(&short_key(), 43)[0]);
+    let widths = 22..60;
+    for width in widths.clone() {
+        std::fs::write(
+            dir.path().join(format!("{width}.yaml")),
+            format!(
+                "start: '{}'\nkey: >-\n  {}\n",
+                header(""),
+                pieces(&key, width).join("\n  ")
+            ),
+        )
+        .unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for width in widths {
+        assert!(
+            report.contains(&format!("{width}.yaml:")),
+            "{width}: {report}"
+        );
     }
 }
