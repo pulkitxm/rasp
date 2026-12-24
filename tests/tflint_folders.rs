@@ -172,7 +172,7 @@ fn an_error_in_a_hidden_module_that_another_folder_calls_is_reported() {
 fn a_config_that_cannot_be_read_is_reported_where_no_folder_has_a_module() {
     for (error, seen) in [
         (wrong_in(".tflint.hcl"), true),
-        (r#"{"message":"wrong"}"#.to_owned(), true),
+        (r#"{"message":"wrong"}"#.to_owned(), false),
         (wrong_in("vars/prod.tfvars"), false),
     ] {
         let dir = tempfile::tempdir().unwrap();

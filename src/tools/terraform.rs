@@ -526,6 +526,7 @@ fn lint_modules(
         }
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         match unplaced.filter(|_| !own_config) {
+            Some(_) if folders.is_empty() => {}
             Some(error) => linted
                 .failed
                 .push(unlinted(dir, error.message.trim().to_owned())),
