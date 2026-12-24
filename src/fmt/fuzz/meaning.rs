@@ -595,17 +595,17 @@ pub(super) fn less(before: &str, after: &str) -> Result<bool, String> {
 }
 
 pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
-    let with_small_exponents = |text: &str| {
-        let mut small = text.to_owned();
+    let as_gofmt_reads = |text: &str| {
+        let mut small = text.replace('\r', "");
         for digit in '0'..='9' {
             small = small.replace(&format!(".E{digit}"), &format!(".e{digit}"));
         }
         small
     };
     compare(before, after, |text| {
-        let tokens = lex(&with_small_exponents(text), &GO)?;
+        let tokens = lex(&as_gofmt_reads(text), &GO)?;
         let mut units = code(&tokens, |token| match token {
-            Token::Text(text) => Some(text.replace('\r', "")),
+            Token::Text(text) => Some(text.clone()),
             Token::Code(_) | Token::Number(_) | Token::Comment(_) => {
                 without(&[";", "(", ")"], token)
             }
