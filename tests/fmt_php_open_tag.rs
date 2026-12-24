@@ -1,0 +1,69 @@
+use std::path::Path;
+use std::process::Command;
+
+const PAGES: &[&str] = &[
+    "<?php/** a */ echo 1;\n",
+    "<?phpdeclare(strict_types=1);\n",
+    "<p>one</p>\n<?PHPecho 1;\r\n",
+    "\u{feff}<?phpé();",
+];
+
+const SCRIPTS: &[&str] = &[
+    "<?php echo '<?php';\n",
+    "<?php\r\necho \"<?phpunit\";\r\n",
+    "<?PHP\techo 1;",
+    "<?= 1 ?>\n<?php echo 2;\n",
+    "<?php",
+    "",
+];
+
+fn fmt(root: &Path) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("fmt")
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.code(), printed)
+}
+
+fn project(files: &[&str]) -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    for (at, text) in files.iter().enumerate() {
+        std::fs::write(project.path().join(format!("a {at}.php")), text).unwrap();
+    }
+    project
+}
+
+#[test]
+fn a_page_without_a_php_tag_is_never_turned_into_code() {
+    let project = project(PAGES);
+    let (code, printed) = fmt(project.path());
+    for (at, text) in PAGES.iter().enumerate() {
+        let name = format!("a {at}.php");
+        let after = std::fs::read_to_string(project.path().join(&name)).unwrap();
+        assert_eq!(after, *text, "{printed}");
+        assert!(printed.contains(&name), "{printed}");
+    }
+    assert!(
+        printed.contains("is not an opening tag of PHP"),
+        "{printed}"
+    );
+    assert_eq!(code, Some(2), "{printed}");
+}
+
+#[test]
+fn a_script_that_names_a_glued_tag_in_a_string_is_formatted() {
+    let project = project(SCRIPTS);
+    let (code, printed) = fmt(project.path());
+    assert_eq!(code, Some(0), "{printed}");
+    assert!(!printed.contains("is not an opening tag"), "{printed}");
+}

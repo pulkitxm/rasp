@@ -6,6 +6,10 @@ pub(super) struct Quote {
     pub(super) lines: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a rule of a language"
+)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Syntax {
     pub(super) line_comments: &'static [&'static str],
@@ -51,8 +55,10 @@ pub(super) fn lex(text: &str, syntax: &Syntax) -> Option<Vec<Token>> {
             let length = block(rest, open, close, syntax.nested_comments)?;
             found.push(Token::Comment(rest[..length].to_owned()));
             length
-        } else if let Some(length) = hashed(rest, syntax) {
-            let length = length?;
+        } else if syntax.hashed_quotes
+            && let Some((start, close)) = hashed(rest)
+        {
+            let length = start + rest[start..].find(&close)? + close.len();
             found.push(Token::Text(rest[..length].to_owned()));
             length
         } else if syntax.lifetimes && is_lifetime(rest) {
@@ -188,10 +194,7 @@ fn quoted(rest: &str, quote: &Quote) -> Option<usize> {
     }
 }
 
-fn hashed(rest: &str, syntax: &Syntax) -> Option<Option<usize>> {
-    if !syntax.hashed_quotes {
-        return None;
-    }
+fn hashed(rest: &str) -> Option<(usize, String)> {
     let body = rest
         .strip_prefix("br")
         .or_else(|| rest.strip_prefix("cr"))
@@ -204,12 +207,7 @@ fn hashed(rest: &str, syntax: &Syntax) -> Option<Option<usize>> {
     }
     let quotes = if after.starts_with("\"\"\"") { 3 } else { 1 };
     let start = rest.len() - after.len() + quotes;
-    let close = format!("{}{hashes}", "\"".repeat(quotes));
-    Some(
-        rest[start..]
-            .find(&close)
-            .map(|end| start + end + close.len()),
-    )
+    Some((start, format!("{}{hashes}", "\"".repeat(quotes))))
 }
 
 fn is_lifetime(rest: &str) -> bool {

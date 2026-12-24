@@ -183,7 +183,6 @@ fn change(
             let end = parts.len().min(place + random.below(4));
             drop(parts.splice(place..end, donor[from..to].iter().copied()));
         }
-        9 => return line_change(text, seeds, random),
         10 => parts.truncate(place),
         11 => {
             let depth = 1 + random.below(6);

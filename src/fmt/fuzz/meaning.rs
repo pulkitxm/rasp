@@ -381,8 +381,8 @@ pub(super) fn rust(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
         let text = text
             .replace("\r\n", "\n")
-            .replace("::", "")
-            .replace("<>", "");
+            .replace("::", " ")
+            .replace("<>", " ");
         let tokens = lex(&text, &RUST)?;
         let mut units = code(&tokens, |token| {
             without(&[",", "{", "}", ";", "|", "(", ")"], token)
@@ -398,8 +398,11 @@ pub(super) fn swift(before: &str, after: &str) -> Result<(), String> {
     compare(before, after, |text| {
         let tokens = lex(text, &SWIFT)?;
         let mut units = code(&tokens, |token| {
-            without(&[";", ",", "(", ")", "-", ">", "Void"], token)
-                .map(|text| text.split_whitespace().collect())
+            without(
+                &[";", ",", "(", ")", "-", ">", "Void", "let", "var", "case"],
+                token,
+            )
+            .map(|text| text.split_whitespace().collect())
         });
         units.extend(comment_words(&tokens));
         units.sort_unstable();
@@ -557,15 +560,14 @@ fn rendered(text: &str) -> Vec<String> {
                 if matches!(end, TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) {
                     if embedded {
                         units.extend(split_words(&run).filter_map(code_word));
-                        run.clear();
                     } else {
                         units.extend(
                             run.trim_end()
                                 .lines()
                                 .map(|line| line.trim_end().to_owned()),
                         );
-                        run.clear();
                     }
+                    run.clear();
                     code = false;
                 }
                 units.extend(flushed(&mut run));

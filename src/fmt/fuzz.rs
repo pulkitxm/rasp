@@ -289,6 +289,17 @@ struct Tally {
     findings: Mutex<BTreeMap<&'static str, Vec<(String, Finding)>>>,
 }
 
+fn held<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|error| panic!("{error}"))
+}
+
+struct Run<'a> {
+    target: &'a Target,
+    seeds: &'a [&'a str],
+    batch: usize,
+    tally: &'a Tally,
+}
+
 fn seeds(target: &Target) -> Vec<String> {
     let extension = target.file.trim_start_matches('f');
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -331,11 +342,17 @@ fn fuzz(target: &Target) {
         slowest: Mutex::new(Duration::ZERO),
         findings: Mutex::new(BTreeMap::new()),
     };
+    let run = Run {
+        target,
+        seeds: &seeds,
+        batch,
+        tally: &tally,
+    };
     let start = Instant::now();
     let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     std::thread::scope(|scope| {
         for thread in 0..threads {
-            let (tally, seeds, directory) = (&tally, &seeds, directory.path());
+            let (tally, run, directory) = (&tally, &run, directory.path());
             let work = move || {
                 let folder = directory.join(format!("t{thread}"));
                 std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
@@ -345,7 +362,7 @@ fn fuzz(target: &Target) {
                     || tally.cases.load(Ordering::Relaxed) < QUICK_CASES,
                     |limit| start.elapsed() < limit,
                 ) {
-                    round(target, &folder, seeds, &mut pool, batch, &mut random, tally);
+                    round(run, &folder, &mut pool, &mut random);
                 }
             };
             drop(
@@ -356,18 +373,16 @@ fn fuzz(target: &Target) {
             );
         }
     });
-    report(target, &tally, start.elapsed(), first_seed);
+    report(target, tally, start.elapsed(), first_seed);
 }
 
-fn round(
-    target: &Target,
-    folder: &Path,
-    seeds: &[&str],
-    pool: &mut Vec<String>,
-    batch: usize,
-    random: &mut Random,
-    tally: &Tally,
-) {
+fn round(run: &Run<'_>, folder: &Path, pool: &mut Vec<String>, random: &mut Random) {
+    let Run {
+        target,
+        seeds,
+        batch,
+        tally,
+    } = *run;
     let texts: Vec<String> = (0..batch)
         .map(|_| case(target, seeds, pool, batch > 1, random))
         .collect();
@@ -382,18 +397,17 @@ fn round(
     };
     let took = start.elapsed();
     {
-        let mut slowest = tally
-            .slowest
-            .lock()
-            .unwrap_or_else(|error| panic!("{error}"));
+        let mut slowest = held(&tally.slowest);
         *slowest = took.max(*slowest);
     }
     _ = tally.cases.fetch_add(texts.len(), Ordering::Relaxed);
     for (text, outcome) in texts.iter().zip(outcomes) {
         if let Some(reason) = &outcome.left {
-            let mut left = tally.left.lock().unwrap_or_else(|error| panic!("{error}"));
             let kind: String = reason.chars().take_while(|c| *c != '`').collect();
-            left.entry(kind).or_insert((0, (*text).to_owned())).0 += 1;
+            held(&tally.left)
+                .entry(kind)
+                .or_insert_with(|| (0, (*text).to_owned()))
+                .0 += 1;
         }
         if outcome.refused {
             _ = tally.refused.fetch_add(1, Ordering::Relaxed);
@@ -447,16 +461,11 @@ fn place(finding: &Finding) -> &str {
 
 fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tally, external: bool) {
     let known = |finding: &Finding| {
-        let findings = tally
-            .findings
-            .lock()
-            .unwrap_or_else(|error| panic!("{error}"));
+        let findings = held(&tally.findings);
         findings.get(finding.kind).is_some_and(|same| {
             same.len() >= MOST_FINDINGS_OF_A_KIND
                 || finding.kind == "panic"
-                    && same
-                        .iter()
-                        .any(|(_, other)| place(other) == place(&finding.clone()))
+                    && same.iter().any(|(_, other)| place(other) == place(finding))
         })
     };
     if known(&finding) {
@@ -490,17 +499,15 @@ fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tall
         "{}: {}\nsource {text:?}\n{}\n",
         target.name, finding.kind, finding.detail
     );
-    let mut findings = tally
-        .findings
-        .lock()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let mut findings = held(&tally.findings);
     let same = findings.entry(finding.kind).or_default();
     if !same.iter().any(|(known, _)| *known == text) {
         same.push((text, finding));
     }
+    drop(findings);
 }
 
-fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
+fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
     let cases = tally.cases.load(Ordering::Relaxed);
     println!(
         "{}: {cases} files in {} s, seed {seed}, {} refused, {} needed more than two runs, slowest round {:?}",
@@ -508,31 +515,24 @@ fn report(target: &Target, tally: &Tally, took: Duration, seed: u64) {
         took.as_secs(),
         tally.refused.load(Ordering::Relaxed),
         tally.unsettled.load(Ordering::Relaxed),
-        tally
-            .slowest
-            .lock()
-            .unwrap_or_else(|error| panic!("{error}")),
+        held(&tally.slowest),
     );
-    let left = tally.left.lock().unwrap_or_else(|error| panic!("{error}"));
-    for (reason, (count, text)) in left.iter() {
+    let left = tally.left.into_inner();
+    for (reason, (count, text)) in left.unwrap_or_else(|error| panic!("{error}")) {
         println!(
             "{}: left {count} files alone: {reason}\nsuch as {text:?}",
             target.name
         );
     }
-    drop(left);
     assert!(
         tally.refused.load(Ordering::Relaxed) < cases,
         "{} accepted no file",
         target.name
     );
-    let findings = tally
-        .findings
-        .lock()
-        .unwrap_or_else(|error| panic!("{error}"));
+    let findings = tally.findings.into_inner();
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tmp/fuzz");
     let mut summary = Vec::new();
-    for (kind, same) in findings.iter() {
+    for (kind, same) in findings.unwrap_or_else(|error| panic!("{error}")) {
         for (at, (text, finding)) in same.iter().enumerate() {
             let name = format!(
                 "{}-{at}{}",

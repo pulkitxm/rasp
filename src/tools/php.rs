@@ -137,11 +137,12 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
 }
 
 fn glued_open_tag(text: &str) -> Option<&str> {
-    let start = text.find("<?")?;
-    let tag = text.get(start..start + 5)?;
-    let glued = !text[start + 5..].starts_with(|c: char| c.is_ascii_whitespace());
-    (tag.eq_ignore_ascii_case("<?php") && glued && text.len() > start + 5)
-        .then(|| text[start..].split_whitespace().next())?
+    let opened = text.get(text.find("<?")?..)?;
+    let (tag, code) = opened.split_at_checked("<?php".len())?;
+    let glued = code.starts_with(|c: char| !c.is_ascii_whitespace());
+    (tag.eq_ignore_ascii_case("<?php") && glued)
+        .then(|| opened.split_whitespace().next())
+        .flatten()
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {

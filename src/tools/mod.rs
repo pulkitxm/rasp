@@ -338,13 +338,13 @@ const fn keeps_every_comment(formatter: Formatter) -> bool {
     )
 }
 
-fn complete(formatter: Formatter, path: &Path, text: &str, formatted: String) -> Result<String> {
+fn complete(formatter: Formatter, path: &Path, text: &str, output: String) -> Result<String> {
     if keeps_every_comment(formatter)
-        && let Some(word) = lost_comment(path, text, &formatted)
+        && let Some(word) = lost_comment(path, text, &output)
     {
         bail!("its formatter would drop the comment with `{word}`, so the file was left as it is");
     }
-    not_emptied(text, formatted)
+    not_emptied(text, output)
 }
 
 #[cfg(feature = "sql")]
