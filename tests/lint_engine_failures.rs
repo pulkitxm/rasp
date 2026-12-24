@@ -923,3 +923,41 @@ fn a_denied_lint_in_tests_that_do_not_compile_does_not_hide_the_code() {
     let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
 }
+
+#[test]
+fn the_features_that_dev_dependencies_ask_for_stay_on_without_the_tests() {
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+    };
+    let cart = "#![deny(warnings)]\nuse std::collections::HashMap;\npub mod plain;\n#[cfg(feature = \"extra\")]\npub mod extra;\n";
+    let shop = "#![deny(clippy::all)]\npub mod plain;\npub fn go(text: &str) -> bool {\n    cart::go();\n    text.len() == 0\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn goes() {\n        let _: u8 = \"a\";\n    }\n}\n";
+    let asks = "\n[dependencies]\ncart = { path = \"../cart\" }\n\n[dev-dependencies]\ncart = { path = \"../cart\", features = [\"extra\"] }\n";
+    let plain = "pub const SIZE: usize = 4;\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"cart\", \"shop\"]\nresolver = \"2\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        (
+            "cart/Cargo.toml",
+            &manifest("cart", "\n[features]\nextra = []\n"),
+        ),
+        ("cart/build.rs", "fn main() {}\n"),
+        ("cart/src/lib.rs", cart),
+        ("cart/src/plain.rs", plain),
+        (
+            "cart/src/extra.rs",
+            "pub fn number() -> u8 {\n    \"a\"\n}\n",
+        ),
+        ("shop/Cargo.toml", &manifest("shop", asks)),
+        ("shop/src/lib.rs", shop),
+        ("shop/src/plain.rs", plain),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["cart/src/plain.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    let working = "#[cfg(feature = \"extra\")]\npub fn go() {}\n";
+    std::fs::write(root.join("cart/src/lib.rs"), working).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["shop/src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}

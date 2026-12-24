@@ -592,7 +592,7 @@ impl Builds {
     fn finish(
         mut self,
         stderr: &str,
-        refused_without_tests: impl FnOnce() -> BTreeSet<PathBuf>,
+        refused_without_tests: impl FnOnce(&[&str]) -> BTreeSet<PathBuf>,
     ) -> Checked {
         let failed = |source: &Path, kind: &str| {
             self.units.get(source).is_some_and(|unit| {
@@ -615,7 +615,17 @@ impl Builds {
             .cloned()
             .collect();
         if !unclear.is_empty() {
-            self.reached.extend(&unclear & &refused_without_tests());
+            let is_library = |source: &PathBuf| {
+                let unit = self.units.get(source);
+                unit.is_some_and(|unit| unit.ends_with("(lib"))
+            };
+            let targets: &[&str] = if unclear.iter().any(is_library) {
+                &["--lib", "--bins", "--examples"]
+            } else {
+                &["--bins", "--examples"]
+            };
+            self.reached
+                .extend(&unclear & &refused_without_tests(targets));
         }
         Checked {
             reached: self.reached,
@@ -781,8 +791,8 @@ fn clippy(
     Ok(Checked {
         found,
         failure,
-        ..builds.finish(&String::from_utf8_lossy(&output.stderr), || {
-            let output = run_clippy(cargo, root, workspace, online, &[]);
+        ..builds.finish(&String::from_utf8_lossy(&output.stderr), |targets| {
+            let output = run_clippy(cargo, root, workspace, online, targets);
             output.map_or_else(|_| BTreeSet::new(), |output| refused_sources(&output))
         })
     })
