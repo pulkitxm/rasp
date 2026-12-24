@@ -51,7 +51,7 @@ use std::path::Path;
 use crate::ast::{Ast, Node, NodeId};
 use crate::config::Settings;
 use crate::options::{Options, Version};
-use crate::project::normal;
+use crate::project::{normal, plain};
 use crate::token::TokenId;
 use crate::{Result, parse};
 
@@ -160,7 +160,7 @@ fn check<T: Send>(
     finish: impl FnOnce(&Linter<'_>, Linted) -> T + Send,
 ) -> Result<T> {
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let path = &normal(dunce::simplified(path));
+    let path = &normal(plain(path));
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {

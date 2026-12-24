@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,6 +14,9 @@ use crate::options::Version;
 
 const MOST_GLOB_FOLDERS: usize = 100_000;
 const MIRROR: &str = "pub.flutter-io.cn";
+const DEVICES_WITH_A_SIGN: [&str; 8] = [
+    "conin$", "conout$", "com¹", "com²", "com³", "lpt¹", "lpt²", "lpt³",
+];
 const DEFAULT_HOSTS: [&str; 3] = ["pub.dev", "pub.dartlang.org", MIRROR];
 
 type Folder = Option<Arc<Path>>;
@@ -224,6 +227,21 @@ pub(crate) fn normal(path: &Path) -> PathBuf {
         }
     }
     normal
+}
+
+fn is_a_device(name: &OsStr) -> bool {
+    let name = name.to_string_lossy().to_lowercase();
+    let stem = name.split('.').next().unwrap_or_default();
+    DEVICES_WITH_A_SIGN.contains(&stem.trim_end())
+}
+
+pub(crate) fn plain(path: &Path) -> &Path {
+    let plain = dunce::simplified(path);
+    if plain != path && path.iter().any(is_a_device) {
+        path
+    } else {
+        plain
+    }
 }
 
 pub(crate) fn below(folder: &Path, uri: &str) -> Option<PathBuf> {

@@ -7,6 +7,7 @@ use crate::ast::Scanned;
 use crate::config::{Cached, FLUTTER, Place, Scope, Settings, cached};
 use crate::ext::string_value;
 use crate::options::{Features, Version};
+use crate::project::plain;
 use crate::scanner;
 use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
@@ -507,7 +508,7 @@ fn read(path: &Path) -> Option<Unit> {
 
 impl Libraries {
     fn unit(&self, path: &Path) -> Option<Arc<Unit>> {
-        cached(&self.units, dunce::simplified(path), || {
+        cached(&self.units, plain(path), || {
             #[cfg(test)]
             self.reads
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -550,7 +551,7 @@ impl Libraries {
                 Arc::new(self.owners_in(folder, settings))
             });
             if let Some(library) = owners.get(&path) {
-                return Some(dunce::simplified(library).to_path_buf());
+                return Some(plain(library).to_path_buf());
             }
             if folder.join("pubspec.yaml").is_file() {
                 return None;
@@ -1303,6 +1304,24 @@ mod tests {
             let (rules, is_certain, _) = lint_and_fix(root, "P-x.dart");
             assert!(rules.is_empty(), "{rules:?}");
             assert!(is_certain);
+        }
+    }
+
+    #[test]
+    fn a_linted_file_with_the_name_of_a_device_keeps_its_findings() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = dir.path().canonicalize().unwrap();
+        for name in ["nul.dart", "conin$.dart", "CONOUT$.g.dart", "com¹.dart"] {
+            write(
+                &canonical,
+                &[
+                    ("analysis_options.yaml", "linter: {rules: [avoid_print]}\n"),
+                    (name, "f() {\n  print(1);\n}\n"),
+                ],
+            );
+            let (rules, is_certain, _) = lint_and_fix(&canonical, name);
+            assert_eq!(rules, ["avoid_print"], "{name}");
+            assert!(is_certain, "{name}");
         }
     }
 
