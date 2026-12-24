@@ -192,7 +192,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--range <START-END>",
-              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept.",
+              text: "Only change lines `START` to `END`, such as `10-20`. Needs exactly one file or `--stdin-filepath`. Python uses ruff's range formatting. Other languages are formatted whole and only the changed lines that touch the range are kept. When a file with only those lines changed would not format to the same result, such as one item of a list, more lines around them are formatted too, up to the whole file. In YAML and in front matter, lines next to each other that need a change are always formatted together.",
             },
             {
               flag: "--range-start <BYTE>, --range-end <BYTE>",
@@ -317,6 +317,8 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
+        "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",
       ],
     },
     {
@@ -418,6 +420,8 @@ const guide: CommandGuide = {
             "A config that computes its options, such as one that calls a function, is evaluated with `node` the way Prettier loads it, once per config file per run. Without `node` on `PATH`, rasp reports that config once, with a hint, and exits 2.",
             "rasp points ruff's own cache at the `ruff` folder of its cache directory, so nothing is written to `.ruff_cache` in the project. `rasp cache stats` shows its size and `rasp cache clean` removes it.",
             "The first run that meets a managed language downloads its formatter, so it is slower. Downloads are retried, and files whose tool cannot be downloaded fail with exit `2` while the rest are formatted; [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains both, and `RASP_OFFLINE=1`. Set `RASP_TOOLS_DIR` to cache tools somewhere you can save between CI runs.",
+            'A Markdown code block with a line that includes a file, such as `--8<-- "app.py"` in MkDocs, stays as written.',
+            "Code in a Markdown or MDX code block that rasp does not format itself keeps the spaces at the end of its lines.",
             "Flow files, JavaScript with an `@flow` or `@noflow` pragma in its leading comments, are refused with `Flow is not supported` and left unchanged, because rasp has no Flow parser. The run exits `2`, like any file that cannot be formatted.",
             "A YAML file that only ERB completes, such as a Rails `config/database.yml` with `<% if %>` lines, stays as written when it parses without its tags. So does a YAML file where formatting would change the Ruby inside a tag or move a line that holds only ERB tags or a tag that writes line breaks of its own, and one with `<% %>` control lines that formatting would change. The quotes around a `<%= %>` value stay as written. rasp names each such file, and `--check` fails on it as not checked; list it in `.prettierignore` to skip it.",
             "A file that does not parse is reported as an error and left unchanged. The other files are still formatted. In a Svelte component, a script, a style or an expression that does not parse stays as written while the rest of the component is formatted, and a warning names the file. TypeScript that breaks only a rule the type checker enforces, such as a method body inside `declare class` or `export =` inside a namespace, is formatted, as Prettier does; a body on a `declare function` or an initializer on `declare let` is still refused, also as Prettier does. One case goes the other way: rasp formats `declare async function f(): Promise<void>;`, which Prettier refuses.",

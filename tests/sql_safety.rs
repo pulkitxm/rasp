@@ -282,20 +282,16 @@ fn a_size_limit_that_is_no_number_is_an_error_of_its_folder() {
 }
 
 #[test]
-fn a_range_that_would_damage_the_rest_is_refused() {
-    let text = "SELECT\n    a\n    , b\nFROM t;\n";
+fn a_range_that_would_damage_the_rest_takes_the_lines_it_needs() {
+    let text = "SELECT\n    a\n    , b\nFROM t;\nSELECT  c FROM t;\n";
+    let expected = "SELECT\n    a,\n    b\nFROM t;\nSELECT  c FROM t;\n";
     let dir = project(&[(".sqruff", &config("ansi", "layout")), ("a.sql", text)]);
     let args = ["fmt", "--range", "3-3", "--stdin-filepath", "x.sql"];
     let output = with_stdin(dir.path(), &args, text);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), text);
-    let message = "x.sql needs more than the chosen lines to be formatted";
-    assert!(stderr(&output).contains(message), "{}", stderr(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
     let output = rasp(dir.path(), &["fmt", "--range", "3-3", "a.sql"]);
-    assert_eq!(read(dir.path(), "a.sql"), text);
-    assert!(
-        shown(&output).contains("a.sql needs more than"),
-        "{output:?}"
-    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(read(dir.path(), "a.sql"), expected);
     let two = "SELECT  a FROM t;\nSELECT  b FROM t;\n";
     let output = with_stdin(
         dir.path(),
@@ -719,13 +715,11 @@ fn a_check_of_a_file_that_cannot_be_parsed_fails() {
 }
 
 #[test]
-fn a_check_of_a_range_that_is_refused_fails() {
+fn a_check_of_a_range_that_needs_more_lines_fails() {
     let text = "SELECT\n    a\n    , b\nFROM t;\n";
     let dir = project(&[(".sqruff", &config("ansi", "layout")), ("a.sql", text)]);
     let output = rasp(dir.path(), &["fmt", "--check", "--range", "3-3", "a.sql"]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    let message = "the file needs more than the chosen lines to be formatted";
-    assert!(shown(&output).contains(message), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     let args = [
         "fmt",
         "--check",
@@ -735,7 +729,7 @@ fn a_check_of_a_range_that_is_refused_fails() {
         "a.sql",
     ];
     let output = with_stdin(dir.path(), &args, text);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 #[test]
