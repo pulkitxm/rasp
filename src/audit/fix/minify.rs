@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::edit::Edit;
-use super::plan::{Cure, Fix, Kept, Plan, Planned};
+use super::plan::{Cure, Fix, Kept, Plan, Planned, needs_unsafe};
 use super::remedies::Kind;
 use super::site::Site;
 use super::sources::Place;
@@ -16,6 +16,8 @@ const CONFIGS: [&str; 6] = [
     "webpack.config",
     "webpack.prod",
 ];
+
+const MINIFIED: &str = "it changes how every file of the build is written";
 
 type Switches = Vec<(String, std::ops::Range<usize>)>;
 
@@ -223,7 +225,7 @@ pub(crate) fn turn_on(
         for (name, span) in switches {
             any = true;
             if !allow_unsafe {
-                leave(plan, "this fix needs --unsafe");
+                leave(plan, &needs_unsafe(MINIFIED));
                 continue;
             }
             plan.fixes.push(Planned {
@@ -243,6 +245,7 @@ pub(crate) fn turn_on(
                 covers: std::collections::BTreeSet::new(),
                 cure: Cure::Config,
                 group: false,
+                why: MINIFIED,
             });
         }
         drop(plan.texts.insert(path, text));

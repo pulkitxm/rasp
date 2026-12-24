@@ -52,6 +52,9 @@ pub(crate) const HEADING: &str = "h1";
 
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
+const WATCHED: &str = "a style or a script of the page depends on what it changes";
+const WIDE: &str = "the page has a fixed width, and phones would show only a part of it";
+
 pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("doctype", Kind::Unsafe),
     ("charset", Kind::Safe),
@@ -71,6 +74,16 @@ pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("render-blocking-script", Kind::Unsafe),
 ];
 
+fn why_unsafe(fix: &str) -> &'static str {
+    match fix {
+        "doctype" => "it ends quirks mode, which can move things",
+        "aria-role" => "it changes what screen readers say",
+        "viewport-zoom" => "it lets visitors zoom where the page forbids it",
+        "render-blocking-script" => "the scripts run later than before",
+        _ => "",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Step {
     pub(crate) fix: &'static str,
@@ -82,6 +95,7 @@ pub(crate) struct Step {
     pub(crate) note: String,
     pub(crate) group: bool,
     pub(crate) measured: bool,
+    pub(crate) why: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,15 +177,17 @@ impl<'a> Doctor<'a> {
             note,
             group: false,
             measured: false,
+            why: why_unsafe(fix),
         });
         self.advice.steps.last_mut()
     }
 
-    pub(crate) const fn unsafe_when(step: Option<&mut Step>, risky: bool) {
+    pub(crate) const fn unsafe_when(step: Option<&mut Step>, risky: bool, why: &'static str) {
         if let Some(step) = step
             && risky
         {
             step.kind = Kind::Unsafe;
+            step.why = why;
         }
     }
 
@@ -271,7 +287,11 @@ impl<'a> Doctor<'a> {
             Change::Set("lang", language.clone()),
             format!("set lang=\"{language}\""),
         );
-        Self::unsafe_when(step, shows);
+        Self::unsafe_when(
+            step,
+            shows,
+            "a style or a script of the page depends on the language, or only other pages say which one it is",
+        );
     }
 
     fn head(&mut self) {
@@ -333,7 +353,7 @@ impl<'a> Doctor<'a> {
                 change,
                 "add the viewport meta tag".to_owned(),
             );
-            Self::unsafe_when(step, !narrow);
+            Self::unsafe_when(step, !narrow, WIDE);
             return;
         };
         let content = attr(&meta, "content").unwrap_or_default();
@@ -367,7 +387,7 @@ impl<'a> Doctor<'a> {
                 Change::Set("content", content),
                 "give the viewport its width".to_owned(),
             );
-            Self::unsafe_when(step, !narrow);
+            Self::unsafe_when(step, !narrow, WIDE);
         }
         let kept: Vec<&str> = content
             .split([',', ';'])
@@ -472,7 +492,11 @@ impl<'a> Doctor<'a> {
                         );
                         if let Some(step) = step {
                             step.changes = changes;
-                            Self::unsafe_when(Some(step), risky);
+                            Self::unsafe_when(
+                                Some(step),
+                                risky.is_some(),
+                                risky.unwrap_or_default(),
+                            );
                         }
                     }
                     Err(reason) => self.leave("image-dimensions", &image, reason),
@@ -504,10 +528,13 @@ impl<'a> Doctor<'a> {
             }
         };
         let step = self.step("image-alt", image, image, change, note);
-        Self::unsafe_when(step, watched);
+        Self::unsafe_when(step, watched, WATCHED);
     }
 
-    fn dimensions(&self, image: &ElementRef<'_>) -> Result<(u64, u64, bool), String> {
+    fn dimensions(
+        &self,
+        image: &ElementRef<'_>,
+    ) -> Result<(u64, u64, Option<&'static str>), String> {
         let styles = &self.entry.page.styles;
         let src = attr(image, "src").unwrap_or_default().trim();
         if src.starts_with("data:") {
@@ -565,7 +592,9 @@ impl<'a> Doctor<'a> {
                     .to_owned(),
             );
         }
-        if may_stretch(self.entry, image) && !(width_fixed && height_fixed) {
+        let follows =
+            height_fixed && !heights && !set(&["min-width", "min-inline-size", "inline-size"]);
+        if !(width_fixed && height_fixed) && may_stretch(self.entry, image, follows) {
             return Err(
                 "it is a flex or grid item, where the attributes can change how it stretches"
                     .to_owned(),
@@ -573,30 +602,51 @@ impl<'a> Doctor<'a> {
         }
         self.same_shape(image, natural)?;
         let (width, height) = filled(natural, width_attr, height_attr)?;
-        let risky = self.entry.scripts_select("width")
-            || self.entry.scripts_select("height")
-            || self.entry.recall("resizes", || {
-                self.entry
+        let entry = self.entry;
+        let scripted = entry.scripts_select("width")
+            || entry.scripts_select("height")
+            || entry.recall("resizes", || {
+                entry
                     .scripts
                     .iter()
                     .any(|script| script.contains("stylesheet") || resizes(script))
-            })
-            || swaps_source(self.entry, image)
-            || self.entry.unseen_script
-            || self.entry.may_be_sized(image)
-            || styles.animates_size(image)
-            || (width_fixed && self.entry.may_lose(image, "width"))
-            || (height_fixed && self.entry.may_lose(image, "height"))
-            || styles.unclear(&WIDTHS)
-            || styles.unclear(&HEIGHTS)
-            || styles.unclear(&[
-                "display",
-                "all",
-                "aspect-ratio",
-                "box-sizing",
-                "content",
-                "zoom",
-            ]);
+            });
+        let unclear = || {
+            styles.unclear(&WIDTHS)
+                || styles.unclear(&HEIGHTS)
+                || styles.unclear(&[
+                    "display",
+                    "all",
+                    "aspect-ratio",
+                    "box-sizing",
+                    "content",
+                    "zoom",
+                    "align-items",
+                    "align-self",
+                    "justify-items",
+                    "justify-self",
+                    "place-items",
+                    "place-self",
+                ])
+        };
+        let risky = if scripted {
+            Some("a script of the page sets sizes or adds styles")
+        } else if swaps_source(entry, image) {
+            Some("a script of the page may show another image in its place")
+        } else if entry.unseen_script {
+            Some("the page loads a script that rasp cannot read")
+        } else if entry.may_be_sized(image)
+            || (width_fixed && entry.may_lose(image, "width"))
+            || (height_fixed && entry.may_lose(image, "height"))
+        {
+            Some("a style that a script of the page may switch sizes the image")
+        } else if styles.animates_size(image) {
+            Some("an animation sizes the image")
+        } else if unclear() {
+            Some("rasp cannot read every style that may size the image")
+        } else {
+            None
+        };
         Ok((width, height, risky))
     }
 
@@ -699,7 +749,7 @@ impl<'a> Doctor<'a> {
                             Change::Rename(name.to_owned(), right),
                             format!("rename {name} to {right}"),
                         );
-                        Self::unsafe_when(step, watched);
+                        Self::unsafe_when(step, watched, WATCHED);
                     }
                     _ => self.leave(
                         "aria-attribute",
@@ -725,7 +775,7 @@ impl<'a> Doctor<'a> {
                             Change::Set("role", right.to_owned()),
                             format!("change role=\"{role}\" to role=\"{right}\""),
                         );
-                        Self::unsafe_when(step, watched);
+                        Self::unsafe_when(step, watched, WATCHED);
                     }
                     None => self.leave(
                         "aria-role",
@@ -786,7 +836,7 @@ impl<'a> Doctor<'a> {
             Change::Set("rel", value.clone()),
             format!("set rel=\"{value}\""),
         );
-        Self::unsafe_when(step, watched);
+        Self::unsafe_when(step, watched, WATCHED);
     }
 
     fn words(&mut self) {
@@ -1536,21 +1586,65 @@ fn loaded_by_script(image: &ElementRef<'_>) -> bool {
     }) || image.value().classes().any(|class| class.contains("lazy"))
 }
 
-fn may_stretch(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool {
+    let styles = &entry.page.styles;
     for parent in image.ancestors().filter_map(ElementRef::wrap) {
-        let displays = entry.page.styles.values(&parent, "display");
-        if displays.iter().any(|value| {
-            ["flex", "grid", "var("]
-                .iter()
-                .any(|part| value.contains(part))
-        }) {
+        let displays = styles.values(&parent, "display");
+        let has = |part: &str| displays.iter().any(|value| value.contains(part));
+        if has("var(") {
             return true;
         }
-        if !displays.iter().any(|value| value == "contents") {
+        if has("flex") || has("grid") {
+            return !(follows && keeps_its_size(entry, image, &parent, has("flex")));
+        }
+        if !has("contents") {
             return false;
         }
     }
     false
+}
+
+fn keeps_its_size(
+    entry: &SitePage,
+    image: &ElementRef<'_>,
+    parent: &ElementRef<'_>,
+    flex: bool,
+) -> bool {
+    const LOOSE: [&str; 6] = [
+        "baseline",
+        "center",
+        "end",
+        "flex-end",
+        "flex-start",
+        "start",
+    ];
+    let styles = &entry.page.styles;
+    let loose = |element: &ElementRef<'_>, property: &str| {
+        styles
+            .values(element, property)
+            .iter()
+            .all(|value| LOOSE.contains(&value.as_str()))
+    };
+    let unset = |properties: &[&str]| {
+        properties
+            .iter()
+            .all(|property| styles.values(image, property).is_empty())
+    };
+    let aligned = loose(parent, "align-items") && loose(image, "align-self");
+    if flex {
+        aligned
+            && styles.sets_everywhere(parent, "align-items")
+            && !entry.may_lose(parent, "align-items")
+            && styles.values(parent, "place-items").is_empty()
+            && unset(&["place-self", "flex", "flex-grow", "flex-basis"])
+    } else {
+        aligned
+            && loose(parent, "justify-items")
+            && loose(parent, "place-items")
+            && ["justify-self", "place-self"]
+                .iter()
+                .all(|property| loose(image, property))
+    }
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {

@@ -27,6 +27,7 @@ pub(crate) struct SourceFile {
     pub(crate) path: PathBuf,
     pub(crate) display: String,
     pub(crate) text: String,
+    bare: Option<String>,
     pub(crate) dialect: Dialect,
     pub(crate) tags: Vec<Tag>,
     pub(crate) shared: bool,
@@ -217,6 +218,16 @@ pub(crate) fn jsx_tags(path: &str, text: &str) -> Vec<Tag> {
 }
 
 #[cfg(feature = "js")]
+fn without_comments(path: &str, text: &str) -> Option<String> {
+    super::jsx::without_comments(path, text)
+}
+
+#[cfg(not(feature = "js"))]
+const fn without_comments(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+#[cfg(feature = "js")]
 fn parses(path: &str, text: &str) -> bool {
     super::jsx::with_program(path, text, |_| ()).is_some()
 }
@@ -243,7 +254,11 @@ impl SourceFile {
         } else {
             BTreeSet::new()
         };
+        let bare = (dialect == Dialect::Jsx && !tags.is_empty())
+            .then(|| without_comments(&display, &text))
+            .flatten();
         Self {
+            bare,
             lines: LineIndex::new(&text),
             path,
             display,
@@ -260,7 +275,7 @@ impl SourceFile {
             let end = tags::front_matter_end(&self.text);
             return self.text.get(..end).unwrap_or_default();
         }
-        &self.text
+        self.bare.as_deref().unwrap_or(&self.text)
     }
 
     pub(crate) fn place(&self, tag: usize) -> Place {
@@ -574,6 +589,31 @@ fn speaks_of(text: &str, wanted: &Wanted) -> bool {
     )
 }
 
+fn hidden_themes(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
+    const MADE: [&str; 5] = [".cache", ".temp", "cache", "dist", "temp"];
+    let parents: BTreeSet<&Path> = paths
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .filter(|dir| dir.starts_with(root))
+        .collect();
+    let themes: Vec<PathBuf> = parents
+        .iter()
+        .flat_map(|dir| [".vitepress", ".vuepress"].map(|name| dir.join(name)))
+        .filter(|dir| dir.is_dir())
+        .collect();
+    crate::engine::walk(&themes, false)
+        .into_iter()
+        .filter(|entry| !entry.is_dir)
+        .map(|entry| entry.path)
+        .filter(|path| {
+            !themes
+                .iter()
+                .filter_map(|theme| path.strip_prefix(theme).ok()?.iter().next())
+                .any(|first| MADE.iter().any(|made| first == *made))
+        })
+        .collect()
+}
+
 impl Sources {
     pub(crate) fn load(root: &Path, folders: &[&Path]) -> Self {
         let mut paths: Vec<PathBuf> = crate::engine::walk(&[root.to_path_buf()], false)
@@ -582,6 +622,7 @@ impl Sources {
             .map(|entry| entry.path)
             .filter(|path| !folders.iter().any(|dir| path.starts_with(dir)))
             .collect();
+        paths.extend(hidden_themes(root, &paths));
         paths.sort();
         let projects = Projects::of(root, folders, &paths);
         paths.retain(|path| projects.has(path));
@@ -683,7 +724,7 @@ impl Sources {
         };
         let hidden_in_script = |file: &SourceFile| match file.dialect {
             Dialect::Jsx => {
-                opened(&file.text) > file.tags.iter().filter(|tag| tag.name == name).count()
+                opened(file.script()) > file.tags.iter().filter(|tag| tag.name == name).count()
             }
             Dialect::Astro => opened(file.script()) > 0,
             _ => false,
@@ -783,6 +824,7 @@ impl Sources {
         &self,
         wanted: &Wanted,
         ignoring: &[&str],
+        own: Option<usize>,
         belongs: &dyn Fn(usize, usize) -> bool,
     ) -> Located {
         let mut certain: Vec<(usize, usize)> = Vec::new();
@@ -810,6 +852,11 @@ impl Sources {
                     .map(|(file, tag, _)| (file, tag)),
             );
         }
+        if !SINGLE.contains(&wanted.name.as_str())
+            && let Some((file, tag)) = self.surest(&certain, wanted, ignoring, own)
+        {
+            return Located::One(file, tag);
+        }
         match certain.as_slice() {
             [(file, tag)] => {
                 let mut others = self.places(&possible);
@@ -827,6 +874,44 @@ impl Sources {
             [] => Located::Nowhere(self.probably(wanted)),
             _ => Located::Many(self.places(&certain)),
         }
+    }
+
+    fn surest(
+        &self,
+        certain: &[(usize, usize)],
+        wanted: &Wanted,
+        ignoring: &[&str],
+        own: Option<usize>,
+    ) -> Option<(usize, usize)> {
+        let only = |mut found: Vec<(usize, usize)>| found.pop().filter(|_| found.is_empty());
+        let literal: Vec<(usize, usize)> = certain
+            .iter()
+            .copied()
+            .filter(|(file, tag)| {
+                self.get(*file, *tag).is_some_and(|(_, tag)| {
+                    URLS.iter().any(|name| {
+                        !ignoring.contains(name)
+                            && tag
+                                .attr(name)
+                                .and_then(|attr| attr.value.text())
+                                .is_some_and(|url| {
+                                    !matches!(url.trim(), "" | "#")
+                                        && wanted.attr(name).is_some_and(|built| !built.is_empty())
+                                })
+                    })
+                })
+            })
+            .collect();
+        let here = own.and_then(|own| {
+            only(
+                certain
+                    .iter()
+                    .copied()
+                    .filter(|(file, _)| *file == own)
+                    .collect(),
+            )
+        });
+        here.or_else(|| only(literal))
     }
 
     pub(crate) fn closed_to(&self, wanted: &Wanted) -> Option<String> {
@@ -1126,6 +1211,11 @@ fn evidence(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> Option<usize> {
     let mut evidence = usize::from(SINGLE.contains(&tag.name.as_str()));
     for attr in &tag.attrs {
         if ignoring.contains(&attr.name.as_str()) || from_framework(&attr.name) {
+            if let (Some(written), Some(built)) = (attr.value.text(), wanted.attr(&attr.name))
+                && other_address(&attr.name, written, built)
+            {
+                return None;
+            }
             continue;
         }
         match (&attr.value, wanted.attr(&attr.name)) {
@@ -1154,6 +1244,16 @@ fn evidence(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> Option<usize> {
         evidence += usize::from(!tag.text.fixed.is_empty());
     }
     Some(evidence)
+}
+
+fn other_address(name: &str, written: &str, built: &str) -> bool {
+    let place = |url: &str| url.trim().split(['?', '#']).next().map(str::to_owned);
+    URLS.contains(&name)
+        && !same_value(
+            name,
+            &place(written).unwrap_or_default(),
+            &place(built).unwrap_or_default(),
+        )
 }
 
 fn same_text(written: &Text, built: &str) -> bool {
@@ -1217,7 +1317,7 @@ mod tests {
         let page = Page::parse("x.html", html.to_owned());
         let element = page.named(name).next().unwrap();
         let sources = sources(files);
-        match sources.locate(&Wanted::of(&element), &[], &|_, _| true) {
+        match sources.locate(&Wanted::of(&element), &[], None, &|_, _| true) {
             Located::One(file, tag) => {
                 let place = sources.files[file].place(tag);
                 Ok(format!("{}:{}", place.file, place.line))

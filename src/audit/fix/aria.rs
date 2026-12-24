@@ -197,14 +197,22 @@ pub(crate) fn closest_attribute(name: &str) -> Option<&'static str> {
 
 pub(crate) fn closest_role(role: &str) -> Option<&'static str> {
     let role = role.trim().to_ascii_lowercase();
-    let reach = usize::from(role.chars().count() >= 6);
+    let reach = usize::from(role.chars().count() >= 4);
     let letters = |text: &str| {
         let mut letters: Vec<char> = text.chars().collect();
         letters.sort_unstable();
         letters
     };
+    let single = |text: &str| {
+        let mut letters: Vec<char> = text.chars().collect();
+        letters.dedup();
+        letters
+    };
+    let short = role.chars().count() < 6;
     closest(&role, reach, ROLES.into_iter()).filter(|right| {
-        right.chars().next_back() == role.chars().next_back() || letters(right) == letters(&role)
+        letters(right) == letters(&role)
+            || single(right) == single(&role)
+            || (!short && right.chars().next_back() == role.chars().next_back())
     })
 }
 
@@ -237,6 +245,8 @@ mod tests {
             ("particles", None),
             ("navigaton", Some("navigation")),
             ("dialgo", Some("dialog")),
+            ("mian", Some("main")),
+            ("buton", Some("button")),
             ("x", None),
         ] {
             assert_eq!(closest_role(given), expected, "{given}");

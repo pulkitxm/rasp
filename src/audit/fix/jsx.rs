@@ -58,6 +58,29 @@ pub(crate) fn scan(path: &str, source: &str) -> Vec<Tag> {
     .unwrap_or_default()
 }
 
+pub(crate) fn without_comments(path: &str, source: &str) -> Option<String> {
+    if !source.contains("/*") && !source.contains("//") {
+        return None;
+    }
+    let comments = with_program(path, source, |program| {
+        program
+            .comments
+            .iter()
+            .map(|comment| range(comment.span))
+            .collect::<Vec<_>>()
+    })?;
+    let mut bare = String::with_capacity(source.len());
+    let mut from = 0;
+    for comment in comments {
+        bare.push_str(source.get(from..comment.start)?);
+        from = comment.end;
+        let blank = source.get(comment)?.bytes();
+        bare.extend(blank.map(|byte| if byte == b'\n' { '\n' } else { ' ' }));
+    }
+    bare.push_str(source.get(from..)?);
+    Some(bare)
+}
+
 pub(crate) fn with_program<T: Send>(
     path: &str,
     source: &str,

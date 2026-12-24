@@ -7,7 +7,8 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 
-const TRACKED: [&str; 35] = [
+const TRACKED: [&str; 40] = [
+    "align-items",
     "align-self",
     "all",
     "animation",
@@ -28,6 +29,8 @@ const TRACKED: [&str; 35] = [
     "height",
     "image-orientation",
     "inline-size",
+    "justify-items",
+    "justify-self",
     "max-block-size",
     "max-height",
     "max-inline-size",
@@ -39,6 +42,8 @@ const TRACKED: [&str; 35] = [
     "object-fit",
     "object-view-box",
     "padding",
+    "place-items",
+    "place-self",
     "position",
     "visibility",
     "width",
@@ -902,6 +907,16 @@ impl Styles {
                 .any(|declaration| {
                     declaration.property == property && is_length(&declaration.value)
                 })
+    }
+
+    pub(crate) fn sets_everywhere(&self, element: &ElementRef<'_>, property: &str) -> bool {
+        self.rules(element)
+            .filter(|rule| rule.screens.every)
+            .flat_map(|rule| rule.declarations.iter())
+            .any(|declaration| declaration.property == property)
+            || declarations(element.attr("style").unwrap_or_default())
+                .iter()
+                .any(|declaration| declaration.property == property)
     }
 
     pub(crate) fn sets_only_when(

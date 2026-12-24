@@ -402,6 +402,7 @@ fn swap(path: &Path, shown: &str, (text, lines): (&str, &LineIndex), face: &Face
         covers: BTreeSet::new(),
         cure: Cure::Font(face.family.clone()),
         group: false,
+        why: "",
     }
 }
 

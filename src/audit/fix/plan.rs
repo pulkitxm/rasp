@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,8 @@ use crate::hooks::git;
 
 pub(crate) type Files = BTreeMap<PathBuf, String>;
 type Order = (usize, PathBuf, usize, usize);
+type Element = (usize, usize);
+type Owners = HashMap<Element, Option<Element>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fix {
@@ -60,6 +62,7 @@ pub(crate) struct Planned {
     pub(crate) covers: BTreeSet<(usize, usize)>,
     pub(crate) cure: Cure,
     pub(crate) group: bool,
+    pub(crate) why: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +97,7 @@ impl Blocked {
 }
 
 struct Spot {
+    on: usize,
     path: PathBuf,
     place: Place,
     source: Option<(usize, usize)>,
@@ -132,6 +136,8 @@ pub(crate) struct Planner<'a> {
     wanted: HashMap<String, Built>,
     belonging: RefCell<HashMap<(usize, usize), bool>>,
     twins: HashMap<usize, usize>,
+    origins: HashMap<usize, usize>,
+    located: RefCell<HashMap<Vec<String>, Owners>>,
 }
 
 fn touched(changes: &[Change]) -> Vec<&str> {
@@ -336,6 +342,7 @@ fn in_a_name(c: char) -> bool {
 }
 
 fn only_the_import(text: &str, name: &str) -> bool {
+    const TAKES_A_NAME: [&str; 6] = ["as", "async", "class", "const", "function", "let"];
     text.match_indices(name).all(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
         let after = text.get(at + name.len()..).unwrap_or_default();
@@ -344,7 +351,19 @@ fn only_the_import(text: &str, name: &str) -> bool {
         let read = ["={", "=\"", "= {", "={ "]
             .iter()
             .any(|open| before.ends_with(open));
-        part || path || read || before.ends_with("import ")
+        let left = before.trim_end();
+        let word = left.rsplit(|c| !in_a_name(c)).next().unwrap_or_default();
+        let spaced = left.len() < before.len();
+        let prose = spaced
+            && !word.is_empty()
+            && word != "var"
+            && !TAKES_A_NAME.contains(&word)
+            && !word.starts_with(|c: char| c.is_ascii_digit());
+        let given = spaced && !left.ends_with(['(', '{', ',']) && after.starts_with(['=']) && {
+            let value = after.get(1..).unwrap_or_default();
+            value.starts_with(['{', '"'])
+        };
+        part || path || read || prose || given
     })
 }
 
@@ -404,6 +423,45 @@ fn twins(site: &Site, sources: &Sources) -> HashMap<usize, usize> {
     found
 }
 
+fn origins(site: &Site, sources: &Sources) -> HashMap<usize, usize> {
+    let whole: BTreeMap<&str, usize> = sources
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.dialect == Dialect::Template && file.text.contains("<html"))
+        .map(|(at, file)| (file.display.as_str(), at))
+        .collect();
+    let mut found = HashMap::new();
+    for (index, home) in site.homes.iter().enumerate() {
+        let pages: Vec<(usize, String)> = site
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.folder == index)
+            .map(|(page, entry)| (page, relative(&entry.path, &home.folder.dir)))
+            .collect();
+        let mut starts: HashMap<&str, usize> = HashMap::new();
+        let known: HashSet<&str> = pages.iter().map(|(_, inside)| inside.as_str()).collect();
+        for display in whole.keys() {
+            let cuts = display.match_indices('/').map(|(at, _)| at + 1);
+            for cut in std::iter::once(0).chain(cuts) {
+                let (start, inside) = display.split_at(cut);
+                if known.contains(inside) {
+                    *starts.entry(start).or_default() += 1;
+                }
+            }
+        }
+        let most = starts.values().copied().max().unwrap_or_default();
+        let mut best = starts.iter().filter(|(_, count)| **count == most);
+        if let (Some((start, _)), None) = (best.next(), best.next()) {
+            found.extend(pages.iter().filter_map(|(page, inside)| {
+                Some((*page, *whole.get(format!("{start}{inside}").as_str())?))
+            }));
+        }
+    }
+    found
+}
+
 impl<'a> Planner<'a> {
     pub(crate) fn new(site: &'a Site, sources: &'a Sources, allow_unsafe: bool) -> Self {
         Self {
@@ -414,6 +472,8 @@ impl<'a> Planner<'a> {
             wanted: HashMap::new(),
             belonging: RefCell::default(),
             twins: twins(site, sources),
+            origins: origins(site, sources),
+            located: RefCell::default(),
         }
     }
 
@@ -499,7 +559,8 @@ impl<'a> Planner<'a> {
             return Err(Blocked::new("the page does not write this tag", Vec::new()));
         };
         let fits_page = |file: usize, tag: usize| self.belongs(file, tag, page);
-        match sources.locate(wanted, ignoring, &fits_page) {
+        let own = self.origins.get(&page).copied();
+        match sources.locate(wanted, ignoring, own, &fits_page) {
             Located::One(file, tag) => sources
                 .files
                 .get(file)
@@ -591,6 +652,7 @@ impl<'a> Planner<'a> {
             }
         }
         Ok(Spot {
+            on: step.on,
             path,
             place,
             source: None,
@@ -605,6 +667,7 @@ impl<'a> Planner<'a> {
             .map_or_else(String::new, |tag| tag.name.clone());
         let ignoring = touched(&step.changes);
         let mut changes = step.changes.clone();
+        let mut on = step.on;
         let found = match self.locate(&name, step.page, step.on, &ignoring) {
             Ok(found) => found,
             Err(blocked) => {
@@ -623,6 +686,7 @@ impl<'a> Planner<'a> {
                     return Err(blocked);
                 }
                 changes = texts.into_iter().map(Change::Last).collect();
+                on = head;
                 self.locate("head", step.page, head, &[])?
             }
         };
@@ -647,6 +711,7 @@ impl<'a> Planner<'a> {
         let edits = source_edits(step, &changes, source, tag, written, built)
             .map_err(|reason| Blocked::new(reason, vec![place.clone()]))?;
         Ok(Spot {
+            on,
             path: source.path.clone(),
             place,
             source: Some((file, tag)),
@@ -673,11 +738,17 @@ impl<'a> Planner<'a> {
             return Ok(());
         };
         let ignoring = touched(&first.changes);
+        let mut located = self.located.borrow_mut();
+        let located = located
+            .entry(ignoring.iter().map(|name| (*name).to_owned()).collect())
+            .or_default();
         if steps.iter().any(|(_, spot)| spot.edits != wanted.edits) {
             return Err("the same source tag makes elements that need different values".to_owned());
         }
-        let covered: BTreeSet<(usize, usize)> =
-            steps.iter().map(|(step, _)| (step.page, step.on)).collect();
+        let covered: BTreeSet<(usize, usize)> = steps
+            .iter()
+            .map(|(step, spot)| (step.page, spot.on))
+            .collect();
         let elements = self
             .wanted
             .get(&written.name)
@@ -687,8 +758,16 @@ impl<'a> Planner<'a> {
             .filter(|(page, _, _)| !first.measured || self.measured_pages.contains(page))
             .filter(|(page, tag, _)| !covered.contains(&(*page, *tag)))
             .filter(|(page, _, _)| self.twin(*page).is_none_or(|file| file == spot.0))
-            .find(|(page, _, wanted)| {
-                fits(written, wanted, &ignoring) && self.belongs(spot.0, spot.1, *page)
+            .find(|(page, tag, wanted)| {
+                fits(written, wanted, &ignoring)
+                    && self.belongs(spot.0, spot.1, *page)
+                    && located
+                        .entry((*page, *tag))
+                        .or_insert_with(|| {
+                            let found = self.locate(&written.name, *page, *tag, &ignoring);
+                            found.ok().map(|(_, own)| own)
+                        })
+                        .is_none_or(|own| own == spot)
             });
         match other {
             Some((page, _, _)) => Err(format!(
@@ -778,12 +857,14 @@ impl<'a> Planner<'a> {
                 }
                 continue;
             }
-            let kind = steps
-                .iter()
-                .map(|(step, _)| step.kind)
-                .chain([self.source_kind(first.fix, spot)])
-                .max()
-                .unwrap_or(Kind::Unsafe);
+            let risky = steps.iter().find(|(step, _)| step.kind == Kind::Unsafe);
+            let (kind, why) = if let Some((step, _)) = risky {
+                (Kind::Unsafe, step.why)
+            } else if self.source_varies(first.fix, spot) {
+                (Kind::Unsafe, "the source can give the image another style")
+            } else {
+                (Kind::Safe, "")
+            };
             let mut pages: BTreeMap<String, usize> = BTreeMap::new();
             for entry in steps
                 .iter()
@@ -813,6 +894,7 @@ impl<'a> Planner<'a> {
                     .collect(),
                 cure: Cure::Pages(pages),
                 group: first.group,
+                why,
             });
         }
         plan.broken = broken;
@@ -827,7 +909,7 @@ impl<'a> Planner<'a> {
         })
     }
 
-    fn source_kind(&self, fix: &str, spot: &Spot) -> Kind {
+    fn source_varies(&self, fix: &str, spot: &Spot) -> bool {
         let varies = spot
             .source
             .and_then(|(file, tag)| self.sources.get(file, tag))
@@ -841,11 +923,7 @@ impl<'a> Planner<'a> {
                             .is_some_and(|attr| attr.value == Value::Dynamic)
                     }))
             });
-        if varies && fix == "image-dimensions" {
-            Kind::Unsafe
-        } else {
-            Kind::Safe
-        }
+        varies && fix == "image-dimensions"
     }
 
     pub(crate) fn settle(&self, plan: &mut Plan) {
@@ -856,10 +934,18 @@ impl<'a> Planner<'a> {
         for planned in &held {
             for (page, about) in &planned.covers {
                 plan.kept
-                    .push(planned.fix.keep(*page, *about, "this fix needs --unsafe"));
+                    .push(planned.fix.keep(*page, *about, &needs_unsafe(planned.why)));
             }
         }
         plan.fixes = go;
+    }
+}
+
+pub(crate) fn needs_unsafe(why: &str) -> String {
+    if why.is_empty() {
+        "this fix needs --unsafe".to_owned()
+    } else {
+        format!("this fix needs --unsafe, because {why}")
     }
 }
 
@@ -880,7 +966,10 @@ fn merged(steps: Vec<Step>) -> Vec<Step> {
                 earlier.note = format!("{}, {}", earlier.note, step.note);
             }
         }
-        earlier.kind = earlier.kind.max(step.kind);
+        if step.kind > earlier.kind {
+            earlier.kind = step.kind;
+            earlier.why = step.why;
+        }
     }
     out
 }
@@ -1337,6 +1426,7 @@ mod tests {
             covers: BTreeSet::new(),
             cure: Cure::Pages(BTreeMap::new()),
             group: false,
+            why: "",
         }
     }
 

@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
+use super::runtime::{is_payload, own_code};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -246,7 +247,8 @@ impl Scripts {
         }
         let script = std::fs::read(path)
             .ok()
-            .map(|bytes| Rc::new(Script::new(String::from_utf8_lossy(&bytes).into_owned())));
+            .map(|bytes| own_code(path, String::from_utf8_lossy(&bytes).into_owned()))
+            .map(|text| Rc::new(Script::new(text)));
         drop(self.loaded.insert(path.to_path_buf(), script.clone()));
         script
     }
@@ -296,6 +298,9 @@ impl Scripts {
     pub(super) fn of(&mut self, folder: &Folder, path: &Path, page: &Page) -> Loaded {
         let mut found = Loaded::default();
         for element in page.named("script") {
+            if element.attr("nomodule").is_some() {
+                continue;
+            }
             let module = element
                 .attr("type")
                 .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("module"));
@@ -309,6 +314,9 @@ impl Scripts {
                 (script, file)
             } else {
                 let text = element.text().collect::<String>();
+                if is_payload(&text) {
+                    continue;
+                }
                 (Rc::new(Script::new(text)), path.to_path_buf())
             };
             let maps = element
