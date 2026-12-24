@@ -207,6 +207,10 @@ fn pmd(official: &Official, root: &Path, rules: &str, names: &[String]) -> BTree
             ));
         }
     }
+    for error in report["processingErrors"].as_array().unwrap() {
+        let path = relative(root, error["filename"].as_str().unwrap());
+        _ = found.insert((path, 1, 1, "pmd/processing-error".to_owned()));
+    }
     found
 }
 
