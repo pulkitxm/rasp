@@ -200,8 +200,12 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
     let marked = job.marked || is_marked(&job.file);
     let was_external = is_external(&job.file);
     if job.source == Source::Buffer {
-        let mark = if marked { MARK_BYTES } else { &[] };
-        let text = [mark, job.text.as_bytes()].concat();
+        let mut text = if marked {
+            MARK_BYTES.to_vec()
+        } else {
+            Vec::new()
+        };
+        text.extend_from_slice(job.text.as_bytes());
         rasp_write::hold(rasp_write::names_of(&job.file), text);
     }
     let state = state(kind, job, was_external);
