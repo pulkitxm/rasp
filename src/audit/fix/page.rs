@@ -230,7 +230,7 @@ impl Sheets {
         found: &mut Vec<Arc<Sheet>>,
     ) -> bool {
         let mut complete = !sheet.partly;
-        for import in &sheet.imports {
+        for import in sheet.imports.iter().filter(|import| !only_fonts(import)) {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
                 .and_then(|path| self.load(&path).map(|sheet| (path, sheet)));
@@ -245,8 +245,9 @@ impl Sheets {
 
     pub(crate) fn of(&self, folder: &Folder, path: &Path, page: &Page) -> Styles {
         let mut found = Vec::new();
-        let mut complete =
-            !(limits_styles(page) || page.has_templates && page.source.contains("shadowroot"));
+        let mut complete = !(limits_styles(page)
+            || has_sets(page)
+            || page.has_templates && page.source.contains("shadowroot"));
         for element in page.elements() {
             let value = element.value();
             match value.name() {
@@ -258,7 +259,8 @@ impl Sheets {
                     complete &= self.follow(folder, path, sheet, 0, &mut found);
                 }
                 "link" if loads_styles(&element) => {
-                    complete &= for_every_screen(value.attr("media"))
+                    complete &= (for_every_screen(value.attr("media"))
+                        || value.attr("onload").is_some())
                         && is_always_on(&element)
                         && is_plain_css(&element);
                     let sheet = value
@@ -267,7 +269,7 @@ impl Sheets {
                         .and_then(|file| self.load(&file).map(|sheet| (file, sheet)));
                     complete &= match sheet {
                         Some((file, sheet)) => self.follow(folder, &file, sheet, 0, &mut found),
-                        None => false,
+                        None => value.attr("href").is_some_and(only_fonts),
                     };
                 }
                 _ => {}
@@ -289,24 +291,66 @@ impl Sheets {
     }
 }
 
+fn only_fonts(address: &str) -> bool {
+    let address = address.trim();
+    let address = address.strip_prefix("https:").unwrap_or(address);
+    address
+        .strip_prefix("//fonts.googleapis.com/css")
+        .is_some_and(|rest| rest.starts_with(['?', '2']))
+}
+
 fn only_for_print(media: Option<&str>) -> bool {
     media.is_some_and(|media| media.trim().eq_ignore_ascii_case("print"))
 }
 
 fn is_plain_css(element: &ElementRef<'_>) -> bool {
     let kind = element.attr("type").unwrap_or_default().trim();
-    (kind.is_empty() || kind.eq_ignore_ascii_case("text/css"))
-        && element.attr("title").is_none_or(str::is_empty)
+    kind.is_empty() || kind.eq_ignore_ascii_case("text/css")
+}
+
+fn has_sets(page: &Page) -> bool {
+    let titles: BTreeSet<&str> = page
+        .elements()
+        .filter(|element| element.value().name() == "style" || is_stylesheet(element))
+        .filter_map(|element| element.attr("title"))
+        .filter(|title| !title.is_empty())
+        .collect();
+    titles.len() > 1
 }
 
 fn limits_styles(page: &Page) -> bool {
-    page.named("meta").any(|meta| {
-        meta.attr("http-equiv")
-            .is_some_and(|name| name.eq_ignore_ascii_case("content-security-policy"))
-            && meta.attr("content").is_some_and(|policy| {
-                let policy = policy.to_ascii_lowercase();
-                policy.contains("style-src") || policy.contains("default-src")
+    let policies = page
+        .named("meta")
+        .filter(|meta| {
+            meta.attr("http-equiv")
+                .is_some_and(|name| name.trim().eq_ignore_ascii_case("content-security-policy"))
+        })
+        .filter_map(|meta| meta.attr("content"));
+    let has_inline = || {
+        page.elements()
+            .any(|element| element.value().name() == "style" || element.attr("style").is_some())
+    };
+    let has_sheets = || page.named("link").any(|link| is_stylesheet(&link));
+    policies.into_iter().any(|policy| {
+        let policy = policy.to_ascii_lowercase();
+        if policy.contains("style-src-") {
+            return true;
+        }
+        let rules = |name: &str| {
+            policy.split(';').find_map(|rule| {
+                let mut words = rule.split_whitespace();
+                (words.next()? == name).then(|| words.collect::<Vec<_>>())
             })
+        };
+        let Some(allowed) = rules("style-src").or_else(|| rules("default-src")) else {
+            return false;
+        };
+        let inline = allowed.contains(&"'unsafe-inline'")
+            && !allowed
+                .iter()
+                .any(|word| word.starts_with("'nonce-") || word.starts_with("'sha"));
+        let own = allowed.contains(&"'self'") || allowed.contains(&"*");
+        (!inline && has_inline()) || (!own && has_sheets())
     })
 }
 

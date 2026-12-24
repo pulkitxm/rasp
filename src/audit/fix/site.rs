@@ -227,9 +227,22 @@ impl Site {
                         found_in_texts(root, folders, wanted)
                     });
                     parts = found;
-                    let template = matches!(nature, Nature::Itself(_))
-                        .then(|| super::template::template_of(root, folders, &pages))
-                        .flatten();
+                    let mut template = None;
+                    if matches!(nature, Nature::Itself(_)) {
+                        let own: Vec<(&PathBuf, &Page)> = site
+                            .pages
+                            .iter()
+                            .filter(|entry| entry.folder == index)
+                            .map(|entry| (&entry.path, &entry.page))
+                            .collect();
+                        let made = super::template::templates_of(root, folders, &own);
+                        if made.len() == own.len() {
+                            template = own.first().and_then(|(path, _)| made.get(*path)).cloned();
+                        }
+                        for (path, template) in made {
+                            _ = parts.entry(path).or_insert(template);
+                        }
+                    }
                     match template {
                         Some(template) => (
                             Nature::Built,

@@ -9,6 +9,7 @@ mod journal;
 #[cfg(feature = "js")]
 mod jsx;
 mod languages;
+mod length;
 mod makers;
 mod minify;
 mod origin;

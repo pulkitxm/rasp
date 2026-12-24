@@ -53,7 +53,8 @@ pub(crate) const HEADING: &str = "h1";
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 const WATCHED: &str = "a style or a script of the page depends on what it changes";
-const WIDE: &str = "the page has a fixed width, and phones would show only a part of it";
+const WIDE: &str =
+    "rasp cannot tell that the page fits a phone, which would then show only a part of it";
 
 pub(crate) const FIXES: [(&str, Kind); 16] = [
     ("doctype", Kind::Unsafe),
@@ -707,12 +708,19 @@ impl<'a> Doctor<'a> {
                 .next()
                 .is_some_and(|first| matches!(first, "0" | "0px" | "none"))
         };
+        let bordered = styles
+            .values(image, "border-style")
+            .iter()
+            .any(|value| value != "none")
+            && !styles.always_sets(image, "border");
         let framed = ["padding", "border"]
             .iter()
             .flat_map(|property| styles.values(image, property))
             .any(|value| !empty(&value))
+            || bordered
             || !matches!(attr(image, "border").map(str::trim), None | Some("" | "0"));
-        if framed && any("box-sizing", &["content-box", "initial", "unset"]) {
+        let fixed = styles.always_sets(image, "width") && styles.always_sets(image, "height");
+        if framed && !fixed && any("box-sizing", &["content-box", "initial", "unset"]) {
             return Err("its padding or border counts into its size".to_owned());
         }
         Ok(())

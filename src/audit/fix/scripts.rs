@@ -80,6 +80,13 @@ pub(super) fn data_key(name: &str) -> String {
     out
 }
 
+fn is_code(address: &str) -> bool {
+    address
+        .trim_start_matches(|c: char| c.is_whitespace() || c.is_control())
+        .get(..11)
+        .is_some_and(|start| start.eq_ignore_ascii_case("javascript:"))
+}
+
 pub(super) fn only_measures(url: &str) -> bool {
     ONLY_MEASURE.iter().any(|known| url.contains(known))
 }
@@ -428,8 +435,16 @@ impl Scripts {
             .elements()
             .flat_map(|element| {
                 attributes(&element)
-                    .filter(|(name, _)| name.starts_with("on"))
-                    .map(|(_, code)| format!("{code}\n"))
+                    .filter_map(|(name, value)| {
+                        let code = percent_encoding::percent_decode_str(value).decode_utf8_lossy();
+                        if name.starts_with("on") {
+                            Some(format!("{value}\n"))
+                        } else if is_code(&code) {
+                            Some(format!("{code}\n"))
+                        } else {
+                            None
+                        }
+                    })
                     .collect::<Vec<_>>()
             })
             .collect();

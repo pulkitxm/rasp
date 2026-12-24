@@ -4473,7 +4473,11 @@ fn a_switched_alignment_or_a_clipped_image_keeps_the_size_from_being_safe() {
             ".r:before:after,.r{align-items:center;}\n.r{align-items:normal;}",
             "",
         ),
-        ("details[open] .r{align-items:stretch;}", ""),
+        (
+            "body:not([open]) .r{align-items:stretch;}\ndialog[open]{display:flex;}",
+            "",
+        ),
+        (":is(body, [open]) .r{align-items:stretch;}", ""),
         (".r{display:fl\\65x;}\n.r{align-items:normal;}", ""),
         (".r{align-items:normal;};\n.r{align-items:center;}", ""),
         (
@@ -4539,6 +4543,18 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
         (format!("{small}{auto}"), true),
         (script("console.log(1)"), true),
         (
+            format!("{auto}<style>*{{box-sizing:border-box;border-style:solid;}}</style>\n"),
+            false,
+        ),
+        (
+            format!("{small}{auto}<style>@import url(gone.css)</style>\n"),
+            false,
+        ),
+        (
+            "<style>.p{width:200px;height:calc(100% - 20);}</style>\n".to_owned(),
+            false,
+        ),
+        (
             script("const s=document.createElement('script');s.src='/r.js'"),
             false,
         ),
@@ -4574,7 +4590,11 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
             false,
         ),
         (
-            format!("{small}{}", auto.replace("<style", "<style title=\"b\"")),
+            format!(
+                "{}{}",
+                small.replace("<style", "<style title=\"a\""),
+                auto.replace("<style", "<style title=\"b\"")
+            ),
             false,
         ),
         (
@@ -4609,6 +4629,70 @@ fn styles_that_browsers_ignore_do_not_make_a_size_safe() {
             read(dir.path(), "site/index.html").contains("width=\"300\""),
             safe,
             "{head}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn styles_that_leave_the_image_alone_keep_a_size_safe() {
+    let auto = "<style>img{height:auto;}</style>\n";
+    let small = "<style>.p{width:200px;}</style>\n";
+    let heads = [
+        format!(
+            "{small}{auto}<style>dialog[open]{{display:flex;}}\n[open] summary{{height:40px;}}</style>\n"
+        ),
+        format!("{small}{auto}<style title=\"one\">p{{color:red;}}</style>\n"),
+        format!(
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self' 'unsafe-inline'\">\n{small}{auto}"
+        ),
+        format!(
+            "{small}{auto}<style>*{{box-sizing:border-box;border-width:0;border-style:solid;}}</style>\n"
+        ),
+        format!(
+            "{small}{auto}<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">\n"
+        ),
+        format!(
+            "{small}{auto}<style>@import url(https://fonts.googleapis.com/css?family=Inter);</style>\n"
+        ),
+    ];
+    for head in heads {
+        let page = whole(&head, "<img class=\"p\" src=\"a.png\" alt=\"x\">");
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            "{head}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_style_that_waits_for_a_click_does_not_make_a_size_safe() {
+    let auto = "<style>img{height:auto;}</style>\n";
+    let small = "<style>.p{width:200px;}</style>\n";
+    let image = "<img class=\"p\" src=\"a.png\" alt=\"x\">";
+    let opened = whole(
+        &format!(
+            "{auto}<style>.r{{display:flex;align-items:center;}}\ndetails[open] .r{{align-items:stretch;}}</style>\n<style>.y img{{width:50px;}}</style>\n"
+        ),
+        "<details class=\"r\"><summary>s</summary><div class=\"r\"><img src=\"a.png\" alt=\"x\"></div></details>",
+    );
+    let link = whole(
+        &format!("{auto}<style>.y img{{width:50px;}}</style>\n"),
+        "<div id=\"q\"><img src=\"a.png\" alt=\"x\"></div><a href=\"javascript:void(q.className='y')\">y</a>",
+    );
+    for page in [opened, link] {
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert!(
+            !read(dir.path(), "site/index.html").contains("width=\"300\""),
+            "{}",
             said(&output)
         );
     }
@@ -4692,6 +4776,42 @@ fn a_folder_whose_template_is_in_the_project_is_built() {
             );
         }
     }
+}
+
+#[test]
+fn a_bare_layout_of_an_app_does_not_claim_written_pages() {
+    let page = whole(
+        "<link rel=\"stylesheet\" href=\"style.css\">\n",
+        &format!("<h1>Guide</h1>{LINK}"),
+    );
+    let missing = whole("", &format!("<h1>Gone</h1>{LINK}"));
+    let nav = "<nav class=\"n\"><a href=\"/a\">A</a><a href=\"/b\">B</a></nav>";
+    let made = whole("", &format!("{nav}<p>One</p>{LINK}"));
+    let bare = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{{ title }}</title>\n<link rel=\"stylesheet\" href=\"{{ url_for('static', filename='a.css') }}\"></head><body>{% block content %}{% endblock %}</body></html>\n";
+    let layout = whole(
+        "",
+        &format!("{nav}{{% if x %}}<aside class=\"z\">z</aside>{{% endif %}}{{{{ body }}}}"),
+    );
+    let dir = project(&[
+        ("templates/base.html", bare),
+        ("templates/site.j2", &layout),
+        ("docs/index.html", &page),
+        ("docs/404.html", &missing),
+        ("docs/made.html", &made),
+        ("docs/style.css", "p{color:red;}\n"),
+    ]);
+    track(dir.path());
+    let output = rasp(dir.path(), &["docs", "--static-only", "--fix"], &[]);
+    let now = |name: &str| read(dir.path(), name);
+    assert!(now("docs/index.html") != page, "{}", said(&output));
+    assert!(now("docs/404.html") != missing, "{}", said(&output));
+    assert_eq!(now("docs/made.html"), made, "{}", said(&output));
+    assert_eq!(now("templates/base.html"), bare);
+    assert!(
+        said(&output).contains("templates/site.j2 writes the file"),
+        "{}",
+        said(&output)
+    );
 }
 
 #[test]

@@ -2,14 +2,14 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-use regex::Regex;
 use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
+use super::length::is_length;
 
-const TRACKED: [&str; 47] = [
+const TRACKED: [&str; 48] = [
     "align-items",
     "align-self",
     "all",
@@ -18,6 +18,7 @@ const TRACKED: [&str; 47] = [
     "aspect-ratio",
     "block-size",
     "border",
+    "border-style",
     "box-sizing",
     "contain",
     "container",
@@ -271,10 +272,12 @@ fn shorthand(name: &str) -> &str {
     let part = name.rsplit('-').next().unwrap_or_default();
     if name.starts_with("padding-") {
         "padding"
+    } else if name.starts_with("border-") && part == "style" {
+        "border-style"
     } else if name.starts_with("border-")
         && matches!(
             part,
-            "width" | "style" | "top" | "right" | "bottom" | "left" | "inline" | "block"
+            "width" | "top" | "right" | "bottom" | "left" | "inline" | "block"
         )
     {
         "border"
@@ -304,107 +307,6 @@ fn sizes(declaration: &Declaration) -> bool {
             declaration.value.as_str(),
             "auto" | "none" | "initial" | "unset"
         )
-}
-
-fn is_length(value: &str) -> bool {
-    const WORDS: [&str; 9] = [
-        "auto",
-        "fit-content",
-        "inherit",
-        "initial",
-        "max-content",
-        "min-content",
-        "revert",
-        "stretch",
-        "unset",
-    ];
-    if WORDS.contains(&value) {
-        return true;
-    }
-    if value.contains('(') {
-        return is_a_sum(value);
-    }
-    let number = value.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
-    let unit = value.get(number.len()..).unwrap_or_default();
-    number.parse::<f64>().is_ok_and(|size| {
-        size >= 0.0 && (is_unit(unit) || (unit.is_empty() && size < f64::EPSILON))
-    })
-}
-
-fn is_unit(unit: &str) -> bool {
-    const FIXED: [&str; 24] = [
-        "%", "cap", "ch", "cm", "cqb", "cqh", "cqi", "cqmax", "cqmin", "cqw", "em", "ex", "ic",
-        "in", "lh", "mm", "pc", "pt", "px", "q", "rcap", "rch", "rem", "rlh",
-    ];
-    const OF_SCREEN: [&str; 6] = ["vb", "vh", "vi", "vmax", "vmin", "vw"];
-    FIXED.contains(&unit)
-        || OF_SCREEN.contains(&unit)
-        || unit
-            .strip_prefix(['d', 'l', 's'])
-            .is_some_and(|unit| OF_SCREEN.contains(&unit))
-}
-
-fn is_a_sum(text: &str) -> bool {
-    const FUNCTIONS: [&str; 9] = [
-        "calc", "clamp", "env", "max", "min", "mod", "rem", "round", "var",
-    ];
-    const WORDS: [&str; 8] = [
-        "down", "e", "infinity", "nan", "nearest", "pi", "to-zero", "up",
-    ];
-    static TOKEN: OnceLock<Option<Regex>> = OnceLock::new();
-    let shape =
-        r"^(?:(\s+)|(\d*\.?\d+(?:e[+-]?\d+)?)([a-z%]*)|(-{0,2}[a-z_][\w-]*)(\(?)|([(),*/])|([+-]))";
-    let Some(token) = TOKEN.get_or_init(|| Regex::new(shape).ok()) else {
-        return false;
-    };
-    let (mut depth, mut operand, mut spaced) = (0_usize, false, true);
-    let mut rest = text;
-    while let Some(found) = token.captures(rest) {
-        rest = rest.get(found.get_match().len()..).unwrap_or_default();
-        if found.get(1).is_some() {
-            spaced = true;
-            continue;
-        }
-        let opens = found.get(5).is_some_and(|open| !open.is_empty());
-        if let Some(name) = found.get(4) {
-            if operand
-                || !(if opens { &FUNCTIONS[..] } else { &WORDS[..] }).contains(&name.as_str())
-            {
-                return false;
-            }
-            if matches!(name.as_str(), "env" | "var") {
-                let Some(end) = closing(rest) else {
-                    return false;
-                };
-                rest = rest.get(end + 1..).unwrap_or_default();
-                operand = true;
-            } else {
-                depth += usize::from(opens);
-                operand = !opens;
-            }
-        } else if let Some(unit) = found.get(3) {
-            if operand || !(unit.is_empty() || is_unit(unit.as_str())) {
-                return false;
-            }
-            operand = true;
-        } else if let Some(mark) = found.get(6) {
-            match mark.as_str() {
-                "(" if !operand => depth += 1,
-                ")" if operand && depth > 0 => depth -= 1,
-                "," | "*" | "/" if operand => operand = false,
-                _ => return false,
-            }
-        } else if operand {
-            if !spaced || !rest.starts_with(char::is_whitespace) {
-                return false;
-            }
-            operand = false;
-        } else if !rest.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-            return false;
-        }
-        spaced = false;
-    }
-    rest.is_empty() && depth == 0 && operand
 }
 
 fn closing(text: &str) -> Option<usize> {
@@ -698,10 +600,7 @@ impl Sheet {
                 b'\\' => at += 2,
                 b';' => {
                     let line = css.get(from..at).unwrap_or_default().trim();
-                    if let Some(import) = after_name(line, "@import") {
-                        self.import(import);
-                    }
-                    self.partly |= after_name(line, "@namespace").is_some();
+                    self.statement(line);
                     at += 1;
                     if parent.is_some() || line.starts_with('@') {
                         from = at;
@@ -719,6 +618,14 @@ impl Sheet {
                 _ => at += 1,
             }
         }
+        self.statement(css.get(from..).unwrap_or_default().trim());
+    }
+
+    fn statement(&mut self, line: &str) {
+        if let Some(import) = after_name(line, "@import") {
+            self.import(import);
+        }
+        self.partly |= after_name(line, "@namespace").is_some();
     }
 
     fn import(&mut self, text: &str) {
@@ -835,7 +742,7 @@ impl Sheet {
         if text.contains("::") || [":before", ":after"].iter().any(|p| text.ends_with(p)) {
             return;
         }
-        let plain = without_states(text);
+        let plain = without_states(&without_open(text));
         let readable = Some(&plain)
             .filter(|plain| !plain.contains(":scope") && plain.matches('(').count() <= 2 * DEEPEST);
         let Some(selector) = readable.and_then(|plain| Selector::parse(plain).ok()) else {
@@ -1095,6 +1002,20 @@ const STATES: [&str; 12] = [
     "target",
     "visited",
 ];
+
+fn without_open(selector: &str) -> String {
+    let mut out = String::with_capacity(selector.len());
+    let selector = selector.replace(":not([open])", "[open]");
+    let mut parts = selector.split("[open]");
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        if opens_compound(&out) {
+            out.push('*');
+        }
+        out.push_str(part);
+    }
+    out
+}
 
 fn without_states(selector: &str) -> String {
     let selector = without_not(selector, &|inside| {
@@ -1416,52 +1337,9 @@ mod tests {
     use scraper::{ElementRef, Html, Selector};
 
     use super::{
-        Key, Sheet, Styles, is_balanced, is_length, key_of, may_be_dropped, mentions_attribute,
-        relaxed, selects_attribute, without_states,
+        Key, Sheet, Styles, is_balanced, key_of, may_be_dropped, mentions_attribute, relaxed,
+        selects_attribute, without_states,
     };
-
-    #[test]
-    fn a_value_that_browsers_drop_is_no_length() {
-        for value in [
-            "auto",
-            "0",
-            "10.5px",
-            "50dvh",
-            "calc(100% - 2rem)",
-            "calc((1px + 2px) * -1)",
-            "calc(var(--a-b) + 1px)",
-            "min(100%, 20rem)",
-            "var(--h)",
-            "var(--h, calc(1px + 2px))",
-            "env(safe-area-inset-bottom)",
-            "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
-            "calc(1e-1px + 2px)",
-            "calc(100vh - -2px)",
-            "round(up, 10px, 3px)",
-        ] {
-            assert!(is_length(value), "{value}");
-        }
-        for value in [
-            "10",
-            "-1px",
-            "10rm",
-            "100pxx",
-            "calc(100%-2rem)",
-            "calc(10px -2rem)",
-            "calc(10px- 2rem)",
-            "theme(spacing.4)",
-            "calc(1px",
-            "calc(1px))",
-            "calc(10rm + 1px)",
-            "calc()",
-            "calc(1px + )",
-            "calc(1px 2px)",
-            "fit-content(20rem)",
-            "spin(1px)",
-        ] {
-            assert!(!is_length(value), "{value}");
-        }
-    }
 
     #[test]
     fn css_that_browsers_read_in_another_way_is_not_trusted() {
