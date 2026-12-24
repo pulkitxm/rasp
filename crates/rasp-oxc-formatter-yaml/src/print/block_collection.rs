@@ -13,7 +13,8 @@ use crate::{
     print::{
         YamlFormatter,
         block::{item_gap_anchor, last_descendant_block_scalar},
-        column_of, format_with, mapping_item, to_span, write_node,
+        column_of, format_with, mapping_item, source_starts_with_document_marker, to_span,
+        write_node,
     },
 };
 
@@ -100,7 +101,9 @@ pub fn write_mapping<'a>(
             _ => ItemTail::Plain,
         };
 
-        if is_suppressed_last_before(f, start) {
+        let moves_a_marker = f.context().collection_depth().get() == 1
+            && source_starts_with_document_marker(start, f);
+        if is_suppressed_last_before(f, start) && !moves_a_marker {
             write_suppressed_node(to_span(item.span), last_block, f);
             f.context().open_key().set(item.value.is_none());
             continue;

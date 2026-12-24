@@ -15,7 +15,7 @@ use crate::{
     print::{
         YamlFormatter, format_with,
         scalar::{join_lines_for_never_wrap, split_with_single_space},
-        to_span,
+        starts_with_document_marker, to_span,
     },
 };
 
@@ -31,10 +31,20 @@ fn arena_newlines<'a>(count: usize, f: &YamlFormatter<'_, 'a>) -> &'a str {
     }
 }
 
+fn indent_of_a_marker(line: &str) -> Option<usize> {
+    let text = line.trim_start_matches(' ');
+    starts_with_document_marker(text).then(|| (line.len() - text.len()).saturating_sub(1))
+}
+
 pub fn write_moved_lines<'a>(raw: &'a str, column: Option<usize>, f: &mut YamlFormatter<'_, 'a>) {
     let Some(column) = column else {
         write!(f, text(raw));
         return;
+    };
+    let column = if f.context().collection_depth().get() == 0 {
+        raw.split('\n').skip(1).filter_map(indent_of_a_marker).fold(column, usize::min)
+    } else {
+        column
     };
     let mut breaks = 0;
     for (at, line) in raw.split('\n').enumerate() {

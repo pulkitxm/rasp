@@ -745,3 +745,32 @@ fn markdown_next_to_open_rows_tags_and_blank_quotes_stays_in_its_block() {
         ],
     );
 }
+
+#[test]
+fn a_line_of_an_ignored_yaml_text_never_becomes_a_document_marker() {
+    becomes(
+        "a.yaml",
+        &[
+            (
+                "#prettier-ignore\n 0\n ...\n",
+                "#prettier-ignore\n0\n ...\n",
+            ),
+            (
+                "#prettier-ignore\n   0\n   b\n  --- c\n d\n",
+                "#prettier-ignore\n0\n  b\n --- c\nd\n",
+            ),
+            (
+                "#prettier-ignore\n   |\n   b\n   ...\n",
+                "#prettier-ignore\n|\n b\n ...\n",
+            ),
+            (
+                "#prettier-ignore\n |\n # b\n",
+                "#prettier-ignore\n|\n # b\n",
+            ),
+            (
+                "#prettier-ignore\n --- a: b\n",
+                "#prettier-ignore\n? --- a\n: b\n",
+            ),
+        ],
+    );
+}

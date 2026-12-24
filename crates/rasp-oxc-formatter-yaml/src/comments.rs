@@ -303,6 +303,11 @@ pub fn write_suppressed_node(
     let raw = f.context().source_text().text_for(&span);
     let column = own_line_column(&f.context().source_text(), span.start);
     if let Some(block) = last_block.filter(|block| block.content_start < block.span.end) {
+        let column = if f.context().collection_depth().get() == 0 {
+            column.map(|column| column.min((block.content_indent as usize).saturating_sub(1)))
+        } else {
+            column
+        };
         write_block_source(raw, column, block, f);
     } else {
         write_moved_lines(raw.trim_end_matches([' ', '\t', '\n']), column, f);

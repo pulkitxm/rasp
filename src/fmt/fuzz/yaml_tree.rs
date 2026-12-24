@@ -65,9 +65,11 @@ impl Tree<'_> {
         };
         let value = match &node.content {
             Content::Plain(_) if raw.trim().is_empty() => "null".to_owned(),
-            Content::Plain(_) => format!("plain {}", folded(raw)),
-            Content::QuoteSingle(_) => format!("text {}", folded(&inside(raw)).replace("''", "'")),
-            Content::QuoteDouble(_) => format!("text {}", unescaped(&folded(&inside(raw)))),
+            Content::Plain(_) => format!("plain {}", folded(raw, false)),
+            Content::QuoteSingle(_) => {
+                format!("text {}", folded(&inside(raw), false).replace("''", "'"))
+            }
+            Content::QuoteDouble(_) => format!("text {}", unescaped(&folded(&inside(raw), true))),
             Content::BlockLiteral(block) => format!("text {}", self.block(block, false)),
             Content::BlockFolded(block) => format!("text {}", self.block(block, true)),
             Content::Alias(_) => raw.to_owned(),
@@ -151,15 +153,16 @@ impl Tree<'_> {
     }
 }
 
-fn folded(raw: &str) -> String {
+fn folded(raw: &str, escapes: bool) -> String {
     let blank = [' ', '\t'];
     let mut lines = raw.split('\n');
     let mut value = lines.next().unwrap_or_default().to_owned();
     let mut blanks = 0;
     let mut is_joined = false;
     for line in lines {
-        let is_escaped = value.len() - value.trim_end_matches('\\').len();
-        if !is_joined && is_escaped.is_multiple_of(2) {
+        let slashes = value.len() - value.trim_end_matches('\\').len();
+        let is_whole = !escapes || slashes.is_multiple_of(2);
+        if !is_joined && is_whole {
             value.truncate(value.trim_end_matches(blank).len());
         }
         is_joined = true;
@@ -170,7 +173,7 @@ fn folded(raw: &str) -> String {
         }
         if blanks > 0 {
             value.push_str(&"\n".repeat(blanks));
-        } else if is_escaped.is_multiple_of(2) {
+        } else if is_whole {
             value.push(' ');
         } else {
             value.push('\n');
@@ -253,6 +256,7 @@ fn the_yaml_tree_finds_what_changes_a_value() {
         ("a: b\n  c\n\n  d\n", "a: b c\n\n  d\n"),
         ("\t\n: a\n", ": a\n"),
         ("a: \"b \\\n   c\"\n", "a: \"b c\"\n"),
+        ("\t\\ \no\n", "\\\no\n"),
     ] {
         assert_eq!(units(before), units(after), "{before:?} {after:?}");
         assert!(units(after).is_some(), "{after:?}");
