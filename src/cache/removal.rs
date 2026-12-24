@@ -17,15 +17,26 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
         let Some(aside) = aside_of(folder) else {
             break;
         };
-        let moved = aside.path().join("folder");
+        let tidy = || until_gone(&aside, attempts, |aside| std::fs::remove_dir(aside));
+        let moved = aside.join("folder");
         match std::fs::rename(folder, &moved) {
             Ok(()) => {
-                return until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved))
-                    .inspect_err(|_| drop(std::fs::rename(&moved, folder)));
+                let removed = until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved));
+                if removed.is_err() {
+                    drop(std::fs::rename(&moved, folder));
+                    drop(std::fs::remove_dir(&aside));
+                    return removed;
+                }
+                return tidy();
             }
-            Err(_) if is_gone(folder) => return Ok(()),
-            Err(error) if may_pass_soon(&error) => std::thread::sleep(PAUSE),
-            Err(_) => break,
+            Err(_) if is_gone(folder) => return tidy(),
+            Err(error) => {
+                tidy()?;
+                if !may_pass_soon(&error) {
+                    break;
+                }
+                std::thread::sleep(PAUSE);
+            }
         }
     }
     until_gone(folder, attempts, |folder| std::fs::remove_dir_all(folder))
@@ -62,11 +73,12 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
     finished
 }
 
-fn aside_of(path: &Path) -> Option<TempDir> {
+fn aside_of(path: &Path) -> Option<PathBuf> {
     tempfile::Builder::new()
         .prefix(ASIDE)
         .tempdir_in(path.parent()?)
         .ok()
+        .map(TempDir::keep)
 }
 
 fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>) -> Result<()> {
@@ -239,6 +251,48 @@ mod tests {
         .unwrap();
         assert!(attempts.get() >= 3, "{} attempts", attempts.get());
         assert!(!used.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn nothing_is_left_although_another_process_looks_at_what_is_moved_aside() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        const READ_AND_WRITE: u32 = 3;
+        const FOLDERS_TOO: u32 = 0x0200_0000;
+        const LOOKS: usize = 5;
+
+        let cache = tempfile::tempdir().unwrap();
+        let looks = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let looking = scope.spawn(|| {
+                while looks.load(Ordering::Relaxed) < LOOKS {
+                    for entry in std::fs::read_dir(cache.path()).unwrap().flatten() {
+                        if !super::is_aside(&entry.path()) {
+                            continue;
+                        }
+                        let looked = std::fs::OpenOptions::new()
+                            .read(true)
+                            .share_mode(READ_AND_WRITE)
+                            .custom_flags(FOLDERS_TOO)
+                            .open(entry.path());
+                        if looked.is_ok() {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            _ = looks.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+            while !looking.is_finished() {
+                let tree = cache.path().join("tree");
+                for at in 0..20 {
+                    std::fs::create_dir_all(tree.join(at.to_string())).unwrap();
+                }
+                folder(&tree, PATIENTLY).unwrap();
+            }
+        });
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
     }
 
     #[cfg(windows)]
