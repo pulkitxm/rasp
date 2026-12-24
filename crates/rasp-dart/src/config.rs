@@ -89,9 +89,6 @@ pub enum Note {
     UncertainStyle {
         file: PathBuf,
     },
-    UncertainExclusion {
-        file: PathBuf,
-    },
 }
 
 #[derive(Debug)]
@@ -130,7 +127,7 @@ pub struct Settings {
 pub enum Exclusion {
     No,
     Yes,
-    Unknown(Note),
+    Unknown(PathBuf),
 }
 
 pub(crate) type Scope = (Option<PathBuf>, Option<PathBuf>);
@@ -320,8 +317,7 @@ impl Settings {
         } else if excluding == self.excluded.len() {
             Exclusion::Yes
         } else {
-            let file = self.file.clone();
-            Exclusion::Unknown(Note::UncertainExclusion { file })
+            Exclusion::Unknown(self.file.clone())
         }
     }
 }

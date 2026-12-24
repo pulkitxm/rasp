@@ -109,7 +109,6 @@ pub(crate) fn take_notes() -> Vec<String> {
     let mut damaged = Vec::new();
     let mut projects = Vec::new();
     let mut uncertain = Vec::new();
-    let mut excluded = Vec::new();
     for note in notes {
         match note {
             Note::MissingInclude {
@@ -123,7 +122,6 @@ pub(crate) fn take_notes() -> Vec<String> {
             Note::DamagedPackages { file } => damaged.push(file),
             Note::DamagedProject { file } => projects.push(file),
             Note::UncertainStyle { file } => uncertain.push(file),
-            Note::UncertainExclusion { file } => excluded.push(file),
         }
     }
     let all = |files: &[PathBuf]| match files {
@@ -161,12 +159,6 @@ pub(crate) fn take_notes() -> Vec<String> {
         notes.push(format!(
             "rasp formats Dart files the way the newest version of a lint package asks for, and its other versions ask for another style (included by {}); run `dart pub get` to use the right one",
             all(&uncertain)
-        ));
-    }
-    if !excluded.is_empty() {
-        notes.push(format!(
-            "rasp did not check Dart files that only some versions of a lint package leave out (included by {}); run `dart pub get` to use the right version",
-            all(&excluded)
         ));
     }
     let unchecked = std::mem::take(&mut *UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner));
@@ -441,12 +433,11 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
     match settings.exclusion(file) {
         Exclusion::No => {}
         Exclusion::Yes => return Ok(Vec::new()),
-        Exclusion::Unknown(note) => {
-            _ = NOTES
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(note);
-            return Ok(Vec::new());
+        Exclusion::Unknown(options) => {
+            return Err(format!(
+                "only some versions of the lint package that {} includes leave this file out, so it was not checked; run `dart pub get` to use the right version",
+                shown(&options)
+            ));
         }
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;

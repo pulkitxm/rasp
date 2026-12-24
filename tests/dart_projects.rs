@@ -405,3 +405,34 @@ fn findings_are_fixed_without_a_dart_sdk() {
     let fixed = std::fs::read_to_string(&locked).unwrap();
     assert_eq!(fixed == new, is_locked);
 }
+
+#[test]
+fn a_dart_file_that_only_some_versions_leave_out_fails_lint_and_is_named() {
+    let dir = project(&[
+        (
+            "pubspec.yaml",
+            "name: app\nenvironment:\n  sdk: ^3.8.0\ndev_dependencies:\n  supabase_lints: ^0.1.0\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "include: package:supabase_lints/analysis_options.yaml\n",
+        ),
+        ("build/a.dart", "void main( {\n"),
+        ("lib/b.dart", "void main() {}\n"),
+    ]);
+    let root = dir.path().join("my app");
+    for args in [
+        &["lint"][..],
+        &["lint", "--fix"],
+        &["lint", "build/a.dart"],
+        &["lint", "--output-format", "json"],
+    ] {
+        let output = rasp(&root, args);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+        assert!(text.contains("build/a.dart"), "{args:?} {text}");
+        assert!(text.contains("run `dart pub get`"), "{args:?} {text}");
+    }
+    let output = rasp(&root, &["lint", "lib"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+}
