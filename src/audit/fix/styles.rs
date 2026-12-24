@@ -10,7 +10,7 @@ use scraper::{ElementRef, Selector};
 use super::assets::without_comments;
 use super::length::{closing, is_length};
 
-const TRACKED: [&str; 48] = [
+const TRACKED: [&str; 55] = [
     "align-items",
     "align-self",
     "all",
@@ -29,8 +29,11 @@ const TRACKED: [&str; 48] = [
     "display",
     "flex",
     "flex-basis",
+    "flex-direction",
+    "flex-flow",
     "flex-grow",
     "flex-shrink",
+    "flex-wrap",
     "grid-template",
     "grid-template-columns",
     "height",
@@ -49,6 +52,7 @@ const TRACKED: [&str; 48] = [
     "object-fit",
     "object-view-box",
     "overflow",
+    "overflow-wrap",
     "overflow-x",
     "overflow-y",
     "padding",
@@ -56,7 +60,10 @@ const TRACKED: [&str; 48] = [
     "place-self",
     "position",
     "visibility",
+    "white-space",
     "width",
+    "word-break",
+    "word-wrap",
     "writing-mode",
     "zoom",
 ];

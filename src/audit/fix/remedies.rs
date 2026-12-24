@@ -11,6 +11,7 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
+use super::phone::needs_more_room;
 use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
@@ -449,16 +450,19 @@ impl<'a> Doctor<'a> {
             let inline = says(&["min-width", "min-inline-size"], &wide)
                 || says(&["grid-template-columns", "grid-template"], &tracks)
                 || (!limited && says(&["width", "inline-size", "flex", "flex-basis"], &wide));
+            let video = element.value().name() == "video";
             let natural = || {
-                image
-                    && blank(attr(&element, "width"))
-                    && attr(&element, "src")
-                        .and_then(|src| self.site.picture(self.entry, src))
-                        .is_some_and(|size| f64::from(size.width) > PHONE)
+                blank(attr(&element, "width")) && video
+                    || image
+                        && blank(attr(&element, "width"))
+                        && attr(&element, "src")
+                            .and_then(|src| self.site.picture(self.entry, src))
+                            .is_some_and(|size| f64::from(size.width) > PHONE)
             };
             inline
                 || (!limited && attr(&element, "width").is_some_and(pixels))
                 || (!limited && natural())
+                || (!limited && needs_more_room(styles, &element))
         })
     }
 
@@ -1638,6 +1642,31 @@ fn is_an_item(entry: &SitePage, image: &ElementRef<'_>) -> bool {
         }
     }
     sets_boxes()
+        || is_moved(entry, image) && entry.recall("moves into a box", || names_a_place(entry))
+}
+
+fn names_a_place(entry: &SitePage) -> bool {
+    let named = |element: &ElementRef<'_>| {
+        let (value, tag) = (element.value(), element.value().name());
+        entry.scripts.iter().any(|script| {
+            moves(script)
+                && (value
+                    .id()
+                    .into_iter()
+                    .chain(value.classes())
+                    .any(|name| script.says(name))
+                    || script.recall(&format!("selects <{tag}"), || selects_tag(script, tag)))
+        })
+    };
+    entry.page.elements().any(|element| {
+        named(&element)
+            && entry
+                .page
+                .styles
+                .values(&element, "display")
+                .iter()
+                .any(|value| value.contains("flex") || value.contains("grid"))
+    })
 }
 
 fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool {
@@ -1769,9 +1798,24 @@ fn is_resized(entry: &SitePage) -> bool {
                 })
             })
         })
+        || entry.recall("changes a sheet", || {
+            let sheets = entry.page.named("link").filter(is_stylesheet);
+            let names: Vec<&str> = sheets
+                .flat_map(|link| link.value().id().into_iter().chain(link.value().classes()))
+                .collect();
+            entry
+                .scripts
+                .iter()
+                .any(|script| names.iter().any(|name| script.says(name)) && sets_address(script))
+        })
         || entry.recall("shows the print sheet", || {
             has_a_print_sheet(&entry.page) && entry.scripts.iter().any(|script| sets_media(script))
         })
+}
+
+fn sets_address(script: &Script) -> bool {
+    static SETS: Shape = OnceLock::new();
+    script.matches(&SETS, r#"\.href\s*\+?=[^=]|["'`]href["'`]\s*,"#)
 }
 
 fn sets_media(script: &Script) -> bool {
@@ -1895,6 +1939,16 @@ fn swaps_beside(script: &Script) -> bool {
     )
 }
 
+fn hands_over(code: &str) -> bool {
+    static ITSELF: OnceLock<Option<Regex>> = OnceLock::new();
+    ITSELF
+        .get_or_init(|| {
+            Regex::new(r"\bevent\b|\bthis\s*(?:[^.\w\s]|$)|\bthis\.[\w.]+\s*(?:=[^=]|[(\[])").ok()
+        })
+        .as_ref()
+        .is_none_or(|itself| itself.is_match(code))
+}
+
 fn acts_on(
     entry: &SitePage,
     image: &ElementRef<'_>,
@@ -1922,7 +1976,7 @@ fn acts_on(
             .scripts
             .iter()
             .any(|script| acts(script) && script.recall("images", || script.contains(".images")))
-    }) || named("img")
+    }) || ["img", "IMG", "HTMLImageElement"].into_iter().any(named)
         || std::iter::once(*image)
             .chain(image.ancestors().filter_map(ElementRef::wrap))
             .any(|element| {
@@ -1930,7 +1984,10 @@ fn acts_on(
                 value.id().into_iter().chain(value.classes()).any(named)
                     || attributes(&element).any(|(name, code)| {
                         if name.starts_with("on") {
-                            return says(code, "this") || says(code, "event");
+                            return hands_over(code);
+                        }
+                        if name == "name" && named(code) {
+                            return true;
                         }
                         selected(name)
                             || name

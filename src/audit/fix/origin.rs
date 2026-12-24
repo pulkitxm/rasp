@@ -21,7 +21,7 @@ pub(crate) enum Nature {
     Untracked,
 }
 
-const GENERATORS: [(&str, &[&str], &str); 31] = [
+const GENERATORS: [(&str, &[&str], &str); 32] = [
     ("astro.config.mjs", &["dist"], "astro build"),
     ("astro.config.ts", &["dist"], "astro build"),
     ("astro.config.js", &["dist"], "astro build"),
@@ -49,6 +49,7 @@ const GENERATORS: [(&str, &[&str], &str); 31] = [
     ("angular.json", &["dist", "browser"], "ng build"),
     ("hugo.toml", &["public"], "hugo"),
     ("hugo.yaml", &["public"], "hugo"),
+    ("hugo.yml", &["public"], "hugo"),
     ("hugo.json", &["public"], "hugo"),
     ("_config.yml", &["_site", "public"], "jekyll build"),
     ("mkdocs.yml", &["site"], "mkdocs build"),
@@ -127,10 +128,11 @@ fn generator(dir: &Path, folder: &Path) -> Option<&'static str> {
         })
         .map(|(_, _, command)| *command)
         .or_else(|| {
-            let old_hugo = std::fs::read_to_string(dir.join("config.toml")).ok()?;
-            old_hugo
-                .to_ascii_lowercase()
-                .contains("baseurl")
+            ["config.toml", "config.yaml", "config.yml"]
+                .iter()
+                .filter(|config| config.ends_with("toml") || first == "public")
+                .filter_map(|config| std::fs::read_to_string(dir.join(config)).ok())
+                .any(|config| config.to_ascii_lowercase().contains("baseurl"))
                 .then_some("hugo")
         })
 }
@@ -344,7 +346,7 @@ fn is_language(tag: &str) -> bool {
         .is_some_and(|shape| shape.is_match(tag))
 }
 
-const LANGUAGE_CONFIGS: [(&str, &str); 14] = [
+const LANGUAGE_CONFIGS: [(&str, &str); 17] = [
     (
         "_config.yml",
         r#"(?m)^(?:lang|language|locale):\s*["']?([\w-]+)["']?\s*(?:#.*)?$"#,
@@ -359,6 +361,18 @@ const LANGUAGE_CONFIGS: [(&str, &str); 14] = [
     ),
     (
         "hugo.yaml",
+        r#"(?m)^(?:languageCode|defaultContentLanguage):\s*["']?([\w-]+)"#,
+    ),
+    (
+        "hugo.yml",
+        r#"(?m)^(?:languageCode|defaultContentLanguage):\s*["']?([\w-]+)"#,
+    ),
+    (
+        "config.yaml",
+        r#"(?m)^(?:languageCode|defaultContentLanguage):\s*["']?([\w-]+)"#,
+    ),
+    (
+        "config.yml",
         r#"(?m)^(?:languageCode|defaultContentLanguage):\s*["']?([\w-]+)"#,
     ),
     (

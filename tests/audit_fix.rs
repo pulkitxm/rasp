@@ -4736,6 +4736,113 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
 }
 
 #[test]
+fn a_menu_button_keeps_a_size_safe_and_a_new_place_or_sheet_does_not() {
+    const MENU: &str = "<style>.nav,#side{display:flex}</style>\
+        <nav class=\"nav\"><a href=\"/\">x</a></nav><div id=\"side\"></div>";
+    const SHEET: &str = "<link rel=\"stylesheet\" id=\"theme\" href=\"light.css\">";
+    for (before, script, safe) in [
+        (
+            MENU,
+            "document.querySelector(\".nav\").classList.toggle(\"open\")",
+            true,
+        ),
+        (MENU, "document.body.classList.toggle(\"nav\")", false),
+        (
+            MENU,
+            "document.querySelector(\".nav\").append(document.querySelector(\".pic\"))",
+            false,
+        ),
+        (
+            MENU,
+            "document.getElementById(\"side\").append(document.querySelector(\".pic\"))",
+            false,
+        ),
+        (
+            SHEET,
+            "document.getElementById(\"theme\").href=\"dark.css\"",
+            false,
+        ),
+        (
+            SHEET,
+            "document.getElementById(\"theme\").setAttribute(\"href\", u)",
+            false,
+        ),
+        (SHEET, "document.querySelector(\"a\").href=\"/x\"", true),
+    ] {
+        let page = whole(
+            "",
+            &format!(
+                "{before}<p><img class=\"pic\" src=\"a.png\" alt=\"x\"></p><script>{script}</script>"
+            ),
+        );
+        let dir = project(&[
+            ("site/index.html", &page),
+            ("site/light.css", "p{color:red}"),
+            ("site/dark.css", "img{height:80px}"),
+        ]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("width=\"300\""),
+            safe,
+            "{script}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_viewport_needs_a_yes_when_something_on_the_page_is_wider_than_a_phone() {
+    let cells = "<td>Quarter</td>".repeat(12);
+    let line = "x".repeat(20) + " " + &"y ".repeat(40);
+    let links = "<a href=\"/\">Products</a>".repeat(8);
+    let phone = "<style>@media (max-width:600px){p{color:red}}nav{ display:flex }</style>";
+    for (body, safe) in [
+        ("<p>Some text</p>".to_owned(), true),
+        (
+            "<table><tr><td>a</td><td>b</td></tr></table>".to_owned(),
+            true,
+        ),
+        (format!("<table><tr>{cells}</tr></table>"), false),
+        (
+            format!("<div style=\"overflow-x:auto\"><table><tr>{cells}</tr></table></div>"),
+            true,
+        ),
+        (format!("<pre>{line}</pre>"), false),
+        (format!("<pre>short\nlines</pre><p>{line}</p>"), true),
+        (
+            format!("<pre style=\"white-space:pre-wrap\">{line}</pre>"),
+            true,
+        ),
+        ("<input size=\"60\" aria-label=\"x\">".to_owned(), false),
+        ("<input size=\"20\" aria-label=\"x\">".to_owned(), true),
+        (
+            "<textarea cols=\"80\" aria-label=\"x\"></textarea>".to_owned(),
+            false,
+        ),
+        (format!("{phone}<nav>{links}</nav>"), false),
+        (
+            format!("{phone}<nav style=\"flex-wrap:wrap\">{links}</nav>"),
+            true,
+        ),
+    ] {
+        let page = format!(
+            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>A page</title>\n</head>\n<body>\n<h1>Hi</h1>\n{body}\n</body>\n</html>\n"
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html").contains("name=\"viewport\""),
+            safe,
+            "{body}: {}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
 fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
     for (attribute, script, safe) in [
         (
@@ -4767,6 +4874,32 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             true,
         ),
         ("", "document.querySelector(\"[alt=x]\").src=u", false),
+        (
+            "class=\"main\"",
+            "document.querySelector( \".main\" ).setAttribute( \"src\", u );",
+            false,
+        ),
+        (
+            "class=\"main\"",
+            "document.querySelector(\n  \".main\"\n).setAttribute(\n  \"srcset\",\n  u\n)",
+            false,
+        ),
+        (
+            "",
+            "on(\"click\",e=>{if(e.target.tagName===\"IMG\")e.target.src=u})",
+            false,
+        ),
+        (
+            "",
+            "on(\"click\",({target})=>{const t=target;if(t instanceof HTMLImageElement)t.src=u})",
+            false,
+        ),
+        ("name=\"slide\"", "document.slide.src=u", false),
+        (
+            "onclick=\"show(this.src)\"",
+            "function show(u){big.src=u}",
+            true,
+        ),
         ("data-main", "console.log(\"[data-main]\")", true),
     ] {
         let page = whole(

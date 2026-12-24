@@ -48,6 +48,7 @@ impl Memo {
 pub(crate) struct Script {
     text: String,
     words: OnceCell<HashSet<String>>,
+    given: OnceCell<HashSet<String>>,
     imports: OnceCell<Vec<Import>>,
     lists: OnceCell<Option<(String, Vec<String>)>>,
     loaders: Vec<String>,
@@ -74,6 +75,18 @@ impl Deref for Script {
 
 fn pattern(known: &'static OnceLock<Option<Regex>>, text: &str) -> Option<&'static Regex> {
     known.get_or_init(|| Regex::new(text).ok()).as_ref()
+}
+
+fn is_plain(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '-')
+}
+
+fn closed_up(text: String) -> String {
+    static GAPS: OnceLock<Option<Regex>> = OnceLock::new();
+    match pattern(&GAPS, r"([(\[])\s+|[ \t]+([)\]])").map(|gaps| gaps.replace_all(&text, "$1$2")) {
+        Some(Cow::Owned(closed)) => closed,
+        _ => text,
+    }
 }
 
 pub(super) fn data_key(name: &str) -> String {
@@ -109,11 +122,12 @@ impl Script {
 
     fn from(own: Own) -> Self {
         Self {
-            text: own.text,
+            text: closed_up(own.text),
             loaders: own.loaders,
             asks: OnceCell::new(),
             selected: OnceCell::new(),
             words: OnceCell::new(),
+            given: OnceCell::new(),
             imports: OnceCell::new(),
             lists: OnceCell::new(),
             is_data: false,
@@ -261,20 +275,55 @@ impl Script {
             .contains(attribute)
     }
 
+    fn gives(&self, name: &str) -> bool {
+        static CUTS: Shape = OnceLock::new();
+        if !name.chars().all(is_plain)
+            || self.matches(
+                &CUTS,
+                r#"\.(?:slice|substr|substring)\(1\)|\.replace\(["'`/^]*\\?\."#,
+            )
+        {
+            return self.says(name);
+        }
+        self.given
+            .get_or_init(|| {
+                const FINDS: [&str; 2] = ["getElementById(", "getElementsByClassName("];
+                let mut found = HashSet::new();
+                let mut from = 0;
+                for word in self.text.split(|c: char| !is_plain(c)) {
+                    let before = self.text.get(..from).unwrap_or_default();
+                    from += word.len();
+                    from += self
+                        .text
+                        .get(from..)
+                        .and_then(|rest| rest.chars().next())
+                        .map_or(0, char::len_utf8);
+                    let only_finds = before.ends_with('.')
+                        || before
+                            .strip_suffix(['"', '\'', '`'])
+                            .is_some_and(|before| FINDS.iter().any(|call| before.ends_with(call)));
+                    if !word.is_empty() && !only_finds {
+                        _ = found.insert(word.to_owned());
+                    }
+                }
+                found
+            })
+            .contains(name)
+    }
+
     fn puts_together(&self, name: &str) -> bool {
         self.parts
             .recall(name, || is_put_together(&self.text, name))
     }
 
     pub(crate) fn says(&self, name: &str) -> bool {
-        let plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
-        if !name.chars().all(plain) {
+        if !name.chars().all(is_plain) {
             return self.text.contains(name);
         }
         self.words
             .get_or_init(|| {
                 self.text
-                    .split(|c: char| !plain(c))
+                    .split(|c: char| !is_plain(c))
                     .filter(|word| !word.is_empty())
                     .map(str::to_owned)
                     .collect()
@@ -431,7 +480,15 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str, off: bool) -> bool 
             any(sets_an_id) && (off || named() || any(works_out_an_id))
                 || !off && named() && any(sets_any_attribute)
         }
-        None => name.strip_prefix('.').is_some_and(says),
+        None => name.strip_prefix('.').is_some_and(|name| {
+            if off {
+                says(name)
+            } else {
+                scripts
+                    .iter()
+                    .any(|script| script.gives(name) || script.puts_together(name))
+            }
+        }),
     }
 }
 
@@ -749,6 +806,22 @@ mod tests {
         let parts = [Rc::new(Script::new(
             "b.className = `t-${t}`; c.classList.add('is-' + s, `${s}_on`)".to_owned(),
         ))];
+        let finds = [Rc::new(Script::new(
+            "d.querySelector( '.nav' ).classList.toggle( 'open' ); d.getElementById('menu'); d.getElementsByClassName('box')".to_owned(),
+        ))];
+        for (name, on) in [
+            (".open", true),
+            (".nav", false),
+            (".menu", false),
+            (".box", false),
+        ] {
+            assert_eq!(may_switch(&finds, name, false), on, "{name}");
+            assert!(may_switch(&finds, name, true), "{name}");
+        }
+        let cut = [Rc::new(Script::new(
+            "e.classList.add('.nav'.slice(1))".to_owned(),
+        ))];
+        assert!(may_switch(&cut, ".nav", false));
         for name in [".t-dark", ".is-open", ".big_on"] {
             assert!(may_switch(&parts, name, false), "{name}");
         }
