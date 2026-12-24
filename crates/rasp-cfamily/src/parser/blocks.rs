@@ -506,6 +506,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if simple_block
             && !self.tokens.peek_next_token().is(Kind::Semi)
             && !(self.style.may_be_c && self.declares_a_name(body))
+            && !self.follows_a_directive(body - 1)
             && !self
                 .statements
                 .may_be_several(&(body..self.tokens.position() + 1))

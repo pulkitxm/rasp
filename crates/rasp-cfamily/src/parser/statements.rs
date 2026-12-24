@@ -186,6 +186,16 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         )
     }
 
+    pub(super) fn follows_a_directive(&self, at: usize) -> bool {
+        let before = self.all_tokens.get(..at).unwrap_or_default();
+        before
+            .iter()
+            .rev()
+            .skip_while(|tok| tok.is(Kind::Comment))
+            .find(|tok| tok.has_unescaped_newline.get() || tok.is_first.get())
+            .is_some_and(|first| first.is(Kind::Hash))
+    }
+
     fn ends_inside_a_condition(&self, body: &Range<usize>) -> bool {
         if !self.statements.hold_a_directive(body) {
             return false;

@@ -78,6 +78,7 @@ Two more, found by hand:
 - With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
 - With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }` or `enum F { LIST(X) LIST2(X) }`, or after a macro of the same file that ends with a comma or is empty.
 - With `InsertBraces`, a body gets no braces when a part of it is under `// clang-format off` or matches `OneLineFormatOffRegex`. clang-format adds the opening brace without the closing one. The same goes for a body that ends inside an `#if`, where clang-format closes the brace in only one of the branches. When an `else` follows a body and an `#if` splits an `if` in that body, the body gets no braces either, because the `else` could belong to another `if` in the other branch.
+- With `RemoveBracesLLVM`, braces stay when a directive such as `#endif` is on the line before the opening one. The `if` in front of it may be in one branch only.
 - With `RemoveBracesLLVM`, a pair of braces stays when one of the two is under `// clang-format off`. clang-format removes only the other one.
 - With `RemoveSemicolon`, the `;` after a type behind a macro stays, as in `ALIGNED16(struct) Foo { ... };`. Without it the code does not compile.
 - With `RemoveParentheses`, a second pair of parentheses stays when an `#if` puts other code beside it, as in `if ((a && b)` with `|| c)` in the branch.

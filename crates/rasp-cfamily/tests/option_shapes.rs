@@ -196,3 +196,31 @@ fn a_macro_on_the_line_before_a_call_is_no_reason_to_stop() {
     let wanted = "void g() {\n  IFX(arr[1])\n  f((1 == h(b)));\n}\n";
     becomes(options, "x.cpp", code, wanted);
 }
+
+#[test]
+fn a_macro_above_a_function_is_no_reason_to_keep_its_semicolon() {
+    for definition in ["A(x) return (x)", "A return", "A =", "A(x) x", "A struct"] {
+        let code = |end| format!("#define {definition}\nint f(int a) {{ return 1; }}{end}\n");
+        becomes("RemoveSemicolon: true\n", "x.cpp", &code(";"), &code(""));
+    }
+    let code = "auto f =\n#include \"g.inc\"\n    [](int a) { return 1; };\n";
+    becomes("RemoveSemicolon: true\n", "x.cpp", code, code);
+}
+
+#[test]
+fn braces_behind_a_directive_stay() {
+    for style in ["LLVM", "Microsoft"] {
+        let config = format!("BasedOnStyle: {style}\nRemoveBracesLLVM: true\nIndentWidth: 4\n");
+        for header in ["if (c)", "while (c)", "else"] {
+            let code = format!(
+                "if (a)\n    b();\n#ifdef Q \\\n  // d\n{header}\n#endif // Q\n{{\n    y = 1;\n}}\n"
+            );
+            let out = formatted(&config, "x.cpp", &code, Limits::default());
+            assert!(
+                out.as_ref()
+                    .is_ok_and(|text| text.contains("\n{\n    y = 1;\n}")),
+                "{out:?}"
+            );
+        }
+    }
+}

@@ -273,6 +273,12 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
     let mut index = open;
     while index > 0 {
         index -= 1;
+        if items.get(index) == Some(&Item::DirectiveEnd)
+            && let Some(hash) = up_to(items, index).iter().rposition(|item| item.is("#"))
+        {
+            index = hash;
+            continue;
+        }
         let Some(code) = code_at(items, index) else {
             continue;
         };
