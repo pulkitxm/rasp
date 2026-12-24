@@ -100,16 +100,16 @@ fn formatted(text: &str) -> String {
 
 fn assert_kept(text: &str, reason: &str) {
     let dir = project(&[("page.mdx", text)]);
-    for args in [
-        &["page.mdx"][..],
-        &["--no-cache", "page.mdx"],
-        &["--check", "page.mdx"],
+    for (args, code, outcome) in [
+        (&["page.mdx"][..], 0, "so it was left unformatted"),
+        (&["--no-cache", "page.mdx"], 0, "so it was left unformatted"),
+        (&["--check", "page.mdx"], 2, "so it was not checked"),
     ] {
         let output = rasp(dir.path(), args);
         let shown = both(&output);
-        assert_eq!(output.status.code(), Some(0), "{args:?}: {shown}");
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {shown}");
         assert!(
-            shown.contains("page.mdx was left unformatted:") && shown.contains(reason),
+            shown.contains("page.mdx") && shown.contains(outcome) && shown.contains(reason),
             "{args:?}: {shown}"
         );
         assert_eq!(
@@ -364,7 +364,7 @@ fn stdin_prints_a_kept_file_unchanged() {
     assert_eq!(output.status.code(), Some(0), "{}", both(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout), text);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("page.mdx was left unformatted"),
+        String::from_utf8_lossy(&output.stderr).contains("page.mdx is not safe to format"),
         "{}",
         both(&output)
     );

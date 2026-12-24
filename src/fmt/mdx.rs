@@ -11,7 +11,7 @@ use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
 
-use super::kept;
+use super::Left;
 use super::oxc::Language;
 use super::same_js::{self, Code};
 
@@ -82,6 +82,10 @@ pub(crate) fn has_pragma(text: &str) -> bool {
             .lines()
             .any(|line| matches!(line.trim(), "@format" | "@prettier"))
     })
+}
+
+pub(crate) fn kept(reason: impl std::fmt::Display) -> anyhow::Error {
+    Left(format!("is not safe to format: {reason}")).into()
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;

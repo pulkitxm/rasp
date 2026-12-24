@@ -131,6 +131,11 @@ const REJECTED: &[&str] = &[
     \"a\"
  ]
 ",
+    "x:
+ y: [
+  a
+]
+",
     "x: [
   [\"a\",
   \"b\"
@@ -245,10 +250,12 @@ fn a_closing_bracket_may_sit_at_the_indentation_of_its_parent() {
 fn formatting_again_changes_nothing() {
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     for text in ACCEPTED {
-        let once = format_stdin(&rasp, &["fmt"], "flow.yaml", text).stdout;
-        let once = String::from_utf8_lossy(&once);
-        let twice = format_stdin(&rasp, &["fmt"], "flow.yaml", &once).stdout;
-        assert_eq!(String::from_utf8_lossy(&twice), once);
+        let first = format_stdin(&rasp, &["fmt"], "flow.yaml", text);
+        assert_eq!(first.status.code(), Some(0), "rasp refused {text}");
+        let once = String::from_utf8_lossy(&first.stdout);
+        let second = format_stdin(&rasp, &["fmt"], "flow.yaml", &once);
+        assert_eq!(second.status.code(), Some(0), "rasp refused {once}");
+        assert_eq!(String::from_utf8_lossy(&second.stdout), once);
     }
 }
 
@@ -259,6 +266,6 @@ fn other_lines_of_a_flow_collection_must_be_indented() {
         let prettier = format_stdin(&prettier(), &[], "flow.yaml", text);
         assert_ne!(prettier.status.code(), Some(0), "prettier accepts {text}");
         let rasp = format_stdin(&rasp, &["fmt"], "flow.yaml", text);
-        assert_ne!(rasp.status.code(), Some(0), "rasp accepts {text}");
+        assert_eq!(rasp.status.code(), Some(2), "rasp accepts {text}");
     }
 }

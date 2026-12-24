@@ -62,3 +62,50 @@ fn another_word_after_the_dashes_ends_no_front_matter() {
     assert_eq!(format("---\ntext\n--- other\nmore\n"), text);
     assert_eq!(format(text), text);
 }
+
+#[test]
+fn a_line_of_dashes_before_the_section_name_ends_the_front_matter() {
+    assert_eq!(
+        format("---\na:   b\n---\n\n--- abstract\n\nText.\n"),
+        "---\na: b\n---\n\n--- abstract\n\nText.\n"
+    );
+    assert_eq!(
+        format("---\na:   b\n--- note_One\nText.\n"),
+        "---\na: b\n--- note_One\n\nText.\n"
+    );
+}
+
+#[test]
+fn a_page_that_opens_with_a_rule_is_no_draft() {
+    let page = "---\n\nSome prose.\n\n--- back\n";
+    assert_eq!(format(page), "***\n\nSome prose.\n\n--- back\n");
+}
+
+#[test]
+fn the_front_matter_ends_at_the_first_section_of_a_draft_however_it_is_written() {
+    for section in [
+        "--- to_be_removed_note_Status",
+        "--- abstract-",
+        "---  abstract",
+    ] {
+        let draft =
+            format!("---\ntitle: A\n{section}\n\n<t>Some text.</t>\n\n--- middle\n\n# One\n");
+        assert_eq!(format(&draft), draft);
+    }
+}
+
+#[test]
+fn front_matter_does_not_run_past_another_line_of_dashes_or_dots() {
+    assert_eq!(
+        format("---\na:   b\n...\n\nkey:   *text*\n\n--- back\n"),
+        "---\na: b\n...\n\nkey: _text_\n\n--- back\n"
+    );
+    assert_eq!(
+        format("---\na: b\n...\n\n--- abstract\n\nText.\n"),
+        "---\na: b\n...\n\n--- abstract\n\nText.\n"
+    );
+    assert_eq!(
+        format("---\na: b\n\n--- other\n\n*Text*.\n\n--- back\n"),
+        "***\n\na: b\n\n--- other\n\n_Text_.\n\n--- back\n"
+    );
+}
