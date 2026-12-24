@@ -2,6 +2,7 @@ mod common;
 
 use common::{becomes, formatted};
 use rasp_cfamily::budget::Limits;
+
 #[test]
 fn a_declaration_keeps_its_braces() {
     becomes(
@@ -561,5 +562,107 @@ fn a_comment_before_a_directive_does_not_hide_it() {
         "x.cpp",
         "enum E {\n  a,\n#if X\n  b\n/* c */ #endif\n};\n",
         "enum E\n{\n  a,\n#if X\n  b,\n/* c */ #endif\n};\n",
+    );
+}
+
+#[test]
+fn an_else_and_its_body_stay_two_words() {
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "int f(int n) {\n  if (n){return 1;}else{return 2;}\n}\n",
+        "int f(int n) {\n  if (n)\n    return 1;\n  else\n    return 2;\n}\n",
+    );
+}
+
+#[test]
+fn a_value_in_a_branch_keeps_the_comma_before_it() {
+    becomes(
+        "EnumTrailingComma: Remove\n",
+        "x.cpp",
+        "enum E {\n  A,\n#ifdef Z\n  C\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+        "enum E {\n  A,\n#ifdef Z\n  C\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+    );
+    becomes(
+        "EnumTrailingComma: Insert\n",
+        "x.cpp",
+        "enum E {\n  B\n#ifdef Z\n  , C\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+        "enum E {\n  B\n#ifdef Z\n  ,\n  C,\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+    );
+    becomes(
+        "EnumTrailingComma: Insert\n",
+        "x.cpp",
+        "enum E {\n  B\n#ifdef Z\n  = 1\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+        "enum E {\n  B\n#ifdef Z\n  = 1,\n#endif\n};\n#if X\nint a;\n#else\nint b;\n#endif\n",
+    );
+    becomes(
+        "EnumTrailingComma: Remove\n",
+        "x.cpp",
+        "enum E {\n  A,\n/* a\n b */\n#define Q \\\n  1\n};\n",
+        "enum E {\n  A\n/* a\n b */\n#define Q 1\n};\n",
+    );
+}
+
+#[test]
+fn a_class_behind_a_macro_with_a_base_keeps_its_semicolon() {
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "DECL(Foo) : public Base<int>, Q { int g(); };\nint z;\n",
+        "DECL(Foo) : public Base<int>, Q { int g(); };\nint z;\n",
+    );
+    becomes(
+        "RemoveSemicolon: true\n",
+        "x.cpp",
+        "Foo::Foo(int a) : b(a ? 1 : 2) { g(); };\nint z;\n",
+        "Foo::Foo(int a) : b(a ? 1 : 2) { g(); }\nint z;\n",
+    );
+}
+
+#[test]
+fn a_comment_before_the_end_of_a_namespace_stays_apart() {
+    becomes(
+        "",
+        "x.cpp",
+        "namespace a {\nint x;\nint y;\n/* end of a */ }\n",
+        "namespace a {\nint x;\nint y;\n/* end of a */ } // namespace a\n",
+    );
+}
+
+#[test]
+fn statements_that_end_without_a_block_lose_their_braces() {
+    becomes(
+        "RemoveBracesLLVM: true\nRemoveSemicolon: true\n",
+        "x.cpp",
+        "g f() {\n  if (n) g(); else { co_yield {1}; } b();\n}\n",
+        "g f() {\n  if (n)\n    g();\n  else\n    co_yield {1};\n  b();\n}\n",
+    );
+    becomes(
+        "RemoveBracesLLVM: true\n",
+        "x.cpp",
+        "void f() {\n  if (n) { using ::g; } if (n) { b(); }\n}\n",
+        "void f() {\n  if (n)\n    using ::g;\n  if (n)\n    b();\n}\n",
+    );
+}
+
+#[test]
+fn comments_that_become_neighbours_are_no_change() {
+    becomes(
+        "RemoveParentheses: ReturnStatement\n",
+        "x.cpp",
+        "int f() {\n  return /*o*/ (/*p*/ 1);\n}\n",
+        "int f() { return /*o*/ /*p*/ 1; }\n",
+    );
+}
+
+#[test]
+fn a_long_list_of_macro_calls_settles() {
+    let calls: Vec<String> = (0..64).map(|number| format!("X({number})")).collect();
+    let source = format!("{}\n", calls.join(" "));
+    let text = formatted("BasedOnStyle: LLVM\n", "x.cpp", &source, Limits::default()).unwrap();
+    assert!(text.starts_with("X(0)\nX(1)\nX(2)\n"), "{text}");
+    assert_eq!(
+        formatted("BasedOnStyle: LLVM\n", "x.cpp", &text, Limits::default()).unwrap(),
+        text
     );
 }

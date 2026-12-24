@@ -330,7 +330,11 @@ impl NamespaceEndCommentsFixer {
             let Some(namespace_tok) = namespace_token(end_line, lines) else {
                 continue;
             };
-            let r_brace = end_line.first;
+            let Some(r_brace) = std::iter::successors(Some(end_line.first), |tok| tok.nxt())
+                .find(|tok| tok.is_not(Kind::Comment))
+            else {
+                continue;
+            };
             if laid_out.keeps(r_brace) || !self.visited.insert(r_brace) {
                 continue;
             }

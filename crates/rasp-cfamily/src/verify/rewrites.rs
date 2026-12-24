@@ -171,6 +171,7 @@ pub(super) fn normalized<'a>(
                 break;
             }
         }
+        items = with_joined_comments(items);
     }
     if style.qualifier_alignment != QualifierAlignmentStyle::Leave {
         items = with_qualifiers_in_front(&style.qualifier_order, items, names);
@@ -322,7 +323,7 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[Option<usize>], open: 
                 }
             }
             "namespace" | "extern" | "else" | "do" | "try" => return true,
-            "return" => return false,
+            "return" | "co_return" | "co_yield" | "co_await" | "throw" => return false,
             "=" if code_before(items, index) != Some("operator") => return false,
             "const" | "volatile" | "noexcept" | "override" | "final" | "&" | "&&" => {}
             "->" | ":" | "requires" => {
@@ -1216,7 +1217,7 @@ impl Braces<'_, '_> {
                 .is_some_and(|code| {
                     matches!(code, "if" | "for" | "while" | "switch") || self.loops.contains(code)
                 });
-            let ends = self.sees(";");
+            let ends = self.sees(";") || matches!(self.items.get(self.at), Some(Item::Usings(..)));
             let closes = tries && self.sees("{");
             self.token()?;
             if ends {

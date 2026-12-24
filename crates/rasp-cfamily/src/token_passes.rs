@@ -7,12 +7,14 @@ use rustc_hash::FxHashMap;
 
 use crate::analyzer::{Analyzer, Context};
 use crate::annotator::TokenAnnotator;
-use crate::kinds::{Kind, Kw, ObjC, TT};
+use crate::kinds::{Kind, Kw, LangOpts, ObjC, TT};
 use crate::line::Line;
 use crate::macros::Names;
+use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
 use crate::token::{FormatToken, OptTok, Tok, follows_a_result_type, names_a_macro};
+use crate::verify::has_line_break;
 
 const FOUNDATION_IDENTIFIERS: [&str; 75] = [
     "CGFloat",
@@ -218,7 +220,10 @@ fn remove_braces(lines: &[Line<'_>], result: &mut Replacements) {
                 continue;
             }
             let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
-            replace_token(tok, next, result, "");
+            let joins_words = tok.is(Kind::LBrace)
+                && tok.ws_start.get() == tok.loc.get()
+                && next.is_some_and(|next| next.ws_start.get() == next.loc.get());
+            replace_token(tok, next, result, if joins_words { " " } else { "" });
         }
     }
 }
@@ -239,7 +244,7 @@ impl Analyzer for SemiRemover {
     }
 }
 
-fn first_code<'a>(line: Line<'a>) -> Option<Tok<'a>> {
+fn first_code(line: Line<'_>) -> Option<Tok<'_>> {
     std::iter::successors(Some(line.first), |tok| tok.nxt()).find(|tok| tok.is_not(Kind::Comment))
 }
 
@@ -301,6 +306,7 @@ impl Analyzer for EnumTrailingCommaEditor<'_> {
             style.enum_trailing_comma,
             self.names,
             code,
+            LangOpts::new(style),
             lines,
             &mut result,
         );
@@ -320,6 +326,7 @@ pub fn starts_with_a_macro(before_the_brace: Option<Tok<'_>>) -> bool {
     if before.peek().is_some() && !before.any(|tok| tok.is(Kind::LParen)) {
         return true;
     }
+    let before_the_brace = parameters_before_a_colon(before_the_brace).or(before_the_brace);
     let mut last = before_the_brace.and_then(|tok| {
         if tok.is(Kind::Comment) {
             tok.previous_non_comment()
@@ -343,6 +350,22 @@ pub fn starts_with_a_macro(before_the_brace: Option<Tok<'_>>) -> bool {
                 })
                 .map(|tok| Some(tok.text.get()).filter(|code| !code.contains('"'))),
             ))
+}
+
+fn parameters_before_a_colon(last: Option<Tok<'_>>) -> Option<Tok<'_>> {
+    let mut depth = 0_usize;
+    for tok in std::iter::successors(last, |tok| tok.previous_non_comment()) {
+        if tok.is((Kind::RParen, Kind::RSquare, Kind::RBrace)) {
+            depth += 1;
+        } else if tok.is((Kind::LParen, Kind::LSquare, Kind::LBrace)) {
+            depth = depth.checked_sub(1)?;
+        } else if depth == 0 && tok.is(Kind::Colon) {
+            return tok
+                .previous_non_comment()
+                .filter(|before| before.is(Kind::RParen));
+        }
+    }
+    None
 }
 
 fn called_name(last: Tok<'_>) -> Option<Tok<'_>> {
@@ -376,6 +399,25 @@ fn ends_with_a_list_macro(last: Tok<'_>, names: &Names<'_>) -> bool {
     })
 }
 
+fn holds_code(gap: &str, lang: LangOpts) -> bool {
+    let mut lexer = RawLexer::new(gap, lang);
+    let mut in_directive = false;
+    let mut end = 0;
+    loop {
+        let token = lexer.lex();
+        if token.kind == Kind::Eof {
+            return false;
+        }
+        let start = token.start as usize;
+        in_directive &= !has_line_break(gap.get(end..start).unwrap_or_default());
+        in_directive |= token.kind == Kind::Hash;
+        if !in_directive && token.kind != Kind::Comment {
+            return true;
+        }
+        end = start + token.len as usize;
+    }
+}
+
 fn ends_with_other_code(gap: &str) -> bool {
     gap.lines()
         .filter_map(|line| {
@@ -398,13 +440,14 @@ fn edit_enum_trailing_comma(
     style: EnumTrailingCommaStyle,
     names: &Names<'_>,
     code: &str,
+    lang: LangOpts,
     lines: &[Line<'_>],
     result: &mut Replacements,
 ) {
     let mut in_enum_braces = false;
     let mut before_r_brace: Option<Tok<'_>> = None;
     for line in lines {
-        edit_enum_trailing_comma(style, names, code, &line.children.borrow(), result);
+        edit_enum_trailing_comma(style, names, code, lang, &line.children.borrow(), result);
         if in_enum_braces && first_code(line).is(Kind::Hash) {
             continue;
         }
@@ -424,7 +467,8 @@ fn edit_enum_trailing_comma(
                 continue;
             };
             let gap = before.end_loc() as usize..tok.loc.get() as usize;
-            if ends_with_other_code(code.get(gap).unwrap_or_default()) {
+            let gap = code.get(gap).unwrap_or_default();
+            if ends_with_other_code(gap) || holds_code(gap, lang) {
                 before_r_brace = None;
                 continue;
             }
