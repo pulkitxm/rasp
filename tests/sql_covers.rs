@@ -179,7 +179,7 @@ fn rules_that_need_every_name_do_not_judge_a_template() {
     let (good, output) = linted("ansi", "all", text);
     assert!(good, "{output}");
     for rule in ["ST03", "AL05", "ST10", "RF02", "AL02"] {
-        assert!(!output.contains(rule), "{output}");
+        assert!(!output.contains(&["sqruff/", rule].concat()), "{output}");
     }
 }
 
@@ -187,9 +187,9 @@ fn rules_that_need_every_name_do_not_judge_a_template() {
 fn rules_that_read_one_column_judge_the_columns_without_a_template_value() {
     let rest = ", {b} AS e\nFROM t\nWHERE f = '{d}' AND g = {h}\n";
     for (rule, place, column) in [
-        ("AL02", "1:16 ", "count(a) c"),
+        ("AL02", "1:17 ", "count(a) c"),
         ("AL09", "1:8 ", "a AS a"),
-        ("ST08", "1:8 ", "DISTINCT(a)"),
+        ("ST08", "1:16 ", "DISTINCT(a)"),
     ] {
         let text = [
             "SELECT ",

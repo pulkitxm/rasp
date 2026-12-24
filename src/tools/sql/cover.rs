@@ -292,10 +292,9 @@ impl Covers {
         };
         let hole = |span: &Range<usize>| {
             let message = format!(
-                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file, and {} \
-                 on the columns without such a part",
-                words(span),
-                READ_ONE_COLUMN.join(", ")
+                "sqruff cannot read `{}`, so only {RULES_WITHOUT_NAMES} ran on this file, and \
+                 AL02, AL09, CV03 and ST08 on the columns without such a part",
+                words(span)
             );
             (span.start, message)
         };
