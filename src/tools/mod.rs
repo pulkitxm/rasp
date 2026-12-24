@@ -25,6 +25,7 @@ pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
+mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;
@@ -617,6 +618,8 @@ fn collect(
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
         };
         found.append(&mut ready.hits);
+        let failed = ready.failed.drain(..);
+        failures.extend(failed.map(|failure| (linter, anyhow::Error::new(failure))));
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
             work.push((linter, misses, ready.caching()));
@@ -804,6 +807,7 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         _ => String::new(),
     }
 }

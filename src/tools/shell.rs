@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -5,7 +6,8 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::shell_sources::Sources;
+use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -303,24 +305,150 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .cloned()
         .collect();
-    let mut linted = super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| {
-        check(root, rels, Flow::Followed)
-    })?;
-    for failure in &mut linted.failed {
-        let Ok(found) = check(root, std::slice::from_ref(&failure.path), Flow::Ignored) else {
-            continue;
-        };
-        linted.found.extend(
-            found
-                .into_iter()
-                .filter(|item| !GUESSED.contains(&item.rule.as_str())),
-        );
-        failure.reason = format!(
-            "{} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out",
-            failure.reason
-        );
+    let rels: Vec<String> = scripts
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    if !rels.is_empty() {
+        _ = SHELLCHECK.binary()?;
+    }
+    let mut linted = Linted::default();
+    for chunk in rels.chunks(256) {
+        match check(root, chunk, &BTreeSet::new(), Flow::Followed) {
+            Ok(found) => linted.found.extend(found),
+            Err(_) => lint_apart(root, chunk, &rels, &mut linted)?,
+        }
     }
     Ok(linted)
+}
+
+#[derive(Clone)]
+struct Cause {
+    reason: String,
+    lasting: bool,
+}
+
+impl From<&anyhow::Error> for Cause {
+    fn from(error: &anyhow::Error) -> Self {
+        let stopped = error.downcast_ref::<crate::child::Stopped>();
+        Self {
+            reason: format!("{error:#}"),
+            lasting: stopped.is_some_and(|stopped| !stopped.ran_out_of_time()),
+        }
+    }
+}
+
+fn each<'a>(
+    root: &Path,
+    scripts: Vec<(&'a String, BTreeSet<String>)>,
+    flow: Flow,
+) -> Result<Vec<(&'a String, Result<Vec<Found>>)>> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let names: Vec<&String> = scripts.iter().map(|(script, _)| *script).collect();
+    let runs = super::run_bounded(scripts, cores.div_ceil(2), |(script, sources)| {
+        check(root, std::slice::from_ref(script), &sources, flow)
+    });
+    names
+        .into_iter()
+        .zip(runs)
+        .map(|(script, run)| {
+            let run = run.map_err(|_| anyhow::anyhow!("{} panicked", SHELLCHECK.name))?;
+            Ok((script, run))
+        })
+        .collect()
+}
+
+fn together<'a>(
+    root: &Path,
+    scripts: Vec<(&'a String, BTreeSet<String>)>,
+    flow: Flow,
+) -> Result<Vec<(&'a String, Result<Vec<Found>>)>> {
+    let names: Vec<String> = scripts.iter().map(|(name, _)| (*name).clone()).collect();
+    let sources = scripts.iter().flat_map(|(_, sources)| sources.clone());
+    let Ok(found) = check(root, &names, &sources.collect(), flow) else {
+        return each(root, scripts, flow);
+    };
+    let mut of: BTreeMap<String, Vec<Found>> = BTreeMap::new();
+    for item in found {
+        of.entry(item.path.clone()).or_default().push(item);
+    }
+    Ok(scripts
+        .into_iter()
+        .map(|(script, _)| (script, Ok(of.remove(script).unwrap_or_default())))
+        .collect())
+}
+
+fn lint_apart(
+    root: &Path,
+    scripts: &[String],
+    every: &[String],
+    linted: &mut Linted,
+) -> Result<()> {
+    let alone = scripts.iter().map(|script| (script, BTreeSet::new()));
+    let mut alone = each(root, alone.collect(), Flow::Followed)?;
+    if alone.iter().all(|(_, run)| {
+        run.as_ref()
+            .is_err_and(|error| !error.is::<crate::child::Stopped>())
+    }) {
+        return alone.pop().map_or(Ok(()), |(_, run)| run.map(drop));
+    }
+    let sources = Sources::read(root, every);
+    let mut causes: BTreeMap<&String, Cause> = BTreeMap::new();
+    let mut settled = Vec::new();
+    for (script, run) in alone {
+        match run {
+            Ok(found) => settled.push((script, sources.of(script), found)),
+            Err(error) => _ = causes.insert(script, Cause::from(&error)),
+        }
+    }
+    let heavy = causes.clone();
+    let mut reading = Vec::new();
+    for (script, reached, found) in settled {
+        let blocked = heavy.iter().find(|(heavy, _)| reached.contains(**heavy));
+        if let Some((heavy, cause)) = blocked {
+            let reason = format!("it reads {heavy}, and {}", cause.reason);
+            let lasting = cause.lasting;
+            drop(causes.insert(script, Cause { reason, lasting }));
+        } else if reached.is_empty() {
+            linted.found.extend(found);
+        } else {
+            reading.push((script, reached));
+        }
+    }
+    if !reading.is_empty() {
+        for (script, run) in together(root, reading, Flow::Followed)? {
+            match run {
+                Ok(found) => linted.found.extend(found),
+                Err(error) => _ = causes.insert(script, Cause::from(&error)),
+            }
+        }
+    }
+    let left = causes.keys().map(|script| (*script, sources.of(script)));
+    for (script, run) in together(root, left.collect(), Flow::Ignored)? {
+        let Some(mut cause) = causes.remove(script) else {
+            continue;
+        };
+        if let Ok(found) = run {
+            linted.found.extend(
+                found
+                    .into_iter()
+                    .filter(|item| !GUESSED.contains(&item.rule.as_str())),
+            );
+            cause.reason = format!(
+                "{} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out",
+                cause.reason
+            );
+            if cause.lasting {
+                _ = linted.lasting.insert(script.clone());
+            }
+        }
+        linted.failed.push(FileFailure {
+            tool: SHELLCHECK.name,
+            path: script.clone(),
+            reason: cause.reason,
+        });
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,19 +462,29 @@ const GUESSED: [&str; 2] = ["shellcheck/SC2086", "shellcheck/SC2223"];
 const LEFT_OUT: &str =
     "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
 
-fn check(root: &Path, rels: &[String], flow: Flow) -> Result<Vec<Found>> {
+fn check(
+    root: &Path,
+    rels: &[String],
+    sources: &BTreeSet<String>,
+    flow: Flow,
+) -> Result<Vec<Found>> {
     let mut args = vec!["--format=json1".to_owned()];
     if flow == Flow::Ignored {
         args.push("--extended-analysis=false".to_owned());
     }
     args.push("--".to_owned());
     args.extend_from_slice(rels);
+    let beside: Vec<&String> = sources
+        .iter()
+        .filter(|source| !rels.contains(source))
+        .collect();
+    args.extend(beside.iter().copied().cloned());
     let output = run_tool(
         &SHELLCHECK,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(rels.len()),
+        crate::child::Limits::per_file(rels.len() + beside.len()),
     )?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
@@ -355,6 +493,9 @@ fn check(root: &Path, rels: &[String], flow: Flow) -> Result<Vec<Found>> {
         serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
     let mut found = Vec::new();
     for comment in report.comments {
+        if beside.contains(&&comment.file) {
+            continue;
+        }
         let severity = match comment.level.as_str() {
             "error" | "warning" => Severity::Error,
             _ => Severity::Warn,

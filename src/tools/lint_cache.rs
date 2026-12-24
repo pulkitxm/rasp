@@ -115,14 +115,14 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) lasting: BTreeSet<String>,
 }
 
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
             found,
-            deps: BTreeMap::new(),
-            failed: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -131,16 +131,21 @@ impl From<Vec<Found>> for Linted {
 struct Cached {
     found: Vec<Found>,
     deps: Vec<Dependency>,
+    #[serde(default)]
+    failed: Option<String>,
 }
 
 #[derive(Serialize)]
 struct CachedRef<'a> {
     found: Vec<&'a Found>,
     deps: &'a [Dependency],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<&'a str>,
 }
 
 pub(crate) struct Prepared {
     pub(crate) hits: Vec<Found>,
+    pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) misses: Vec<PathBuf>,
     pending: Vec<(String, Pending)>,
     known: BTreeSet<String>,
@@ -151,6 +156,7 @@ impl Prepared {
     pub(crate) const fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
+            failed: Vec::new(),
             misses: files,
             pending: Vec::new(),
             known: BTreeSet::new(),
@@ -180,12 +186,21 @@ impl Prepared {
             }
         }
         for (rel, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            let failure = fresh.failed.iter().find(|failure| failure.path == rel);
+            if failure.is_some() && !fresh.lasting.contains(&rel) {
                 continue;
             }
+            let failed = failure.map(|failure| failure.reason.as_str());
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            results.store(pending, &CachedRef { found, deps });
+            results.store(
+                pending,
+                &CachedRef {
+                    found,
+                    deps,
+                    failed,
+                },
+            );
         }
         drop(results.save());
     }
@@ -211,6 +226,7 @@ pub(crate) fn prepare(
         return Prepared::uncached(files);
     }
     let mut hits = Vec::new();
+    let mut failed = Vec::new();
     let mut misses = Vec::new();
     let mut pending = Vec::new();
     let mut known = BTreeSet::new();
@@ -220,7 +236,14 @@ pub(crate) fn prepare(
         match results.lookup(file, &rel, |cached: &Cached| {
             cached.deps.iter().all(Dependency::holds)
         }) {
-            Lookup::Hit(cached) => hits.extend(cached.found),
+            Lookup::Hit(cached) => {
+                hits.extend(cached.found);
+                failed.extend(cached.failed.map(|reason| super::FileFailure {
+                    tool: linter.tool(),
+                    path: rel,
+                    reason,
+                }));
+            }
             Lookup::Miss(Some(mut miss)) => {
                 miss.release_bytes();
                 pending.push((rel, miss));
@@ -231,10 +254,12 @@ pub(crate) fn prepare(
     }
     if policy.whole_run && !misses.is_empty() {
         hits.clear();
+        failed.clear();
         misses = files;
     }
     Prepared {
         hits,
+        failed,
         misses,
         pending,
         known,

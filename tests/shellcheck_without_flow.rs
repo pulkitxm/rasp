@@ -120,3 +120,126 @@ fn a_shellcheck_that_breaks_on_found_files_fails_the_run() {
     assert!(text.contains("shellcheck could not run"), "{text}");
     assert_eq!(output.status.code(), Some(1), "{text}");
 }
+
+fn managed_shellcheck() -> PathBuf {
+    let managed = std::env::var_os("RASP_TOOLS_DIR").map_or_else(
+        || Path::new(env!("CARGO_TARGET_TMPDIR")).join("rasp-tools"),
+        PathBuf::from,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(dir.path().join("a.sh"), "#!/bin/sh\n").unwrap();
+    let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--no-cache", "."])
+        .current_dir(dir.path())
+        .env("RASP_TOOLS_DIR", &managed)
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{first:?}");
+    std::fs::read_dir(managed)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("shellcheck"))
+        .find(|path| path.is_file())
+        .unwrap()
+}
+
+#[test]
+fn scripts_beside_a_heavy_one_are_linted_with_the_scripts_they_read_and_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (rel, text) in [
+        ("rasp.toml", "[limits]\nmemory = 200\n"),
+        ("heavy.sh", "#!/bin/sh\nheavy=1\necho \"$heavy\" $(id)\n"),
+        ("lib.sh", "#!/bin/sh\nexport shared=1\n"),
+        (
+            "reads heavy.sh",
+            "#!/bin/sh\n. ./heavy.sh\necho \"$heavy\" $1\n",
+        ),
+        (
+            "reads lib.sh",
+            "#!/bin/sh\n. ./lib.sh\necho \"$shared\" $1\n",
+        ),
+        ("unknown.sh", "#!/bin/sh\necho \"$nothing\"\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let wrapper = tools.path().join("shellcheck");
+    let script = format!(
+        r#"#!/bin/sh
+echo run >> "$RUNS"
+heavy= light=
+for arg in "$@"; do
+  [ "$arg" = heavy.sh ] && heavy=1
+  [ "$arg" = --extended-analysis=false ] && light=1
+done
+if [ -n "$heavy" ] && [ -z "$light" ]; then
+  exec python3 -c 'import time; held = b"x" * (900 * 1024 * 1024); time.sleep(30)'
+fi
+exec "{}" "$@"
+"#,
+        managed_shellcheck().display()
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runs = tools.path().join("runs");
+    let lint = || {
+        _ = std::fs::remove_file(&runs);
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_SHELLCHECK", &wrapper)
+            .env("RUNS", &runs)
+            .env("RASP_CACHE_DIR", tools.path().join("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let texts = |list: &str, keys: [&str; 2]| -> Vec<String> {
+            let items = report[list].as_array().unwrap().iter();
+            let mut texts: Vec<String> = items
+                .map(|item| {
+                    keys.map(|key| item[key].as_str().unwrap_or_default())
+                        .join(" ")
+                })
+                .collect();
+            texts.sort();
+            texts
+        };
+        let started = std::fs::read_to_string(&runs).unwrap_or_default();
+        (
+            texts("diagnostics", ["path", "rule"]),
+            texts("failed", ["tool", "message"]),
+            started.lines().count(),
+        )
+    };
+    let (found, failed, first) = lint();
+    assert_eq!(
+        found,
+        [
+            "heavy.sh shellcheck/SC2046",
+            "reads lib.sh shellcheck/SC2086",
+            "unknown.sh shellcheck/SC2154",
+        ],
+        "{failed:?}"
+    );
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(
+        failed[0].contains("could not lint heavy.sh: shellcheck used more than 200 MiB"),
+        "{failed:?}"
+    );
+    assert!(
+        failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
+        "{failed:?}"
+    );
+    assert_eq!(first, 8);
+    assert_eq!(lint(), (found.clone(), failed.clone(), 0));
+    let raised = "[limits]\nmemory = 201\n";
+    std::fs::write(root.join("rasp.toml"), raised).unwrap();
+    let (again, renamed, runs) = lint();
+    assert_eq!((again, runs), (found, first));
+    assert!(renamed[0].contains("201 MiB"), "{renamed:?}");
+}
