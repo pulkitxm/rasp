@@ -98,7 +98,7 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
     assert_eq!(output.status.code(), Some(1), "{said}{complained}");
     assert!(said.contains("F401"), "{said}{complained}");
     assert!(
-        complained.contains("Failed to write the cache"),
+        complained.contains("Failed to initialize cache at"),
         "{complained}"
     );
 }

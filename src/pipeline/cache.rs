@@ -303,21 +303,21 @@ impl Cache {
             return Ok(false);
         };
         let paths = entries
-            .map(|entry| Ok(entry?.path()))
-            .collect::<Result<Vec<_>>>()?;
+            .map(|entry| entry.map(|entry| (entry.path(), removal::is_a_folder(&entry))))
+            .collect::<std::io::Result<Vec<_>>>()?;
         let kept = [
             crate::cache::RESULTS,
             crate::cache::CARGO_TARGET,
             crate::cache::RUFF_CACHE,
         ];
         let mut removed = false;
-        for path in paths {
-            if (removal::is_aside(&path) && path.is_dir())
+        for (path, is_a_folder) in paths {
+            if (removal::is_aside(&path) && is_a_folder)
                 || kept.iter().any(|kept| path.ends_with(kept))
             {
                 continue;
             }
-            if path.is_dir() {
+            if is_a_folder {
                 removal::folder(&path, removal::PATIENTLY)
             } else {
                 removal::file(&path)

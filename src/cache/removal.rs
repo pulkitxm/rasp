@@ -1,9 +1,9 @@
+use std::fs::{DirEntry, File, TryLockError};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use tempfile::TempDir;
 
 pub(crate) const PATIENTLY: usize = 200;
 pub(crate) const ONCE: usize = 1;
@@ -11,27 +11,57 @@ const WINDOWS_SHARING_VIOLATION: i32 = 32;
 const WINDOWS_DELETE_PENDING: i32 = 303;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
+const HELD: &str = "held";
+
+struct Aside {
+    path: PathBuf,
+    held: Option<File>,
+}
+
+impl Aside {
+    fn beside(path: &Path) -> Option<Self> {
+        let path = tempfile::Builder::new()
+            .prefix(ASIDE)
+            .tempdir_in(path.parent()?)
+            .ok()?
+            .keep();
+        let held = File::create_new(path.join(HELD))
+            .ok()
+            .filter(|held| held.try_lock().is_ok());
+        Some(Self { path, held })
+    }
+
+    fn remove(self, attempts: usize) -> Result<()> {
+        drop(self.held);
+        until_gone(&self.path, attempts, |path| std::fs::remove_dir_all(path))
+    }
+
+    fn put_back(self, moved: &Path, folder: &Path) {
+        drop(std::fs::rename(moved, folder));
+        drop(self.held);
+        drop(std::fs::remove_file(self.path.join(HELD)));
+        drop(std::fs::remove_dir(&self.path));
+    }
+}
 
 pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
     for _ in 0..attempts {
-        let Some(aside) = aside_of(folder) else {
+        let Some(aside) = Aside::beside(folder) else {
             break;
         };
-        let tidy = || until_gone(&aside, attempts, |aside| std::fs::remove_dir(aside));
-        let moved = aside.join("folder");
+        let moved = aside.path.join("folder");
         match std::fs::rename(folder, &moved) {
             Ok(()) => {
                 let removed = until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved));
                 if removed.is_err() {
-                    drop(std::fs::rename(&moved, folder));
-                    drop(std::fs::remove_dir(&aside));
+                    aside.put_back(&moved, folder);
                     return removed;
                 }
-                return tidy();
+                return aside.remove(attempts);
             }
-            Err(_) if is_gone(folder) => return tidy(),
+            Err(_) if is_gone(folder) => return aside.remove(attempts),
             Err(error) => {
-                tidy()?;
+                aside.remove(attempts)?;
                 if !may_pass_soon(&error) {
                     break;
                 }
@@ -51,6 +81,10 @@ pub(crate) fn is_aside(path: &Path) -> bool {
         .is_some_and(|name| name.as_encoded_bytes().starts_with(ASIDE.as_bytes()))
 }
 
+pub(crate) fn is_a_folder(entry: &DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir()) || entry.path().is_dir()
+}
+
 pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
     let folders = [
         cache.to_path_buf(),
@@ -61,8 +95,10 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
     let left: Vec<PathBuf> = folders
         .iter()
         .filter_map(|folder| std::fs::read_dir(folder).ok())
-        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
-        .filter(|path| is_aside(path) && path.is_dir())
+        .flat_map(Iterator::flatten)
+        .filter(is_a_folder)
+        .map(|entry| entry.path())
+        .filter(|path| is_aside(path) && !is_held(path))
         .collect();
     let mut finished = Ok(());
     for path in left {
@@ -73,12 +109,9 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
     finished
 }
 
-fn aside_of(path: &Path) -> Option<PathBuf> {
-    tempfile::Builder::new()
-        .prefix(ASIDE)
-        .tempdir_in(path.parent()?)
-        .ok()
-        .map(TempDir::keep)
+fn is_held(aside: &Path) -> bool {
+    File::open(aside.join(HELD))
+        .is_ok_and(|held| matches!(held.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>) -> Result<()> {
@@ -162,6 +195,19 @@ mod tests {
         }
         assert!(other.exists());
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn what_a_running_removal_holds_is_left_to_it() {
+        let cache = tempfile::tempdir().unwrap();
+        let aside = super::Aside::beside(&cache.path().join("tree")).unwrap();
+        std::fs::create_dir(aside.path.join("folder")).unwrap();
+        finish(cache.path(), PATIENTLY).unwrap();
+        assert!(aside.path.join("folder").exists());
+        let path = aside.path.clone();
+        drop(aside);
+        finish(cache.path(), PATIENTLY).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]
