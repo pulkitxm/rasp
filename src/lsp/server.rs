@@ -450,13 +450,13 @@ impl Server {
                 self.open(read(params)?, name);
             }
             "textDocument/didChange" => {
-                let uri = params.pointer("/textDocument/uri").cloned();
+                let changed = params.get("textDocument").cloned();
                 match read(params) {
                     Ok(params) => self.change(params),
                     Err(refusal) => {
-                        let uri = uri.and_then(|uri| serde_json::from_value(uri).ok());
-                        if let Some(uri) = uri {
-                            self.lose(&uri);
+                        let changed = changed.and_then(|it| serde_json::from_value(it).ok());
+                        if let Some(Changed { uri, version }) = changed {
+                            self.lose(&uri, version);
                         }
                         return Err(refusal);
                     }
@@ -468,6 +468,18 @@ impl Server {
             "workspace/didChangeWatchedFiles" => self.moved(&read(params)?),
             "workspace/didChangeWorkspaceFolders" => self.refold(read(params)?),
             "$/cancelRequest" => self.cancel(read(params)?),
+            "shutdown"
+            | "textDocument/formatting"
+            | "textDocument/rangeFormatting"
+            | "textDocument/codeAction"
+            | "codeAction/resolve" => {
+                return Err(Refusal::new(
+                    ErrorCode::InvalidRequest,
+                    format!(
+                        "rasp cannot answer {method}: its id is not a string or a 32-bit number"
+                    ),
+                ));
+            }
             _ => {}
         }
         Ok(())
@@ -556,7 +568,7 @@ impl Server {
             .map(|change| document.text.apply(change, encoding))
             .collect();
         let Some(edits) = edits else {
-            self.lose(&params.text_document.uri);
+            self.lose(&params.text_document.uri, params.text_document.version);
             return;
         };
         let version = params.text_document.version.unwrap_or(document.version);
@@ -580,9 +592,10 @@ impl Server {
         }
     }
 
-    fn lose(&mut self, uri: &Url) {
+    fn lose(&mut self, uri: &Url, version: Option<i32>) {
         let generation = self.next();
         if let Some(document) = self.documents.get_mut(uri) {
+            document.version = version.unwrap_or(document.version);
             document.lose(generation);
             self.give_up(uri);
             self.publish(uri);
@@ -983,7 +996,14 @@ impl Server {
                 Some(crate::fmt::Kind::External(_))
             );
         let has_formatter = is_python || is_slow || crate::fmt::Kind::detect(file).is_some();
-        if !has_formatter || crate::engine::skip_by_name(&name) {
+        if !has_formatter {
+            return Ok(Some(Value::Array(Vec::new())));
+        }
+        if crate::engine::skip_by_name(&name) {
+            let shown = document.path.display();
+            let note =
+                format!("{shown} is not formatted, because runs on the whole project skip it");
+            self.say("window/logMessage", MessageType::INFO, vec![note]);
             return Ok(Some(Value::Array(Vec::new())));
         }
         let range = range.map(|range| {

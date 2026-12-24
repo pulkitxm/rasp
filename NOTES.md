@@ -6,7 +6,7 @@ Choices made while finishing `rasp lsp`:
 - Every check of an open file runs in a short-lived child process that is started ahead of time, not in the server. A crash or a time limit then costs one check, and the release profile keeps `panic = "abort"`.
 - Linters that are separate programs read the file on disk, so they run on open and on save only.
 - A file that a run on the whole project would skip is neither shown as clean without a word nor formatted: the server says so in its log.
-- An edit that cuts a character in two, or that adds half of one, is not guessed: the server asks to open the file again, because a wrong guess would put wrong text into the next fix.
+- An edit that cuts a character in two, or that adds half of one to a part of the file, is not guessed: the server asks to open the file again, because a wrong guess would put wrong text into the next fix.
 - A selection in a file with Windows line endings keeps them. `rasp fmt` on the whole file still writes the line endings of the config.
 - `rasp fmt --check` exits with 2 for text on stdin that it cannot read. For files on disk it still prints a warning only, as the docs say.
 - A clippy or go vet run that is under way outlives an editor and a server that are both killed on macOS, which has no signal for the death of a parent. It ends when the tool is done.
