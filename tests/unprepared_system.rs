@@ -42,12 +42,12 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
 
     let reason = "it cannot start here, because it was built for another system or the program in its first line is missing";
     let (output, said) = rasp(root, &["lint"], &env);
-    assert!(output.status.success(), "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains("no-debugger"), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
     let (output, said) = rasp(root, &["lint", "--fix"], &env);
-    assert!(output.status.success(), "{said}");
+    assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
     let (output, said) = rasp(root, &["fmt"], &env);
