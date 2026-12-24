@@ -140,7 +140,7 @@ fn parse_root<'a>(
         root.children.iter().filter_map(|document| document.body.content.as_ref()).find(|node| {
             let start = print::first_key_start(node) as usize;
             let on_marker_line = matches!(node.content, Content::Plain(_))
-                && !root.comments.iter().any(|comment| comment.span.end as usize <= start);
+                && root.comments.first().is_none_or(|comment| comment.span.end as usize > start);
             source[start..].starts_with('\u{feff}')
                 && !source[..start].ends_with('\n')
                 && start > 0
@@ -151,8 +151,10 @@ fn parse_root<'a>(
         if root.children.iter().any(|document| document.body.content.is_some()) {
             return None;
         }
-        let in_comment =
-            |at| root.comments.iter().any(|note| note.span.start <= at && at < note.span.end);
+        let in_comment = |at| {
+            let above = root.comments.partition_point(|note| note.span.start <= at);
+            above > 0 && at < root.comments[above - 1].span.end
+        };
         let mut marks = source.match_indices('\u{feff}');
         marks.find_map(|(at, _)| u32::try_from(at).ok().filter(|&at| !in_comment(at)))
     };
@@ -162,8 +164,13 @@ fn parse_root<'a>(
                 let Content::Plain(_) = node.content else { return None };
                 let start = node.span.start as usize;
                 let text = &source[start..node.span.end as usize];
-                let at = text.match_indices('\u{feff}').map(|(at, _)| at).find(|&at| {
-                    text[..at].rsplit_once('\n').is_some_and(|(_, before)| before.trim().is_empty())
+                let mut line_start = 0;
+                let at = text.split_inclusive('\n').find_map(|line| {
+                    let from = line_start;
+                    line_start += line.len();
+                    let inside = line.trim_start();
+                    let at = from + line.len() - inside.len();
+                    (from > 0 && inside.starts_with('\u{feff}')).then_some(at)
                 });
                 u32::try_from(start + at?).ok()
             },

@@ -125,6 +125,14 @@ fn long_yaml_with_a_comment_on_every_line_formats_in_linear_time() {
     assert_formats_in_time("comments.yaml", &lines);
 }
 
+#[test]
+fn yaml_with_many_byte_order_marks_formats_in_linear_time() {
+    let marks = "a\u{feff}".repeat(1_000_000);
+    assert_formats_in_time("line.yaml", &format!("{marks}\n"));
+    let notes = "# a\u{feff}\n".repeat(400_000);
+    assert_formats_in_time("notes.yaml", &notes);
+}
+
 #[cfg(feature = "markup")]
 #[test]
 fn a_long_svelte_else_if_chain_formats_in_linear_time() {

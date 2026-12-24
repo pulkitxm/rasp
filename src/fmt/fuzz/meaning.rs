@@ -403,7 +403,9 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
     if libyaml(before, after)? || before.trim().is_empty() && after.is_empty() {
         return Ok(true);
     }
-    compare(before, after, super::yaml_tree::units)
+    let compared = compare(before, after, super::yaml_tree::units)?;
+    super::OWN_PARSER_ONLY.set(compared);
+    Ok(compared)
 }
 
 fn libyaml(before: &str, after: &str) -> Result<bool, String> {

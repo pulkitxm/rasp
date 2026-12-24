@@ -63,6 +63,7 @@ impl Finding {
 struct Outcome {
     refused: bool,
     compared: bool,
+    own_parser_only: bool,
     left: Option<String>,
     passes: usize,
     finding: Option<Finding>,
@@ -71,6 +72,7 @@ struct Outcome {
 thread_local! {
     static CHECKING: Cell<bool> = const { Cell::new(false) };
     static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
+    static OWN_PARSER_ONLY: Cell<bool> = const { Cell::new(false) };
 }
 
 fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
@@ -197,6 +199,7 @@ fn step(
         Some(Outcome {
             refused,
             compared: true,
+            own_parser_only: false,
             left: None,
             passes,
             finding,
@@ -207,6 +210,7 @@ fn step(
         Some(Outcome {
             refused: false,
             compared: true,
+            own_parser_only: false,
             left: Some(reason),
             passes: runs,
             finding: None,
@@ -253,10 +257,12 @@ fn step(
         Settled::Clean | Settled::Left(_) => return end(None, false, runs),
         Settled::Becomes { text, .. } => text,
     };
+    OWN_PARSER_ONLY.set(false);
     match (target.same)(running.text, &written) {
         Ok(compared) => Some(Outcome {
             refused: false,
             compared,
+            own_parser_only: OWN_PARSER_ONLY.get(),
             left: None,
             passes: runs,
             finding: None,
@@ -304,6 +310,7 @@ struct Tally {
     refused: AtomicUsize,
     unsettled: AtomicUsize,
     unread: AtomicUsize,
+    own_parser_only: AtomicUsize,
     left: Mutex<BTreeMap<String, (usize, String)>>,
     slowest: Mutex<Duration>,
     findings: Mutex<BTreeMap<&'static str, Vec<(String, Finding)>>>,
@@ -362,6 +369,7 @@ fn fuzz(target: &Target) {
         refused: AtomicUsize::new(0),
         unsettled: AtomicUsize::new(0),
         unread: AtomicUsize::new(0),
+        own_parser_only: AtomicUsize::new(0),
         left: Mutex::new(BTreeMap::new()),
         slowest: Mutex::new(Duration::ZERO),
         findings: Mutex::new(BTreeMap::new()),
@@ -446,6 +454,9 @@ fn round(run: &Run<'_>, folder: &Path, pool: &mut Vec<String>, random: &mut Rand
         }
         if !outcome.compared {
             _ = tally.unread.fetch_add(1, Ordering::Relaxed);
+        }
+        if outcome.own_parser_only {
+            _ = tally.own_parser_only.fetch_add(1, Ordering::Relaxed);
         }
         if outcome.passes > 2 {
             _ = tally.unsettled.fetch_add(1, Ordering::Relaxed);
@@ -561,6 +572,10 @@ fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
         tally.unread.load(Ordering::Relaxed),
         held(&tally.slowest),
     );
+    let own = tally.own_parser_only.load(Ordering::Relaxed);
+    if own > 0 {
+        println!("{}: {own} files read by our own parser only", target.name);
+    }
     let left = tally.left.into_inner();
     let mut skipped = tally.refused.load(Ordering::Relaxed) + tally.unread.load(Ordering::Relaxed);
     for (reason, (count, text)) in left.unwrap_or_else(|error| panic!("{error}")) {
