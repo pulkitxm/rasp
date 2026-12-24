@@ -114,15 +114,23 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
         .iter()
         .filter_map(|file| nearest(file, &mut known, |dir| holds(dir, &VERSIONS)))
         .filter(|dir| dir.starts_with(root));
-    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
-    for dir in folders {
+    let folders: BTreeSet<&Path> = folders.filter(|dir| *dir != root).collect();
+    let gems = |dir: &Path| {
         let mut command = Command::new(rubocop);
         _ = command.arg("--require").arg(&script).arg("--version");
         if asks_for_a_server(dir) {
             _ = command.arg("--no-server");
         }
         _ = command.env("RUBOCOP_CACHE_ROOT", own.path());
-        key.answer(command.current_dir(dir))?;
+        super::tool_key::answer(command.current_dir(dir))
+    };
+    let (here, below): (_, Vec<_>) = rayon::join(
+        || gems(root),
+        || folders.par_iter().map(|dir| gems(dir)).collect(),
+    );
+    key.part(here)?;
+    for (dir, gems) in folders.iter().zip(below) {
+        key.part(Some(format!("{}: {gems:?}", dir.display())))?;
     }
     Some(())
 }

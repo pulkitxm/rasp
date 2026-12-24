@@ -199,6 +199,15 @@ module Partial
       names.map { |name| conflicts.key?(name) ? "#{name} (#{conflicts[name]})" : name }
     end
 
+    def blocking
+      blockers.map { |name| name.tr('/', '-') }
+    end
+
+    def unexplained?
+      explained = installable + present + without_code + conflicts.keys.map { |name| name.tr('/', '-') }
+      (blocking - explained).any?
+    end
+
     def outdated
       (no_plugins - NO_PLUGIN_YET).select { |name| own_cops(name) }
     end
@@ -230,7 +239,7 @@ module Partial
 
       (missing - unlisted).select do |name|
         cops = own_cops(name)
-        cops.nil? || cops.any? { |cop| cop.start_with?('Layout/') && @config.cop_enabled?(cop) }
+        cops.nil? || cops.any? { |cop| cop.start_with?('Layout/') && @config.for_cop(cop)['Enabled'] }
       end
     end
 
@@ -256,7 +265,9 @@ module Partial
         'unlisted' => unlisted,
         'skipped' => skipped,
         'syntax_only' => syntax_only?,
-        'blockers' => told(blockers)
+        'blockers' => told(blockers),
+        'blocking' => blocking,
+        'unexplained' => unexplained?
       }
     end
 

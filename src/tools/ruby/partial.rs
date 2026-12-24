@@ -34,6 +34,8 @@ pub(super) struct Missing {
     skipped: Vec<String>,
     syntax_only: bool,
     blockers: Vec<String>,
+    blocking: Vec<String>,
+    unexplained: bool,
 }
 
 pub(super) fn lacks_a_gem(told: &str) -> Option<&'static str> {
@@ -126,15 +128,8 @@ impl Missing {
         });
         let blocked = (!self.blockers.is_empty()).then(|| {
             let names = listed(&self.blockers);
-            let blocks = |gem: &str| {
-                self.blockers
-                    .iter()
-                    .any(|name| name.replace('/', "-") == gem)
-            };
-            let gems = self.gems.iter().chain(&self.outdated);
-            let gems = gems.chain(&self.no_plugins);
-            let known = gems.filter(|gem| blocks(gem)).count() == self.blockers.len();
-            let remedy = self.install(|gem| blocks(gem) || !known);
+            let blocks = |gem: &str| self.blocking.iter().any(|name| name == gem);
+            let remedy = self.install(|gem| blocks(gem) || self.unexplained);
             format!("{names} did not load and can change the layout{remedy}")
         });
         let reasons: Vec<String> = unlisted.into_iter().chain(blocked).collect();
@@ -143,6 +138,8 @@ impl Missing {
 
     pub(super) fn why(mut self, root: &Path) -> Why {
         self.blockers.clear();
+        self.blocking.clear();
+        self.unexplained = false;
         let hint = bundle_hint(root).map_or_default(|hint| format!(" ({hint})"));
         Why {
             missing: self,

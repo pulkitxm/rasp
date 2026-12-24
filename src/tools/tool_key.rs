@@ -37,21 +37,7 @@ impl Key {
     }
 
     pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        self.answer(Command::new(binary).args(args).current_dir(dir))
-    }
-
-    pub(crate) fn answer(&mut self, command: &mut Command) -> Option<()> {
-        let output = command
-            .stdin(Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        self.parts.push(format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-        Some(())
+        self.part(answer(Command::new(binary).args(args).current_dir(dir)))
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
@@ -127,7 +113,7 @@ impl Key {
                         continue;
                     }
                     if RUBY_CODE.contains(key) {
-                        self.file(dir.join(format!("{reference}.rb")));
+                        self.ruby_code(dir, &reference);
                     }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
@@ -137,6 +123,33 @@ impl Key {
             }
         }
         Some(())
+    }
+
+    fn ruby_code(&mut self, dir: &Path, reference: &str) {
+        let named = [dir.join(format!("{reference}.rb")), dir.join(reference)];
+        let Some(code) = named.into_iter().find(|path| path.is_file()) else {
+            return;
+        };
+        let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
+        let own = dir.canonicalize().is_ok_and(|dir| {
+            folder
+                .as_ref()
+                .is_some_and(|folder| dir.starts_with(folder))
+        });
+        self.file(code);
+        let Some(folder) = folder.filter(|_| !own) else {
+            return;
+        };
+        let beside = ignore::WalkBuilder::new(folder)
+            .standard_filters(false)
+            .build()
+            .flatten()
+            .map(ignore::DirEntry::into_path)
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
+            });
+        self.files(beside);
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
@@ -168,6 +181,16 @@ impl Key {
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
     }
+}
+
+pub(crate) fn answer(command: &mut Command) -> Option<String> {
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let told = [&output.stdout, &output.stderr].map(|part| String::from_utf8_lossy(part));
+    Some(told.concat())
 }
 
 const RUBY_CODE: [&str; 2] = ["require", "plugins"];

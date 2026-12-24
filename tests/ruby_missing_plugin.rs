@@ -1014,23 +1014,30 @@ fn a_cached_result_ends_when_the_code_of_the_project_changes() {
     const MINE: &str = "require 'lint_roller'\n\nclass Mine < LintRoller::Plugin\n  def about\n    LintRoller::About.new(name: 'mine', version: '1', homepage: '', description: '')\n  end\n\n  def supported?(_context)\n    true\n  end\n\n  def rules(_context)\n    LintRoller::Rules.new(type: :object, config_format: :rubocop, value: {})\n  end\nend\n";
     const WIDER: &str =
         "RuboCop::ConfigLoader.default_configuration['Layout/IndentationWidth']['Width'] = 6\n";
-    for named in [
-        "require: ./lib/mine\n",
-        "require:\n  - ./lib/mine\n",
-        "plugins:\n  - mine:\n      plugin_class_name: Mine\n      require_path: ./lib/mine\n",
+    const DEEP: &str = "require_relative 'deep/width'\n";
+    for (named, edited) in [
+        ("require: ./lib/mine\n", "lib/mine.rb"),
+        ("require:\n  - ./lib/mine\n", "lib/deep/width.rb"),
+        (
+            "plugins:\n  - mine:\n      plugin_class_name: Mine\n      require_path: ./lib/mine\n",
+            "lib/mine.rb",
+        ),
     ] {
         let config = format!("{named}{QUIET}");
+        let mine = format!("{MINE}{DEEP}");
         let files = [
             (".rubocop.yml", &*config),
-            ("lib/mine.rb", MINE),
+            ("lib/mine.rb", &*mine),
+            ("lib/deep/width.rb", ""),
             ("a.rb", CLEAN),
         ];
         let Some(cached) = Cached::new(&files) else {
             return;
         };
         cached.check("a.rb", 0);
-        let code = cached.project.root.join("lib/mine.rb");
-        write(&code, &format!("{MINE}{WIDER}"));
+        let before = cached.project.read(edited);
+        let edited = cached.project.root.join(edited);
+        write(&edited, &format!("{before}{WIDER}"));
         cached.check("a.rb", 1);
     }
 }
@@ -1119,6 +1126,31 @@ fn a_gem_that_conflicts_with_another_is_named_with_the_reason() {
         let install = shown.text.contains("gem install rubocop-graphql");
         assert!(!install, "{}", shown.text);
     }
+}
+
+#[test]
+fn a_gem_that_conflicts_gets_no_command_that_cannot_help() {
+    let needs = "Gem::Specification.new do |s|\n  s.name = 'rubocop-sorbet'\n  s.version = '9.0.0'\n  s.summary = 'cops'\n  s.authors = ['acme']\n  s.add_dependency 'rubocop-ast', '< 0.1'\nend\n";
+    let config = format!("require:\n  - rubocop-sorbet\n  - rubocop-rspec\n{QUIET}");
+    let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
+        return;
+    };
+    let shown = cached.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    let install = "run `gem install rubocop-sorbet`";
+    assert!(shown.text.contains(install), "{}", shown.text);
+    let gems = &cached.gems;
+    write(
+        &gems.join("specifications/rubocop-sorbet-9.0.0.gemspec"),
+        needs,
+    );
+    let code = gems.join("gems/rubocop-sorbet-9.0.0/lib/rubocop-sorbet.rb");
+    write(&code, "");
+    let shown = cached.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    let told = "rubocop-sorbet (Unable to activate";
+    assert!(shown.text.contains(told), "{}", shown.text);
+    assert!(!shown.text.contains("gem install"), "{}", shown.text);
 }
 
 #[test]
