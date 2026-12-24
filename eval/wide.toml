@@ -223,6 +223,54 @@ reason = "the samples Math.inl, epoll_reactor.ipp and scalarProd_kernel.cuh are 
 issue = 794
 
 [[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-derived-method-shadowing-base-method"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
 repo = "grpc/grpc"
 class = "tool failure"
 command = "lint"
@@ -234,6 +282,22 @@ repo = "grpc/grpc"
 class = "tool failure"
 command = "lint (second run)"
 reason = "echo_messages.proto imports xds/data/orca/v3/orca_load_report.proto, which is not in the repository, and messages.proto and simple_messages.proto declare SimpleRequest twice in one package, so the files that import them cannot be checked"
+issue = 794
+
+[[known]]
+repo = "jqlang/jq"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "jqlang/jq"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -279,6 +343,62 @@ reason = "testcard-zstd.inl holds only array values, and the file that includes 
 issue = 794
 
 [[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "microsoft/BitNet"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
@@ -293,6 +413,14 @@ reason = "the .cuh header includes a file that the build copies from another pro
 issue = 794
 
 [[known]]
+repo = "mudler/LocalAI"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
 repo = "nomic-ai/gpt4all"
 class = "tool failure"
 command = "lint"
@@ -304,6 +432,30 @@ repo = "nomic-ai/gpt4all"
 class = "tool failure"
 command = "lint (second run)"
 reason = "utils.inl needs Qt and fmt, which are not installed"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -335,6 +487,62 @@ reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB o
 issue = 794
 
 [[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
 repo = "ollama/ollama"
 class = "tool failure"
 command = "lint"
@@ -346,6 +554,22 @@ repo = "ollama/ollama"
 class = "tool failure"
 command = "lint (second run)"
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -374,6 +598,46 @@ repo = "qbittorrent/qBittorrent"
 class = "tool failure"
 command = "lint (second run)"
 reason = "clang-tidy 23.1.7 crashes in cert-ctr56-cpp on plugin.cpp; every other check runs"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-suspicious-memory-comparison"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "raysan5/raylib"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
 [[known]]
@@ -584,4 +848,36 @@ repo = "vitejs/vite"
 class = "tool failure"
 command = "lint (second run)"
 reason = "oxlint.config.ts loads the npm package eslint-plugin-regexp, which is not installed in a fresh clone; oxlint 1.98.0 stops there too"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "wg/wrk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "zhongyang219/TrafficMonitor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
