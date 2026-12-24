@@ -497,7 +497,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
     is_pruned_dir(start, dir, false)
 }
 
-fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+pub(crate) fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
 }
 

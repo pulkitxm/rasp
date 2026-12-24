@@ -82,6 +82,8 @@ const EXCLUDED_NAMES: &[&str] = &[
     "pdm.lock",
 ];
 
+const RUBY: Kind = Kind::External(crate::tools::Formatter::Rubocop);
+
 impl Kind {
     pub(crate) fn detect(rel: &str) -> Option<Self> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -645,7 +647,8 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -742,7 +745,7 @@ fn settle_external(
         external_cache::Cached::Known(settled) => Ok(settled),
         external_cache::Cached::Miss(pending) => {
             let settled = stable::resume(text, first, format)?;
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             Ok(settled)
         }
     }
@@ -771,13 +774,10 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
-pub(crate) fn run(
+fn native_files(
     request: &Request<'_>,
     resolver: &Resolver,
-    mode: &Mode,
-    progress: &(dyn Fn(usize) + Sync),
-) -> Result<Report> {
-    let started = Instant::now();
+) -> Result<Vec<(PathBuf, String, Kind)>> {
     let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
@@ -789,11 +789,33 @@ pub(crate) fn run(
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
+            let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
             Kind::detect(&rel)
+                .or_else(script)
                 .filter(|kind| kind.native())
                 .map(|kind| (path, rel, kind))
         })
         .collect();
+    if request.only.is_none() {
+        let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+        crate::tools::ruby::note_skipped_links(
+            request.root,
+            &request.paths,
+            &checked,
+            &request.config.files,
+        );
+    }
+    Ok(files)
+}
+
+pub(crate) fn run(
+    request: &Request<'_>,
+    resolver: &Resolver,
+    mode: &Mode,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Result<Report> {
+    let started = Instant::now();
+    let files = native_files(request, resolver)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -1139,7 +1161,7 @@ fn external(
     let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, pending, &settled);
+            caches.store(tool, path, pending, &settled);
             finish(path, rel, &text, &settled, mode)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
@@ -1241,7 +1263,7 @@ fn format_batch(
                 .unwrap_or_else(|| bail!("the formatter returned no result"));
             match passes.step(output) {
                 Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
+                    caches.store(tool, path, pending, &settled);
                     outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
                 }
                 Ok(None) => unsettled.push((path, rel, passes, pending)),

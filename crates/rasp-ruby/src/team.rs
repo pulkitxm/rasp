@@ -1,0 +1,287 @@
+use std::collections::HashMap;
+
+use crate::ast::Node;
+use crate::comment_config::CommentConfig;
+use crate::config::Config;
+use crate::cop::{BoxCop, CopDef, Cx, Failure, Offense, Options, Status, is_correcting};
+use crate::file::SourceFile;
+use crate::kind::Kind;
+use crate::meaning::fingerprint;
+use crate::parse::parse;
+use crate::rewriter::Corrector;
+use crate::source::Source;
+
+pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
+
+#[derive(Debug, Default)]
+struct Dispatch {
+    on: Vec<Vec<usize>>,
+    after: Vec<Vec<usize>>,
+    named: HashMap<&'static str, Vec<usize>>,
+    after_named: HashMap<&'static str, Vec<usize>>,
+}
+
+impl Dispatch {
+    fn new(cops: &[&'static CopDef]) -> Self {
+        let mut dispatch = Self {
+            on: vec![Vec::new(); Kind::ALL.len()],
+            after: vec![Vec::new(); Kind::ALL.len()],
+            ..Self::default()
+        };
+        for (index, cop) in cops.iter().enumerate() {
+            for (kinds, all, named) in [
+                (cop.kinds, &mut dispatch.on, &mut dispatch.named),
+                (cop.after, &mut dispatch.after, &mut dispatch.after_named),
+            ] {
+                for &kind in kinds {
+                    if cop.methods.is_empty() || !kind.is_call() {
+                        all[kind as usize].push(index);
+                    }
+                }
+                if kinds.iter().any(|kind| kind.is_call()) {
+                    for method in cop.methods {
+                        named.entry(method).or_default().push(index);
+                    }
+                }
+            }
+        }
+        dispatch
+    }
+}
+
+struct Walk<'a, 'r> {
+    dispatch: Dispatch,
+    defs: &'r [&'static CopDef],
+    cops: Vec<(BoxCop<'a>, Cx<'a>)>,
+}
+
+impl<'a> Walk<'a, '_> {
+    fn run(&mut self, after: bool, node: Node<'a>) {
+        let kind = node.kind();
+        let (all, named) = if after {
+            (&self.dispatch.after, &self.dispatch.after_named)
+        } else {
+            (&self.dispatch.on, &self.dispatch.named)
+        };
+        let named = if kind.is_call() && !named.is_empty() {
+            named.get(node.method_name())
+        } else {
+            None
+        };
+        for &index in all[kind as usize].iter().chain(named.into_iter().flatten()) {
+            let def = self.defs[index];
+            let kinds = if after { def.after } else { def.kinds };
+            if !kinds.contains(&kind) {
+                continue;
+            }
+            let (cop, cx) = &mut self.cops[index];
+            if after {
+                cop.after_node(node, cx);
+            } else {
+                cop.on_node(node, cx);
+            }
+            cx.resume(Some(node));
+        }
+    }
+
+    fn walk(&mut self, node: Node<'a>) {
+        self.run(false, node);
+        for child in node.child_nodes() {
+            self.walk(child);
+        }
+        self.run(true, node);
+    }
+}
+
+#[derive(Debug)]
+pub struct CopResult<'a> {
+    pub def: &'static CopDef,
+    pub offenses: Vec<Offense>,
+    pub corrector: Corrector<'a>,
+    pub failures: Vec<Failure>,
+}
+
+#[must_use]
+pub fn investigate<'a>(
+    file: &'a SourceFile<'a>,
+    defs: &[&'static CopDef],
+    config: &'a Config,
+    comments: &'a CommentConfig<'a>,
+    options: Options,
+) -> Vec<CopResult<'a>> {
+    let cops = defs
+        .iter()
+        .map(|def| {
+            let cx = Cx::new(file, def, config, comments, options);
+            ((def.make)(&cx), cx)
+        })
+        .collect();
+    let mut walk = Walk {
+        dispatch: Dispatch::new(defs),
+        defs,
+        cops,
+    };
+    for (cop, cx) in &mut walk.cops {
+        cop.on_new_investigation(cx);
+        cx.resume(None);
+    }
+    if let Some(root) = file.root {
+        walk.walk(root);
+    }
+    let mut out = Vec::with_capacity(defs.len());
+    for ((mut cop, cx), def) in walk.cops.into_iter().zip(defs) {
+        cop.on_investigation_end(&cx);
+        drop(cop);
+        let (offenses, corrector, failures) = cx.finish();
+        out.push(CopResult {
+            def,
+            offenses,
+            corrector,
+            failures,
+        });
+    }
+    out
+}
+
+fn incompatible(first: &CopDef, second: &CopDef) -> bool {
+    first.incompatible.contains(&second.name) || second.incompatible.contains(&first.name)
+}
+
+#[derive(Debug, Default)]
+pub struct Pass {
+    pub offenses: Vec<Offense>,
+    pub corrected: Option<String>,
+    pub make_executable: bool,
+    pub failures: Vec<Failure>,
+}
+
+#[must_use]
+pub fn pass<'a>(
+    file: &'a SourceFile<'a>,
+    defs: &[&'static CopDef],
+    config: &'a Config,
+    comments: &'a CommentConfig<'a>,
+    options: Options,
+    keep_valid: bool,
+) -> Pass {
+    let (correcting, others): (Vec<_>, Vec<_>) = defs
+        .iter()
+        .partition(|def| is_correcting(def, config.for_badge(def.name), options));
+    let results = investigate(file, &correcting, config, comments, options);
+    let make_executable = results.iter().any(|result| {
+        result.def.name == SCRIPT_PERMISSION
+            && result
+                .offenses
+                .iter()
+                .any(|offense| offense.status != Status::Disabled)
+    });
+    let corrected = options
+        .autocorrect
+        .then(|| {
+            let results: Vec<&CopResult<'a>> = if options.safe && options.keep_code {
+                keeping_the_layout_meaning(file, &results, config)
+            } else {
+                results.iter().collect()
+            };
+            corrected(file, &results, config, keep_valid)
+        })
+        .flatten();
+    let is_corrected = corrected.is_some();
+    let mut pass = Pass {
+        corrected,
+        make_executable,
+        ..Pass::default()
+    };
+    let rest = if is_corrected {
+        Vec::new()
+    } else {
+        investigate(file, &others, config, comments, options)
+    };
+    for result in results.into_iter().chain(rest) {
+        pass.offenses.extend(result.offenses);
+        pass.failures.extend(result.failures);
+    }
+    pass
+}
+
+fn merged<'a, 'r>(
+    file: &'a SourceFile<'a>,
+    results: impl Iterator<Item = &'r CopResult<'a>>,
+) -> Corrector<'a>
+where
+    'a: 'r,
+{
+    let mut merged = Corrector::new(file.src);
+    let mut applied: Vec<&CopDef> = Vec::new();
+    for result in results {
+        let CopResult { def, corrector, .. } = result;
+        if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
+            _ = merged.merge(corrector);
+            applied.push(def);
+        }
+    }
+    merged
+}
+
+fn keeping_the_layout_meaning<'a, 'r>(
+    file: &'a SourceFile<'a>,
+    results: &'r [CopResult<'a>],
+    config: &Config,
+) -> Vec<&'r CopResult<'a>> {
+    let changes_layout = |result: &CopResult<'a>| {
+        result.def.department() == "Layout" && !result.corrector.is_empty()
+    };
+    if !results.iter().any(changes_layout) {
+        return results.iter().collect();
+    }
+    let meaning = fingerprint(file.root);
+    let keeps_meaning = |corrector: Corrector<'a>| {
+        let source = Source::new(&file.src.path, corrector.process());
+        let parsed = parse(&source, config.target_ruby_version());
+        parsed.is_valid() && fingerprint(parsed.tree.root()) == meaning
+    };
+    if keeps_meaning(merged(
+        file,
+        results.iter().filter(|result| changes_layout(result)),
+    )) {
+        return results.iter().collect();
+    }
+    let sound: Vec<_> = results
+        .iter()
+        .filter(|result| !changes_layout(result) || keeps_meaning(result.corrector.clone()))
+        .collect();
+    if keeps_meaning(merged(
+        file,
+        sound
+            .iter()
+            .copied()
+            .filter(|result| changes_layout(result)),
+    )) {
+        return sound;
+    }
+    results
+        .iter()
+        .filter(|result| !changes_layout(result))
+        .collect()
+}
+
+fn corrected<'a>(
+    file: &'a SourceFile<'a>,
+    results: &[&CopResult<'a>],
+    config: &Config,
+    keep_valid: bool,
+) -> Option<String> {
+    let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
+    let all = changed(merged(file, results.iter().copied()))?;
+    let is_valid = |text: &str| {
+        let source = Source::new(&file.src.path, text.to_owned());
+        parse(&source, config.target_ruby_version()).is_valid()
+    };
+    if !keep_valid || is_valid(&all) {
+        return Some(all);
+    }
+    let sound = results.iter().copied().filter(|result| {
+        !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
+    });
+    changed(merged(file, sound)).filter(|text| is_valid(text))
+}

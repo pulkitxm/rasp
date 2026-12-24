@@ -1211,7 +1211,10 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         let lintable = linted
             || (python && python::is_python(&path))
             || (scripts && oxlint::is_lintable(&path));
-        if !lintable || !path.is_file() {
+        if !lintable
+            || !path.is_file()
+            || (path.is_symlink() && tools::ruby::excludes_link(&setup.root, &path))
+        {
             continue;
         }
         let path = if linted || resolve {
@@ -1710,7 +1713,17 @@ struct External {
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
+    let whole_tree =
+        !setup.extras.staged && setup.extras.changed.is_none() && setup.extras.affected.is_none();
+    if whole_tree {
+        let checked = files.iter().map(PathBuf::as_path).collect();
+        let targets = lint_targets(setup);
+        tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.config.files);
+    }
     if files.is_empty() {
+        for warning in tools::ruby::take_notes() {
+            writeln!(std::io::stderr().lock(), "warning: {warning}")?;
+        }
         return Ok(None);
     }
     let options = tools::LintOptions {
@@ -1736,6 +1749,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || error.is::<fmt::discover::ConfigError>()
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()

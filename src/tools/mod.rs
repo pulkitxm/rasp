@@ -18,7 +18,9 @@ pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
+pub(crate) mod rubocop;
 pub(crate) mod ruby;
+mod ruby_follow;
 pub(crate) mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
@@ -31,6 +33,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -250,7 +253,7 @@ impl From<Result<usize>> for Fixed {
 }
 
 pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
-    tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
+    tool == Formatter::Rubocop && rubocop::other_encoding(text.as_bytes()).is_some()
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -276,7 +279,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
+    if ruby::is_ruby(name) {
         return Some(Formatter::Rubocop);
     }
     if rust::is_rust(name) && rust::can_format() {
@@ -345,7 +348,7 @@ pub(crate) fn format(
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
         Formatter::Mago => php::format(path, text),
-        Formatter::Rubocop => ruby::format(path, text),
+        Formatter::Rubocop => ruby::format(path, text, config.ruby),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
@@ -436,7 +439,7 @@ pub(crate) fn format_all(
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::ClangFormat => Ok(cfamily::format_all(files)),
-        Formatter::Rubocop => Ok(ruby::format_all(files)),
+        Formatter::Rubocop => Ok(ruby::format_all(files, config.ruby)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
         Formatter::Dart => Ok(dart::format_all(files)),
@@ -510,7 +513,10 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if sql::is_sql(name) {
         return Some(Linter::Sqruff);
     }
-    (docker::is_dockerfile(name) && !crate::python::is_python(path)).then_some(Linter::Hadolint)
+    if docker::is_dockerfile(name) && !crate::python::is_python(path) {
+        return Some(Linter::Hadolint);
+    }
+    ruby::is_script(path).then_some(Linter::Rubocop)
 }
 
 fn named(config: &Config, key: &str) -> bool {
@@ -626,6 +632,12 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(
+                    linted
+                        .refused
+                        .into_iter()
+                        .map(|config| (linter, anyhow::Error::new(config))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -644,6 +656,7 @@ fn collect(
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
     rust::take_notes()
         .into_iter()
+        .chain(ruby::take_notes())
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
 }
@@ -817,7 +830,7 @@ fn run_linter(
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files, config.ruby),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -858,13 +871,6 @@ const DART: Requirement = Requirement {
     available: dart::available,
 };
 
-const RUBOCOP: Requirement = Requirement {
-    name: "RuboCop",
-    install: "run `gem install rubocop`",
-    fallback: None,
-    available: ruby::available,
-};
-
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
@@ -884,7 +890,6 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
         Linter::Ktlint => Some((&JAVA, "Kotlin")),
         Linter::Java => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
-        Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
         Linter::Govet => Some((&GO, "Go")),
         Linter::Clippy => Some((&CARGO, "Rust")),
         _ => None,
@@ -975,6 +980,7 @@ fn run_fixers(
     root: &Path,
     files: &[PathBuf],
     online: bool,
+    ruby_settings: RubySettings,
     unfixed: &mut Vec<EngineFailure>,
 ) -> (usize, Vec<String>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
@@ -996,7 +1002,9 @@ fn run_fixers(
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
-        (Linter::Rubocop, &ruby::fix),
+        (Linter::Rubocop, &|root, files| {
+            ruby::fix(root, files, ruby_settings)
+        }),
     ];
     let mut fixed = 0;
     let mut notes = Vec::new();
@@ -1027,7 +1035,8 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
-        (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
+        (outcome.files_fixed, warnings) =
+            run_fixers(root, files, options.online, config.ruby, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -1103,6 +1112,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
+    warnings.extend(ruby::take_notes());
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
@@ -1192,7 +1202,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
-    ("ruby", "your RuboCop"),
+    ("ruby", "RuboCop's cops, compiled into rasp"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
 ];
