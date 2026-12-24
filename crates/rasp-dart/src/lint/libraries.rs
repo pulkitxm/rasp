@@ -532,10 +532,10 @@ impl Libraries {
             };
             let files = &self.library(&library, settings).files;
             let is_whole = files.contains(path)
-                || dunce::canonicalize(path).is_ok_and(|path| {
+                || path.canonicalize().is_ok_and(|path| {
                     files
                         .iter()
-                        .any(|file| dunce::canonicalize(file).is_ok_and(|file| file == path))
+                        .any(|file| file.canonicalize().is_ok_and(|file| file == path))
                 });
             return Some(if is_whole {
                 library
@@ -543,14 +543,14 @@ impl Libraries {
                 path.to_path_buf()
             });
         }
-        let path = dunce::canonicalize(path).ok()?;
+        let path = path.canonicalize().ok()?;
         for folder in path.ancestors().skip(1) {
             let key = (settings.scope().clone(), folder.to_path_buf());
             let owners = cached(&self.owners, &key, || {
                 Arc::new(self.owners_in(folder, settings))
             });
             if let Some(library) = owners.get(&path) {
-                return Some(library.clone());
+                return Some(dunce::simplified(library).to_path_buf());
             }
             if folder.join("pubspec.yaml").is_file() {
                 return None;
@@ -755,7 +755,7 @@ impl Libraries {
             };
             for part in &unit.parts {
                 if let Place::File(part) = settings.place(part, &file)
-                    && let Ok(part) = dunce::canonicalize(part)
+                    && let Ok(part) = part.canonicalize()
                 {
                     _ = owners.entry(part).or_insert_with(|| file.clone());
                 }
@@ -1228,6 +1228,81 @@ mod tests {
             std::fs::write(&path, text).unwrap();
             let unit = super::read(&path).unwrap();
             assert_eq!(unit.declares.contains("print"), declares, "{text}");
+        }
+    }
+
+    fn lint_and_fix(root: &std::path::Path, file: &str) -> (Vec<&'static str>, bool, String) {
+        let path = root.join(file);
+        let source = std::fs::read_to_string(&path).unwrap();
+        let settings = ConfigCache::default().settings(&path).unwrap();
+        let options = &settings.options;
+        let linted =
+            crate::lint::lint(&source, &path, options, &settings, &Libraries::default()).unwrap();
+        let fixed =
+            crate::lint::fix(&source, &path, options, &settings, &Libraries::default()).unwrap();
+        let rules = linted.findings.iter().map(|finding| finding.rule).collect();
+        (rules, linted.uncertain.is_empty(), fixed)
+    }
+
+    #[test]
+    fn a_canonical_path_gives_the_findings_and_fixes_of_a_plain_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = dir.path().canonicalize().unwrap();
+        let plain = dunce::canonicalize(dir.path()).unwrap();
+        let rules = "always_use_package_imports, simple_directive_paths";
+        write(
+            &plain,
+            &[
+                ("pubspec.yaml", "name: app\nenvironment: {sdk: ^3.8.0}\n"),
+                (
+                    "analysis_options.yaml",
+                    &format!("linter: {{rules: [{rules}]}}\n"),
+                ),
+                ("lib/a.dart", "import 'b.dart';\n"),
+                ("lib/b.dart", ""),
+                ("lib/p.dart", "part of '../bin/main.dart';\n"),
+                ("bin/main.dart", "part '../lib/p.dart';\n"),
+            ],
+        );
+        for (file, rule, fixed) in [
+            (
+                "lib/a.dart",
+                "always_use_package_imports",
+                Some("import 'package:app/b.dart';\n"),
+            ),
+            ("lib/p.dart", "simple_directive_paths", None),
+        ] {
+            let found = lint_and_fix(&plain, file);
+            assert_eq!(found.0, [rule], "{file}");
+            assert!(fixed.is_none_or(|fixed| fixed == found.2), "{}", found.2);
+            assert_eq!(lint_and_fix(&canonical, file), found, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_library_with_the_name_of_a_device_is_read_as_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = dir.path().canonicalize().unwrap();
+        let plain = dunce::canonicalize(dir.path()).unwrap();
+        write(
+            &canonical,
+            &[
+                ("pubspec.yaml", "name: app\nenvironment: {sdk: ^3.8.0}\n"),
+                (
+                    "analysis_options.yaml",
+                    "linter: {rules: [avoid_print, file_names]}\n",
+                ),
+                (
+                    "nul.dart",
+                    "library app;\n\npart 'P-x.dart';\n\nvoid print(Object? o) {}\n",
+                ),
+                ("P-x.dart", "part of app;\n\nf() {\n  print(1);\n}\n"),
+            ],
+        );
+        for root in [&plain, &canonical] {
+            let (rules, is_certain, _) = lint_and_fix(root, "P-x.dart");
+            assert!(rules.is_empty(), "{rules:?}");
+            assert!(is_certain);
         }
     }
 

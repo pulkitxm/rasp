@@ -153,6 +153,8 @@ The differences on all packages come from types that the reference does not know
 - `dart analyze` does not know `kDebugMode`, so it reports `if (kDebugMode) print(1);` for `avoid_print`. It does not know `FlutterError.reportError` either, so it reports the `catch` around it for `avoid_catches_without_on_clauses`.
 - `dart analyze` does not know that `const Size(1, 2)` or `@TestOn('browser')` is right, so it does not report `prefer_const_declarations` and `library_annotations`. These are the extra findings of rasp. With the types installed, it reports the same lines.
 
+On a Windows network share, and for paths of more than 260 characters, rasp can miss `simple_directive_paths` for a part in another folder, and it reports `always_use_package_imports` without a fix in a project that has no package config.
+
 ### Rules
 
 "Named" counts the findings of `dart analyze` in files where rasp says once per run that it could not check the rule everywhere. The last four columns are the packages for which every import is known. 9 rules have no finding in these packages. The examples in `tests/fixtures/dart_lint` cover them.

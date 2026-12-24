@@ -159,7 +159,8 @@ fn check<T: Send>(
     libraries: &Libraries,
     finish: impl FnOnce(&Linter<'_>, Linted) -> T + Send,
 ) -> Result<T> {
-    let path = &normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+    let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = &normal(dunce::simplified(path));
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {
