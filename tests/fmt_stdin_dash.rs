@@ -43,6 +43,8 @@ fn a_dash_after_the_path_changes_nothing() {
         ("empty.md", "", ""),
         ("code.py", "x  =  'a'\n", "x = \"a\"\n"),
         ("code.pyw", "x  =  'a'\n", "x = \"a\"\n"),
+        ("CODE.PY", "x  =  'a'\n", "x = \"a\"\n"),
+        ("CODE.PYW", "x  =  'a'\n", "x = \"a\"\n"),
         ("code.pyi", "x  :  int\n", "x: int\n"),
     ] {
         for args in [
@@ -63,7 +65,7 @@ fn a_dash_after_the_path_changes_nothing() {
 fn a_name_no_formatter_handles_is_refused_and_not_read_as_python() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("notes"), "1,2\n").unwrap();
-    for name in ["Dockerfile", "data.csv", "notes", "unknown.zzz"] {
+    for name in ["Dockerfile", "data.csv", "notes", "unknown.zzz", ".env"] {
         for args in [
             vec!["--stdin-filepath", name],
             vec!["--stdin-filepath", name, "-"],
@@ -139,7 +141,9 @@ fn lint_refuses_input_of_another_language_instead_of_reading_it_as_python() {
         ("a.js", "var a = 1\n"),
         ("data.json", "{\"a\": 1}\n"),
         ("query.sql", "select 1\n"),
-        ("data.csv", "1,2\n"),
+        ("run.sh", "a=1\n"),
+        ("Dockerfile", "a\n"),
+        ("NOTES.MD", "a\n"),
     ] {
         for args in [
             vec!["--stdin-filename", name],
@@ -163,6 +167,11 @@ fn lint_reads_python_from_stdin() {
         vec!["-"],
         vec!["--stdin-filename", "a.py", "-"],
         vec!["--stdin-filename", "a.pyw", "-"],
+        vec!["--stdin-filename", "A.PY", "-"],
+        vec!["--stdin-filename", "stdin", "-"],
+        vec!["--stdin-filename", "new_script"],
+        vec!["--stdin-filename", "SConstruct", "-"],
+        vec!["--stdin-filename", "site.wsgi", "-"],
         vec!["--stdin-filename", "manage", "-"],
         vec![
             "--extension",
@@ -179,4 +188,126 @@ fn lint_reads_python_from_stdin() {
             "{args:?}: {out:?}"
         );
     }
+}
+
+#[test]
+fn an_extension_mapped_in_the_config_is_python() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    std::fs::write(
+        nested.join("ruff.toml"),
+        "extension = { foo = \"python\" }\n",
+    )
+    .unwrap();
+    for args in [
+        vec!["--stdin-filepath", "nested/a.foo"],
+        vec!["--stdin-filepath", "nested/a.foo", "-"],
+        vec![
+            "--config",
+            "extension = { foo = \"python\" }",
+            "--stdin-filepath",
+            "a.foo",
+            "-",
+        ],
+    ] {
+        let out = rasp("fmt", dir.path(), &args, "x  =  'a'\n");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        assert_eq!(out.stdout, b"x = \"a\"\n", "{args:?}");
+    }
+    let out = fmt(
+        dir.path(),
+        &["--stdin-filepath", "a.foo", "-"],
+        "x  =  'a'\n",
+    );
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let out = rasp(
+        "lint",
+        dir.path(),
+        &["--stdin-filename", "nested/a.foo", "-"],
+        "import os\n",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+}
+
+#[test]
+fn a_broken_ruff_config_does_not_stop_the_other_languages() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("ruff.toml"), "line-length = \"wide\"\n").unwrap();
+    let out = fmt(dir.path(), &["--stdin-filepath", "notes.md", "-"], "*  a\n");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"- a\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_that_is_the_input_itself_is_never_read_to_find_its_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = "#!/usr/bin/env python3\nimport os\n";
+    for name in ["/dev/stdin", "/dev/fd/0"] {
+        for args in [
+            vec!["--stdin-filepath", name],
+            vec!["--stdin-filepath", name, "-"],
+        ] {
+            let out = fmt(dir.path(), &args, source);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        }
+        let out = rasp("lint", dir.path(), &["--stdin-filename", name, "-"], source);
+        assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("F401"),
+            "{name}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn lint_from_stdin_checks_only_the_input_and_changes_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let query = "select   a,b from t\n";
+    let script = "var a = 1;\ndebugger;\n";
+    std::fs::write(dir.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(dir.path().join("query.sql"), query).unwrap();
+    std::fs::write(dir.path().join("a.js"), script).unwrap();
+    for args in [
+        vec!["--fix", "-"],
+        vec!["--fix", "--stdin-filename", "a.py", "-"],
+        vec!["--fix", "--line-length", "90", "--stdin-filename", "a.py"],
+    ] {
+        let out = rasp("lint", dir.path(), &args, "import os\nx = 1\n");
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            "x = 1\n",
+            "{args:?}"
+        );
+    }
+    let report = dir.path().join("report.json");
+    let out = rasp(
+        "lint",
+        dir.path(),
+        &[
+            "--output-format",
+            "json",
+            "--output-file",
+            "report.json",
+            "--stdin-filename",
+            "a.py",
+            "-",
+        ],
+        "import os\n",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let report = std::fs::read_to_string(report).unwrap();
+    assert!(report.contains("F401"), "{report}");
+    assert!(!report.contains("query.sql"), "{report}");
+    assert!(!report.contains("a.js"), "{report}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("query.sql")).unwrap(),
+        query
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.js")).unwrap(),
+        script
+    );
 }

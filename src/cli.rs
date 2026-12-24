@@ -858,6 +858,7 @@ struct Setup {
     config: config::Config,
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
+    stdin: bool,
 }
 
 impl Setup {
@@ -922,6 +923,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
         config: loaded.config,
         overrides,
         unreadable,
+        stdin: false,
     })
 }
 
@@ -940,6 +942,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
         unreadable,
+        stdin: _,
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -1058,6 +1061,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
+    let ruff = match ruff {
+        Ok(python) if python.stdin => return lint_input(setup, python, to_file),
+        parsed => parsed,
+    };
     if !setup.config.files.vendored {
         oxlint::skip_vendored();
     }
@@ -1084,9 +1091,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         (Ok(ruff), Ok(script)) => (Some(ruff), Some(script)),
     };
-    refuse_other_input(ruff.as_ref())?;
     let given = match (&ruff, &script) {
-        (Some(python), _) if python.stdin => &[],
         (Some(python), _) => python.files.as_slice(),
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
@@ -1123,11 +1128,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         script = None;
     }
-    if ruff.as_ref().is_none_or(|python| !python.stdin) {
-        let (has_python, has_scripts) = languages(&lint_targets(&setup));
-        if !has_python && !has_scripts && !external_files(&setup)?.is_empty() {
-            return finish_lint(setup, None, None, to_file);
-        }
+    let (has_python, has_scripts) = languages(&lint_targets(&setup));
+    if !has_python && !has_scripts && !external_files(&setup)?.is_empty() {
+        return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
@@ -1138,24 +1141,29 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let (has_python, has_scripts) = languages(&targets);
         if !has_scripts {
             script = None;
-        } else if !has_python && ruff.as_ref().is_some_and(|python| !python.stdin) {
+        } else if !has_python && ruff.is_some() {
             return finish_lint(setup, None, script, to_file);
         }
     }
     finish_lint(setup, ruff, script, to_file)
 }
 
-fn refuse_other_input(ruff: Option<&python::Invocation>) -> Result<()> {
-    if let Some(path) = ruff
-        .and_then(|python| python.stdin_name.as_deref())
-        .filter(|path| !is_python_input(path, python::Mode::Check))
+fn lint_input(
+    mut setup: Setup,
+    python: python::Invocation,
+    to_file: Option<(PathBuf, Format)>,
+) -> Result<ExitCode> {
+    if let Some(path) = &python.stdin_name
+        && !is_python_input(path, python::Mode::Check)
+        && is_other_language(path)
     {
         bail!(
             "{} was not checked: rasp lint reads only Python from stdin",
             path.display()
         );
     }
-    Ok(())
+    setup.stdin = true;
+    finish_lint(setup, Some(python), None, to_file)
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
@@ -1209,6 +1217,12 @@ struct Scan {
 }
 
 fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
+    if setup.stdin {
+        return Ok(Scan {
+            external: Vec::new(),
+            checked: 1,
+        });
+    }
     let only = selection(
         &setup.root,
         setup.extras.staged,
@@ -2139,22 +2153,38 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
 
 fn python_targets(
     invocation: python::Invocation,
-    flags: &WebFlags,
     rest: &[OsString],
     overrides: &[String],
-) -> Option<python::Invocation> {
-    if flags.stdin_filepath.is_some() || invocation.stdin {
-        return invocation.stdin.then_some(invocation);
+) -> Result<Option<python::Invocation>> {
+    let mode = python::Mode::Format;
+    if let Some(path) = &invocation.stdin_name {
+        let python =
+            is_python_input(path, mode) || (!is_other_language(path) && invocation.maps(path)?);
+        return Ok(python.then_some(invocation));
     }
-    python_only(invocation, rest, python::Mode::Format, overrides)
+    Ok(python_only(invocation, rest, mode, overrides))
 }
 
 fn is_python_input(path: &Path, mode: python::Mode) -> bool {
+    let lower = path.with_extension(path.extension().unwrap_or_default().to_ascii_lowercase());
+    python::is_python(path) || is_python_file(&lower, mode)
+}
+
+fn is_python_file(path: &Path, mode: python::Mode) -> bool {
     python::is_python(path) || python::is_named(path, mode) || python_script(path)
 }
 
+fn is_other_language(path: &Path) -> bool {
+    oxlint::is_lintable(path)
+        || tools::linter(path).is_some()
+        || path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| fmt::Kind::detect(name).is_some())
+}
+
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() {
+    if path.extension().is_some() || path.starts_with("/dev") || !path.is_file() {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else {
@@ -2198,7 +2228,7 @@ fn python_only(
         invocation.files.iter().partition(|file| {
             (!file.exists() && !oxlint::is_lintable(file))
                 || file.is_dir()
-                || is_python_input(file, mode)
+                || is_python_file(file, mode)
         });
     if kept.is_empty() {
         return None;
@@ -2317,7 +2347,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
     if let Some(path) = &flags.stdin_filepath {
         rest.retain(|arg| arg != "-");
-        if is_python_input(path, python::Mode::Format) || python::maps(path, &rest) {
+        if cfg!(feature = "python") {
             rest.insert(0, path.as_os_str().to_owned());
             rest.insert(0, "--stdin-filename".into());
         }
@@ -2356,7 +2386,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let mut native = true;
     let mut ruff = None;
     if let Some(invocation) = prepared.invocation.take()
-        && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.overrides)
+        && let Some(invocation) = python_targets(invocation, &rest, &prepared.overrides)?
     {
         native = !invocation.stdin && invocation.range.is_none();
         if invocation.stdin {
@@ -2646,11 +2676,7 @@ fn native_report(
         discovery,
         &flags.ignore_path,
     )?;
-    if let Some(path) = flags
-        .stdin_filepath
-        .as_ref()
-        .filter(|path| !python::is_python(path))
-    {
+    if let Some(path) = flags.stdin_filepath.as_ref() {
         return format_stdin(flags, &resolver, &prepared.root, path, range, level)
             .map(Native::Stdin);
     }

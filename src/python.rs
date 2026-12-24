@@ -93,18 +93,6 @@ pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
             }))
 }
 
-pub(crate) fn maps(path: &Path, user_args: &[OsString]) -> bool {
-    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-        return false;
-    };
-    !user_args.is_empty()
-        && matches(Mode::Format, user_args, &[]).is_ok_and(|matches| {
-            matches
-                .subcommand_matches(Mode::Format.subcommand())
-                .is_some_and(|sub| mapped_extensions(sub).iter().any(|known| known == ext))
-        })
-}
-
 fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
     sub.get_raw("extension")
         .into_iter()
@@ -607,17 +595,40 @@ fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
     args
 }
 
-fn discover<T>(
+fn format_command(
     format_args: &[OsString],
     overrides: &[String],
-    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
-) -> Result<T> {
+) -> Result<(ruff::args::FormatArguments, ruff::args::ConfigArguments)> {
     let matches = matches(Mode::Format, format_args, overrides)?;
     let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
     let sub = matches
         .subcommand_matches(Mode::Format.subcommand())
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
-    let (cli, config) = ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)?;
+    ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)
+}
+
+impl Invocation {
+    pub(crate) fn maps(&self, path: &Path) -> Result<bool> {
+        let (_, config) = format_command(&self.user_args, &self.overrides)?;
+        let project = ruff::resolve::resolve(&config, Some(path))?;
+        Ok(path.extension().is_some_and(|ext| {
+            project
+                .project
+                .settings
+                .formatter
+                .extension
+                .extensions()
+                .any(|known| ext == known.as_str())
+        }))
+    }
+}
+
+fn discover<T>(
+    format_args: &[OsString],
+    overrides: &[String],
+    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
+) -> Result<T> {
+    let (cli, config) = format_command(format_args, overrides)?;
     let root = ruff::resolve::resolve(&config, None)?;
     let roots = if cli.files.is_empty() {
         vec![PathBuf::from(".")]

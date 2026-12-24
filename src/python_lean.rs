@@ -89,10 +89,6 @@ pub(crate) fn is_python(_: &Path) -> bool {
     false
 }
 
-pub(crate) const fn maps(_: &Path, _: &[OsString]) -> bool {
-    false
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct Unreadable {
     pub(crate) holds_python: bool,
@@ -146,6 +142,10 @@ pub(crate) fn run_here(_: Invocation) -> Result<u8> {
 }
 
 impl Invocation {
+    pub(crate) const fn maps(&self, _: &Path) -> Result<bool> {
+        Ok(false)
+    }
+
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         Ok(Self {
             user_args: user_args.to_vec(),

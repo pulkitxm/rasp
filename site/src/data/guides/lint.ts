@@ -157,7 +157,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--stdin-filename <PATH>",
-              text: "Lint Python from stdin as if it lived at `PATH`. A path of another language is an error, because only Python can be linted from stdin.",
+              text: "Lint Python from stdin as if it lived at `PATH`. No other file is linted or changed. A path of another language is an error, because only Python can be linted from stdin.",
             },
           ],
         },
