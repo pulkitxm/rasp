@@ -291,7 +291,8 @@ fn a_file_that_nothing_reads_fails_the_lint_of_the_whole_project() {
         let output = rasp(dir.path(), args);
         assert!(!output.status.success(), "{args:?}: {output:?}");
     }
-    assert!(rasp(dir.path(), &["lint", "--exit-zero"]).status.success());
+    let forgiven = rasp(dir.path(), &["lint", "--exit-zero"]);
+    assert_eq!(forgiven.status.code(), Some(2), "{forgiven:?}");
 }
 
 #[test]
