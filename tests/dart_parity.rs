@@ -1104,3 +1104,24 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
         std::fs::write(root.join("rasp.toml"), "").unwrap();
     }
 }
+
+#[test]
+fn lint_skips_hidden_folders_as_dart_analyze_does_when_a_package_holds_another() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    let wrong = "void main() {\n  int count = 'x';\n}\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", pubspec),
+        ("lib/a.dart", wrong),
+        (".hidden/build/entry.dart", wrong),
+        ("sub/pubspec.yaml", pubspec),
+        ("sub/lib/b.dart", wrong),
+        ("sub/.hidden/entry.dart", wrong),
+    ]);
+    let want = analyze_findings(&dart, &root);
+    assert!(want.iter().any(|found| found.0 == "lib/a.dart"), "{want:?}");
+    assert!(want.iter().all(|found| !found.0.contains(".hidden")));
+    assert_eq!(rasp_findings(&root, &dart), want);
+}

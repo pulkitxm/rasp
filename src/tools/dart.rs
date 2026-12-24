@@ -372,6 +372,14 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn is_hidden_in(package: &Path, file: &Path) -> bool {
+    file.strip_prefix(package).is_ok_and(|inside| {
+        inside
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
 fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
     let holds_another = |dir: &Path| {
         packages
@@ -410,7 +418,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     }
     let all: BTreeSet<&Path> = packages.iter().map(PathBuf::as_path).collect();
     let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    for (file, package) in files.iter().zip(&packages) {
+    let shown = files
+        .iter()
+        .zip(&packages)
+        .filter(|(file, package)| !is_hidden_in(package, file));
+    for (file, package) in shown {
         *targets.entry(own_part(&all, package, file)).or_default() += 1;
     }
     let mut found = Vec::new();
