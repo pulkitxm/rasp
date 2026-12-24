@@ -19,7 +19,7 @@ pub(crate) fn end_of(child: &mut Child, most_work: Duration) -> Result<ExitStatu
     let mut before = None;
     let mut idle = 0;
     loop {
-        if let Some(status) = child.try_wait().unwrap() {
+        if let Some(status) = status_of(child) {
             return Ok(status);
         }
         if looked.elapsed() >= LOOK_EVERY {
@@ -42,6 +42,10 @@ pub(crate) fn end_of(child: &mut Child, most_work: Duration) -> Result<ExitStatu
     }
 }
 
+fn status_of(child: &mut Child) -> Option<ExitStatus> {
+    child.try_wait().unwrap_or_else(|error| panic!("{error}"))
+}
+
 fn family_of(system: &mut System, first: Pid) -> BTreeSet<Pid> {
     _ = system.refresh_processes_specifics(
         ProcessesToUpdate::All,
@@ -51,14 +55,13 @@ fn family_of(system: &mut System, first: Pid) -> BTreeSet<Pid> {
     let mut family = BTreeSet::from([first]);
     loop {
         let known = family.len();
-        for (pid, process) in system.processes() {
-            if process
-                .parent()
-                .is_some_and(|parent| family.contains(&parent))
-            {
-                _ = family.insert(*pid);
-            }
-        }
+        let children: Vec<Pid> = system
+            .processes()
+            .iter()
+            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .map(|(pid, _)| *pid)
+            .collect();
+        family.extend(children);
         if family.len() == known {
             return family;
         }
