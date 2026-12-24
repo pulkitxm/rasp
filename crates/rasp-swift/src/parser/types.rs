@@ -50,14 +50,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_function_type_after_parameters(&mut self, input: Raw<'a>) -> PResult<Raw<'a>> {
-        if input.kind != SyntaxKind::TupleType {
+        let (SyntaxKind::TupleType, &[left_paren, elements, right_paren]) =
+            (input.kind, input.children())
+        else {
             return self.error("the parameters of a function type need parentheses");
-        }
+        };
         let effect_specifiers = self.parse_type_effect_specifiers()?;
         let return_clause = self.parse_function_return_clause(false)?;
-        let &[left_paren, elements, right_paren] = input.children() else {
-            unreachable!("a tuple type has three children")
-        };
         Ok(self.layout(
             SyntaxKind::FunctionType,
             &[

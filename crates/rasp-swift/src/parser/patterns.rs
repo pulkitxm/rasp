@@ -116,8 +116,9 @@ impl<'a> Parser<'a> {
             ));
         }
         let expression = self.parse_sequence_expression(ExprFlavor::StmtCondition, context)?;
-        if expression.kind == SyntaxKind::PatternExpr {
-            return Ok(expression.children()[0].expect("a pattern expression has a pattern"));
+        if let (SyntaxKind::PatternExpr, [Some(pattern)]) = (expression.kind, expression.children())
+        {
+            return Ok(pattern);
         }
         Ok(self.layout(SyntaxKind::ExpressionPattern, &[Some(expression)]))
     }

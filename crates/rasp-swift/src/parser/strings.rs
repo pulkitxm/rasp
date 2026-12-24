@@ -60,7 +60,7 @@ impl<'a> Parser<'a> {
             "string literal",
         )?;
         let segments = self.parse_string_segments(opening_pounds, opening_quote)?;
-        let quote_kind = token_of(opening_quote).kind;
+        let quote_kind = self.token_of(opening_quote)?.kind;
         let closing_quote =
             self.expect_without_leading_trivia(quote_kind, "end of string literal")?;
         let closing_pounds =
@@ -115,7 +115,7 @@ impl<'a> Parser<'a> {
         let expressions =
             self.parse_argument_list_elements(PatternContext::None, ExprFlavor::Basic, true)?;
         if self.at_start_of_line()
-            && token_of(opening_quote).kind != TokenKind::MultilineStringQuote
+            && self.token_of(opening_quote)?.kind != TokenKind::MultilineStringQuote
         {
             return self.expected("')' in string interpolation");
         }
@@ -144,7 +144,8 @@ impl<'a> Parser<'a> {
         {
             segments.push(self.layout(SyntaxKind::StringSegment, &[Some(content)]));
         }
-        let closing_quote = self.expect(token_of(opening_quote).kind, "end of string literal")?;
+        let quote_kind = self.token_of(opening_quote)?.kind;
+        let closing_quote = self.expect(quote_kind, "end of string literal")?;
         if self.at(TokenKind::RawStringPoundDelimiter) {
             return self.error("a raw string literal is not allowed here");
         }
@@ -167,7 +168,7 @@ impl<'a> Parser<'a> {
         quotes: Quotes<'a>,
         segments: Vec<Raw<'a>>,
     ) -> PResult<(Vec<Raw<'a>>, Raw<'a>)> {
-        let opening = token_of(quotes.opening);
+        let opening = self.token_of(quotes.opening)?;
         if opening.kind != TokenKind::MultilineStringQuote {
             return Ok((segments, quotes.closing));
         }
@@ -190,7 +191,7 @@ impl<'a> Parser<'a> {
         };
         self.reclassify_newline_of_last_segment(is_raw, &mut segments)?;
         self.post_process_middle_segments(&mut segments, indentation)?;
-        let closing_quote = *token_of(closing_quote);
+        let closing_quote = *self.token_of(closing_quote)?;
         let closing_quote = self.arena.raw_token(RawToken {
             leading: parse_trivia(self.arena, indentation, true),
             ..closing_quote
@@ -227,6 +228,10 @@ impl<'a> Parser<'a> {
             ..content
         });
         Ok(())
+    }
+
+    fn token_of(&self, raw: Raw<'a>) -> PResult<&'a RawToken<'a>> {
+        raw.token().map_or_else(|| self.expected("a token"), Ok)
     }
 
     fn string_segment(&self, content: RawToken<'a>) -> Raw<'a> {
@@ -268,19 +273,15 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn token_of<'a>(raw: Raw<'a>) -> &'a RawToken<'a> {
-    raw.token().expect("the node is a token")
-}
-
-fn token_text<'a>(raw: Raw<'a>) -> &'a str {
-    token_of(raw).text
+fn token_text<'a>(raw: Raw<'a>) -> Option<&'a str> {
+    raw.token().map(|token| token.text)
 }
 
 fn string_segment_content<'a>(segment: Raw<'a>) -> Option<RawToken<'a>> {
     if segment.kind != SyntaxKind::StringSegment {
         return None;
     }
-    segment.children()[0]?.token().copied()
+    (*segment.children().first()?)?.token().copied()
 }
 
 fn indentation_of_closing_quote(last_segment: Raw<'_>) -> Option<&str> {
@@ -323,6 +324,6 @@ fn has_sufficient_indentation(node: Raw<'_>, indentation: &str) -> bool {
         return true;
     }
     let leading = trivia_text(token.leading);
-    let line_start = leading.rfind(['\n', '\r']).map_or(0, |index| index + 1);
-    leading[line_start..].starts_with(indentation)
+    let last_line = leading.rsplit(['\n', '\r']).next();
+    last_line.is_some_and(|line| line.starts_with(indentation))
 }

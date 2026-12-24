@@ -30,7 +30,9 @@ impl SpecSet for OperatorLike {
 impl<'a> Parser<'a> {
     fn operator_fixity(&self, attrs: DeclAttributes<'a>) -> PResult<Raw<'a>> {
         let fixity = match attrs.modifiers.children() {
-            [Some(modifier)] if attrs.attributes.children().is_empty() => modifier.children()[0],
+            [Some(modifier)] if attrs.attributes.children().is_empty() => {
+                modifier.children().first().copied().flatten()
+            }
             _ => None,
         };
         fixity

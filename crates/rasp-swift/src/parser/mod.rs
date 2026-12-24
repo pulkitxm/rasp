@@ -40,6 +40,7 @@ const MAXIMUM_NESTING_LEVEL: usize = 256;
 const MAXIMUM_RECURSION: usize = 1000;
 const MAXIMUM_TREE_DEPTH: u32 = 5000;
 const NESTED_TOO_DEEPLY: &str = "structure nesting level exceeded maximum";
+pub const INCOMPLETE_TREE: &str = "the syntax tree is not complete";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -268,7 +269,7 @@ impl<'a> Parser<'a> {
             kind,
             keyword: None,
             present: true,
-            text: &lexeme.text()[..prefix.len()],
+            text: lexeme.text().get(..prefix.len()).unwrap_or(lexeme.text()),
             leading: parse_trivia(self.arena, lexeme.leading_text(), true),
             trailing: &[],
         });

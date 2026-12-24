@@ -3,7 +3,10 @@ use super::look::LoopProgress;
 use super::modifiers::DECLARATION_MODIFIERS;
 use super::recovery::TokenPrecedence;
 use super::validate::{contains_editor_placeholder, validate};
-use super::{LanguageMode, MAXIMUM_TREE_DEPTH, NESTED_TOO_DEEPLY, PResult, Parser};
+use super::{
+    INCOMPLETE_TREE, LanguageMode, MAXIMUM_TREE_DEPTH, NESTED_TOO_DEEPLY, PResult, ParseError,
+    Parser,
+};
 use crate::arena::Arena;
 use crate::syntax::{Keyword, Raw, RawToken, SourceFileSyntax, SyntaxKind, SyntaxNode, TokenKind};
 
@@ -12,7 +15,7 @@ pub fn parse_source_file<'a>(
     source: &'a str,
     language_mode: LanguageMode,
 ) -> PResult<SourceFileSyntax<'a>> {
-    finished(arena, Parser::new(arena, source, language_mode))
+    finished(arena, source, Parser::new(arena, source, language_mode))
 }
 
 pub fn parse_source_file_despite_warnings<'a>(
@@ -21,12 +24,22 @@ pub fn parse_source_file_despite_warnings<'a>(
     language_mode: LanguageMode,
 ) -> PResult<SourceFileSyntax<'a>> {
     let parser = Parser::new(arena, source, language_mode);
-    finished(arena, parser.ignoring_warnings())
+    finished(arena, source, parser.ignoring_warnings())
 }
 
-fn finished<'a>(arena: &'a Arena, mut parser: Parser<'a>) -> PResult<SourceFileSyntax<'a>> {
+fn finished<'a>(
+    arena: &'a Arena,
+    source: &str,
+    mut parser: Parser<'a>,
+) -> PResult<SourceFileSyntax<'a>> {
     let source_file = parser.parse_source_file()?;
     parser.finish()?;
+    if arena.has_broken_tree() || source_file.byte_len as usize != source.len() {
+        return Err(ParseError {
+            offset: 0,
+            message: INCOMPLETE_TREE.to_owned(),
+        });
+    }
     let source_file = SourceFileSyntax::cast_unchecked(arena.root(source_file));
     validate(source_file)?;
     Ok(source_file)
@@ -171,17 +184,13 @@ impl<'a> Parser<'a> {
 
     fn parse_statement_item(&mut self) -> PResult<Raw<'a>> {
         let statement = self.parse_statement()?;
-        let expression = (statement.kind == SyntaxKind::ExpressionStmt)
-            .then(|| statement.children()[0])
-            .flatten()
-            .filter(|expression| {
-                matches!(
+        match (statement.kind, statement.children()) {
+            (SyntaxKind::ExpressionStmt, [Some(expression)])
+                if matches!(
                     expression.kind,
                     SyntaxKind::DoExpr | SyntaxKind::IfExpr | SyntaxKind::SwitchExpr
-                )
-            });
-        match expression {
-            Some(expression) if self.at(Keyword::As) => {
+                ) && self.at(Keyword::As) =>
+            {
                 let (operator, right) = self.parse_unresolved_as_expr(Keyword::As.into())?;
                 let elements =
                     self.collection(SyntaxKind::ExprList, &[expression, operator, right]);

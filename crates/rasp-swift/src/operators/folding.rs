@@ -1,10 +1,8 @@
 use super::table::{Associativity, PrecedenceGroup, infix_precedence_group};
 use crate::arena::Arena;
 use crate::syntax::{
-    AsExprSyntax, AwaitExprSyntax, BinaryOperatorExprSyntax, InfixOperatorExprSyntax, IsExprSyntax,
-    Kinds, Raw, SequenceExprSyntax, Syntax, SyntaxKind, TernaryExprSyntax, TryExprSyntax,
-    TypeExprSyntax, UnresolvedAsExprSyntax, UnresolvedIsExprSyntax, UnresolvedTernaryExprSyntax,
-    UnsafeExprSyntax,
+    AwaitExprSyntax, BinaryOperatorExprSyntax, Kinds, Raw, SequenceExprSyntax, Syntax, SyntaxKind,
+    TryExprSyntax, TypeExprSyntax, UnsafeExprSyntax,
 };
 
 pub fn fold_all(node: Syntax<'_>) -> Syntax<'_> {
@@ -47,44 +45,49 @@ impl<'a> SequenceFolder<'a> {
             let Some(child) = child else { continue };
             let folded = self.visit(child);
             if !std::ptr::eq(folded, *child) {
-                layout.get_or_insert_with(|| node.children().to_vec())[index] = Some(folded);
+                let layout = layout.get_or_insert_with(|| node.children().to_vec());
+                self.arena.set_child(layout, index, Some(folded));
             }
         }
         let node = layout.map_or(node, |children| self.arena.raw_layout(node.kind, &children));
         if node.kind == SyntaxKind::SequenceExpr {
-            self.fold_single(node)
+            self.fold_single(node).unwrap_or_else(|| {
+                self.arena.report_broken_tree();
+                node
+            })
         } else {
             node
         }
     }
 
-    fn fold_single(&self, sequence: Raw<'a>) -> Raw<'a> {
-        let elements: Vec<_> = required(sequence, SequenceExprSyntax::ELEMENTS)
+    fn fold_single(&self, sequence: Raw<'a>) -> Option<Raw<'a>> {
+        let elements: Vec<_> = required(sequence, SequenceExprSyntax::ELEMENTS)?
             .children()
             .iter()
-            .map(|element| element.expect("a list has no empty slots"))
-            .collect();
+            .copied()
+            .collect::<Option<_>>()?;
         let bound = PrecedenceBound {
             group: None,
             is_strict: false,
         };
-        self.fold(elements[0], &mut &elements[1..], bound)
+        let (first, mut rest) = elements.split_first()?;
+        self.fold(first, &mut rest, bound)
     }
 
-    fn fold(&self, lhs: Raw<'a>, rest: &mut &[Raw<'a>], bound: PrecedenceBound) -> Raw<'a> {
+    fn fold(&self, lhs: Raw<'a>, rest: &mut &[Raw<'a>], bound: PrecedenceBound) -> Option<Raw<'a>> {
         let mut lhs = lhs;
         let Some((mut op1, mut op1_group)) = next_operator(rest, bound) else {
-            return lhs;
+            return Some(lhs);
         };
-        let mut rhs = take_first(rest);
+        let mut rhs = take_first(rest)?;
         while let Some(op2) = rest.first().copied() {
             if is_unresolved_explicit_cast(op1) {
-                lhs = self.make_binary_operation_expr(lhs, op1, rhs);
+                lhs = self.make_binary_operation_expr(lhs, op1, rhs)?;
                 let Some(next) = next_operator(rest, bound) else {
-                    return lhs;
+                    return Some(lhs);
                 };
                 (op1, op1_group) = next;
-                rhs = take_first(rest);
+                rhs = take_first(rest)?;
                 continue;
             }
             let op2_group = lookup_precedence(op2);
@@ -93,28 +96,28 @@ impl<'a> SequenceFolder<'a> {
             }
             match associativity(op1_group, op2_group) {
                 Associativity::Left => {
-                    lhs = self.make_binary_operation_expr(lhs, op1, rhs);
-                    (op1, op1_group) = (take_first(rest), op2_group);
-                    rhs = take_first(rest);
+                    lhs = self.make_binary_operation_expr(lhs, op1, rhs)?;
+                    (op1, op1_group) = (take_first(rest)?, op2_group);
+                    rhs = take_first(rest)?;
                 }
                 Associativity::Right if op1_group != op2_group => {
                     let bound = PrecedenceBound {
                         group: op1_group,
                         is_strict: true,
                     };
-                    rhs = self.fold(rhs, rest, bound);
+                    rhs = self.fold(rhs, rest, bound)?;
                 }
                 Associativity::Right => {
                     let rhs_bound = PrecedenceBound {
                         group: op1_group,
                         is_strict: false,
                     };
-                    rhs = self.fold(rhs, rest, rhs_bound);
-                    lhs = self.make_binary_operation_expr(lhs, op1, rhs);
+                    rhs = self.fold(rhs, rest, rhs_bound)?;
+                    lhs = self.make_binary_operation_expr(lhs, op1, rhs)?;
                     return self.fold(lhs, rest, bound);
                 }
                 Associativity::None => {
-                    lhs = self.make_binary_operation_expr(lhs, op1, rhs);
+                    lhs = self.make_binary_operation_expr(lhs, op1, rhs)?;
                     return self.fold(lhs, rest, bound);
                 }
             }
@@ -122,7 +125,12 @@ impl<'a> SequenceFolder<'a> {
         self.make_binary_operation_expr(lhs, op1, rhs)
     }
 
-    fn make_binary_operation_expr(&self, lhs: Raw<'a>, op: Raw<'a>, rhs: Raw<'a>) -> Raw<'a> {
+    fn make_binary_operation_expr(
+        &self,
+        lhs: Raw<'a>,
+        op: Raw<'a>,
+        rhs: Raw<'a>,
+    ) -> Option<Raw<'a>> {
         let hoisted = match lhs.kind {
             SyntaxKind::TryExpr => Some(TryExprSyntax::EXPRESSION),
             SyntaxKind::AwaitExpr => Some(AwaitExprSyntax::EXPRESSION),
@@ -130,72 +138,57 @@ impl<'a> SequenceFolder<'a> {
             _ => None,
         };
         if let Some(index) = hoisted {
-            let expression = self.make_binary_operation_expr(required(lhs, index), op, rhs);
+            let expression = self.make_binary_operation_expr(required(lhs, index)?, op, rhs)?;
             let mut children = lhs.children().to_vec();
-            children[index] = Some(expression);
-            return self.arena.raw_layout(lhs.kind, &children);
+            self.arena.set_child(&mut children, index, Some(expression));
+            return Some(self.arena.raw_layout(lhs.kind, &children));
         }
-        match op.kind {
+        Some(match op.kind {
             SyntaxKind::UnresolvedTernaryExpr => {
-                let mut children = [None; TernaryExprSyntax::ELSE_EXPRESSION + 1];
-                children[TernaryExprSyntax::CONDITION] = Some(lhs);
-                children[TernaryExprSyntax::QUESTION_MARK] =
-                    op.children()[UnresolvedTernaryExprSyntax::QUESTION_MARK];
-                children[TernaryExprSyntax::THEN_EXPRESSION] =
-                    op.children()[UnresolvedTernaryExprSyntax::THEN_EXPRESSION];
-                children[TernaryExprSyntax::COLON] =
-                    op.children()[UnresolvedTernaryExprSyntax::COLON];
-                children[TernaryExprSyntax::ELSE_EXPRESSION] = Some(rhs);
-                self.arena.raw_layout(SyntaxKind::TernaryExpr, &children)
+                let &[question_mark, then_expression, colon] = op.children() else {
+                    return None;
+                };
+                self.arena.raw_layout(
+                    SyntaxKind::TernaryExpr,
+                    &[Some(lhs), question_mark, then_expression, colon, Some(rhs)],
+                )
             }
             SyntaxKind::UnresolvedIsExpr => {
-                let mut children = [None; IsExprSyntax::TYPE + 1];
-                children[IsExprSyntax::EXPRESSION] = Some(lhs);
-                children[IsExprSyntax::IS_KEYWORD] =
-                    op.children()[UnresolvedIsExprSyntax::IS_KEYWORD];
-                children[IsExprSyntax::TYPE] = Some(cast_type(rhs));
+                let &[is_keyword] = op.children() else {
+                    return None;
+                };
+                let children = [Some(lhs), is_keyword, Some(cast_type(rhs)?)];
                 self.arena.raw_layout(SyntaxKind::IsExpr, &children)
             }
             SyntaxKind::UnresolvedAsExpr => {
-                let mut children = [None; AsExprSyntax::TYPE + 1];
-                children[AsExprSyntax::EXPRESSION] = Some(lhs);
-                children[AsExprSyntax::AS_KEYWORD] =
-                    op.children()[UnresolvedAsExprSyntax::AS_KEYWORD];
-                children[AsExprSyntax::QUESTION_OR_EXCLAMATION_MARK] =
-                    op.children()[UnresolvedAsExprSyntax::QUESTION_OR_EXCLAMATION_MARK];
-                children[AsExprSyntax::TYPE] = Some(cast_type(rhs));
+                let &[as_keyword, mark] = op.children() else {
+                    return None;
+                };
+                let children = [Some(lhs), as_keyword, mark, Some(cast_type(rhs)?)];
                 self.arena.raw_layout(SyntaxKind::AsExpr, &children)
             }
-            _ => {
-                let mut children = [None; InfixOperatorExprSyntax::RIGHT_OPERAND + 1];
-                children[InfixOperatorExprSyntax::LEFT_OPERAND] = Some(lhs);
-                children[InfixOperatorExprSyntax::OPERATOR] = Some(op);
-                children[InfixOperatorExprSyntax::RIGHT_OPERAND] = Some(rhs);
-                self.arena
-                    .raw_layout(SyntaxKind::InfixOperatorExpr, &children)
-            }
-        }
+            _ => self.arena.raw_layout(
+                SyntaxKind::InfixOperatorExpr,
+                &[Some(lhs), Some(op), Some(rhs)],
+            ),
+        })
     }
 }
 
-fn required(node: Raw<'_>, index: usize) -> Raw<'_> {
-    node.children()[index].expect("the parser fills required children")
+fn required(node: Raw<'_>, index: usize) -> Option<Raw<'_>> {
+    node.children().get(index).copied().flatten()
 }
 
-fn cast_type(rhs: Raw<'_>) -> Raw<'_> {
-    assert!(
-        rhs.kind == SyntaxKind::TypeExpr,
-        "the right side of a cast is a type expression"
-    );
-    required(rhs, TypeExprSyntax::TYPE)
+fn cast_type(rhs: Raw<'_>) -> Option<Raw<'_>> {
+    (rhs.kind == SyntaxKind::TypeExpr)
+        .then(|| required(rhs, TypeExprSyntax::TYPE))
+        .flatten()
 }
 
-fn take_first<'a>(rest: &mut &[Raw<'a>]) -> Raw<'a> {
-    let (first, others) = rest
-        .split_first()
-        .expect("every operator of a sequence has a right operand");
+fn take_first<'a>(rest: &mut &[Raw<'a>]) -> Option<Raw<'a>> {
+    let (first, others) = rest.split_first()?;
     *rest = others;
-    first
+    Some(first)
 }
 
 fn next_operator<'a>(
@@ -204,9 +197,10 @@ fn next_operator<'a>(
 ) -> Option<(Raw<'a>, Option<PrecedenceGroup>)> {
     let op = rest.first().copied()?;
     let group = lookup_precedence(op);
-    bound
-        .should_consider_operator(group)
-        .then(|| (take_first(rest), group))
+    if !bound.should_consider_operator(group) {
+        return None;
+    }
+    Some((take_first(rest)?, group))
 }
 
 const fn is_unresolved_explicit_cast(op: Raw<'_>) -> bool {
@@ -219,7 +213,7 @@ const fn is_unresolved_explicit_cast(op: Raw<'_>) -> bool {
 fn lookup_precedence(op: Raw<'_>) -> Option<PrecedenceGroup> {
     match op.kind {
         SyntaxKind::BinaryOperatorExpr => {
-            let operator = required(op, BinaryOperatorExprSyntax::OPERATOR).token()?;
+            let operator = required(op, BinaryOperatorExprSyntax::OPERATOR)?.token()?;
             infix_precedence_group(operator.text)
         }
         SyntaxKind::UnresolvedTernaryExpr => Some(PrecedenceGroup::Ternary),
