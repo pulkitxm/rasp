@@ -217,8 +217,8 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
         _ => c.is_ascii_whitespace(),
     };
     if text.trim_matches(blank).is_empty() {
-        let mark = matches!(language, Language::Html(_)) && text.starts_with('\u{feff}');
-        return Ok(mark.then(|| '\u{feff}'.to_string()).unwrap_or_default());
+        let has_a_mark = matches!(language, Language::Html(_)) && text.starts_with('\u{feff}');
+        return Ok(if has_a_mark { "\u{feff}" } else { "" }.to_owned());
     }
     let allocator = Allocator::default();
     let session = || session(settings, &allocator);

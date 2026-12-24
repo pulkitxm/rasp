@@ -199,7 +199,6 @@ fn tag_end(text: &str, start: usize) -> Option<usize> {
         let opens_text = depth > 0 || before == b'=';
         match (quote, byte) {
             (Some(open), _) if open == byte => quote = None,
-            (Some(_), _) => {}
             (None, b'"' | b'\'' | b'`') if opens_text => quote = Some(byte),
             (None, b'{') => depth += 1,
             (None, b'}') => depth = depth.saturating_sub(1),

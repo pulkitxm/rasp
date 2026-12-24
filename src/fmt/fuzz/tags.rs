@@ -1382,7 +1382,7 @@ fn comments_last(text: &str) -> String {
     while let Some((before, comment)) = rest.split_once("/*") {
         if let Some(line) = before
             .find("//")
-            .or(before.ends_with('/').then_some(before.len()))
+            .or_else(|| before.ends_with('/').then_some(before.len()))
         {
             let end = rest[line..].find('\n').map_or(rest.len(), |end| line + end);
             code.push_str(&rest[..end]);
@@ -1471,10 +1471,10 @@ fn check(before: &str, after: &str, dialect: Dialect) -> Result<bool, String> {
         (Read::Units(before, gaps), Read::Units(after, gaps_after)) => {
             let compared = first_difference(&before, &after)?;
             let lost = gaps.iter().zip(&gaps_after).position(|(a, b)| *a && !*b);
-            match lost.filter(|_| gaps.len() == gaps_after.len()) {
-                Some(at) => Err(format!("the gap {at} beside an inline element was lost")),
-                None => Ok(compared && gaps.len() == gaps_after.len()),
-            }
+            let same = gaps.len() == gaps_after.len();
+            lost.filter(|_| same).map_or(Ok(compared && same), |at| {
+                Err(format!("the gap {at} beside an inline element was lost"))
+            })
         }
         (Read::Rejected, _) => Ok(false),
         _ => sorted_markup(before, after).map(|_| false),
@@ -1534,7 +1534,10 @@ pub(super) fn svelte(before: &str, after: &str) -> Result<bool, String> {
 #[test]
 fn a_lost_gap_beside_an_inline_element_of_astro_is_found() {
     let page = "<a>x</a>\n|\n<a>y</a>\n";
-    assert!(astro(page, "<a>x</a>|<a>y</a>\n").is_err());
+    assert_eq!(
+        astro(page, "<a>x</a>|<a>y</a>\n"),
+        Err("the gap 0 beside an inline element was lost".to_owned())
+    );
     assert_eq!(astro(page, page), Ok(true));
     assert_eq!(astro("<a>x</a><a>y</a>", "<a>x</a>\n<a>y</a>\n"), Ok(true));
 }
