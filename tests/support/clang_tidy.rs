@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,11 +38,21 @@ impl Linted {
 }
 
 pub(crate) fn lint(root: &Path, args: &[&str], cache: Option<&Path>) -> Linted {
+    lint_with(root, args, cache, &[])
+}
+
+pub(crate) fn lint_with(
+    root: &Path,
+    args: &[&str],
+    cache: Option<&Path>,
+    env: &[(&str, &OsStr)],
+) -> Linted {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["lint", "--output-format", "json"])
         .args(args)
         .current_dir(root)
+        .envs(env.iter().copied())
         .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(cache) => command
