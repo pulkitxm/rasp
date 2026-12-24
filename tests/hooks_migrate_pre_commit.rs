@@ -118,6 +118,23 @@ fn hooks_that_rasp_would_run_in_another_way_stay_with_pre_commit() {
             remote("{id: ruff-check, args: [--config, tools/ruff.toml]}"),
         ),
         ("flake8", remote("{id: flake8, args: ['--ignore=E501']}")),
+        ("black", remote("{id: black, language: system}")),
+        (
+            "wide",
+            local("{id: wide, name: x, entry: \"grep -LE 'x{2} y'\", language: system}"),
+        ),
+        (
+            "named",
+            local("{id: named, name: x, entry: tool, args: ['{files}'], language: system}"),
+        ),
+        (
+            "tidy",
+            local("{id: tidy, name: x, entry: echo a && rm b, language: system}"),
+        ),
+        (
+            "home",
+            local("{id: home, name: x, entry: 'echo \"$HOME\"', language: system}"),
+        ),
         ("codespell", remote("{id: codespell, args: [-L, word]}")),
         (
             "mixed-line-ending",
@@ -381,6 +398,20 @@ fn an_entry_or_a_plugin_of_a_known_hook_keeps_it_with_pre_commit() {
     }
     let own = remote("{ id: prettier, additional_dependencies: ['prettier@3.1.0'] }");
     assert_eq!(run_of(&own, "pre-commit"), ["rasp fmt {files}"]);
+}
+
+#[test]
+fn a_commit_message_hook_with_a_script_of_its_own_still_runs_it() {
+    let own = "{ id: commitlint, entry: ./my-lint.sh, language: script }";
+    let run = run_of(&remote(own), "commit-msg");
+    assert_eq!(
+        run,
+        ["pre-commit run commitlint --hook-stage commit-msg --commit-msg-filename {1}"]
+    );
+    let known = "{ id: commitlint, additional_dependencies: ['@commitlint/config-conventional'] }";
+    let dir = staged(&remote(known), &[]);
+    let config = std::fs::read_to_string(dir.path().join("rasp.toml")).unwrap();
+    assert!(config.contains("conventional = true"), "{config}");
 }
 
 #[test]
@@ -748,4 +779,51 @@ fn the_shebang_key_takes_one_name_and_is_listed() {
     let json = in_repo(dir.path(), rasp, &["hooks", "list", "--json"]);
     let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(json["hooks"][0]["commands"][0]["shebang"][0], "python");
+}
+
+#[test]
+fn an_entry_that_a_shell_reads_the_same_way_is_migrated() {
+    for (entry, run) in [
+        ("cargo test --all", "cargo test --all {files}"),
+        (
+            "bash -c 'a && b \"$@\"' --",
+            "bash -c 'a && b \"$@\"' -- {files}",
+        ),
+        ("tool --name \"a b\"", "tool --name \"a b\" {files}"),
+    ] {
+        let hook = format!(
+            "id: t\n        name: t\n        language: system\n        entry: {}",
+            serde_json::to_string(entry).unwrap()
+        );
+        let (commands, text) = migrated(&local(&hook));
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+    }
+}
+
+#[test]
+fn a_script_is_run_from_the_root_of_the_repository() {
+    for (language, entry, run) in [
+        ("script", "run.sh --a", "./run.sh --a {files}"),
+        ("script", "tools/run.sh", "tools/run.sh {files}"),
+        ("system", "run --a", "run --a {files}"),
+    ] {
+        let hook =
+            format!("id: t\n        name: t\n        language: {language}\n        entry: {entry}");
+        let (commands, text) = migrated(&local(&hook));
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+    }
+}
+
+#[test]
+fn prettier_with_a_plugin_stays_with_pre_commit() {
+    for (dependencies, stays) in [
+        ("[prettier@3]", false),
+        ("[prettier@3, prettier-plugin-svelte]", true),
+        ("['@prettier/plugin-xml@3']", true),
+    ] {
+        let hook = format!("id: prettier\n        additional_dependencies: {dependencies}");
+        let (commands, text) = migrated(&remote(&hook));
+        let run = commands[0]["run"].as_str().unwrap();
+        assert_eq!(run.starts_with("pre-commit run"), stays, "{text}");
+    }
 }

@@ -1108,7 +1108,8 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 local_entry(spec, &id, &args, pass_filenames).map(Mapped::Command)
             } else {
                 known_pre_commit(&id, &args).filter(|mapped| {
-                    *mapped == Mapped::Conventional || !changes_the_tool(spec, &id)
+                    !runs_another_tool(spec)
+                        && (*mapped == Mapped::Conventional || !adds_to_the_tool(spec, &id))
                 })
             };
             for stage in &stages {
@@ -1157,6 +1158,30 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
+fn means_the_same_in_a_shell(entry: &str) -> bool {
+    let mut open = None;
+    let mut is_escaped = false;
+    for c in entry.chars() {
+        if std::mem::take(&mut is_escaped) {
+            continue;
+        }
+        match (open, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => open = None,
+            (Some('\''), _) => {}
+            (Some(_), '$' | '`' | '\\')
+            | (
+                None,
+                '$' | '`' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '*' | '?' | '[' | '{' | '~'
+                | '#' | '!' | '\n',
+            ) => return false,
+            (None, '\'' | '"') => open = Some(c),
+            (None, '\\') => is_escaped = true,
+            _ => {}
+        }
+    }
+    open.is_none()
+}
+
 fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Option<String> {
     let language = yaml_str(spec, "language")?;
     if !matches!(
@@ -1166,9 +1191,19 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
         return None;
     }
     let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.to_owned());
+    if !means_the_same_in_a_shell(&run) {
+        return None;
+    }
+    let is_script = matches!(language.as_str(), "script" | "unsupported_script");
+    if is_script && !run.split_whitespace().next()?.contains('/') {
+        run.insert_str(0, "./");
+    }
     for arg in args {
         run.push(' ');
         run.push_str(&super::run::quote(arg));
+    }
+    if super::run::has_placeholder(&run) {
+        return None;
     }
     if with_files {
         run.push_str(" {files}");
@@ -1220,20 +1255,23 @@ fn handed_to_local(hook: &str) -> &'static str {
     }
 }
 
-fn changes_the_tool(spec: &Yaml, id: &str) -> bool {
+fn runs_another_tool(spec: &Yaml) -> bool {
+    spec.get("entry").is_some() || spec.get("language").is_some()
+}
+
+fn adds_to_the_tool(spec: &Yaml, id: &str) -> bool {
     let tool = match id {
         "ruff-check" | "ruff-format" => "ruff",
         other => other,
     };
-    spec.get("entry").is_some()
-        || yaml_list(spec, "additional_dependencies")
-            .iter()
-            .any(|dependency| {
-                dependency
-                    .split(['@', '=', '<', '>', '~', '!', '[', ' '])
-                    .next()
-                    != Some(tool)
-            })
+    yaml_list(spec, "additional_dependencies")
+        .iter()
+        .any(|dependency| {
+            dependency
+                .split(['@', '=', '<', '>', '~', '!', '[', ' '])
+                .next()
+                != Some(tool)
+        })
 }
 
 fn manifest_stage(id: &str) -> Option<&'static str> {
