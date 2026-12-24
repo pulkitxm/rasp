@@ -2270,7 +2270,7 @@ rasp keeps the source of such a tag. Prettier 3.10.3 prints the comment behind t
 
 ## JSX: a line comment behind the `=` of an attribute stays in the tag
 
-```jsx
+```text
 page = (
   <p>
     <code title= // from the shop
