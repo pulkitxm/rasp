@@ -108,7 +108,7 @@ module Partial
 
     def note_unlisted(name)
       return if missing.any? { |known| own_path?(name, known) }
-      return if (required & missing).include?(BROUGHT_ALONG[name])
+      return if (required & missing).any? { |known| own_path?(BROUGHT_ALONG[name], known) }
 
       unlisted << name
       note(name)
@@ -235,7 +235,7 @@ module Partial
     def report
       {
         'missing' => missing,
-        'gems' => installable.map { |name| name.tr('/', '-') } - unlisted,
+        'gems' => installable.map { |name| name.tr('/', '-') }.uniq - unlisted,
         'clashes' => clashes.values.uniq,
         'outdated' => outdated,
         'no_plugins' => no_plugins - outdated,
