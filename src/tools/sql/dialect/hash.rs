@@ -70,7 +70,7 @@ fn has_an_unclear_operator(tree: &ErasedSegment, is_mysql: bool) -> bool {
             return false;
         }
         let mut rest = String::new();
-        for word in words.iter().skip(at) {
+        for word in words.iter().skip(at).filter(|word| !word.is_whitespace()) {
             rest.push_str(word.raw());
             if rest.len() > LONGEST_OPERATOR {
                 break;

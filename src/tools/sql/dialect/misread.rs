@@ -12,11 +12,12 @@ pub(crate) struct Guess {
     pub(crate) reads_more: bool,
     pub(crate) only_the_parser_chose: bool,
     pub(crate) shown: Option<DialectKind>,
+    pub(crate) has_a_hash: bool,
     pub(crate) has_no_comments_with_a_hash: bool,
 }
 
 pub(crate) fn misread(guess: Guess, tree: &ErasedSegment) -> Option<&'static str> {
-    if misreads_a_hash(guess, tree) {
+    if guess.has_a_hash && misreads_a_hash(guess, tree) {
         return Some(UNCLEAR_HASH);
     }
     if splits_a_name(tree) {

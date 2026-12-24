@@ -20,7 +20,7 @@ use super::dialect::{self, Guess};
 use super::engine::{self, Fixer};
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
-use super::lexer::Syntax;
+use super::lexer::{self, Syntax};
 use super::rows;
 use super::rules::{self, SeenCases, only_moves_text};
 use super::shapes::Shapes;
@@ -138,17 +138,6 @@ pub(super) enum Rewritten {
     Text(String),
     Unparsed(Unparsed),
     Refused(Difference),
-}
-
-impl From<String> for Unparsed {
-    fn from(reason: String) -> Self {
-        Self {
-            reason,
-            line: None,
-            hint: None,
-            too_large: false,
-        }
-    }
 }
 
 impl Rewritten {
@@ -592,10 +581,12 @@ impl Setup {
             .is_ok_and(|(read, _)| read.file.tree.is_some() && read.file.violations.is_empty())
     }
 
-    fn misread(&self, tree: &ErasedSegment) -> Option<&'static str> {
+    fn misread(&self, tree: &ErasedSegment, text: &str) -> Option<&'static str> {
         let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
+        let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
         if config::has_no_dialect(&self.config) {
-            return dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH);
+            let is_unclear = has_a_hash && dialect::hides_an_operator(tree, has_no_comments);
+            return is_unclear.then_some(UNCLEAR_HASH);
         }
         if !config::is_guess(&self.config) {
             return None;
@@ -605,27 +596,30 @@ impl Setup {
             reads_more: self.reads_more,
             only_the_parser_chose: config::only_the_parser_chose(&self.config),
             shown: config::shown(&self.config),
+            has_a_hash,
             has_no_comments_with_a_hash: has_no_comments,
         };
         dialect::misread(guess, tree)
     }
 
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
-        let (mut read, problem) = self.parsed(tables, path, text)?;
-        if let Some(misread) = read.file.tree.as_ref().and_then(|tree| self.misread(tree)) {
+        let (mut read, script) = self.parsed(tables, path, text)?;
+        let tree = read.file.tree.as_ref();
+        if let Some(misread) = tree.and_then(|tree| self.misread(tree, text)) {
             let error = SQLParseError {
                 description: misread.to_owned(),
                 segment: None,
             };
             read.file.violations.push(error.into());
         }
-        match problem {
+        rules::start_file(script.routines);
+        match script.problem {
             Some(problem) if engine::unread_line(&read.file).is_none() => Err(Left(problem).into()),
             _ => Ok(read),
         }
     }
 
-    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<(Read, Option<String>)> {
+    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<(Read, Script)> {
         let name = path.to_string_lossy().into_owned();
         let mut rendered = self
             .linter
@@ -651,13 +645,12 @@ impl Setup {
         if let Some(file) = shown {
             rendered.templated_file = file;
         }
-        rules::start_file(script.routines);
         let read = Read {
             file: engine::parse(&self.linter, &self.dialect, tables, name, rendered),
             covers,
             has_commands,
         };
-        Ok((read, script.problem))
+        Ok((read, script))
     }
 
     pub(super) fn splits_a_tag(&self, text: &str) -> bool {
@@ -750,7 +743,7 @@ impl Setup {
                 return Ok(Rewritten::Refused(difference));
             }
             let checked = trail.finish(&fixed).and_then(|()| {
-                if config::may_be_postgres(&self.config) && text.contains('#') {
+                if config::may_be_postgres(&self.config) && lexer::has_a_hash_as_code(text) {
                     return guard::keeps_order(text, &fixed);
                 }
                 Ok(())

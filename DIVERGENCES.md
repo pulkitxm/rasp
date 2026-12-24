@@ -627,14 +627,17 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
   `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
   `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
-  dialect, rasp lets the project decide what a `#` is. `#>> '{a}'` and `#> ARRAY['a']`
-  are operators, except where the project shows MySQL. Where the two do not agree or
-  nothing decides, and both Postgres and MySQL can read the file, it is named as one
-  that could not be checked, and it is not changed. The same holds for each `#` inside a statement where a setting or a name shows a database
-  without such comments, which is any but MySQL, MariaDB, Doris, StarRocks, BigQuery,
-  Snowflake and ClickHouse, and where its grammar cannot read the `#`. sqruff cannot
-  read the operator `#` of Postgres, so `SELECT a # b` is such a case.
-- Where the SQL or the project points to Postgres, no fix moves text over a `#`.
+  dialect, rasp lets the project decide what a `#` is. No reading may take
+  `#>> '{a}'` or `#> ARRAY['a']` inside a statement for a comment. For any other
+  `#>` or `#-` where the project and the SQL do not agree or nothing decides, and
+  both Postgres and MySQL can read the file, the file is named as one that could not
+  be checked, and it is not changed. The same holds for each `#` inside a statement
+  where a setting or a name shows a database without such comments, which is any but
+  MySQL, MariaDB, Doris, StarRocks, BigQuery, Snowflake and ClickHouse, and where its
+  grammar cannot read the `#`. sqruff cannot read the operator `#` of Postgres, so
+  `SELECT a # b` is such a case.
+- Where the SQL or the project points to Postgres, no fix changes the order of the
+  text in a file with a `#` outside its strings and its other comments.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -666,9 +669,14 @@ them. rasp adds the common forms of these to its grammar:
   `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
-- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression. A comment ends at
-  its first `*/`, as in SQLite. sqruff reads `/* db/*.sql */` on to a second `*/`, or to
-  the end of the file, and checks none of the SQL in between.
+- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
+- SQLite, MySQL, MariaDB, Oracle, Snowflake and BigQuery: a comment ends at its first
+  `*/`, as in these databases. sqruff reads `/* db/*.sql */` on to a second `*/`. In
+  SQLite it goes on to the end of the file without one and checks none of the SQL in
+  between, and in the others it cannot read the file.
+- `ansi`: a comment ends at its first `*/` when a second one is missing. Without a set
+  dialect this does not hold where a setting or a name shows a database that nests
+  comments, such as Postgres, because there the comment is still open.
 
 ## SQL: a file that sqruff cannot parse gets a second reading
 

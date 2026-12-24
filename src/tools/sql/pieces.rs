@@ -143,10 +143,7 @@ fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
         if token.start < hidden {
             continue;
         }
-        if syntax.may_hide_code_behind_a_hash()
-            && matches!(token.kind, Kind::Word | Kind::Symbol)
-            && token.text.contains('#')
-        {
+        if matches!(token.kind, Kind::Word | Kind::Symbol) && syntax.hides_code_behind(token.text) {
             let rest = text.get(token.start..).unwrap_or("");
             token.kind = Kind::Comment;
             token.text = rest.lines().next().unwrap_or("");
@@ -277,6 +274,11 @@ mod tests {
             2
         );
         assert_eq!(pieces(DialectKind::Ansi, "SELECT '#';\nSELECT 1;\n"), 2);
+        let name = "CREATE TABLE t (serial# INT, sid INT);\nSELECT serial# FROM t;\n";
+        assert_eq!(pieces(DialectKind::Oracle, name), 2);
+        assert_eq!(pieces(DialectKind::Db2, name), 2);
+        let comment = "SELECT a #b; c\nFROM t;\nSELECT 1;\n";
+        assert_eq!(pieces(DialectKind::Oracle, comment), 2);
     }
 
     #[test]

@@ -432,7 +432,6 @@ fn each_extension_of_a_database_is_no_slip() {
             let choice = Choice {
                 dialect: *dialect,
                 sign: Sign::Parser,
-                shown: None,
                 why: String::new(),
             };
             let setup = Setup::of(guess(Settings::new(), &choice), text, Use::Lint).unwrap();

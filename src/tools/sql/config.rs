@@ -118,11 +118,7 @@ pub(super) fn guess_dialect(
 
 pub(super) fn guess(settings: Settings, choice: &Choice) -> Settings {
     let only_the_parser_chose = choice.sign == Sign::Parser;
-    let settings = guess_dialect(settings, choice.dialect, only_the_parser_chose);
-    match choice.shown {
-        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
-        None => settings,
-    }
+    guess_dialect(settings, choice.dialect, only_the_parser_chose)
 }
 
 pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Settings {
@@ -135,6 +131,9 @@ pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Setti
 }
 
 pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
+    if let Some(shown) = signs.shown {
+        settings = noted(settings, SHOWN, Value::String(shown.as_ref().into()));
+    }
     let found = [
         (
             NO_HASH_COMMENTS,

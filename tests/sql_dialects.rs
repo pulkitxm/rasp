@@ -3013,6 +3013,73 @@ fn a_comment_ends_at_its_first_end_where_the_database_does_not_nest_them() {
 }
 
 #[test]
+fn an_open_comment_fails_where_the_project_shows_a_database_that_nests_them() {
+    let text = "/* a /* b */\nSELECT 1 AS a;\n";
+    let dir = project(&[
+        ("schema_postgres.sql", text),
+        ("schema_mysql.sql", text),
+        ("schema.sql", text),
+    ]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("schema_postgres.sql"), "{found:?}");
+    assert!(found[0].contains("as postgres SQL at line 1"), "{found:?}");
+}
+
+#[test]
+fn the_lines_of_a_routine_stay_when_a_hash_needs_a_second_look() {
+    let postgres = "SELECT a::int FROM t WHERE b ~* 'x' AND c = '{}'::jsonb;\n";
+    let body = "CREATE PROCEDURE p()\nBEGIN\n        DECLARE i INT DEFAULT #- x\n            0;\n    SELECT i;\nEND$$\n";
+    let text = format!("DELIMITER $$\n{body}DELIMITER ;\n");
+    let dir = project(&[("a.sql", postgres), ("b.sql", postgres), ("c.sql", &text)]);
+    let output = rasp(dir.path(), &["fmt", "c.sql"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let fixed = std::fs::read_to_string(dir.path().join("c.sql")).unwrap();
+    assert!(
+        fixed.contains("\n        DECLARE i INT DEFAULT #- x\n            0;\n    SELECT i;\n"),
+        "{fixed}"
+    );
+}
+
+#[test]
+fn a_hash_in_a_string_or_a_comment_stops_no_fix() {
+    let config = "[sqruff]\nrules = layout\n";
+    let text =
+        |with: &str| format!("SELECT\n    a,\n    {with}\n    b -- hello\n    , c\nFROM t;\n");
+    let color = text("'#fff' AS d,");
+    let comment = text("d, -- #1");
+    let operator = text("d #> e,");
+    let dir = project(&[
+        ("package.json", PG),
+        (".sqruff", config),
+        ("color.sql", &color),
+        ("comment.sql", &comment),
+        ("operator.sql", &operator),
+    ]);
+    for name in ["color.sql", "comment.sql"] {
+        let output = rasp(dir.path(), &["fmt", name]);
+        assert_eq!(output.status.code(), Some(0), "{name}: {output:?}");
+        let fixed = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert!(fixed.contains("b, -- hello\n    c\n"), "{name}: {fixed}");
+    }
+    let output = rasp(dir.path(), &["fmt", "operator.sql"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let kept = std::fs::read_to_string(dir.path().join("operator.sql")).unwrap();
+    assert_eq!(kept, operator);
+}
+
+#[test]
+fn the_reason_of_an_uncertain_file_is_that_of_the_dialect_in_the_note() {
+    let text = "SELECT a::int, b FROM t WHERE c LIKE 'a\\' AND d = 'x';\nSELECT a FROM (;\nDROP TABLE t u v;\n";
+    let dir = project(&[("mysql_x.sql", text)]);
+    let output = rasp(dir.path(), &["lint"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("rasp tried mysql"), "{said}");
+    assert!(said.contains("ends elsewhere as mysql SQL"), "{said}");
+}
+
+#[test]
 fn a_broken_file_of_a_project_with_one_database_passes_as_no_other() {
     let flyway = "flyway.url=jdbc:postgresql://localhost/a\n";
     let conflict = "INSERT INTO t (a) VALUES (1) ON CONFLICT CONFLICT(a) DO NOTHING;\n";

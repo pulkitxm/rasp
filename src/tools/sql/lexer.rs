@@ -112,15 +112,17 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
-    pub(super) const fn may_hide_code_behind_a_hash(self) -> bool {
-        !matches!(
-            self.dialect,
+    pub(super) fn hides_code_behind(self, token: &str) -> bool {
+        match self.dialect {
             DialectKind::Postgres
-                | DialectKind::Greenplum
-                | DialectKind::Materialize
-                | DialectKind::Redshift
-                | DialectKind::Tsql
-        )
+            | DialectKind::Greenplum
+            | DialectKind::Materialize
+            | DialectKind::Redshift
+            | DialectKind::Tsql
+            | DialectKind::Db2 => false,
+            DialectKind::Oracle => token.starts_with('#'),
+            _ => token.contains('#'),
+        }
     }
 
     pub(super) const fn dialect(self) -> DialectKind {
@@ -135,7 +137,7 @@ impl Syntax {
         !raw && (self.escapes || prefix == "e")
     }
 
-    const fn nests_comments(self) -> bool {
+    pub(super) const fn nests_comments(self) -> bool {
         matches!(
             self.dialect,
             DialectKind::Postgres
@@ -300,6 +302,30 @@ const WITHOUT_ESCAPES: &[DialectKind] = &[
     DialectKind::Sqlite,
     DialectKind::Tsql,
 ];
+
+pub(super) fn has_a_hash_as_code(text: &str) -> bool {
+    let mut tokens = Lexer::new(text, Syntax::new(DialectKind::Postgres, false));
+    memchr::memchr(b'#', text.as_bytes()).is_some()
+        && tokens.any(|token| {
+            matches!(token.kind, Kind::Word | Kind::Symbol) && token.text.contains('#')
+        })
+}
+
+pub(super) fn has_a_comment_in_a_comment(text: &str) -> bool {
+    let mut opened = memchr::memmem::find_iter(text.as_bytes(), b"/*");
+    opened.any(|at| {
+        let inside = text.get(at + 2..).unwrap_or_default();
+        let end = memchr::memmem::find(inside.as_bytes(), b"*/");
+        let inside = inside.get(..end.unwrap_or(inside.len()));
+        inside.is_some_and(|inside| inside.contains("/*"))
+    })
+}
+
+pub(super) fn leaves_a_comment_open(text: &str, dialect: DialectKind) -> bool {
+    let syntax = Syntax::new(dialect, false);
+    syntax.nests_comments()
+        && Lexer::new(text, syntax).any(|token| token.kind == Kind::Comment && !token.complete)
+}
 
 pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
     let escaped = [&b"\\'"[..], b"\\\""];

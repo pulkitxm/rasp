@@ -64,7 +64,6 @@ pub(super) enum Sign {
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
     pub(super) sign: Sign,
-    pub(super) shown: Option<DialectKind>,
     why: String,
 }
 
@@ -73,7 +72,7 @@ pub(super) struct Signs {
     names_a_database: bool,
     is_of_a_project: bool,
     drivers: Vec<DialectKind>,
-    shown: Option<DialectKind>,
+    pub(super) shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
 }
 
@@ -182,7 +181,6 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     let because = |why: &str| Choice {
         dialect,
         sign: Sign::Syntax,
-        shown: None,
         why: why.to_owned(),
     };
     let choice = match first {
@@ -380,7 +378,6 @@ impl Project {
         Choice {
             dialect: evidence.dialect,
             sign: Sign::Proof,
-            shown: Some(evidence.dialect),
             why: on_one_line(&crate::slash::path(source.unwrap_or(&evidence.source))),
         }
     }
@@ -498,9 +495,12 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     Some(format!("{ignored:?}\n{settings:?}\n{signs}"))
 }
 
+pub(super) fn named(signs: &Signs) -> Option<DialectKind> {
+    signs.shown.filter(|_| signs.names_a_database)
+}
+
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
-    let shown = signs.shown.filter(|_| signs.names_a_database);
-    shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+    named(signs).is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {
@@ -520,7 +520,6 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
         move |dialect| Choice {
             dialect,
             sign,
-            shown: signs.shown,
             why: "the first that can read them".to_owned(),
         }
     };
@@ -579,7 +578,6 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
         .map(|dialect| Choice {
             dialect,
             sign: Sign::Syntax,
-            shown: signs.shown,
             why: "the syntax of other files of the project".to_owned(),
         })
         .collect()
@@ -590,7 +588,6 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let of = |dialect, sign, why: &str| Choice {
         dialect,
         sign,
-        shown: None,
         why: why.to_owned(),
     };
     let covering = RANKS
@@ -604,7 +601,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
                 names_a_database: true,
                 is_of_a_project: true,
                 drivers: Vec::new(),
-                shown: choice.shown,
+                shown: Some(choice.dialect),
                 choices: vec![choice],
             };
         }
@@ -648,9 +645,6 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
-    for choice in &mut choices {
-        choice.shown = shown;
-    }
     Signs {
         names_a_database,
         is_of_a_project: known.is_some(),

@@ -60,7 +60,7 @@ impl<T> Attempts<'_, T> {
         Ok(match self.reader.once(settings, self.read, self.failure) {
             Ok((result, None)) => Ok(result),
             Ok((_, Some(reason))) => Err(reason),
-            Err(error) => Err(error.downcast::<Left>()?.0.into()),
+            Err(error) => Err(Unparsed::of(error.downcast::<Left>()?.0)),
         })
     }
 
@@ -239,7 +239,9 @@ impl Reader<'_> {
         } = *self;
         dialect::forget(path);
         let is_set = config::sets_dialect(&self.settings) || config::names_dialect(text);
-        let needs_signs = used_for == Use::Fix || memchr::memchr(b'#', text.as_bytes()).is_some();
+        let nests = lexer::has_a_comment_in_a_comment(text);
+        let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
+        let needs_signs = used_for == Use::Fix || has_a_hash || nests;
         let signs = (!is_set && needs_signs).then(|| dialect::choices(path, text));
         let settings = signs.as_ref().map_or_else(
             || self.settings.clone(),
@@ -254,7 +256,12 @@ impl Reader<'_> {
             config::without_a_dialect(settings.clone(), used_for == Use::Fix && has_signs)
         };
         let reader = Reader { settings, ..*self };
-        let (result, failed) = reader.once(&unchosen, &read, &failure)?;
+        let (result, mut failed) = reader.once(&unchosen, &read, &failure)?;
+        let named = signs.as_ref().filter(|_| nests).and_then(dialect::named);
+        if named.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect)) {
+            let reason = "could not be parsed: a comment starts in a comment and is not closed";
+            _ = failed.get_or_insert_with(|| Unparsed::of(reason.to_owned()));
+        }
         let mut attempts = Attempts {
             reader: &reader,
             read: &read,
@@ -292,7 +299,11 @@ impl Reader<'_> {
         if !is_set {
             dialect::remember_failure(path, tried, first);
         }
-        let reason = attempts.reason(tried)?.unwrap_or(failed);
+        let of_the_uncertain = uncertain.and_then(|first| attempts.reasons.remove(&first.dialect));
+        let reason = match of_the_uncertain {
+            Some(reason) => reason,
+            None => attempts.reason(tried)?.unwrap_or(failed),
+        };
         let reason = match template::hint(text) {
             Some(hint) => reason.because(hint),
             None => reason,
