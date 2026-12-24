@@ -38,7 +38,10 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, format_leading_comments, format_trailing_comments},
     },
-    print::{union_type::prints_comments_in_parentheses, write_comments_before_closing_paren},
+    print::{
+        union_type::prints_comments_in_parentheses, up_to_last_line_ending_comment,
+        write_comments_before_closing_paren,
+    },
     utils::{
         format_node_without_trailing_comments::format_content_without_comments_after,
         suppressed::FormatSuppressedNode,
@@ -385,7 +388,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are, in an intersection:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments, even from inside the source parentheses
+/// - own-line comments up to the last one that ends its line, even from inside the source parentheses
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -430,8 +433,9 @@ pub fn format_outer_leading_comments_and_open_paren(
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// none of a union that prints its own comments, all in an operand if one of them is a line comment
-/// (`(// c` would put the members at the start of the next line), else up to the last one with a `(` after it, then the own-line ones following them.
+/// none of a union that prints its own comments, else up to the last one with a `(` after it, then,
+/// when the next one starts its line or a later one is a line comment (`(// c` would put the members at the start of the next line),
+/// up to the last one that ends its line.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
     node: &AstNode<'_, '_, TSUnionType<'_>>,
@@ -448,11 +452,9 @@ pub fn outer_leading_comments_len(
             outside_len = index + 1;
         }
     }
-    if leading[outside_len..].iter().any(Comment::is_line) {
-        return leading.len();
-    }
-    while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
-        outside_len += 1;
+    let rest = &leading[outside_len..];
+    if rest.first().is_some_and(Comment::preceded_by_newline) || rest.iter().any(Comment::is_line) {
+        outside_len += up_to_last_line_ending_comment(rest).len();
     }
     outside_len
 }
