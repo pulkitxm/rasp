@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -25,7 +26,7 @@ pub(crate) fn read(xml: &str) -> Report {
     let mut file = String::new();
     for line in xml.lines() {
         if let Some(name) = line.strip_prefix("<file name=\"") {
-            file = plain(name.strip_suffix("\">").unwrap_or(name));
+            file = existing(name.strip_suffix("\">").unwrap_or(name));
         } else if line.starts_with("<error ") {
             report.violations.push(violation(&file, line));
         } else if line == "</checkstyle>" {
@@ -103,6 +104,23 @@ fn one_line(message: &str) -> String {
         .join(" ")
 }
 
+fn existing(name: &str) -> String {
+    let path = plain(name);
+    if Path::new(&path).exists() {
+        return path;
+    }
+    let literal = unescaped(name);
+    if Path::new(&literal).exists() {
+        literal
+    } else {
+        path
+    }
+}
+
+fn unescaped(text: &str) -> String {
+    quick_xml::escape::unescape(text).map_or_else(|_| text.to_owned(), Cow::into_owned)
+}
+
 fn plain(value: &str) -> String {
     let text = CONTROL.replace_all(value, |found: &Captures<'_>| {
         let whole = found.get(0).map_or("", |part| part.as_str());
@@ -115,7 +133,7 @@ fn plain(value: &str) -> String {
             .and_then(char::from_u32)
             .map_or_else(String::new, String::from)
     });
-    quick_xml::escape::unescape(&text).map_or_else(|_| text.to_string(), Cow::into_owned)
+    unescaped(&text)
 }
 
 #[expect(

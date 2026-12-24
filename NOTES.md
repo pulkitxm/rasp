@@ -8,3 +8,12 @@ Decisions of this lane, each made without asking:
 - A file on which the tool throws an error, or which the project's own Checkstyle configuration lets it skip, counts as not checked. The one case that cannot be seen is `javaParseExceptionSeverity` set to `ignore`, and the docs say so.
 - `eval/wide.toml` is also added by other lanes. A merge keeps one copy of each entry.
 - Commits carry the git identity of the machine they were made on, as the lane asks.
+
+Known and left as they are, because they are not about Java syntax and are the same in release 0.1.6 unless noted:
+
+- Checkstyle writes a control character in a message as `#x9;` in its XML report, which looks like the same text written out. rasp reads it as the character. A message that quotes the text `#x9;` therefore shows a tab. New with the XML report, and only the message is affected.
+- A `pom.xml` or Checkstyle configuration that is not UTF-8 is passed over, and Google style is used without a word.
+- `JavadocPackage` is reported once for each batch of 256 files instead of once for each folder.
+- A Java that is installed but cannot start is called not installed.
+- A configuration file that does not exist is not named in the error.
+- A file that cannot be parsed and has a line feed or a backslash in its name stops Checkstyle for the whole run, which says so.

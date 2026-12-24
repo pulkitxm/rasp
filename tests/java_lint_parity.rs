@@ -910,7 +910,7 @@ fn an_old_config_with_its_own_language_loses_no_more_than_without_one() {
 }
 
 #[test]
-fn java_files_whose_names_look_like_options_are_linted() {
+fn java_files_with_odd_names_are_linted() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
@@ -921,7 +921,7 @@ fn java_files_whose_names_look_like_options_are_linted() {
         let (_dir, root) = project(Some(&format!("[lint.java]\nengine = \"{engine}\"\n")));
         let text = "class T {\n  void f(int x) { if (x == 1) {} }\n}\n";
         let old = "class T {\n  void f(java.util.Enumeration enum) { if (enum.hasMoreElements()) {} }\n}\n";
-        let odd = ["-d.java", "@T.java", "@old/T.java"];
+        let odd = ["-d.java", "@T.java", "@old/T.java", "a & b/#x9;.java"];
         write(
             &root,
             &[
@@ -930,6 +930,7 @@ fn java_files_whose_names_look_like_options_are_linted() {
                 (odd[0], text),
                 (odd[1], if engine == "pmd" { old } else { text }),
                 (odd[2], text),
+                (odd[3], text),
                 ("@Open.java", "class Open {\n"),
             ],
         );
