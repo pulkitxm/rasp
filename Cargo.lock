@@ -4534,6 +4534,7 @@ dependencies = [
  "rustls-native-certs",
  "schemars",
  "scraper",
+ "seize",
  "semver",
  "serde",
  "serde_json",

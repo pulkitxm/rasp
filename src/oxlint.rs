@@ -166,6 +166,10 @@ fn finished(result: CliRunResult) -> Finished {
     }
 }
 
+pub(crate) fn register_barrier_before_threads() {
+    drop(seize::Collector::new());
+}
+
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let command = invocation.command;
     init_tracing();
