@@ -324,22 +324,19 @@ impl Inside<'_> {
                     continue;
                 }
             };
-            if entry
-                .file_name()
-                .to_str()
-                .is_some_and(rasp_write::is_staged)
-            {
+            let name = entry.file_name();
+            if name.to_str().is_some_and(rasp_write::is_staged) {
                 rasp_write::forget(&entry.path());
                 continue;
             }
-            if entry.file_name() == ".git" {
+            if name == ".git" {
                 rasp_write::sweep(dir);
             }
             match entry.file_type() {
                 Ok(kind) => names.push(Found {
                     kind,
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
-                    name: entry.file_name(),
+                    name,
                 }),
                 Err(error) => crate::skipped::report(&entry.path(), &error),
             }
