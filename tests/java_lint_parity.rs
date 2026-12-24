@@ -623,7 +623,7 @@ fn a_file_that_the_config_leaves_out_is_not_called_unchecked() {
     );
     for (inside, want) in [
         (leave_out(r"module\-info\.java$|skip"), Some(app)),
-        (format!("{basedir}{}", leave_out("^skip/")), Some(app)),
+        (format!("{basedir}{}", leave_out(r"^skip[\\/]")), Some(app)),
         (
             "<property name=\"fileExtensions\" value=\"xml\"/>".to_owned(),
             None,
