@@ -37,3 +37,22 @@ fn a_proto_file_with_windows_line_endings_gets_one_kind_of_line_ending() {
         }
     }
 }
+
+#[test]
+fn an_unfinished_field_keeps_its_equals_sign() {
+    if !official("RASP_PARITY_BUF") {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let path = project.path().join("a.proto");
+    let source = "message A {\n  m\n  D=\n}\n";
+    std::fs::write(&path, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    assert_eq!(output.status.code(), Some(2));
+}

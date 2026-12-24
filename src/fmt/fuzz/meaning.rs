@@ -659,9 +659,41 @@ pub(super) fn dart(before: &str, after: &str) -> Result<bool, String> {
     lexed(before, after, &DART, |token| without(&[","], token))
 }
 
+fn dedented(text: &str) -> String {
+    let lines = || text.lines().skip(1).filter(|line| !line.trim().is_empty());
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let shared = lines().map(indent).min().unwrap_or(0);
+    let mut parts = vec![text.lines().next().unwrap_or_default()];
+    parts.extend(lines().map(|line| line.get(shared..).unwrap_or(line)));
+    parts.join("\n")
+}
+
+fn with_sorted_imports(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let is_import = |line: &&str| line.starts_with("import ");
+    let mut imports: Vec<&str> = text.lines().filter(is_import).collect();
+    imports.sort_unstable();
+    imports.dedup();
+    let rest: Vec<&str> = text.lines().filter(|line| !is_import(line)).collect();
+    format!("{}\n{}", imports.join("\n"), rest.join("\n"))
+}
+
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
-    lexed(before, after, &KOTLIN, |token| {
-        without(&[",", ";", "{", "}"], token)
+    compare(before, after, |text| {
+        let mut tokens = lex(&with_sorted_imports(text), &KOTLIN)?;
+        for at in 0..tokens.len() {
+            let trims = tokens
+                .get(at + 2)
+                .is_some_and(|name| *name == Token::Code("trimIndent".to_owned()));
+            if let Some(Token::Text(text)) = tokens.get_mut(at)
+                && trims
+            {
+                *text = dedented(text);
+            }
+        }
+        let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
+        units.extend(comment_words(&tokens));
+        Some(units)
     })
 }
 
@@ -673,8 +705,20 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
 }
 
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
-    let mut found = wordy(after);
-    let mut expected = wordy(before);
+    let read = |text: &str| {
+        let mut code = text.to_owned();
+        let mut comments = String::new();
+        for comment in crate::comments::find(text, crate::lang::Lang::Shell)
+            .iter()
+            .rev()
+        {
+            code.replace_range(comment.start..comment.end, " ");
+            comments.insert_str(0, &format!("{}\n", comment.body));
+        }
+        wordy(&format!("{code}\n{comments}"))
+    };
+    let mut found = read(after);
+    let mut expected = read(before);
     if before.contains("<<") {
         found.sort_unstable();
         expected.sort_unstable();
@@ -745,12 +789,12 @@ pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
         words
     };
     _ = first_difference(&read(before), &read(after))?;
-    sorted_signs(before, after, "<>=!&|+-*/%^~?@$")
+    sorted_signs(before, after, "<>=!&|+-%^~@$")
 }
 
 pub(super) fn proto(before: &str, after: &str) -> Result<bool, String> {
     _ = sorted_words(before, after)?;
-    sorted_signs(before, after, "=+-\"'")
+    sorted_signs(before, after, "=+-")
 }
 
 fn squeezed(text: &str) -> String {

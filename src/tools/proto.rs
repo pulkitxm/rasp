@@ -144,6 +144,9 @@ fn complete(text: &str, formatted: String) -> Result<String> {
     if let Some(word) = super::missing_words(text, &formatted).first() {
         bail!("buf format would drop `{word}`, so the file was left as it was");
     }
+    if text.matches('=').count() != formatted.matches('=').count() {
+        bail!("buf format would drop a `=`, so the file was left as it was");
+    }
     if formatted == text.replace("\r\n", "\n") {
         return Ok(text.to_owned());
     }
