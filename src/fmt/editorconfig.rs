@@ -195,16 +195,17 @@ fn trusted(dir: &Path, text: String) -> Option<Arc<Trusted>> {
 }
 
 fn reads_alike(line: &str) -> bool {
-    let line = line.trim_matches(' ');
-    if line.is_empty() || line.starts_with(['#', ';']) {
-        return true;
+    let trimmed = line.trim_matches(' ');
+    if trimmed.starts_with(['#', ';']) {
+        return !trimmed.contains(|char: char| char.is_control() && char != '\t');
     }
-    !line.contains(char::is_control)
-        && !line.contains(['#', ';'])
-        && if line.starts_with('[') {
-            line.ends_with(']')
+    line.trim() == trimmed
+        && !trimmed.contains(char::is_control)
+        && !trimmed.contains(['#', ';'])
+        && if trimmed.starts_with('[') {
+            trimmed.ends_with(']')
         } else {
-            line.contains('=')
+            trimmed.is_empty() || trimmed.contains('=')
         }
 }
 
@@ -406,7 +407,7 @@ impl Braces {
 mod tests {
     use std::path::Path;
 
-    use super::{EditorConfig, Trusted, properties};
+    use super::{EditorConfig, Trusted, properties, turns_ktlint_off};
 
     #[test]
     fn only_sections_that_every_reader_matches_alike_are_trusted() {
@@ -419,6 +420,7 @@ mod tests {
             ("[{Makefile,**.mk}]", "a.kt", true),
             ("max_line_length = 100", "a.kt", true),
             ("; note", "a.kt", true),
+            ("#\tnote", "a.kt", true),
             ("[**/gen/**]", "gen/b.kt", false),
             ("[/**/a.kt]", "a.kt", false),
             ("[{b/**,**/gen/**}]", "gen/a.kt", false),
@@ -432,11 +434,30 @@ mod tests {
             ("max_line_length 100", "a.kt", false),
             ("root = true # stop", "a.kt", false),
             ("ktlint = disabled\t", "a.kt", false),
+            ("ktlint = disabled\u{a0}", "a.kt", false),
+            ("\u{a0}[*]", "a.kt", false),
+            ("# a\r[*]\rktlint = disabled", "a.kt", false),
         ] {
             let config = Trusted::parse(line, Path::new("/p"));
             let is_trusted = config.is_some_and(|config| config.matches_alike(path));
             assert_eq!(is_trusted, wanted, "{line} on {path}");
         }
+    }
+
+    #[test]
+    fn one_config_answers_for_every_file_and_is_read_again_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("gen")).unwrap();
+        let (near, deep) = (dir.path().join("a.kt"), dir.path().join("gen/a.kt"));
+        let config = dir.path().join(".editorconfig");
+        let off = "root = true\n[*]\nktlint = disabled\n";
+        std::fs::write(&config, format!("{off}[**/gen/**]\nindent_size = 2\n")).unwrap();
+        assert!(turns_ktlint_off(&near));
+        assert!(!turns_ktlint_off(&deep));
+        std::fs::write(&config, off).unwrap();
+        assert!(turns_ktlint_off(&deep));
+        std::fs::write(&config, off.replace("disabled", "enabled")).unwrap();
+        assert!(!turns_ktlint_off(&near));
     }
 
     fn matches(section: &str, path: &str) -> bool {
