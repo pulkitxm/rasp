@@ -220,6 +220,35 @@ fn go_files_that_vet_gives_up_on_are_reported_with_and_without_go() {
 }
 
 #[test]
+fn a_package_that_only_the_build_tags_make_whole_is_no_error() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let dir = project(&[
+        ("go.mod", GO_MOD),
+        (
+            "gone/a.go",
+            "package gone\n\nimport _ \"example.com/price\"\n",
+        ),
+        ("cart/a.go", "//go:build special\n\npackage special\n"),
+        ("cart/b.go", "//go:build !special\n\npackage custom\n"),
+        ("cart/c.go", "package special\n"),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise"])
+        .current_dir(dir.path())
+        .env("GOCACHE", dir.path().join(".cache"))
+        .env("GOMODCACHE", dir.path().join(".modules"))
+        .env("RASP_GO", &go)
+        .env("GOFLAGS", "-tags=special")
+        .output()
+        .unwrap();
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(!text.contains("found packages"), "{text}");
+}
+
+#[test]
 fn a_go_module_that_is_not_downloaded_is_a_warning_in_every_format() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;

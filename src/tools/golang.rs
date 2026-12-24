@@ -391,11 +391,20 @@ fn vet_without_go(root: &Path, dirs: BTreeSet<&Path>) -> Linted {
     linted
 }
 
-fn syntax_errors(root: &Path, module: &Path, files: &[PathBuf]) -> Vec<Found> {
+fn syntax_errors(
+    root: &Path,
+    module: &Path,
+    files: &[PathBuf],
+    error: &anyhow::Error,
+) -> Vec<Found> {
+    const TWO_PACKAGES: &str = "found packages ";
+    let go_saw_two = error.to_string().contains(TWO_PACKAGES);
     let mut dirs = package_dirs(files);
     dirs.retain(|dir| dir.ancestors().find(|dir| dir.join("go.mod").is_file()) == Some(module));
     let mut found = vet_without_go(root, dirs).found;
-    found.retain(|found| found.rule == COMPILE);
+    found.retain(|found| {
+        found.rule == COMPILE && (go_saw_two || !found.message.starts_with(TWO_PACKAGES))
+    });
     found
 }
 
@@ -416,7 +425,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             Err(error) => (Some(error), None),
         };
         if let Some(error) = broken {
-            let refused = syntax_errors(root, &module, files);
+            let refused = syntax_errors(root, &module, files, &error);
             vetted |= !refused.is_empty();
             failures.push((module.clone(), error));
             let known: HashSet<String> = found
