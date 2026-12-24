@@ -1038,3 +1038,64 @@ fn line_endings_are_named_only_when_a_file_has_others() {
         }
     }
 }
+
+#[test]
+fn steps_in_comments_strings_and_other_languages_do_not_count() {
+    for (steps, after) in [
+        ("importOrder('org')\n    googleJavaFormat()", GOOGLE_ORDER),
+        ("googleJavaFormat()\n    importOrder('org')", OWN_ORDER),
+        ("googleJavaFormat() // importOrder('org')", GOOGLE_ORDER),
+        (
+            "googleJavaFormat() /* }\n    importOrder('org') */",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    custom 'x', { it.replace('}', '\\'}') }\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    licenseHeader '// importOrder of files'",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    licenseHeader(\"\"\"\n    Its a brace }\n    \"\"\")\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    replaceRegex('x', /\\}\\s*'/, 'y')\n    importOrder('org')",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    replaceRegex 'x', /\\{\"/, 'y' /*/ importOrder() */",
+            GOOGLE_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    importOrder order as String[]",
+            OWN_ORDER,
+        ),
+        (
+            "googleJavaFormat()\n    importOrderFile rootProject.file('x')",
+            OWN_ORDER,
+        ),
+    ] {
+        assert_eq!(
+            formatted(&[("build.gradle", &spotless(steps))], OWN_ORDER),
+            after,
+            "{steps}"
+        );
+    }
+    let groovy = "spotless {\n  java {\n    target({ 'src' })\n    googleJavaFormat()\n  }\n  groovy {\n    importOrder()\n    reflowLongStrings()\n  }\n}\n";
+    let pom = "<project><plugin><artifactId>spotless-maven-plugin</artifactId><java><googleJavaFormat/></java><groovy><importOrder/></groovy></plugin></project>\n";
+    for (name, build) in [("build.gradle", groovy), ("pom.xml", pom)] {
+        assert_eq!(formatted(&[(name, build)], OWN_ORDER), GOOGLE_ORDER);
+        assert_eq!(formatted(&[(name, build)], LONG_STRING), LONG_STRING);
+    }
+    let build = spotless("googleJavaFormat()\n    importOrder('org')");
+    let named = format!("ext {{\n  set('googleJavaFormat', '1.28.0')\n}}\n{build}");
+    assert_eq!(formatted(&[("build.gradle", &named)], OWN_ORDER), OWN_ORDER);
+    let files = [
+        ("build.gradle", build.as_str()),
+        ("rasp.toml", "[fmt.java]\nsort_imports = true\n"),
+    ];
+    assert_eq!(formatted(&files, OWN_ORDER), GOOGLE_ORDER);
+}

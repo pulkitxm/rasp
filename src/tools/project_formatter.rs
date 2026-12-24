@@ -4,7 +4,9 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use regex::{Captures, Regex};
 
-use super::build_blocks::{Block, blocks_where, java_part_of_pom, java_part_of_script};
+use super::build_blocks::{
+    Block, blocks_where, java_part_of_pom, java_part_of_script, without_strings,
+};
 use super::java::{Imports, Steps, Style};
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
 
@@ -214,10 +216,15 @@ fn google_java_format(text: &str) -> Steps {
         style,
         ..Steps::default()
     };
-    let Some(call) = SPOTLESS_GOOGLE
-        .find(text)
-        .filter(|_| SPOTLESS.is_match(text))
-    else {
+    if !SPOTLESS.is_match(text) {
+        return plain;
+    }
+    let text = &if text.contains("<googleJavaFormat") {
+        text.to_owned()
+    } else {
+        without_strings(text)
+    };
+    let Some(call) = SPOTLESS_GOOGLE.find(text) else {
         return plain;
     };
     let imports = if IMPORT_ORDER

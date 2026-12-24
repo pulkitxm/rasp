@@ -76,8 +76,8 @@ fn comment(rest: &str) -> Option<usize> {
     if rest.starts_with("//") {
         return Some(rest.find('\n').unwrap_or(rest.len()));
     }
-    rest.starts_with("/*")
-        .then(|| rest.find("*/").map_or(rest.len(), |end| end + 2))
+    let inside = rest.strip_prefix("/*")?;
+    Some(inside.find("*/").map_or(rest.len(), |end| end + 4))
 }
 
 fn pattern(kept: &str, rest: &str) -> Option<usize> {
