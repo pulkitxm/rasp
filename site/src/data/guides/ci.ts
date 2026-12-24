@@ -9,15 +9,15 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints and in what it remembers.",
+        "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints.",
         {
           list: [
             "It prints the output of a task only when the task fails. `--verbose` prints all of it.",
             "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
-            "When everything passes, it remembers the exact files that passed. As long as they are the same, the next `rasp ci` has nothing to run, also after you commit them.",
+            "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
           ],
         },
-        "The files are compared as git would store them: every tracked and untracked file that git does not ignore. rasp works on a copy of the git index, so nothing is staged and nothing is added to the repository. The memory lasts 24 hours and is dropped when `rasp.toml`, the rasp version or a `pass_env` value changes. A run is not remembered when a task changes the files while it runs, when a submodule has uncommitted changes, or when git was told to ignore changes in a tracked file (`--assume-unchanged`, `--skip-worktree`).",
+        "Imported tasks are cached, except those that read git, look something up that changes by the day, or upload files that git does not ignore or whose folder is not a known build folder. A task you write is cached when it says `cache = true` or lists `inputs`. When a task fails, its earlier pass for the same files is dropped.",
       ],
     },
     {
@@ -84,13 +84,13 @@ const guide: CommandGuide = {
       blocks: [
         "A failure shows its output, the tasks that could not run because of it, and how to run it again:",
         { code: ciFailure },
-        "The same files are not run twice:",
+        "A second run takes the tasks from the cache:",
         { code: ciAgain },
         {
           table: {
             head: ["Exit code", "Meaning"],
             rows: [
-              ["`0`", "Every task passed, now or before for the same files."],
+              ["`0`", "Every task passed, now or from the cache."],
               ["`1`", "At least one task failed."],
               [
                 "`2`",

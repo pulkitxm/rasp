@@ -61,7 +61,7 @@ run = "npm ci"`;
     <li>
       <p>
         Run it again, now or after the commit. The files are the ones that
-        passed, so there is nothing to do and it says so at once.
+        passed, so every task comes from the cache.
       </p>
     </li>
   </ol>
@@ -149,8 +149,9 @@ run = "npm ci"`;
     <li>It needs a secret, or a value only the CI host knows.</li>
     <li>
       It publishes or deploys: <code>npm publish</code>,{" "}
-      <code>docker push</code>, cloud and release commands, or a job with an{" "}
-      <code>environment</code>.
+      <code>docker push</code>, cloud and release commands, a job with an{" "}
+      <code>environment</code>, or a job or script named after a release or a
+      deploy.
     </li>
     <li>
       It changes your system or your repository: <code>sudo</code>, system
@@ -176,7 +177,8 @@ run = "npm ci"`;
     from. Run <code>rasp ci import</code> again after the workflow changes:
     tasks with a <code>source</code> are written anew, tasks of jobs that are
     gone are removed, and everything else in <code>rasp.toml</code> stays as it
-    is. To keep your own version of a task, delete its <code>source</code> line.
+    is, comments included. To keep your own version of a task, delete its{" "}
+    <code>source</code> line.
   </p>
 
   <h2 id="setup">Setup tasks</h2>
@@ -209,6 +211,14 @@ run = "npm ci"`;
       you know better.
     </li>
     <li>rasp does not start service containers.</li>
+    <li>
+      GitLab stages set the order only between jobs that hand over files with{" "}
+      <code>artifacts</code>; other jobs start at once.
+    </li>
+    <li>
+      The cache cannot see files git ignores, such as <code>.env</code>. Use{" "}
+      <code>rasp ci --force</code> after changing one.
+    </li>
   </ul>
 
   <h2>Related</h2>
