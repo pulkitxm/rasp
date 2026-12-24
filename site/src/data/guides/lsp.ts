@@ -101,7 +101,7 @@ const guide: CommandGuide = {
         {
           list: [
             "A file that could not be checked gets a `rasp/unchecked` error on its first line with the reason, for example a broken `rasp.toml`. A tool that is not installed, such as RuboCop, is reported the same way as information instead of an error.",
-            "Files in folders that project runs skip, such as `node_modules` and `dist`, and files listed in `.raspignore` get no findings. The server says so in its log. Files listed in `.gitignore` are checked when you open them.",
+            "A file that `rasp check`, `rasp lint` or `rasp spell` skips when it runs on the whole project gets no findings of that command, and the server says so in its log. That covers folders such as `node_modules`, `.raspignore`, and `[files] exclude` for check and spell. A source file that only `.gitignore` lists is checked when you open it.",
             "A new file gets findings once it exists on disk. Until then the server says so on its first line. Formatting works before that.",
             "The folder you open is the folder the checks run in. A file outside every open folder is checked from its own folder.",
             "A finding that depends on another file, such as an import that no longer exists, is looked at again on the next edit of the file that shows it.",

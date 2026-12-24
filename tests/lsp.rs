@@ -560,7 +560,10 @@ fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
 
 #[test]
 fn a_file_in_a_skipped_folder_stays_quiet_and_says_so() {
-    let dir = project(&[("node_modules/a/b.js", "debugger;\n")]);
+    let dir = project(&[
+        ("node_modules/a/b.js", "debugger;\n"),
+        (".gitignore", "node_modules/\n"),
+    ]);
     let path = dir.path().join("node_modules/a/b.js");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "debugger;\n");
@@ -570,6 +573,142 @@ fn a_file_in_a_skipped_folder_stays_quiet_and_says_so() {
         said["params"]["message"].as_str().unwrap().contains("skip"),
         "{said}"
     );
+}
+
+fn from_project_runs(dir: &Path, name: &str) -> Vec<(String, u64, u64, String, u64)> {
+    let whole = |command: &str| {
+        let output = cli(dir, &[command, "--format", "json"]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = report["diagnostics"].as_array().unwrap().clone();
+        found.into_iter().filter(|item| item["path"] == name)
+    };
+    let mut found: Vec<_> = ["check", "lint", "spell"]
+        .into_iter()
+        .flat_map(whole)
+        .map(|item| {
+            (
+                item["rule"].as_str().unwrap().to_owned(),
+                item["line"].as_u64().unwrap() - 1,
+                item["column"].as_u64().unwrap() - 1,
+                item["message"].as_str().unwrap().to_owned(),
+                if item["severity"] == "error" { 1 } else { 2 },
+            )
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
+    let python = "import os \n";
+    let script = "debugger; \n";
+    let dir = project(&[
+        ("rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        (".ignore", "back.py\nleft.py\nleft.ts\n"),
+        (".raspignore", "!back.py\nown/\n"),
+        (".gitignore", "node_modules/\n"),
+        ("back.py", python),
+        ("left.py", python),
+        ("left.ts", script),
+        ("own/a.js", script),
+        ("own/a.py", python),
+        ("gen/a.js", script),
+        ("build/a.js", script),
+        ("coverage/a.ts", script),
+        ("vendor/a.js", script),
+        ("node_modules/a/b.js", script),
+        ("nested/.raspignore", "*.js\n!kept.js\n"),
+        ("nested/kept.js", script),
+        ("nested/a.js", script),
+    ]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let mut open = |name: &str| {
+        let path = dir.path().join(name);
+        client.open(&path, &std::fs::read_to_string(&path).unwrap());
+        from_server(&client.published(&path, 1))
+    };
+    for (name, count) in [
+        ("left.py", 0),
+        ("left.ts", 1),
+        ("own/a.js", 1),
+        ("own/a.py", 0),
+        ("gen/a.js", 1),
+        ("build/a.js", 1),
+        ("coverage/a.ts", 1),
+        ("vendor/a.js", 0),
+        ("node_modules/a/b.js", 0),
+        ("nested/kept.js", 3),
+        ("nested/a.js", 1),
+    ] {
+        let found = open(name);
+        assert_eq!(found, from_project_runs(dir.path(), name), "{name}");
+        assert_eq!(found.len(), count, "{name}");
+    }
+    let back = open("back.py");
+    for finding in from_project_runs(dir.path(), "back.py") {
+        assert!(back.contains(&finding), "{finding:?}");
+    }
+    assert!(!back.is_empty());
+}
+
+#[test]
+fn a_file_that_the_config_excludes_says_so() {
+    let dir = project(&[
+        ("rasp.toml", "[files]\nexclude = [\"gen/**\"]\n"),
+        ("gen/a.js", "debugger; \n"),
+    ]);
+    let path = dir.path().join("gen/a.js");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "debugger; \n");
+    let found = from_server(&client.published(&path, 1));
+    assert_eq!(found, from_cli(dir.path(), "gen/a.js"));
+    assert_eq!(rules_of(&found), ["oxlint/eslint/no-debugger"]);
+    for command in ["rasp check", "rasp spell"] {
+        let said = client.wait(|message| {
+            let said = message["params"]["message"].as_str();
+            said.is_some_and(|said| said.contains(command) && said.contains("skip"))
+        });
+        assert_eq!(said["method"], "window/logMessage");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_image_file_that_was_empty_is_linted_after_its_first_save() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = project(&[("Containerfile.dev", "")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("hadolint");
+    let cache = tools.path().join("cache");
+    let finding = r#"[{"code":"DL3006","column":1,"file":"Containerfile.dev","level":"warning","line":1,"message":"Always tag the version of an image explicitly"}]"#;
+    std::fs::write(
+        &tool,
+        format!(
+            "#!/bin/sh\nif [ -s Containerfile.dev ]; then echo '{finding}'; else echo '[]'; fi\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.path().join("Containerfile.dev");
+    let mut client = Client::start_with(
+        dir.path(),
+        &json!({}),
+        &[("RASP_HADOLINT", &tool), ("RASP_CACHE_DIR", &cache)],
+    );
+    client.open(&path, "");
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let text = "FROM debian\n";
+    client.replace(&path, 2, text);
+    assert_eq!(client.published(&path, 2), Vec::<Value>::new());
+    std::fs::write(&path, text).unwrap();
+    client.save(&path);
+    let found = client.wait(|message| {
+        let found = &message["params"]["diagnostics"];
+        found.as_array().is_some_and(|found| !found.is_empty())
+    });
+    let found = found["params"]["diagnostics"].as_array().unwrap();
+    assert_eq!(rules(found), ["hadolint/DL3006"]);
 }
 
 #[test]
@@ -1162,7 +1301,7 @@ fn findings_of_an_outside_tool_end_when_the_file_is_no_longer_checked() {
         json!({ "start": { "line": 1, "character": 6 }, "end": { "line": 1, "character": 7 } });
     client.change(&path, 2, &json!([{ "range": place, "text": "9" }]));
     assert_eq!(rules(&client.published(&path, 2)), ["shellcheck/SC2086"]);
-    let ignore = dir.path().join(".raspignore");
+    let ignore = dir.path().join(".ignore");
     std::fs::write(&ignore, "a.sh\n").unwrap();
     client.save(&ignore);
     let uri = uri(&path);
@@ -1390,7 +1529,11 @@ fn python_blocks_that_ruff_excludes_are_left_alone_before_the_file_is_saved() {
 #[test]
 fn a_folder_added_later_gets_findings() {
     let text = "import os\n";
-    let dir = project(&[("build/app/x.py", text), ("other/a.py", "")]);
+    let dir = project(&[
+        ("build/app/x.py", text),
+        ("other/a.py", ""),
+        (".gitignore", "build/\n"),
+    ]);
     let path = dir.path().join("build/app/x.py");
     let mut client = Client::start(&dir.path().join("other"), &json!({}));
     client.open(&path, text);

@@ -550,7 +550,9 @@ impl Blocks {
 }
 
 fn place(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    path.canonicalize()
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 pub(crate) fn blocks_of(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {

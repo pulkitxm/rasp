@@ -259,12 +259,7 @@ fn start(work: &Work) -> std::io::Result<ProcessTree> {
     let mut command = crate::child::rasp()?;
     match work {
         Work::Worker(kind) => {
-            let name = match kind {
-                Kind::Check => "check",
-                Kind::Lint => "lint",
-                Kind::Spell => "spell",
-            };
-            _ = command.args(["lsp", "--worker", name]);
+            _ = command.args(["lsp", "--worker", kind.name()]);
         }
         Work::Format(folder, args) => {
             _ = command.arg("fmt").args(args).current_dir(folder);

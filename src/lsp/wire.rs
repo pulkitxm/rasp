@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, BufWriter};
+use std::io::{self, BufRead, BufWriter};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ pub(super) fn connect() -> (Connection, Wires) {
     let (arrived, receiver) = bounded(0);
     let (sender, leaving) = unbounded::<Message>();
     let reader = thread::spawn(move || {
-        let mut input = BufReader::new(io::stdin());
+        let mut input = io::stdin().lock();
         while let Some(message) = next(&mut input)? {
             let is_last = matches!(&message, Message::Notification(note) if note.method == "exit");
             if arrived.send(message).is_err() || is_last {
