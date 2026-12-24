@@ -416,7 +416,7 @@ fn lint_apart<'a>(
             .filter_map(|(script, run)| Some((script, run.err()?)))
             .collect());
     }
-    let sources = Sources::read(root, every);
+    let mut sources = Sources::read(root, every);
     let mut causes: BTreeMap<&String, Cause> = BTreeMap::new();
     let mut settled = Vec::new();
     for (script, run) in alone {

@@ -1,39 +1,161 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Component, Path, PathBuf};
 
 use super::tidy_sources::cleaned;
 
+struct Script {
+    sourced: Vec<String>,
+    settings: Vec<String>,
+    directives: Vec<String>,
+}
+
 pub(super) struct Sources {
-    direct: BTreeMap<String, Vec<String>>,
+    root: PathBuf,
+    scripts: BTreeMap<String, Script>,
+    real: HashMap<PathBuf, Vec<String>>,
+    resolved: HashMap<PathBuf, Vec<String>>,
 }
 
 impl Sources {
     pub(super) fn read(root: &Path, scripts: &[String]) -> Self {
-        let known: BTreeSet<&str> = scripts.iter().map(String::as_str).collect();
-        let direct = scripts
+        let mut real: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        for script in scripts {
+            if let Ok(path) = std::fs::canonicalize(root.join(script)) {
+                real.entry(path).or_default().push(script.clone());
+            }
+        }
+        let options = std::env::var("SHELLCHECK_OPTS").unwrap_or_default();
+        let options = option_paths(&options);
+        let parsed = |script: &String| {
+            let bytes = std::fs::read(root.join(script)).unwrap_or_default();
+            let text = joined(&String::from_utf8_lossy(&bytes));
+            let mut settings = configured(root, script);
+            settings.extend(options.iter().cloned());
+            Script {
+                sourced: sourced(&text),
+                settings,
+                directives: named_paths(text.lines().filter(|line| is_directive(line))),
+            }
+        };
+        let scripts = scripts
             .iter()
-            .map(|script| {
-                let bytes = std::fs::read(root.join(script)).unwrap_or_default();
-                let text = joined(&String::from_utf8_lossy(&bytes));
-                let folders = source_paths(root, script, &text);
-                (script.clone(), sourced(&text, &folders, &known))
-            })
+            .map(|script| (script.clone(), parsed(script)))
             .collect();
-        Self { direct }
+        Self {
+            root: root.to_path_buf(),
+            scripts,
+            real,
+            resolved: HashMap::new(),
+        }
     }
 
-    pub(super) fn of(&self, script: &str) -> BTreeSet<String> {
+    pub(super) fn of(&mut self, script: &str) -> BTreeSet<String> {
+        let Some(checked) = self.scripts.get(script) else {
+            return BTreeSet::new();
+        };
         let mut reached = BTreeSet::new();
-        let mut queue = vec![script];
+        let mut queue = vec![script.to_owned()];
         while let Some(at) = queue.pop() {
-            for next in self.direct.get(at).into_iter().flatten() {
-                if next != script && reached.insert(next.clone()) {
-                    queue.push(next);
-                }
+            let Some(read) = self.scripts.get(&at) else {
+                continue;
+            };
+            let folders = [&checked.settings, &checked.directives, &read.directives];
+            let folders: BTreeSet<PathBuf> = folders
+                .into_iter()
+                .flatten()
+                .map(|folder| from_script(script, folder))
+                .chain([PathBuf::new()])
+                .collect();
+            let paths = read
+                .sourced
+                .iter()
+                .flat_map(|path| folders.iter().map(move |folder| folder.join(path)));
+            for path in paths {
+                let found = self
+                    .resolved
+                    .entry(path)
+                    .or_insert_with_key(|path| resolve(&self.root, &self.real, path));
+                let new = found.iter().filter(|next| *next != script);
+                let new = new.filter(|next| reached.insert((*next).clone()));
+                queue.extend(new.cloned());
             }
         }
         reached
     }
+}
+
+fn from_script(script: &str, folder: &str) -> PathBuf {
+    folder.strip_prefix("SCRIPTDIR").map_or_else(
+        || PathBuf::from(folder),
+        |rest| {
+            let own = Path::new(script).parent().unwrap_or_else(|| Path::new(""));
+            own.join(rest.trim_start_matches(['/', '\\']))
+        },
+    )
+}
+
+fn resolve(root: &Path, real: &HashMap<PathBuf, Vec<String>>, path: &Path) -> Vec<String> {
+    let goes_up = path.components().any(|part| part == Component::ParentDir);
+    let path = if goes_up {
+        root.join(path)
+    } else {
+        root.join(cleaned(path))
+    };
+    let path = std::fs::canonicalize(path).ok();
+    path.and_then(|path| real.get(&path))
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn named_paths<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    lines
+        .flat_map(|line| line.split("source-path=").skip(1))
+        .filter_map(|value| words(value).into_iter().next())
+        .collect()
+}
+
+fn configured(root: &Path, script: &str) -> Vec<String> {
+    let script = root.join(script);
+    let near = script.ancestors().skip(1);
+    let near = near.flat_map(|dir| [".shellcheckrc", "shellcheckrc"].map(|name| dir.join(name)));
+    let home = std::env::home_dir();
+    let own = home.iter().map(|home| home.join(".shellcheckrc"));
+    let shared = std::env::var_os("XDG_CONFIG_HOME")
+        .or_else(|| std::env::var_os("APPDATA").filter(|_| cfg!(windows)))
+        .map(PathBuf::from)
+        .or_else(|| Some(home.as_ref()?.join(".config")))
+        .map(|folder| folder.join("shellcheckrc"));
+    let config = near
+        .chain(own)
+        .chain(shared)
+        .find(|path| path.is_file())
+        .and_then(|path| std::fs::read(path).ok())
+        .unwrap_or_default();
+    let config = String::from_utf8_lossy(&config);
+    named_paths(
+        config
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#')),
+    )
+}
+
+fn option_paths(options: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut words = options.split_whitespace();
+    while let Some(word) = words.next() {
+        let named = match word.strip_prefix("--source-path") {
+            Some("") => words.next(),
+            Some(rest) => rest.strip_prefix('='),
+            None => match word.strip_prefix("-P") {
+                Some("") => words.next(),
+                rest => rest,
+            },
+        };
+        let separator = if cfg!(windows) { ';' } else { ':' };
+        let named = named.into_iter().flat_map(|named| named.split(separator));
+        paths.extend(named.map(str::to_owned));
+    }
+    paths
 }
 
 fn joined(text: &str) -> String {
@@ -53,98 +175,81 @@ fn joined(text: &str) -> String {
     joined
 }
 
-fn source_paths(root: &Path, script: &str, text: &str) -> Vec<String> {
-    let folder = Path::new(script).parent().unwrap_or_else(|| Path::new(""));
-    let names = [".shellcheckrc", "shellcheckrc"];
-    let near = root.join(folder);
-    let near = near
-        .ancestors()
-        .flat_map(|dir| names.map(|name| dir.join(name)));
-    let home = std::env::home_dir().into_iter();
-    let home =
-        home.flat_map(|home| [".shellcheckrc", ".config/shellcheckrc"].map(|name| home.join(name)));
-    let config = near
-        .chain(home)
-        .find(|path| path.is_file())
-        .and_then(|path| std::fs::read(path).ok())
-        .unwrap_or_default();
-    let config = String::from_utf8_lossy(&config);
-    let settings = config
-        .lines()
-        .filter(|line| !line.trim_start().starts_with('#'));
-    let directives = text
-        .lines()
-        .filter(|line| line.trim_start().starts_with('#') && line.contains("shellcheck"));
-    let mut folders = vec![String::new()];
-    folders.extend(
-        settings
-            .chain(directives)
-            .flat_map(|line| line.split("source-path=").skip(1))
-            .filter_map(|value| words(value).into_iter().next())
-            .map(|value| {
-                let own = value.strip_prefix("SCRIPTDIR").map(|rest| {
-                    let folder = folder.to_string_lossy();
-                    let folder = if folder.is_empty() { "." } else { &*folder };
-                    format!("{folder}{rest}")
-                });
-                own.unwrap_or(value)
-            }),
-    );
-    folders
+fn is_directive(line: &str) -> bool {
+    line.trim_start().starts_with('#') && line.contains("shellcheck")
 }
 
-fn leaves_project(path: &Path) -> bool {
-    let mut depth = 0;
-    path.components().any(|part| {
-        depth += match part {
-            std::path::Component::ParentDir => -1,
-            std::path::Component::Normal(_) => 1,
-            _ => 0,
-        };
-        depth < 0
-    })
+fn is_compound(line: &str) -> bool {
+    let starts = [
+        "if", "for", "while", "until", "case", "select", "function", "{",
+    ];
+    let first = line.split_whitespace().next().unwrap_or("");
+    starts.contains(&first) || first.starts_with('(') || line.contains("()")
 }
 
-fn sourced(text: &str, folders: &[String], known: &BTreeSet<&str>) -> Vec<String> {
-    let mut found = BTreeSet::new();
-    for word in text.lines().filter_map(named_after_source).flat_map(words) {
-        let path = word.strip_prefix("\0/").unwrap_or(&word);
-        if path.is_empty() || path.contains('\0') {
+fn sourced(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut next: Option<String> = None;
+    let mut of_file: Option<String> = None;
+    let mut of_block: Option<String> = None;
+    let mut is_top = true;
+    for line in text.lines() {
+        let line = line.trim_start_matches('\u{feff}').trim();
+        if line.starts_with('#') {
+            let named = line
+                .split_once("source=")
+                .filter(|_| is_directive(line))
+                .and_then(|(_, named)| words(named).into_iter().next());
+            next = named.or(next);
             continue;
         }
-        for folder in folders {
-            let path = Path::new(folder).join(path);
-            if leaves_project(&path) {
-                continue;
-            }
-            let path = cleaned(&path);
-            let path = path.to_string_lossy().replace('\\', "/");
-            if known.contains(path.as_str()) {
-                _ = found.insert(path);
-            }
+        if line.is_empty() {
+            continue;
         }
+        let mut paths = after_source(line);
+        match next.take() {
+            Some(path) if is_top => of_file = Some(path),
+            Some(path) if is_compound(line) => of_block = Some(path),
+            Some(path) if !paths.is_empty() => {
+                found.push(path);
+                paths = paths.into_iter().skip(1).collect();
+            }
+            _ => {}
+        }
+        is_top = false;
+        if paths.is_empty() {
+            continue;
+        }
+        if let Some(path) = &of_file {
+            found.push(path.clone());
+            continue;
+        }
+        found.extend(of_block.clone());
+        found.append(&mut paths);
     }
-    Vec::from_iter(found)
+    found.retain(|path| !path.contains('\0'));
+    found.sort();
+    found.dedup();
+    found
 }
 
-fn named_after_source(line: &str) -> Option<&str> {
-    let line = line.trim_start();
-    if line.starts_with('#') {
-        return line.split_once("source=").map(|(_, named)| named);
-    }
-    let words = [". ", ".\t", "source ", "source\t"];
-    words
+fn after_source(line: &str) -> Vec<String> {
+    let starts = [". ", ".\t", "source ", "source\t"];
+    starts
         .iter()
-        .filter_map(|word| {
-            line.match_indices(word)
-                .find(|(at, _)| {
-                    let before = line.get(..*at).unwrap_or("");
-                    !before.ends_with(|c: char| c.is_alphanumeric() || "._-/$\"'".contains(c))
-                })
-                .map(|(at, word)| at + word.len())
+        .flat_map(|word| line.match_indices(word))
+        .filter(|(at, _)| {
+            let before = line.get(..*at).unwrap_or("");
+            !before.ends_with(|c: char| c.is_alphanumeric() || "._-/$\"'".contains(c))
         })
-        .min()
-        .and_then(|at| line.get(at..))
+        .filter_map(|(at, word)| line.get(at + word.len()..))
+        .filter_map(|rest| words(rest).into_iter().find(|word| word != "--"))
+        .map(|path| {
+            path.strip_prefix('\0')
+                .filter(|rest| rest.starts_with('/'))
+                .map_or_else(|| path.clone(), |rest| format!(".{rest}"))
+        })
+        .collect()
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -202,7 +307,7 @@ fn skip_expansion(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sources, words};
+    use super::{Sources, option_paths, words};
 
     fn reached(scripts: &[(&str, &str)], script: &str) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
@@ -236,6 +341,14 @@ mod tests {
             ". \"./lib/a\".sh",
             ". ./lib/a''.sh",
             "source $'./lib/a.sh'",
+            ". \"$HERE\"//lib/a.sh",
+            "echo \"a . b\"; . lib/a.sh",
+            "x=$(. ./lib/a.sh; echo)",
+            "source -- ./lib/a.sh",
+            ". ./lib/../lib/a.sh",
+            "# shellcheck source=lib/a.sh\nif true; then\n  . \"$x\"\nfi",
+            ":\n# shellcheck source=/dev/null\necho\n. ./lib/a.sh",
+            ":\n# shellcheck source=/dev/null\n. ./a.sh; . ./lib/a.sh",
             "source \\\n  ./lib/a.sh",
             "source \\\r\n  ./lib/a.sh\r",
             "# see C:\\lib\\\n. ./lib/a.sh",
@@ -254,6 +367,9 @@ mod tests {
             ". ~/lib/a.sh",
             ". ./x/a.sh",
             "# . ./lib/a.sh",
+            ". ./missing/../lib/a.sh",
+            ":\n# shellcheck source=/dev/null\n. ./lib/a.sh",
+            "# shellcheck source=/dev/null\n\necho\n. ./lib/a.sh\n. ./a.sh",
             "echo a. lib/a.sh",
             "",
         ] {
@@ -317,6 +433,53 @@ mod tests {
             let text = format!("# shellcheck source-path={path}\n. ./v.sh");
             let scripts = [("a.sh", text.as_str()), heavy, other];
             assert_eq!(reached(&scripts, "a.sh"), ["lib/v.sh"], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_nested_path_is_looked_up_from_the_checked_script() {
+        let rc = (".shellcheckrc", "source-path=SCRIPTDIR\n");
+        let scripts = [
+            rc,
+            ("tools/a.sh", ". lib/b.sh"),
+            ("tools/lib/b.sh", ". lib/c.sh\n. d.sh"),
+            ("tools/lib/c.sh", ""),
+            ("tools/lib/d.sh", ""),
+        ];
+        let expected = ["tools/lib/b.sh", "tools/lib/c.sh"];
+        assert_eq!(reached(&scripts, "tools/a.sh"), expected);
+        assert_eq!(reached(&scripts, "tools/lib/b.sh"), ["tools/lib/d.sh"]);
+        let scripts = [
+            ("a.sh", ". x/b.sh"),
+            ("x/b.sh", "# shellcheck source-path=lib\n. v.sh"),
+            ("lib/v.sh", ""),
+        ];
+        assert_eq!(reached(&scripts, "a.sh"), ["lib/v.sh", "x/b.sh"]);
+    }
+
+    #[test]
+    fn a_path_through_the_name_of_the_project_is_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("proj");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.sh"), ". \"$DIR/../proj/v.sh\"").unwrap();
+        std::fs::write(root.join("v.sh"), "").unwrap();
+        let names = ["a.sh", "v.sh"].map(str::to_owned);
+        let found = Sources::read(&root, &names).of("a.sh");
+        assert_eq!(Vec::from_iter(found), ["v.sh"]);
+    }
+
+    #[test]
+    fn the_options_of_shellcheck_name_source_paths() {
+        let lists = if cfg!(windows) { "-Pq;lib" } else { "-Pq:lib" };
+        for (options, expected) in [
+            ("-x -P lib", &["lib"][..]),
+            (lists, &["q", "lib"]),
+            ("--source-path=lib -x", &["lib"]),
+            ("--source-path lib", &["lib"]),
+            ("-x -e SC1091", &[]),
+        ] {
+            assert_eq!(option_paths(options), expected, "{options}");
         }
     }
 
