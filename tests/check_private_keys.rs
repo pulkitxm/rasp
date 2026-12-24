@@ -1061,15 +1061,26 @@ fn a_key_apart_from_its_header_in_other_escapes_is_found_and_hidden() {
 #[test]
 fn a_file_full_of_key_starts_is_checked_in_time() {
     let dir = tempfile::tempdir().unwrap();
-    let mut text = header("");
-    for at in 0..8000_u16 {
-        let first = char::from(b"CDEFGH"[usize::from(at % 6)]);
-        let second = char::from(b'A' + u8::try_from(at / 6 % 26).unwrap());
-        text.push_str(&format!(
-            "\nM{first}{second}CAQEEIaB3cD4e\n{}",
-            "a ".repeat(36)
-        ));
-    }
+    let gap = "a ".repeat(36);
+    let starts: Vec<String> = (b'C'..=b'H')
+        .flat_map(|first| (b'A'..=b'Z').map(move |second| [b'M', first, second]))
+        .map(|start| {
+            format!(
+                "{}CAQEEIaB3cD4e",
+                start.map(char::from).iter().collect::<String>()
+            )
+        })
+        .collect();
+    let text = format!(
+        "{}\n{}\n",
+        header(""),
+        starts
+            .join(&format!("\n{gap}\n"))
+            .lines()
+            .collect::<Vec<_>>()
+            .repeat(50)
+            .join("\n")
+    );
     std::fs::write(dir.path().join("a.txt"), text).unwrap();
     let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["check", "--rule", "secrets", "--quiet"])
@@ -1083,7 +1094,7 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
     while run.try_wait().unwrap().is_none() {
         if start.elapsed() > Duration::from_secs(40) {
             run.kill().unwrap();
-            run.wait().unwrap();
+            assert!(!run.wait().unwrap().success());
             panic!("the check did not end in 40 seconds");
         }
         std::thread::sleep(Duration::from_millis(50));
