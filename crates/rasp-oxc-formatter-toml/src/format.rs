@@ -69,6 +69,20 @@ const ZERO_PADDED: &str = "zero-padded numbers are not allowed";
 /// the tree holds no text, only the places, and those stay the same.
 /// After such a key in an inline table the parser takes the value for a key too, so the zeros of values come back at the end.
 fn parse_for_format(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
+    let root = parse_any_key(source_text)?;
+    if source_text.contains('\r')
+        && first_lone_return(source_text).is_some()
+        && let Some(at) = lone_return(&root, source_text)
+    {
+        return Err(OxcDiagnostic::error(
+            "Syntax error: a carriage return without a line feed in a string",
+        )
+        .with_label(Span::empty(at)));
+    }
+    Ok(root)
+}
+
+fn parse_any_key(source_text: &str) -> Result<SyntaxNode, OxcDiagnostic> {
     let parse = oxc_toml::parse(source_text);
     if parse.errors.is_empty() {
         return closed(parse.root);
@@ -130,6 +144,31 @@ fn collect_keys(node: &SyntaxNode, keys: &mut Vec<Span>) {
 fn is_in_key(keys: &[Span], offset: u32) -> bool {
     let after = keys.partition_point(|key| key.start <= offset);
     after > 0 && offset < keys[after - 1].end
+}
+
+/// The place of a carriage return without a line feed in a text over several lines, where TOML allows none.
+/// It would become a line break and change the value.
+fn lone_return(node: &SyntaxNode, source_text: &str) -> Option<u32> {
+    node.children().iter().find_map(|child| {
+        let token = match child {
+            SyntaxElement::Node(node) => return lone_return(node, source_text),
+            SyntaxElement::Token(token) => token,
+        };
+        if !matches!(
+            token.kind(),
+            SyntaxKind::MULTI_LINE_STRING | SyntaxKind::MULTI_LINE_STRING_LITERAL
+        ) {
+            return None;
+        }
+        let text = &source_text[token.span.start as usize..token.span.end as usize];
+        let at = first_lone_return(text)?;
+        u32::try_from(at).ok().map(|at| token.span.start + at)
+    })
+}
+
+fn first_lone_return(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    (0..bytes.len()).find(|&at| bytes[at] == b'\r' && bytes.get(at + 1) != Some(&b'\n'))
 }
 
 fn closed(root: SyntaxNode) -> Result<SyntaxNode, OxcDiagnostic> {

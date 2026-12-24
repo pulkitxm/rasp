@@ -2496,3 +2496,11 @@ b: |+
 ```
 
 The empty lines are a part of the value. Prettier 3.10.3 removes them and the last line break at the end of a file. rasp prints them.
+
+## YAML: an alias alone on its line that ends with a colon is refused
+
+YAML 1.2 reads `*a:` as an alias with the name `a:`, and PyYAML reads it as the key `*a`. Prettier 3.10.3 moves such a line behind the key above it, where PyYAML fails. rasp reports an error and leaves the file as it is. `*a :` is a key for every parser.
+
+## TOML: a carriage return without a line feed in a string is refused
+
+TOML allows no such character in a string, and Python's `tomllib` rejects it. As a line break it would change the value. rasp reports an error and leaves the file as it is.

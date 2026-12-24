@@ -98,8 +98,9 @@ pub fn write_mapping_item<'a>(
         // (the caller emits it as a line suffix).
         let key_content_trailing_comment = pending_same_line_comment(key_end, f).is_some();
         let is_indicator = key_content.is_some_and(|key| {
+            let text = f.context().source_text().text_for(&to_span(key.content.span()));
             matches!(key.content, Content::Plain(_))
-                && matches!(f.context().source_text().text_for(&to_span(key.span)), "-" | "?")
+                && (matches!(text, "-" | "?") || text.ends_with(':'))
         });
         let comment_behind_props = key_content.is_some_and(|key| {
             (key.props.tag.is_some() || key.props.anchor.is_some())

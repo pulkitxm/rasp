@@ -951,6 +951,12 @@ impl<'a> Scanner<'a> {
         if self.pos == start + 1 {
             return Err(self.error(ErrorKind::EmptyAnchorName, start));
         }
+        if alias && self.src[self.pos - 1] == b':' && is_blank_or_breakz(self.peek()) {
+            let line = self.src[..start].rsplit(|&b| is_break(b)).next().unwrap_or_default();
+            if line.iter().all(|&b| is_blank(b)) {
+                return Err(self.error(ErrorKind::AliasEndsWithColon, start));
+            }
+        }
         let kind = if alias { TokenKind::Alias } else { TokenKind::Anchor };
         self.tokens.push_back(Token::new(kind, span(start, self.pos)));
         Ok(())

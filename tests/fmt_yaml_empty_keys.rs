@@ -90,6 +90,24 @@ fn a_comment_below_a_key_of_several_lines_stays_out_of_it() {
 }
 
 #[test]
+fn a_colon_that_ends_a_key_or_an_alias_stays_what_it_is() {
+    assert_formats(
+        "a.yaml",
+        &[
+            ("!!set\n::", "!!set\n::\n"),
+            ("!!set\n? a\n? b\n", "!!set\n? a\n? b\n"),
+            ("a:  &b c\nd:\n  *b\n", "a: &b c\nd: *b\n"),
+            ("a:  &b c\nd:\n  *b :\n", "a: &b c\nd:\n  *b :\n"),
+        ],
+    );
+    let folder = tempfile::tempdir().unwrap();
+    let source = "a:  &b c\nd:\n  *b:\n";
+    let (output, written) = fmt(folder.path(), "a.yaml", source);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(written, source);
+}
+
+#[test]
 fn a_second_byte_order_mark_stays() {
     assert_formats(
         "a.yaml",
