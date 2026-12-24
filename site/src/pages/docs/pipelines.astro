@@ -723,9 +723,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </dt>
     <dd>
       Set on <code>rasp run</code> itself, to any value that is not empty, to
-      keep <code>RASP_GITHUB_TOKEN</code> out of the environment of the tasks.
-      The <a href="/docs/ci/#your-github-app">action</a> sets it when it posts
-      as your own GitHub App.
+      keep <code>RASP_GITHUB_TOKEN</code> out of the environment of the tasks. A
+      task that names it in <code>pass_env</code> still gets it. The{" "}
+      <a href="/docs/ci/#your-github-app">action</a> sets it when it posts as
+      your own GitHub App.
     </dd>
   </dl>
 

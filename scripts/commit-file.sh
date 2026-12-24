@@ -11,10 +11,11 @@ path="$3"
 file="$4"
 message="$5"
 force="${6:-}"
-if [ ! -s "$file" ]; then
+if [ ! -f "$file" ] || [ ! -s "$file" ]; then
   echo "scripts/commit-file.sh: $file is missing or empty" >&2
   exit 1
 fi
+hash="$(git hash-object --no-filters "$file")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -25,7 +26,7 @@ elif ! grep -q 'HTTP 404' "$work/error"; then
   cat "$work/error" >&2
   exit 1
 fi
-if [ "$force" != --even-if-unchanged ] && [ "$sha" = "$(git hash-object --no-filters "$file")" ]; then
+if [ "$force" != --even-if-unchanged ] && [ "$sha" = "$hash" ]; then
   echo "$repo $path on $branch is already current"
   exit 0
 fi

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -ne 5 ]; then
-  echo "usage: scripts/pr-comment.sh <number> <marker> <login the token writes as> <body file> <footer>" >&2
+if [ $# -ne 4 ]; then
+  echo "usage: scripts/pr-comment.sh <number> <marker> <body file> <footer>" >&2
   exit 2
 fi
 number="$1"
-export COMMENT_MARKER="$2" COMMENT_AUTHOR="$3"
-body="$4"
-footer="$5"
+export COMMENT_MARKER="$2"
+body="$3"
+footer="$4"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -27,9 +27,14 @@ trap 'rm -rf "$work"' EXIT
 
 comments="repos/$GITHUB_REPOSITORY/issues"
 existing="$(gh api --paginate "$comments/$number/comments?per_page=100" \
-  --jq '.[] | select(.user.login == env.COMMENT_AUTHOR and (.body | startswith(env.COMMENT_MARKER))) | .id')"
-if [ -n "$existing" ]; then
-  gh api -X PATCH "$comments/comments/${existing%%$'\n'*}" -F "body=@$work/comment.md" --jq .html_url
-else
+  --jq '.[] | select(.user.type == "Bot" and (.body | startswith(env.COMMENT_MARKER))) | .id')"
+for id in $existing; do
+  if gh api -X PATCH "$comments/comments/$id" -F "body=@$work/comment.md" --jq .html_url 2>"$work/error"; then
+    exit 0
+  fi
+  cat "$work/error" >&2
+  if ! grep -qE 'HTTP (403|404)' "$work/error"; then exit 1; fi
+done
+if [ -n "$existing" ] || [ "${COMMENT_ONLY_UPDATE:-false}" != true ]; then
   gh api -X POST "$comments/$number/comments" -F "body=@$work/comment.md" --jq .html_url
 fi

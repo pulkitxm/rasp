@@ -24,6 +24,7 @@ on:
         default: true
   pull_request:
     paths:
+      - ".github/actions/app-token/**"
       - ".github/workflows/release-follow-up.yml"
       - "scripts/commit-file.sh"
       - "scripts/is-latest.sh"

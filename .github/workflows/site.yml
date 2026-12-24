@@ -7,6 +7,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "site/**"
+      - ".github/actions/app-token/**"
       - ".github/workflows/site.yml"
       - "data/doctor/**"
       - "schema/audit-urls-v1.json"
@@ -16,6 +17,7 @@ on:
       - "packaging/rasp.repo"
       - "rasp.toml"
       - "scripts/build-repos.sh"
+      - "scripts/pr-comment.sh"
       - "scripts/sign-arch.sh"
       - "scripts/sign-packages.sh"
       - "scripts/test-repos.sh"
@@ -386,14 +388,14 @@ jobs:
       - name: Post the visual diff on the pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          LOGIN: ${{ steps.app.outputs.identity }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ARTIFACT_URL: ${{ needs.layout-screenshots.outputs.artifact }}
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           footer="For ${HEAD_SHA::7}, from [this run]($run_url)${ARTIFACT_URL:+; screenshots in the [visual-diff artifact]($ARTIFACT_URL)}."
-          scripts/pr-comment.sh "$PR" "<!-- rasp visual diff -->" "$LOGIN" "$RUNNER_TEMP/visual-diff/summary.md" "$footer" ||
+          if ! grep -q "screenshots differ from" "$RUNNER_TEMP/visual-diff/summary.md"; then export COMMENT_ONLY_UPDATE=true; fi
+          scripts/pr-comment.sh "$PR" "<!-- rasp visual diff -->" "$RUNNER_TEMP/visual-diff/summary.md" "$footer" ||
             echo "::warning title=Visual diff::could not post the comment; the job summary of Layout screenshots has the diff"
 
   lighthouse:

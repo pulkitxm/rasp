@@ -46,3 +46,10 @@ fn a_task_that_sets_the_variable_itself_keeps_it() {
     );
     assert_eq!(seen.trim_end(), "[set-by-the-task]");
 }
+
+#[test]
+fn a_task_that_asks_for_the_withheld_token_gets_it() {
+    let asks = format!("{PRINTS_BOTH}pass_env = [\"RASP_GITHUB_TOKEN\"]\n");
+    let seen = seen_by_tasks(&asks, "1");
+    assert_eq!(seen.trim_end(), "[for-rasp-only][for-the-tasks]");
+}

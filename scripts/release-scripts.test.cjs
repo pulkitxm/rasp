@@ -59,14 +59,16 @@ function sandbox(t, answers) {
       .map((line) => JSON.parse(line));
   env.GITHUB_RUN_ID = "11";
   env.GITHUB_RUN_ATTEMPT = "2";
-  const run = (script, args) =>
+  const run = (script, args, extra = {}) =>
     spawnSync("bash", [path.join(ROOT, "scripts", script), ...args], {
-      env,
+      env: { ...env, ...extra },
       encoding: "utf8",
     });
   const summary = () => fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
   return { directory, calls, run, summary };
 }
+
+const routes = (calls) => calls.map((call) => `${call.method} ${call.route}`);
 
 const COMMIT = {
   "PUT repos/owner/tap/contents/Formula/rasp.rb": {
@@ -163,9 +165,9 @@ test("an error other than a missing file stops before writing", (t) => {
   assert.equal(request, undefined);
 });
 
-const comment = (id, login, body) => ({ id, user: { login }, body });
+const comment = (id, type, body) => ({ id, user: { type }, body });
 
-function post(t, comments, text = "## diff\n") {
+function post(t, comments, text = "## diff\n", { edits = {}, env = {} } = {}) {
   const sandboxed = sandbox(t, {
     "GET repos/owner/rasp/issues/7/comments": { body: comments },
     "POST repos/owner/rasp/issues/7/comments": {
@@ -174,45 +176,112 @@ function post(t, comments, text = "## diff\n") {
     "PATCH repos/owner/rasp/issues/comments/2": {
       body: { html_url: "https://example.test/2" },
     },
+    ...edits,
   });
   const file = path.join(sandboxed.directory, "body.md");
   fs.writeFileSync(file, text);
-  const result = sandboxed.run("pr-comment.sh", [
-    "7",
-    "<!-- m -->",
-    "rasp-cli[bot]",
-    file,
-    "the footer",
-  ]);
-  assert.equal(result.status, 0, result.stderr);
+  const result = sandboxed.run(
+    "pr-comment.sh",
+    ["7", "<!-- m -->", file, "the footer"],
+    env,
+  );
   const [lookup, ...writes] = sandboxed.calls();
   assert.ok(lookup.args.includes("--paginate"), lookup.args.join(" "));
-  return writes;
+  return { result, writes };
 }
 
-test("the comment of the same login with the marker is edited", (t) => {
-  const writes = post(t, [
-    comment(1, "rasp-cli[bot]", "unrelated"),
-    comment(2, "rasp-cli[bot]", "<!-- m -->\nold"),
-    comment(3, "rasp-cli[bot]", "<!-- m -->\nolder"),
-  ]);
-  assert.deepEqual(
-    writes.map((call) => `${call.method} ${call.route}`),
-    ["PATCH repos/owner/rasp/issues/comments/2"],
-  );
-  assert.equal(writes[0].sent, "<!-- m -->\n## diff\n\nthe footer\n");
+test("the comment with the marker is edited, whichever app wrote it", (t) => {
+  for (const env of [{}, { COMMENT_ONLY_UPDATE: "true" }]) {
+    const { result, writes } = post(
+      t,
+      [
+        comment(1, "Bot", "unrelated"),
+        comment(2, "Bot", "<!-- m -->\nold"),
+        comment(3, "Bot", "<!-- m -->\nolder"),
+      ],
+      "## diff\n",
+      { env },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(routes(writes), [
+      "PATCH repos/owner/rasp/issues/comments/2",
+    ]);
+    assert.equal(writes[0].sent, "<!-- m -->\n## diff\n\nthe footer\n");
+  }
 });
 
-test("a marker comment of another login is not touched", (t) => {
-  const writes = post(t, [comment(2, "someone", "<!-- m -->\nold")]);
-  assert.deepEqual(
-    writes.map((call) => `${call.method} ${call.route}`),
-    ["POST repos/owner/rasp/issues/7/comments"],
+test("a marker in the comment of a person is not touched", (t) => {
+  const { result, writes } = post(t, [
+    comment(2, "User", "<!-- m -->\nquoted"),
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(routes(writes), ["POST repos/owner/rasp/issues/7/comments"]);
+});
+
+test("a comment that may not be edited is followed by a new one", (t) => {
+  const { result, writes } = post(
+    t,
+    [comment(2, "Bot", "<!-- m -->\nold"), comment(3, "Bot", "<!-- m -->\n")],
+    "## diff\n",
+    {
+      edits: {
+        "PATCH repos/owner/rasp/issues/comments/2": { status: 403 },
+        "PATCH repos/owner/rasp/issues/comments/3": { status: 404 },
+      },
+      env: { COMMENT_ONLY_UPDATE: "true" },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(routes(writes), [
+    "PATCH repos/owner/rasp/issues/comments/2",
+    "PATCH repos/owner/rasp/issues/comments/3",
+    "POST repos/owner/rasp/issues/7/comments",
+  ]);
+});
+
+test("an edit that fails for now does not add a second comment", (t) => {
+  const { result, writes } = post(
+    t,
+    [comment(2, "Bot", "<!-- m -->\nold")],
+    "## diff\n",
+    { edits: { "PATCH repos/owner/rasp/issues/comments/2": { status: 502 } } },
+  );
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("HTTP 502"), result.stderr);
+  assert.deepEqual(routes(writes), [
+    "PATCH repos/owner/rasp/issues/comments/2",
+  ]);
+});
+
+test("a caller that only updates adds no first comment", (t) => {
+  const { result, writes } = post(
+    t,
+    [comment(1, "Bot", "unrelated")],
+    "All 3 screenshots match main.\n",
+    { env: { COMMENT_ONLY_UPDATE: "true" } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(writes, []);
+});
+
+test("the site workflow adds a comment only when a screenshot differs", () => {
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const differs = "screenshots differ from";
+  assert.ok(
+    read("site/tooling/visual-diff.mjs").includes(
+      `of \${compared} ${differs} \${baseLabel}`,
+    ),
+  );
+  assert.ok(
+    read(".github/workflows/site.yml").includes(
+      `if ! grep -q "${differs}" "$RUNNER_TEMP/visual-diff/summary.md"; then export COMMENT_ONLY_UPDATE=true; fi\n          scripts/pr-comment.sh `,
+    ),
   );
 });
 
 test("a long body is cut at a line and says so", (t) => {
-  const writes = post(t, [], `${"é".repeat(99)}\n`.repeat(320));
+  const { result, writes } = post(t, [], `${"é".repeat(99)}\n`.repeat(320));
+  assert.equal(result.status, 0, result.stderr);
   const { sent } = writes[0];
   assert.ok(Buffer.byteLength(sent) < 61_000);
   assert.ok(!sent.includes("\uFFFD"));
@@ -274,10 +343,10 @@ test("pinning fails when a line to pin is gone", (t) => {
   );
 });
 
-test("a missing or empty local file stops before anything is asked", (t) => {
+test("a missing file, an empty file or a folder stops before anything is asked", (t) => {
   const sandboxed = sandbox(t, {});
   fs.writeFileSync(path.join(sandboxed.directory, "empty"), "");
-  for (const name of ["gone", "empty"]) {
+  for (const name of ["gone", "empty", "."]) {
     const result = sandboxed.run("commit-file.sh", [
       "owner/tap",
       "main",
@@ -342,8 +411,6 @@ function manifest(t, tag, dryRun, extra = {}) {
   return { result, writes };
 }
 
-const routes = (calls) => calls.map((call) => `${call.method} ${call.route}`);
-
 test("the latest release is committed to the default branch", (t) => {
   const { result, writes } = manifest(t, "v0.10.0", "false");
   assert.equal(result.status, 0, result.stderr);
@@ -357,6 +424,13 @@ test("an older release changes nothing", (t) => {
   const { result, writes } = manifest(t, "v0.9.9", "false");
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes("older than the latest"), result.stdout);
+  assert.deepEqual(writes, []);
+});
+
+test("a tag that is newer than the latest release fails and changes nothing", (t) => {
+  const { result, writes } = manifest(t, "v0.11.0", "false");
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("not the latest release"), result.stderr);
   assert.deepEqual(writes, []);
 });
 

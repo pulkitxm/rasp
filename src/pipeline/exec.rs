@@ -74,14 +74,23 @@ fn split(mut command: Command) -> Result<Split> {
     })
 }
 
+const TOKEN: &str = "RASP_GITHUB_TOKEN";
+
+fn is_withheld(node: &Node) -> bool {
+    let asked = node.spec.pass_env.iter().any(|name| name == TOKEN);
+    let withholds =
+        std::env::var_os("RASP_WITHHOLD_GITHUB_TOKEN").is_some_and(|value| !value.is_empty());
+    withholds && !asked
+}
+
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
     _ = command
         .current_dir(&node.dir)
         .env("RASP_TASK", &node.task)
         .env("RASP_TASK_ID", &node.id)
         .env("RASP_ROOT", ctx.root);
-    if std::env::var_os("RASP_WITHHOLD_GITHUB_TOKEN").is_some_and(|value| !value.is_empty()) {
-        _ = command.env_remove("RASP_GITHUB_TOKEN");
+    if is_withheld(node) {
+        _ = command.env_remove(TOKEN);
     }
     if let Some(package) = &node.package {
         _ = command

@@ -794,11 +794,13 @@ const annotations = `::group::check failed
   </p>
   <p>
     <code>rasp run</code> gets the token as <code>RASP_GITHUB_TOKEN</code> and
-    leaves it out of the environment of the pipeline's tasks. A task that posts
-    needs a token you give it yourself, for example <code>GITHUB_TOKEN</code> in
-    the step's <code>env</code>. This is not a barrier against hostile code: a
-    task runs as the same user as rasp and can read what rasp was given. Grant
-    the app no more than the two permissions above.
+    leaves it out of the environment of the pipeline's tasks, except one that
+    names it in <code>pass_env</code>. It can only write check runs, so a task
+    that comments needs a token you give it yourself, for example{" "}
+    <code>GITHUB_TOKEN</code> in the step's <code>env</code>. This is not a
+    barrier against hostile code: a task runs as the same user as rasp and can
+    read what rasp was given. Grant the app no more than the two permissions
+    above.
   </p>
 
   <h2>Check only what a pull request changes</h2>
