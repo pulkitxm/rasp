@@ -261,3 +261,19 @@ fn a_file_that_the_layout_would_break_stays_as_written() {
         );
     }
 }
+
+#[test]
+fn a_text_that_a_stopped_run_left_is_named_on_every_check() {
+    let left = "nested/.rasp-abcdef-0123456789abcdef-0123456789abcdef.old";
+    let dir = project(&[
+        ("clean.py", "x = 1\n"),
+        ("nested/other.py", "y = 2\n"),
+        (left, "typed\n"),
+    ]);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    for run in 0..3 {
+        let output = said(&rasp(dir.path(), &["fmt", "--check"]));
+        assert!(output.contains("it may be yours"), "{run}: {output}");
+    }
+    assert!(dir.path().join(left).exists());
+}

@@ -14,6 +14,10 @@ fn left() -> MutexGuard<'static, BTreeSet<PathBuf>> {
     LEFT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub fn has_left_texts() -> bool {
+    !left().is_empty()
+}
+
 pub fn left_texts() -> BTreeSet<PathBuf> {
     std::mem::take(&mut *left())
 }
