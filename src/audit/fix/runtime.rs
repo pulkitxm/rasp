@@ -182,9 +182,9 @@ fn runs_an_address(text: &str) -> bool {
     })
 }
 
-fn is_media(url: &str) -> bool {
-    const KNOWN: [&str; 9] = [
-        "avif", "gif", "jpeg", "jpg", "mp4", "png", "svg", "webm", "webp",
+pub(crate) fn is_media(url: &str) -> bool {
+    const KNOWN: [&str; 11] = [
+        "avif", "gif", "jpeg", "jpg", "mp3", "mp4", "pdf", "png", "svg", "webm", "webp",
     ];
     Path::new(url.split(['?', '#']).next().unwrap_or_default())
         .extension()

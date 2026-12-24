@@ -302,7 +302,8 @@ fn only_fonts(address: &str) -> bool {
 pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
     page.elements()
         .filter(|element| element.value().name() == "style" || is_stylesheet(element))
-        .any(|element| only_for_print(element.attr("media")))
+        .filter(|element| only_for_print(element.attr("media")))
+        .any(|element| !element.attr("href").is_some_and(only_fonts))
 }
 
 fn only_for_print(media: Option<&str>) -> bool {

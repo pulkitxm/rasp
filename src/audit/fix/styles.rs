@@ -137,6 +137,7 @@ struct Rule {
     selector: Selector,
     declarations: Arc<[Declaration]>,
     screens: Screens,
+    settles_here: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -770,17 +771,15 @@ impl Sheet {
         if named && !settled && found.iter().any(sizes) {
             self.sizing.push(plain.clone());
         }
-        if !settled
-            && found.iter().any(sizes_or_auto)
-            && let Some(part) = place_of(&plain)
-        {
-            _ = self.placed.insert(part);
-        }
+        let place = place_of(&plain).filter(|_| found.iter().any(sizes_or_auto));
+        let settles_here = place.as_ref().filter(|_| settled).map(|(_, near)| *near);
+        self.placed.extend(place.filter(|_| !settled));
         let index = self.rules.len();
         self.rules.push(Rule {
             text: named.then(|| plain.clone().into()),
             selector,
             declarations: Arc::clone(found),
+            settles_here,
             screens: Screens {
                 every: screens.every && plain == text,
                 ..screens
@@ -1028,6 +1027,21 @@ const STATES: [&str; 12] = [
     "visited",
 ];
 
+fn before_states(part: &str) -> &str {
+    let mut letters = part.char_indices();
+    let mut depth = 0_usize;
+    while let Some((at, c)) = letters.next() {
+        match c {
+            '\\' => _ = letters.next(),
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ':' if depth == 0 => return part.get(..at).unwrap_or_default(),
+            _ => {}
+        }
+    }
+    part
+}
+
 fn place_of(selector: &str) -> Option<(String, bool)> {
     const NEAR: [&str; 7] = [
         ":empty", ":first-", ":has(", ":last-", ":nth-", ":only-", ":root",
@@ -1050,7 +1064,7 @@ fn place_of(selector: &str) -> Option<(String, bool)> {
     }
     let part = selector.get(start..).filter(|part| !part.is_empty())?;
     if by_name(part) {
-        let named = part.split(':').next().unwrap_or_default();
+        let named = before_states(part);
         let named = if named.is_empty() { "*" } else { named };
         return Some((named.to_owned(), true));
     }
@@ -1279,7 +1293,33 @@ impl Styles {
         self.when(|sheet| &sheet.sizing, switched)
     }
 
+    fn is_settled_by_place(&self, element: &ElementRef<'_>, by_neighbours: bool) -> bool {
+        let leaves = |rule: &&Rule| rule.settles_here.is_some_and(|near| near || !by_neighbours);
+        if !self.rules(element).any(|rule| leaves(&rule)) {
+            return false;
+        }
+        let own = declarations(element.attr("style").unwrap_or_default());
+        let left: Vec<&Declaration> = self
+            .rules(element)
+            .filter(|rule| !leaves(rule))
+            .flat_map(|rule| rule.declarations.iter())
+            .chain(&own)
+            .collect();
+        let sets = |end: &str| {
+            left.iter()
+                .any(|found| found.property.ends_with(end) && sizes(found))
+        };
+        let has = |names: [&str; 2]| left.iter().any(|found| names.contains(&found.property));
+        ((sets("width") || sets("inline-size")) && !has(["height", "block-size"]))
+            || ((sets("height") || sets("block-size")) && !has(["width", "inline-size"]))
+    }
+
     pub(crate) fn sizes_by_place(&self, element: &ElementRef<'_>, by_neighbours: bool) -> bool {
+        self.is_settled_by_place(element, by_neighbours)
+            || self.has_a_place_for(element, by_neighbours)
+    }
+
+    fn has_a_place_for(&self, element: &ElementRef<'_>, by_neighbours: bool) -> bool {
         self.sheets.iter().any(|sheet| {
             sheet
                 .places
@@ -1407,8 +1447,8 @@ mod tests {
     use scraper::{ElementRef, Html, Selector};
 
     use super::{
-        Key, Sheet, Styles, is_balanced, key_of, may_be_dropped, mentions_attribute, relaxed,
-        selects_attribute, without_states,
+        Key, Sheet, Styles, is_balanced, key_of, may_be_dropped, mentions_attribute, place_of,
+        relaxed, selects_attribute, without_states,
     };
 
     #[test]
@@ -1577,6 +1617,23 @@ mod tests {
         );
         assert!(deep.unclear(&["width"]), "too deep");
         assert!(!styles("a{b{c{ color:red }}}").unclear(&["width"]), "read");
+    }
+
+    #[test]
+    fn the_place_of_a_rule_is_its_last_compound() {
+        for (selector, place) in [
+            ("img", None),
+            (".a img", Some(("img", false))),
+            ("p + img", Some(("img", true))),
+            ("li:first-child img", Some(("img", true))),
+            ("img:last-child", Some(("img", true))),
+            (":last-child", Some(("*", true))),
+            (r".last\:q:last-child", Some((r".last\:q", true))),
+            ("img[alt='a:b']:last-child", Some(("img[alt='a:b']", true))),
+        ] {
+            let place = place.map(|(part, near): (&str, bool)| (part.to_owned(), near));
+            assert_eq!(place_of(selector), place, "{selector}");
+        }
     }
 
     #[test]

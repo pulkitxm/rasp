@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::page::{Page, attributes, has_scheme, local_target, runs_as_script};
-use super::runtime::{Own, asks_for, listed, loads_more, own_code, pushed, read_payload};
+use super::runtime::{Own, asks_for, is_media, listed, loads_more, own_code, pushed, read_payload};
 use crate::audit::discover::Folder;
 
 const ONLY_MEASURE: [&str; 13] = [
@@ -27,6 +27,8 @@ const ONLY_MEASURE: [&str; 13] = [
     "//ssl.google-analytics.com/",
     "//www.googletagmanager.com/gtag/",
 ];
+
+pub(crate) type Shape = OnceLock<Option<Regex>>;
 
 #[derive(Debug, Default)]
 pub(crate) struct Memo(RefCell<HashMap<String, bool>>);
@@ -50,6 +52,7 @@ pub(crate) struct Script {
     lists: OnceCell<Option<(String, Vec<String>)>>,
     loaders: Vec<String>,
     asks: OnceCell<HashSet<String>>,
+    is_data: bool,
     parts: Memo,
     known: Memo,
 }
@@ -111,6 +114,7 @@ impl Script {
             words: OnceCell::new(),
             imports: OnceCell::new(),
             lists: OnceCell::new(),
+            is_data: false,
             parts: Memo::default(),
             known: Memo::default(),
         }
@@ -147,6 +151,12 @@ impl Script {
 
     pub(crate) fn recall(&self, question: &str, answer: impl FnOnce() -> bool) -> bool {
         self.known.recall(question, answer)
+    }
+
+    pub(crate) fn matches(&self, known: &'static Shape, shape: &str) -> bool {
+        self.recall(&format!("\0{known:p}"), || {
+            pattern(known, shape).is_none_or(|shape| shape.is_match(&self.text))
+        })
     }
 
     fn loads_from_elsewhere(&self) -> bool {
@@ -330,55 +340,45 @@ fn is_put_together(script: &str, name: &str) -> bool {
     })
 }
 
-fn sets_an_id(script: &str) -> bool {
-    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
-    pattern(
+fn sets_an_id(script: &Script) -> bool {
+    static SITES: Shape = OnceLock::new();
+    script.matches(
         &SITES,
         concat!(
             r#"\.id\s*(?:\|\||\?\?|\+)?=[^=]|["'`]id["'`]\s*[,)\]]|\battributes\.id\b"#,
             r"|\battr\(\s*\{[^{}]*\bid\b|<\w[^<>]*\sid=|\bassign\([^)]*\bid\b",
         ),
     )
-    .is_none_or(|sites| sites.is_match(script))
 }
 
-fn sets_any_attribute(script: &str) -> bool {
-    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
-    pattern(&SITES, r#"\bsetAttribute\(\s*[^"'`\s]"#).is_none_or(|sites| sites.is_match(script))
+fn sets_any_attribute(script: &Script) -> bool {
+    static SITES: Shape = OnceLock::new();
+    script.matches(&SITES, r#"\bsetAttribute\(\s*[^"'`\s]"#)
 }
 
-fn works_out_an_id(script: &str) -> bool {
-    static SITES: OnceLock<Option<Regex>> = OnceLock::new();
-    pattern(
+fn works_out_an_id(script: &Script) -> bool {
+    static SITES: Shape = OnceLock::new();
+    script.matches(
         &SITES,
         concat!(
-            r#"\.id\s*(?:(?:\|\||\?\?|\+)=|=\s*(?:[^=\s"'`]|["'`][^"'`\n]*["'`]\s*\+|`[^`]*\$\{))"#,
-            r#"|["'`]id["'`]\s*(?:[)\]]|,\s*(?:[^\s"'`]|["'`][^"'`\n]*["'`]\s*\+|`[^`]*\$\{))"#,
-            r#"|\battributes\.id\b|\battr\(\s*\{[^{}]*\bid\b|<\w[^<>]*\sid=\\?["'`]?\s*(?:\+|\$\{|["'`]\s*\+)"#,
+            r#"\.id\s*(?:(?:\|\||\?\?|\+)=|=\s*(?:[^=\s"'`]|["'`][^"'`\n]*["'`]\s*[+.]|`[^`]*\$\{))"#,
+            r#"|["'`]id["'`]\s*(?:[)\]]|,\s*(?:[^\s"'`]|["'`][^"'`\n]*["'`]\s*[+.]|`[^`]*\$\{))"#,
+            r#"|\battributes\.id\b|\battr\(\s*\{[^{}]*\bid\b|<\w[^<>]*\sid=\\?["'`]?\s*(?:\+|\$\{|["'`]\s*[+.])"#,
         ),
     )
-    .is_none_or(|sites| sites.is_match(script))
 }
 
 fn has_text_in(scripts: &[Rc<Script>]) -> bool {
-    static FETCHES: OnceLock<Option<Regex>> = OnceLock::new();
-    static READS: OnceLock<Option<Regex>> = OnceLock::new();
-    static WRITES: OnceLock<Option<Regex>> = OnceLock::new();
-    let any = |question: &str, known: &'static OnceLock<Option<Regex>>, shape: &str| {
-        scripts.iter().any(|script| {
-            script.recall(question, || {
-                pattern(known, shape).is_none_or(|shape| shape.is_match(script))
-            })
-        })
-    };
-    any("fetches", &FETCHES, r"\bfetch\b|\bXMLHttpRequest\b")
+    static FETCHES: Shape = OnceLock::new();
+    static READS: Shape = OnceLock::new();
+    static WRITES: Shape = OnceLock::new();
+    let any = |known, shape| scripts.iter().any(|script| script.matches(known, shape));
+    any(&FETCHES, r"\bfetch\b|\bXMLHttpRequest\b")
         && any(
-            "reads text",
             &READS,
             r"\.text\(\)|\bresponseText\b|\bresponseXML\b|\.response\b",
         )
         && any(
-            "writes markup",
             &WRITES,
             concat!(
                 r"\b(?:inner|outer)HTML\s*\+?=[^=]|\b(?:inner|outer)HTML\s*:|\b__html\b|\binsertAdjacentHTML\b",
@@ -388,15 +388,8 @@ fn has_text_in(scripts: &[Rc<Script>]) -> bool {
 }
 
 fn may_run(address: &str) -> bool {
-    const SHOWN: [&str; 9] = [
-        "avif", "gif", "jpeg", "jpg", "mp3", "mp4", "pdf", "png", "webp",
-    ];
     let path = address.split(['?', '#']).next().unwrap_or_default();
-    !Path::new(path).extension().is_some_and(|extension| {
-        SHOWN
-            .iter()
-            .any(|known| extension.eq_ignore_ascii_case(known))
-    })
+    !is_media(address) || path.to_ascii_lowercase().ends_with(".svg")
 }
 
 pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str, off: bool) -> bool {
@@ -414,15 +407,10 @@ pub(super) fn may_switch(scripts: &[Rc<Script>], name: &str, off: bool) -> bool 
                     .is_some_and(|key| says(&data_key(key)))
         }
         None if name.starts_with('#') => {
-            let any = |question: &str, sets: fn(&str) -> bool| {
-                scripts
-                    .iter()
-                    .any(|script| script.recall(question, || sets(script)))
-            };
+            let any = |sets: fn(&Script) -> bool| scripts.iter().any(|script| sets(script));
             let named = || says(name.trim_start_matches('#'));
-            any("sets an id", sets_an_id)
-                && (off || named() || any("works out an id", works_out_an_id))
-                || !off && named() && any("sets any attribute", sets_any_attribute)
+            any(sets_an_id) && (off || named() || any(works_out_an_id))
+                || !off && named() && any(sets_any_attribute)
         }
         None => name.strip_prefix('.').is_some_and(says),
     }
@@ -610,7 +598,11 @@ impl Scripts {
                     payload.push_str(&data);
                     continue;
                 }
-                (Rc::new(Script::new(text)), path.to_path_buf())
+                let mut script = Script::new(text);
+                script.is_data = element
+                    .attr("type")
+                    .is_some_and(|kind| kind.to_ascii_lowercase().contains("json"));
+                (Rc::new(script), path.to_path_buf())
             };
             let maps = element
                 .attr("type")
@@ -673,10 +665,12 @@ impl Scripts {
         if !bindings.is_empty() && (found.running || found.unseen) {
             found.bindings = Some(Rc::new(Script::new(bindings)));
         }
-        found.unseen |=
-            found.scripts.iter().any(|script| {
-                script.recall("loads from elsewhere", || script.loads_from_elsewhere())
-            }) || has_text_in(&found.scripts);
+        found.unseen |= found
+            .scripts
+            .iter()
+            .filter(|script| !script.is_data)
+            .any(|script| script.recall("loads from elsewhere", || script.loads_from_elsewhere()))
+            || has_text_in(&found.scripts);
         found
     }
 }
@@ -745,6 +739,7 @@ mod tests {
             ("o={id:'box'};h.setAttribute(k,o[k])", "#box", true),
             ("s.src='https://x.example/gtag/js?id='+box", "#box", false),
             ("h.id=`${x}`", "#box", true),
+            ("h.id=\"b\".concat(x)", "#box", true),
             ("h.setAttribute('id',x)", "#box", true),
             ("h.setAttribute('id','top')", "#box", false),
         ] {
@@ -865,6 +860,10 @@ mod tests {
                 false,
             ),
             ("/* never eval */log('eval')".to_owned(), false),
+            (
+                "</script><script type=application/ld+json>{\"a\":\"eval(1)\"}".to_owned(),
+                false,
+            ),
             ("(0,eval)(t)".to_owned(), true),
             (HOTJAR.to_owned(), false),
             (HOTJAR.replace("static.hotjar.com", "x.example"), true),

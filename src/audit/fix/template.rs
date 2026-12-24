@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -17,8 +17,7 @@ const COMMON: [&str; 5] = ["html", "head", "body", "meta", "title"];
 const HEAD: [&str; 3] = ["link", "script", "style"];
 const ENOUGH: usize = 3;
 const DEEPEST: usize = 16;
-const LONGEST: usize = 64 * 1024;
-const IN_ALL: usize = 4 * 1024 * 1024;
+const LONGEST: usize = 16 * 1024;
 const SAYING: [&str; 11] = [
     "a", "button", "h1", "h2", "h3", "h4", "h5", "h6", "label", "p", "summary",
 ];
@@ -122,7 +121,7 @@ fn telling(source: &str) -> Vec<Part> {
     if !whole || !PLACES.iter().any(|place| source.contains(place)) {
         return Vec::new();
     }
-    tags::scan(&without_optional(source), Dialect::Template)
+    tags::scan(source, Dialect::Template)
         .into_iter()
         .filter(|tag| !tag.conditional && !COMMON.contains(&tag.name.as_str()))
         .filter(|tag| fixed(tag).next().is_some() || says(tag).is_some())
@@ -257,7 +256,6 @@ struct Texts {
     names: HashSet<String>,
     by_stem: HashMap<String, Vec<String>>,
     filled: RefCell<HashMap<String, Option<Rc<str>>>>,
-    used: Cell<usize>,
 }
 
 fn plain(path: &str) -> String {
@@ -269,6 +267,18 @@ fn stem(name: &str) -> &str {
     let name = name.rsplit('/').next().unwrap_or_default();
     let name = name.trim_start_matches('_');
     name.split('.').next().unwrap_or_default()
+}
+
+fn first_tags(text: &str, limit: usize) -> &str {
+    if text.len() <= limit {
+        return text;
+    }
+    let end = text
+        .match_indices('<')
+        .map(|(at, _)| at)
+        .take_while(|at| *at <= limit)
+        .last();
+    text.get(..end.unwrap_or_default()).unwrap_or_default()
 }
 
 impl Texts {
@@ -322,20 +332,19 @@ impl Texts {
             .as_ref()
             .filter(|_| depth < DEEPEST)?;
         drop(self.filled.borrow_mut().insert(path.to_owned(), None));
-        let source = self.all.get(path)?;
+        let source = &without_optional(self.all.get(path)?);
         let mut left = LONGEST;
         let text = calls.replace_all(source, |found: &Captures<'_>| {
             let name = found.get(1).map_or("", |name| name.as_str());
             let text = self
                 .named(name)
-                .and_then(|path| self.filled(path, depth + 1))
-                .filter(|text| text.len() <= left && self.used.get() < IN_ALL);
+                .and_then(|path| self.filled(path, depth + 1));
             text.map_or_else(
                 || found.get(0).map_or("", |all| all.as_str()).to_owned(),
                 |text| {
+                    let text = first_tags(&text, left);
                     left = left.saturating_sub(text.len());
-                    self.used.set(self.used.get().saturating_add(text.len()));
-                    text.to_string()
+                    text.to_owned()
                 },
             )
         });
@@ -382,10 +391,10 @@ impl Templates {
         let texts = Texts::of(texts);
         let mut found = Vec::new();
         for (path, text) in &texts.all {
-            let whole = texts.filled(path, 0);
-            let whole = whole.as_deref().unwrap_or(text);
-            let alone = (whole != text).then(|| telling(text));
-            for parts in std::iter::once(telling(whole)).chain(alone) {
+            let alone = without_optional(text);
+            let whole = texts.filled(path, 0).filter(|whole| **whole != *alone);
+            let whole = whole.map(|whole| telling(&whole));
+            for parts in whole.into_iter().chain(std::iter::once(telling(&alone))) {
                 if !parts.is_empty() {
                     found.push((path.clone(), parts));
                 }
@@ -429,12 +438,15 @@ impl Templates {
 
 #[cfg(test)]
 mod tests {
-    use super::{Known, telling};
+    use super::{Known, telling, without_optional};
     use crate::audit::fix::page::Page;
 
     fn makes(source: &str, page: &str) -> bool {
         let page = format!("<html lang=en><head><title>a</title></head><body>{page}</body></html>");
-        super::makes(&telling(source), &Known::of(&Page::parse("a.html", page)))
+        super::makes(
+            &telling(&without_optional(source)),
+            &Known::of(&Page::parse("a.html", page)),
+        )
     }
 
     fn template(body: &str) -> String {

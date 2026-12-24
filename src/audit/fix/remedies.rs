@@ -11,8 +11,7 @@ use super::edit::{Change, Words};
 use super::image_size::ImageSize;
 use super::origin::UNNAMED;
 use super::page::{Page, attributes, blocks_parsing, has_a_print_sheet, in_svg, is_stylesheet};
-use super::scripts::Script;
-use super::scripts::data_key;
+use super::scripts::{Script, Shape, data_key};
 use super::site::{Code, Site, SitePage};
 use super::sources::squeeze;
 use super::styles::{ALIGNS, Styles, length};
@@ -620,7 +619,10 @@ impl<'a> Doctor<'a> {
             || (height_fixed && entry.may_lose(image, "height"))
         {
             Some("a style that a script of the page may switch sizes the image")
-        } else if rearranges(entry) && styles.sizes_by_place(image, true) {
+        } else if entry.recall("rearranges", || {
+            entry.scripts.iter().any(|script| rearranges(script))
+        }) && styles.sizes_by_place(image, true)
+        {
             Some(
                 "the CSS sizes it by what stands next to it, and a script of the page may change that",
             )
@@ -1781,49 +1783,57 @@ fn is_resized(entry: &SitePage) -> bool {
             })
         })
         || entry.recall("shows the print sheet", || {
-            has_a_print_sheet(&entry.page)
-                && entry
-                    .scripts
-                    .iter()
-                    .any(|script| script.recall("sets media", || sets_media(script)))
+            has_a_print_sheet(&entry.page) && entry.scripts.iter().any(|script| sets_media(script))
         })
 }
 
-fn sets_media(script: &str) -> bool {
-    static SETS: OnceLock<Option<Regex>> = OnceLock::new();
-    SETS.get_or_init(|| {
-        Regex::new(
-            r#"\.media\s*=[^=]|\.media\.mediaText\b|["'`]media["'`]\s*[,)\]]|\{\s*media\s*:"#,
-        )
-        .ok()
-    })
-    .as_ref()
-    .is_none_or(|sets| sets.is_match(script))
+fn sets_media(script: &Script) -> bool {
+    static SETS: Shape = OnceLock::new();
+    script.matches(
+        &SETS,
+        r#"\.media\s*=[^=]|\.media\.mediaText\b|["'`]media["'`]\s*[,)\]]|\{\s*media\s*:"#,
+    )
 }
 
-fn rearranges(entry: &SitePage) -> bool {
-    static CHANGES: OnceLock<Option<Regex>> = OnceLock::new();
-    entry.recall("rearranges", || {
-        entry.scripts.iter().any(|script| {
-            script.recall("rearranges", || {
-                CHANGES
-                    .get_or_init(|| {
-                        Regex::new(concat!(
-                            r"\b(?:appendChild|insertBefore|removeChild|replaceChild|replaceWith|replaceChildren)\b",
-                            r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|innerText|moveBefore|wrap|(?:ap|pre)pendTo)\b",
-                            r"|\.(?:append|prepend|before|after|remove|detach|empty)\(|\btextContent\s*=[^=]",
-                        ))
-                        .ok()
-                    })
-                    .as_ref()
-                    .is_none_or(|changes| changes.is_match(script))
-            })
-        })
-    })
+fn rearranges(script: &Script) -> bool {
+    static CHANGES: Shape = OnceLock::new();
+    script.matches(
+        &CHANGES,
+        concat!(
+            r"\b(?:appendChild|insertBefore|removeChild|replaceChild|replaceWith|replaceChildren)\b",
+            r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|innerText|moveBefore|wrap|(?:ap|pre)pendTo)\b",
+            r"|\.(?:append|prepend|before|after|remove|detach|empty)\(|\btextContent\s*=[^=]",
+            r"|\b(?:extract|surround)Contents\b",
+        ),
+    )
+}
+
+fn moves(script: &Script) -> bool {
+    static MOVES: Shape = OnceLock::new();
+    script.matches(
+        &MOVES,
+        concat!(
+            r"\b(?:cloneNode|appendChild|prepend|insertBefore|replaceWith|replaceChildren|replaceChild)\b",
+            r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|importNode|moveBefore|wrap|appendTo)\b",
+            r"|\.(?:append|before|after)\(|\b(?:extract|surround)Contents\b",
+        ),
+    )
+}
+
+fn reaches_inside(script: &Script) -> bool {
+    static INSIDES: Shape = OnceLock::new();
+    script.matches(
+        &INSIDES,
+        concat!(
+            r"\.(?:childNodes|(?:first|last)(?:Element)?Child|(?:next|previous)(?:Element)?Sibling)\b",
+            r"|\b(?:extract|surround)Contents\b|\.children(?:\[|\.item\b)",
+            r"|(?:\.\.\.|\b(?:from|call|apply)\()[\w$.]+\.children\b",
+        ),
+    )
 }
 
 fn selects_tag(script: &str, name: &str) -> bool {
-    static SELECTS: OnceLock<Option<Regex>> = OnceLock::new();
+    static SELECTS: Shape = OnceLock::new();
     SELECTS
         .get_or_init(|| {
             Regex::new(concat!(
@@ -1846,39 +1856,11 @@ fn selects_tag(script: &str, name: &str) -> bool {
 }
 
 fn is_moved(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    static MOVES: OnceLock<Option<Regex>> = OnceLock::new();
-    static INSIDES: OnceLock<Option<Regex>> = OnceLock::new();
-    let moves = |script: &str| {
-        MOVES
-            .get_or_init(|| {
-                Regex::new(concat!(
-                    r"\b(?:cloneNode|appendChild|prepend|insertBefore|replaceWith|replaceChildren|replaceChild)\b",
-                    r"|\b(?:insertAdjacent\w+|innerHTML|outerHTML|importNode|moveBefore|wrap|appendTo)\b",
-                    r"|\.(?:append|before|after)\(",
-                ))
-                .ok()
-            })
-            .as_ref()
-            .is_none_or(|moves| moves.is_match(script))
-    };
-    let insides = |script: &str| {
-        INSIDES
-            .get_or_init(|| {
-                Regex::new(concat!(
-                    r"\.(?:childNodes|firstChild|lastChild|firstElementChild|lastElementChild)\b",
-                    r"|(?:\.\.\.|\bfrom\()[\w$.]+\.children\b",
-                ))
-                .ok()
-            })
-            .as_ref()
-            .is_none_or(|insides| insides.is_match(script))
-    };
-    let moves = |script: &Script| script.recall("moves", || moves(script));
-    entry.recall("moves insides", || {
+    entry.recall("reaches inside", || {
         entry
             .scripts
             .iter()
-            .any(|script| moves(script) && script.recall("reaches inside", || insides(script)))
+            .any(|script| moves(script) && reaches_inside(script))
     }) || acts_on(entry, image, "moves", moves)
         || image
             .ancestors()
@@ -1918,7 +1900,7 @@ fn acts_on(
     acts: impl Fn(&Script) -> bool,
 ) -> bool {
     let named = |name: &str| {
-        entry.recall(&format!("{question} {name}"), || {
+        entry.recall(&format!("{question}\n{name}"), || {
             entry.scripts.iter().any(|script| {
                 acts(script) && script.recall(&format!("says {name}"), || says(script, name))
             })

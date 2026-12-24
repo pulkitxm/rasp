@@ -4699,6 +4699,24 @@ fn a_script_that_moves_an_image_or_sets_an_id_needs_a_yes() {
         format!(
             "{small}{auto}<link rel=\"stylesheet\" id=\"late\" media=\"print\" href=\"x.css\"><script>document.getElementById(\"late\").media=\"all\"</script>\n"
         ),
+        format!(
+            "{small}<style>.w .p{{width:100%;height:auto;}}</style><script>document.body.append(document.querySelector(\"img\"))</script>\n"
+        ),
+        format!(
+            "{small}<style>.p:last-child{{width:100px;height:100px;}}</style><script>document.querySelector(\".w\").append(\"x\",document.createElement(\"i\"))</script>\n"
+        ),
+        format!(
+            "{small}<style>.w .p[alt=\"x\"]:last-child{{height:auto;}}</style><script>document.querySelector(\"aside\").remove()</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>document.querySelector(\"aside\").append(document.body.children[0])</script>\n"
+        ),
+        format!(
+            "{small}<style>.w img{{height:auto;}}</style><script>document.querySelector(\"aside\").append(document.querySelector(\"h1\").nextElementSibling)</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>#g2 img{{width:50px;}}</style><script>document.querySelector(\"div\").id=\"g\".concat(2)</script>\n"
+        ),
     ] {
         let page = whole(
             &head,
@@ -4739,6 +4757,12 @@ fn a_script_that_cannot_size_the_image_keeps_a_size_safe() {
         ),
         format!(
             "{small}{auto}<style>p{{color:red;}}</style><script>var root=self||Function(\"return this\")();root.x=1</script>\n"
+        ),
+        format!(
+            "{small}{auto}<style>.w img{{width:200px;height:auto;}}</style><script>const box=document.createElement(\"div\");document.querySelector(\".w\").append(box)</script>\n"
+        ),
+        format!(
+            "{small}{auto}<link rel=\"stylesheet\" media=\"print\" onload=\"this.media='all'\" href=\"https://fonts.googleapis.com/css2?family=A\">\n"
         ),
     ] {
         let page = whole(
