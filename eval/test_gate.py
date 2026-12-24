@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import gate
@@ -333,6 +334,23 @@ class RunTest(unittest.TestCase):
         )
         self.assertIn("TimeoutExpired", broken["failures"][0]["detail"])
         self.assertEqual(fine["failures"], [])
+
+    def test_a_failed_comparison_keeps_the_failures_of_the_sweep(self):
+        mock = unittest.mock
+        panic = {"class": "panic", "command": "fmt"}
+        swept = {"failures": [panic], "stability": {"commands": {}}}
+        repo = {"name": "a/b", "commit": "1"}
+        with (
+            tempfile.TemporaryDirectory() as path,
+            mock.patch.object(gate.run, "clone", return_value=path),
+            mock.patch.object(gate.run, "rasp_binary", return_value="rasp"),
+            mock.patch.object(gate.sweep, "sweep_repo", return_value=swept),
+            mock.patch.object(gate, "compare", side_effect=ValueError("stopped")),
+        ):
+            failures = gate.check(repo, "baseline")
+        self.assertEqual(
+            [failure["class"] for failure in failures], ["panic", "gate error"]
+        )
 
     def test_the_wide_manifest_has_every_repo_pinned(self):
         from pathlib import Path

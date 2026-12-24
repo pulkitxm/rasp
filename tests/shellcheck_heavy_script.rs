@@ -230,6 +230,22 @@ fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
                 "apart.sh",
                 "#!/bin/bash\nlow=1\nhigh=2\nif [ $low > $high ]; then echo $1; fi\nlow+=1\n".to_owned(),
             ),
+            (
+                "indirect.sh",
+                "#!/bin/bash\n. ./user.sh\necho $count\n".to_owned(),
+            ),
+            (
+                "quiet.sh",
+                "#!/bin/bash\n# shellcheck disable=SC1091\n. ./heavy.sh\necho $count\n".to_owned(),
+            ),
+            (
+                "declared.sh",
+                "#!/bin/bash\n# shellcheck source=heavy.sh disable=SC1091\n. \"$1\"\necho $count\n".to_owned(),
+            ),
+            (
+                "runs.sh",
+                "#!/bin/bash\n./heavy.sh\necho $1\n".to_owned(),
+            ),
         ] {
             drop(write(root.join(rel), &text));
         }
@@ -249,10 +265,14 @@ fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
     let heavy = lint(&stops_heavy, 300);
     assert_eq!(texts(&light, "failed", "message"), [""; 0], "{light}");
     let failed = texts(&heavy, "failed", "message");
-    assert_eq!(failed.len(), 2, "{heavy}");
+    assert_eq!(failed.len(), 5, "{heavy}");
+    let stopped = "a script that it sources was stopped";
     for (script, reason) in [
         ("heavy.sh", "in its dataflow analysis"),
-        ("user.sh", "a script that it sources was stopped"),
+        ("user.sh", stopped),
+        ("indirect.sh", stopped),
+        ("quiet.sh", stopped),
+        ("declared.sh", stopped),
     ] {
         assert!(
             failed.iter().any(|message| {
@@ -271,7 +291,16 @@ fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
     };
     assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2071"));
     assert!(texts(&light, "diagnostics", "rule").contains(&"shellcheck/SC2034"));
-    for script in ["apart.sh", "user.sh"] {
+    assert!(of(&light, "quiet.sh").is_empty(), "{light}");
+    assert!(!of(&light, "runs.sh").is_empty(), "{light}");
+    for script in [
+        "apart.sh",
+        "user.sh",
+        "indirect.sh",
+        "quiet.sh",
+        "declared.sh",
+        "runs.sh",
+    ] {
         assert_eq!(of(&heavy, script), of(&light, script), "{heavy}");
     }
 }

@@ -25,6 +25,7 @@ COMPARED = {
 }
 EXAMPLES = 5
 BASELINE_TIMES = 3
+ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError)
 MEMORY = ("high memory", "memory limit")
 
 
@@ -231,6 +232,14 @@ def peak(result, failure):
     return {"mb": max(heaviest, command.get("peak_rss_mb") or 0)}
 
 
+def gate_error(error):
+    return {
+        "class": "gate error",
+        "command": "gate",
+        "detail": f"{type(error).__name__}: {error}"[:300],
+    }
+
+
 def check(repo, baseline):
     path = run.clone(repo)
     try:
@@ -244,7 +253,10 @@ def check(repo, baseline):
             }
             for failure in result["failures"]
         ]
-        return failures + compare(path, baseline, run.rasp_binary())
+        try:
+            return failures + compare(path, baseline, run.rasp_binary())
+        except ERRORS as error:
+            return [*failures, gate_error(error)]
     finally:
         shutil.rmtree(path, ignore_errors=True)
 
@@ -259,14 +271,8 @@ def cmd_run(args):
             continue
         try:
             failures = check(repo, args.baseline)
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
-            failures = [
-                {
-                    "class": "gate error",
-                    "command": "gate",
-                    "detail": f"{type(error).__name__}: {error}"[:300],
-                }
-            ]
+        except ERRORS as error:
+            failures = [gate_error(error)]
         (out / f"{run.slug(repo['name'])}.json").write_text(
             json.dumps({"name": repo["name"], "failures": failures}, indent=1) + "\n"
         )

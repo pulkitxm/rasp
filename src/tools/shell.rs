@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result, bail};
+use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -317,6 +319,48 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[\s;&|({!`])(?:\.|source)\s+(.+)").expect("valid source command pattern")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static DECLARES_SOURCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*#\s*shellcheck\s.*\bsource=(.+)").expect("valid source directive pattern")
+});
+
+fn sourced_lines(text: &str) -> Vec<(usize, String)> {
+    let mut declared = String::new();
+    let mut found = Vec::new();
+    for (line, code) in (1..).zip(text.lines()) {
+        let part = |pattern: &Regex| Some(pattern.captures(code)?.get(1)?.as_str().to_owned());
+        if let Some(source) = part(&DECLARES_SOURCE) {
+            declared = source;
+        } else if let Some(source) = part(&SOURCES) {
+            found.push((line, format!("{} {source}", std::mem::take(&mut declared))));
+        }
+    }
+    found
+}
+
+fn names(source: &str, script: &str) -> bool {
+    let name = script.rsplit('/').next().unwrap_or(script);
+    let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_');
+    source.match_indices(name).any(|(at, _)| {
+        let (before, rest) = source.split_at(at);
+        before.chars().next_back().is_none_or(edge)
+            && rest
+                .strip_prefix(name)
+                .is_some_and(|after| after.chars().next().is_none_or(edge))
+    })
+}
+
 fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
     let rels: Vec<String> = batch
         .iter()
@@ -354,10 +398,10 @@ fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
             dataflow_rules()
         );
     }
-    check_sources(&others, runs, linted);
+    check_sources(root, &others, runs, linted);
 }
 
-fn check_sources(others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) {
+fn check_sources(root: &Path, others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) {
     let mut runs = runs.into_iter();
     let Some(mut followed) = runs.next() else {
         return;
@@ -369,7 +413,7 @@ fn check_sources(others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) 
         followed.retain(|found| places.contains(&place(found)));
     }
     let places: BTreeSet<_> = followed.iter().map(place).collect();
-    let apart: BTreeSet<String> = linted
+    let mut apart: BTreeSet<String> = linted
         .found
         .iter()
         .filter(|found| {
@@ -379,6 +423,35 @@ fn check_sources(others: &[String], runs: Vec<Vec<Found>>, linted: &mut Linted) 
         })
         .map(|found| found.path.clone())
         .collect();
+    let not_followed: BTreeSet<(&str, usize)> = followed
+        .iter()
+        .filter(|found| found.rule == NOT_FOLLOWED)
+        .map(|found| (found.path.as_str(), found.line))
+        .collect();
+    let mut stopped: Vec<String> = linted.failed.iter().map(|f| f.path.clone()).collect();
+    stopped.extend(apart.iter().cloned());
+    let mut open: Vec<(&str, Vec<String>)> = others
+        .iter()
+        .filter(|script| !apart.contains(**script))
+        .map(|script| {
+            let text = std::fs::read(root.join(script)).unwrap_or_default();
+            let lines = sourced_lines(&String::from_utf8_lossy(&text));
+            let followed = lines
+                .into_iter()
+                .filter(|(line, _)| !not_followed.contains(&(*script, *line)));
+            (*script, followed.map(|(_, source)| source).collect())
+        })
+        .collect();
+    while let Some(script) = stopped.pop() {
+        open.retain(|(user, sources)| {
+            let uses = sources.iter().any(|source| names(source, &script));
+            if uses {
+                stopped.push((*user).to_owned());
+                _ = apart.insert((*user).to_owned());
+            }
+            !uses
+        });
+    }
     linted.found.retain(|found| {
         !others.contains(found.path.as_str())
             || (needs_dataflow(found) && !apart.contains(&found.path))
