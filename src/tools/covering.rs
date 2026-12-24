@@ -14,6 +14,22 @@ fn below<'a>(module: &'a Path, dirs: impl Iterator<Item = &'a Path>) -> BTreeMap
     counts
 }
 
+pub(crate) fn shared(chosen: &BTreeSet<PathBuf>) -> Option<&Path> {
+    let last = chosen.last()?;
+    chosen
+        .first()?
+        .ancestors()
+        .find(|dir| last.starts_with(dir))
+}
+
+pub(crate) fn on_disk(top: &Path, extension: &str) -> BTreeSet<PathBuf> {
+    ignore::WalkBuilder::new(top)
+        .build()
+        .filter_map(|entry| Some(entry.ok()?.into_path()))
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .collect()
+}
+
 pub(crate) fn covering(
     root: &Path,
     module: &Path,
@@ -46,7 +62,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use super::covering;
+    use super::{covering, on_disk, shared};
 
     fn names(chosen: &[&str], all: &[&str]) -> Vec<String> {
         let root = Path::new("/repo");
@@ -73,6 +89,23 @@ mod tests {
             ["mod/a/...", "mod/de"]
         );
         assert_eq!(names(&["mod/x/y"], &["mod", "mod/x/y"]), ["mod/x/y"]);
+    }
+
+    #[test]
+    fn files_beside_the_chosen_ones_are_found_on_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |rel: &&str| folder.path().join(rel);
+        for rel in ["a/x.rs", "a/b/y.rs", "a/c d/z.rs", "a/note.md", "other.rs"] {
+            std::fs::create_dir_all(at(&rel).parent().unwrap()).unwrap();
+            std::fs::write(at(&rel), "").unwrap();
+        }
+        let below = ["a/x.rs", "a/b/y.rs", "a/c d/z.rs"];
+        let chosen = below.iter().map(at).collect();
+        assert_eq!(shared(&chosen), Some(&*at(&"a")));
+        assert_eq!(on_disk(&at(&"a"), "rs"), chosen);
+        let one = BTreeSet::from([at(&"a/x.rs")]);
+        assert_eq!(shared(&one), Some(&*at(&"a/x.rs")));
+        assert_eq!(shared(&BTreeSet::new()), None);
     }
 
     #[test]

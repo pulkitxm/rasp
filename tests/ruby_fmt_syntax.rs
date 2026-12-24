@@ -110,3 +110,55 @@ fn a_single_ruby_file_that_does_not_parse_fails() {
     assert_eq!(output.status.code(), Some(2), "{}", told(&output));
     assert!(told(&output).contains("a.rb"), "{}", told(&output));
 }
+
+#[test]
+fn text_from_standard_input_that_does_not_parse_fails() {
+    let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", BROKEN)]) else {
+        return;
+    };
+    let input = std::fs::File::open(project.dir.path().join("a.rb")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filename", "a.rb"])
+        .current_dir(project.dir.path())
+        .env("RASP_RUBOCOP", &project.rubocop)
+        .env("NO_COLOR", "1")
+        .stdin(input)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", told(&output));
+    assert!(
+        told(&output).contains("(read as Ruby 2.7)"),
+        "{}",
+        told(&output)
+    );
+}
+
+#[test]
+fn new_syntax_is_read_when_no_file_names_the_ruby_version() {
+    let assumed = QUIET.replace("  TargetRubyVersion: 2.7\n", "");
+    let files = [
+        (".rubocop.yml", &*assumed),
+        ("endless.rb", "def f(x)  =  {x:}\r\nputs  'é'"),
+        ("it.rb", "p([1].map { it  +  1 })\n"),
+        ("old.rb", "x  =  1\n"),
+        ("broken.rb", BROKEN),
+    ];
+    let Some(project) = Project::new(&files) else {
+        return;
+    };
+    for _ in 0..2 {
+        let output = project.fmt(&["."]);
+        assert!(told(&output).contains("broken.rb"), "{}", told(&output));
+        assert!(
+            told(&output).contains("1 file could not be formatted"),
+            "{}",
+            told(&output)
+        );
+        assert_eq!(project.read("endless.rb"), "def f(x) = {x:}\nputs 'é'\n");
+        assert_eq!(project.read("it.rb"), "p([1].map { it + 1 })\n");
+        assert_eq!(project.read("old.rb"), "x = 1\n");
+        assert_eq!(project.read("broken.rb"), BROKEN);
+    }
+    let checked = project.fmt(&["--check", "endless.rb", "it.rb", "old.rb"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", told(&checked));
+}

@@ -182,11 +182,7 @@ impl Built {
         }
     }
 
-    pub(super) fn unread(
-        &self,
-        workspace: &Path,
-        mut files: BTreeSet<PathBuf>,
-    ) -> BTreeSet<PathBuf> {
+    pub(super) fn sources(&self, workspace: &Path) -> Option<BTreeSet<PathBuf>> {
         let mut read: BTreeMap<&Compiled, BTreeSet<PathBuf>> = BTreeMap::new();
         let own = |package: &str| package.contains("path+file:");
         for (target, file) in self.written.iter().filter(|((id, ..), _)| own(id)) {
@@ -195,11 +191,9 @@ impl Built {
             read.entry(target).or_default().extend(files);
         }
         if read.values().any(BTreeSet::is_empty) {
-            return BTreeSet::new();
+            return None;
         }
-        let read: BTreeSet<PathBuf> = read.into_values().flatten().collect();
-        files.retain(|file| !read.contains(&real(file)));
-        files
+        Some(read.into_values().flatten().collect())
     }
 
     fn holds(&self, package: &Package, target: &Target, test: bool) -> bool {
@@ -284,7 +278,8 @@ fn failed_unit(line: &str) -> Option<(String, String)> {
 }
 
 fn sources(workspace: &Path, dep_info: &Path) -> Vec<PathBuf> {
-    let text = std::fs::read_to_string(dep_info).unwrap_or_default();
+    let text = std::fs::read(dep_info).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
     let sources = text.lines().filter_map(|line| line.strip_suffix(':'));
     sources
         .map(|path| real(&workspace.join(path.replace("\\ ", " "))))
@@ -333,10 +328,11 @@ fn dep_infos(written: &Path, kind: &str) -> Vec<PathBuf> {
 pub(super) struct Left {
     pub(super) asked: Vec<String>,
     pub(super) others: bool,
+    pub(super) read: BTreeSet<PathBuf>,
     pub(super) unread: BTreeSet<PathBuf>,
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(super) fn real(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -426,8 +422,10 @@ pub(super) fn crates(
             .find(|(dir, package)| left.contains(&***dir) && is_root(package));
         match owner.or(member).filter(|(dir, _)| left.contains(&***dir)) {
             Some((dir, _)) => _ = asked.insert(dir),
-            None if left.is_empty() => _ = unread.insert(path),
-            None => asked.extend(&left),
+            None => {
+                _ = unread.insert(path);
+                asked.extend(&left);
+            }
         }
     }
     let others = asked.len() < left.len();
@@ -446,6 +444,7 @@ pub(super) fn crates(
     Some(Left {
         asked: names,
         others,
+        read,
         unread,
     })
 }

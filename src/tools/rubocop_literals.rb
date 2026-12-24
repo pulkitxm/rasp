@@ -83,8 +83,34 @@ module Unparsed
     end
   end
 
+  def self.newer(source)
+    RuboCop::TargetRuby.supported_versions.each do |version|
+      next if version <= source.ruby_version
+
+      found = source.class.new(source.raw_source, version, source.path)
+      next unless found.valid_syntax?
+
+      found.config = source.config
+      found.registry = source.registry
+      return found
+    rescue ArgumentError, LoadError
+      next
+    end
+    nil
+  end
+
   module Inspect
     private
+
+    def get_processed_source(file, *, **)
+      source = super
+      return source if source.valid_syntax? || !@options[:fix_layout]
+
+      config = @config_store.for_file(file)
+      return source unless RuboCop::TargetRuby.new(config).source.name == 'default'
+
+      Unparsed.newer(source) || source
+    end
 
     def inspect_file(processed_source, *)
       Unparsed.note(processed_source)

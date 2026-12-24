@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::covering::covering;
+use super::covering::{covering, on_disk, shared};
 use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Fixed, Found, Linter};
@@ -431,10 +431,11 @@ fn workspaces(program: &Path, files: &[PathBuf], online: bool) -> Located {
 }
 
 fn unlinted(root: &Path, files: &[PathBuf], left: &BTreeSet<PathBuf>, why: &str) -> Option<String> {
-    let every = files.iter().map(PathBuf::as_path).collect();
-    let names = covering(root, root, left, &every).join(", ");
+    let top = shared(left)?;
+    let beside = on_disk(top, "rs");
+    let every = files.iter().chain(&beside).map(PathBuf::as_path).collect();
+    let names = covering(root, top, left, &every).join(", ");
     let (files, them) = match left.len() {
-        0 => return None,
         1 => ("file is", "it"),
         _ => ("files are", "them"),
     };
@@ -768,8 +769,11 @@ fn clippy(
     if output.status.success() {
         return Ok(Checked {
             found,
-            unread: Unread::By(built),
-            ..Checked::default()
+            reach: match built.sources(workspace) {
+                Some(read) => Reach::Read(read),
+                None => Reach::Unknown,
+            },
+            unchecked: None,
         });
     }
     built.failed(&stderr);
@@ -777,7 +781,10 @@ fn clippy(
     let mut left = unchecked::crates(program, workspace, online, &built, &run, sources);
     Ok(Checked {
         found,
-        unread: Unread::told(left.as_mut()),
+        reach: left.as_mut().map_or_default(|left| Reach::Part {
+            read: std::mem::take(&mut left.read),
+            unread: std::mem::take(&mut left.unread),
+        }),
         unchecked: left_out(workspace, online, &output, left, explained),
     })
 }
@@ -786,24 +793,18 @@ fn clippy(
 struct Checked {
     found: Vec<Found>,
     unchecked: Option<String>,
-    unread: Unread,
+    reach: Reach,
 }
 
-enum Unread {
-    By(unchecked::Built),
-    Files(BTreeSet<PathBuf>),
-}
-
-impl Unread {
-    fn told(left: Option<&mut unchecked::Left>) -> Self {
-        Self::Files(left.map_or_default(|left| std::mem::take(&mut left.unread)))
-    }
-}
-
-impl Default for Unread {
-    fn default() -> Self {
-        Self::Files(BTreeSet::new())
-    }
+#[derive(Default)]
+enum Reach {
+    #[default]
+    Unknown,
+    Read(BTreeSet<PathBuf>),
+    Part {
+        read: BTreeSet<PathBuf>,
+        unread: BTreeSet<PathBuf>,
+    },
 }
 
 pub(crate) fn available() -> bool {
@@ -983,11 +984,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Located {
         workspaces,
         lost,
-        loose,
+        mut loose,
     } = workspaces(&program, files, online);
-    linted
-        .notes
-        .extend(unlinted(root, files, &loose, "outside every crate"));
+    let mut read = BTreeSet::new();
     let mut unread = BTreeSet::new();
     for (workspace, own) in workspaces {
         let checked = clippy(
@@ -1005,9 +1004,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
                         item.rule == "cargo/lockfile" || wanted.contains(&item.path)
                     }),
                 );
-                match checked.unread {
-                    Unread::By(built) => unread.extend(built.unread(&workspace, own)),
-                    Unread::Files(files) => unread.extend(files.intersection(&own).cloned()),
+                match checked.reach {
+                    Reach::Unknown => {}
+                    Reach::Read(files) => {
+                        unread.extend(own);
+                        read.extend(files);
+                    }
+                    Reach::Part {
+                        read: files,
+                        unread: left,
+                    } => {
+                        unread.extend(left.intersection(&own).cloned());
+                        read.extend(files);
+                    }
                 }
                 checked.unchecked
             }
@@ -1021,6 +1030,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         lost.into_iter()
             .map(|(manifest, error)| failure(&manifest, format!("{error:#}"))),
     );
+    for left in [&mut loose, &mut unread] {
+        left.retain(|file| !read.contains(&unchecked::real(file)));
+    }
+    linted
+        .notes
+        .extend(unlinted(root, files, &loose, "outside every crate"));
     linted.notes.extend(unlinted(
         root,
         files,

@@ -5,7 +5,7 @@ use rayon::prelude::*;
 
 use super::partial::shown;
 use super::{Found, ignored, is_go, is_ignored, is_vetted, package_dirs, reported};
-use crate::tools::covering::covering;
+use crate::tools::covering::{covering, on_disk, shared};
 use crate::tools::{FileFailure, Linter};
 
 pub(super) type Folders<'a> = BTreeMap<&'a Path, Vec<&'a Path>>;
@@ -244,11 +244,19 @@ fn told(
     what: &str,
 ) -> Option<String> {
     let count = names.len() + folders.values().map(Vec::len).sum::<usize>();
+    if count == 0 {
+        return None;
+    }
     let chosen = folders.keys().map(|dir| dir.to_path_buf()).collect();
-    names.extend(covering(root, root, &chosen, every));
+    if let Some(top) = shared(&chosen) {
+        let beside = on_disk(top, "go");
+        let beside = beside.iter().filter_map(|file| file.parent());
+        let every = every.iter().copied().chain(beside).collect();
+        names.extend(covering(root, top, &chosen, &every));
+    }
     names.sort();
     let files = if count == 1 { "file is" } else { "files are" };
-    (count > 0).then(|| format!("{count} Go {files} {what}: {}", names.join(", ")))
+    Some(format!("{count} Go {files} {what}: {}", names.join(", ")))
 }
 
 pub(crate) fn unvetted(root: &Path, files: &[PathBuf], targets: &[PathBuf]) -> Vec<String> {

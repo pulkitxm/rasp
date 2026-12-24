@@ -638,6 +638,14 @@ fn add_left_out(
     found.extend(left_out.filter(|found| !known.contains(&place(found))));
 }
 
+fn vet_writes(module: &Module<'_>) -> bool {
+    static FLAGS: OnceLock<bool> = OnceLock::new();
+    *FLAGS.get_or_init(|| {
+        let flags = module.output(&["env", "GOFLAGS"]);
+        flags.is_ok_and(|flags| String::from_utf8_lossy(&flags.stdout).contains("-mod=mod"))
+    })
+}
+
 fn vet_module<'a>(
     mut module: Module<'a>,
     files: &[PathBuf],
@@ -701,10 +709,13 @@ fn lint_modules(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             outside_work: false,
             platform: OnceLock::new(),
         };
-        let ((mut vetted, used), (tidied, _)) = rayon::join(
-            || vet_module(module.clone(), files, &folders, &mut unreadable),
-            || rayon::join(|| tidy(&module), || module.platform()),
-        );
+        let vet = || vet_module(module.clone(), files, &folders, &mut unreadable);
+        let ask = || rayon::join(|| tidy(&module), || module.platform());
+        let ((mut vetted, used), (tidied, _)) = if vet_writes(&module) {
+            (vet(), ask())
+        } else {
+            rayon::join(vet, ask)
+        };
         let module = if used.outside_work { used } else { module };
         let (left_out, failed) = loose::vet_left_out(module.platform(), root, folders);
         add_left_out(module.platform(), root, &mut vetted.found, left_out);

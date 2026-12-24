@@ -2283,6 +2283,62 @@ fn rust_files_that_no_target_reads_are_told() {
     assert_eq!(report.code, Some(0));
 }
 
+#[test]
+fn a_rust_file_that_another_crate_reads_is_not_called_unchecked() {
+    let returns = "pub fn f() -> u8 {\n    return 1;\n}\n".to_owned();
+    let lib = "#[path = \"../../common/util.rs\"]\npub mod util;\n#[path = \"../../b/shared.rs\"]\npub mod shared;\n";
+    let project = go_project(&[
+        ("a/Cargo.toml", package("a", "")),
+        ("a/src/lib.rs", lib.to_owned()),
+        ("b/Cargo.toml", package("b", "")),
+        ("b/src/lib.rs", String::new()),
+        ("b/shared.rs", returns.clone()),
+        ("common/util.rs", returns),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.findings, 2, "{:?}", report.rules);
+    assert_eq!(report.stderr, "");
+    assert_eq!(report.code, Some(0));
+}
+
+#[test]
+fn a_rust_file_that_no_target_reads_is_told_beside_a_crate_that_does_not_build() {
+    let workspace = "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n";
+    let project = go_project(&[
+        ("Cargo.toml", workspace.to_owned()),
+        ("a/Cargo.toml", package("a", "")),
+        (
+            "a/src/lib.rs",
+            "#[cfg(target_os = \"none\")]\nmod none;\n".to_owned(),
+        ),
+        ("a/src/none.rs", String::new()),
+        ("b/Cargo.toml", package("b", "")),
+        (
+            "b/build.rs",
+            "fn main() {\n    std::process::exit(3);\n}\n".to_owned(),
+        ),
+        ("b/src/lib.rs", String::new()),
+    ]);
+    for paths in [&["."][..], &["a/src/none.rs"]] {
+        let report = project.lint_paths(paths, &[]);
+        let wanted =
+            "in no target that cargo could build here, so clippy did not check it: a/src/none.rs";
+        assert!(report.stderr.contains(wanted), "{}", report.stderr);
+        assert_ne!(report.code, Some(0));
+    }
+}
+
+#[test]
+fn a_few_named_rust_files_are_not_told_as_their_whole_folder() {
+    let project = go_project(&half_built());
+    let report = project.lint_paths(&["app/src/none.rs", "app/tests/ui/a.rs"], &[]);
+    let wanted = "clippy did not check them: app/src/none.rs, app/tests/ui/a.rs";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
+    let report = project.lint_paths(&["app/tests"], &[]);
+    let wanted = "clippy did not check them: app/tests/...";
+    assert!(report.stderr.contains(wanted), "{}", report.stderr);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_rust_fix_that_cannot_be_written_is_told_beside_a_crate_that_does_not_build() {
