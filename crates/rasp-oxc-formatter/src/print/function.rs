@@ -135,6 +135,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatFunction<'a, '_> {
     }
 }
 
+/// Whether the ignore comment in front of a body moves into it, as the comments from the first line comment on do.
+pub fn ignores_first_statement(comments: &[Comment], f: &JsFormatter<'_, '_>) -> bool {
+    let is_ignore = |comment: &Comment| f.comments().is_suppression_comment(comment);
+    let (kept, moved) =
+        comments.split_at(comments.iter().position(Comment::is_line).unwrap_or(comments.len()));
+    !kept.iter().any(is_ignore) && moved.iter().any(is_ignore)
+}
+
 /// Writes the body of a function or a method.
 /// A line comment in front of the `{` moves into the body, so an ignore comment there is for the first statement.
 pub fn write_function_body<'a>(
@@ -142,9 +150,8 @@ pub fn write_function_body<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let comments = f.comments();
-    let moves_inside =
-        comments.comments_before(body.span.start).last().is_some_and(Comment::is_line)
-            && !comments.has_trailing_suppression_comment(body.span.end);
+    let moves_inside = ignores_first_statement(comments.comments_before(body.span.start), f)
+        && !comments.has_trailing_suppression_comment(body.span.end);
     if moves_inside {
         body.write(f);
     } else {

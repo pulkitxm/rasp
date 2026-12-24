@@ -448,7 +448,7 @@ type A = import(
 ).B;
 ```
 
-Prettier 3.10.3 moves the first comment behind the method, where it reads as a comment on what follows, and the second one between the `.` and the name:
+On its first run, Prettier 3.10.3 moves the comment of a method without statements behind the method, where it reads as a comment on what follows. The second comment lands between the `.` and the name, and the next run moves it back:
 
 ```text
 x = {

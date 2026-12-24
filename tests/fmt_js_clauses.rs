@@ -1400,7 +1400,12 @@ function f(): void // prettier-ignore
 { a  ( b ); }
 "#;
 
-const JSDOC_IN_FRONT_OF_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = { get x
+const JSDOC_IN_FRONT_OF_PARAMETERS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = { m
+/**
+ * c
+ */
+(a) { b } }
+x = { get x
 /* a
  b */ () { return 1; } }
 ";
@@ -1541,9 +1546,6 @@ fn a_comment_in_front_of_a_semicolon_adds_no_blank_line() {
 
 const DEFINITE_MARKERS_AND_CASTS: &str = "class A { f! /* c */ : string }
 class A { f! /* c */: string }
-class A { f!
-/* c */
-: string }
 class A { f! // c
 : string; g }
 class A { f /* c */ ! // d
@@ -1571,6 +1573,9 @@ class A { x! /* a */ : /* b */ string // d
 ";
 
 const DEFINITE_MARKERS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN: &str = "class A { f!
+/* c */
+: string }
+class A { f!
 // c
 : string; g }
 ";
@@ -1581,6 +1586,174 @@ fn comments_of_a_definite_member_and_casts_of_a_value_stay_with_them() {
     assert_matches_the_last_run_of_prettier(
         "markers.ts",
         DEFINITE_MARKERS_AND_CASTS_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const COMMENTS_IN_FRONT_OF_PARENTHESES_AND_BODIES: &str = r#"type A = import("a").
+/* c */ B;
+type A = import("a"). /* c */
+B;
+type A = import("a"). /* c */ // d
+B;
+x = { m /**
+ * a
+ */ (a) { b } }
+abstract class A { abstract m
+/**
+ * a
+ */ (a: b): T; d }
+declare function f /**
+ * a
+ */
+ (a: b): T;
+declare function f
+/**
+ * a
+ */
+ (a: b): T;
+function f /**
+ * a
+ */
+ (a: b): T {}
+class A { a! /* c */
+: T; d }
+class A { a! /* c */ /* e */
+: T; d }
+class A { m
+  /**
+   * c
+   */
+  (a): T; n() {} }
+class A { m
+  /**
+   * c
+   */
+  (a): T; m(a) {} }
+class A { constructor
+  /**
+   * c
+   */
+  (a); constructor(a) {} }
+"#;
+
+const COMMENTS_IN_FRONT_OF_PARENTHESES_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN: &str = "x = { m
+/**
+ * a
+ */ (a) { b } }
+";
+
+#[test]
+fn a_comment_in_front_of_parentheses_or_a_body_stays_with_its_function() {
+    assert_matches_prettier("functions.ts", COMMENTS_IN_FRONT_OF_PARENTHESES_AND_BODIES);
+    assert_matches_the_last_run_of_prettier(
+        "functions.ts",
+        COMMENTS_IN_FRONT_OF_PARENTHESES_AND_BODIES_THAT_PRETTIER_MOVES_AGAIN,
+    );
+}
+
+const BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS: &str = "x = (
+  a
+  // c
+);
+
+foo();
+x = (
+  a
+  // c
+);
+foo();
+x = (
+  a
+
+  // c
+);
+foo();
+x = (
+  a
+
+  // c
+);
+
+foo();
+x = (
+  a
+  // c
+  // d
+);
+
+foo();
+const x = (
+  a
+  /* c */
+);
+
+foo();
+export default (
+  a
+  // c
+);
+
+foo();
+type X = (
+  A
+  // c
+);
+
+foo();
+class A { a = (
+  b
+  // c
+);
+
+  d }
+class A { a = (
+  b
+  // c
+);
+  d }
+foo(
+  a
+  // c
+);
+
+foo();
+(
+  a()
+  // c
+);
+
+foo();
+x = (
+  a
+  // c
+)
+
+foo()
+x = (
+  a
+  // )
+);
+
+foo();
+";
+
+const BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS_THAT_PRETTIER_MOVES_AGAIN: &str = "x = () => (
+  a
+  // c
+);
+
+foo();
+";
+
+#[test]
+fn a_blank_line_follows_the_comment_that_ends_a_parenthesised_value() {
+    assert_matches_prettier(
+        "blank_parentheses.ts",
+        BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS,
+    );
+    assert_matches_the_last_run_of_prettier(
+        "blank_parentheses.ts",
+        BLANK_LINES_BEHIND_PARENTHESES_WITH_COMMENTS_THAT_PRETTIER_MOVES_AGAIN,
     );
 }
 
@@ -1661,5 +1834,14 @@ fn a_comment_does_not_leave_its_method_or_its_import() {
         "import.ts",
         "type A = import(\n  \"a\"\n  // the local copy\n).B;\n",
         "type A = import(\n  \"a\"\n  // the local copy\n).B;\n",
+    );
+}
+
+#[test]
+fn an_ignore_comment_and_a_comment_behind_it_leave_the_first_statement_as_it_is() {
+    assert_formats_to(
+        "ignore.ts",
+        "function f() // prettier-ignore\n/* c */ { a ( ); b ( ) }\nclass A { m(): T // prettier-ignore\n/* c */ { a ( ) } }\n",
+        "function f() {\n  // prettier-ignore\n  /* c */ a ( );\n  b();\n}\nclass A {\n  m(): T {\n    // prettier-ignore\n    /* c */ a ( );\n  }\n}\n",
     );
 }

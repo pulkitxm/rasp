@@ -35,7 +35,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameter<'a>> {
         write!(f, self.name());
 
         if let Some(constraint) = &self.constraint() {
-            // Unlike the one of a conditional type, this `extends` can follow a line break
+            // A comment of several lines behind `extends` goes in front of it, as in Prettier:
+            // unlike the one of a conditional type, this `extends` can follow a line break
             let comments = f.context().comments().comments_before(constraint.span().start);
             let trailing_len = comments
                 .iter()

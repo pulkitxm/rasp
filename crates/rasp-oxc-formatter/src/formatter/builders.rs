@@ -198,12 +198,18 @@ where
             if self.is_array {
                 return source_text.is_next_line_empty(source_text.next_comma(end));
             }
+            let comments = self.fmt.comments().comments_before(end);
+            if let [first, .., last] | [first @ last] = comments {
+                if self.fmt.lines_before_comment(first) > 1 {
+                    return true;
+                }
+                // Comments in parentheses that end the previous node still belong to it, an empty line follows them
+                if source_text.slice_range(last.span.end, end).trim_start().starts_with(')') {
+                    return false;
+                }
+            }
             source_text.is_next_line_empty(end)
                 || (content_end != end && source_text.is_next_line_empty(content_end))
-                || self.fmt.comments().unprinted_comments().first().is_some_and(|comment| {
-                    // It was in parentheses that end the previous node
-                    comment.span.end <= end && self.fmt.lines_before_comment(comment) > 1
-                })
         })
     }
 }

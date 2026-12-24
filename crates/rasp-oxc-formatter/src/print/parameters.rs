@@ -18,7 +18,7 @@ use crate::{
     write,
 };
 
-use super::{FormatTypeAnnotation, FormatWrite, class};
+use super::{FormatTypeAnnotation, FormatWrite, class, function::ignores_first_statement};
 
 /// NOTE: In the AST, `this_param` is a sibling field of `FormalParameters`,
 /// but the `FormalParameters` span covers the whole parens INCLUDING `this`.
@@ -47,10 +47,8 @@ pub fn write_function_parameters<'a>(
     let moves_into_body = matches!(params.parent(), AstNodes::Function(function)
     if function.return_type.is_none()
         && function.body.as_ref().is_some_and(|body| {
-            f.comments()
-                .comments_in_range(params.span.end, body.span.start)
-                .last()
-                .is_some_and(Comment::is_line)
+            let comments = f.comments().comments_in_range(params.span.end, body.span.start);
+            ignores_first_statement(comments, f)
         }));
     if moves_into_body && !f.comments().is_suppressed(params.span.start) {
         params.write(f);
@@ -89,13 +87,21 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it
-            let is_function_or_method = matches!(self.parent(), AstNodes::Function(function)
-                if function.body.is_some()
-                    || matches!(function.parent(), AstNodes::MethodDefinition(_)));
-            if is_function_or_method
-                && kept.iter().any(Comment::is_multiline_block)
-                && !kept.iter().any(Comment::preceded_by_newline)
-            {
+            // (Prettier moves one on its own line into the parentheses of a function or an overload, but not of another method)
+            let is_kept_in_front = match self.parent() {
+                AstNodes::Function(function) => {
+                    let is_method = match function.parent() {
+                        AstNodes::MethodDefinition(method) => {
+                            function.body.is_some() || method.r#type.is_abstract()
+                        }
+                        AstNodes::ObjectMethodProperty(_) => true,
+                        _ => false,
+                    };
+                    is_method || !kept.iter().any(Comment::preceded_by_newline)
+                }
+                _ => false,
+            };
+            if is_kept_in_front && kept.iter().any(Comment::is_multiline_block) {
                 let parameters = format_with(|f| self.write_parentheses(f));
                 let should_break = class::should_break_function_parameters(self);
                 return write!(f, group(&parameters).should_expand(should_break));

@@ -197,21 +197,19 @@ fn write_definite_key<'a>(
         let content = format_with(|f| format_property_key(key, f));
         format_content_without_comments_after(&content, end, f);
         let marker_end = f.comments().position_after_character(key_end, b'!');
-        // Those that share the line of the `!` with a line comment go in front of it as well
+        // The block comments behind the `!` that end its line go in front of it as well
         let comments = f.context().comments();
         let before_colon = comments.comments_before_character(marker_end, b':').len();
         let on_line = comments.end_of_line_comments_after(marker_end);
         let behind_marker = if on_line.len() > before_colon { &[] } else { on_line };
-        let (blocks, line_comment) = match behind_marker {
-            [blocks @ .., last]
-                if stay_in_front
-                    && last.is_line()
-                    && !blocks.iter().any(Comment::is_multiline_block) =>
-            {
-                (blocks, std::slice::from_ref(last))
-            }
-            _ => (&[][..], &[][..]),
-        };
+        let blocks_len = behind_marker.iter().take_while(|comment| comment.is_block()).count();
+        let (blocks, line_comment) = behind_marker.split_at(blocks_len);
+        let (blocks, line_comment) =
+            if stay_in_front && !blocks.iter().any(Comment::is_multiline_block) {
+                (blocks, line_comment)
+            } else {
+                (&[][..], &[][..])
+            };
         write!(f, [FormatTrailingComments::Comments(blocks), "!"]);
         write!(f, FormatTrailingComments::Comments(line_comment));
     } else {

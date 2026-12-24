@@ -108,19 +108,21 @@ pub fn class_element_ends(element: &ClassElement<'_>, f: &JsFormatter<'_, '_>) -
         ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
             (end, content_end(end, f))
         }
-        ClassElement::MethodDefinition(_) => signature_ends(end, f),
+        ClassElement::MethodDefinition(_) => {
+            let end = signature_end(end, f);
+            (end, end)
+        }
         _ => (end, end),
     }
 }
 
 /// [`statement_ends`] for a method of a class, a call signature or a construct signature:
 /// with a comment on its own line in front of the `;` it ends before that comment.
-pub fn signature_ends(end: u32, f: &JsFormatter<'_, '_>) -> (u32, u32) {
+pub fn signature_end(end: u32, f: &JsFormatter<'_, '_>) -> u32 {
     let content_end = content_end(end, f);
     let has_own_line_comment =
         f.comments().comments_in_range(content_end, end).iter().any(Comment::preceded_by_newline);
-    let end = if has_own_line_comment { content_end } else { end };
-    (end, end)
+    if has_own_line_comment { content_end } else { end }
 }
 
 fn content_end(end: u32, f: &JsFormatter<'_, '_>) -> u32 {
