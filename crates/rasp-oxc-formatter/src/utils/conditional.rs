@@ -132,13 +132,16 @@ fn format_trailing_comments<'a>(
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
+            // A comment left inside the parentheses that end the node starts before `start`: no gap precedes it
+            let gap_start = start.min(comment.span.start);
+
             // `a /* c1 */ /* c2 */ ? b : c`
             //   ^        ^        ^
             //   |        |        |
             //   |        |        |
             //  these are the gaps between comments
             // If this comment is in a new line, we stop here and return the comments before this comment
-            if source_text.contains_newline_between(start, comment.span.start) {
+            if source_text.contains_newline_between(gap_start, comment.span.start) {
                 return &comments[..index];
             }
             // If this comment is a line comment or an end of line comment, so we stop here and return the comments with this comment
@@ -146,12 +149,12 @@ fn format_trailing_comments<'a>(
                 return &comments[..=index];
             }
             // Store the index of the comment before the operator, if no line comment or no new line is found, then return all comments before operator
-            else if source_text.bytes_contain(start, comment.span.start, operator) {
+            else if source_text.bytes_contain(gap_start, comment.span.start, operator) {
                 index_before_operator = Some(index);
             }
 
             // Update the start position for the next iteration
-            start = comment.span.end;
+            start = start.max(comment.span.end);
         }
 
         &comments[..index_before_operator.unwrap_or(comments.len())]

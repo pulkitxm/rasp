@@ -324,6 +324,14 @@ fn an_ignore_comment_before_the_operator_does_not_lose_the_next_one() {
 }
 
 #[test]
+fn a_comment_that_ends_the_parentheses_of_an_extends_type_is_kept_once() {
+    let source = "type A = Z extends B | (/* prettier-ignore */ C\n// c\n) ? 1 : 2;\n";
+    let formatted = "type A = Z extends B | /* prettier-ignore */ C\n  ? // c\n    1\n  : 2;\n";
+    assert_formats_with("{}", "input.ts", source, formatted);
+    assert_formats_with("{}", "input.ts", formatted, formatted);
+}
+
+#[test]
 fn it_does_with_windows_line_endings() {
     let endings = SOURCE.trim_end().replace('\n', "\r\n");
     assert_matches_prettier("input.ts", &endings);
