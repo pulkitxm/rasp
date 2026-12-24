@@ -1286,8 +1286,10 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let mut canonical = crate::canonical::Canonical::default();
     let vendored = setup.tree.home(&setup.root)?.config.files.vendored;
     let mut folders = Folders::below(&setup.root);
-    let mut nested = !resolve
-        && targets.iter().any(|target| {
+    let mut nested = targets
+        .iter()
+        .filter(|target| !(resolve && python::is_python(target) && target.is_file()))
+        .any(|target| {
             let target = canonical.path(target).unwrap_or_else(|_| target.clone());
             !target.starts_with(&setup.root)
                 || folders.nests(&target) && config::has_file(&target)

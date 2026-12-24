@@ -1251,3 +1251,25 @@ fn the_source_folders_of_ruff_itself_are_kept() {
         assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
     }
 }
+
+#[test]
+fn typed_files_of_any_python_kind_follow_their_own_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", "[lint.python.lint]\nignore = [\"F401\"]\n"),
+        ("p/one.pyw", "import os\n"),
+        ("p/two.pyw", "import os\n"),
+        ("p/three.py", "import os\n"),
+        ("four.py", "a = 1\n"),
+    ]);
+    for files in [
+        &["p/one.pyw"][..],
+        &["p/one.pyw", "p/two.pyw"],
+        &["four.py", "p/one.pyw"],
+        &["four.py", "p/three.py"],
+    ] {
+        let args: Vec<_> = ["lint"].iter().chain(files).copied().collect();
+        let run = repo.rasp("", &args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
