@@ -1068,7 +1068,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     if output == text {
         return Ok(false);
     }
-    crate::engine::overwrite(file, &text, &output)
+    crate::write::update(file, &text, &output)
         .map_err(|error| crate::engine::Unsaved::new(file, error))?;
     Ok(true)
 }
