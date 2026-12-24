@@ -150,7 +150,7 @@ impl std::fmt::Display for Unsaved {
 
 impl std::error::Error for Unsaved {}
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
     pub(crate) tool: String,
     pub(crate) problem: Problem,

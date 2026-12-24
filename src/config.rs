@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
@@ -11,16 +12,6 @@ use serde::{Deserialize, Deserializer};
 use crate::diagnostic::Severity;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
-
-pub(crate) fn is_file_name(path: &Path) -> bool {
-    FILE_NAMES
-        .iter()
-        .any(|name| path.file_name().is_some_and(|file| file == *name))
-}
-
-pub(crate) fn has_file(dir: &Path) -> bool {
-    FILE_NAMES.iter().any(|name| dir.join(name).is_file())
-}
 
 pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
     FILE_NAMES
@@ -570,13 +561,21 @@ impl Tree {
         dir != self.root && dir.starts_with(&self.root)
     }
 
+    fn beside_or_inside(&self, dir: &Path) -> bool {
+        !self.root.starts_with(dir)
+    }
+
+    pub(crate) fn prepare(&self, dirs: &[PathBuf]) {
+        dirs.par_iter().for_each(|dir| drop(self.home(dir)));
+    }
+
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
-        self.inside(dir)
+        self.beside_or_inside(dir)
             && above.is_some_and(|home| {
                 home.excludes(file)
                     || dir
                         .ancestors()
-                        .take_while(|folder| self.inside(folder))
+                        .take_while(|folder| self.beside_or_inside(folder))
                         .any(|folder| home.excludes(folder))
             })
     }
@@ -610,6 +609,12 @@ impl Tree {
     }
 
     fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
+        let mut dirs: Vec<PathBuf> = files
+            .iter()
+            .filter_map(|file| Some(file.parent()?.to_path_buf()))
+            .collect();
+        dirs.dedup();
+        self.prepare(&dirs);
         let mut groups: Vec<Group> = Vec::new();
         let mut last: Option<(PathBuf, Arc<Home>)> = None;
         for file in files {

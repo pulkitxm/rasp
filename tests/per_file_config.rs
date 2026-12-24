@@ -705,3 +705,115 @@ fn a_broken_config_below_an_excluded_folder_name_is_never_read() {
     let run = repo.rasp("", &["check"]);
     assert_eq!(run.code, Some(0), "{}", run.both());
 }
+
+const UNUSED: &str = "import os\n";
+
+#[test]
+fn a_named_folder_outside_the_project_is_linted_with_its_own_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("packages/web/rasp.toml", "root = true\n"),
+        ("packages/web/a.py", UNUSED),
+        ("packages/api/b.py", UNUSED),
+        (
+            "packages/api/deep/rasp.toml",
+            "[lint.python]\nselect = [\"E\"]\n",
+        ),
+        ("packages/api/deep/c.py", UNUSED),
+    ]);
+    for target in ["../api", "../../packages/api/"] {
+        let run = repo.rasp(
+            "packages/web",
+            &["lint", target, "--output-format", "concise"],
+        );
+        assert_eq!(run.code, Some(1), "{}", run.both());
+        assert!(run.stdout.contains("b.py"), "{}", run.both());
+        assert!(!run.stdout.contains("c.py"), "{}", run.both());
+        assert!(!run.stdout.contains("a.py"), "{}", run.both());
+    }
+}
+
+#[test]
+fn a_named_folder_that_git_ignores_keeps_its_config() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        (".gitignore", "/scratch/\n"),
+        ("scratch/rasp.toml", "[lint.python]\nselect = [\"E\"]\n"),
+        ("scratch/c.py", UNUSED),
+        ("a.py", "x = 1\n"),
+    ]);
+    let run = repo.rasp("", &["lint", "scratch"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let run = repo.rasp("", &["lint", "--isolated", "scratch"]);
+    assert!(run.both().contains("F401"), "{}", run.both());
+}
+
+#[test]
+fn the_excludes_of_the_root_do_not_hide_the_python_files_of_a_root_true_package() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"**/generated/**\"]\n"),
+        ("packages/web/rasp.toml", "root = true\n"),
+        ("packages/web/generated/a.py", "import os\nx  = 'b'\n"),
+        ("packages/api/generated/b.py", "import os\nx  = 'b'\n"),
+    ]);
+    for (dir, target) in [("", "."), ("", "packages"), ("packages/web", ".")] {
+        let run = repo.rasp(dir, &["lint", target, "--output-format", "concise"]);
+        assert_eq!(run.code, Some(1), "{dir} {target}: {}", run.both());
+        assert!(run.stdout.contains("a.py"), "{}", run.both());
+        assert!(!run.stdout.contains("b.py"), "{}", run.both());
+        let run = repo.rasp(dir, &["fmt", "--list-different", target]);
+        assert_eq!(run.code, Some(1), "{dir} {target}: {}", run.both());
+        assert!(run.stdout.contains("a.py"), "{}", run.both());
+        assert!(!run.stdout.contains("b.py"), "{}", run.both());
+    }
+}
+
+#[test]
+fn python_blocks_in_markdown_follow_the_config_of_their_file() {
+    let double = "```python\nx = \"b\"\n```\n";
+    let single = "```python\nx = 'b'\n```\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("README.md", single),
+        ("a.py", "x = 1\n"),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/README.md", double),
+        ("web/b.py", "x = 1\n"),
+        ("docs/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("docs/only.md", double),
+    ]);
+    for dir in ["", "web", "docs", ""] {
+        let run = repo.rasp(dir, &["fmt"]);
+        assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
+        assert_eq!(read(&repo, "web/README.md"), single, "{dir}");
+    }
+    assert_eq!(read(&repo, "README.md"), double);
+    assert_eq!(read(&repo, "docs/only.md"), single);
+    for dir in ["", "web", "docs"] {
+        let run = repo.rasp(dir, &["fmt", "--check"]);
+        assert_eq!(run.code, Some(0), "{dir}: {}", run.both());
+    }
+}
+
+#[test]
+fn a_broken_config_that_the_root_excludes_is_not_read_from_a_folder_beside_it() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"fixtures/**\"]\n"),
+        ("fixtures/bad/rasp.toml", "bogus = 1\n"),
+        ("fixtures/bad/a.ts", "export const a = 1;\n"),
+        ("fixtures/bad/a.py", "x = 1\n"),
+        ("web/b.ts", "export const b = 1;\n"),
+        ("web/rasp.toml", ""),
+    ]);
+    for args in [
+        &["check", "../fixtures/bad"][..],
+        &["check", "../fixtures"],
+        &["lint", "../fixtures/bad"],
+        &["fmt", "--check", "../fixtures/bad"],
+        &["check"],
+    ] {
+        let run = repo.rasp("web", args);
+        assert!(!run.both().contains("bogus"), "{args:?}: {}", run.both());
+        assert_ne!(run.code, Some(2), "{args:?}: {}", run.both());
+    }
+}

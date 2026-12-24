@@ -108,12 +108,19 @@ fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
         .collect()
 }
 
+#[derive(Debug)]
+pub(crate) struct Overrides {
+    pub(crate) values: Vec<String>,
+    pub(crate) unreadable: Vec<Unreadable>,
+    pub(crate) folders: crate::ruff_homes::Folders,
+}
+
 pub(crate) fn overrides(
     config: &Config,
     root: &Path,
     targets: &[PathBuf],
     user_args: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+) -> Result<Overrides> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
     python.layer(&crate::fmt::Options::from_rasp(
@@ -184,7 +191,11 @@ pub(crate) fn overrides(
                 .to_string(),
         );
     }
-    Ok((values, excluded.unreadable))
+    Ok(Overrides {
+        values,
+        unreadable: excluded.unreadable,
+        folders: excluded.folders,
+    })
 }
 
 fn fixed_config(user_args: &[OsString]) -> bool {
@@ -501,6 +512,11 @@ impl HiddenFences {
 pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
 
 impl Blocks {
+    pub(crate) fn extend(&mut self, other: Self, keep: &mut impl FnMut(&Path) -> bool) {
+        self.0
+            .extend(other.0.into_iter().filter(|(path, _)| keep(path)));
+    }
+
     fn settings(&self, path: &Path) -> Option<&FormatterSettings> {
         if self.0.is_empty() {
             return None;
@@ -617,9 +633,39 @@ fn discover<T>(
     Ok(pick(&files, &resolver))
 }
 
-pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
-    discover(&invocation.selection, &invocation.overrides, |files, _| {
-        files.iter().map(|file| file.path().to_path_buf()).collect()
+#[derive(Debug, Default)]
+pub(crate) struct Selected {
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) blocks: Blocks,
+}
+
+pub(crate) fn selected(
+    mode: Mode,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Selected> {
+    let invocation = parse(mode, user_args, overrides)?;
+    discover(&invocation.selection, overrides, |files, resolver| {
+        let mut selected = Selected::default();
+        for file in files {
+            let path = file.path();
+            let settings = resolver.resolve(path);
+            let excluded = match mode {
+                Mode::Check => &settings.linter.exclude,
+                Mode::Format => &settings.formatter.exclude,
+            };
+            if (settings.file_resolver.force_exclude || !file.is_root())
+                && match_exclusion(path, file.file_name(), excluded)
+            {
+                continue;
+            }
+            if mode == Mode::Check || path.extension().is_none_or(|ext| ext != "md") {
+                selected.files.push(path.to_path_buf());
+            } else if let Ok(path) = path.canonicalize() {
+                drop(selected.blocks.0.insert(path, settings.formatter.clone()));
+            }
+        }
+        selected
     })
 }
 
@@ -663,12 +709,16 @@ pub(crate) fn formattable(
     overrides: &[String],
     others: Option<Others>,
 ) -> Result<Formattable> {
-    let mut candidates = match others {
+    let candidates = match others {
         Some(others) if others.user_args == user_args => others.paths,
         _ => candidates(&excluding_markdown(user_args), overrides, |path, _| {
             Some(path.to_path_buf())
         })?,
     };
+    sorted_by_depth(root, candidates)
+}
+
+pub(crate) fn sorted_by_depth(root: &Path, mut candidates: Vec<PathBuf>) -> Result<Formattable> {
     candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
     let results = ResultCache::open(
         root,

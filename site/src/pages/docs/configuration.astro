@@ -90,8 +90,9 @@ autofix = true`}</code></pre>
   </p>
   <ul>
     <li>
-      The search starts in the directory you run rasp from and walks up through
-      the parents.
+      The search starts in the directory of each file rasp looks at and walks up
+      through the parents, so a file gets the same settings from every directory
+      you run rasp in.
     </li>
     <li>
       It stops at the first directory that contains <code>.git</code>, so a
@@ -103,22 +104,22 @@ autofix = true`}</code></pre>
       applies.
     </li>
     <li>
-      The directory of the nearest config is the project root. Paths in the
-      output and all globs in the config are relative to it.
+      Globs in a config match from the directory of that config. The nearest
+      config above the directory you run rasp in makes its directory the project
+      root, which paths in the output are relative to.
     </li>
     <li>
       <code>--config path/to/rasp.toml</code> skips the search, reads only that
       file and makes its directory the root.
     </li>
   </ul>
-  <Alert warning>
+  <Alert>
     <p>
-      Config is chosen by the directory you run rasp in, not file by file.
-      Running <code>rasp</code> at the repository root reads only the root
-      config, even for files inside a package that has its own{" "}
-      <code>rasp.toml</code>. Run rasp inside the package to use its config, or
-      express per-folder differences with <code>[[overrides]]</code> in the root
-      config.
+      Settings for the run as a whole, such as <code>[hooks]</code>,{" "}
+      <code>[tasks]</code> and <code>[pipelines]</code>, come from the config
+      nearest the directory you run rasp in. A git repository inside another one
+      stops the search when rasp runs in it. When rasp runs above it, the inner
+      repository inherits the configs above it like any other folder.
     </p>
   </Alert>
 
@@ -135,8 +136,8 @@ todo-comments = "warn"`}</code></pre>
   <pre data-title="packages/api/rasp.toml"><code>{`[rules]
 todo-comments = "error"`}</code></pre>
   <p>
-    Running <code>rasp</code> inside <code>packages/api</code> reports TODO
-    markers as errors there and keeps every other root setting. Add{" "}
+    TODO markers in <code>packages/api</code> are errors and in every other
+    folder warnings, from whichever directory you run rasp. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
     completely.
   </p>
@@ -149,7 +150,8 @@ todo-comments = "error"`}</code></pre>
     holds them, so <code>packages/api/gen/**</code> in the root config keeps
     matching when you run rasp inside <code>packages/api</code>. The globs of{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
-    <code>i18n.exclude</code> still match from the nearest config's directory.
+    <code>i18n.exclude</code>, and <code>files.exclude</code> in{" "}
+    <code>rasp i18n</code>, still match from the nearest config's directory.
   </p>
 
   <h3>Invalid config</h3>

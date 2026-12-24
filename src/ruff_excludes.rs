@@ -11,11 +11,13 @@ use ruff_workspace::resolver::{
 
 use crate::config::{self, Config};
 use crate::engine::{self, WalkEntry};
+use crate::ruff_homes::Folders;
 
 #[derive(Debug, Default)]
 pub(crate) struct Excluded {
     pub(crate) globs: Vec<String>,
     pub(crate) unreadable: Vec<Unreadable>,
+    pub(crate) folders: Folders,
 }
 
 pub(crate) fn excluded(
@@ -30,6 +32,14 @@ pub(crate) fn excluded(
     {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
+    excluded.folders = Folders {
+        base: root.to_path_buf(),
+        walked: kept
+            .into_iter()
+            .filter(|entry| entry.is_dir)
+            .map(|entry| entry.path)
+            .collect(),
+    };
     Ok(excluded)
 }
 
@@ -76,6 +86,7 @@ fn listed(
             } else {
                 Vec::new()
             },
+            ..Excluded::default()
         };
         return Ok((excluded, Vec::new()));
     }
@@ -101,6 +112,7 @@ fn listed(
         let excluded = Excluded {
             globs: out,
             unreadable,
+            ..Excluded::default()
         };
         return Ok((excluded, kept));
     }
@@ -132,6 +144,7 @@ fn listed(
     let excluded = Excluded {
         globs: out,
         unreadable,
+        ..Excluded::default()
     };
     Ok((excluded, kept))
 }

@@ -33,6 +33,8 @@ pub(crate) struct Formattable {
 pub(crate) struct Blocks;
 
 impl Blocks {
+    pub(crate) const fn extend(&mut self, _: Self, _: &mut impl FnMut(&Path) -> bool) {}
+
     pub(crate) fn format(
         &self,
         _: &Path,
@@ -106,13 +108,19 @@ impl Unreadable {
     }
 }
 
-pub(crate) fn overrides(
-    _: &Config,
-    _: &Path,
-    _: &[PathBuf],
-    _: &[OsString],
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
-    Ok((Vec::new(), Vec::new()))
+#[derive(Debug)]
+pub(crate) struct Overrides {
+    pub(crate) values: Vec<String>,
+    pub(crate) unreadable: Vec<Unreadable>,
+    pub(crate) folders: crate::ruff_homes::Folders,
+}
+
+pub(crate) fn overrides(_: &Config, _: &Path, _: &[PathBuf], _: &[OsString]) -> Result<Overrides> {
+    Ok(Overrides {
+        values: Vec::new(),
+        unreadable: Vec::new(),
+        folders: crate::ruff_homes::Folders::default(),
+    })
 }
 
 pub(crate) fn parse(
@@ -139,8 +147,21 @@ pub(crate) fn without_files(_: Mode, invocation: &Invocation) -> Vec<OsString> {
     invocation.user_args.clone()
 }
 
-pub(crate) fn resolved(_: &Invocation) -> Result<Vec<PathBuf>> {
-    Ok(Vec::new())
+#[derive(Debug, Default)]
+pub(crate) struct Selected {
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) blocks: Blocks,
+}
+
+pub(crate) fn selected(_: Mode, _: &[OsString], _: &[String]) -> Result<Selected> {
+    Ok(Selected::default())
+}
+
+pub(crate) fn sorted_by_depth(_: &Path, files: Vec<PathBuf>) -> Result<Formattable> {
+    Ok(Formattable {
+        files,
+        too_deep: Vec::new(),
+    })
 }
 
 pub(crate) fn run(_: Invocation) -> Result<u8> {

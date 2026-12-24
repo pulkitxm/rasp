@@ -11,7 +11,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         { h3: "Finding the project and its config" },
-        "rasp looks for `rasp.toml` or `.rasp.toml` in the current directory and then in each parent, stopping at the directory that holds `.git`. Every file it finds on the way is merged, the nearest one winning, unless one of them sets `root = true`. The directory of the nearest config becomes the project root, and all paths in the output and in globs are relative to it. With no config at all, the root is the git repository root and the recommended preset applies.",
+        "For each file, rasp looks for `rasp.toml` or `.rasp.toml` in the file's directory and then in each parent, stopping at the directory that holds `.git`. Every config it finds on the way is merged, the nearest one winning, unless one of them sets `root = true`. Globs match from the directory of the config that holds them. The nearest config above the current directory makes its directory the project root, and paths in the output are relative to it. With no config at all, the root is the git repository root and the recommended preset applies.",
         "`--config path/to/rasp.toml` skips the search, reads only that file and makes its directory the root.",
         { h3: "Choosing files" },
         "rasp walks the root, or the paths you pass, in parallel. It honors `.gitignore`, `.ignore`, `.git/info/exclude` and [`.raspignore`](/docs/raspignore/) files, even outside a git repository, plus `files.exclude` from `rasp.toml`. It always skips dependency folders such as `node_modules` and `.venv`, and build output folders such as `target`, `dist`, `build`, `out` and `.next`. A `build`, `dist`, `out`, `target` or `coverage` folder inside a `src` tree is source, like the Java package `src/main/java/org/acme/build`, so rasp checks it. So is an `out`, `target` or `coverage` folder with files git tracks, such as `video/out` in a C project, unless it sits next to a `package.json`, and a `build` folder with files git tracks, unless the `package.json` beside it publishes it. A `build`, `dist`, `out`, `target` or `coverage` folder that holds an `__init__.py` is a Python package, so rasp checks it too, even when git does not track it or a `package.json` sits beside it. `rasp lint` and `rasp fmt` still skip the Python files of a `dist` folder unless you name them, because ruff excludes `dist` by default. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are skipped too unless `[files] vendored = true`. A folder whose Java or Kotlin files declare it as their package, like `org/acme/external`, is source and is checked. Hidden files like `.github/workflows/ci.yml` are checked; `.git` is not.",
@@ -349,7 +349,7 @@ const guide: CommandGuide = {
             ],
             [
               "A nested `rasp.toml` is not applied",
-              "Config is found from the directory you run rasp in, not per file. Running at the repository root reads only the root config. Run rasp inside the package, or move the settings into an `[[overrides]]` entry in the root config.",
+              "A config inside a folder that a config above it excludes is never read, and neither is any other config when you pass `--config`. `[hooks]`, `[tasks]`, `[pipelines]` and other settings of the whole run come from the config nearest the directory you run rasp in.",
             ],
             [
               "`--rule custom/my-rule` runs nothing",
