@@ -1785,7 +1785,7 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
                     && let Some(first) = condition.condition.conditions.first()
                 {
                     let word = oxc_span::Span::new(condition.and.span().start, first.span().end);
-                    write_glued_word(word, f);
+                    value::write_with_comments(word, query_end, f, |f| write_glued_word(word, f));
                     write_media_condition_from(&condition.condition, 1, f);
                 } else {
                     write_word(to_span(condition.and.span()), f);

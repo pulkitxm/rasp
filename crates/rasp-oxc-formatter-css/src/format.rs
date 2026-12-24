@@ -548,11 +548,16 @@ fn mask_nameless_nth_signs<'a>(allocator: &'a Allocator, source: &'a str) -> &'a
         return source;
     }
     let mut masked = None;
+    let mut comments_end = 0;
     for open in memchr_iter(b'(', source.as_bytes()) {
-        if !ends_with_nth_name(&source.as_bytes()[..open]) {
+        if open < comments_end || !ends_with_nth_name(&source.as_bytes()[..open]) {
             continue;
         }
         let argument = without_leading_comments(&source[open + 1..]);
+        if argument.starts_with("/*") || argument.starts_with("//") {
+            break;
+        }
+        comments_end = source.len() - argument.len();
         let is_nameless = argument.strip_prefix("+-").is_some_and(|behind| {
             !behind.starts_with(|c: char| {
                 c.is_ascii_alphabetic() || matches!(c, '-' | '_' | '\\') || !c.is_ascii()

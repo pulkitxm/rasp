@@ -32,7 +32,7 @@ mod template;
 mod try_statement;
 mod tuple_type;
 mod type_parameters;
-pub mod union_type;
+mod union_type;
 mod variable_declaration;
 
 pub use arrow_function_expression::{
@@ -2262,10 +2262,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
         };
         let next_start = type_annotation.span().start;
         let name_end = self.parameter_name.span().end;
-        if !self.asserts() && is_suppressed_across_lines(name_end, next_start, f) {
-            FormatSuppressedNode(self.span).fmt(f);
-            return;
-        }
         let parameter_name = FormatBeforeSameLineToken {
             node: &self.parameter_name(),
             node_end: if self.asserts() { next_start } else { name_end },

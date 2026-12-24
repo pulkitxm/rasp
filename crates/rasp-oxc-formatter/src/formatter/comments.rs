@@ -744,7 +744,7 @@ impl<'a> Comments<'a> {
         self.semicolon_in_place.is_some_and(|semicolon| (start..end).contains(&semicolon))
     }
 
-    /// Is the comment printed last a line comment behind its node, with only closing punctuation between it and `position`?
+    /// Is the comment printed last a line comment behind its node, with only `tokens` between it and `position`?
     pub(crate) fn is_behind_printed_line_comment(&self, position: u32, tokens: &[u8]) -> bool {
         !self.has_printed_leading
             && self.printed_comments().last().is_some_and(|comment| {
