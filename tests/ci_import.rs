@@ -1148,7 +1148,6 @@ fn a_check_that_a_later_step_judges_fails_the_job() {
         "      - if: steps.lint.outcome == 'success'\n        run: cargo doc || exit 1\n",
         "      - if: steps.lint.outputs.sha != ''\n        run: cargo build --config net.offline=false\n",
         "      - if: steps.lint.outputs.sha != ''\n        run: git diff --exit-code\n",
-        "      - if: steps.lint.outcome == 'failure'\n        run: if test -e strict; then exit 1; fi\n",
         "      - if: steps.lint.outcome == 'failure'\n        uses: actions/github-script@v7\n        with:\n          script: |\n            await github.rest.issues.createComment({ draft: false })\n",
     ] {
         let steps = format!(
@@ -1440,6 +1439,10 @@ fn legs_that_sync_one_environment_run_one_at_a_time() {
             "[project]\nname = \"a\"\nversion = \"1\"\n",
         ),
         ("uv.lock", "version = 1\n"),
+        (
+            "Makefile",
+            "lowest:\n\tuv sync --resolution lowest-direct\n",
+        ),
     ]);
     let root = dir.path();
     let text = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        sync: ['uv sync', 'uv sync --extra fast']\n    steps:\n      - run: ${{ matrix.sync }}\n      - run: uv run pytest\n";
@@ -1547,6 +1550,9 @@ fn a_lock_file_is_never_resolved_anew() {
         matrix("", "uv sync --resolution ${{ matrix.how }}"),
         matrix("", "uv sync --upgrade"),
         matrix("", "uv run --resolution=lowest-direct pytest"),
+        matrix("", "uv run --python 3 --resolution lowest-direct python -V"),
+        matrix("", "UV_RESOLUTION=lowest-direct uv sync"),
+        matrix("", "make lowest"),
         by_env,
     ] {
         write(root, CI, &text);
@@ -1582,4 +1588,231 @@ fn a_verdict_read_from_the_environment_keeps_the_job_out() {
     let out = rasp(root, &["ci", "import"]);
     let shown = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(shown.contains("not in the ci pipeline"), "{shown}");
+}
+
+fn legs(matrix: &str, env: &str, steps: &str) -> String {
+    format!(
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        {matrix}\n{env}    steps:\n{steps}"
+    )
+}
+
+#[test]
+fn a_build_folder_is_found_wherever_it_is_named() {
+    let presets = r#"{"version": 3, "configurePresets": [
+  {"name": "base", "hidden": true, "binaryDir": "${sourceDir}/build"},
+  {"name": "ssl", "inherits": "base", "cacheVariables": {"WITH_SSL": "ON"}},
+  {"name": "plain", "inherits": ["base"]},
+  {"name": "own", "binaryDir": "out/${presetName}"},
+  {"name": "far", "binaryDir": "$env{HOME}/out"}
+]}
+"#;
+    let dir = made_of(&[
+        ("CMakeLists.txt", ""),
+        ("CMakePresets.json", presets),
+        ("a/CMakeLists.txt", ""),
+        ("b/CMakeLists.txt", ""),
+    ]);
+    let root = dir.path();
+    let options = "opts: [\"-DWITH_SSL=ON\", \"\"]";
+    let given = "    env:\n      OPTS: ${{ matrix.opts }}\n";
+    let step = |run: &str| {
+        format!(
+            "      - run: |\n          {}\n",
+            run.replace('\n', "\n          ")
+        )
+    };
+    for (text, folders) in [
+        (
+            legs(
+                options,
+                given,
+                &step("cmake -B build $OPTS\ncmake --build build"),
+            ),
+            "build",
+        ),
+        (
+            legs(
+                options,
+                "",
+                &step("BUILD=build\ncmake -B $BUILD ${{ matrix.opts }}"),
+            ),
+            "build",
+        ),
+        (
+            legs(
+                options,
+                "",
+                &step("mkdir -p build && pushd build\ncmake .. ${{ matrix.opts }}"),
+            ),
+            "build",
+        ),
+        (
+            legs(
+                options,
+                "",
+                &step("(cd a && cmake -B build .)\n(cd b && cmake -B build . ${{ matrix.opts }})"),
+            ),
+            "b/build",
+        ),
+        (
+            legs(
+                "p: [ssl, plain]",
+                "",
+                &step("cmake --preset ${{ matrix.p }}\ncmake --build build"),
+            ),
+            "build",
+        ),
+        (
+            legs(options, "", &step("cmake --preset=own ${{ matrix.opts }}")),
+            "out/own",
+        ),
+    ] {
+        write(root, CI, &text);
+        drop(rasp(root, &["ci", "import"]));
+        let config = read(root, "rasp.toml");
+        let wanted = format!(
+            "\nrm -rf \"{folders}/CMakeCache.txt\" \"{folders}/CMakeFiles\" \"{folders}\"/_deps/*-subbuild\n"
+        );
+        assert_eq!(config.matches(&wanted).count(), 2, "{text}\n{config}");
+        std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    }
+    for run in [
+        "cmake -B /tmp/x/build ${{ matrix.opts }}",
+        "cmake -B \"build/$(uname)\" ${{ matrix.opts }}",
+        "cmake --preset far ${{ matrix.opts }}",
+    ] {
+        write(
+            root,
+            CI,
+            &legs(options, "", &step(&format!("cmake --version\n{run}"))),
+        );
+        let out = rasp(root, &["ci", "import"]);
+        let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+        let config = std::fs::read_to_string(root.join("rasp.toml")).unwrap_or_default();
+        assert!(!config.contains("rm -rf"), "{run}\n{config}");
+        assert!(config.matches("[tasks.").count() < 2, "{run}\n{config}");
+        assert!(shown.contains("left out"), "{run}\n{shown}");
+        drop(std::fs::remove_file(root.join("rasp.toml")));
+    }
+}
+
+#[test]
+fn make_with_other_variables_never_tests_what_another_leg_built() {
+    let compiled = "test: t\n\tls t\nt: t.c\n\t$(CC) -DBACKEND_$(BACKEND) -o t t.c\n";
+    let dir = made_of(&[("Makefile", compiled), ("t.c", ""), (".gitignore", "t\n")]);
+    let root = dir.path();
+    let given = "    env:\n      BACKEND: ${{ matrix.backend }}\n";
+    let by_word = "      - run: make test BACKEND=${{ matrix.backend }}\n";
+    for text in [
+        legs("backend: [good, bad]", "", by_word),
+        legs("backend: [good, bad]", given, "      - run: make test\n"),
+    ] {
+        write(root, CI, &text);
+        let shown = ok(root, &["ci", "import"]);
+        assert!(
+            shown.contains("a-bad: builds in the folder . that a-good builds in"),
+            "{text}\n{shown}"
+        );
+    }
+    let cleaned = "      - run: make clean && make test BACKEND=${{ matrix.backend }}\n";
+    write(
+        root,
+        "Makefile",
+        &format!("{compiled}clean:\n\trm -f build/t\n"),
+    );
+    write(root, CI, &legs("backend: [good, bad]", "", cleaned));
+    drop(ok(root, &["ci", "import"]));
+    assert!(read(root, "rasp.toml").contains("BACKEND=bad"), "cleaned");
+    write(root, "Makefile", "test:\n\tls -d . $(BACKEND)\n");
+    write(root, CI, &legs("backend: [good, bad]", "", by_word));
+    drop(ok(root, &["ci", "import"]));
+    assert!(
+        read(root, "rasp.toml").contains("BACKEND=bad"),
+        "nothing is compiled"
+    );
+}
+
+#[test]
+fn names_every_step_of_a_job_with_only_installs_left() {
+    let dir = made_of(&[("go.mod", "module a\n")]);
+    let root = dir.path();
+    let steps = "      - run: go mod download && go version\n      - uses: acme/scan@v1\n";
+    write(root, CI, &workflow(steps));
+    let out = rasp(root, &["ci", "import"]);
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(!shown.contains("only prepares"), "{shown}");
+    let steps = "      - run: npm ci && npm install --no-audit\n      - uses: acme/scan@v1\n";
+    write(root, CI, &workflow(steps));
+    let out = rasp(root, &["ci", "import"]);
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        shown.contains("only prepares for the steps that are left out"),
+        "{shown}"
+    );
+    let steps = "      - run: go mod verify\n      - uses: acme/scan@v1\n";
+    write(root, CI, &workflow(steps));
+    drop(ok(root, &["ci", "import"]));
+    assert!(read(root, "rasp.toml").contains("go mod verify"));
+}
+
+#[test]
+fn a_verdict_counts_for_the_steps_it_names() {
+    let dir = made_of(&[("bad.sh", "exit 1\n"), ("good.sh", "exit 0\n")]);
+    let root = dir.path();
+    let two = |judge: &str| {
+        workflow(&format!(
+            "      - id: lint\n        run: sh bad.sh\n        continue-on-error: true\n      - id: unit\n        run: sh good.sh\n        continue-on-error: true\n{judge}"
+        ))
+    };
+    let red = [
+        "      - if: steps.lint.outcome == 'failure'\n        run: echo \"::error::lint failed\" && exit 1\n",
+        "      - if: always() && contains(steps.*.outcome, 'failure')\n        run: |\n          {\n            echo no\n            exit 1\n          }\n",
+        "      - if: steps.lint.outcome == 'failure'\n        run: sh bad.sh\n",
+        "      - env:\n          LINT: ${{ steps.lint.outcome }}\n        run: |\n          if [ \"$LINT\" != success ]; then\n            exit 1\n          fi\n",
+    ];
+    for judge in red {
+        write(root, CI, &two(judge));
+        drop(ok(root, &["ci", "import"]));
+        assert_eq!(rasp(root, &["ci"]).status.code(), Some(1), "{judge}");
+    }
+    let green = [
+        "      - run: |\n          echo \"Lint: ${{ steps.lint.outcome }}\"\n          if [ \"${{ steps.unit.outcome }}\" = \"failure\" ]; then exit 1; fi\n",
+        "      - if: steps.unit.outcome == 'failure'\n        run: exit 1\n",
+        "      - if: steps.lint.outcome == 'failure'\n        continue-on-error: true\n        run: exit 1\n",
+    ];
+    for judge in green {
+        write(root, CI, &two(judge));
+        drop(ok(root, &["ci", "import"]));
+        assert_eq!(rasp(root, &["ci"]).status.code(), Some(0), "{judge}");
+    }
+    for unclear in [
+        "      - if: steps.lint.outcome == 'failure' && steps.unit.outcome == 'failure'\n        run: exit 1\n",
+        "      - if: steps.lint.outcome == 'failure'\n        run: if test -e strict; then exit 1; fi\n",
+    ] {
+        write(root, CI, &two(unclear));
+        let shown = ok(root, &["ci", "import"]);
+        assert!(shown.contains("not in the ci pipeline"), "{shown}");
+    }
+}
+
+#[test]
+fn says_when_two_jobs_write_what_a_third_one_reads() {
+    let dir = made_of(&[("build.js", ""), ("test.js", ""), (".gitignore", "dist\n")]);
+    let root = dir.path();
+    let build = |name: &str| {
+        format!(
+            "  {name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node build.js --{name}\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n"
+        )
+    };
+    let text = format!(
+        "on: push\njobs:\n{}{}  test:\n    needs: new\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: node test.js\n",
+        build("new"),
+        build("old")
+    );
+    write(root, CI, &text);
+    let shown = ok(root, &["ci", "import"]);
+    assert!(
+        shown.contains("new, old each write dist, and test reads it"),
+        "{shown}"
+    );
 }

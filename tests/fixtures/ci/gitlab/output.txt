@@ -11,7 +11,7 @@ left out, these stay on your hosted CI:
   test / after_script: cleans up after the hosted run
   upload / curl --header "Token: $UPLOAD_TOKEN" https://ledger.example.com/upload: needs the secret UPLOAD_TOKEN
   upload / a line of its script: is a YAML mapping, not a command; quote it
-  upload: has no command to run on this machine
+  upload: has no command to run on this machine but installs
   nightly: runs on tags, schedules or by hand, not on a push or a merge request
   by-hand: runs only when someone starts it
   deploy: deploys to production

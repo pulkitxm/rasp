@@ -1,6 +1,7 @@
 mod actions;
 mod commands;
 mod expr;
+mod folders;
 mod github;
 mod gitlab;
 mod intent;
@@ -11,6 +12,7 @@ mod risk;
 mod script;
 mod shell;
 mod targets;
+mod verdict;
 mod yaml;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -623,141 +625,6 @@ fn wait_past_what_is_left_out(found: &mut Found, own: &BTreeMap<String, String>)
     }
 }
 
-const COMPILERS: &[&str] = &[
-    "CC",
-    "CXX",
-    "CFLAGS",
-    "CXXFLAGS",
-    "CPPFLAGS",
-    "LDFLAGS",
-    "CMAKE_GENERATOR",
-];
-
-fn compiler(job: &Job) -> BTreeMap<String, String> {
-    let given = job
-        .steps
-        .iter()
-        .flat_map(|step| &step.env)
-        .chain(&job.env)
-        .map(|(name, value)| (name.clone(), value.clone()));
-    let written = job.steps.iter().flat_map(|step| {
-        step.run.split_whitespace().filter_map(|word| {
-            let (name, value) = word.split_once('=')?;
-            Some((name.to_owned(), value.trim_matches(['"', '\'']).to_owned()))
-        })
-    });
-    given
-        .chain(written)
-        .filter(|(name, _)| COMPILERS.contains(&name.as_str()))
-        .collect()
-}
-
-fn one_compiler_per_folder(found: &mut Found) {
-    struct Built {
-        name: String,
-        source: String,
-        with: BTreeMap<String, String>,
-        folders: BTreeSet<String>,
-    }
-    let mut built: Vec<Built> = Vec::new();
-    let mut dropped = Vec::new();
-    let mut order: Vec<usize> = (0..found.jobs.len()).collect();
-    order.sort_by_key(|index| {
-        found
-            .jobs
-            .get(*index)
-            .is_some_and(|job| job.outside.is_some())
-    });
-    for index in order {
-        let Some(job) = found.jobs.get(index) else {
-            continue;
-        };
-        let with = compiler(job);
-        let folders = commands::build_folders(&job.steps).kept;
-        let first = built.iter().find_map(|other| {
-            let is_a_leg = other.source == job.source;
-            let is_compared = is_a_leg || !with.is_empty() || !other.with.is_empty();
-            let folder = other.folders.intersection(&folders).next()?;
-            (is_compared && other.with != with).then(|| (other.name.clone(), folder.clone()))
-        });
-        if let Some((name, folder)) = first {
-            dropped.push((index, job.name.clone(), name, folder));
-            continue;
-        }
-        built.push(Built {
-            name: job.name.clone(),
-            source: job.source.clone(),
-            with,
-            folders,
-        });
-    }
-    dropped.sort();
-    for (index, ..) in dropped.iter().rev() {
-        drop(found.jobs.remove(*index));
-    }
-    for (_, job, first, folder) in dropped {
-        let folder = if folder.is_empty() { "." } else { &folder };
-        found.leave_out(
-            &job,
-            "",
-            format!(
-                "builds in the folder {folder} that {first} builds in with another compiler or other flags, so it would test what {first} built"
-            ),
-        );
-    }
-}
-
-fn configure_afresh(found: &mut Found) {
-    type Setup = (Vec<String>, BTreeMap<String, String>);
-    type Place<'a> = (String, Vec<&'a str>);
-    let mut used: BTreeMap<Place<'_>, Vec<(usize, Setup)>> = BTreeMap::new();
-    for (index, job) in found.jobs.iter().enumerate() {
-        if job.steps.iter().any(|step| step.lang == script::Lang::Pwsh) {
-            continue;
-        }
-        for (folder, setup) in commands::build_folders(&job.steps).configured {
-            let place = (folder, setup.keeps.to_vec());
-            let with = (setup.commands, compiler(job));
-            used.entry(place).or_default().push((index, with));
-        }
-    }
-    for ((folder, keeps), users) in used {
-        let Some(((_, first), others)) = users.split_first() else {
-            continue;
-        };
-        if others.iter().all(|(_, with)| with == first) {
-            continue;
-        }
-        let paths: Vec<String> = keeps
-            .iter()
-            .map(|name| {
-                if folder.is_empty() {
-                    (*name).to_owned()
-                } else {
-                    format!("{folder}/{name}")
-                }
-            })
-            .map(|path| format!("\"{path}\""))
-            .collect();
-        let shown = if folder.is_empty() { "." } else { &folder };
-        let mut names = Vec::new();
-        for (index, _) in &users {
-            if let Some(job) = found.jobs.get_mut(*index) {
-                names.push(job.name.clone());
-                let step = Step {
-                    name: Some(format!("start {shown} afresh")),
-                    ..Step::plain(format!("rm -rf {}", paths.join(" ")))
-                };
-                job.steps.insert(0, step);
-            }
-        }
-        found.note(format!(
-            "{} set up the build folder {shown} in different ways, so each sets it up afresh",
-            names.join(", ")
-        ));
-    }
-}
-
 fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let missing: Vec<(String, String)> = found
@@ -783,8 +650,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
-    one_compiler_per_folder(found);
-    configure_afresh(found);
+    folders::keep_builds_apart(found, root);
     wait_past_what_is_left_out(found, &own);
     keep_apart(found);
     one_install_per_folder(found);

@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::LazyLock;
 
 use anyhow::Result;
 use serde_yaml_ng::Value as Yaml;
@@ -9,6 +8,7 @@ use super::actions::{self, Action};
 use super::expr::{self, Scope, Values};
 use super::risk::{self, Project, Root};
 use super::script::{self, Lang, Step, System};
+use super::verdict::{self, Verdict, always_fails, can_fail, set_by_a_step};
 use super::{Found, Job, MOST_LEGS, commands, slug, yaml};
 
 const DIR: &str = ".github/workflows";
@@ -68,15 +68,24 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         } else {
             &path
         };
-        let is_made_there = found
+        let writes_it = |job: &&Job| {
+            job.outputs
+                .iter()
+                .any(|output| output.trim_end_matches("/**").trim_end_matches('/') == path)
+        };
+        let makers: Vec<String> = found
             .jobs
             .iter()
-            .flat_map(|job| &job.outputs)
-            .any(|output| {
-                let output = output.trim_end_matches("/**").trim_end_matches('/');
-                output == path
-            });
-        if !is_made_there
+            .filter(writes_it)
+            .map(|job| job.name.clone())
+            .collect();
+        if makers.len() > 1 {
+            found.note(format!(
+                "{} each write {place}, and {job} reads it; here it gets what the last of them wrote",
+                makers.join(", ")
+            ));
+        }
+        if makers.is_empty()
             && found
                 .jobs
                 .iter()
@@ -119,94 +128,6 @@ fn typed_by_hand(workflow: &Yaml) -> Values {
         .into_iter()
         .map(|(name, _)| (name, String::new()))
         .collect()
-}
-
-static READS_A_STEP: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
-    regex::Regex::new(r"steps\.([A-Za-z_][\w-]*)\.(outcome|outputs)(\s*==\s*'success')?").ok()
-});
-
-static FAILS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
-    regex::Regex::new(
-        r#"(?m)(?:^|[;&|{(]|\bthen\b|\belse\b|\bdo\b)\s*(?:exit\s+["']?[1-9$]|false\b|throw\b)|^\s*(?:\[|test )|setFailed\(|\bprocess\.exit\(\s*[^0)\s]|\bsys\.exit\(\s*[^0)\s]"#,
-    )
-    .ok()
-});
-
-static ENDS_IN_A_FAILURE: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
-    regex::Regex::new(
-        r#"^\s*(?:exit\s+["']?[1-9$]|false\s*$|throw\b|core\.setFailed\(|process\.exit\(\s*[^0)\s]|sys\.exit\(\s*[^0)\s])"#,
-    )
-    .ok()
-});
-
-fn set_by_a_step(condition: &str, steps: &[Step]) -> Option<String> {
-    let mut names = condition.split("env.").skip(1).map(|rest| {
-        rest.chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect::<String>()
-    });
-    names.find(|name| {
-        let sets = format!("{name}=");
-        steps
-            .iter()
-            .any(|step| step.run.contains("GITHUB_ENV") && step.run.contains(&sets))
-    })
-}
-
-fn always_fails(script: &str) -> bool {
-    const OPEN: &[&str] = &["if", "for", "while", "until", "case"];
-    const CLOSE: &[&str] = &["fi", "done", "esac"];
-    let Some(fails) = ENDS_IN_A_FAILURE.as_ref() else {
-        return false;
-    };
-    let mut depth = 0_usize;
-    for part in super::shell::joined(script)
-        .lines()
-        .flat_map(|line| line.split(';'))
-    {
-        let first = part.split_whitespace().next().unwrap_or_default();
-        if depth == 0 && fails.is_match(part) {
-            return true;
-        }
-        let closes = CLOSE.contains(&first) || part.trim_start().starts_with(['}', ')']);
-        depth = depth.saturating_sub(usize::from(closes));
-        let opens = OPEN.contains(&first) || part.trim_end().ends_with(['{', '(']);
-        depth += usize::from(opens || part.contains("{ ") && !part.contains('}'));
-    }
-    false
-}
-
-fn decided_by(step: &Yaml) -> Vec<(String, bool)> {
-    let script = step.get("with").and_then(|with| yaml::text(with, "script"));
-    let run = yaml::text(step, "run").or(script).unwrap_or_default();
-    let can_fail = FAILS.as_ref().is_some_and(|fails| fails.is_match(&run));
-    let Some(reads) = READS_A_STEP.as_ref().filter(|_| can_fail) else {
-        return Vec::new();
-    };
-    let condition = step
-        .get("if")
-        .and_then(yaml::scalar)
-        .filter(|_| always_fails(&run));
-    let values = yaml::entries(step.get("env"));
-    let mut found = Vec::new();
-    for (text, is_condition) in values
-        .into_iter()
-        .filter_map(|(_, value)| yaml::scalar(value))
-        .chain([run])
-        .map(|text| (text, false))
-        .chain(condition.map(|text| (text, true)))
-    {
-        for read in reads.captures_iter(&text) {
-            let part = |index: usize| read.get(index).map(|part| part.as_str());
-            let is_output = part(2) == Some("outputs");
-            let wants_a_pass =
-                is_condition && !is_output && part(3).is_some() && !text.contains("!(");
-            if let Some(id) = part(1).filter(|_| !wants_a_pass) {
-                found.push((id.to_owned(), is_output));
-            }
-        }
-    }
-    found
 }
 
 fn not_ci(workflow: &Yaml) -> Option<String> {
@@ -591,7 +512,13 @@ impl Reader<'_> {
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares(&step.run);
         if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
-            built.steps.clear();
+            for step in std::mem::take(&mut built.steps) {
+                self.found.leave_out(
+                    shown,
+                    step.label(),
+                    "only prepares for the steps that are left out",
+                );
+            }
         }
         let settings = commands::settings(&env.known);
         for install in &mut built.installs {
@@ -651,9 +578,7 @@ impl Reader<'_> {
             let mut only_on = None;
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
                 let run = yaml::text(step, "run").unwrap_or_default();
-                if let Some(name) =
-                    set_by_a_step(&text, &built.steps).filter(|_| always_fails(&run))
-                {
+                if let Some(name) = set_by_a_step(&text, &built.steps).filter(|_| can_fail(&run)) {
                     built.unchecked = Some(format!(
                         "a step that is left out fails the job when an earlier step sets {name}"
                     ));
@@ -699,20 +624,7 @@ impl Reader<'_> {
                 }
             }
         }
-        let listed = steps.and_then(Yaml::as_sequence).into_iter().flatten();
-        for (id, is_output) in listed.flat_map(decided_by) {
-            for kept in &mut built.steps {
-                if kept.id.as_deref() != Some(id.as_str()) {
-                    continue;
-                }
-                kept.may_fail = false;
-                if is_output {
-                    built.unchecked = Some(format!(
-                        "a step that is left out fails the job after looking at what `{id}` found"
-                    ));
-                }
-            }
-        }
+        judge(steps, place.scope, built);
         Ok(())
     }
 
@@ -1050,6 +962,42 @@ fn one_system(text: &str) -> Option<(System, bool)> {
     Some((system, wanted))
 }
 
+fn judge(steps: Option<&Yaml>, scope: &Scope, built: &mut Built) {
+    let truth = |text: &str| expr::condition(text, scope);
+    let mut named: Vec<(String, String)> = Vec::new();
+    for step in steps.and_then(Yaml::as_sequence).into_iter().flatten() {
+        let mut verdicts = verdict::decided_by(step, truth);
+        verdicts.extend(verdict::tries_again(step, &named));
+        for verdict in verdicts {
+            match verdict {
+                Verdict::AllMustPass => {
+                    for kept in &mut built.steps {
+                        kept.may_fail = false;
+                    }
+                }
+                Verdict::MustPass(id) => {
+                    let of_the_id = |kept: &&mut Step| kept.id.as_deref() == Some(id.as_str());
+                    for kept in built.steps.iter_mut().filter(of_the_id) {
+                        kept.may_fail = false;
+                    }
+                }
+                Verdict::Unclear(id) => {
+                    let is_kept =
+                        |kept: &Step| id == "*" || kept.id.as_deref() == Some(id.as_str());
+                    if built.steps.iter().any(is_kept) {
+                        built.unchecked = Some(format!(
+                            "a step that is left out fails the job after looking at what `{id}` found"
+                        ));
+                    }
+                }
+            }
+        }
+        if let (Some(id), Some(run)) = (yaml::text(step, "id"), yaml::text(step, "run")) {
+            named.push((id, run));
+        }
+    }
+}
+
 fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
     if let Some((_, why)) = env
         .missing
@@ -1058,18 +1006,16 @@ fn blocked(step: &Step, env: &Environment, root: &Root) -> Option<String> {
     {
         return Some(why.clone());
     }
-    let project = Project::at(root, step.dir.as_deref()).with_values(&step.env);
+    let mut values: Values = env.known.clone();
+    values.retain(|name, _| name.starts_with("UV_"));
+    values.extend(step.env.clone());
+    let project = Project::at(root, step.dir.as_deref()).with_values(&values);
     let why = if step.lang == Lang::Python {
         risk::risk_of_text("step.py", &step.run, &project)
     } else {
         risk::risk_in(&step.run, &project)
     };
     why.or_else(|| {
-        commands::relocks(&step.run, |name| {
-            step.env.contains_key(name) || env.known.contains_key(name)
-        })
-    })
-    .or_else(|| {
         script::host_variable(step)
             .map(|name| format!("reads ${name}, which only the hosted runner sets"))
     })
