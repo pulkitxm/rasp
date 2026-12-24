@@ -235,3 +235,29 @@ fn the_summary_comes_after_the_diff() {
         "{log}"
     );
 }
+
+#[test]
+fn a_file_that_the_layout_would_break_stays_as_written() {
+    let text = format!(
+        "def f(*args):\n    return*\"{} *\"\n\nx  = 1\n",
+        "long ".repeat(20)
+    );
+    let place = project(&[("star.py", &text), ("ugly.py", "x  = 1\n")]);
+    for _ in 0..2 {
+        let output = rasp(place.path(), &["fmt"]);
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains("star.py:2:11: Starred expression cannot be used here"),
+            "{said}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(place.path().join("star.py")).unwrap(),
+            text
+        );
+        assert_eq!(
+            std::fs::read_to_string(place.path().join("ugly.py")).unwrap(),
+            "x = 1\n"
+        );
+    }
+}
