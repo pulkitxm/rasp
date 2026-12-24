@@ -70,5 +70,5 @@ fn an_astro_page_that_is_refused_as_a_file_stays_in_markdown() {
 
 #[test]
 fn a_svelte_page_that_is_refused_as_a_file_stays_in_markdown() {
-    assert_stays_in_markdown("svelte", &["{#if   a}<p  >b</p>", "<p  >a</p>{:else}"]);
+    assert_stays_in_markdown("svelte", &["{#if   a}<p  >b</p>", "<p  >a</p>{/if}"]);
 }
