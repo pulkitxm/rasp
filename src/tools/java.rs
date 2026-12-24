@@ -601,14 +601,15 @@ fn without_closed(
 ) -> (Vec<FileFailure>, Vec<PathBuf>) {
     files.par_iter().partition_map(|file| {
         let path = crate::engine::relative(root, file);
-        match std::fs::File::open(root.join(&path)) {
-            Ok(_) => Either::Right(file.clone()),
-            Err(error) => Either::Left(FileFailure {
-                tool,
-                path,
-                reason: format!("the file cannot be opened: {error}"),
-            }),
-        }
+        let reason = if file.to_str().is_none() {
+            "its path is not valid UTF-8".to_owned()
+        } else {
+            match std::fs::File::open(root.join(&path)) {
+                Ok(_) => return Either::Right(file.clone()),
+                Err(error) => format!("the file cannot be opened: {error}"),
+            }
+        };
+        Either::Left(FileFailure { tool, path, reason })
     })
 }
 
@@ -1042,7 +1043,8 @@ fn run_pmd(root: &Path, sources: &[String], ruleset: &str, level: Level) -> Resu
     )?;
     let crash = crashed(&String::from_utf8_lossy(&output.stderr));
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crash) = crash {
+        let died = output.status.code().is_none();
+        if let Some(crash) = crash.or_else(|| died.then_some(ENDED_EARLY)) {
             return Err(crash.into());
         }
         bail!("pmd failed: {}", super::reason(&output));

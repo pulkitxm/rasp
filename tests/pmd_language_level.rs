@@ -102,6 +102,7 @@ for name in $names; do
   Stop.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Stop.java:*) echo "no such level" >&2; exit 1 ;;
   Deep.java:*) crash=1 ;;
+  Killed.java:*) kill -9 $$ ;;
   Slow.java:*) sleep 30 ;;
   Wait.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Wait.java:*) sleep 30 ;;
@@ -230,6 +231,19 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
     }
 
     #[test]
+    fn a_file_that_kills_pmd_hides_no_other_file() {
+        let (run, _) = scripted(&["A.java", "Killed.java", "Z.java"]);
+        for name in ["A.java", "Z.java"] {
+            assert!(run.found(name).iter().any(|found| found.0 == "pmd/Seen"));
+        }
+        assert_eq!(
+            run.unchecked(),
+            ["pmd could not lint Killed.java: java ran into a signal that ended it early"]
+        );
+        assert_eq!(run.report["summary"]["complete"], false);
+    }
+
+    #[test]
     fn a_crash_in_a_second_run_leaves_out_only_its_own_file() {
         let (run, _) = scripted(&["Good.java", "Late.java", "Var.java"]);
         assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
@@ -327,9 +341,11 @@ fn pmd_checks_valid_java_of_every_level() {
     let older = "class Older {\n    void f(java.util.Enumeration enum) {\n        String spare = \"x\";\n        while (enum.hasMoreElements()) {\n            Object next = enum.nextElement();\n        }\n    }\n}\n";
     let statement = "class Statement {\n    void f(java.util.Enumeration enum) {\n        String wide = \"😀\"; enum\n            .nextElement();\n        String spare = \"x\";\n    }\n}\n";
     let array = "class Array {\n    static class var {}\n    var[] held;\n    void f(java.util.List<var[]> all) {\n        for (var[] each : all) {}\n        String spare = \"x\";\n    }\n}\n";
+    let record = "class Record {\n    static class record {}\n    void f() {\n        record spare = null;\n    }\n}\n";
     write(
         dir.path(),
         &[
+            ("Record.java", record),
             ("Statement.java", statement),
             ("Array.java", array),
             ("lf/Old.java", FIELD),
@@ -358,6 +374,7 @@ fn pmd_checks_valid_java_of_every_level() {
         ("Older.java", 3),
         ("Statement.java", 5),
         ("Array.java", 6),
+        ("Record.java", 4),
     ] {
         let found = run.found(path);
         assert!(

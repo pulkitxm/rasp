@@ -95,7 +95,7 @@ fn a_java_file_whose_folder_the_tool_cannot_take_is_named() {
     });
     for (tool, failed) in ["checkstyle", "pmd"].iter().zip(&failed) {
         assert_eq!(failed.len(), 1, "{failed:?}");
-        let want = format!("{tool} could not lint n\u{fffd}/N.java: the file cannot be opened: ");
-        assert!(failed[0].starts_with(&want), "{failed:?}");
+        let want = format!("{tool} could not lint n\u{fffd}/N.java: its path is not valid UTF-8");
+        assert_eq!(failed[0], want);
     }
 }

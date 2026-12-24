@@ -48,7 +48,7 @@ fn violation(file: &str, element: &str) -> Violation {
             "line" => found.line = value.parse().unwrap_or(1),
             "column" => found.column = value.parse().unwrap_or(1),
             "severity" => found.error = value == "error",
-            "message" => found.message = plain(value),
+            "message" => found.message = one_line(&plain(value)),
             "source" => found.rule = rule(&plain(value)),
             _ => {}
         }
@@ -64,18 +64,28 @@ fn rule(source: &str) -> String {
     class.strip_suffix("Check").unwrap_or(class).to_owned()
 }
 
+fn one_line(message: &str) -> String {
+    message
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn plain(value: &str) -> String {
-    let text =
-        quick_xml::escape::unescape(value).map_or_else(|_| value.to_owned(), Cow::into_owned);
-    CONTROL
-        .replace_all(&text, |found: &Captures<'_>| {
-            found
-                .get(1)
-                .and_then(|code| u32::from_str_radix(code.as_str(), 16).ok())
-                .and_then(char::from_u32)
-                .map_or_else(String::new, String::from)
-        })
-        .into_owned()
+    let text = CONTROL.replace_all(value, |found: &Captures<'_>| {
+        let whole = found.get(0).map_or("", |part| part.as_str());
+        if whole.starts_with('&') {
+            return whole.to_owned();
+        }
+        found
+            .get(1)
+            .and_then(|code| u32::from_str_radix(code.as_str(), 16).ok())
+            .and_then(char::from_u32)
+            .map_or_else(String::new, String::from)
+    });
+    quick_xml::escape::unescape(&text).map_or_else(|_| text.to_string(), Cow::into_owned)
 }
 
 #[expect(
@@ -88,7 +98,8 @@ fn pattern(text: &str) -> Regex {
 
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(\w+)="([^"]*)""#));
 
-static CONTROL: LazyLock<Regex> = LazyLock::new(|| pattern("#x([01]?[0-9a-f]|7f|[89][0-9a-f]);"));
+static CONTROL: LazyLock<Regex> =
+    LazyLock::new(|| pattern("(?:&amp;)?#x([01]?[0-9a-f]|7f|[89][0-9a-f]);"));
 
 #[cfg(test)]
 mod tests {
@@ -132,10 +143,14 @@ mod tests {
     }
 
     #[test]
-    fn a_message_keeps_its_quotes_line_breaks_and_tabs() {
+    fn a_message_keeps_its_quotes_and_tabs_on_one_line() {
         for (xml, want) in [
             ("a &quot;b&quot; &apos;c&apos;", "a \"b\" 'c'"),
-            ("Do not.&#10;Open an issue.", "Do not.\nOpen an issue."),
+            (
+                "Do not.&#10;&#10;  Open an issue.&#10;",
+                "Do not. Open an issue.",
+            ),
+            ("The String &quot;&amp;#x9;&quot;", "The String \"&#x9;\""),
             ("x#x9;y #x7f;#x85;", "x\ty \u{7f}\u{85}"),
             ("line=1 severity=info", "line=1 severity=info"),
             ("#x41; #xzz; &unknown;", "#x41; #xzz; &unknown;"),

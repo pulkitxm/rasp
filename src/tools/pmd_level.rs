@@ -59,6 +59,8 @@ impl Level {
             Self::Release(4)
         } else if holds("var") {
             Self::Release(9)
+        } else if holds("record") {
+            Self::Release(13)
         } else {
             return None;
         };
@@ -204,6 +206,7 @@ mod tests {
             ("{ call(a, enum\u{1}.next(), var);", enums),
             ("{ var\u{1}[] a;", var),
             ("{ for (var[] \u{1}p : o) {}", var),
+            ("{ record r \u{1}= null;", Some(Level::Release(13))),
             ("{ enum.next(); a\u{1} b;", None),
             ("{ myenum\u{1}.next(); $var\u{1}[] a; }", None),
             ("enum A { B } \u{1};", None),

@@ -722,7 +722,10 @@ fn findings_with_their_own_id_or_a_message_of_several_lines_are_kept() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let plain = String::from_utf8(output.stdout).unwrap().replace('\r', "");
+    let plain = String::from_utf8(output.stdout)
+        .unwrap()
+        .replace('\r', "")
+        .replace("<here>.\n", "<here>. ");
     let linted = rasp(&root, &java, &["lint", "--output-format", "json", rel]);
     let found = messages(&linted);
     let rules: Vec<&str> = found.iter().map(|(rule, _)| rule.as_str()).collect();
