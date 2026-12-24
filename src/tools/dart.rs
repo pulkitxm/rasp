@@ -353,6 +353,16 @@ impl Included {
             .as_deref()
     }
 
+    fn leaves_out_package(&mut self, holder: &Path, package: &Path) -> bool {
+        let mut between = package.ancestors().take_while(|folder| *folder != holder);
+        package != holder
+            && package.starts_with(holder)
+            && !between.any(|folder| folder.join(OPTIONS).is_file())
+            && package
+                .parent()
+                .is_some_and(|parent| self.leaves_out(holder, parent))
+    }
+
     fn leaves_out(&mut self, target: &Path, file: &Path) -> bool {
         for folder in file.ancestors().skip(1) {
             let Some(sets) = self.excludes(folder) else {
@@ -570,13 +580,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     let holders: Vec<PathBuf> = targets.keys().cloned().collect();
     targets.retain(|path, target| {
-        let is_out = holders.iter().any(|holder| {
-            path != holder
-                && path.starts_with(holder)
-                && path
-                    .parent()
-                    .is_some_and(|parent| included.leaves_out(holder, parent))
-        });
+        let is_out = holders
+            .iter()
+            .any(|holder| included.leaves_out_package(holder, path));
         if is_out {
             for file in &target.files {
                 _ = wanted.remove(&crate::engine::relative(root, file));

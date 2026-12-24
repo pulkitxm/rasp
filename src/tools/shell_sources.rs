@@ -1,16 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 
-use super::tidy_sources::cleaned;
+use rayon::prelude::*;
+use regex::{Captures, Regex};
+
+use super::tidy_sources::{cleaned, compile};
 
 struct Script {
-    sourced: Vec<String>,
-    mentioned: Vec<String>,
+    sourced: Option<Vec<String>>,
     settings: Vec<String>,
     directives: Vec<String>,
 }
 
-pub(super) struct Sources {
+pub(super) type Ask<'a> = &'a (dyn Fn(&str) -> Vec<String> + Sync);
+
+pub(super) type Runs = BTreeMap<String, Option<Vec<String>>>;
+
+pub(super) struct Sources<'a> {
+    ask: Ask<'a>,
     root: PathBuf,
     scripts: BTreeMap<String, Script>,
     real: HashMap<PathBuf, Vec<String>>,
@@ -42,17 +50,18 @@ impl Personal {
     }
 }
 
-impl Sources {
-    pub(super) fn read(root: &Path, scripts: &[String], runs: &Runs) -> Self {
-        Self::with(&Personal::read(), root, scripts, runs)
+impl<'a> Sources<'a> {
+    pub(super) fn read(root: &Path, scripts: &[String], runs: &Runs, ask: Ask<'a>) -> Self {
+        Self::with(&Personal::read(), root, scripts, runs, ask)
     }
 
-    fn with(personal: &Personal, root: &Path, scripts: &[String], runs: &Runs) -> Self {
-        let mut named: HashMap<&str, Vec<&String>> = HashMap::new();
-        for script in scripts {
-            let name = script.rsplit('/').next().unwrap_or(script);
-            named.entry(name).or_default().push(script);
-        }
+    fn with(
+        personal: &Personal,
+        root: &Path,
+        scripts: &[String],
+        runs: &Runs,
+        ask: Ask<'a>,
+    ) -> Self {
         let mut real: HashMap<PathBuf, Vec<String>> = HashMap::new();
         for script in scripts {
             if let Ok(path) = std::fs::canonicalize(root.join(script)) {
@@ -61,30 +70,28 @@ impl Sources {
         }
         let parsed = |script: &String| {
             let bytes = std::fs::read(root.join(script)).unwrap_or_default();
-            let text = joined(&String::from_utf8_lossy(&bytes));
+            let text = String::from_utf8_lossy(&bytes);
             let config = configured(&personal.configs, root, script);
-            let settings = config.lines().filter(|line| !line.starts_with('#'));
+            let settings = config
+                .lines()
+                .filter(|line| !line.trim_start().starts_with('#'));
             let mut lines = settings.clone().chain(text.lines().filter_map(directive));
             let is_silent = personal.has_options || lines.any(silences);
-            let run = runs.get(script).filter(|_| !is_silent);
             let mut settings = named_paths(settings);
             settings.extend(personal.folders.iter().cloned());
-            Script {
-                sourced: run.cloned().unwrap_or_else(|| sourced(&text)),
-                mentioned: if is_silent {
-                    mentioned(&text, &named)
-                } else {
-                    Vec::new()
-                },
+            let parsed = Script {
+                sourced: runs.get(script).map(|run| match run {
+                    Some(paths) if !is_silent => paths.clone(),
+                    _ => ask(script),
+                }),
                 settings,
                 directives: named_paths(text.lines().filter_map(directive)),
-            }
+            };
+            (script.clone(), parsed)
         };
-        let scripts = scripts
-            .iter()
-            .map(|script| (script.clone(), parsed(script)))
-            .collect();
+        let scripts = scripts.par_iter().map(parsed).collect();
         Self {
+            ask,
             root: root.to_path_buf(),
             scripts,
             real,
@@ -121,11 +128,12 @@ impl Sources {
         let mut reached = BTreeSet::new();
         let mut queue = vec![script.to_owned()];
         while let Some(at) = queue.pop() {
-            let Some(read) = self.scripts.get(&at) else {
+            let Some(read) = self.scripts.get_mut(&at) else {
                 continue;
             };
-            let mut found = read.mentioned.clone();
-            let paths = read.sourced.iter().map(|path| from_script(script, path));
+            let mut found = Vec::new();
+            let sourced = read.sourced.get_or_insert_with(|| (self.ask)(&at));
+            let paths = sourced.iter().map(|path| from_script(script, path));
             for path in paths.flat_map(|path| folders.iter().map(move |folder| folder.join(&path)))
             {
                 let same = self
@@ -140,8 +148,6 @@ impl Sources {
         reached
     }
 }
-
-pub(super) type Runs = BTreeMap<String, Vec<String>>;
 
 pub(super) fn not_followed(message: &str) -> Option<String> {
     let path = message.strip_prefix("Not following: ")?;
@@ -158,21 +164,14 @@ fn silences(line: &str) -> bool {
         || line.contains("external-sources")
 }
 
-const NAMESAKES: usize = 8;
-
-fn mentioned(text: &str, named: &HashMap<&str, Vec<&String>>) -> Vec<String> {
-    let words: BTreeSet<&str> = text
-        .split(|c: char| !c.is_alphanumeric() && !"._-+@".contains(c))
-        .map(|word| word.trim_end_matches('.'))
-        .filter(|word| word.contains('.'))
-        .collect();
-    words
-        .into_iter()
-        .filter_map(|name| named.get(name))
-        .filter(|scripts| scripts.len() <= NAMESAKES)
-        .flatten()
-        .map(|script| (*script).clone())
-        .collect()
+pub(super) fn heard(text: &str) -> String {
+    static DIRECTIVES: LazyLock<Regex> = LazyLock::new(|| compile(r"#[^\n]*?shellcheck[^\n]*"));
+    static CODES: LazyLock<Regex> = LazyLock::new(|| compile(r"\bdisable=[^\s#]+"));
+    let silent = |found: &Captures<'_>| {
+        let directive = found.get(0).map_or("", |directive| directive.as_str());
+        CODES.replace_all(directive, "disable=SC1000").into_owned()
+    };
+    DIRECTIVES.replace_all(text, silent).into_owned()
 }
 
 fn from_script(script: &str, folder: &str) -> PathBuf {
@@ -201,7 +200,14 @@ fn resolve(root: &Path, real: &HashMap<PathBuf, Vec<String>>, path: &Path) -> Ve
 fn named_paths<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
     lines
         .flat_map(|line| line.split("source-path=").skip(1))
-        .filter_map(|value| words(value).into_iter().next())
+        .map(|value| {
+            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
+            let named = quote.map_or_else(
+                || value.split_whitespace().next(),
+                |quote| value.split(quote).nth(1),
+            );
+            named.unwrap_or("").to_owned()
+        })
         .collect()
 }
 
@@ -236,251 +242,141 @@ fn option_paths(options: &str) -> Vec<String> {
     paths
 }
 
-fn joined(text: &str) -> String {
-    let mut joined = String::with_capacity(text.len());
-    let mut is_open = false;
-    for line in text.lines() {
-        let is_comment = !is_open && line.trim_start().starts_with('#');
-        let slashes = line.len() - line.trim_end_matches('\\').len();
-        is_open = !is_comment && slashes % 2 == 1;
-        if is_open {
-            joined.push_str(line.strip_suffix('\\').unwrap_or(line));
-        } else {
-            joined.push_str(line);
-            joined.push('\n');
-        }
-    }
-    joined
-}
-
 fn directive(line: &str) -> Option<&str> {
     let (_, comment) = line.split_once('#')?;
     comment.split_once("shellcheck").map(|(_, rest)| rest)
 }
 
-fn is_source(line: &str) -> bool {
-    let line = line.trim_start_matches('\\');
-    let first = line.split_whitespace().next();
-    first.is_some_and(|word| word == "." || word == "source")
-}
-
-fn sourced(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut is_directed = false;
-    for line in text.lines() {
-        let line = line.trim_start_matches('\u{feff}').trim();
-        let named = directive(line).and_then(|rest| rest.split_once("source="));
-        let named = named.and_then(|(_, named)| words(named).into_iter().next());
-        let is_named = named.is_some();
-        found.extend(named);
-        if line.starts_with('#') {
-            is_directed |= is_named;
-        } else if !line.is_empty() {
-            let is_replaced = std::mem::take(&mut is_directed) && is_source(line);
-            found.extend(after_source(line).into_iter().skip(is_replaced.into()));
-        }
-    }
-    found.retain(|path| !path.contains('\0'));
-    found.sort();
-    found.dedup();
-    found
-}
-
-fn after_source(line: &str) -> Vec<String> {
-    let starts = [". ", ".\t", "source ", "source\t"];
-    let mut starts: Vec<usize> = starts
-        .iter()
-        .flat_map(|word| line.match_indices(word))
-        .filter(|(at, _)| {
-            let before = line.get(..*at).unwrap_or("");
-            !before.ends_with(|c: char| c.is_alphanumeric() || "._-/$".contains(c))
-        })
-        .map(|(at, word)| at + word.len())
-        .collect();
-    starts.sort_unstable();
-    starts
-        .into_iter()
-        .filter_map(|at| {
-            first_words(line.get(at..)?, 2)
-                .into_iter()
-                .find(|word| word != "--")
-        })
-        .map(|path| {
-            path.strip_prefix('\0')
-                .filter(|rest| rest.starts_with('/'))
-                .map_or_else(|| path.clone(), |rest| format!(".{rest}"))
-        })
-        .collect()
-}
-
-fn words(text: &str) -> Vec<String> {
-    first_words(text, usize::MAX)
-}
-
-fn first_words(text: &str, most: usize) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut chars = text.chars().peekable();
-    let mut is_quoted = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if is_quoted || has_another(&chars, '"') => is_quoted = !is_quoted,
-            '\'' if !is_quoted && has_another(&chars, '\'') => {
-                word.extend(chars.by_ref().take_while(|c| *c != '\''));
-            }
-            '\\' => word.extend(chars.next()),
-            '`' if has_another(&chars, '`') => {
-                _ = chars.by_ref().find(|c| *c == '`');
-                word.push('\0');
-            }
-            '$' if chars.next_if(|c| *c == '\'').is_some() => {
-                word.extend(chars.by_ref().take_while(|c| *c != '\''));
-            }
-            '$' => {
-                skip_expansion(&mut chars);
-                word.push('\0');
-            }
-            _ if !is_quoted && (c.is_whitespace() || ";&|()<>'\"`".contains(c)) => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-                if words.len() >= most {
-                    return words;
-                }
-            }
-            _ => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    words
-}
-
-fn has_another(chars: &std::iter::Peekable<std::str::Chars<'_>>, quote: char) -> bool {
-    chars.clone().any(|c| c == quote)
-}
-
-fn skip_expansion(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    if chars.next_if(|c| matches!(c, '(' | '{')).is_some() {
-        let mut depth = 1;
-        for c in chars.by_ref() {
-            match c {
-                '(' | '{' => depth += 1,
-                ')' | '}' => depth -= 1,
-                _ => {}
-            }
-            if depth == 0 {
-                break;
-            }
-        }
-        return;
-    }
-    let is_name = |c: &char| c.is_alphanumeric() || *c == '_';
-    if chars.next_if(|c| "@*#?$!-".contains(*c)).is_none() {
-        while chars.next_if(is_name).is_some() {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Personal, Runs, Sources, not_followed, option_paths, words};
+    use std::path::Path;
 
-    fn reached(scripts: &[(&str, &str)], script: &str) -> Vec<String> {
-        let dir = tempfile::tempdir().unwrap();
+    use super::{Personal, Runs, Sources, heard, not_followed, option_paths};
+
+    fn written(root: &Path, scripts: &[(&str, &str)]) -> Vec<String> {
         for (name, text) in scripts {
-            let path = dir.path().join(name);
+            let path = root.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let names: Vec<String> = scripts
-            .iter()
-            .map(|(name, _)| (*name).to_owned())
+        let names = scripts.iter().map(|(name, _)| (*name).to_owned());
+        names
             .filter(|name| !name.ends_with("shellcheckrc"))
-            .collect();
-        Vec::from_iter(
-            Sources::with(&Personal::default(), dir.path(), &names, &Runs::new()).of(script),
-        )
+            .collect()
+    }
+
+    fn reached_in(root: &Path, scripts: &[(&str, &str)], script: &str) -> Vec<String> {
+        let names = written(root, scripts);
+        let ask = |script: &str| {
+            let text = std::fs::read_to_string(root.join(script)).unwrap();
+            let paths = text.lines().filter_map(|line| line.strip_prefix(". "));
+            paths.map(str::to_owned).collect()
+        };
+        let personal = Personal::default();
+        let mut sources = Sources::with(&personal, root, &names, &Runs::new(), &ask);
+        Vec::from_iter(sources.of(script))
+    }
+
+    fn reached(scripts: &[(&str, &str)], script: &str) -> Vec<String> {
+        reached_in(tempfile::tempdir().unwrap().path(), scripts, script)
     }
 
     #[test]
-    fn a_sourced_path_is_read_as_the_shell_reads_it() {
-        for line in [
-            ". ./lib/a.sh",
-            "source lib/a.sh",
-            "\tsource\tlib/a.sh || exit",
-            "if true; then . \"$HERE/lib/a.sh\"; fi",
-            ". \"$(dirname \"$0\")/lib/a.sh\"",
-            ". \"$(cd \"$(dirname \"${X:-(}\"))\" && pwd)\"/lib/a.sh",
-            ". `pwd`/lib/a.sh",
-            ". ${HERE}/lib/a.sh;echo",
-            ". ./lib/a.sh&&echo",
-            "source \"$X\"/lib/a.sh||exit",
-            ". ./lib/\"a.sh\"",
-            ". \"./lib/a\".sh",
-            ". ./lib/a''.sh",
-            "source $'./lib/a.sh'",
-            ". \"$HERE\"//lib/a.sh",
-            "echo \"a . b\"; . lib/a.sh",
-            "x=$(. ./lib/a.sh; echo)",
-            "source -- ./lib/a.sh",
-            "x=`. ./lib/a.sh`",
-            "trap '. ./lib/a.sh' EXIT",
-            "sh -c \". ./lib/a.sh\"",
-            ". ./lib/../lib/a.sh",
-            "# shellcheck source=lib/a.sh\nif true; then\n  . \"$x\"\nfi",
-            ":\n# shellcheck source=/dev/null\necho\n. ./lib/a.sh",
-            ":\n# shellcheck source=/dev/null\n. ./a.sh; . ./lib/a.sh",
-            "# shellcheck source=/dev/null\nsource \"$1\"; . ./lib/a.sh",
-            "# shellcheck source=lib/a.sh\n[ -f \"$1\" ] &&\n  . \"$1\"",
-            "# shellcheck source=lib/a.sh\ntrue || {\n  . \"$1\"\n}",
-            "# shellcheck source=lib/a.sh\nx=$(\n. \"$1\"\n)",
-            "# shellcheck source=/dev/null\n:\n# shellcheck source=lib/a.sh\nif true; then\n. \"$1\"\nfi",
-            "# shellcheck source=lib/a.sh\n# shellcheck source=/dev/null\n. \"$1\"",
-            "# shellcheck source=SCRIPTDIR/lib/a.sh\n. \"$1\"",
-            "if true; then # shellcheck source=lib/a.sh\n. \"$1\"\nfi",
-            "source \\\n  ./lib/a.sh",
-            "source \\\r\n  ./lib/a.sh\r",
-            "# see C:\\lib\\\n. ./lib/a.sh",
-            "true && . other.sh; . ./lib/a.sh",
-            "# shellcheck source=lib/a.sh\n. \"$other\"",
-            "# shellcheck source=./lib/a.sh disable=SC1090\n. \"$other\"",
+    fn a_path_is_looked_up_from_the_project_root() {
+        for (path, expected) in [
+            ("./lib/a.sh", &["lib/a.sh"][..]),
+            ("lib/a.sh", &["lib/a.sh"]),
+            (".//lib//a.sh", &["lib/a.sh"]),
+            ("./lib/../lib/a.sh", &["lib/a.sh"]),
+            ("./missing/../lib/a.sh", &[]),
+            ("/lib/a.sh", &[]),
+            ("x/a.sh", &[]),
+            ("a b.sh", &["a b.sh"]),
+            ("SCRIPTDIR/lib/a.sh", &["lib/a.sh"]),
         ] {
-            let scripts = [("run.sh", line), ("lib/a.sh", ""), ("a.sh", "")];
-            assert_eq!(reached(&scripts, "run.sh"), ["lib/a.sh"], "{line}");
+            let text = format!(". {path}");
+            let scripts = [
+                ("run.sh", text.as_str()),
+                ("lib/a.sh", ""),
+                ("a.sh", ""),
+                ("a b.sh", ""),
+            ];
+            assert_eq!(reached(&scripts, "run.sh"), expected, "{path}");
         }
-        for line in [
-            ". /etc/profile.d/a.sh",
-            ". /lib/a.sh",
-            ". \"$A/$B/lib/a.sh\"",
-            ". \"${A}lib/a.sh\"",
-            ". ~/lib/a.sh",
-            ". ./x/a.sh",
-            "# . ./lib/a.sh",
-            ". ./missing/../lib/a.sh",
-            ":\n# shellcheck source=/dev/null\n. ./lib/a.sh",
-            "#shellcheck disable=SC1090 source=/dev/null\n\n  source ./lib/a.sh",
-            "echo a. lib/a.sh",
-            "",
-        ] {
-            let scripts = [("run.sh", line), ("lib/a.sh", ""), ("a.sh", "")];
-            assert_eq!(reached(&scripts, "run.sh"), [""; 0], "{line}");
+        let dir = tempfile::tempdir().unwrap();
+        let scripts = [("a.sh", ". ./../proj/v.sh"), ("v.sh", "")];
+        assert_eq!(
+            reached_in(&dir.path().join("proj"), &scripts, "a.sh"),
+            ["v.sh"]
+        );
+    }
+
+    #[test]
+    fn shellcheck_is_asked_only_about_scripts_that_silence_its_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = written(
+            dir.path(),
+            &[
+                ("a.sh", ""),
+                (
+                    "b.sh",
+                    "# shellcheck disable=SC2034,SC2086 # non-exported, for all",
+                ),
+                ("c.sh", "# shellcheck disable=SC2034,SC1091"),
+                ("d.sh", "# shellcheck disable=SC1000-SC1999"),
+                ("e.sh", "x=1 # shellcheck disable=all"),
+                ("heavy.sh", ""),
+                ("other.sh", ""),
+                ("v.sh", ""),
+                ("w.sh", ""),
+            ],
+        );
+        let ask = |_: &str| vec!["w.sh".to_owned()];
+        let heard = Some(vec!["v.sh".to_owned()]);
+        let mut runs: Runs = ["a.sh", "b.sh", "c.sh", "d.sh", "e.sh"]
+            .map(|name| (name.to_owned(), heard.clone()))
+            .into();
+        drop(runs.insert("heavy.sh".to_owned(), None));
+        let personal = Personal::default();
+        let mut sources = Sources::with(&personal, dir.path(), &names, &runs, &ask);
+        let mut all = |script: &str| Vec::from_iter(sources.of(script));
+        for script in ["a.sh", "b.sh"] {
+            assert_eq!(all(script), ["v.sh", "w.sh"], "{script}");
+        }
+        for script in ["c.sh", "d.sh", "e.sh", "heavy.sh", "other.sh"] {
+            assert_eq!(all(script), ["w.sh"], "{script}");
         }
     }
 
     #[test]
-    fn a_path_with_spaces_is_one_word() {
-        for line in [
-            ". \"$(dirname \"$0\")/a b.sh\"",
-            ". './a b.sh'",
-            ". ./a\\ b.sh",
-            ". \"./a b\".sh",
+    fn a_question_to_shellcheck_silences_nothing_that_matters() {
+        for (text, expected) in [
+            (
+                "# shellcheck disable=SC1091,SC2034 source=a.sh\n",
+                "# shellcheck disable=SC1000 source=a.sh\n",
+            ),
+            (
+                "  #shellcheck source=a.sh disable=all\r\n. x\n",
+                "  #shellcheck source=a.sh disable=SC1000\r\n. x\n",
+            ),
+            (
+                "# shellcheck disable=SC1091 source=a.sh disable=all\n",
+                "# shellcheck disable=SC1000 source=a.sh disable=SC1000\n",
+            ),
+            ("cmd --disable=all\n", "cmd --disable=all\n"),
         ] {
-            let scripts = [("run.sh", line), ("a b.sh", "")];
-            assert_eq!(reached(&scripts, "run.sh"), ["a b.sh"], "{line}");
+            assert_eq!(heard(text), expected);
         }
-        assert_eq!(words("\"open $(x"), ["open", "\0"]);
-        assert_eq!(words("$ a$b'c"), ["\0", "a\0", "c"]);
+        for (message, path) in [
+            (
+                "Not following: ./a: b.sh was not specified as input (see shellcheck -x).",
+                Some("./a: b.sh"),
+            ),
+            ("Not following: a.sh: openBinaryFile: does not exist", None),
+            ("foo appears unused.", None),
+        ] {
+            assert_eq!(not_followed(message).as_deref(), path);
+        }
     }
 
     #[test]
@@ -527,60 +423,6 @@ mod tests {
     }
 
     #[test]
-    fn what_shellcheck_did_not_follow_says_more_than_the_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let scripts = [
-            ("a.sh", "cat <<X\n. ./heavy.sh\nX\n. $\"lib/b.sh\""),
-            ("lib/b.sh", "# shellcheck source-path=lib\n. ./d.sh"),
-            ("d.sh", ". c.sh"),
-            ("heavy.sh", ""),
-            ("lib/c.sh", ""),
-            ("quiet.sh", "# shellcheck disable=SC1091\n. >&2 ./heavy.sh"),
-            (
-                "range.sh",
-                "# shellcheck disable=SC1000-SC1999\n. >&2 ./heavy.sh",
-            ),
-            (
-                "tar.sh",
-                "# shellcheck disable=SC2034,SC2086 # non-exported, for all\ntar -c . heavy.sh",
-            ),
-        ];
-        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
-        for (name, text) in scripts {
-            std::fs::write(dir.path().join(name), text).unwrap();
-        }
-        let names = scripts.map(|(name, _)| name.to_owned());
-        let mut runs = Runs::new();
-        for (name, paths) in [
-            ("a.sh", &["lib/b.sh"][..]),
-            ("lib/b.sh", &["./d.sh"]),
-            ("d.sh", &["c.sh"]),
-            ("quiet.sh", &[]),
-            ("range.sh", &[]),
-            ("tar.sh", &[]),
-        ] {
-            let paths = paths.iter().map(|path| (*path).to_owned());
-            drop(runs.insert(name.to_owned(), paths.collect()));
-        }
-        let mut sources = Sources::with(&Personal::default(), dir.path(), &names, &runs);
-        let mut all = |script: &str| Vec::from_iter(sources.of(script));
-        assert_eq!(all("a.sh"), ["d.sh", "lib/b.sh", "lib/c.sh"]);
-        assert_eq!(all("quiet.sh"), ["heavy.sh"]);
-        assert_eq!(all("range.sh"), ["heavy.sh"]);
-        assert_eq!(all("tar.sh"), [""; 0]);
-        for (message, path) in [
-            (
-                "Not following: ./a: b.sh was not specified as input (see shellcheck -x).",
-                Some("./a: b.sh"),
-            ),
-            ("Not following: a.sh: openBinaryFile: does not exist", None),
-            ("foo appears unused.", None),
-        ] {
-            assert_eq!(not_followed(message).as_deref(), path);
-        }
-    }
-
-    #[test]
     fn a_nested_path_is_looked_up_from_the_checked_script() {
         let rc = (".shellcheckrc", "source-path=SCRIPTDIR\n");
         let scripts = [
@@ -602,18 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn a_path_through_the_name_of_the_project_is_followed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("proj");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.sh"), ". \"$DIR/../proj/v.sh\"").unwrap();
-        std::fs::write(root.join("v.sh"), "").unwrap();
-        let names = ["a.sh", "v.sh"].map(str::to_owned);
-        let found = Sources::with(&Personal::default(), &root, &names, &Runs::new()).of("a.sh");
-        assert_eq!(Vec::from_iter(found), ["v.sh"]);
-    }
-
-    #[test]
     fn the_options_of_shellcheck_name_source_paths() {
         let lists = if cfg!(windows) { "-Pq;lib" } else { "-Pq:lib" };
         for (options, expected) in [
@@ -631,7 +461,7 @@ mod tests {
     fn a_script_reads_what_the_scripts_that_it_reads_read() {
         let scripts = [
             ("a.sh", ". ./b.sh"),
-            ("b.sh", "\u{feff}. ./c.sh\n. ./a.sh"),
+            ("b.sh", ". ./c.sh\n. ./a.sh"),
             ("c.sh", ". ./b.sh"),
             ("d.sh", ". ./a.sh"),
         ];

@@ -247,7 +247,7 @@ exec "{}" "$@"
         failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
         "{failed:?}"
     );
-    assert_eq!(first, 10);
+    assert_eq!(first, 11);
     assert_eq!(lint(), (found.clone(), failed, 0));
     let raised = "[limits]\nmemory = 201\n";
     std::fs::write(root.join("rasp.toml"), raised).unwrap();
@@ -268,7 +268,7 @@ echo '{"comments":[]}'
 "#;
     std::fs::write(&shellcheck, script).unwrap();
     std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for (scripts, starts) in [(256, 259), (257, 3)] {
+    for (scripts, starts) in [(256, 260), (257, 3)] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join(".git")).unwrap();

@@ -357,3 +357,18 @@ fn a_package_in_a_folder_that_an_included_config_leaves_out_stays_out() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(found, ["main.dart"], "{runs}");
 }
+
+#[test]
+fn a_package_with_options_of_its_own_is_analyzed_beside_any_other() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        ("base.yaml", "analyzer:\n  exclude: [packages]\n"),
+        ("main.dart", ""),
+        ("packages/q/pubspec.yaml", "name: q\n"),
+        ("packages/q/analysis_options.yaml", "linter:\n"),
+        ("packages/q/lib/a.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["main.dart", "packages/q/lib/a.dart"], "{runs}");
+}

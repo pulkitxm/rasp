@@ -394,6 +394,31 @@ fn together<'a>(
         .collect())
 }
 
+fn not_followed(root: &Path, script: &str) -> Result<Vec<String>> {
+    let text = std::fs::read(root.join(script))?;
+    let text = shell_sources::heard(&String::from_utf8_lossy(&text));
+    let output = super::run_tool_with(
+        &SHELLCHECK,
+        &[
+            "--norc",
+            "--include=SC1091",
+            "--extended-analysis=false",
+            "--format=json1",
+            "-",
+        ]
+        .map(str::to_owned),
+        &[("SHELLCHECK_OPTS", Path::new(""))],
+        Some(&text),
+        Some(root),
+        crate::child::Limits::per_file(1),
+    )?;
+    let report: Report = serde_json::from_slice(&output.stdout)?;
+    let notes = report.comments.iter();
+    Ok(notes
+        .filter_map(|note| shell_sources::not_followed(&note.message))
+        .collect())
+}
+
 fn lint_apart<'a>(
     root: &Path,
     scripts: &'a [String],
@@ -416,13 +441,16 @@ fn lint_apart<'a>(
             .filter_map(|(script, run)| Some((script, run.err()?)))
             .collect());
     }
-    let runs = alone.iter().filter_map(|(script, run)| {
-        let found = run.as_ref().ok()?.iter();
-        let found = found.filter(|item| item.rule == "shellcheck/SC1091");
-        let paths = found.filter_map(|item| shell_sources::not_followed(&item.message));
-        Some(((*script).clone(), paths.collect()))
+    let runs = alone.iter().map(|(script, run)| {
+        let found = run.as_ref().ok().map(|found| {
+            let notes = found.iter().filter(|item| item.rule == "shellcheck/SC1091");
+            let paths = notes.filter_map(|item| shell_sources::not_followed(&item.message));
+            paths.collect()
+        });
+        ((*script).clone(), found)
     });
-    let mut sources = Sources::read(root, every, &runs.collect());
+    let ask = |script: &str| not_followed(root, script).unwrap_or_default();
+    let mut sources = Sources::read(root, every, &runs.collect(), &ask);
     let mut causes: BTreeMap<&String, Cause> = BTreeMap::new();
     let mut settled = Vec::new();
     for (script, run) in alone {

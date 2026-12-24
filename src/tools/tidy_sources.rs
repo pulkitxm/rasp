@@ -9,7 +9,7 @@ use regex::Regex;
 
 const INCLUDERS: usize = 8;
 
-fn compile(pattern: &str) -> Regex {
+pub(super) fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]
     Regex::new(pattern).expect("the pattern is valid")
 }
