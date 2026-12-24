@@ -503,6 +503,14 @@ fn a_key_apart_from_its_header_is_found_and_hidden() {
             ),
         ),
         (
+            "Indented.java".to_owned(),
+            format!(
+                "String key = \"{}\";\n{filler}use({});\n",
+                pieces(&key, 30).join(&format!("\" +\n{}\"", " ".repeat(24))),
+                template("RSA ")
+            ),
+        ),
+        (
             "joined.vb".to_owned(),
             format!(
                 "key = \"{}\"\r\n{filler}use({})\r\n",

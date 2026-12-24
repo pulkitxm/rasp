@@ -53,6 +53,7 @@ const END: &str = "END";
 const READ: usize = 8192;
 const SHORTEST_KEY: usize = 60;
 const LONG_RUN_CHARS: usize = 40;
+const FILLED: usize = 16;
 const LONG_PIECE: usize = 16;
 const LONG_PIECES: usize = 48;
 const EVEN_PIECES: usize = 44;
@@ -95,6 +96,13 @@ struct Detached {
     is_whole: bool,
 }
 
+fn is_filled_up(text: &str) -> bool {
+    text.as_bytes().windows(FILLED).any(|run| {
+        run.iter()
+            .all(|char| char.is_ascii_alphanumeric() && run.first() == Some(char))
+    })
+}
+
 fn length_in_even_lines(text: &str) -> usize {
     let (Some(line), Some(escaped)) = (KEY_LINE.as_ref(), ESCAPED_CHAR.as_ref()) else {
         return 0;
@@ -106,6 +114,9 @@ fn length_in_even_lines(text: &str) -> usize {
     let Some((first, start)) = lines.next() else {
         return 0;
     };
+    if is_filled_up(&start) {
+        return 0;
+    }
     let mut reach = first.end + GAP;
     let mut length = start.len();
     let mut last = start.clone();
@@ -143,7 +154,7 @@ fn detached(text: &str) -> impl Iterator<Item = Detached> {
             let line = key.as_str().lines().next()?;
             Some(Detached {
                 first_line: key.start()..key.start() + line.len(),
-                is_whole: changes(key.as_str()) * 4 >= key.len()
+                is_whole: !is_filled_up(key.as_str())
                     && (key.len() >= shortest
                         || text
                             .get(key.start()..)
