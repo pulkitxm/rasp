@@ -316,11 +316,12 @@ fn pwsh(steps: &[Step]) -> Task {
         if let Some(dir) = &step.dir {
             _ = writeln!(text, "Push-Location {}", literal(dir));
         }
-        _ = writeln!(
-            text,
-            "{}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}",
-            step.run.trim_end()
-        );
+        let run = step.run.trim_end();
+        if step.may_fail {
+            _ = writeln!(text, "try {{\n{run}\n}} catch {{ Write-Output $_ }}");
+        } else {
+            _ = writeln!(text, "{run}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}");
+        }
         if step.dir.is_some() {
             text.push_str("Pop-Location\n");
         }

@@ -187,6 +187,7 @@ impl Cache {
 
     pub(crate) fn forget(&self, key: &str) {
         drop(std::fs::remove_file(self.record_path(key)));
+        drop(std::fs::remove_dir_all(self.outputs_dir(key)));
     }
 
     pub(crate) fn prepare(&self) -> Result<()> {

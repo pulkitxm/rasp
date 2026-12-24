@@ -26,6 +26,7 @@ const RISKS: &[Risk] = &[
             "bun",
             "lerna",
             "changeset",
+            "changesets",
             "cargo",
             "poetry",
             "uv",
@@ -228,6 +229,63 @@ const RISKS: &[Risk] = &[
         why: DATABASE,
     },
     Risk {
+        programs: &[
+            "prisma",
+            "manage.py",
+            "artisan",
+            "alembic",
+            "knex",
+            "sequelize",
+            "typeorm",
+            "flyway",
+            "liquibase",
+            "dbmate",
+            "diesel",
+        ],
+        any: &[
+            "migrate",
+            "migration",
+            "push",
+            "deploy",
+            "flush",
+            "upgrade",
+            "downgrade",
+            "reset",
+            "update",
+            "up",
+            "down",
+            "fresh",
+            "seed",
+            "drop",
+        ],
+        why: DATABASE,
+    },
+    Risk {
+        programs: &["playwright"],
+        any: &["--with-deps", "install-deps"],
+        why: SYSTEM,
+    },
+    Risk {
+        programs: &["go"],
+        any: &["-w"],
+        why: "changes the settings of a tool",
+    },
+    Risk {
+        programs: &["composer"],
+        any: &["global"],
+        why: SYSTEM,
+    },
+    Risk {
+        programs: &["conda", "mamba", "micromamba"],
+        any: &["install", "create", "update", "remove", "config"],
+        why: SYSTEM,
+    },
+    Risk {
+        programs: &["killall", "pkill"],
+        any: &[],
+        why: "stops programs on your machine",
+    },
+    Risk {
         programs: &["rails", "rake", "prisma", "artisan"],
         any: &[
             "db:drop",
@@ -331,11 +389,35 @@ impl Project {
         let Ok(inside) = path.strip_prefix(root) else {
             return false;
         };
-        let inside = inside.to_string_lossy();
-        !inside.is_empty()
-            && !inside.contains(['$', '\0'])
-            && crate::hooks::git::paths(root, &["ls-files", "-z", "--", &inside])
-                .is_ok_and(|found| !found.is_empty())
+        let inside = inside.to_string_lossy().replace('\\', "/");
+        let inside = parts(&inside).join("/");
+        if inside.is_empty() || name.starts_with('$') || inside.contains('\0') {
+            return false;
+        }
+        let listed = |folder: &str| {
+            let mut args = vec!["ls-files", "-z", "--"];
+            args.extend((!folder.is_empty()).then_some(folder));
+            crate::hooks::git::paths(root, &args).unwrap_or_default()
+        };
+        if !inside.contains(['*', '?', '[', '{', '$']) {
+            return !listed(&inside).is_empty();
+        }
+        let fixed: Vec<&str> = inside
+            .split('/')
+            .take_while(|part| !part.contains(['*', '?', '[', '{', '$']))
+            .collect();
+        let files = listed(&fixed.join("/"));
+        let pattern = globset::GlobBuilder::new(&with_stars(&inside))
+            .literal_separator(true)
+            .build()
+            .map(|glob| glob.compile_matcher());
+        pattern.map_or(!files.is_empty(), |pattern| {
+            files.iter().any(|file| {
+                Path::new(file)
+                    .ancestors()
+                    .any(|part| pattern.is_match(part))
+            })
+        })
     }
 
     fn script(&self, name: &str) -> Option<String> {
@@ -359,6 +441,34 @@ impl Project {
     }
 }
 
+fn parts(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect()
+}
+
+fn with_stars(text: &str) -> String {
+    let mut pattern = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '$' {
+            pattern.push(c);
+            continue;
+        }
+        pattern.push('*');
+        if chars.next_if_eq(&'{').is_some() {
+            while chars.next_if(|c| *c != '}').is_some() {}
+            _ = chars.next();
+        } else {
+            while chars
+                .next_if(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .is_some()
+            {}
+        }
+    }
+    pattern
+}
+
 fn is_flag(word: &str) -> bool {
     word.starts_with('-') && word.len() > 1
 }
@@ -379,7 +489,11 @@ fn removes_too_much(targets: &[&String]) -> bool {
 }
 
 const SCRATCH: &[&str] = &[
-    "/dev/",
+    "/dev/null",
+    "/dev/std",
+    "/dev/tty",
+    "/dev/fd/",
+    "/dev/shm/",
     "/tmp/",
     "$RUNNER_TEMP",
     "${RUNNER_TEMP",
@@ -509,6 +623,13 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             });
             edits.then(|| given.into_iter().find_map(writes)).flatten()
         }
+        "tar" | "unzip" | "bsdtar" => after_flag(words, &["-C", "--directory", "-d"])
+            .filter(|target| is_outside(target))
+            .and_then(writes),
+        "dd" => words
+            .iter()
+            .find_map(|word| word.strip_prefix("of="))
+            .and_then(|target| risk_of_writing(target, project)),
         "curl" if sends(words) => Some("sends data to a service"),
         "curl" => after_flag(words, &["-o", "--output"]).and_then(writes),
         "wget" => after_flag(words, &["-O", "--output-document"]).and_then(writes),
@@ -523,8 +644,10 @@ fn risk_of_find(words: &[String], project: &Project) -> Option<String> {
     let run = at.map(|at| words.get(at + 1..).unwrap_or_default().to_vec());
     let removes = words.iter().any(|word| word == "-delete")
         || run.as_ref().is_some_and(|run| {
-            run.first()
-                .is_some_and(|word| matches!(program(word), "rm" | "unlink" | "shred"))
+            rewrites(run)
+                || run
+                    .first()
+                    .is_some_and(|word| matches!(program(word), "rm" | "unlink" | "shred"))
         });
     if removes {
         let folders: Vec<&String> = words.iter().take_while(|word| !is_flag(word)).collect();
@@ -557,6 +680,9 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<String> {
     let first = words.first()?;
     let name = program(first);
     let is_shell = SHELLS.contains(&name);
+    if is_shell && words.get(1..)?.iter().all(|word| is_flag(word)) {
+        return Some("runs a script that is only known while it runs".to_owned());
+    }
     if is_shell
         && let Some(at) = words.iter().position(|word| {
             word.starts_with('-') && !word.starts_with("--") && word.ends_with('c')
@@ -575,6 +701,15 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<String> {
     } else {
         return None;
     };
+    let after: Vec<String> = words
+        .iter()
+        .skip_while(|word| *word != file)
+        .skip(1)
+        .cloned()
+        .collect();
+    if let Some(why) = known_risk(program(file), &after) {
+        return Some(why.to_owned());
+    }
     if is_release(program(file)) {
         return Some(PUBLISHES.to_owned());
     }
@@ -647,6 +782,7 @@ const VERSIONS: &[&str] = &[
     "yarn",
     "lerna",
     "changeset",
+    "changesets",
     "poetry",
     "hatch",
 ];
@@ -659,7 +795,12 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
         return is_pipeline.then(|| RUNS_RASP.to_owned());
     }
     let why = match name {
-        "git" => changes_git(words).then_some(WORK_TREE),
+        "git" => changes_git(words).then_some(WORK_TREE).or_else(|| {
+            let named = rest.iter().find_map(|word| word.strip_prefix("--output="));
+            named
+                .or_else(|| after_flag(rest, &["--output"]).map(String::as_str))
+                .and_then(|file| risk_of_writing(file, project))
+        }),
         _ if VERSIONS.contains(&name) && rest.first().is_some_and(|word| word == "version") => {
             Some(WORK_TREE)
         }
@@ -670,9 +811,23 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     }
     match name {
         "find" => risk_of_find(rest, project),
+        "trap" => risk_in(rest.first()?, &project.deeper()),
         "eval" => risk_in(&rest.join(" "), &project.deeper()),
         "npm" | "pnpm" | "yarn" | "bun" => risk_of_npm(name, rest, project),
         _ => risk_of_script(words, project),
+    }
+}
+
+fn rewrites(words: &[String]) -> bool {
+    let has_edit_flag = || {
+        words
+            .iter()
+            .any(|word| word.starts_with("-i") || word.starts_with("--in-place") || word == "-pi")
+    };
+    match words.first().map(|word| program(word)) {
+        Some("sed" | "gsed" | "perl") => has_edit_flag(),
+        Some("mv" | "cp" | "tee" | "truncate" | "ln") => true,
+        _ => false,
     }
 }
 
@@ -688,7 +843,7 @@ fn risk_of(command: &Command, project: &Project) -> Option<String> {
     let removes = words
         .first()
         .is_some_and(|word| matches!(program(word), "rm" | "unlink" | "shred"));
-    if command.through_xargs && removes {
+    if command.through_xargs && (removes || rewrites(words)) {
         return Some(LOSES.to_owned());
     }
     risk_of_words(words, project).or_else(|| {
@@ -951,6 +1106,22 @@ mod tests {
             "uv pip install --system foo",
             "git submodule update --init --force",
             "git submodule foreach git reset --hard",
+            "npx @changesets/cli publish",
+            "npx vercel@latest --prod",
+            "npx playwright install --with-deps",
+            "npx prisma migrate deploy",
+            "prisma db push --accept-data-loss",
+            "python manage.py migrate",
+            "go env -w GOFLAGS=-mod=mod",
+            "composer global require x/y",
+            "conda install numpy",
+            "killall node",
+            "pkill -f server",
+            "tar -xf a.tar -C /",
+            "dd if=/dev/zero of=/dev/sda",
+            "echo git push | sh",
+            "trap 'git push' EXIT",
+            "grep -rl a src | xargs sed -i s/a/b/",
         ] {
             assert!(risk(script).is_some(), "{script}");
         }
@@ -982,9 +1153,51 @@ mod tests {
             "cd web && rm -rf dist && cd ..",
             "curl -s http://localhost:3000/health",
             "docker run --rm shop npm test",
+            "trap 'kill $PID' EXIT",
+            "tar -xf a.tar -C dist",
+            "git diff --exit-code",
             "make test",
         ] {
             assert_eq!(risk(script), None, "{script}");
+        }
+    }
+
+    #[test]
+    fn files_git_tracks_are_safe_from_patterns_too() {
+        let dir = tempfile::Builder::new().prefix("risk ").tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        for file in ["src/a.ts", "README.md", "top.txt"] {
+            std::fs::write(root.join(file), "x\n").unwrap();
+        }
+        for args in [&["init", "-q"][..], &["add", "."]] {
+            assert!(crate::hooks::git::succeeds(root, args), "git {args:?}");
+        }
+        let project = Project::at(root, None);
+        for script in [
+            "rm -rf src",
+            "rm -rf ./src/*",
+            "rm -rf s*",
+            "rm -f *.md",
+            "rm -r src/{a,b}*",
+            "rm -f src/$NAME.ts",
+            "sed -i 's/a/b/' src/*.ts",
+            "mv src/*.ts dist/",
+            "git diff --output=src/a.ts",
+            "echo x > top.txt",
+            "cd src && rm *.ts",
+            "find src -name '*.ts' -exec sed -i s/a/b/ {} +",
+        ] {
+            assert!(risk_in(script, &project).is_some(), "{script}");
+        }
+        for script in [
+            "rm -rf dist/*",
+            "rm -rf src/*.js",
+            "rm -f *.log",
+            "rm -rf coverage-$NAME",
+            "cat src/*.ts > all.js",
+        ] {
+            assert_eq!(risk_in(script, &project), None, "{script}");
         }
     }
 }

@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::io::{IsTerminal as _, Read as _, Write as _};
+use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -572,7 +572,7 @@ struct Running {
     restage: Vec<String>,
 }
 
-fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
@@ -734,32 +734,37 @@ fn read_stdin(hook: &str, args: &[String]) -> Option<Vec<u8>> {
     let by_git = !args.is_empty();
     let patience = if by_git { FIRST_BYTE } else { BY_HAND };
     let input = piped(patience);
-    if by_git && matches!(input, Piped::Silent) {
+    if matches!(input, Piped::Silent) {
         drop(writeln!(
             std::io::stderr(),
-            "warning: git sent nothing to the {hook} hook within {}s; going on without the list of refs",
-            patience.as_secs()
+            "warning: nothing arrived on the stdin of the {hook} hook within {}s; going on without the list of refs",
+            patience.as_secs_f32()
         ));
     }
-    Some(input.data())
+    match input {
+        Piped::Terminal => None,
+        input => Some(input.data()),
+    }
 }
 
 pub(crate) fn piped(patience: Duration) -> Piped {
     if std::io::stdin().is_terminal() {
         return Piped::Terminal;
     }
+    within(std::io::stdin(), patience)
+}
+
+fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
     let (sender, receiver) = std::sync::mpsc::channel();
     drop(std::thread::spawn(move || {
         let mut data = Vec::new();
         let mut first = [0];
-        let mut stdin = std::io::stdin().lock();
-        let read = stdin.read(&mut first).unwrap_or(0);
+        let read = input.read(&mut first).unwrap_or(0);
         drop(sender.send(Vec::new()));
         data.extend(first.iter().take(read));
         if read > 0 {
-            drop(stdin.read_to_end(&mut data));
+            drop(input.read_to_end(&mut data));
         }
-        drop(stdin);
         drop(sender.send(data));
     }));
     if receiver.recv_timeout(patience).is_err() {
@@ -956,7 +961,27 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
 
 #[cfg(test)]
 mod tests {
-    use super::quote;
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    use super::{Piped, quote, within};
+
+    #[test]
+    fn stdin_is_read_when_something_arrives_in_time() {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        let silent = within(reader, Duration::from_millis(50));
+        assert!(matches!(silent, Piped::Silent), "an open pipe says nothing");
+        writer.write_all(b"late").unwrap();
+
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"refs").unwrap();
+        drop(writer);
+        let data = within(reader, Duration::from_secs(20)).data();
+        assert_eq!(data, b"refs", "all of it");
+
+        let closed = within(std::io::empty(), Duration::from_secs(20));
+        assert_eq!(closed.data(), b"", "a closed stdin");
+    }
 
     #[test]
     fn quotes_only_when_needed() {

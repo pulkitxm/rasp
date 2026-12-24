@@ -254,6 +254,11 @@ impl Reader<'_> {
                 .leave_out(&shown, "", "its matrix is computed while the workflow runs");
             return Ok(());
         };
+        if legs.is_empty() {
+            self.found
+                .leave_out(&shown, "", "its matrix has no combination to run");
+            return Ok(());
+        }
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
         let mut refused = None;
@@ -417,6 +422,7 @@ impl Reader<'_> {
                 unset.join(", ")
             ));
         }
+        self.without_powershell(shown, &mut built.steps);
         let settings = commands::settings(&env.known);
         for install in &mut built.installs {
             install.env.clone_from(&settings);
@@ -428,12 +434,37 @@ impl Reader<'_> {
                 .filter(|name| name != shown),
             installs: built.installs,
             steps: built.steps,
+            pass_env: env
+                .missing
+                .into_keys()
+                .filter(|name| is_name(name))
+                .collect(),
             env: env.known,
             outputs: built.outputs,
             uncached: built.loses_outputs,
             toolchain: built.toolchain,
             ..Job::default()
         })
+    }
+
+    fn without_powershell(&mut self, shown: &str, steps: &mut Vec<Step>) {
+        steps.retain(|step| {
+            step.lang != Lang::Pwsh
+                || step
+                    .only_on
+                    .is_none_or(|(system, wanted)| (system == System::Windows) == wanted)
+        });
+        if steps.iter().all(|step| step.lang == Lang::Pwsh) {
+            return;
+        }
+        for step in steps.iter().filter(|step| step.lang == Lang::Pwsh) {
+            self.found.leave_out(
+                shown,
+                step.label(),
+                "runs in PowerShell, in a job whose other steps run in another shell",
+            );
+        }
+        steps.retain(|step| step.lang != Lang::Pwsh);
     }
 
     fn steps(&mut self, steps: Option<&Yaml>, place: &Place<'_>, built: &mut Built) -> Result<()> {
