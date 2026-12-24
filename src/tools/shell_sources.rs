@@ -161,6 +161,9 @@ fn words(text: &str) -> Vec<String> {
                 _ = chars.by_ref().find(|c| *c == '`');
                 word.push('\0');
             }
+            '$' if chars.next_if(|c| *c == '\'').is_some() => {
+                word.extend(chars.by_ref().take_while(|c| *c != '\''));
+            }
             '$' => {
                 skip_expansion(&mut chars);
                 word.push('\0');
@@ -232,6 +235,7 @@ mod tests {
             ". ./lib/\"a.sh\"",
             ". \"./lib/a\".sh",
             ". ./lib/a''.sh",
+            "source $'./lib/a.sh'",
             "source \\\n  ./lib/a.sh",
             "source \\\r\n  ./lib/a.sh\r",
             "# see C:\\lib\\\n. ./lib/a.sh",
