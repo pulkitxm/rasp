@@ -121,7 +121,7 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
                 || el.end_tag.is_some_and(|tag| {
-                    let tag = &tag.span.slice(source)[2..];
+                    let tag = &tag.span.slice(source)[1..];
                     tag.contains("/*") || tag.contains("//")
                 })
             {
@@ -134,7 +134,22 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.push(name);
             let is_ignored = attribute::ignored_attribute(t, id);
             let shorthand = f.options().astro_allow_shorthand == Some(true);
+            let mut prev: Option<&Attribute<'_>> = None;
             for attribute in &el.attributes {
+                let from = prev.map_or(written.start, |prev| prev.span().end);
+                let after_line = prev.is_some_and(attribute::is_line_comment);
+                prev = Some(attribute);
+                if attribute::is_line_comment(attribute) {
+                    if !after_line {
+                        let own_line = t.line_breaks(from, attribute.span().start) > 0;
+                        s.push(if own_line { "\n" } else { " " });
+                    }
+                    s.anchor(attribute.span().start);
+                    s.push(attribute.span().slice(source));
+                    s.anchor(attribute.span().end);
+                    s.push("\n");
+                    continue;
+                }
                 s.push(" ");
                 // One JSX cannot read is a hole this writes (`@click="a"`, `{a}`, `` a=`b` ``, a comment),
                 // and so is one this decides as in every mode: as written (`prettier-ignore-attribute`),

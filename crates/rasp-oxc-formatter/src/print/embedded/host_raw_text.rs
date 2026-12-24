@@ -85,6 +85,8 @@ pub fn write<'a, 'b>(
         return false;
     }
     let Some((start, end)) = text_edges(element) else { return false };
+    let opening = format_with(|f| opening.fmt(f)).memoized();
+    _ = opening.inspect(f);
     let children = FormatJsxChildList::default()
         .with_options(JsxChildListLayout::Multiline)
         .fmt_children(children, f);

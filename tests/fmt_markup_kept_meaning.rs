@@ -98,6 +98,7 @@ fn words_around_a_comment_and_a_style_stay_apart() {
 #[test]
 fn an_astro_end_tag_keeps_its_comment() {
     assert_formats("a.astro", "<p>a</* c *//p>\n", "<p>a</* c *//p>\n");
+    assert_formats("a.astro", "<p>a</* c */ /p>\n", "<p>a</* c */ /p>\n");
 }
 
 #[test]
@@ -140,5 +141,33 @@ fn a_script_in_a_vue_svg_with_markup_in_it_keeps_its_lines() {
         "a.vue",
         "<template><svg><script>\n  // one\n  a()\n  <b></b>\n    // two\n  b()\n</script></svg></template>\n",
         "<template>\n  <svg>\n    <script>\n      // one\n      a()\n      <b></b>\n        // two\n      b()\n    </script>\n  </svg>\n</template>\n",
+    );
+}
+
+#[test]
+fn nothing_joins_the_line_of_a_comment_in_an_astro_tag() {
+    assert_formats(
+        "a.astro",
+        "<C // x\n/>\n<C a // x\n b/>\n",
+        "<C // x\n/>\n<C\n  a // x\n  b\n/>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<div><p a={1} // it's {x} <b>\n @click=\"e\" // y\n  // z\n>a</p></div>\n",
+        "<div>\n  <p\n    a={1} // it's {x} <b>\n    @click=\"e\" // y\n    // z\n  >\n    a\n  </p>\n</div>\n",
+    );
+}
+
+#[test]
+fn a_comment_in_an_attribute_of_an_astro_component_stays_there() {
+    assert_formats(
+        "a.astro",
+        "<C a={/* x */ 1}>c <b>d</b></C>\n",
+        "<C a={/* x */ 1}>c <b>d</b></C>\n",
+    );
+    assert_formats(
+        "a.astro",
+        "<C a // x\n b>c <b>d</b></C>\n",
+        "<C\n  a // x\n  b\n>c <b>d</b>\n</C>\n",
     );
 }
