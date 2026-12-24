@@ -185,7 +185,8 @@ def count(options: argparse.Namespace) -> int:
             name for name in names if (change(found, name) or 0) > options.limit
         ]
         for job, again in counted(suspects, CONFIRM).items():
-            found[job] = again and min(found[job], again)
+            if again or job[0] == "head":
+                found[job] = again and min(found[job], again)
     slower, broken = [], []
     print(f"{'command':<12} {'base':>15} {'head':>15} {'change':>8}")
     for name in names:

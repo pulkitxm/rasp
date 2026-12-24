@@ -49,6 +49,7 @@ const othersNameTheFolder = () => {
     encoding: "utf8",
     maxBuffer: Number.POSITIVE_INFINITY,
     timeout: LISTING_MS,
+    killSignal: "SIGKILL",
   });
   const others = (stdout ?? "")
     .split("\n")
@@ -67,9 +68,9 @@ const stop = async () => {
   endChrome();
   const end = Date.now() + CLEANUP_MS;
   for (let gone = 0; gone < GONE_FOR && Date.now() < end; gone++) {
-    const awaited = othersNameTheFolder();
-    if (awaited || existsSync(scratch)) gone = 0;
+    if (existsSync(scratch)) gone = 0;
     clear();
+    if (othersNameTheFolder()) gone = 0;
     await pause(50);
   }
   if (process.platform !== "win32") endNow(-process.pid);

@@ -16,13 +16,17 @@ BASE = 1_000_000
 
 
 class SpeedLimit(unittest.TestCase):
-    def compare(self, head: int, noise: int, quiet_every: int) -> tuple[int, str, int]:
-        runs = {"head": count(), "base": count()}
+    def compare(
+        self, head: int, noise: int, quiet_every: int, broken: str = ""
+    ) -> tuple[int, str, int]:
+        runs = {"head": count(), "base": count(), "broken": count()}
         total = count()
 
-        def instructions(command: list, *_: object) -> int:
+        def instructions(command: list, *_: object) -> int | None:
             next(total)
             which = Path(command[0]).name
+            if which == broken and next(runs["broken"]) == 5:
+                return None
             quiet = which == "base" or next(runs[which]) % quiet_every == (
                 quiet_every - 1
             )
@@ -68,6 +72,20 @@ class SpeedLimit(unittest.TestCase):
         code, said, runs = self.compare(head=BASE, noise=0, quiet_every=1)
         self.assertEqual((code, said), (0, ""))
         self.assertEqual(runs, 2 * 2 * 2)
+
+    def test_an_old_rasp_that_fails_once_hides_no_slower_command(self):
+        code, said, _ = self.compare(
+            head=BASE * 3 // 2, noise=0, quiet_every=1, broken="base"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("files needs 50.0% more instructions, the limit is 3%", said)
+
+    def test_a_new_rasp_that_fails_once_fails_the_check(self):
+        code, said, _ = self.compare(
+            head=BASE * 3 // 2, noise=0, quiet_every=1, broken="head"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("files fails, so nothing was measured", said)
 
 
 if __name__ == "__main__":
