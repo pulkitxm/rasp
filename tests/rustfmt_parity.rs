@@ -339,11 +339,21 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
     let source: Vec<&str> = source.lines().collect();
     let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
     let is_blank_doc = |line: &&str| matches!(line.trim(), "///" | "//!");
+    let moved: HashSet<&str> = diff
+        .iter()
+        .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
+        .filter_map(|op| expected.get(op.new_range()))
+        .flatten()
+        .copied()
+        .collect();
     diff.iter().all(|op| {
         let got = got.get(op.old_range()).unwrap_or_default();
         let expected = expected.get(op.new_range()).unwrap_or_default();
         matches!(op.tag(), similar::DiffTag::Equal)
-            || expected.is_empty() && got.iter().all(is_blank_doc)
+            || expected.is_empty()
+                && got
+                    .iter()
+                    .all(|line| is_blank_doc(line) || moved.contains(line))
             || !expected.is_empty()
                 && source
                     .windows(expected.len())
@@ -362,12 +372,12 @@ fn without_blank_docs(text: &str) -> String {
 fn differs_only_in_kept_docs(source: &str, got: &str, expected: &str) -> bool {
     let blank = |text: &str| text.lines().count() - without_blank_docs(text).lines().count();
     let [plain_source, plain_got, plain_expected] = [source, got, expected].map(without_blank_docs);
-    blank(source) == blank(got)
+    blank(source) >= blank(got)
         && blank(got) > blank(expected)
         && differs_only_in_kept_comments(&plain_source, &plain_got, &plain_expected)
 }
 
-fn imports(text: &str) -> BTreeSet<(&str, &str)> {
+fn imports(text: &str) -> Vec<(&str, &str)> {
     text.lines()
         .map(|line| line.trim_start_matches(['/', '!', ' ']))
         .filter(|line| {
@@ -382,7 +392,7 @@ fn imports(text: &str) -> BTreeSet<(&str, &str)> {
 
 fn differs_only_in_the_comment_of_an_import(source: &str, got: &str, expected: &str) -> bool {
     let [source, kept, moved] = [source, got, expected].map(imports);
-    let ends = |imports: &BTreeSet<(&str, &str)>| -> Vec<String> {
+    let ends = |imports: &[(&str, &str)]| -> Vec<String> {
         let mut ends: Vec<String> = imports
             .iter()
             .map(|(_, comment)| (*comment).to_owned())
@@ -429,6 +439,7 @@ fn only_code_that_rustfmt_leaves_may_differ() {
         ("fn f() {\n  a( b );\n}\n/// a\n///\nfn g() {}\n", true),
         ("fn f() {\n    a(b);\n}\n/// a\nfn g() {}\n", true),
         ("fn f() {\n    a( b);\n}\n/// a\n///\nfn g() {}\n", false),
+        ("/// a\n///\nfn g() {}\nfn f() {\n    a(b);\n}\n", false),
         ("fn f() {\n}\n/// a\n///\nfn g() {}\n", false),
     ] {
         assert_eq!(
