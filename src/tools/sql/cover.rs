@@ -191,11 +191,12 @@ impl Covers {
         self.unread.get(first).is_none_or(|span| span.start >= end)
     }
 
-    fn reads_the_column_at(&self, at: usize) -> bool {
-        let next = self.edges.partition_point(|edge| *edge <= at);
+    fn reads_the_columns_of(&self, place: &Range<usize>) -> bool {
+        let next = self.edges.partition_point(|edge| *edge <= place.start);
         let start = next.checked_sub(1).and_then(|last| self.edges.get(last));
-        let end = self.edges.get(next).copied().unwrap_or(usize::MAX);
-        self.last_before(end)
+        let last = self.edges.partition_point(|edge| *edge < place.end);
+        let end = self.edges.get(last.max(next)).copied();
+        self.last_before(end.unwrap_or(usize::MAX))
             .is_none_or(|cover| cover.source.end <= start.copied().unwrap_or_default())
     }
 
@@ -215,7 +216,7 @@ impl Covers {
             return true;
         }
         let is_trusted = self.trusts(code)
-            || READ_ONE_COLUMN.contains(&code) && self.reads_the_column_at(place.start);
+            || READ_ONE_COLUMN.contains(&code) && self.reads_the_columns_of(place);
         if !(is_trusted && (reads_tokens_only(code) || self.is_read_whole(place.start))) {
             return false;
         }
@@ -407,10 +408,10 @@ fn ends_a_statement(token: &Token<'_>) -> bool {
 }
 
 fn is_an_edge(token: &Token<'_>) -> bool {
-    let is_word = |word: &&str| token.kind == Kind::Word && token.text.eq_ignore_ascii_case(word);
+    let is_word = |word: &str| token.kind == Kind::Word && token.text.eq_ignore_ascii_case(word);
     token.text == ","
         || ends_a_statement(token)
-        || EDGES_OF_COLUMNS.iter().any(|word| is_word(&word))
+        || EDGES_OF_COLUMNS.iter().any(|word| is_word(word))
 }
 
 fn first_word(text: &str) -> &str {

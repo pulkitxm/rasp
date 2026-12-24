@@ -120,6 +120,54 @@ fn the_value_of_a_setting_is_kept() {
 }
 
 #[test]
+fn a_long_setting_or_hint_is_reported_and_kept() {
+    let setting = format!("SET spark.sql.{}.enabled = true;", "legacy".repeat(12));
+    let path = format!(
+        "SET PATH = {}, system.builtin;",
+        "catalog.routines".repeat(5)
+    );
+    let hint = format!(
+        "SELECT /*+ COALESCE(500), {} */ * FROM t;",
+        "REPARTITION(100), ".repeat(4)
+    );
+    for (dialect, text) in [
+        ("sparksql", &setting),
+        ("databricks", &setting),
+        ("hive", &setting),
+        ("sparksql", &path),
+        ("sparksql", &hint),
+        ("databricks", &hint),
+    ] {
+        for (start, end) in [("", "\n"), ("", ""), ("\u{feff}", "\r\n")] {
+            let text = [start, text, end].concat();
+            let dir = project(&[(".sqruff", &config(dialect, "LT05")), ("a.sql", &text)]);
+            let output = shown(&rasp(
+                dir.path(),
+                &["lint", "--fix", "--output-format", "concise", "."],
+            ));
+            assert!(output.contains("a.sql:1:"), "{dialect} {text}: {output}");
+            assert!(output.contains("LT05"), "{dialect} {text}: {output}");
+            assert_eq!(read(dir.path(), "a.sql"), text, "{dialect}");
+        }
+        for result in formatted(dialect, "", &format!("{text}\n")) {
+            assert_eq!(
+                result.split_whitespace().collect::<String>(),
+                text.split_whitespace().collect::<String>(),
+                "{dialect}"
+            );
+        }
+    }
+    for (dialect, text) in [
+        ("sparksql", "SET spark.app.name=etl-high;\n"),
+        ("sparksql", "SELECT /*+ COALESCE(500) */ * FROM t;\n"),
+    ] {
+        let dir = project(&[(".sqruff", &config(dialect, "LT05")), ("a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        assert!(output.status.success(), "{output:?}");
+    }
+}
+
+#[test]
 fn operator_names_of_postgres_are_kept() {
     let create = "CREATE OPERATOR <~> (LEFTARG = box, RIGHTARG = box, FUNCTION = f);\n";
     for (text, name) in [

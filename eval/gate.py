@@ -178,7 +178,7 @@ def judge(results, known, planned):
                 )
     unfinished = {
         row["repo"]
-        for row in new
+        for row in [*new, *expected]
         if row["class"] in ("gate error", "no result")
         or row.get("detail") == UNREADABLE
     }
@@ -194,7 +194,9 @@ def judge(results, known, planned):
         "fewer": [
             {**entry, "found": most[index]}
             for index, entry in enumerate(known)
-            if index in used and most[index] < entry.get("count", 0)
+            if index in used
+            and most[index] < entry.get("count", 0)
+            and concerns(entry, planned, unfinished)
         ],
     }
 

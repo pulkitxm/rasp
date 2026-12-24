@@ -217,6 +217,12 @@ fn a_column_with_a_template_value_is_not_judged_by_what_stands_in_its_place() {
         ("CV03", "SELECT a, {{ b }} FROM t\n"),
         ("CV03", "SELECT a, {% if b %} b {% endif %} FROM t\n"),
         ("ST08", "SELECT DISTINCT({{ columns }}) FROM t\n"),
+        ("ST08", "SELECT DISTINCT(coalesce(a, {{ b }})) FROM t\n"),
+        ("ST08", "SELECT DISTINCT (coalesce(a, b)) {{ op }} FROM t\n"),
+        (
+            "ST08",
+            "SELECT DISTINCT (a, (SELECT b FROM t)) {{ op }} FROM t\n",
+        ),
     ] {
         let (_, output) = linted("ansi", rule, text);
         assert!(

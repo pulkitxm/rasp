@@ -549,6 +549,7 @@ a word apart from the number or the quote it belongs to, take the `:` off a
 parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
 statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
 and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+`LT05` still reports a `SET` statement that is too long, without a fix.
 
 ## SQL: a file that ansi cannot read gets another dialect
 
@@ -759,7 +760,8 @@ this can put `#legacySQL` in front of a query, where it chooses another
 language. rasp leaves the comment behind its word, so `LT05` and `LT10` still
 report the line. Only a comma or an operator may move past a comment, as `LT03`
 and `LT04` do. A hint such as `/*+ BROADCAST(t) */` keeps every byte, also in
-Spark and Databricks, where sqruff changes its spaces and its case.
+Spark and Databricks, where sqruff changes its spaces and its case. `LT05`
+reports a line that a hint makes too long, without a fix.
 
 ## SQL: a fix that can change the result of a query is only reported
 

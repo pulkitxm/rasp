@@ -120,6 +120,16 @@ class JudgeTest(unittest.TestCase):
             repos,
         )
         self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
+        known.append({"repo": "d/d", **unreadable, "issue": 7})
+        verdict = gate.judge([result("d/d", unreadable)], known, ["d/d"])
+        self.assertEqual((verdict["new"], verdict["gone"]), ([], []))
+
+    def test_a_count_is_not_lowered_while_a_repo_was_not_compared(self):
+        known = [{**LOST, "repos": ["a/a", "b/b"], "count": 5, "issue": 7}]
+        lost = result("a/a", {**LOST, "count": 2})
+        for results, fewer in (([lost], 0), ([lost, result("b/b")], 1)):
+            verdict = gate.judge(results, known, ["a/a", "b/b"])
+            self.assertEqual(len(verdict["fewer"]), fewer)
 
     def test_an_entry_for_every_repo_stays_while_a_repo_was_not_compared(self):
         known = [{**LOST, "issue": 7}]
