@@ -595,10 +595,35 @@ pub(super) fn less(before: &str, after: &str) -> Result<bool, String> {
     styles(before, after, Dialect::Less)
 }
 
+fn go_path(path: &str) -> String {
+    let mut parts = path.split('\\');
+    let mut plain = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (skip, length, base) = match part.as_bytes().first() {
+            Some(b'x') => (1, 2, 16),
+            Some(b'u') => (1, 4, 16),
+            Some(b'U') => (1, 8, 16),
+            _ => (0, 3, 8),
+        };
+        let code = part.get(skip..skip + length);
+        match code.and_then(|code| char::from_u32(u32::from_str_radix(code, base).ok()?)) {
+            Some(c) if c.is_ascii() || base == 16 && length > 2 => {
+                plain.push(c);
+                plain.push_str(&part[skip + length..]);
+            }
+            _ => {
+                plain.push('\\');
+                plain.push_str(part);
+            }
+        }
+    }
+    plain
+}
+
 pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
     let as_gofmt_reads = |text: &str| {
         let mut small = text.replace('\r', "");
-        for digit in '0'..='9' {
+        for digit in "0123456789+-".chars() {
             small = small.replace(&format!(".E{digit}"), &format!(".e{digit}"));
         }
         small
@@ -627,7 +652,7 @@ pub(super) fn go(before: &str, after: &str) -> Result<bool, String> {
                     .rposition(is_path)
                     .map_or(0, |path| path + 1);
             for path in units[first..end].iter_mut().filter(|unit| is_path(unit)) {
-                *path = path.replace('`', "\"");
+                *path = go_path(&path.replace('`', "\""));
             }
             units[first..end].sort_unstable();
             units.dedup();
@@ -2032,6 +2057,16 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
         (swift, "import A\nimport A", "import A\n"),
         (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
+        (
+            go,
+            "package p\nimport\"\\x61\"",
+            "package p\n\nimport \"a\"\n",
+        ),
+        (
+            go,
+            "package p\nvar a = 3.E-1",
+            "package p\n\nvar a = 3.e-1\n",
+        ),
         (java, "/** <p >a</P\t> */", "/** a */"),
         (swift, "fileprivate let e", "private let e"),
         (swift, "1/*/*/ */ *//\nt", "1 /*/*/ */ */ / t"),
@@ -2079,6 +2114,7 @@ fn the_other_tool_checks_find_what_changes_the_code() {
             "import a // b\nval d = c\nval c = 1",
         ),
         (go, "package p\n\n// +build a\n", "package p\n"),
+        (go, "package p\nimport\"\\x61\"", "package p\nimport \"b\""),
     ];
     for &(check, before, after) in changed {
         assert!(check(before, after).is_err(), "{before:?}");
