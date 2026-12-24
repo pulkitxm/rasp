@@ -134,6 +134,19 @@ runs:
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o "$dir/hadolint$exe" "https://github.com/hadolint/hadolint/releases/download/v$HADOLINT_VERSION/$asset"
         chmod +x "$dir/hadolint$exe"
         echo "RASP_PARITY_HADOLINT=$dir/hadolint$exe" >> "$GITHUB_ENV"
+    - name: Install pip and dnf for the tests of the Dockerfile options
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        PIP_VERSION: 26.3.1
+      run: |
+        dir="$RUNNER_TEMP/options"
+        python3 -m venv "$dir"
+        "$dir/bin/python" -m pip install --quiet --retries 4 --timeout 20 "pip==$PIP_VERSION"
+        sudo apt-get -o Acquire::Retries=4 update -qq
+        sudo apt-get -o Acquire::Retries=4 install -y -qq --no-install-recommends dnf > /dev/null
+        echo "RASP_PARITY_PIP=$dir/bin/pip" >> "$GITHUB_ENV"
+        echo "RASP_PARITY_DNF=/usr/bin/dnf" >> "$GITHUB_ENV"
     - name: Install typos for the spell parity tests
       shell: bash
       env:

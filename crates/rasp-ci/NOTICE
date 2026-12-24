@@ -1,0 +1,58 @@
+rasp-ci
+
+This crate is licensed under the MIT license, see LICENSE. It contains ports of
+other projects, and data tables made from other sources.
+
+Ported code
+
+- src/actions, except the parts named below: actionlint 1.7.12,
+  https://github.com/rhysd/actionlint, MIT license, see LICENSE-ACTIONLINT.
+- src/actions/yaml and src/actions/decode.rs: go-yaml, https://github.com/yaml/go-yaml,
+  MIT license and Apache License 2.0, see LICENSE-GO-YAML and NOTICE-GO-YAML.
+  The code was translated from Go to Rust and changed: nodes are kept in one
+  list, aliases are resolved with a limit on their depth, and texts are shared.
+- src/actions/cron.rs: robfig/cron, https://github.com/robfig/cron, MIT license,
+  see LICENSE-CRON.
+
+Data tables
+
+The programs named here are in the repository, https://github.com/pulkitxm/rasp,
+in crates/rasp-ci/parity. The published crate leaves them out.
+
+The six tables in src/actions/data are written by parity/tables.go. It was run
+with Go 1.26.1, the version that the released actionlint 1.7.12 is built with.
+
+- popular_actions.tsv: the variables PopularActions and
+  OutdatedPopularActionSpecs of actionlint 1.7.12, MIT license. They hold the
+  names of the inputs and outputs of public actions.
+- webhooks.tsv: the variable AllWebhookTypes of actionlint 1.7.12, MIT license.
+  It holds the webhook events that the documentation of GitHub lists.
+- branding_icons.txt: the variable BrandingIcons of actionlint 1.7.12, MIT
+  license. It holds the icon names that the documentation of GitHub lists.
+- timezones.txt: the names in lib/time/zoneinfo.zip of Go 1.26.1, which come
+  from the time zone database of IANA. The database is in the public domain.
+- printable.txt: the code points at which the answer of strconv.IsPrint of Go
+  1.26.1 changes. The answers follow from the Unicode Character Database,
+  https://www.unicode.org/license.txt.
+- regexp_properties.txt: the names that \p{} of the package regexp of Go 1.26.1
+  accepts, in lower case and without underscores.
+
+src/docker/licenses.rs holds identifiers of the SPDX license list,
+https://spdx.org/licenses, CC0-1.0. They are the identifiers of the npm package
+spdx-license-ids 3.0.22 except SUL-1.0. The official hadolint 2.16.1 program was
+run with a label for each identifier of spdx-license-ids 3.0.24, and it accepts
+exactly the ones in this list.
+
+Dockerfile rules
+
+hadolint and ShellCheck are licensed under GPL-3.0. No source code, test or
+message of them may be part of this crate. The rules in src/docker are written from the
+Dockerfile reference, the help texts and manuals of the programs that the rules
+are about, and what the released hadolint program prints for a file. The messages
+were written for this crate. PROVENANCE.md names the source of every rule and of
+every list of words.
+
+An unreleased state of this crate held lists of pip and dnf options and of the
+version operators of pip that matched the source of hadolint. They were deleted
+and written again from the help texts of pip and dnf and from PEP 440, see
+PROVENANCE.md.

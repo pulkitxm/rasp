@@ -1,56 +1,16 @@
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use anyhow::{Context as _, Result, bail};
-use serde::Deserialize;
-use serde_yaml_ng::Value;
+use rasp_ci::actions::{Analysis, Input, Project, analyze};
+use rasp_ci::shell::{Issue, PythonIssue, Script};
+use regex::Regex;
 
-use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_bounded, run_tool, shell};
+use super::lint_cache::{Dependency, Linted};
+use super::shell_scripts::{Embedded, Shellcheck};
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
-
-pub(crate) static ACTIONLINT: Tool = Tool {
-    name: "actionlint",
-    version: "1.7.12",
-    env: "RASP_ACTIONLINT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz",
-            sha256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8",
-            archive: Archive::TarGz,
-            member: "actionlint",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz",
-            sha256: "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6",
-            archive: Archive::TarGz,
-            member: "actionlint",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_amd64.tar.gz",
-            sha256: "5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644",
-            archive: Archive::TarGz,
-            member: "actionlint",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz",
-            sha256: "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f",
-            archive: Archive::TarGz,
-            member: "actionlint",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip",
-            sha256: "6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9",
-            archive: Archive::Zip,
-            member: "actionlint.exe",
-        },
-    ],
-};
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
     path.extension()
@@ -60,117 +20,197 @@ pub(crate) fn is_workflow(path: &Path) -> bool {
             .is_some_and(|dir| dir.ends_with(".github/workflows"))
 }
 
-#[derive(Debug, Deserialize)]
-struct Finding {
-    message: String,
-    filepath: String,
-    line: usize,
-    column: usize,
-    kind: String,
-    end_column: usize,
+struct Workflow {
+    path: String,
+    source: Vec<u8>,
+    analysis: Analysis,
+    deps: Vec<Dependency>,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let shellcheck = shell::SHELLCHECK.binary()?;
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let rels: Vec<String> = files
-        .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .collect();
-    let long: Vec<bool> = files.iter().map(|file| has_long_script(file)).collect();
-    let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
-        lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
-    });
-    let mut linted = Linted::from(Vec::new());
-    for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
-        linted.failed.push(FileFailure {
-            tool: ACTIONLINT.name,
-            path: rel.clone(),
-            reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
-                .to_owned(),
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
+    let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
+    let mut failed = Vec::new();
+    let mut workflows = Vec::new();
+    let mut seen = HashMap::new();
+    for file in files {
+        let path = crate::engine::relative(root, file);
+        let checked = project_of(&mut projects, file).and_then(|project| {
+            let source = std::fs::read(file).map_err(|error| error.to_string())?;
+            let analysis = analyze(&source, file, &path, project);
+            Ok(Workflow {
+                deps: dependencies(&mut seen, file, project, &analysis),
+                analysis,
+                path: path.clone(),
+                source,
+            })
         });
-    }
-    for (rel, run) in rels.iter().zip(runs) {
-        match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => {
-                let stopped = error.downcast::<crate::child::Stopped>()?;
-                linted.failed.push(FileFailure {
-                    tool: ACTIONLINT.name,
-                    path: rel.clone(),
-                    reason: stopped.to_string(),
-                });
-            }
+        match checked {
+            Ok(workflow) => workflows.push(workflow),
+            Err(reason) => failed.push(FileFailure {
+                tool: Linter::Actionlint.tool(),
+                path,
+                reason,
+            }),
         }
     }
-    Ok(linted)
+    let shellcheck = Shellcheck {
+        root,
+        follow_sources: true,
+    };
+    let scripts: Vec<Embedded<'_>> = workflows
+        .iter()
+        .map(|workflow| Embedded {
+            path: &workflow.path,
+            scripts: workflow.analysis.scripts(),
+            lines: workflow.analysis.script_lines().collect(),
+        })
+        .collect();
+    let checked = shellcheck.check_files(&scripts);
+    failed.extend(checked.failed);
+    let python = check_python(&workflows, &mut failed);
+    let deps = workflows
+        .iter()
+        .map(|workflow| (workflow.path.clone(), workflow.deps.clone()))
+        .collect();
+    let uncacheable = workflows
+        .iter()
+        .filter(|workflow| sources_files(workflow.analysis.scripts()))
+        .map(|workflow| workflow.path.clone())
+        .collect();
+    let mut all = Vec::new();
+    for ((workflow, issues), python) in workflows.into_iter().zip(checked.issues).zip(python) {
+        all.extend(found(workflow, &issues, &python, &mut failed));
+    }
+    Linted {
+        deps,
+        uncacheable,
+        found: all,
+        failed,
+        unchecked: checked.unchecked,
+    }
 }
 
-const LONGEST_SCRIPT: usize = 65_000;
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bsource\b|(?:^|[\s;&|(){}`!])\.(?:&?[<>]|[\s&&[^\n]]+(?:&>|[^\s;&|)#-]|-[^a-oq-zA-Z]))",
+    )
+    .expect("the pattern compiles")
+});
 
-fn has_long_script(file: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return false;
-    };
-    if text.len() <= LONGEST_SCRIPT {
-        return false;
-    }
-    let text = text.trim_start_matches('\u{feff}');
-    let Ok(workflow) = serde_yaml_ng::from_str::<Value>(text) else {
-        return true;
-    };
-    let shell = default_shell(&workflow);
-    let jobs = workflow.get("jobs").and_then(Value::as_mapping);
-    jobs.into_iter().flat_map(|jobs| jobs.values()).any(|job| {
-        let shell = default_shell(job).or(shell);
-        let steps = job.get("steps").and_then(Value::as_sequence);
-        steps.into_iter().flatten().any(|step| {
-            let own = step.get("shell").and_then(Value::as_str);
-            let script = step.get("run").and_then(Value::as_str);
-            script.is_some_and(|script| script.len() > LONGEST_SCRIPT)
-                && own.or(shell).is_none_or(is_checked_shell)
-        })
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCING_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[\s;&|(){}`!"'\\])\.["'\\]*[\s&&[^\n]]+(?:["']|\\[;&|)#-][^\s;])"#)
+        .expect("the pattern compiles")
+});
+
+fn sources_files(scripts: &[Script]) -> bool {
+    scripts.iter().any(|script| {
+        let plain = script.text.replace("\\\r\n", "").replace("\\\n", "");
+        SOURCING_QUOTED.is_match(&plain) || SOURCING.is_match(&plain.replace(['\\', '"', '\''], ""))
     })
 }
 
-fn default_shell(level: &Value) -> Option<&str> {
-    level.get("defaults")?.get("run")?.get("shell")?.as_str()
+fn check_python(
+    workflows: &[Workflow],
+    failed: &mut Vec<FileFailure>,
+) -> Vec<Vec<Vec<PythonIssue>>> {
+    let scripts: Vec<_> = workflows
+        .iter()
+        .flat_map(|workflow| workflow.analysis.python_scripts())
+        .collect();
+    let mut results = super::python_steps::check(&scripts).into_iter();
+    workflows
+        .iter()
+        .map(|workflow| {
+            let lines = workflow.analysis.python_script_lines();
+            lines
+                .zip(results.by_ref())
+                .map(|(line, result)| {
+                    result.unwrap_or_else(|reason| {
+                        failed.push(FileFailure {
+                            tool: Linter::Actionlint.tool(),
+                            path: workflow.path.clone(),
+                            reason: format!(
+                                "the Python script at line {line} was not checked: {reason}"
+                            ),
+                        });
+                        Vec::new()
+                    })
+                })
+                .collect()
+        })
+        .collect()
 }
 
-fn is_checked_shell(shell: &str) -> bool {
-    matches!(shell.split(' ').next(), Some("sh" | "bash"))
+fn dependencies(
+    seen: &mut HashMap<PathBuf, Dependency>,
+    file: &Path,
+    project: Option<&Project>,
+    analysis: &Analysis,
+) -> Vec<Dependency> {
+    let top = project.map(Project::root);
+    let above = top
+        .and_then(Path::parent)
+        .map_or(0, |dir| dir.ancestors().count());
+    let dirs = file.ancestors().skip(1);
+    let looked_at = dirs
+        .take(file.ancestors().count().saturating_sub(above + 1))
+        .flat_map(|dir| [dir.join(".github/workflows"), dir.join(".git")]);
+    let mut exists = |path: PathBuf| {
+        let look = |path: &PathBuf| Dependency::observe(path.clone(), false);
+        seen.entry(path).or_insert_with_key(look).clone()
+    };
+    let mut deps: Vec<Dependency> = looked_at.map(&mut exists).collect();
+    deps.extend(analysis.inputs().iter().map(|input| match input {
+        Input::Content(path, Some(bytes)) => Dependency::read(path.clone(), bytes),
+        Input::Content(path, None) => Dependency::unread(path.clone()),
+        Input::Existence(path) => exists(path.clone()),
+    }));
+    deps
 }
 
-fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Found>> {
-    let args = vec![
-        "-format={{json .}}".to_owned(),
-        "-no-color".to_owned(),
-        shellcheck.map_or_else(
-            || "-shellcheck=".to_owned(),
-            |shellcheck| format!("-shellcheck={}", shellcheck.display()),
-        ),
-        rel.to_owned(),
-    ];
-    let output = run_tool(
-        &ACTIONLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(1),
-    )?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("actionlint failed: {}", super::reason(&output));
+fn project_of<'a, 'f>(
+    projects: &'a mut BTreeMap<Option<&'f Path>, Option<Project>>,
+    file: &'f Path,
+) -> Result<Option<&'a Project>, String> {
+    match projects.entry(file.parent()) {
+        Entry::Occupied(slot) => Ok(slot.into_mut().as_ref()),
+        Entry::Vacant(slot) => Ok(slot.insert(Project::find(file)?).as_ref()),
     }
-    let findings: Vec<Finding> =
-        serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
-    let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
-    Ok(findings
+}
+
+fn found(
+    workflow: Workflow,
+    issues: &[Vec<Issue>],
+    python: &[Vec<PythonIssue>],
+    failed: &mut Vec<FileFailure>,
+) -> Vec<Found> {
+    let Workflow {
+        path,
+        source,
+        analysis,
+        ..
+    } = workflow;
+    let checked = analysis.finish(&source, issues, python);
+    failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
+        tool: Linter::Actionlint.tool(),
+        path: path.clone(),
+        reason: unchecked.to_string(),
+    }));
+    checked
+        .findings
         .into_iter()
-        .map(|finding| at_first_use(&text, finding))
         .map(|finding| Found {
-            rule: format!("actionlint/{}", finding.kind),
+            rule: format!("actionlint/{}", finding.rule),
             severity: Severity::Error,
-            path: finding.filepath,
+            path: path.clone(),
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
@@ -178,52 +218,5 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
             message: finding.message,
             fixes: Vec::new(),
         })
-        .collect())
-}
-
-fn local_use(line: &str) -> Option<(usize, &str)> {
-    let value = line
-        .trim_start_matches([' ', '-'])
-        .strip_prefix("uses:")?
-        .trim_start();
-    let column = line.len() - value.len() + 1;
-    let value = value.split(" #").next()?.trim();
-    value
-        .trim_matches(['"', '\''])
-        .starts_with("./")
-        .then_some((column, value))
-}
-
-fn is_about_one_use(message: &str) -> bool {
-    message.starts_with("missing input ")
-        || message.contains("\" is not defined in ")
-        || message.contains("\" is required by ")
-}
-
-fn at_first_use(text: &str, finding: Finding) -> Finding {
-    if !matches!(finding.kind.as_str(), "action" | "workflow-call")
-        || is_about_one_use(&finding.message)
-    {
-        return finding;
-    }
-    let Some((_, reported)) = text
-        .lines()
-        .nth(finding.line.saturating_sub(1))
-        .and_then(local_use)
-    else {
-        return finding;
-    };
-    let first = text.lines().enumerate().find_map(|(index, line)| {
-        let (column, value) = local_use(line)?;
-        (value == reported).then_some((index + 1, column))
-    });
-    let Some((line, column)) = first else {
-        return finding;
-    };
-    Finding {
-        line,
-        column,
-        end_column: column + finding.end_column.saturating_sub(finding.column),
-        ..finding
-    }
+        .collect()
 }

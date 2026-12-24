@@ -223,6 +223,19 @@ impl Limits {
         self.time.map(|time| time.as_secs())
     }
 
+    pub(crate) fn times(self, factor: u32) -> Option<Duration> {
+        self.time.map(|time| time.saturating_mul(factor))
+    }
+
+    pub(crate) fn within(self, left: Option<Duration>) -> Self {
+        Self {
+            time: self
+                .time
+                .map(|time| left.map_or(time, |left| time.min(left))),
+            memory: self.memory,
+        }
+    }
+
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),
@@ -274,6 +287,14 @@ pub(crate) fn output(
     stdin: Option<&str>,
     limits: Limits,
 ) -> anyhow::Result<Output> {
+    timed_output(command, stdin, limits).0
+}
+
+pub(crate) fn timed_output(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+) -> (anyhow::Result<Output>, Duration) {
     _ = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -288,11 +309,19 @@ pub(crate) fn output(
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
-        match attempt(command, stdin, limits, slot, &tool)? {
-            Ok(output) => return Ok(output),
-            Err(End::Crowded(rss)) => needed = needed.max(rss),
-            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
-        }
+        let started = Instant::now();
+        let ended = attempt(command, stdin, limits, slot, &tool);
+        let running = started.elapsed();
+        let result = match ended {
+            Ok(Ok(output)) => Ok(output),
+            Ok(Err(End::Crowded(rss))) => {
+                needed = needed.max(rss);
+                continue;
+            }
+            Ok(Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+            Err(error) => Err(error.into()),
+        };
+        return (result, running);
     }
 }
 

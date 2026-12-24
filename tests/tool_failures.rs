@@ -3,9 +3,8 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-const TOOL_ENV: [&str; 6] = [
+const TOOL_ENV: [&str; 5] = [
     "RASP_SHELLCHECK",
-    "RASP_HADOLINT",
     "RASP_SHFMT",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
@@ -29,10 +28,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 fn scripts() -> tempfile::TempDir {
     project(&[
         ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
-        (
-            "Dockerfile",
-            "FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y curl\n",
-        ),
+        ("Dockerfile", "FROM ubuntu:24.04\nRUN echo hi\n"),
     ])
 }
 
@@ -61,7 +57,7 @@ fn offline(root: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
-const MISSING: &str = "hadolint and shellcheck could not be installed";
+const MISSING: &str = "shellcheck could not be installed";
 
 #[test]
 fn lint_says_it_is_incomplete_instead_of_no_problems() {
@@ -91,15 +87,12 @@ fn lint_json_carries_the_failed_tools() {
     let report: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");
     let failed = report["failed"].as_array().unwrap();
-    let mut tools: Vec<(&str, &str)> = failed
+    let tools: Vec<(&str, &str)> = failed
         .iter()
         .map(|f| (f["tool"].as_str().unwrap(), f["problem"].as_str().unwrap()))
         .collect();
-    tools.sort_unstable();
-    assert_eq!(
-        tools,
-        [("hadolint", "notInstalled"), ("shellcheck", "notInstalled")]
-    );
+    assert_eq!(tools, [("shellcheck", "notInstalled"); 2]);
+    assert!(stdout.contains("the scripts in Dockerfile: "), "{stdout}");
     assert!(
         failed
             .iter()
@@ -119,14 +112,10 @@ fn every_lint_format_reports_the_failed_tools() {
         "{compact}"
     );
     let (github, _) = offline(dir.path(), &["lint", "--output-format", "github"]);
-    for tool in ["hadolint", "shellcheck"] {
-        assert!(
-            github.contains(&format!(
-                "::error title=rasp {tool} could not be installed::{tool} "
-            )),
-            "{github}"
-        );
-    }
+    assert!(
+        github.contains("::error title=rasp shellcheck could not be installed::shellcheck "),
+        "{github}"
+    );
     assert!(
         github.contains(&format!("✗ incomplete: {MISSING}")),
         "{github}"
@@ -145,17 +134,26 @@ fn every_lint_format_reports_the_failed_tools() {
     let (junit, _) = offline(dir.path(), &["lint", "--output-format", "junit"]);
     assert!(junit.contains(r#"errors="2""#), "{junit}");
     assert!(
-        junit.contains(r#"<error message="hadolint could not be installed" type="rasp">"#),
+        junit.contains(r#"<error message="shellcheck could not be installed" type="rasp">"#),
         "{junit}"
     );
 }
 
 #[test]
-fn a_tool_that_crashes_could_not_run() {
+fn embedded_scripts_without_shellcheck_keep_the_other_findings() {
     let dir = project(&[(
         "Dockerfile",
-        "FROM ubuntu:24.04\nRUN apt-get install -y curl\n",
+        "FROM ubuntu\nMAINTAINER someone\nRUN echo $HOME\n",
     )]);
+    let (stdout, stderr) = offline(dir.path(), &["lint"]);
+    assert!(stdout.contains("hadolint/DL4000"), "{stdout}");
+    assert!(stdout.contains(MISSING), "{stdout}");
+    assert_eq!(stderr.matches("rasp: ").count(), 1, "{stderr}");
+}
+
+#[test]
+fn a_tool_that_crashes_could_not_run() {
+    let dir = project(&[("Dockerfile", "FROM ubuntu:24.04\nRUN echo hi\n")]);
     let broken = dir.path().join(if cfg!(windows) {
         "broken.cmd"
     } else {
@@ -174,20 +172,20 @@ fn a_tool_that_crashes_could_not_run() {
     let output = rasp(
         dir.path(),
         &["lint", "--output-format", "json"],
-        &[("RASP_HADOLINT", broken.to_str().unwrap())],
+        &[("RASP_SHELLCHECK", broken.to_str().unwrap())],
     );
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.status.code(), Some(2));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["failed"][0]["tool"], "hadolint", "{report}");
+    assert_eq!(report["failed"][0]["tool"], "shellcheck", "{report}");
     assert_eq!(report["failed"][0]["problem"], "failed", "{report}");
     let pretty = rasp(
         dir.path(),
         &["lint"],
-        &[("RASP_HADOLINT", broken.to_str().unwrap())],
+        &[("RASP_SHELLCHECK", broken.to_str().unwrap())],
     );
     let stdout = String::from_utf8(pretty.stdout).unwrap();
     assert!(
-        stdout.starts_with("✗ incomplete: hadolint could not run\n"),
+        stdout.starts_with("✗ incomplete: shellcheck could not run\n"),
         "{stdout}"
     );
 }
@@ -246,7 +244,7 @@ fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
     assert!(
-        stdout.starts_with("✗ incomplete: hadolint could not be installed\n"),
+        stdout.starts_with("✗ incomplete: shellcheck could not be installed\n"),
         "{stdout}"
     );
     assert!(
@@ -286,24 +284,12 @@ fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
         .map(|f| f["tool"].as_str().unwrap())
         .collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["hadolint", "shellcheck"]);
+    assert_eq!(tools, ["shellcheck"; 2]);
 }
 
-#[cfg(unix)]
 #[test]
-fn ci_keeps_the_findings_of_managed_linters() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[(
-        "Dockerfile",
-        "FROM ubuntu:24.04\nRUN apt-get install -y curl\n",
-    )]);
-    let fake = dir.path().join("hadolint.sh");
-    std::fs::write(
-        &fake,
-        "#!/bin/sh\necho '[{\"code\":\"DL3008\",\"column\":1,\"file\":\"Dockerfile\",\"level\":\"warning\",\"line\":2,\"message\":\"Pin versions in apt get install.\"}]'\nexit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+fn ci_keeps_the_findings_of_the_dockerfile_linter() {
+    let dir = project(&[("Dockerfile", "FROM ubuntu:24.04\nMAINTAINER someone\n")]);
     let report = dir.path().join("report.json");
     let output = rasp(
         dir.path(),
@@ -313,7 +299,7 @@ fn ci_keeps_the_findings_of_managed_linters() {
             "--report",
             &format!("json={}", report.display()),
         ],
-        &[("RASP_HADOLINT", fake.to_str().unwrap())],
+        &[],
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("✗ lint failed, exit 1"), "{stdout}");
@@ -326,7 +312,7 @@ fn ci_keeps_the_findings_of_managed_linters() {
         .iter()
         .map(|d| d["rule"].as_str().unwrap())
         .collect();
-    assert_eq!(rules, ["hadolint/DL3008"], "{lint}");
+    assert_eq!(rules, ["hadolint/DL4000"], "{lint}");
 }
 
 #[test]

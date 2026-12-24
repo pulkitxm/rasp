@@ -23,7 +23,7 @@ const sections: Section[] = [
     blocks: [
       "`rasp init` does not import any config and does not write `rasp.toml`. It looks at the languages in the repository and makes sure the external tools rasp drives for them are present, downloading pinned versions into `~/.cache/rasp/tools`. On the monorepo, with shell scripts, a Dockerfile and a GitHub workflow:",
       {
-        code: "$ rasp init\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ndockerfile: hadolint 2.16.1 at ~/.cache/rasp/tools/hadolint-2.16.1/hadolint\ngithub-actions: actionlint 1.7.12 at ~/.cache/rasp/tools/actionlint-1.7.12/actionlint\ngithub-actions: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nSet up 3 ecosystems in 10ms",
+        code: "$ rasp init\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ndockerfile: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\ngithub-actions: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nSet up 3 ecosystems in 10ms",
       },
       "On the TypeScript app and the Python package every language is handled by engines built into rasp, so there is nothing to fetch:",
       {

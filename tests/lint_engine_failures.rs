@@ -55,39 +55,39 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 
 #[test]
 fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
-    let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
+    let (_dir, root) = project(&[("app.py", "import os\n"), ("deploy.sh", "echo hi\n")]);
     let broken = script(
         &root,
-        "broken-hadolint",
-        "echo 'config is invalid' >&2\nexit 1\n",
+        "broken-shellcheck",
+        "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_SHELLCHECK", &broken)]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert!(
         stderr.contains(
-            "warning: hadolint could not run, so its files were not linted: hadolint failed: config is invalid"
+            "warning: shellcheck could not run, so its files were not linted: shellcheck failed: config is invalid"
         ),
         "{stderr}"
     );
-    assert!(!stderr.contains("rasp: hadolint"), "{stderr}");
+    assert!(!stderr.contains("rasp: shellcheck"), "{stderr}");
 }
 
 #[test]
 fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run() {
-    let (_dir, root) = project(&[("Dockerfile", "FROM alpine\n")]);
+    let (_dir, root) = project(&[("deploy.sh", "echo hi\n")]);
     let broken = script(
         &root,
-        "broken-hadolint",
-        "echo 'config is invalid' >&2\nexit 1\n",
+        "broken-shellcheck",
+        "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, _, stderr) = lint(&root, &["Dockerfile"], &[("RASP_HADOLINT", &broken)]);
+    let (code, _, stderr) = lint(&root, &["deploy.sh"], &[("RASP_SHELLCHECK", &broken)]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.contains("rasp: hadolint failed: config is invalid"),
+        stderr.contains("rasp: shellcheck failed: config is invalid"),
         "{stderr}"
     );
-    let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
+    let (code, _, stderr) = lint(&root, &[], &[("RASP_SHELLCHECK", &broken)]);
     assert_eq!(code, Some(0), "{stderr}");
 }
 

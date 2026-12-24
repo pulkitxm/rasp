@@ -824,7 +824,7 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     key holds the runner OS, the pipeline, the rasp version and the commit. It
     falls back to an earlier cache for the same OS, pipeline and version, then
     for the same OS and pipeline. Formatters and linters that rasp downloads,
-    such as ShellCheck or hadolint, are fetched once per runner. To skip that
+    such as ShellCheck or shfmt, are fetched once per runner. To skip that
     download too, restore <code>RASP_TOOLS_DIR</code> from your CI cache.
   </p>
   <h3>Pull requests, hooks and annotations</h3>
