@@ -1165,6 +1165,11 @@ impl<'b> Script<'b> {
     }
 
     fn skip_to(&mut self, find: impl Fn(&[u8]) -> Option<usize>) {
+        #[cfg(test)]
+        if stepwise::is_on() {
+            self.index += 1;
+            return;
+        }
         self.index = self
             .bytes
             .get(self.index..)
@@ -1682,5 +1687,7 @@ impl<'b> Script<'b> {
     }
 }
 
+#[cfg(test)]
+mod stepwise;
 #[cfg(test)]
 mod tests;
