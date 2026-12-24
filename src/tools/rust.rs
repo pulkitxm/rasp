@@ -1014,9 +1014,9 @@ fn cargo_error(stderr: &str) -> Option<String> {
         .any(|line| line.starts_with("error: could not compile"));
     let mut errors = lines.iter().enumerate().filter_map(|(at, line)| {
         let text = line.strip_prefix("error: ")?;
-        let is_own = !(compiled && text.starts_with("process didn't exit successfully"))
-            && !text.starts_with("could not compile");
-        is_own.then_some((text, at))
+        let is_repeated = text.starts_with("could not compile")
+            || compiled && text.starts_with("process didn't exit successfully");
+        (!is_repeated).then_some((text, at))
     });
     let is_build_script = |(text, _): &(&str, usize)| text.starts_with(BUILD_SCRIPT);
     let first = errors.next()?;
