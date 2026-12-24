@@ -2175,3 +2175,27 @@ Some text
 ```
 
 Prettier 3.10.3 takes this start of a page for front matter and removes the empty lines, which turns the text into a heading for every tool that reads two rules here. rasp leaves the block as written when it holds a text and no keys.
+
+## PHP: a page without an opening tag of PHP is never turned into code
+
+PHP reads `<?php` only when a space or a line break follows, so it sends `<?php/** a */ echo 1;` to the browser as text. mago 1.66.3 reads the tag anyway and prints `<?php /** a */`, which starts to run the code. rasp leaves such a file as it is and reports it.
+
+## Terraform: a comment before a label is never dropped
+
+terraform 1.17.3 formats `resource /* why */ "a" "b" {}` as `resource "a" "b" {}`. rasp leaves the file as it is and reports the word it would lose.
+
+## Rust: a file with a string rustfmt would change stays as written
+
+rustfmt 1.11.0 moves the lines of a string inside a macro call with braces, such as `html! { <p>"one` with the string going on in the next line, and so changes its text. rasp compares every string that has a line break and leaves the file as it is, with a message.
+
+## Swift: comments between imports stay
+
+swift-format 6.4.4 sorts imports, and it drops the comments between them when nothing follows the last import. rasp then formats the file without sorting its imports. swift-format also puts a comment on the wrong line when a file has Windows line endings, so rasp gives it the file with `\n`. A formatted Swift file has `\n` line endings; a file that needs no other change keeps its own.
+
+## Protocol Buffers: a formatted file has one kind of line ending
+
+buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp writes `\n` everywhere, and a file that needs no other change keeps its own line endings.
+
+## Shell, Swift, Dart, Rust and PHP: a file that would lose a comment stays as written
+
+rasp compares the comments before and after the official formatter. When a word of a comment is gone from the file, rasp leaves the file as it is and names the word. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.

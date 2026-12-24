@@ -51,6 +51,10 @@ fn fmt(root: &Path, text: &str) -> (Option<i32>, String, String) {
 #[test]
 fn comments_stay_once_and_in_place() {
     if std::env::var_os("RASP_PARITY_SWIFT_FORMAT").is_none() {
+        assert!(
+            cfg!(windows) || std::env::var_os("CI").is_none(),
+            "RASP_PARITY_SWIFT_FORMAT must be set in CI"
+        );
         return;
     }
     let project = tempfile::tempdir().unwrap();

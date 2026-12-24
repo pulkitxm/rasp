@@ -758,7 +758,22 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
 
 #[cfg(test)]
 mod tests {
-    use super::{lockfile_refused, relative_inside};
+    use super::{changes_a_string, lockfile_refused, relative_inside};
+
+    #[test]
+    fn a_string_that_only_gets_other_line_breaks_is_the_same() {
+        let one = "let a = \"one two three\";\n";
+        let two = "let a = \"one \\\n         two three\";\n";
+        assert!(!changes_a_string(one, two));
+        assert!(!changes_a_string(two, one));
+        assert!(!changes_a_string(&two.replace('\n', "\r\n"), two));
+        let three = "let a = \"one\n  two\";\n";
+        assert!(changes_a_string(three, "let a = \"one\n two\";\n"));
+        assert!(changes_a_string(
+            three,
+            "let a = \"one\n  two\";\nlet b = \"\n\";\n"
+        ));
+    }
 
     #[test]
     fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {
