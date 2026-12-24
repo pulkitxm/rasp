@@ -166,6 +166,28 @@ fn a_file_that_crashes_sqruff_leaves_every_other_file_checked() {
 }
 
 #[test]
+fn a_file_that_crashes_the_built_in_java_and_kotlin_rules_is_left_out_alone() {
+    let project = Project::new(&[
+        ("Bad.java", "class Bad { int A_b; }\n"),
+        ("Good.java", "class Good { int A_b; }\n"),
+        ("bad.kt", "val a  = 1\n"),
+        ("good.kt", "val a  = 1\n"),
+    ]);
+    for (engine, bad, good) in [
+        ("checkstyle or pmd", "Bad.java", "Good.java"),
+        ("ktlint", "bad.kt", "good.kt"),
+    ] {
+        let crashes = format!("{engine}={bad}");
+        let lint = ["lint", "--output-format", "json", "."];
+        let output = project.rasp(&lint, &crashes);
+        assert_left_out(&output, engine, bad);
+        let found = findings(&json(&output));
+        assert!(found.iter().any(|(path, _)| path == good), "{found:?}");
+        assert!(found.iter().all(|(path, _)| path != bad), "{found:?}");
+    }
+}
+
+#[test]
 fn sarif_and_a_report_file_say_that_a_file_was_left_out() {
     let project = Project::new(&[
         ("bad.sql", LEFT_OUT),
