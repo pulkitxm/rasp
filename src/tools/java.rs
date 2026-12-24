@@ -865,16 +865,14 @@ fn checkstyle_until_stopped(
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut waiting = BTreeMap::new();
-    match (run_pmd(root, sources, ruleset, Level::Newest), sources) {
-        (Ok(report), _) => take(root, report, Level::Newest, &mut linted, &mut waiting),
-        (Err(error), [path]) if gave_up(&error) => {
-            leave_unfinished(
-                &mut linted,
-                path.clone(),
-                Problem::stopped(error.to_string()),
-            );
+    match run_pmd(root, sources, ruleset, Level::Newest) {
+        Ok(report) => take(root, report, Level::Newest, &mut linted, &mut waiting),
+        Err(error) => {
+            let ([path], Some(reason)) = (sources, gave_up(&error)) else {
+                return Err(error);
+            };
+            leave_unfinished(&mut linted, path.clone(), Problem::stopped(reason));
         }
-        (Err(error), _) => return Err(error),
     }
     while let Some((level, files)) = waiting.pop_last() {
         run_again(root, ruleset, level, files, &mut linted, &mut waiting);
@@ -901,17 +899,18 @@ fn run_again(
         return run_again(root, ruleset, level, rest, linted, waiting);
     }
     for (path, problem) in files {
-        let problem = if gave_up(&error) {
-            Problem::stopped(error.to_string())
-        } else {
-            problem
-        };
+        let problem = gave_up(&error).map_or(problem, Problem::stopped);
         leave_unfinished(linted, path, problem);
     }
 }
 
-fn gave_up(error: &anyhow::Error) -> bool {
-    error.is::<Crashed>() || error.is::<crate::child::Stopped>()
+fn gave_up(error: &anyhow::Error) -> Option<String> {
+    let crashed = error.downcast_ref::<Crashed>().map(ToString::to_string);
+    crashed.or_else(|| {
+        error
+            .downcast_ref::<crate::child::Stopped>()
+            .map(ToString::to_string)
+    })
 }
 
 type Waiting = BTreeMap<Level, Vec<(String, Problem)>>;

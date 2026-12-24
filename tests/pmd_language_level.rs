@@ -102,6 +102,9 @@ for name in $names; do
   Stop.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Stop.java:*) echo "no such level" >&2; exit 1 ;;
   Deep.java:*) crash=1 ;;
+  Slow.java:*) sleep 30 ;;
+  Wait.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
+  Wait.java:*) sleep 30 ;;
   Late.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Late.java:*) crash=1 ;;
   Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
@@ -117,8 +120,17 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
 "#;
 
     fn scripted(names: &[&str]) -> (Run, Vec<String>) {
-        let dir = tempfile::tempdir().unwrap();
-        let files: Vec<(&str, &str)> = names.iter().map(|name| (*name, "class A {}\n")).collect();
+        scripted_in(&tempfile::tempdir().unwrap(), names, &[])
+    }
+
+    fn scripted_in(
+        dir: &tempfile::TempDir,
+        names: &[&str],
+        extra: &[(&str, &str)],
+    ) -> (Run, Vec<String>) {
+        let mut files: Vec<(&str, &str)> =
+            names.iter().map(|name| (*name, "class A {}\n")).collect();
+        files.extend(extra);
         write(dir.path(), &files);
         let tools = tempfile::tempdir().unwrap();
         let java = tools.path().join("java");
@@ -223,6 +235,25 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
             ["pmd could not lint Late.java: java ran into java.lang.StackOverflowError"]
         );
         assert_eq!(run.found("Late.java").len(), 1, "{}", run.report);
+        assert_eq!(run.code, Some(1), "{}", run.stderr);
+    }
+
+    #[test]
+    fn a_file_that_takes_too_long_in_either_run_is_named_with_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let limit = [(
+            "rasp.toml",
+            "[limits]\ntimeout = 1\n[lint.java]\nengine = \"pmd\"\n",
+        )];
+        let (run, _) = scripted_in(&dir, &["Good.java", "Slow.java", "Wait.java"], &limit);
+        assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
+        assert_eq!(
+            run.unchecked(),
+            [
+                "pmd could not lint Slow.java: java timed out after 1s",
+                "pmd could not lint Wait.java: java timed out after 1s",
+            ]
+        );
         assert_eq!(run.code, Some(1), "{}", run.stderr);
     }
 
