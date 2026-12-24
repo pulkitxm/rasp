@@ -824,9 +824,8 @@ fn a_hostile_config_of_sqlc_costs_nothing_and_says_nothing() {
     let long = "x,".repeat(20_000);
     let copies = "*a,".repeat(2_000);
     let bomb = format!("a: &a [{long}]\nb: [{copies}]\nsql:\n- schema: db\n  engine: sqlite\n");
-    let nested: String = (1..30)
-        .map(|at| format!("a{at}: &a{at} [*a{0},*a{0}]\n", at - 1))
-        .collect();
+    let twice = |at: i32| format!("a{at}: &a{at} [*a{0},*a{0}]\n", at - 1);
+    let nested = (1..30).map(twice).collect::<Vec<_>>().concat();
     let nested = format!("a0: &a0 [x]\n{nested}sql:\n- schema: db\n  engine: sqlite\n");
     for config in [stars, bomb, nested] {
         let dir = project(&[("sqlc.yaml", &config), ("db/a.sql", MYSQL)]);
