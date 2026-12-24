@@ -321,3 +321,15 @@ repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint (second run)"
 reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"

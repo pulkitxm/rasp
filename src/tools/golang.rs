@@ -465,12 +465,15 @@ fn ignored(module: &Path) -> Vec<String> {
 
 fn is_ignored(module: &Path, dir: &Path, ignored: &[String]) -> bool {
     let dir = format!("/{}/", crate::engine::relative(module, dir));
-    ignored
-        .iter()
-        .any(|path| match path.trim_end_matches('/').strip_prefix("./") {
-            Some(path) => dir.starts_with(&format!("/{path}/")),
-            None => dir.contains(&format!("/{}/", path.trim_end_matches('/'))),
-        })
+    ignored.iter().any(|path| {
+        let path = path.trim_end_matches('/');
+        let folder = format!("/{}/", path.trim_start_matches("./"));
+        if path.starts_with("./") {
+            dir.starts_with(&folder)
+        } else {
+            dir.contains(&folder)
+        }
+    })
 }
 
 fn package_dirs(files: &[PathBuf]) -> BTreeSet<(&Path, &Path)> {
