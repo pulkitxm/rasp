@@ -117,6 +117,46 @@ fn a_number_without_its_exponent_keeps_the_letter() {
 }
 
 #[test]
+fn an_address_without_quotes_holds_no_comment() {
+    let source = "a {
+  b: url(/a/*.png);
+  c: url(data:*/*;base64,AAAA);
+  d: url(/*x);
+  e: url(/*.png) url(//f/*);
+}
+";
+    for name in ["a.css", "a.scss", "a.less"] {
+        assert_formats(name, source, source);
+    }
+    let last = "@import url(/a/*.css);\n";
+    let block = "@-moz-document url-prefix(http://x.com/) {\n  a {\n    b: c;\n  }\n}\n";
+    let domain = "@document domain(//x.com) {\n  a {\n    b: c;\n  }\n}\n";
+    for name in ["a.css", "a.scss", "a.less"] {
+        for source in [last, block, domain] {
+            assert_formats(name, source, source);
+        }
+    }
+}
+
+#[test]
+fn an_address_may_hold_a_call_in_its_interpolation() {
+    let import = "@import url(//a.b/c?d=#{ get-font('E') }:100,300&display=swap);\n";
+    assert_formats("a.scss", import, import);
+    for address in [
+        "//x/#{f($n)}.png",
+        "//x/#{f(\"n\")}/y.png",
+        "https://x/#{$a + 'n'}.png",
+        "//x/#{map.get($n,'a')}.png",
+        "/a/*#{f(1)}//b.png",
+    ] {
+        let source = format!("a {{\n  b: url({address});\n  c: d;\n}}\n");
+        assert_formats("a.scss", &source, &source);
+        let last = format!("$b: url({address});\n");
+        assert_formats("a.scss", &last, &last);
+    }
+}
+
+#[test]
 fn an_address_with_an_interpolation_holds_no_comment() {
     let source =
         "@import url(//a.b/c?d=#{ e('F g') }:100,300&h=i);\na {\n  b: url(//c/#{$d}/*.png);\n}\n";

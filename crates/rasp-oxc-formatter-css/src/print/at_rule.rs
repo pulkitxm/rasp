@@ -747,6 +747,12 @@ fn write_token_value<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    if let [first, .., last] = tokens
+        && tokens.iter().map(|token| value::token_depth_delta(&token.token)).sum::<i32>() != 0
+    {
+        value::write_verbatim(oxc_span::Span::new(first.span.start, last.span.end), f);
+        return;
+    }
     // Split at top-level commas
     let mut groups: Vec<&[TokenWithSpan<'a>]> = vec![];
     let mut commas = vec![];

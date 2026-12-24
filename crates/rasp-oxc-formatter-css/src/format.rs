@@ -562,7 +562,7 @@ fn parse_stylesheet<'a>(
     if let Some((start, end)) = unreadable_name(parse_source.as_bytes(), options.variant) {
         let found = &parse_source[start as usize..end as usize];
         let message = match found.as_bytes() {
-            [b'.', ..] => "a class name cannot start this way".to_owned(),
+            [b'.', b'-', ..] => "a class name cannot start this way".to_owned(),
             [b'@', ..] => format!("a call of `{found}` is no media query"),
             _ => format!("`{found}` starts no name"),
         };
@@ -608,12 +608,6 @@ fn parse_stylesheet<'a>(
         return Err(OxcDiagnostic::error("Syntax error: a byte order mark after the start")
             .with_label(Span::new(start, start + 3)));
     }
-    if let Some((at, name)) = unclosed(parse_source, options.variant) {
-        let start = u32::try_from(at).unwrap_or_default();
-        return Err(OxcDiagnostic::error(format!("Syntax error: unterminated {name}"))
-            .with_label(Span::new(start, start + 1)));
-    }
-
     let mut comments = ArenaVec::from_iter_in(
         parser.comments().iter().map(|c| CssComment {
             span: to_span(c.span),
@@ -621,14 +615,6 @@ fn parse_stylesheet<'a>(
         }),
         &allocator,
     );
-    if let Some(comment) = comments.iter().find(|comment| {
-        let text = &parse_source[comment.span.start as usize..comment.span.end as usize];
-        !comment.inline && (text.len() < 4 || !text.ends_with("*/"))
-    }) {
-        return Err(
-            OxcDiagnostic::error("Syntax error: unterminated comment").with_label(comment.span)
-        );
-    }
     let is_read_once = comments.is_sorted_by(|a, b| a.span.start < b.span.start);
     if !is_read_once {
         comments.sort_unstable_by_key(|c| c.span.start);
@@ -636,10 +622,85 @@ fn parse_stylesheet<'a>(
     }
     let comments: &'a [CssComment] = comments.into_arena_slice();
 
+    let open_comment = comments.last().filter(|comment| {
+        let text = &parse_source[comment.span.start as usize..comment.span.end as usize];
+        !comment.inline && (text.len() < 4 || !text.ends_with("*/"))
+    });
+    let found = open_comment
+        .map(|comment| (comment.span.start as usize, "comment"))
+        .or_else(|| unclosed_in_last_statement(&stylesheet, parse_source, options.variant))
+        .or_else(|| {
+            let is_css = options.variant == CssVariant::Css;
+            let at = is_css.then(|| broken_string(parse_source, comments)).flatten()?;
+            Some((at, "string"))
+        });
+    if let Some((at, name)) = found {
+        let start = u32::try_from(at).unwrap_or_default();
+        return Err(OxcDiagnostic::error(format!("Syntax error: unterminated {name}"))
+            .with_label(Span::new(start, start + 1)));
+    }
+
     Ok((stylesheet, comments))
 }
 
-fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> {
+fn unclosed_in_last_statement(
+    stylesheet: &Stylesheet<'_>,
+    source: &str,
+    variant: CssVariant,
+) -> Option<(usize, &'static str)> {
+    let start = match stylesheet.statements.last()? {
+        Statement::QualifiedRule(_)
+        | Statement::SassIfAtRule(_)
+        | Statement::SassVariableDeclaration(_) => return None,
+        Statement::AtRule(at_rule) if at_rule.block.is_some() => return None,
+        statement => statement.span().start as usize,
+    };
+    unclosed(&source[start..], variant).map(|(at, name)| (start + at, name))
+}
+
+fn broken_string(source: &str, comments: &[CssComment]) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut comments = comments.iter().peekable();
+    let mut at = 0;
+    while let Some(found) = memchr::memchr2(b'"', b'\'', &bytes[at..]) {
+        let start = at + found;
+        while comments.next_if(|comment| comment.span.end as usize <= start).is_some() {}
+        if let Some(comment) = comments.peek().filter(|c| (c.span.start as usize) < start) {
+            at = comment.span.end as usize;
+            continue;
+        }
+        let address = memchr::memrchr2(b'(', b')', &bytes[at..start])
+            .map(|paren| at + paren)
+            .filter(|&paren| bytes[paren] == b'(' && ends_with_url(&source[..paren]))
+            .filter(|&paren| has_plain_address(&bytes[paren..], CssVariant::Css));
+        if let Some(paren) = address {
+            at = memchr::memchr(b')', &bytes[paren..]).map_or(bytes.len(), |end| paren + end);
+            continue;
+        }
+        let escapes = bytes[at..start].iter().rev().take_while(|&&byte| byte == b'\\').count();
+        if escapes % 2 == 1 {
+            at = start + 1;
+            continue;
+        }
+        at = start + 1;
+        loop {
+            let Some(end) = memchr::memchr3(bytes[start], b'\\', b'\n', &bytes[at..]) else {
+                return Some(start);
+            };
+            match bytes[at + end] {
+                b'\\' => at = (at + end + 2).min(bytes.len()),
+                b'\n' => return Some(start),
+                _ => {
+                    at += end + 1;
+                    break;
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> {
     let bytes = source.as_bytes();
     let line_comments = variant != CssVariant::Css;
     let mut open: Vec<(usize, u8)> = Vec::new();
@@ -709,11 +770,11 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
             b'/' if line_comments && rest.starts_with(b"//") && custom_property.is_none() => {
                 at += rest.iter().position(|&byte| byte == b'\n').unwrap_or(rest.len());
             }
-            b'(' if is_scss && ends_with_url(&source[..at]) && has_open_address(rest) => {
+            b'(' if is_scss && opens_address(&bytes[..at]) && has_open_address(rest) => {
                 open.push((at, b'u'));
                 at += 1;
             }
-            b'(' if ends_with_url(&source[..at]) && has_plain_address(rest, variant) => {
+            b'(' if opens_address(&bytes[..at]) && has_plain_address(rest, variant) => {
                 at += memmem::find(rest, b")").map_or(rest.len(), |end| end + 1);
             }
             b'{' if inner == Some(b'#') => break,
@@ -740,6 +801,12 @@ fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> 
     })
 }
 
+fn opens_address(before: &[u8]) -> bool {
+    const NAMES: [&[u8]; 3] = [b"url", b"url-prefix", b"domain"];
+    let name = name_before(before);
+    NAMES.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
 fn has_open_address(call: &[u8]) -> bool {
     let address = call[1..].trim_ascii_start();
     let end = address.iter().position(|&byte| byte == b')').unwrap_or(address.len());
@@ -751,9 +818,7 @@ fn has_open_address(call: &[u8]) -> bool {
 fn has_plain_address(call: &[u8], variant: CssVariant) -> bool {
     let address = call.split(|&byte| byte == b')').next().unwrap_or_default();
     let interpolates = variant == CssVariant::Scss && memmem::find(address, b"#{").is_some();
-    !interpolates
-        && !address.iter().any(|&byte| is_quote(byte))
-        && memmem::find(address, b"/*").is_none()
+    !interpolates && !address.iter().any(|&byte| is_quote(byte))
 }
 
 fn is_quote(byte: u8) -> bool {
@@ -792,6 +857,7 @@ const QUERY_RULES: [&[u8]; 3] = [b"@media", b"@import", b"@custom-media"];
 fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
     let less = variant == CssVariant::Less;
     let scss = variant == CssVariant::Scss;
+    let slashes = |at: usize| less && source[at..].starts_with(b".//");
     let lone_hyphen = |at: usize| {
         source.get(at) == Some(&b'-')
             && source.get(at + 1).is_none_or(|&next| {
@@ -812,7 +878,8 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 .unwrap_or_default()
                 .contains(&b'@')
         });
-    if !(has(b"+-") || (scss && has(b"!-")) || (!scss && has(b".-")) || calls) {
+    let has_slashes = less && memmem::find(source, b".//").is_some();
+    if !(has_slashes || has(b"+-") || (scss && has(b"!-")) || (!scss && has(b".-")) || calls) {
         return None;
     }
     let starts_with = |at: usize, word: &[u8]| {
@@ -852,6 +919,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                     && !address.iter().any(|byte| b"\"'( \t\n".contains(byte));
                 at = if is_plain { end } else { at + 3 };
             }
+            b'.' if slashes(at) => return Some(offsets((at, at + 3))),
             b'.' if !scss && lone_hyphen(at + 1) => {
                 if less || !in_value || (reads_as_selector && arguments == 0) {
                     return Some(offsets((at, at + 2)));

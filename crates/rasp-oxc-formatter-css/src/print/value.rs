@@ -42,7 +42,7 @@ use crate::{
     CssFormatOptions, CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
     context::CssFormatContext,
-    format::to_span,
+    format::{to_span, unclosed},
     print::{
         CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less,
         operator::operator_gaps,
@@ -2267,7 +2267,7 @@ fn base_separator(
     // Less lookups: `@var [@result]` loses the gap (`var [@lookup]` rule).
     // A `[@...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
     // bracket runs without one are NOT lookups (CSS grid line names: `[row1-end]` newline `[row2-start]` stays two values).
-    if continues_lookup(values, i) {
+    if continues_lookup(values, i, source) {
         return Separator::Tight;
     }
 
@@ -2452,13 +2452,21 @@ fn is_lookup_key(value: &ComponentValue<'_>) -> bool {
         )
 }
 
-fn continues_lookup(values: &[ComponentValue<'_>], at: usize) -> bool {
+fn continues_lookup(values: &[ComponentValue<'_>], at: usize, source: SourceText<'_>) -> bool {
     let joins = |index: usize| {
-        is_lookup(&values[index])
-            || (is_lookup_key(&values[index])
-                && is_glued(values[index - 1].span(), values[index].span()))
+        let (before, value) = (&values[index - 1], &values[index]);
+        let is_padded = || {
+            is_lookup_key(before)
+                && source
+                    .text_for(&to_span(value.span()))
+                    .chars()
+                    .nth(1)
+                    .is_some_and(char::is_whitespace)
+        };
+        is_lookup(value)
+            || (is_lookup_key(value) && (is_glued(before.span(), value.span()) || is_padded()))
     };
-    if at == 0 || !joins(at) {
+    if at == 0 || !matches!(values[at], ComponentValue::BracketBlock(_)) || !joins(at) {
         return false;
     }
     let mut first = at;
@@ -3375,7 +3383,12 @@ pub(super) fn write_function<'a>(
     let name_text = function_name_text(func, f.context().source_text());
     let name_span = to_span(func.name.span());
     let is_apart = f.context().source_text().as_bytes().get(name_span.end as usize) != Some(&b'(');
-    if is_apart && name_text.eq_ignore_ascii_case("url") {
+    if name_text.eq_ignore_ascii_case("url")
+        && (is_apart || {
+            let call = f.context().source_text().text_for(&to_span(func.span()));
+            unclosed(call, f.options().variant).is_some()
+        })
+    {
         write_verbatim(to_span(func.span()), f);
         return;
     }

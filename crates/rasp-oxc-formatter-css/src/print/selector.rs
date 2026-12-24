@@ -190,12 +190,17 @@ pub(super) fn write_complex_selector<'a>(
 ) {
     let span = to_span(complex.span());
     if has_comments_between(span.start, span.end, f)
-        || f.context().source_text().text_for(&span).split("\\\\").any(|part| part.contains("\\\n"))
+        || breaks_after_escape(f.context().source_text().text_for(&span))
     {
         value::write_verbatim(span, f);
         return;
     }
     write_relative_selector(None, complex, f);
+}
+
+fn breaks_after_escape(selector: &str) -> bool {
+    memchr::memchr(b'\\', selector.as_bytes()).is_some()
+        && selector.split("\\\\").any(|part| part.contains("\\\n"))
 }
 
 fn write_relative_selector<'a>(
