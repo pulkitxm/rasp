@@ -62,13 +62,20 @@ pub(crate) fn target() -> String {
 
 fn libc(root: &Path, arch: &str) -> &'static str {
     let musl = root.join(format!("lib/libc.musl-{arch}.so.1")).exists();
-    let glibc = [
+    if musl || !starts_glibc(root, arch) {
+        "musl"
+    } else {
+        "gnu"
+    }
+}
+
+fn starts_glibc(root: &Path, arch: &str) -> bool {
+    [
         format!("lib64/ld-linux-{}.so.2", arch.replace('_', "-")),
         format!("lib/ld-linux-{arch}.so.1"),
     ]
     .iter()
-    .any(|loader| root.join(loader).exists());
-    if musl || !glibc { "musl" } else { "gnu" }
+    .any(|loader| root.join(loader).exists())
 }
 
 fn tools_dir() -> Result<PathBuf> {
@@ -144,6 +151,7 @@ impl Tool {
             version: self.version,
         };
         let path = self.installed_path().with_context(not_installed)?;
+        self.starts_on(Path::new("/")).with_context(not_installed)?;
         if path.is_file() {
             return Ok(path);
         }
@@ -153,6 +161,28 @@ impl Tool {
         }
         drop(guard);
         Ok(path)
+    }
+
+    pub(crate) fn why_missing(&self, error: &anyhow::Error) -> String {
+        let reason = format!("{error:#}");
+        let Ok(asset) = self.asset() else {
+            return reason;
+        };
+        let host = asset.url.split('/').nth(2).unwrap_or(asset.url);
+        reason.replace(asset.url, host)
+    }
+
+    fn starts_on(&self, root: &Path) -> Result<()> {
+        let needs_glibc = ["linux-gnu", "manylinux"]
+            .iter()
+            .any(|build| self.asset().is_ok_and(|asset| asset.url.contains(build)));
+        if needs_glibc && !starts_glibc(root, std::env::consts::ARCH) {
+            bail!(
+                "it has no build that runs without glibc, which this system does not have; set {} to a local binary",
+                self.env
+            );
+        }
+        Ok(())
     }
 
     fn install(&self, path: &Path) -> Result<()> {
@@ -284,7 +314,17 @@ fn extract(bytes: &[u8], asset: &Asset) -> Result<Vec<u8>> {
 const BUSY_RETRIES: u32 = 6;
 
 pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
-    retry_while_busy(Duration::from_millis(10), || ProcessTree::spawn(command))
+    let spawned = retry_while_busy(Duration::from_millis(10), || ProcessTree::spawn(command));
+    spawned.map_err(|error| {
+        let there = Path::new(command.get_program()).is_file()
+            && command.get_current_dir().is_none_or(Path::is_dir);
+        if error.kind() == ErrorKind::NotFound && there {
+            return std::io::Error::other(
+                "it cannot start here, because it was built for another system or the program in its first line is missing",
+            );
+        }
+        error
+    })
 }
 
 fn retry_while_busy<T>(
@@ -310,7 +350,7 @@ mod tests {
     use std::io::{Error, ErrorKind};
     use std::time::Duration;
 
-    use super::{BUSY_RETRIES, libc, retry_while_busy};
+    use super::{Archive, Asset, BUSY_RETRIES, Tool, libc, retry_while_busy, target};
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -320,6 +360,39 @@ mod tests {
             attempts.set(attempts.get() + 1);
             outcome(attempts.get())
         })
+    }
+
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    #[test]
+    fn a_build_for_glibc_needs_the_loader_of_glibc() {
+        let system = tempfile::tempdir().unwrap();
+        let build = |url| Asset {
+            target: target().leak(),
+            url,
+            sha256: "",
+            archive: Archive::Raw,
+            member: "",
+        };
+        let tool = |url| Tool {
+            name: "mago",
+            version: "1.0",
+            env: "RASP_MAGO",
+            assets: Box::leak(Box::new([build(url)])),
+        };
+        let glibc = tool("https://example.com/mago-unknown-linux-gnu.tar.gz");
+        assert_eq!(
+            glibc.starts_on(system.path()).unwrap_err().to_string(),
+            "it has no build that runs without glibc, which this system does not have; set RASP_MAGO to a local binary"
+        );
+        tool("https://example.com/buf-Linux")
+            .starts_on(system.path())
+            .unwrap();
+        for loader in ["lib64/ld-linux-x86-64.so.2", "lib/ld-linux-aarch64.so.1"] {
+            let loader = system.path().join(loader);
+            std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
+            std::fs::write(loader, "").unwrap();
+        }
+        glibc.starts_on(system.path()).unwrap();
     }
 
     #[test]

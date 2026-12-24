@@ -1,0 +1,379 @@
+{
+ "category": "c",
+ "language": "C",
+ "stars": 28538,
+ "group": 2,
+ "url": "https://github.com/meta/zstd",
+ "commit": "6b69fd7c7df1e3568d25217e1f1ca14e128c5718",
+ "name": "meta/zstd",
+ "languages": {
+  "GNU Style Assembly": 1,
+  "Autoconf": 3,
+  "BASH": 1,
+  "Batch": 11,
+  "C": 151,
+  "C Header": 117,
+  "CMake": 17,
+  "C++": 14,
+  "C++ Header": 2,
+  "Dockerfile": 1,
+  "Forge Config": 1,
+  "HTML": 2,
+  "JSON": 1,
+  "Lean": 29,
+  "Lua": 2,
+  "Makefile": 27,
+  "Markdown": 41,
+  "Meson": 8,
+  "MSBuild": 1,
+  "Python": 15,
+  "ReScript": 2,
+  "Shell": 141,
+  "Swift": 3,
+  "TOML": 1,
+  "Visual Studio Project": 15,
+  "Visual Studio Solution": 4,
+  "YAML": 1
+ },
+ "code_lines": 139549,
+ "has_js": false,
+ "has_py": true,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.08659725007601082,
+    "rss_mb": 23.125,
+    "stderr": "",
+    "median_s": 0.029917396000000002,
+    "mean_s": 0.045645445800000004,
+    "stddev_s": 0.06087884616514059,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.04560775007121265,
+     "rss_mb": 21.171875,
+     "stderr": "",
+     "median_s": 0.025752542000000003,
+     "mean_s": 0.04092829159999999,
+     "stddev_s": 0.03789782272563432,
+     "runs": 10,
+     "prime_s": 0.05238904105499387
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 387.0959696669597,
+    "rss_mb": 1873.734375,
+    "stderr": "",
+    "stdout_tail": "would reformat tests/paramgrill.c  +2507 -2262\nwould reformat tests/playTests.sh  +860 -900\nwould reformat tests/poolTests.c  +103 -106\nwould reformat tests/regression/config.c  +212 -210\nwould reformat tests/regression/config.h  +35 -37\nwould reformat tests/regression/data.c  +371 -391\nwould reformat tests/regression/data.h  +21 -23\nwould reformat tests/regression/levels.h  +3 -3\nwould reformat tests/regression/method.c  +369 -441\nwould reformat tests/regression/method.h  +25 -25\nwould reformat tests/regression/result.c  +17 -17\nwould reformat tests/regression/result.h  +23 -23\nwould reformat tests/regression/test.c  +208 -240\nwould reformat tests/roundTripCrash.c  +178 -172\nwould reformat tests/seqgen.c  +202 -202\nwould reformat tests/seqgen.h  +16 -16\nwould reformat tests/swift/Package.swift  +9 -9\nwould reformat tests/test-variants.sh  +5 -6\nwould reformat tests/test_process_substitution.bash  +27 -28\nwould reformat tests/zstreamtest.c  +4312 -3458\nwould reformat zlibWrapper/README.md  +31 -24\nwould reformat zlibWrapper/examples/example.c  +463 -461\nwould reformat zlibWrapper/examples/example_original.c  +439 -448\nwould reformat zlibWrapper/examples/fitblk.c  +177 -159\nwould reformat zlibWrapper/examples/fitblk_original.c  +136 -143\nwould reformat zlibWrapper/examples/gzfinishtest.c  +89 -83\nwould reformat zlibWrapper/examples/minigzip.c  +395 -396\nwould reformat zlibWrapper/examples/zwrapbench.c  +1028 -841\nwould reformat zlibWrapper/gzclose.c  +8 -7\nwould reformat zlibWrapper/gzcompatibility.h  +25 -31\nwould reformat zlibWrapper/gzguts.h  +118 -117\nwould reformat zlibWrapper/gzlib.c  +421 -424\nwould reformat zlibWrapper/gzread.c  +527 -524\nwould reformat zlibWrapper/gzwrite.c  +525 -520\nwould reformat zlibWrapper/zstd_zlibwrapper.c  +984 -905\nwould reformat zlibWrapper/zstd_zlibwrapper.h  +35 -31\nfailed doc/zstd_manual.html  Syntax error: unexpected end tag at 18141..18145 at 309:51\nfailed tests/libzstd_builds.sh  $RASP_EVAL_CACHE/repos/meta__zstd/tests/libzstd_builds.sh:3:38: arrays are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\n\u2717 442 files need formatting, 2 files could not be formatted\nScanned 490 files in 386.92s",
+    "stderr_tail": "",
+    "median_s": null,
+    "repeat": {
+     "exit": 2,
+     "status": "error",
+     "probe_s": 0.20322249992750585,
+     "rss_mb": 62.5625,
+     "stderr": "",
+     "stdout_tail": "would reformat tests/paramgrill.c  +2507 -2262\nwould reformat tests/playTests.sh  +860 -900\nwould reformat tests/poolTests.c  +103 -106\nwould reformat tests/regression/config.c  +212 -210\nwould reformat tests/regression/config.h  +35 -37\nwould reformat tests/regression/data.c  +371 -391\nwould reformat tests/regression/data.h  +21 -23\nwould reformat tests/regression/levels.h  +3 -3\nwould reformat tests/regression/method.c  +369 -441\nwould reformat tests/regression/method.h  +25 -25\nwould reformat tests/regression/result.c  +17 -17\nwould reformat tests/regression/result.h  +23 -23\nwould reformat tests/regression/test.c  +208 -240\nwould reformat tests/roundTripCrash.c  +178 -172\nwould reformat tests/seqgen.c  +202 -202\nwould reformat tests/seqgen.h  +16 -16\nwould reformat tests/swift/Package.swift  +9 -9\nwould reformat tests/test-variants.sh  +5 -6\nwould reformat tests/test_process_substitution.bash  +27 -28\nwould reformat tests/zstreamtest.c  +4312 -3458\nwould reformat zlibWrapper/README.md  +31 -24\nwould reformat zlibWrapper/examples/example.c  +463 -461\nwould reformat zlibWrapper/examples/example_original.c  +439 -448\nwould reformat zlibWrapper/examples/fitblk.c  +177 -159\nwould reformat zlibWrapper/examples/fitblk_original.c  +136 -143\nwould reformat zlibWrapper/examples/gzfinishtest.c  +89 -83\nwould reformat zlibWrapper/examples/minigzip.c  +395 -396\nwould reformat zlibWrapper/examples/zwrapbench.c  +1028 -841\nwould reformat zlibWrapper/gzclose.c  +8 -7\nwould reformat zlibWrapper/gzcompatibility.h  +25 -31\nwould reformat zlibWrapper/gzguts.h  +118 -117\nwould reformat zlibWrapper/gzlib.c  +421 -424\nwould reformat zlibWrapper/gzread.c  +527 -524\nwould reformat zlibWrapper/gzwrite.c  +525 -520\nwould reformat zlibWrapper/zstd_zlibwrapper.c  +984 -905\nwould reformat zlibWrapper/zstd_zlibwrapper.h  +35 -31\nfailed doc/zstd_manual.html  Syntax error: unexpected end tag at 18141..18145 at 309:51\nfailed tests/libzstd_builds.sh  $RASP_EVAL_CACHE/repos/meta__zstd/tests/libzstd_builds.sh:3:38: arrays are a bash/mksh/zsh feature; tried parsing as posix (parsed as posix via -ln=auto)\n\u2717 442 files need formatting, 2 files could not be formatted\nScanned 490 files in 169ms",
+     "stderr_tail": "",
+     "median_s": null,
+     "prime_s": 334.48574612499215
+    }
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.07979133306071162,
+    "rss_mb": 23.09375,
+    "stderr": "",
+    "stdout_tail": "    -                 print('-----------------------------------------------')\n325 +                 print(\"-----------------------------------------------\")\n326 +                 print(\"compiling head\")\n327 +                 print(\"-----------------------------------------------\")\n328 |                 # Enable legacy support for head to test cross-version compatibility\n329 |                 # (legacy support is disabled by default since v1.6.0)\n    -                 make(['zstd', 'ZSTD_LEGACY_SUPPORT=5'], False)\n    -             shutil.copy2('zstd', dst_zstd)\n330 +                 make([\"zstd\", \"ZSTD_LEGACY_SUPPORT=5\"], False)\n331 +             shutil.copy2(\"zstd\", dst_zstd)\n332 |\n--------------------------------------------------------------------------------\n349 |\n    -     print('-----------------------------------------------')\n    -     print('Compress test.dat by all released zstd')\n    -     print('-----------------------------------------------')\n350 +     print(\"-----------------------------------------------\")\n351 +     print(\"Compress test.dat by all released zstd\")\n352 +     print(\"-----------------------------------------------\")\n353 |\n354 |     create_dict(head, dict_source_path)\n355 |     for tag in tags:\n356 |         print(tag)\n    -         if tag >= 'v0.5.0':\n357 +         if tag >= \"v0.5.0\":\n358 |             create_dict(tag, dict_source_path, head)\n--------------------------------------------------------------------------------\n365 |\n    -     print('')\n    -     print('Enumerate different compressed files')\n    -     zstds = sorted(glob.glob('*.zst'))\n366 +     print(\"\")\n367 +     print(\"Enumerate different compressed files\")\n368 +     zstds = sorted(glob.glob(\"*.zst\"))\n369 |     for zstd in zstds:\n    -         print(zstd + ' : ' + repr(os.path.getsize(zstd)) + ', ' + sha1_of_file(zstd))\n370 +         print(zstd + \" : \" + repr(os.path.getsize(zstd)) + \", \" + sha1_of_file(zstd))\n    |\n\n15 files would be reformatted, 44 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.0271053125,
+    "mean_s": 0.027546329200000004,
+    "stddev_s": 0.0033758481166061504,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8111532921902835,
+    "rss_mb": 50.75,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.910288375,
+    "mean_s": 0.8961337834,
+    "stddev_s": 0.04865169379755876,
+    "runs": 5
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 6.995018915971741,
+    "rss_mb": 333.96875,
+    "stderr": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+    "stdout_tail": "         \u2502                                                                 ^\n\nzlibWrapper/gzwrite.c\n     27:67  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  state.state->in = (unsigned char*)malloc(state.state->want << 1);\n         \u2502                                                                ^\n     79:48  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  unsigned have, put, max = ((unsigned)-1 >> 2) + 1;\n         \u2502                                             ^\n    218:35  warn   narrowing conversion from 'unsigned long long' to signed type 'off_t' (aka 'long long') is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  state.state->x.pos += copy;\n         \u2502                        ^\n    237:35  warn   narrowing conversion from 'unsigned long long' to signed type 'off_t' (aka 'long long') is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  state.state->x.pos += n;\n         \u2502                        ^\n    333:20  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  return c & 0xff;\n         \u2502         ^\n    341:12  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  return c & 0xff;\n         \u2502         ^\n\nzlibWrapper/zstd_zlibwrapper.c\n     28:10  error  'zstd.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"zstd.h\"\n         \u2502           ^\n     42:41  warn   macro argument should be enclosed in parentheses  clang-tidy/bugprone-macro-parentheses\n         \u2502  #define FINISH_WITH_GZ_ERR(msg) { (void)msg; return Z_STREAM_ERROR; }\n         \u2502                                          ^\n     43:43  warn   macro argument should be enclosed in parentheses  clang-tidy/bugprone-macro-parentheses\n         \u2502  #define FINISH_WITH_NULL_ERR(msg) { (void)msg; return NULL; }\n         \u2502                                            ^\n\nzlibWrapper/zstd_zlibwrapper.h\n     24:13  warn   declaration uses identifier '_Z_OF', which is a reserved identifier  clang-tidy/bugprone-reserved-identifier\n         \u2502  #define _Z_OF OF\n         \u2502          ^\n\n\u2717 577 errors and 3,421 warnings in 279 files \u00b7 223 fixable with --fix\nLinted 482 files in 6.98s",
+    "stderr_tail": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+    "median_s": 6.000848958,
+    "mean_s": 6.061033152666667,
+    "stddev_s": 0.2496295260058334,
+    "runs": 3,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 1.8060275421012193,
+     "rss_mb": 133.796875,
+     "stderr": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does\n",
+     "stdout_tail": "         \u2502                                                                 ^\n\nzlibWrapper/gzwrite.c\n     27:67  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  state.state->in = (unsigned char*)malloc(state.state->want << 1);\n         \u2502                                                                ^\n     79:48  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  unsigned have, put, max = ((unsigned)-1 >> 2) + 1;\n         \u2502                                             ^\n    218:35  warn   narrowing conversion from 'unsigned long long' to signed type 'off_t' (aka 'long long') is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  state.state->x.pos += copy;\n         \u2502                        ^\n    237:35  warn   narrowing conversion from 'unsigned long long' to signed type 'off_t' (aka 'long long') is implementation-defined  clang-tidy/bugprone-narrowing-conversions\n         \u2502  state.state->x.pos += n;\n         \u2502                        ^\n    333:20  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  return c & 0xff;\n         \u2502         ^\n    341:12  warn   use of a signed integer operand with a binary bitwise operator  clang-tidy/bugprone-signed-bitwise\n         \u2502  return c & 0xff;\n         \u2502         ^\n\nzlibWrapper/zstd_zlibwrapper.c\n     28:10  error  'zstd.h' file not found  clang-tidy/clang-diagnostic-error\n         \u2502  #include \"zstd.h\"\n         \u2502           ^\n     42:41  warn   macro argument should be enclosed in parentheses  clang-tidy/bugprone-macro-parentheses\n         \u2502  #define FINISH_WITH_GZ_ERR(msg) { (void)msg; return Z_STREAM_ERROR; }\n         \u2502                                          ^\n     43:43  warn   macro argument should be enclosed in parentheses  clang-tidy/bugprone-macro-parentheses\n         \u2502  #define FINISH_WITH_NULL_ERR(msg) { (void)msg; return NULL; }\n         \u2502                                            ^\n\nzlibWrapper/zstd_zlibwrapper.h\n     24:13  warn   declaration uses identifier '_Z_OF', which is a reserved identifier  clang-tidy/bugprone-reserved-identifier\n         \u2502  #define _Z_OF OF\n         \u2502          ^\n\n\u2717 577 errors and 3,421 warnings in 279 files \u00b7 223 fixable with --fix\nLinted 482 files in 1.78s",
+     "stderr_tail": "warning: clang-tidy could not find headers included in 96 files, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does",
+     "median_s": 1.6221400830000001,
+     "mean_s": 1.6173197584,
+     "stddev_s": 0.02312094813271733,
+     "runs": 5,
+     "prime_s": 6.1322542920242995
+    }
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.033208708046004176,
+    "rss_mb": 25.34375,
+    "stderr": "",
+    "stdout_tail": "257 +                 r_dir = f'{tmp_dir}/{tag}'  # /path/to/zstd/tests/versionsTest/<TAG>\n258 |                 os.makedirs(r_dir, exist_ok=True)\n    |\n\nUP032 [*] Use f-string instead of `format` call\n   --> tests/test-zstd-versions.py:265:49\n    |\n263 |                     make(['clean'], False)   # separate 'clean' target to allow parallel build\n264 |                     make(['dictBuilder'], False)\n265 |                     shutil.copy2('dictBuilder', '{}/dictBuilder.{}'.format(tmp_dir, tag))\n    |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n266 |                 os.chdir(r_dir + '/programs')  # /path/to/zstd/tests/versionsTest/<TAG>/programs\n267 |                 make(['clean'], False)  # separate 'clean' target to allow parallel build\n    |\nhelp: Convert to f-string\n    |\n264 |                     make(['dictBuilder'], False)\n    -                     shutil.copy2('dictBuilder', '{}/dictBuilder.{}'.format(tmp_dir, tag))\n265 +                     shutil.copy2('dictBuilder', f'{tmp_dir}/dictBuilder.{tag}')\n266 |                 os.chdir(r_dir + '/programs')  # /path/to/zstd/tests/versionsTest/<TAG>/programs\n    |\n\nFURB105 [*] Unnecessary empty string passed to `print`\n   --> tests/test-zstd-versions.py:320:5\n    |\n318 |         decompress_zst(tag)\n319 |\n320 |     print('')\n    |     ^^^^^^^^^\n321 |     print('Enumerate different compressed files')\n322 |     zstds = sorted(glob.glob('*.zst'))\n    |\nhelp: Remove empty string\n    |\n319 |\n    -     print('')\n320 +     print()\n321 |     print('Enumerate different compressed files')\n    |\n",
+    "stderr_tail": "",
+    "median_s": 0.0215037705,
+    "mean_s": 0.023063854099999996,
+    "stddev_s": 0.0032537335708180412,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.35322299995459616,
+    "rss_mb": 34.109375,
+    "stderr": "<unknown>:79: SyntaxWarning: \"\\d\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\d\"? A raw string is also an option.\n<unknown>:198: SyntaxWarning: \"\\.\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\.\"? A raw string is also an option.\n",
+    "stdout_tail": "./build/meson/GetZstdLibraryVersion.py\n./build/meson/InstallSymlink.py\n./build/meson/tests/valgrindTest.py\n./build/single_file_libs/combine.py\n./contrib/freestanding_lib/freestanding.py\n./contrib/freestanding_lib/test_freestanding.py\n./contrib/verified/scripts/check_axioms.py\n./tests/DEPRECATED-test-zstd-speed.py\n./tests/automated_benchmarking.py\n./tests/check_size.py\n./tests/cli-tests/run.py\n./tests/fuzz/fuzz.py\n./tests/rateLimiter.py\n./tests/test-license.py\n./tests/test-zstd-versions.py",
+    "stderr_tail": "<unknown>:79: SyntaxWarning: \"\\d\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\d\"? A raw string is also an option.\n<unknown>:198: SyntaxWarning: \"\\.\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\.\"? A raw string is also an option.",
+    "median_s": 0.45556716650000006,
+    "mean_s": 0.45468649159999996,
+    "stddev_s": 0.031795312149279185,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.17079604091122746,
+    "rss_mb": 34.234375,
+    "stderr": "",
+    "stdout_tail": "         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n    986:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n    997:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1006:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1104:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1124:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1138:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n\nzlibWrapper/zstd_zlibwrapper.h\n     37:16  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  /* ZWRAP_useZSTDcompression() enables/disables zstd compression during runtime.\n         \u2502                 ^^^^^^^^^^^^\n     41:26  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  - calling ZWRAP_useZSTDcompression(1)\n         \u2502                        ^^^^^^^^^^^^\n     43:30  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  Be aware that ZWRAP_useZSTDcompression() is not thread-safe and may lead to a race condition. */\n         \u2502                            ^^^^^^^^^^^^\n     44:18  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  void ZWRAP_useZSTDcompression(int turn_on);\n         \u2502                   ^^^^^^^^^^^^\n     47:21  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  int ZWRAP_isUsingZSTDcompression(void);\n         \u2502                      ^^^^^^^^^^^^\n\n\u2717 798 errors and 0 warnings in 91 files \u00b7 352 fixable with --fix\nChecked 727 files in 157ms",
+    "stderr_tail": "",
+    "median_s": 0.1423004375,
+    "mean_s": 0.1441616249,
+    "stddev_s": 0.012302824129581913,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.037974833976477385,
+     "rss_mb": 27.6875,
+     "stderr": "",
+     "stdout_tail": "         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n    986:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n    997:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1006:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1104:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1124:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n   1138:24  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  if (!g_ZWRAP_useZSTDcompression)\n         \u2502                     ^^^^^^^^^^^^\n\nzlibWrapper/zstd_zlibwrapper.h\n     37:16  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  /* ZWRAP_useZSTDcompression() enables/disables zstd compression during runtime.\n         \u2502                 ^^^^^^^^^^^^\n     41:26  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  - calling ZWRAP_useZSTDcompression(1)\n         \u2502                        ^^^^^^^^^^^^\n     43:30  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  Be aware that ZWRAP_useZSTDcompression() is not thread-safe and may lead to a race condition. */\n         \u2502                            ^^^^^^^^^^^^\n     44:18  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  void ZWRAP_useZSTDcompression(int turn_on);\n         \u2502                   ^^^^^^^^^^^^\n     47:21  error  `Dcompression` should be `Decompression` (fixable)  typos\n         \u2502  int ZWRAP_isUsingZSTDcompression(void);\n         \u2502                      ^^^^^^^^^^^^\n\n\u2717 798 errors and 0 warnings in 91 files \u00b7 352 fixable with --fix\nChecked 727 files in 21ms",
+     "stderr_tail": "",
+     "median_s": 0.026542188,
+     "mean_s": 0.026321554200000003,
+     "stddev_s": 0.0016878526318425896,
+     "runs": 10,
+     "prime_s": 0.13824762497097254
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.8180889170616865,
+    "rss_mb": 25.59375,
+    "stderr": "",
+    "stdout_tail": "error: `Pn` should be `On`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:255318\n  \u2502\n1 \u2502 \u2026bBY-HDXZF`O0h3dokv733}[A2yl)(N?w]mK[A}_.dd*FwS`L^LmgqT;3e1*_l6XOh+Pn4d3BEC7l|<@m82U^\\21\\YO`:1OwCi|X88{-Foare\\a2d@9?v8ofJ?k=j-3r]CTB251\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Fom` should be `Form`, `From`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:256364\n  \u2502\n1 \u2502 \u2026j>Ef<+a@BwDUeOhOF\\dPXooUw8={S5_o|0TAT;r(TSKdEQynu-I(f}4a(RovuNGT0Fom2.1tblC7C)5OA)4MHJo>7m1`+;59H0I1T4v[\\Inu/Q=pfa[3V?cHn75>VeU76=;18Y\u2026\n  \u2570\u2574                                                                  \u2501\u2501\u2501\nerror: `Iz` should be `Is`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:256585\n  \u2502\n1 \u2502 \u2026XXEuN:mwM)\\oBB`fuj@|\\RdD;:7Th^FB\\KKDVFAiCCMIG.{*;4MY7kNlX\\|O;7{3.3Iz_Tc_zO_RNGZ_j0?H>F0lE.4G*urolh?rT9-*I7+m1J=2\\r11}<G([r[/(.^e22ecVh\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Nd` should be `And`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:258128\n  \u2502\n1 \u2502 \u2026CXA5=)bOLB9aF`XGUpQ)Q1R;d{9FU:(d3N0f`[PDcQx{dA/[{7+63Ol5DhKZfzQ=NFNdQdob3aMJkU06nCz1r:CI6BJ1FhtlN9z^n`57haPZiUCviWS2PMMeLH70+^MyYDScHV\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `OT` should be `TO`, `OF`, `OR`, `NOT`, `IT`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:259263\n  \u2502\n1 \u2502 \u2026L5\\65gQGxo7jAW{o-td)sbTCPcfXGm9[cNRFYF6BTm\\O]uVBdAgYB0Y\\hlHtb}v5EfOT[Fzf2UBHE{<`k518<_81]q7KLp;rk.,n`K=viX}PN4U`RAxcfoIgVL/4Zp@g.4M4XM\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Iz` should be `Is`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:259530\n  \u2502\n1 \u2502 \u2026qDteG+:?B+(S^M2@}Bxe<<Lpfq:GcsW0_k\\AKUf]ZiTDI8V7A0tV:z?Vg3|Bc5=Q;VIz{=8o8(]n852zK3]3vD{W42q];d1}u)KE1w6XB]eMJr{/?ZL[4,NW_6wn/uC17Ggpz6\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Ba` should be `By`, `Be`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:260139\n  \u2502\n1 \u2502 \u2026;?3v?)Z{i3D>mjw]M5DsyW<XOK2/.T1DQSxBDJ{K44>D76Na>0H/{bX4_M?2tgV>LQBa0FZPo^,y7PRKEC;b(@?7AUQa9p|Lvn:iDI`K)lnmuM61W26@qE@lwGHu{2N^9.7QKO\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Thm` should be `Them`\n  \u256d\u25b8 ./tests/golden-compression/PR-3517-block-splitter-corruption-test:1:260582\n  \u2502\n1 \u2502 \u2026F])WdO\\<>ID7My316ng.N;2*MK)7`IM9_F(KJiT*_Pf2a1yU,_WEIZZDMf4Y3F][4Thm[a\\h?,ctl)f\\72?aO7l@{Fg@Y{G<GaSXBN/jD2nmemf{qUVOr^1fj4]`@^U(9|g)8b\u2026\n  \u2570\u2574                                                                  \u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.688046041,
+    "mean_s": 0.6904039832000001,
+    "stddev_s": 0.013105700098155502,
+    "runs": 5
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03809120808728039,
+    "rss_mb": 16.421875,
+    "stderr": "",
+    "median_s": 0.0347634795,
+    "mean_s": 0.032547249900000005,
+    "stddev_s": 0.004367279338744035,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.053251958917826414,
+    "rss_mb": 7.765625,
+    "stderr": "",
+    "median_s": 0.026183041500000004,
+    "mean_s": 0.0270191625,
+    "stddev_s": 0.003138134380524916,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.030785709153860807,
+    "rss_mb": 14.578125,
+    "stderr": "",
+    "median_s": 0.0242340625,
+    "mean_s": 0.0230530585,
+    "stddev_s": 0.002273895359774463,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.039344624849036336,
+    "rss_mb": 9.578125,
+    "stderr": "",
+    "median_s": 0.022305104000000003,
+    "mean_s": 0.020892762600000003,
+    "stddev_s": 0.003789926706841387,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.037571334047243,
+    "rss_mb": 24.15625,
+    "stderr": "",
+    "median_s": 0.031567625,
+    "mean_s": 0.032014896,
+    "stddev_s": 0.0026755492912877614,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04827304114587605,
+    "rss_mb": 8.734375,
+    "stderr": "",
+    "median_s": 0.0298500415,
+    "mean_s": 0.030942720800000007,
+    "stddev_s": 0.0029402005573582065,
+    "runs": 10
+   }
+  },
+  "fmt-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.04411383392289281,
+    "rss_mb": 27.609375,
+    "stderr": "",
+    "stdout_tail": "    -                 print('-----------------------------------------------')\n325 +                 print(\"-----------------------------------------------\")\n326 +                 print(\"compiling head\")\n327 +                 print(\"-----------------------------------------------\")\n328 |                 # Enable legacy support for head to test cross-version compatibility\n329 |                 # (legacy support is disabled by default since v1.6.0)\n    -                 make(['zstd', 'ZSTD_LEGACY_SUPPORT=5'], False)\n    -             shutil.copy2('zstd', dst_zstd)\n330 +                 make([\"zstd\", \"ZSTD_LEGACY_SUPPORT=5\"], False)\n331 +             shutil.copy2(\"zstd\", dst_zstd)\n332 |\n--------------------------------------------------------------------------------\n349 |\n    -     print('-----------------------------------------------')\n    -     print('Compress test.dat by all released zstd')\n    -     print('-----------------------------------------------')\n350 +     print(\"-----------------------------------------------\")\n351 +     print(\"Compress test.dat by all released zstd\")\n352 +     print(\"-----------------------------------------------\")\n353 |\n354 |     create_dict(head, dict_source_path)\n355 |     for tag in tags:\n356 |         print(tag)\n    -         if tag >= 'v0.5.0':\n357 +         if tag >= \"v0.5.0\":\n358 |             create_dict(tag, dict_source_path, head)\n--------------------------------------------------------------------------------\n365 |\n    -     print('')\n    -     print('Enumerate different compressed files')\n    -     zstds = sorted(glob.glob('*.zst'))\n366 +     print(\"\")\n367 +     print(\"Enumerate different compressed files\")\n368 +     zstds = sorted(glob.glob(\"*.zst\"))\n369 |     for zstd in zstds:\n    -         print(zstd + ' : ' + repr(os.path.getsize(zstd)) + ', ' + sha1_of_file(zstd))\n370 +         print(zstd + \" : \" + repr(os.path.getsize(zstd)) + \", \" + sha1_of_file(zstd))\n    |\n\n15 files would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.039170854000000005,
+    "mean_s": 0.03965624599999999,
+    "stddev_s": 0.0044302147538932656,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03357616695575416,
+    "rss_mb": 21.265625,
+    "stderr": "",
+    "stdout_tail": "    -                 print('-----------------------------------------------')\n325 +                 print(\"-----------------------------------------------\")\n326 +                 print(\"compiling head\")\n327 +                 print(\"-----------------------------------------------\")\n328 |                 # Enable legacy support for head to test cross-version compatibility\n329 |                 # (legacy support is disabled by default since v1.6.0)\n    -                 make(['zstd', 'ZSTD_LEGACY_SUPPORT=5'], False)\n    -             shutil.copy2('zstd', dst_zstd)\n330 +                 make([\"zstd\", \"ZSTD_LEGACY_SUPPORT=5\"], False)\n331 +             shutil.copy2(\"zstd\", dst_zstd)\n332 |\n--------------------------------------------------------------------------------\n349 |\n    -     print('-----------------------------------------------')\n    -     print('Compress test.dat by all released zstd')\n    -     print('-----------------------------------------------')\n350 +     print(\"-----------------------------------------------\")\n351 +     print(\"Compress test.dat by all released zstd\")\n352 +     print(\"-----------------------------------------------\")\n353 |\n354 |     create_dict(head, dict_source_path)\n355 |     for tag in tags:\n356 |         print(tag)\n    -         if tag >= 'v0.5.0':\n357 +         if tag >= \"v0.5.0\":\n358 |             create_dict(tag, dict_source_path, head)\n--------------------------------------------------------------------------------\n365 |\n    -     print('')\n    -     print('Enumerate different compressed files')\n    -     zstds = sorted(glob.glob('*.zst'))\n366 +     print(\"\")\n367 +     print(\"Enumerate different compressed files\")\n368 +     zstds = sorted(glob.glob(\"*.zst\"))\n369 |     for zstd in zstds:\n    -         print(zstd + ' : ' + repr(os.path.getsize(zstd)) + ', ' + sha1_of_file(zstd))\n370 +         print(zstd + \" : \" + repr(os.path.getsize(zstd)) + \", \" + sha1_of_file(zstd))\n    |\n\n15 files would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.027492563000000005,
+    "mean_s": 0.027207383500000005,
+    "stddev_s": 0.0007671956781655083,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.6191780839581043,
+    "rss_mb": 50.734375,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.818926,
+    "mean_s": 0.8319832834000002,
+    "stddev_s": 0.03655457163449507,
+    "runs": 5
+   }
+  },
+  "lint-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.042758499970659614,
+    "rss_mb": 31.078125,
+    "stderr": "",
+    "stdout_tail": "    845:45  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    850:41  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    863:12  error  Do not catch blind exception: `Exception`  ruff/BLE001\n    869:45  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    870:20  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    882:11  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n     890:5  error  Unnecessary empty string passed to `print` (fixable)  ruff/FURB105\n    911:15  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    929:11  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n\ntests/rateLimiter.py\n     40:48  error  Local variable `e` is assigned to but never used (fixable)  ruff/F841\n\ntests/test-license.py\n      13:8  error  `enum` imported but unused (fixable)  ruff/F401\n     79:30  error  Invalid escape sequence: `\\d` (fixable)  ruff/W605\n     79:32  error  Invalid escape sequence: `\\d` (fixable)  ruff/W605\n     79:34  error  Invalid escape sequence: `\\d` (fixable)  ruff/W605\n     79:36  error  Invalid escape sequence: `\\d` (fixable)  ruff/W605\n\ntests/test-zstd-versions.py\n      14:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001\n      20:8  error  `sys` imported but unused (fixable)  ruff/F401\n      61:5  error  Use a single `if` statement instead of nested `if` statements  ruff/SIM102\n     89:13  error  Unpacked variable `stderr` is never used (fixable)  ruff/RUF059\n     102:5  error  Do not use bare `except`  ruff/E722\n     135:5  error  Use a single `with` statement with multiple contexts instead of nested `with` statements (fixable)  ruff/SIM117\n    141:22  error  `subprocess.run` without explicit `check` argument (fixable)  ruff/PLW1510\n    189:23  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n     193:5  error  Local variable `dec_error` is assigned to but never used (fixable)  ruff/F841\n    200:32  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n     206:5  error  Local variable `dec_error` is assigned to but never used (fixable)  ruff/F841\n    221:32  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    251:20  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    257:25  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n    265:49  error  Use f-string instead of `format` call (fixable)  ruff/UP032\n     320:5  error  Unnecessary empty string passed to `print` (fixable)  ruff/FURB105\n\n\u2717 233 errors and 0 warnings in 15 files \u00b7 203 fixable with --fix\nLinted 15 files in 22ms",
+    "stderr_tail": "",
+    "median_s": 0.0328327915,
+    "mean_s": 0.0339103501,
+    "stddev_s": 0.003663740806712616,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03565766615793109,
+    "rss_mb": 24.78125,
+    "stderr": "",
+    "stdout_tail": "257 +                 r_dir = f'{tmp_dir}/{tag}'  # /path/to/zstd/tests/versionsTest/<TAG>\n258 |                 os.makedirs(r_dir, exist_ok=True)\n    |\n\nUP032 [*] Use f-string instead of `format` call\n   --> tests/test-zstd-versions.py:265:49\n    |\n263 |                     make(['clean'], False)   # separate 'clean' target to allow parallel build\n264 |                     make(['dictBuilder'], False)\n265 |                     shutil.copy2('dictBuilder', '{}/dictBuilder.{}'.format(tmp_dir, tag))\n    |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n266 |                 os.chdir(r_dir + '/programs')  # /path/to/zstd/tests/versionsTest/<TAG>/programs\n267 |                 make(['clean'], False)  # separate 'clean' target to allow parallel build\n    |\nhelp: Convert to f-string\n    |\n264 |                     make(['dictBuilder'], False)\n    -                     shutil.copy2('dictBuilder', '{}/dictBuilder.{}'.format(tmp_dir, tag))\n265 +                     shutil.copy2('dictBuilder', f'{tmp_dir}/dictBuilder.{tag}')\n266 |                 os.chdir(r_dir + '/programs')  # /path/to/zstd/tests/versionsTest/<TAG>/programs\n    |\n\nFURB105 [*] Unnecessary empty string passed to `print`\n   --> tests/test-zstd-versions.py:320:5\n    |\n318 |         decompress_zst(tag)\n319 |\n320 |     print('')\n    |     ^^^^^^^^^\n321 |     print('Enumerate different compressed files')\n322 |     zstds = sorted(glob.glob('*.zst'))\n    |\nhelp: Remove empty string\n    |\n319 |\n    -     print('')\n320 +     print()\n321 |     print('Enumerate different compressed files')\n    |\n",
+    "stderr_tail": "",
+    "median_s": 0.026354021000000002,
+    "mean_s": 0.025675100200000002,
+    "stddev_s": 0.0020230111321160624,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.31885058293119073,
+    "rss_mb": 34.28125,
+    "stderr": "<unknown>:198: SyntaxWarning: \"\\.\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\.\"? A raw string is also an option.\n<unknown>:79: SyntaxWarning: \"\\d\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\d\"? A raw string is also an option.\n",
+    "stdout_tail": "build/meson/GetZstdLibraryVersion.py\nbuild/meson/InstallSymlink.py\nbuild/meson/tests/valgrindTest.py\nbuild/single_file_libs/combine.py\ncontrib/freestanding_lib/freestanding.py\ncontrib/freestanding_lib/test_freestanding.py\ncontrib/verified/scripts/check_axioms.py\ntests/DEPRECATED-test-zstd-speed.py\ntests/automated_benchmarking.py\ntests/check_size.py\ntests/cli-tests/run.py\ntests/fuzz/fuzz.py\ntests/rateLimiter.py\ntests/test-license.py\ntests/test-zstd-versions.py",
+    "stderr_tail": "<unknown>:198: SyntaxWarning: \"\\.\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\.\"? A raw string is also an option.\n<unknown>:79: SyntaxWarning: \"\\d\" is an invalid escape sequence. Such sequences will not work in the future. Did you mean \"\\\\d\"? A raw string is also an option.",
+    "median_s": 0.40798056250000003,
+    "mean_s": 0.40849947919999996,
+    "stddev_s": 0.02132766558544619,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-python": {
+   "files": 15,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  },
+  "lint-python": {
+   "files": 15,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  }
+ }
+}

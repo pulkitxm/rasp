@@ -1,0 +1,557 @@
+{
+ "category": "scala",
+ "language": "Scala",
+ "stars": 4448,
+ "group": 2,
+ "url": "https://github.com/zio/zio",
+ "commit": "86c9919665c0b4b1c14c54e5bf573d6d63508658",
+ "name": "zio/zio",
+ "languages": {
+  "CSS": 47,
+  "HTML": 12,
+  "Java": 1,
+  "JavaScript": 70,
+  "JSON": 14,
+  "JSX": 45,
+  "Markdown": 466,
+  "MDX": 3,
+  "Nix": 1,
+  "Org": 3,
+  "Python": 2,
+  "Scala": 1067,
+  "Shell": 3,
+  "SQL": 1,
+  "SVG": 203,
+  "Plain Text": 15,
+  "TOML": 1,
+  "TypeScript": 1,
+  "XML": 4
+ },
+ "code_lines": 210007,
+ "has_js": true,
+ "has_py": true,
+ "config_files": {
+  "prettier": [
+   "website/.prettierrc"
+  ]
+ },
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.0856566249858588,
+    "rss_mb": 25.171875,
+    "stderr": "",
+    "stdout_tail": "         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      9:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Every Schedule can produce a Driver \u2014 a stateful, effectful runner that\n         \u2502                                        ^\n\nzio-examples/schedule/src/main/scala/schedule/OutputTransformExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n\nzio-examples/schedule/src/main/scala/schedule/PrimitiveFactoriesExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      7:39  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Concept: Primitive factory methods \u2014 recurs, spaced, exponential, fixed, forever\n         \u2502                                       ^\n     27:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  // forever: unbounded step index \u2014 we limit via the input list\n         \u2502                                   ^\n\nzio-examples/schedule/src/main/scala/schedule/RepeatRetryExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n\nzio-examples/schedule/src/main/scala/schedule/StepContractExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      7:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Concept: The step-function contract \u2014 initial, step, and Decision\n         \u2502                                        ^\n     30:44  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  // recurs(5) emits step indices 0..5 \u2014 show them with run\n         \u2502                                       ^\n\n\u2717 1 error and 2,403 warnings in 382 files \u00b7 2089 fixable with --fix\nChecked 2,164 files in 65ms",
+    "stderr_tail": "",
+    "median_s": 0.036888354,
+    "mean_s": 0.0366057542,
+    "stddev_s": 0.0014473777672619468,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.0219609581399709,
+     "rss_mb": 19.234375,
+     "stderr": "",
+     "stdout_tail": "         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      9:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Every Schedule can produce a Driver \u2014 a stateful, effectful runner that\n         \u2502                                        ^\n\nzio-examples/schedule/src/main/scala/schedule/OutputTransformExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n\nzio-examples/schedule/src/main/scala/schedule/PrimitiveFactoriesExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      7:39  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Concept: Primitive factory methods \u2014 recurs, spaced, exponential, fixed, forever\n         \u2502                                       ^\n     27:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  // forever: unbounded step index \u2014 we limit via the input list\n         \u2502                                   ^\n\nzio-examples/schedule/src/main/scala/schedule/RepeatRetryExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n\nzio-examples/schedule/src/main/scala/schedule/StepContractExample.scala\n      6:36  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Tutorial: Schedule Step by Step \u2014 Retry and Repeat Policies in ZIO\n         \u2502                                    ^\n      7:40  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  * Concept: The step-function contract \u2014 initial, step, and Decision\n         \u2502                                        ^\n     30:44  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  // recurs(5) emits step indices 0..5 \u2014 show them with run\n         \u2502                                       ^\n\n\u2717 1 error and 2,403 warnings in 382 files \u00b7 2089 fixable with --fix\nChecked 2,164 files in 10ms",
+     "stderr_tail": "",
+     "median_s": 0.016494854000000003,
+     "mean_s": 0.016641945800000002,
+     "stddev_s": 0.0010728824262094452,
+     "runs": 10,
+     "prime_s": 0.05121929198503494
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.36325608287006617,
+    "rss_mb": 65.1875,
+    "stderr": "warning: skipped website/static/img/zio-splash/zio-splash.psd: 65 MiB is over the 10 MiB limit\nwarning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored\n",
+    "stdout_tail": "would reformat website/versioned_docs/version-1.0.18/reference/stm/index.md  +8 -11\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/stm.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tarray.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tmap.md  +4 -4\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpromise.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md  +23 -21\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tref.md  +6 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md  +22 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tset.md  +4 -3\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/index.md  +34 -35\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/sink.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/stream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md  +1 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/transducer.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ustream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zsink.md  +12 -13\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zstream.md  +93 -91\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md  +6 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md  +19 -19\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md  +5 -5\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md  +7 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/community.md  +23 -17\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md  +53 -47\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/index.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/articles.md  +13 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/videos.md  +35 -2\nwould reformat website/versions.json  +1 -3\nwould reformat zio-examples/scala-js/index.html  +48 -35\n\u2717 486 files need formatting\nScanned 674 files in 277ms",
+    "stderr_tail": "warning: skipped website/static/img/zio-splash/zio-splash.psd: 65 MiB is over the 10 MiB limit\nwarning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored",
+    "median_s": 0.14376085400000002,
+    "mean_s": 0.1439513335,
+    "stddev_s": 0.004237874101366635,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.14123462489806116,
+     "rss_mb": 64.53125,
+     "stderr": "warning: skipped website/static/img/zio-splash/zio-splash.psd: 65 MiB is over the 10 MiB limit\nwarning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored\n",
+     "stdout_tail": "would reformat website/versioned_docs/version-1.0.18/reference/stm/index.md  +8 -11\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/stm.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tarray.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tmap.md  +4 -4\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpromise.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md  +23 -21\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tref.md  +6 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md  +22 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tset.md  +4 -3\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/index.md  +34 -35\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/sink.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/stream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md  +1 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/transducer.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ustream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zsink.md  +12 -13\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zstream.md  +93 -91\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md  +6 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md  +19 -19\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md  +5 -5\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md  +7 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/community.md  +23 -17\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md  +53 -47\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/index.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/articles.md  +13 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/videos.md  +35 -2\nwould reformat website/versions.json  +1 -3\nwould reformat zio-examples/scala-js/index.html  +48 -35\n\u2717 486 files need formatting\nScanned 674 files in 84ms",
+     "stderr_tail": "warning: skipped website/static/img/zio-splash/zio-splash.psd: 65 MiB is over the 10 MiB limit\nwarning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored",
+     "median_s": 0.1391379795,
+     "mean_s": 0.14134834610000002,
+     "stddev_s": 0.007649002927126784,
+     "runs": 10,
+     "prime_s": 0.16009458317421377
+    }
+   },
+   "prettier": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 4.6318358751013875,
+    "rss_mb": 577.078125,
+    "stderr": "heatsheets.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/videos.md\n[warn] website/versions.json\n[warn] zio-examples/scala-js/index.html\n",
+    "stdout_tail": "Checking formatting...\nError occurred when checking code style in 174 files.",
+    "stderr_tail": "[warn] website/versioned_docs/version-1.0.18/reference/services/random.md\n[warn] website/versioned_docs/version-1.0.18/reference/services/system.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/index.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/stm.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tarray.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tmap.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tpromise.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tqueue.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tref.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tset.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/index.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/sink.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/stream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/transducer.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/ustream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/zsink.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/zstream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/community.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md\n[warn] website/versioned_docs/version-1.0.18/resources/index.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/articles.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/videos.md\n[warn] website/versions.json\n[warn] zio-examples/scala-js/index.html",
+    "median_s": null
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.24327462492510676,
+    "rss_mb": 122.578125,
+    "stderr": "\u2502 + \u2192 );\n    14 14 \u2502   }\n    15 15 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 625.\nChecked 656 files in 95ms. No fixes applied.\nFound 643 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "website/src/theme/Navbar/ColorModeToggle/index.js format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n     1    \u2502 - import\u00b7React\u00b7from\u00b7'react';\n     2    \u2502 - import\u00b7ColorModeToggle\u00b7from\u00b7'@theme-original/Navbar/ColorModeToggle';\n     3    \u2502 - import\u00b7OnboardAgentNavbarButton\u00b7from\u00b7'@site/src/components/ui/OnboardAgentButton/NavbarButton';\n        1 \u2502 + import\u00b7React\u00b7from\u00b7\"react\";\n        2 \u2502 + import\u00b7ColorModeToggle\u00b7from\u00b7\"@theme-original/Navbar/ColorModeToggle\";\n        3 \u2502 + import\u00b7OnboardAgentNavbarButton\u00b7from\u00b7\"@site/src/components/ui/OnboardAgentButton/NavbarButton\";\n     4  4 \u2502   \n     5  5 \u2502   // Render the compact Onboard Agent button just before the light/dark theme\n     6  6 \u2502   // switch \u2014 i.e. between the GitHub link (last right item) and the toggle.\n     7  7 \u2502   export default function ColorModeToggleWrapper(props) {\n     8    \u2502 - \u00b7\u00b7return\u00b7(\n     9    \u2502 - \u00b7\u00b7\u00b7\u00b7<>\n    10    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7<OnboardAgentNavbarButton\u00b7/>\n    11    \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7<ColorModeToggle\u00b7{...props}\u00b7/>\n    12    \u2502 - \u00b7\u00b7\u00b7\u00b7</>\n    13    \u2502 - \u00b7\u00b7);\n        8 \u2502 + \u2192 return\u00b7(\n        9 \u2502 + \u2192 \u2192 <>\n       10 \u2502 + \u2192 \u2192 \u2192 <OnboardAgentNavbarButton\u00b7/>\n       11 \u2502 + \u2192 \u2192 \u2192 <ColorModeToggle\u00b7{...props}\u00b7/>\n       12 \u2502 + \u2192 \u2192 </>\n       13 \u2502 + \u2192 );\n    14 14 \u2502   }\n    15 15 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 625.\nChecked 656 files in 95ms. No fixes applied.\nFound 643 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.204167604,
+    "mean_s": 0.2048347374,
+    "stddev_s": 0.003777696641478543,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.05545737501233816,
+    "rss_mb": 21.328125,
+    "stderr": "",
+    "stdout_tail": "   -         rows.append(line); prev = line\n38 +                 p = a + b - c\n39 +                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)\n40 +                 line[x] = (\n41 +                     line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)\n42 +                 ) & 255\n43 +         rows.append(line)\n44 +         prev = line\n45 |     return w, h, bpp, rows\n46 |\n47 +\n48 | def ink(px, bpp):\n--------------------------------------------------------------------------------\n52 |\n53 +\n54 | w, h, bpp, rows = read_png(sys.argv[1])\n--------------------------------------------------------------------------------\n59 |     for x in range(w):\n   -         if ink(r[x * bpp:(x + 1) * bpp], bpp):\n   -             cols[x] += 1; hit = True\n60 +         if ink(r[x * bpp : (x + 1) * bpp], bpp):\n61 +             cols[x] += 1\n62 +             hit = True\n63 |     if hit:\n   -         y0 = min(y0, y); y1 = max(y1, y)\n64 +         y0 = min(y0, y)\n65 +         y1 = max(y1, y)\n66 | xs = [x for x in range(w) if cols[x]]\n67 | print(\"size\", w, h, \"bpp\", bpp)\n68 | print(\"bbox x\", xs[0], xs[-1], \"y\", y0, y1)\n69 | # column ink counts in the Z/I gap region, to find where to cut the Z for the watermark\n   - print(\"min-ink columns 1300-1600:\", sorted(range(1300, 1600), key=lambda x: cols[x])[:8], [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]])\n70 + print(\n71 +     \"min-ink columns 1300-1600:\",\n72 +     sorted(range(1300, 1600), key=lambda x: cols[x])[:8],\n73 +     [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]],\n74 + )\n   |\n\n2 files would be reformatted, 469 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.035065979,
+    "mean_s": 0.035104154,
+    "stddev_s": 0.0019268496441937441,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.7200944579672068,
+    "rss_mb": 38.046875,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.5457793750000001,
+    "mean_s": 0.5441575834000001,
+    "stddev_s": 0.01165401580258836,
+    "runs": 5
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.511785915819928,
+    "rss_mb": 63.171875,
+    "stderr": "warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\n",
+    "stdout_tail": "website/src/components/ui/OnboardAgentButton/NavbarButton.jsx\n      22:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/ui/OnboardAgentButton/index.jsx\n     13:12  warn   Catch parameter '_' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n     27:12  warn   Catch parameter '_' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n      45:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/visual-effects/CodeBlock.jsx\n    130:21  warn   Empty fallbacks in spreads are unnecessary: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.  oxlint/unicorn/no-useless-fallback-in-spread\n\nwebsite/src/components/visual-effects/effect-node/useEffectMotion.js\n      34:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n      38:7  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/visual-effects/scenarios/DependencyInjectionVisual.jsx\n      8:10  warn   Identifier 'LayerGraphView' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nwebsite/src/components/visual-effects/scenarios/StreamingVisual.jsx\n      6:10  warn   Identifier 'PipelineStages' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nwebsite/static/img/social/src/build_cards.py\n     26:14  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     28:13  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     61:12  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n\nwebsite/static/img/social/src/png_bbox.py\n       2:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001\n      5:12  error  Use a context manager for opening files  ruff/SIM115\n\nwebsite/upgrade-zio-docs.sh\n      35:5  error  Assigning an array to a string! Assign as array, or use * instead of @ to concatenate.  shellcheck/SC2124\n         \u2502  cmd=\"yarn add ${packages[@]}\"\n         \u2502      ^^^^^^^^^^^^^^^^^^^^^^^^^\n      38:6  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  eval $cmd\n         \u2502       ^^^^\n\n\u2717 43 errors and 37 warnings in 27 files \u00b7 4 fixable with --fix\nLinted 599 files in 501ms",
+    "stderr_tail": "warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA",
+    "median_s": 0.35583725000000005,
+    "mean_s": 0.36192176680000004,
+    "stddev_s": 0.030453989699041756,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.16822175006382167,
+     "rss_mb": 61.53125,
+     "stderr": "warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA\n",
+     "stdout_tail": "website/src/components/ui/OnboardAgentButton/NavbarButton.jsx\n      22:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/ui/OnboardAgentButton/index.jsx\n     13:12  warn   Catch parameter '_' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n     27:12  warn   Catch parameter '_' is caught but never used.: Consider handling this error.  oxlint/eslint/no-unused-vars\n      45:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/visual-effects/CodeBlock.jsx\n    130:21  warn   Empty fallbacks in spreads are unnecessary: Spreading falsy values in object literals won't add any unexpected properties, so it's unnecessary to add an empty object as fallback.  oxlint/unicorn/no-useless-fallback-in-spread\n\nwebsite/src/components/visual-effects/effect-node/useEffectMotion.js\n      34:5  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n      38:7  warn   Expected expression to be used: Consider using this expression or removing it  oxlint/eslint/no-unused-expressions\n\nwebsite/src/components/visual-effects/scenarios/DependencyInjectionVisual.jsx\n      8:10  warn   Identifier 'LayerGraphView' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nwebsite/src/components/visual-effects/scenarios/StreamingVisual.jsx\n      6:10  warn   Identifier 'PipelineStages' is imported but never used.: Consider removing this import.  oxlint/eslint/no-unused-vars\n\nwebsite/static/img/social/src/build_cards.py\n     26:14  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     28:13  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     61:12  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n\nwebsite/static/img/social/src/png_bbox.py\n       2:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001\n      5:12  error  Use a context manager for opening files  ruff/SIM115\n\nwebsite/upgrade-zio-docs.sh\n      35:5  error  Assigning an array to a string! Assign as array, or use * instead of @ to concatenate.  shellcheck/SC2124\n         \u2502  cmd=\"yarn add ${packages[@]}\"\n         \u2502      ^^^^^^^^^^^^^^^^^^^^^^^^^\n      38:6  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         \u2502  eval $cmd\n         \u2502       ^^^^\n\n\u2717 43 errors and 37 warnings in 27 files \u00b7 4 fixable with --fix\nLinted 599 files in 156ms",
+     "stderr_tail": "warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA",
+     "median_s": 0.16516502100000002,
+     "mean_s": 0.16493741240000004,
+     "stddev_s": 0.005543493623255746,
+     "runs": 10,
+     "prime_s": 0.3853702920023352
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.7006111671216786,
+    "rss_mb": 286.875,
+    "stderr": "",
+    "stdout_tail": "$RASP_EVAL_CACHE/repos/zio__zio/website/src/theme/Footer/index.js\n  11:20  error  'document' is not defined  no-undef\n  20:27  error  'window' is not defined    no-undef\n  23:5   error  'window' is not defined    no-undef\n  24:5   error  'window' is not defined    no-undef\n  26:7   error  'window' is not defined    no-undef\n  27:7   error  'window' is not defined    no-undef\n  28:18  error  'window' is not defined    no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/tailwind.config.js\n  2:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  2:16  error  'require' is not defined                 no-undef\n  5:1   error  'module' is not defined                  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/api-announcement.test.mjs\n  67:39  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/api-theme.test.mjs\n  299:22  error  'URL' is not defined  no-undef\n  301:32  error  'URL' is not defined  no-undef\n  336:39  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-api.test.mjs\n  27:41  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-categories.test.mjs\n   6:52  error  'URL' is not defined  no-undef\n  63:37  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-index.test.mjs\n   9:41  error  'URL' is not defined  no-undef\n  10:47  error  'URL' is not defined  no-undef\n  11:36  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/reference-index.test.mjs\n  23:34  error  'URL' is not defined                                        no-undef\n  63:3   error  Unexpected newline between object and [ of property access  no-unexpected-multiline\n\n\u2716 238 problems (238 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.642591334,
+    "mean_s": 0.6708180334,
+    "stddev_s": 0.06682303521098819,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.11393599980510771,
+    "rss_mb": 74.765625,
+    "stderr": "",
+    "median_s": 0.095696167,
+    "mean_s": 0.09595784170000002,
+    "stddev_s": 0.005167885954667262,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.04073637491092086,
+    "rss_mb": 19.140625,
+    "stderr": "",
+    "stdout_tail": "   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: Rewrite as a literal\n   |\n60 |     s = height / (y1 - y0)\n   -     return dict(w=(x1 - x0) * s, h=height, img_w=IMG_W * s, img_h=IMG_H * s, left=-x0 * s, top=-y0 * s)\n61 +     return {\"w\": (x1 - x0) * s, \"h\": height, \"img_w\": IMG_W * s, \"img_h\": IMG_H * s, \"left\": -x0 * s, \"top\": -y0 * s}\n62 |\n   |\nnote: This is an unsafe fix and may change runtime behavior\n\nI001 [*] Import block is un-sorted or un-formatted\n --> website/static/img/social/src/png_bbox.py:2:1\n  |\n1 | \"\"\"Find the ink bounding box of an RGBA/RGB PNG (pure Python, no PIL).\"\"\"\n2 | import struct, sys, zlib\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\n3 |\n4 | def read_png(path):\n  |\nhelp: Organize imports\n  |\n1 | \"\"\"Find the ink bounding box of an RGBA/RGB PNG (pure Python, no PIL).\"\"\"\n  - import struct, sys, zlib\n2 + import struct\n3 + import sys\n4 + import zlib\n5 +\n6 |\n  |\n\nSIM115 Use a context manager for opening files\n --> website/static/img/social/src/png_bbox.py:5:12\n  |\n4 | def read_png(path):\n5 |     data = open(path, \"rb\").read()\n  |            ^^^^\n6 |     assert data[:8] == b\"\\x89PNG\\r\\n\\x1a\\n\"\n7 |     pos, idat = 8, b\"\"\n  |\n",
+    "stderr_tail": "",
+    "median_s": 0.0275552085,
+    "mean_s": 0.027771458300000003,
+    "stddev_s": 0.0019199494440802958,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.26449712505564094,
+    "rss_mb": 29.71875,
+    "stderr": "",
+    "stdout_tail": "./website/static/img/social/src/build_cards.py\n./website/static/img/social/src/png_bbox.py",
+    "stderr_tail": "",
+    "median_s": 0.23617947900000003,
+    "mean_s": 0.23493507090000004,
+    "stddev_s": 0.011212423219314014,
+    "runs": 10
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.19267754210159183,
+    "rss_mb": 52.25,
+    "stderr": "warning: website/static/img/zio-splash/zio-splash.psd is 64 MiB, over the 64 MiB that rasp spell reads, so it was not checked\n",
+    "stdout_tail": "      71:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: 1, 2, 3, 4, 5, 6, 7, 8, 9 10\n         \u2502     ^^^^^\n     114:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: Chunk(0, 1, 2), Chunk(3, 4, 5), Chunk(6, 7)\n         \u2502     ^^^^^\n     192:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: Chunk(1,2,2),Chunk(2,1),Chunk(5),Chunk(1,1),Chunk(5),Chunk(1,1,2,1),Chunk(2)\n         \u2502     ^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/ecosystem/community.md\n    412:18  error  `Iz` should be `Is` (fixable)  typos\n         \u2502  import logstage.{IzLogger, LogIO2, LogZIO}\n         \u2502                   ^^\n    426:39  error  `Iz` should be `Is` (fixable)  typos\n         \u2502  ZLayer.succeed(LogZIO.withFiberId(IzLogger()))\n         \u2502                                    ^^\n    581:15  error  `implicits` should be `implicit` (fixable)  typos\n         \u2502  import doobie.implicits.legacy.instant._\n         \u2502                ^^^^^^^^^\n    654:15  error  `implicits` should be `implicit` (fixable)  typos\n         \u2502  import doobie.implicits._\n         \u2502                ^^^^^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/ecosystem/officials.md\n     782:6  error  `Metrcis` should be `Metrics` (fixable)  typos\n         \u2502  [ZIO Metrcis](https://github.com/zio/zio-metrics) is a high-performance, purely-functional library f\n         \u2502       ^^^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/learning/videos.md\n   140:422  error  `TIO` should be `TO` (fixable)  typos\n         \u2502  - [Demystifying Functional Effect Systems, Or Build Your Own (Toy) ZIO](https://www.youtube.com/watc\n\nzio-examples/migrate-from-monix/src/main/scala/migratefrommonix/monix/Step9RunningUnsafely.scala\n      4:34  error  `Implicits` should be `Implicit` (fixable)  typos\n         \u2502  import monix.execution.Scheduler.Implicits.global\n         \u2502                                   ^^^^^^^^^\n\n\u2717 943 errors and 0 warnings in 414 files \u00b7 870 fixable with --fix\nChecked 2,140 files in 180ms",
+    "stderr_tail": "warning: website/static/img/zio-splash/zio-splash.psd is 64 MiB, over the 64 MiB that rasp spell reads, so it was not checked",
+    "median_s": 0.1961465415,
+    "mean_s": 0.19389672090000004,
+    "stddev_s": 0.010328844584990527,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.04600591608323157,
+     "rss_mb": 28.09375,
+     "stderr": "warning: website/static/img/zio-splash/zio-splash.psd is 64 MiB, over the 64 MiB that rasp spell reads, so it was not checked\n",
+     "stdout_tail": "      71:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: 1, 2, 3, 4, 5, 6, 7, 8, 9 10\n         \u2502     ^^^^^\n     114:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: Chunk(0, 1, 2), Chunk(3, 4, 5), Chunk(6, 7)\n         \u2502     ^^^^^\n     192:4  error  `Ouput` should be `Output` (fixable)  typos\n         \u2502  // Ouput: Chunk(1,2,2),Chunk(2,1),Chunk(5),Chunk(1,1),Chunk(5),Chunk(1,1,2,1),Chunk(2)\n         \u2502     ^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/ecosystem/community.md\n    412:18  error  `Iz` should be `Is` (fixable)  typos\n         \u2502  import logstage.{IzLogger, LogIO2, LogZIO}\n         \u2502                   ^^\n    426:39  error  `Iz` should be `Is` (fixable)  typos\n         \u2502  ZLayer.succeed(LogZIO.withFiberId(IzLogger()))\n         \u2502                                    ^^\n    581:15  error  `implicits` should be `implicit` (fixable)  typos\n         \u2502  import doobie.implicits.legacy.instant._\n         \u2502                ^^^^^^^^^\n    654:15  error  `implicits` should be `implicit` (fixable)  typos\n         \u2502  import doobie.implicits._\n         \u2502                ^^^^^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/ecosystem/officials.md\n     782:6  error  `Metrcis` should be `Metrics` (fixable)  typos\n         \u2502  [ZIO Metrcis](https://github.com/zio/zio-metrics) is a high-performance, purely-functional library f\n         \u2502       ^^^^^^^\n\nwebsite/versioned_docs/version-1.0.18/resources/learning/videos.md\n   140:422  error  `TIO` should be `TO` (fixable)  typos\n         \u2502  - [Demystifying Functional Effect Systems, Or Build Your Own (Toy) ZIO](https://www.youtube.com/watc\n\nzio-examples/migrate-from-monix/src/main/scala/migratefrommonix/monix/Step9RunningUnsafely.scala\n      4:34  error  `Implicits` should be `Implicit` (fixable)  typos\n         \u2502  import monix.execution.Scheduler.Implicits.global\n         \u2502                                   ^^^^^^^^^\n\n\u2717 943 errors and 0 warnings in 414 files \u00b7 870 fixable with --fix\nChecked 2,140 files in 32ms",
+     "stderr_tail": "warning: website/static/img/zio-splash/zio-splash.psd is 64 MiB, over the 64 MiB that rasp spell reads, so it was not checked",
+     "median_s": 0.03350916650000001,
+     "mean_s": 0.033968545800000007,
+     "stddev_s": 0.0010788479890940046,
+     "runs": 10,
+     "prime_s": 0.2098856249358505
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.2293784578796476,
+    "rss_mb": 121.046875,
+    "stderr": "",
+    "stdout_tail": "error: `fo` should be `of`, `for`, `do`, `go`, `to`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:221691\n  \u2502\n2 \u2502 \u2026cu,t.easeBack=so,t.easeBackIn=co,t.easeBackInOut=so,t.easeBackOut=fo,t.easeBounce=ao,t.easeBounceIn=function(t){return 1-ao(1-t)},t.ea\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `ba` should be `by`, `be`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:248128\n  \u2502\n2 \u2502 \u2026turn Array.from(t).reverse()},t.rgb=ve,t.ribbon=function(){return ba()},t.ribbonArrow=function(){return ba(_a)},t.rollup=A,t.rollups=f\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `ba` should be `by`, `be`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:248166\n  \u2502\n2 \u2502 \u2026,t.ribbon=function(){return ba()},t.ribbonArrow=function(){return ba(_a)},t.rollup=A,t.rollups=function(t,n,...e){return S(t,Array.fro\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Pn` should be `On`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:254354\n  \u2502\n2 \u2502 \u2026,t.select=Dn,t.selectAll=function(t){return\"string\"==typeof t?new Pn([document.querySelectorAll(t)],[document.documentElement]):new Pn\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Pn` should be `On`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:254420\n  \u2502\n2 \u2502 \u2026Pn([document.querySelectorAll(t)],[document.documentElement]):new Pn([null==t?[]:Et(t)],Cn)},t.selection=zn,t.selector=St,t.selectorAl\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Nd` should be `And`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:259257\n  \u2502\n2 \u2502 \u2026=1,r=null;function i(i){var c=function(t){for(var n,e,r,i,o,a=new Nd(t,0),u=[a];n=u.pop();)if(r=n._.children)for(n.children=new Array(\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Nd` should be `And`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:259379\n  \u2502\n2 \u2502 \u2026n=new Array(o=r.length),i=o-1;i>=0;--i)u.push(e=n.children[i]=new Nd(r[i],i)),e.parent=n;return(a.parent=new Nd(null,0)).children=[a],\u2026\n  \u2570\u2574                                                                   \u2501\u2501\nerror: `Nd` should be `And`\n  \u256d\u25b8 ./website/src/api-theme/vendor/d3/d3.v6.7.0.min.js:2:259422\n  \u2502\n2 \u2502 \u2026sh(e=n.children[i]=new Nd(r[i],i)),e.parent=n;return(a.parent=new Nd(null,0)).children=[a],a}(i);if(c.eachAfter(o),c.parent.m=-c.z,c.e\u2026\n  \u2570\u2574                                                                   \u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.24143735400000002,
+    "mean_s": 0.27094785020000006,
+    "stddev_s": 0.07096558401258202,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.08643329213373363,
+    "rss_mb": 17.03125,
+    "stderr": "",
+    "median_s": 0.07855368800000001,
+    "mean_s": 0.0779908335,
+    "stddev_s": 0.0225007102521353,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.09644174994900823,
+    "rss_mb": 7.734375,
+    "stderr": "",
+    "median_s": 0.071844667,
+    "mean_s": 0.0765796752,
+    "stddev_s": 0.021275824513933582,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05460708308964968,
+    "rss_mb": 19.484375,
+    "stderr": "",
+    "median_s": 0.0419066045,
+    "mean_s": 0.0446099376,
+    "stddev_s": 0.008436388517775313,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0684168329462409,
+    "rss_mb": 11.390625,
+    "stderr": "",
+    "median_s": 0.0354068535,
+    "mean_s": 0.041088029000000005,
+    "stddev_s": 0.01350566534262793,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.08296749996952713,
+    "rss_mb": 27.078125,
+    "stderr": "",
+    "median_s": 0.072494521,
+    "mean_s": 0.0699217626,
+    "stddev_s": 0.008244887795484032,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.10423587495461106,
+    "rss_mb": 13.40625,
+    "stderr": "",
+    "median_s": 0.113022042,
+    "mean_s": 0.1163542544,
+    "stddev_s": 0.02300502798082173,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.16149200010113418,
+    "rss_mb": 49.015625,
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored\n",
+    "stdout_tail": "would reformat website/versioned_docs/version-1.0.18/reference/stm/index.md  +8 -11\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/stm.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tarray.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tmap.md  +4 -4\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpromise.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md  +23 -21\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tref.md  +6 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md  +22 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tset.md  +4 -3\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/index.md  +34 -35\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/sink.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/stream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md  +1 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/transducer.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ustream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zsink.md  +12 -13\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zstream.md  +93 -91\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md  +6 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md  +19 -19\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md  +5 -5\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md  +7 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/community.md  +23 -17\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md  +53 -47\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/index.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/articles.md  +13 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/videos.md  +35 -2\nwould reformat website/versions.json  +1 -3\nwould reformat zio-examples/scala-js/index.html  +48 -35\n\u2717 478 files need formatting\nScanned 666 files in 57ms",
+    "stderr_tail": "warning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored",
+    "median_s": 0.18028133350000003,
+    "mean_s": 0.1791997458,
+    "stddev_s": 0.020275461042703006,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 2,
+    "status": "error",
+    "probe_s": 6.5932740001007915,
+    "rss_mb": 421.0,
+    "stderr": "heatsheets.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/videos.md\n[warn] website/versions.json\n[warn] zio-examples/scala-js/index.html\n",
+    "stdout_tail": "Checking formatting...\nError occurred when checking code style in 174 files.",
+    "stderr_tail": "[warn] website/versioned_docs/version-1.0.18/reference/services/random.md\n[warn] website/versioned_docs/version-1.0.18/reference/services/system.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/index.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/stm.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tarray.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tmap.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tpromise.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tqueue.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tref.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md\n[warn] website/versioned_docs/version-1.0.18/reference/stm/tset.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/index.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/sink.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/stream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/transducer.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/ustream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/zsink.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/zstream.md\n[warn] website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md\n[warn] website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/community.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md\n[warn] website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md\n[warn] website/versioned_docs/version-1.0.18/resources/index.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/articles.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md\n[warn] website/versioned_docs/version-1.0.18/resources/learning/videos.md\n[warn] website/versions.json\n[warn] zio-examples/scala-js/index.html",
+    "median_s": null
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1731707500293851,
+    "rss_mb": 51.734375,
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored\n",
+    "stdout_tail": "would reformat website/versioned_docs/version-1.0.18/reference/services/system.md  +3 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/index.md  +8 -11\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/stm.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tarray.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tmap.md  +4 -4\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpriorityqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tpromise.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tqueue.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/treentrantlock.md  +23 -21\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tref.md  +6 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tsemaphore.md  +22 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/stm/tset.md  +4 -3\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/index.md  +34 -35\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/sink.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/stream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/subscriptionref.md  +1 -2\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/transducer.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ustream.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zsink.md  +12 -13\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/zstream.md  +93 -91\nwould reformat website/versioned_docs/version-1.0.18/reference/stream/ztransducer.md  +6 -7\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentmap.md  +19 -19\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/concurrentset.md  +5 -5\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/countdownlatch.md  +7 -6\nwould reformat website/versioned_docs/version-1.0.18/reference/sync/cyclicbarrier.md  +7 -7\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/community.md  +23 -17\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/compatible.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/officials.md  +53 -47\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/templates.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/ecosystem/tools.md  +2 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/index.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/articles.md  +13 -2\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cheatsheets.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/cookbooks.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/projectsusingzio.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/sampleprojects.md  +1 -1\nwould reformat website/versioned_docs/version-1.0.18/resources/learning/videos.md  +35 -2\nwould reformat website/versions.json  +1 -3\n\u2717 467 files need formatting\nScanned 654 files in 82ms",
+    "stderr_tail": "warning: $RASP_EVAL_CACHE/repos/zio__zio/website: option `plugins` is not supported and was ignored",
+    "median_s": 0.148819875,
+    "mean_s": 0.1504738584,
+    "stddev_s": 0.026283519043692468,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.5491194580681622,
+    "rss_mb": 125.421875,
+    "stderr": "  6 \u2502 + \u2192 }\n    7 7 \u2502   }\n    8 8 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 625.\nChecked 656 files in 180ms. No fixes applied.\nFound 643 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "    143     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"zio-kafka-testkit\"\n    144     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7]\n    145     \u2502 - \u00b7\u00b7\u00b7\u00b7},\n    146     \u2502 - \u00b7\u00b7\u00b7\u00b7\"zio-lambda\":\u00b7{\n    147     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"modules\":\u00b7[\n    148     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"zio-lambda\",\n    149     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"zio-lambda-event\",\n    150     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\"zio-lambda-response\"\n  379 more lines truncated\n  \n\nwebsite/plugins/zio-ecosystem-docusaurus/tsconfig.json format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n    1 1 \u2502   {\n    2   \u2502 - \u00b7\u00b7\"compilerOptions\":\u00b7{\n    3   \u2502 - \u00b7\u00b7\u00b7\u00b7\"esModuleInterop\":\u00b7true,\n    4   \u2502 - \u00b7\u00b7\u00b7\u00b7\"allowSyntheticDefaultImports\":\u00b7true,\n    5   \u2502 - \u00b7\u00b7\u00b7\u00b7\"allowJs\":\u00b7true\n    6   \u2502 - \u00b7\u00b7}\n      2 \u2502 + \u2192 \"compilerOptions\":\u00b7{\n      3 \u2502 + \u2192 \u2192 \"esModuleInterop\":\u00b7true,\n      4 \u2502 + \u2192 \u2192 \"allowSyntheticDefaultImports\":\u00b7true,\n      5 \u2502 + \u2192 \u2192 \"allowJs\":\u00b7true\n      6 \u2502 + \u2192 }\n    7 7 \u2502   }\n    8 8 \u2502   \n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 625.\nChecked 656 files in 180ms. No fixes applied.\nFound 643 errors.\nFound 1 warning.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.2760325,
+    "mean_s": 0.2779961584,
+    "stddev_s": 0.03035653474400393,
+    "runs": 5
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.041868583066388965,
+    "rss_mb": 32.625,
+    "stderr": "",
+    "median_s": 0.034869145500000004,
+    "mean_s": 0.032827358300000005,
+    "stddev_s": 0.003942081875531902,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.8744110828265548,
+    "rss_mb": 281.265625,
+    "stderr": "",
+    "stdout_tail": "$RASP_EVAL_CACHE/repos/zio__zio/website/src/theme/Footer/index.js\n  11:20  error  'document' is not defined  no-undef\n  20:27  error  'window' is not defined    no-undef\n  23:5   error  'window' is not defined    no-undef\n  24:5   error  'window' is not defined    no-undef\n  26:7   error  'window' is not defined    no-undef\n  27:7   error  'window' is not defined    no-undef\n  28:18  error  'window' is not defined    no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/tailwind.config.js\n  2:16  error  A `require()` style import is forbidden  @typescript-eslint/no-require-imports\n  2:16  error  'require' is not defined                 no-undef\n  5:1   error  'module' is not defined                  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/api-announcement.test.mjs\n  67:39  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/api-theme.test.mjs\n  299:22  error  'URL' is not defined  no-undef\n  301:32  error  'URL' is not defined  no-undef\n  336:39  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-api.test.mjs\n  27:41  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-categories.test.mjs\n   6:52  error  'URL' is not defined  no-undef\n  63:37  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/ecosystem-index.test.mjs\n   9:41  error  'URL' is not defined  no-undef\n  10:47  error  'URL' is not defined  no-undef\n  11:36  error  'URL' is not defined  no-undef\n\n$RASP_EVAL_CACHE/repos/zio__zio/website/test/reference-index.test.mjs\n  23:34  error  'URL' is not defined                                        no-undef\n  63:3   error  Unexpected newline between object and [ of property access  no-unexpected-multiline\n\n\u2716 238 problems (238 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.6412700840000001,
+    "mean_s": 0.6442372165999999,
+    "stddev_s": 0.061618908089873234,
+    "runs": 5
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04561375011689961,
+    "rss_mb": 33.765625,
+    "stderr": "",
+    "median_s": 0.0379205,
+    "mean_s": 0.0372034584,
+    "stddev_s": 0.004408403470851782,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.14177883393131196,
+    "rss_mb": 70.6875,
+    "stderr": "",
+    "median_s": 0.0853485,
+    "mean_s": 0.08483459609999999,
+    "stddev_s": 0.003048041539179633,
+    "runs": 10
+   }
+  },
+  "fmt-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.04117108299396932,
+    "rss_mb": 22.765625,
+    "stderr": "",
+    "stdout_tail": "   -         rows.append(line); prev = line\n38 +                 p = a + b - c\n39 +                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)\n40 +                 line[x] = (\n41 +                     line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)\n42 +                 ) & 255\n43 +         rows.append(line)\n44 +         prev = line\n45 |     return w, h, bpp, rows\n46 |\n47 +\n48 | def ink(px, bpp):\n--------------------------------------------------------------------------------\n52 |\n53 +\n54 | w, h, bpp, rows = read_png(sys.argv[1])\n--------------------------------------------------------------------------------\n59 |     for x in range(w):\n   -         if ink(r[x * bpp:(x + 1) * bpp], bpp):\n   -             cols[x] += 1; hit = True\n60 +         if ink(r[x * bpp : (x + 1) * bpp], bpp):\n61 +             cols[x] += 1\n62 +             hit = True\n63 |     if hit:\n   -         y0 = min(y0, y); y1 = max(y1, y)\n64 +         y0 = min(y0, y)\n65 +         y1 = max(y1, y)\n66 | xs = [x for x in range(w) if cols[x]]\n67 | print(\"size\", w, h, \"bpp\", bpp)\n68 | print(\"bbox x\", xs[0], xs[-1], \"y\", y0, y1)\n69 | # column ink counts in the Z/I gap region, to find where to cut the Z for the watermark\n   - print(\"min-ink columns 1300-1600:\", sorted(range(1300, 1600), key=lambda x: cols[x])[:8], [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]])\n70 + print(\n71 +     \"min-ink columns 1300-1600:\",\n72 +     sorted(range(1300, 1600), key=lambda x: cols[x])[:8],\n73 +     [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]],\n74 + )\n   |\n\n2 files would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.029955958500000004,
+    "mean_s": 0.0316056707,
+    "stddev_s": 0.004145065155108502,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.07849529199302197,
+    "rss_mb": 16.8125,
+    "stderr": "",
+    "stdout_tail": "   -         rows.append(line); prev = line\n38 +                 p = a + b - c\n39 +                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)\n40 +                 line[x] = (\n41 +                     line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)\n42 +                 ) & 255\n43 +         rows.append(line)\n44 +         prev = line\n45 |     return w, h, bpp, rows\n46 |\n47 +\n48 | def ink(px, bpp):\n--------------------------------------------------------------------------------\n52 |\n53 +\n54 | w, h, bpp, rows = read_png(sys.argv[1])\n--------------------------------------------------------------------------------\n59 |     for x in range(w):\n   -         if ink(r[x * bpp:(x + 1) * bpp], bpp):\n   -             cols[x] += 1; hit = True\n60 +         if ink(r[x * bpp : (x + 1) * bpp], bpp):\n61 +             cols[x] += 1\n62 +             hit = True\n63 |     if hit:\n   -         y0 = min(y0, y); y1 = max(y1, y)\n64 +         y0 = min(y0, y)\n65 +         y1 = max(y1, y)\n66 | xs = [x for x in range(w) if cols[x]]\n67 | print(\"size\", w, h, \"bpp\", bpp)\n68 | print(\"bbox x\", xs[0], xs[-1], \"y\", y0, y1)\n69 | # column ink counts in the Z/I gap region, to find where to cut the Z for the watermark\n   - print(\"min-ink columns 1300-1600:\", sorted(range(1300, 1600), key=lambda x: cols[x])[:8], [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]])\n70 + print(\n71 +     \"min-ink columns 1300-1600:\",\n72 +     sorted(range(1300, 1600), key=lambda x: cols[x])[:8],\n73 +     [cols[x] for x in sorted(range(1300, 1600), key=lambda x: cols[x])[:8]],\n74 + )\n   |\n\n2 files would be reformatted",
+    "stderr_tail": "",
+    "median_s": 0.018012354,
+    "mean_s": 0.0184681333,
+    "stddev_s": 0.0033441347470826877,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.3216885000001639,
+    "rss_mb": 38.296875,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 0.27975431250000005,
+    "mean_s": 0.2851823584,
+    "stddev_s": 0.01728869228490371,
+    "runs": 10
+   }
+  },
+  "lint-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.02975179092027247,
+    "rss_mb": 23.96875,
+    "stderr": "",
+    "stdout_tail": "website/static/img/social/src/build_cards.py\n     26:14  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     28:13  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n     61:12  error  Unnecessary `dict()` call (rewrite as a literal) (fixable)  ruff/C408\n\nwebsite/static/img/social/src/png_bbox.py\n       2:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001\n      5:12  error  Use a context manager for opening files  ruff/SIM115\n\n\u2717 5 errors and 0 warnings in 2 files \u00b7 4 fixable with --fix\nLinted 2 files in 14ms",
+    "stderr_tail": "",
+    "median_s": 0.022356875000000002,
+    "mean_s": 0.0238187082,
+    "stddev_s": 0.006029657346000863,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.03421558300033212,
+    "rss_mb": 18.109375,
+    "stderr": "",
+    "stdout_tail": "   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nhelp: Rewrite as a literal\n   |\n60 |     s = height / (y1 - y0)\n   -     return dict(w=(x1 - x0) * s, h=height, img_w=IMG_W * s, img_h=IMG_H * s, left=-x0 * s, top=-y0 * s)\n61 +     return {\"w\": (x1 - x0) * s, \"h\": height, \"img_w\": IMG_W * s, \"img_h\": IMG_H * s, \"left\": -x0 * s, \"top\": -y0 * s}\n62 |\n   |\nnote: This is an unsafe fix and may change runtime behavior\n\nI001 [*] Import block is un-sorted or un-formatted\n --> website/static/img/social/src/png_bbox.py:2:1\n  |\n1 | \"\"\"Find the ink bounding box of an RGBA/RGB PNG (pure Python, no PIL).\"\"\"\n2 | import struct, sys, zlib\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\n3 |\n4 | def read_png(path):\n  |\nhelp: Organize imports\n  |\n1 | \"\"\"Find the ink bounding box of an RGBA/RGB PNG (pure Python, no PIL).\"\"\"\n  - import struct, sys, zlib\n2 + import struct\n3 + import sys\n4 + import zlib\n5 +\n6 |\n  |\n\nSIM115 Use a context manager for opening files\n --> website/static/img/social/src/png_bbox.py:5:12\n  |\n4 | def read_png(path):\n5 |     data = open(path, \"rb\").read()\n  |            ^^^^\n6 |     assert data[:8] == b\"\\x89PNG\\r\\n\\x1a\\n\"\n7 |     pos, idat = 8, b\"\"\n  |\n",
+    "stderr_tail": "",
+    "median_s": 0.019471646000000002,
+    "mean_s": 0.019522854100000004,
+    "stddev_s": 0.0005147010570581406,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.20689216698519886,
+    "rss_mb": 29.625,
+    "stderr": "",
+    "stdout_tail": "website/static/img/social/src/build_cards.py\nwebsite/static/img/social/src/png_bbox.py",
+    "stderr_tail": "",
+    "median_s": 0.18046393700000002,
+    "mean_s": 0.18205502890000003,
+    "stddev_s": 0.003929096481913466,
+    "runs": 10
+   }
+  }
+ },
+ "prettier_packages": {
+  "installed": [
+   "prettier-plugin-tailwindcss@0.8.1"
+  ],
+  "failed": {}
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 672,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 657,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 68,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 113,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  },
+  "fmt-python": {
+   "files": 2,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  },
+  "lint-python": {
+   "files": 2,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  }
+ }
+}

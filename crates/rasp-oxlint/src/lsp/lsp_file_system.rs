@@ -40,7 +40,7 @@ impl RuntimeFileSystem for LspFileSystem<'_> {
         }
     }
 
-    fn write_file(&self, _path: &Path, _content: &str) -> Result<(), std::io::Error> {
+    fn write_file(&self, _path: &Path, _read: &str, _content: &str) -> Result<(), std::io::Error> {
         panic!("writing file should not be allowed in Language Server");
     }
 }

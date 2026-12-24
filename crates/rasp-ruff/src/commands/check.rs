@@ -138,10 +138,11 @@ pub(crate) fn check(
             )),
         };
 
+        let unsaved = resolved_file.is_ok() && matches!(fix_mode, flags::FixMode::Apply);
         Some(result.unwrap_or_else(|(path, message)| {
             if let Some(path) = &path {
                 let settings = resolver.resolve(path);
-                if settings.linter.rules.enabled(Rule::IOError) {
+                if unsaved || settings.linter.rules.enabled(Rule::IOError) {
                     let dummy =
                         SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
 

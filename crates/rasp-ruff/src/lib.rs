@@ -29,9 +29,12 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+pub mod notebook;
 mod printer;
 pub mod resolve;
 mod stdin;
+mod unchanged;
+mod unsaved;
 mod version;
 
 #[derive(Copy, Clone)]
@@ -458,7 +461,11 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         )?;
     }
 
+    let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
+        if unsaved {
+            return Ok(ExitStatus::Failure);
+        }
         let max_severity = diagnostics
             .inner
             .iter()

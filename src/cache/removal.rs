@@ -201,7 +201,7 @@ mod tests {
     fn what_a_running_removal_holds_is_left_to_it() {
         let cache = tempfile::tempdir().unwrap();
         let aside = super::Aside::beside(&cache.path().join("tree")).unwrap();
-        std::fs::create_dir(aside.path.join("folder")).unwrap();
+        std::fs::create_dir_all(aside.path.join("folder")).unwrap();
         finish(cache.path(), PATIENTLY).unwrap();
         assert!(aside.path.join("folder").exists());
         let path = aside.path.clone();
