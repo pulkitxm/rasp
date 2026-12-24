@@ -267,6 +267,12 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         result
     }
 
+    pub(super) fn release_stacks(&mut self) {
+        for stack in self.spare_stacks.drain(..) {
+            budget::release(bytes_of(&stack));
+        }
+    }
+
     fn copy_state(&mut self, state: &LineState<'a>) -> LineState<'a> {
         let mut outer = self.spare_stacks.pop().unwrap_or_default();
         let known = bytes_of(&outer);
@@ -310,6 +316,7 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             true,
             &mut penalty,
         ) {
+            budget::reserve(bytes_of(&state.stack.outer) - known);
             self.spare_stacks.push(state.stack.outer);
             return;
         }

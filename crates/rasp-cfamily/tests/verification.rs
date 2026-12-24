@@ -202,3 +202,47 @@ fn qualifiers_stay_on_their_side_of_a_pointer_macro() {
         "#define u32 unsigned\nconst u32 p;",
     );
 }
+
+#[test]
+fn an_else_belongs_to_the_same_if_in_every_branch() {
+    let config = "InsertBraces: true";
+    let start = "if (a)\nif (b) {\nc();\n#ifdef X\n} else {\nd();\n#endif\n}\nelse\ne();\n";
+    differs(
+        config,
+        start,
+        "if (a) {\nif (b) {\nc();\n#ifdef X\n} else {\nd();\n#endif\n}\n} else\ne();\n",
+    );
+    same(
+        config,
+        start,
+        "if (a)\nif (b) {\nc();\n#ifdef X\n} else {\nd();\n#endif\n}\nelse {\ne();\n}\n",
+    );
+}
+
+#[test]
+fn numbers_beside_a_paste_and_of_line_directives_are_compared_as_written() {
+    let config = "IntegerLiteralSeparator: {Decimal: 3}";
+    differs(config, "#define V(x) x##10000", "#define V(x) x##10'000");
+    differs(config, "#line 10000\n", "#line 10'000\n");
+    same(
+        config,
+        "#line 10000\na = 10000;",
+        "#line 10000\na = 10'000;",
+    );
+}
+
+#[test]
+fn comments_beside_parentheses_do_not_hide_a_second_pair() {
+    let config = "RemoveParentheses: MultipleParentheses";
+    same(
+        config,
+        "if (/* a */ ((a)) /* b */) c();",
+        "if (/* a */ (a) /* b */) c();",
+    );
+    same(config, "f(/* a */ (a), b);", "f(/* a */ a, b);");
+    differs(
+        config,
+        "if (/* a */ (a) || b) c();",
+        "if (/* a */ a) || b) c();",
+    );
+}

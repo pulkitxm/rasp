@@ -785,10 +785,22 @@ impl<'a> Source<'a> {
         spelled
     }
 
+    fn joined_words(&self) -> impl Iterator<Item = Range<usize>> {
+        self.definitions.iter().flat_map(|definition| {
+            let body = definition.body.clone();
+            let hashes = body.clone().filter(|&at| self.code(at) == "##");
+            hashes
+                .flat_map(|at| [at.saturating_sub(1), at + 1])
+                .filter(move |at| body.contains(at))
+                .map(|at| at..at + 1)
+        })
+    }
+
     #[must_use]
     pub fn places_to_keep(&self) -> Vec<Range<usize>> {
         let mut ranges = self.ranges(Becomes::Text);
         ranges.extend(self.ranges(Becomes::PartOfAName));
+        ranges.extend(self.joined_words());
         ranges.sort_unstable_by_key(|range| range.start);
         let mut places: Vec<Range<usize>> = Vec::new();
         for range in ranges {
@@ -836,6 +848,10 @@ impl<'a> Source<'a> {
             codes.join(" ")
         };
         let ranges = self.ranges(Becomes::PartOfAName);
-        ranges.into_iter().map(text).collect()
+        ranges
+            .into_iter()
+            .chain(self.joined_words())
+            .map(text)
+            .collect()
     }
 }

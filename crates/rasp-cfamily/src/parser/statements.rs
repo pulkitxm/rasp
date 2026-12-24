@@ -147,7 +147,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             .statements
             .may_be_several(&(start..self.tokens.position()));
         let range = start..self.tokens.position();
-        if (may_be_several || self.ends_inside_a_condition(&range))
+        if (may_be_several
+            || self.ends_inside_a_condition(&range)
+            || self.may_lose_its_else(&range))
             && let Some(tok) = tok.take()
         {
             tok.brace_count.set(0);
@@ -197,6 +199,44 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             }
         }
         depth > 0
+    }
+
+    fn may_lose_its_else(&self, body: &Range<usize>) -> bool {
+        if self.format_tok.is_not(Kind::KwElse) || !self.statements.hold_a_directive(body) {
+            return false;
+        }
+        let mut depth = 0_isize;
+        let mut open: Vec<isize> = Vec::new();
+        let mut starts_a_directive = false;
+        let mut holds_an_if = false;
+        let mut is_split = false;
+        for tok in self.all_tokens.get(body.clone()).unwrap_or_default() {
+            if std::mem::replace(&mut starts_a_directive, tok.is(Kind::Hash)) {
+                match tok.text.get() {
+                    "if" | "ifdef" | "ifndef" => {
+                        is_split |= depth == 0;
+                        open.push(depth);
+                    }
+                    "else" | "elif" | "elifdef" | "elifndef" => {
+                        is_split |= open.last() != Some(&depth);
+                        depth = open.last().copied().unwrap_or(depth);
+                    }
+                    "endif" => is_split |= open.pop() != Some(depth),
+                    _ => {}
+                }
+                continue;
+            }
+            holds_an_if |= tok.is(Kind::KwIf) || tok.is(TT::IfMacro);
+            match tok.text.get() {
+                "{" => depth += 1,
+                "}" => {
+                    depth -= 1;
+                    is_split |= open.last().is_some_and(|before| depth < *before);
+                }
+                _ => {}
+            }
+        }
+        is_split && holds_an_if
     }
 
     fn last_code_line(&self) -> Option<&UnwrappedLine<'a>> {

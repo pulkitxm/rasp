@@ -320,31 +320,33 @@ impl<'a> Source<'a> {
     }
 
     fn ending_a_list(&self) -> FxHashSet<&'a str> {
-        let mut found = FxHashSet::default();
-        loop {
-            let known = found.len();
-            for definition in &self.definitions {
-                let body = definition.body.clone();
-                let ends = body.end.checked_sub(1).filter(|_| !body.is_empty());
-                let ends_a_list = ends.is_none_or(|last| {
-                    let code = self.code(last);
-                    let called = || {
-                        let open = self.partner(last).filter(|_| code == ")")?;
-                        Some(self.code(open.checked_sub(1)?))
-                    };
-                    matches!(code, "," | "{")
-                        || definition.parameter(code).is_some()
-                        || found.contains(code)
-                        || called().is_some_and(|name| found.contains(name))
-                });
-                if ends_a_list {
-                    found.insert(definition.name);
-                }
+        let mut queue = Vec::new();
+        let mut ending_with: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
+        for definition in &self.definitions {
+            let body = definition.body.clone();
+            let Some(last) = body.end.checked_sub(1).filter(|_| !body.is_empty()) else {
+                queue.push(definition.name);
+                continue;
+            };
+            let code = self.code(last);
+            if matches!(code, "," | "{") || definition.parameter(code).is_some() {
+                queue.push(definition.name);
+                continue;
             }
-            if found.len() == known {
-                return found;
+            let called = self
+                .partner(last)
+                .filter(|_| code == ")")
+                .and_then(|open| open.checked_sub(1));
+            let ending = called.map_or(code, |name| self.code(name));
+            ending_with.entry(ending).or_default().push(definition.name);
+        }
+        let mut found = FxHashSet::default();
+        while let Some(name) = queue.pop() {
+            if found.insert(name) {
+                queue.extend(ending_with.get(name).into_iter().flatten());
             }
         }
+        found
     }
 
     #[must_use]

@@ -306,6 +306,10 @@ fn number_without_layout(code: &str) -> String {
     digits
 }
 
+pub fn takes_expressions(directive: &str) -> bool {
+    matches!(directive, "define" | "if" | "elif" | "embed")
+}
+
 fn is_import(word: &str) -> bool {
     matches!(word, "include" | "import" | "include_next")
 }
@@ -331,6 +335,7 @@ struct Directive {
     words: usize,
     defines: bool,
     names_files: bool,
+    keeps_numbers: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -413,6 +418,7 @@ impl<'a> Scan<'a> {
         directive.words += 1;
         if directive.words == 1 {
             directive.defines = code == "define";
+            directive.keeps_numbers = !takes_expressions(code);
             directive.names_files = is_import(code) || code == "embed";
             match code {
                 "if" | "ifdef" | "ifndef" => self.branches.push(self.namespaces.clone()),
@@ -903,7 +909,10 @@ impl Rules<'_> {
             self.push_string(scan, code);
             return;
         }
-        if kind == Kind::NumericConstant && self.numbers {
+        if kind == Kind::NumericConstant
+            && self.numbers
+            && !(scan.directive.is_open && scan.directive.keeps_numbers)
+        {
             let number = number_without_layout(&code);
             scan.items.push(Item::Code(number.into()));
             return;

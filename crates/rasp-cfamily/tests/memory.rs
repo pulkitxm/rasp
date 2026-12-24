@@ -3,6 +3,7 @@
 
 use rasp_cfamily::budget::{Limits, Spent};
 use rasp_cfamily::safe::{Failure, format};
+use std::fmt::Write as _;
 use std::path::Path;
 
 fn most_memory_used() -> u64 {
@@ -55,6 +56,18 @@ fn deep_code_stays_below_the_memory_limit() {
             "{option}: {result:?}"
         );
     }
+    let arguments = "argument_number + another_argument(value, other), ".repeat(30);
+    let mut branches = String::new();
+    for index in 0..60 {
+        let word = if index == 0 { "if" } else { "elif" };
+        let _ = writeln!(
+            branches,
+            "#{word} X == {index}\n  call{index}({arguments}0);"
+        );
+    }
+    let code = format!("void f() {{\n{branches}#endif\n}}\n");
+    let result = format(Path::new("branches.cpp"), &code, limits);
+    assert!(result.is_ok(), "{result:?}");
     let used = most_memory_used();
     assert!(used < 2 * limit, "{used} MiB");
 }

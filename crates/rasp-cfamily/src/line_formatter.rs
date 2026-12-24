@@ -47,6 +47,12 @@ pub struct UnwrappedLineFormatter<'a, 's> {
     needs_penalty: bool,
 }
 
+impl Drop for UnwrappedLineFormatter<'_, '_> {
+    fn drop(&mut self) {
+        self.release_stacks();
+    }
+}
+
 impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
     pub fn new(
         indenter: &'s ContinuationIndenter<'a, 's>,

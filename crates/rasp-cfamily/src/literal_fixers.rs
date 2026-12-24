@@ -11,7 +11,7 @@ use crate::numbers::saturate;
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{FormatStyle, NumericLiteralComponentStyle};
-use crate::verify::{has_line_break, path_in_angles};
+use crate::verify::{has_line_break, path_in_angles, takes_expressions};
 
 const SEPARATOR: u8 = b'\'';
 
@@ -53,6 +53,8 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
     let mut skip = false;
     let mut path = Path::None;
     let mut in_directive = false;
+    let mut starts_a_directive = false;
+    let mut keeps_numbers = false;
     let mut end = 0;
     loop {
         let token = lexer.lex();
@@ -65,8 +67,13 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
             .unwrap_or_default();
         if has_line_break(code.get(end..start).unwrap_or_default()) {
             in_directive = false;
+            keeps_numbers = false;
+        }
+        if std::mem::take(&mut starts_a_directive) {
+            keeps_numbers = !takes_expressions(text);
         }
         end = start + token.len as usize;
+        starts_a_directive = token.kind == Kind::Hash && !in_directive;
         in_directive |= token.kind == Kind::Hash;
         path = match (path, token.kind) {
             (_, Kind::Hash) => Path::Directive,
@@ -88,7 +95,7 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
             } else if is_clang_format_on(text) {
                 skip = false;
             }
-        } else if !skip && token.kind == Kind::NumericConstant {
+        } else if !skip && !keeps_numbers && token.kind == Kind::NumericConstant {
             let number = text
                 .find(|c: char| c.is_ascii_digit() || c == '.')
                 .unwrap_or(0);

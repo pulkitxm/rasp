@@ -2,6 +2,7 @@ mod common;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
+use std::fmt::Write as _;
 
 fn becomes(options: &str, name: &str, code: &str, wanted: &str) {
     let config = format!("BasedOnStyle: LLVM\n{options}");
@@ -259,4 +260,106 @@ fn a_brace_and_its_partner_are_in_the_same_condition() {
         "void f() {\n  if (a)\n    g(1\n#if X\n      ,\n      2\n#endif\n    );\n  e();\n}\n",
         "void f() {\n  if (a) {\n    g(1\n#if X\n      ,\n      2\n#endif\n    );\n  }\n  e();\n}\n",
     );
+}
+
+#[test]
+fn an_else_keeps_its_if_in_every_configuration() {
+    let options = "InsertBraces: true\n";
+    stays(
+        options,
+        "void f() {\n  if (a)\n    if (b) {\n      c();\n#ifdef X\n    } else {\n      d();\n#endif\n    }\n  else\n    e();\n}\n"
+            .replace("  else\n    e();", "  else {\n    e();\n  }")
+            .as_str(),
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "void f() {\n  if (a)\n    if (b) {\n#ifdef X\n      c();\n#endif\n    } else {\n      d();\n    }\n  else\n    e();\n}\n",
+        "void f() {\n  if (a) {\n    if (b) {\n#ifdef X\n      c();\n#endif\n    } else {\n      d();\n    }\n  } else {\n    e();\n  }\n}\n",
+    );
+}
+
+#[test]
+fn a_number_beside_a_paste_stays() {
+    stays(
+        "IntegerLiteralSeparator: {Decimal: 3, Hex: 2}\nNumericLiteralCase: {HexDigit: Upper, Suffix: Upper}\n",
+        "#define V(x) x##10000\n#define H(x) x##_##0xabcdef\n#define L(x) 10000ul##x\n",
+    );
+}
+
+#[test]
+fn numbers_of_directives_without_expressions_stay() {
+    becomes(
+        "IntegerLiteralSeparator: {Decimal: 3}\n",
+        "x.cpp",
+        "#line 10000 \"a.y\"\n#pragma warning(disable : 10000)\n#if A > 10000\nint b = 10000;\n#endif\n",
+        "#line 10000 \"a.y\"\n#pragma warning(disable : 10000)\n#if A > 10'000\nint b = 10'000;\n#endif\n",
+    );
+}
+
+#[test]
+fn a_long_chain_of_macros_is_read_in_one_pass() {
+    let count = 40_000;
+    let mut code = String::new();
+    for index in 0..count {
+        let _ = writeln!(code, "#define A{index} A{}", index + 1);
+    }
+    let _ = write!(code, "#define A{count}\nenum E {{ B A0 }};\n");
+    let strings = typed_arena::Arena::new();
+    let style = rasp_cfamily::presets::llvm_style(rasp_cfamily::style::LanguageKind::Cpp);
+    let lang = rasp_cfamily::kinds::LangOpts::new(&style);
+    let started = std::time::Instant::now();
+    let source = rasp_cfamily::macros::Source::read(&code, lang, &strings);
+    assert!(source.names().ends_a_list("A0"));
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_semicolon_after_a_type_behind_a_macro_stays() {
+    let options = "RemoveSemicolon: true\n";
+    let body = "{\n  int a;\n  int b;\n};\nEND(Foo, 8);\n";
+    for start in [
+        "ALIGNED16(struct) Foo",
+        "STRUCT(4) Vec3 FINAL",
+        "ALIGNED16(class)\nFoo",
+        "ALIGNED16(class)\nFoo : public Bar",
+    ] {
+        stays(options, &format!("{start} {body}"));
+    }
+    becomes(
+        options,
+        "x.cpp",
+        "void f() {\n  g();\n  h();\n};\n",
+        "void f() {\n  g();\n  h();\n}\n",
+    );
+}
+
+#[test]
+fn an_included_list_of_values_gets_no_comma_before_it() {
+    stays(
+        "EnumTrailingComma: Insert\n",
+        "enum A {\n  a\n#include \"list.def\"\n};\n",
+    );
+}
+
+#[test]
+fn braces_stay_when_one_of_them_is_not_formatted() {
+    stays(
+        "RemoveBracesLLVM: true\n",
+        "void f() {\n  if (a) {\n    b(); // clang-format off\n  }\n  c();\n}\n",
+    );
+}
+
+#[test]
+fn parentheses_stay_when_another_branch_needs_them() {
+    let code = "#if A\nint a;\n#else\nint b;\n#endif\nvoid f() {\n  if ((a && b)\n#if X\n      || c\n#endif\n  )\n    d();\n  if (\n#if X\n      c ||\n#endif\n      (a && b))\n    d();\n}\n";
+    for style in ["ReturnStatement", "MultipleParentheses"] {
+        stays(&format!("RemoveParentheses: {style}\n"), code);
+        becomes(
+            &format!("RemoveParentheses: {style}\n"),
+            "x.cpp",
+            "void f() {\n  if (/* a */ ((a)) /* b */)\n    d();\n}\n",
+            "void f() {\n  if (/* a */ a /* b */)\n    d();\n}\n",
+        );
+    }
 }

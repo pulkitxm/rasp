@@ -212,6 +212,9 @@ fn remove_braces(lines: &[Line<'_>], result: &mut Replacements) {
             if !tok.optional.get() || tok.is_none_of((Kind::LBrace, Kind::RBrace)) {
                 continue;
             }
+            if tok.matching().is_some_and(|other| other.finalized.get()) {
+                continue;
+            }
             let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
             replace_token(tok, next, result, "");
         }
@@ -267,27 +270,52 @@ pub struct EnumTrailingCommaEditor<'n> {
 impl Analyzer for EnumTrailingCommaEditor<'_> {
     fn analyze<'a>(
         &mut self,
-        _context: &Context<'a, '_>,
+        context: &Context<'a, '_>,
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32) {
         let mut result = Replacements::default();
-        edit_enum_trailing_comma(style.enum_trailing_comma, self.names, lines, &mut result);
+        let code = context.env.code;
+        edit_enum_trailing_comma(
+            style.enum_trailing_comma,
+            self.names,
+            code,
+            lines,
+            &mut result,
+        );
         (result, 0)
     }
 }
 
+fn follows_parameters(tok: Tok<'_>) -> bool {
+    matches!(
+        tok.text.get(),
+        "const" | "volatile" | "noexcept" | "override" | "final"
+    )
+}
+
 pub fn starts_with_a_macro(l_brace: Tok<'_>) -> bool {
-    let Some(name) = l_brace.previous_non_comment().and_then(called_name) else {
+    let mut before = std::iter::successors(l_brace.prev(), |tok| tok.prev()).peekable();
+    if before.peek().is_some() && !before.any(|tok| tok.is(Kind::LParen)) {
+        return true;
+    }
+    let mut last = l_brace.previous_non_comment();
+    let mut is_named = false;
+    while let Some(word) = last.filter(|tok| tok.is(Kind::Identifier) || follows_parameters(tok)) {
+        is_named |= !follows_parameters(word) && !names_a_macro(word.text.get());
+        last = word.previous_non_comment();
+    }
+    let Some(name) = last.and_then(called_name) else {
         return false;
     };
     names_a_macro(name.text.get())
-        && !follows_a_result_type(
-            std::iter::successors(name.previous_non_comment(), |tok| {
-                tok.previous_non_comment()
-            })
-            .map(|tok| Some(tok.text.get()).filter(|code| !code.contains('"'))),
-        )
+        && (is_named
+            || !follows_a_result_type(
+                std::iter::successors(name.previous_non_comment(), |tok| {
+                    tok.previous_non_comment()
+                })
+                .map(|tok| Some(tok.text.get()).filter(|code| !code.contains('"'))),
+            ))
 }
 
 fn called_name(last: Tok<'_>) -> Option<Tok<'_>> {
@@ -321,16 +349,26 @@ fn ends_with_a_list_macro(last: Tok<'_>, names: &Names<'_>) -> bool {
     })
 }
 
+fn includes_a_file(gap: &str) -> bool {
+    gap.lines()
+        .filter_map(|line| line.trim_start().strip_prefix('#'))
+        .any(|directive| {
+            let word = directive.trim_start();
+            word.starts_with("include") || word.starts_with("import")
+        })
+}
+
 fn edit_enum_trailing_comma(
     style: EnumTrailingCommaStyle,
     names: &Names<'_>,
+    code: &str,
     lines: &[Line<'_>],
     result: &mut Replacements,
 ) {
     let mut in_enum_braces = false;
     let mut before_r_brace: Option<Tok<'_>> = None;
     for line in lines {
-        edit_enum_trailing_comma(style, names, &line.children.borrow(), result);
+        edit_enum_trailing_comma(style, names, code, &line.children.borrow(), result);
         for tok in unfinalized(line) {
             if tok.is_not(TT::EnumRBrace) {
                 if tok.is(TT::EnumLBrace) {
@@ -346,6 +384,11 @@ fn edit_enum_trailing_comma(
             else {
                 continue;
             };
+            let gap = before.end_loc() as usize..tok.loc.get() as usize;
+            if includes_a_file(code.get(gap).unwrap_or_default()) {
+                before_r_brace = None;
+                continue;
+            }
             if before.is(Kind::Comma) {
                 if style == EnumTrailingCommaStyle::Remove {
                     replace_token(before, before.nxt(), result, "");

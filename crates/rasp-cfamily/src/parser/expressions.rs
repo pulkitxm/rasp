@@ -288,6 +288,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         let l_paren = self.format_tok;
         let previous = l_paren.prev();
+        let opens_at = self.tokens.position();
         let mut seen_comma = false;
         let mut seen_equal = false;
         let mut might_be_fold_expr = false;
@@ -331,6 +332,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                     self.is_in_a_declaration = is_argument_of_a_declaration;
                     self.is_in_a_call = is_in_a_call;
                     let holds_a_comma = std::mem::replace(&mut self.saw_a_comma, saw_a_comma);
+                    let closes_at = self.tokens.position();
                     self.next_token();
                     if let Some(previous) = previous {
                         self.finish_parens(&ParenContext {
@@ -342,6 +344,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                                 || seen_comma
                                 || in_macro_call
                                 || may_declare
+                                || self.has_other_code_beside(previous, opens_at, closes_at)
                                 || is_in_a_call && holds_a_comma,
                             seen_equal,
                         });
@@ -401,6 +404,20 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                 return seen_equal;
             }
         }
+    }
+
+    fn has_other_code_beside(&self, previous: Tok<'a>, opens_at: usize, closes_at: usize) -> bool {
+        if self.style.remove_parentheses == RemoveParenthesesStyle::Leave {
+            return false;
+        }
+        let is_code = |tok: &&Tok<'a>| tok.is_not(Kind::Comment);
+        let tokens = |range| self.all_tokens.get(range).unwrap_or_default();
+        let before = tokens(0..opens_at).iter().rev().find(is_code);
+        let after = tokens(closes_at + 1..self.all_tokens.len())
+            .iter()
+            .find(is_code);
+        before.is_some_and(|tok| !tok.same(previous))
+            || after.is_some_and(|tok| !tok.same(self.format_tok))
     }
 
     fn finish_parens(&self, context: &ParenContext<'a>) {

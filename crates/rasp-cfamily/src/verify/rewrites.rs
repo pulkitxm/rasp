@@ -27,14 +27,92 @@ pub(super) fn difference<'a>(
         if braces_in_conditions(&left) != braces_in_conditions(&right) {
             return Some("a brace and its partner are not in the same `#if`".to_owned());
         }
-        return compared(&without_braces(&left), &without_braces(&right)).or_else(|| {
-            match (braced(style, &left, names), braced(style, &right, names)) {
-                (Some(left), Some(right)) => compared(&left, &right),
-                _ => Some("the braces are nested too deep".to_owned()),
-            }
-        });
+        let same_statements = |left: &[Item<'a>], right: &[Item<'a>]| match (
+            braced(style, left, names),
+            braced(style, right, names),
+        ) {
+            (Some(left), Some(right)) => compared(&left, &right),
+            _ => Some("the braces are nested too deep".to_owned()),
+        };
+        return compared(&without_braces(&left), &without_braces(&right))
+            .or_else(|| same_statements(&left, &right))
+            .or_else(|| {
+                if left == right {
+                    return None;
+                }
+                (0..branches(&left)).find_map(|branch| {
+                    same_statements(&in_branch(&left, branch), &in_branch(&right, branch))
+                })
+            });
     }
     compared(&left, &right)
+}
+
+const MOST_BRANCHES: usize = 8;
+
+fn starts_a_branch(code: &str) -> bool {
+    matches!(code, "else" | "elif" | "elifdef" | "elifndef")
+}
+
+fn conditions<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = (usize, &'i str)> {
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.is("#"))
+        .filter_map(|(at, _)| Some((at, code_at(items, at + 1)?)))
+        .filter(|(_, code)| {
+            matches!(*code, "if" | "ifdef" | "ifndef" | "endif") || starts_a_branch(code)
+        })
+}
+
+fn branches(items: &[Item<'_>]) -> usize {
+    let mut open = Vec::new();
+    let mut most = 0;
+    for (_, code) in conditions(items) {
+        if starts_a_branch(code) {
+            if let Some(count) = open.last_mut() {
+                *count += 1;
+            }
+        } else if code == "endif" {
+            open.pop();
+        } else {
+            open.push(1_usize);
+        }
+        most = most.max(open.last().map_or(0, |count| count + 1));
+    }
+    most.min(MOST_BRANCHES)
+}
+
+fn in_branch<'a>(items: &[Item<'a>], branch: usize) -> Vec<Item<'a>> {
+    let mut picked = vec_for(items.len());
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut from = 0;
+    for (at, code) in conditions(items) {
+        if open.iter().all(|(_, is_picked)| *is_picked) {
+            picked.extend_from_slice(items.get(from..at).unwrap_or_default());
+        }
+        match code {
+            "endif" => {
+                open.pop();
+            }
+            _ if starts_a_branch(code) => {
+                if let Some((index, is_picked)) = open.last_mut() {
+                    *index += 1;
+                    *is_picked = *index == branch || code == "else" && *index < branch;
+                }
+            }
+            _ => open.push((0, branch == 0)),
+        }
+        let end = items
+            .iter()
+            .skip(at)
+            .position(|item| *item == Item::DirectiveEnd);
+        from = end.map_or(items.len(), |length| at + length + 1);
+    }
+    if open.iter().all(|(_, is_picked)| *is_picked) {
+        picked.extend_from_slice(items.get(from..).unwrap_or_default());
+    }
+    picked
 }
 
 fn braces_in_conditions(items: &[Item<'_>]) -> Vec<isize> {
@@ -384,9 +462,15 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         {
             continue;
         }
-        let is_in_parentheses = code_before(&items, open) == Some("(");
-        let is_inside_a_type = is_in_parentheses
-            && code_before(&items, open - 1).is_some_and(|name| {
+        let is_code = |index: &usize| !matches!(items.get(*index), Some(Item::Comment(_)));
+        let outer = (0..open)
+            .rev()
+            .find(is_code)
+            .filter(|&outer| is_at(&items, outer, "("));
+        let next = (close + 1..items.len()).find(is_code);
+        let is_inside_a_type = outer
+            .and_then(|outer| code_before(&items, outer))
+            .is_some_and(|name| {
                 matches!(
                     name,
                     "decltype"
@@ -402,20 +486,15 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
             continue;
         }
         let is_doubled =
-            is_in_parentheses && partners.get(open - 1).copied().flatten() == Some(close + 1);
+            next.is_some() && outer.is_some_and(|outer| partner(&partners, outer) == next);
         let is_returned = returns
             && matches!(before, Some("return" | "co_return"))
-            && items
-                .iter()
-                .skip(close + 1)
-                .find(|next| !matches!(next, Item::Comment(_)))
-                .is_some_and(|next| next.is(";"))
+            && next.is_some_and(|next| is_at(&items, next, ";"))
             && !content.is_empty()
             && !is_deduced(&deduced, &lambdas, open);
         let is_argument = matches!(before, Some("(" | ","))
-            && items
-                .get(close + 1)
-                .and_then(Item::code)
+            && next
+                .and_then(|next| code_at(&items, next))
                 .is_some_and(|next| matches!(next, ")" | "," | "}"))
             && !(holds_an_angle(content.iter().filter_map(Item::code))
                 && is_in_angles(codes_backwards(up_to(&items, open))));
