@@ -22,6 +22,7 @@ use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use walk::Walk;
+pub(crate) use walk::on_walkers;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",

@@ -629,8 +629,10 @@ impl Tree {
     }
 
     pub(crate) fn prepare<P: AsRef<Path> + Sync>(&self, dirs: &[P]) {
-        dirs.par_iter()
-            .for_each(|dir| drop(self.home(dir.as_ref())));
+        crate::engine::on_walkers(|| {
+            dirs.par_iter()
+                .for_each(|dir| drop(self.home(dir.as_ref())));
+        });
     }
 
     fn skips(&self, dir: &Path, file: &Path, above: Option<&Home>) -> bool {
@@ -688,13 +690,14 @@ impl Tree {
         let runs: Vec<&[PathBuf]> = files
             .chunk_by(|a, b| a.parent().map(Path::as_os_str) == b.parent().map(Path::as_os_str))
             .collect();
-        let homes: Vec<(usize, Result<Arc<Home>>)> = runs
-            .par_iter()
-            .map(|run| {
-                let dir = run.first().and_then(|file| file.parent());
-                (run.len(), self.home(dir.unwrap_or(&self.root)))
-            })
-            .collect();
+        let homes: Vec<(usize, Result<Arc<Home>>)> = crate::engine::on_walkers(|| {
+            runs.par_iter()
+                .map(|run| {
+                    let dir = run.first().and_then(|file| file.parent());
+                    (run.len(), self.home(dir.unwrap_or(&self.root)))
+                })
+                .collect()
+        });
         let mut groups: Vec<Group> = Vec::new();
         let mut files = files.into_iter();
         for (count, home) in homes {

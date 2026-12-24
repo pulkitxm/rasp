@@ -51,6 +51,13 @@ static WALKERS: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
         .ok()
 });
 
+pub(crate) fn on_walkers<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    match &*WALKERS {
+        Some(walkers) => walkers.install(work),
+        None => work(),
+    }
+}
+
 #[derive(Debug)]
 struct Layer {
     up: Option<Arc<Self>>,
