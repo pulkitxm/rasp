@@ -42,21 +42,28 @@ module SourceOnly
 
   module Parse
     def investigate(source, **places)
-      if places.fetch(:original, source).equal?(source) && !source.valid_syntax?
-        problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
-        place = "line #{problem.location.line}: #{problem.message}" if problem
-        problem = place || source.parser_error&.message || 'the file does not parse'
-        version = "Ruby #{source.ruby_version}#{other_encoding(source.raw_source)}"
-        SourceOnly.unparsed ||= "#{problem} (read as #{version})"
-      end
+      SourceOnly.unparsed ||= refusal(source) if places.fetch(:original, source).equal?(source)
       super
     end
 
     private
 
-    def other_encoding(text)
-      named = Parser::Source::Buffer.recognize_encoding(text.b)
-      " in UTF-8, not in #{named}" unless [nil, Encoding::UTF_8].include?(named)
+    def refusal(source)
+      named = named_encoding(source.raw_source)
+      other = named && ![Encoding::UTF_8, Encoding::UTF_8_MAC].include?(named)
+      return "the file names the encoding #{named}, and rasp formats only UTF-8" if other && !source.raw_source.ascii_only?
+      return if source.valid_syntax?
+
+      problem = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = "line #{problem.location.line}: #{problem.message}" if problem
+      problem = place || source.parser_error&.message || 'the file does not parse'
+      version = "Ruby #{source.ruby_version}"
+      version += " in UTF-8, not in #{named}" if other && named != Encoding::BINARY
+      "#{problem} (read as #{version})"
+    end
+
+    def named_encoding(text)
+      Parser::Source::Buffer.recognize_encoding(text.b)
     rescue ArgumentError
       nil
     end
