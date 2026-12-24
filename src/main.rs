@@ -102,14 +102,15 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    let ended = cli::run();
+    let ran = cli::run();
     child::wait_while_stopping();
-    match ended {
+    write::name_left_texts();
+    match ran {
         Ok(code) => {
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

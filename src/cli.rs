@@ -2678,7 +2678,7 @@ fn native_report(
     }
     let dry = flags.dry();
     let mode = fmt::Mode {
-        saves: (!dry).then(crate::write::writers),
+        saves: (!dry).then(crate::write::formatted),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,

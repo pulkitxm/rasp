@@ -360,12 +360,13 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
-    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy())
+        || sql::keeps_code(path, before, formatted, after).unwrap_or(false)
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str, _: &str) -> bool {
     true
 }
 
@@ -733,16 +734,8 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let lines: Vec<&str> = stderr
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        reason(output)
-    } else {
-        message::message(&lines.join("\n"))
-    }
+    message::message_from(&String::from_utf8_lossy(&output.stderr), marker)
+        .unwrap_or_else(|| reason(output))
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -1006,14 +999,22 @@ fn write_fixes(
             .append(&mut item.fixes);
     }
     let writers = crate::write::writers();
+    let mut unsaved = Vec::new();
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let Ok(text) = std::fs::read_to_string(&absolute) else {
-            continue;
+        let text = match std::fs::read_to_string(&absolute) {
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::InvalidData {
+                    unsaved.push((absolute, error));
+                }
+                continue;
+            }
+            Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            unsaved.push((absolute, crate::write::changed()));
             continue;
         }
         let count = fixes.len();
@@ -1024,10 +1025,12 @@ fn write_fixes(
             _ = counts.insert(absolute, count);
         }
     }
-    for failed in writers.finish() {
-        _ = counts.remove(&failed.path);
-        let unsaved = engine::Unsaved::new(&failed.path, failed.error);
-        unfixed.extend(linter(&failed.path).map(|tool| (tool, unsaved.into())));
+    let failed = writers.finish().into_iter();
+    unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
+    for (path, error) in unsaved {
+        _ = counts.remove(&path);
+        let unsaved = engine::Unsaved::new(&path, error);
+        unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
     outcome.files_fixed += counts.len();
     outcome.fixes_applied += counts.values().sum::<usize>();

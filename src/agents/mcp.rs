@@ -461,7 +461,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             }
         };
         if !dry_run {
-            crate::write::replace(&path, &after)
+            crate::write::update(&path, &before, &after)
                 .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
         }
         let diff = similar::TextDiff::from_lines(&before, &after)

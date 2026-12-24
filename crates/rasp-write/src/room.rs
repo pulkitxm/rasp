@@ -139,10 +139,17 @@ pub(crate) fn sweep(folder: &Path) {
 }
 
 fn clear(rooms: &Path) {
+    let is_folder = std::fs::symlink_metadata(rooms).is_ok_and(|found| found.is_dir());
     let Ok(found) = std::fs::read_dir(rooms) else {
         return;
     };
-    for room in found.flatten().map(|entry| entry.path()) {
+    if !is_folder {
+        return;
+    }
+    let rooms = found
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    for room in rooms.map(|entry| entry.path()) {
         match OpenOptions::new().write(true).open(room.join(LOCK)) {
             Ok(lock) if lock.try_lock().is_ok() => discard(&room, Some(lock)),
             Err(error)
@@ -157,19 +164,7 @@ fn clear(rooms: &Path) {
 }
 
 fn discard(room: &Path, lock: Option<File>) {
-    let stuck = std::fs::read_dir(room)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_name() != LOCK)
-        .filter(|entry| {
-            let path = entry.path();
-            std::fs::remove_dir_all(&path)
-                .or_else(|_| std::fs::remove_file(&path))
-                .is_err_and(|error| error.kind() != io::ErrorKind::NotFound)
-        })
-        .count();
-    if stuck == 0 {
+    if empty(room) {
         drop(std::fs::remove_file(room.join(LOCK)));
     }
     drop(lock);
@@ -177,4 +172,26 @@ fn discard(room: &Path, lock: Option<File>) {
     if let Some(rooms) = room.parent() {
         drop(std::fs::remove_dir(rooms));
     }
+}
+
+fn empty(folder: &Path) -> bool {
+    let mut kept = 0;
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (name, path) = (entry.file_name(), entry.path());
+        let removed = if name == LOCK {
+            continue;
+        } else if crate::is_staged(&name) {
+            crate::leftover::settle(&path)
+        } else {
+            entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && empty(&path)
+                && is_removed(std::fs::remove_dir(path))
+        };
+        kept += usize::from(!removed);
+    }
+    kept == 0
+}
+
+fn is_removed(removed: io::Result<()>) -> bool {
+    removed.map_or_else(|error| error.kind() == io::ErrorKind::NotFound, |()| true)
 }
