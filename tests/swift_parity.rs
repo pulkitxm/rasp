@@ -758,12 +758,14 @@ fn fmt_keeps_the_shebang_line_of_a_script() {
 
 #[derive(serde::Deserialize)]
 struct Group {
+    #[cfg(target_os = "linux")]
     config: String,
     examples: Vec<Example>,
 }
 
 #[derive(serde::Deserialize)]
 struct Example {
+    #[cfg(target_os = "linux")]
     path: String,
     source: String,
 }
