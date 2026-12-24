@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
@@ -130,6 +131,38 @@ impl Seen {
     }
 }
 
+#[derive(Default)]
+struct Entered {
+    folder: PathBuf,
+    is_locked: bool,
+}
+
+impl Entered {
+    fn check(&mut self, seen: &mut Seen) -> Option<ignore::Error> {
+        if !matches!(seen.what, What::File(Kind::File)) {
+            return None;
+        }
+        let folder = seen.path.parent()?;
+        let mut denied = None;
+        if self.folder != folder {
+            folder.clone_into(&mut self.folder);
+            denied = seen
+                .path
+                .symlink_metadata()
+                .err()
+                .filter(|error| error.kind() == ErrorKind::PermissionDenied);
+            self.is_locked = denied.is_some();
+        }
+        if self.is_locked {
+            seen.what = What::File(Kind::Unknown);
+        }
+        denied.map(|error| ignore::Error::WithPath {
+            path: self.folder.clone(),
+            err: Box::new(ignore::Error::Io(error)),
+        })
+    }
+}
+
 #[cfg(windows)]
 fn is_hidden(entry: &DirEntry) -> bool {
     use std::os::windows::fs::MetadataExt as _;
@@ -202,12 +235,20 @@ impl Tree {
         });
         builder.build_parallel().run(|| {
             let send = send.clone();
-            Box::new(
-                move |entry| match send.send(entry.map(|entry| Seen::of(&entry))) {
+            let mut folder = Entered::default();
+            Box::new(move |entry| {
+                let mut seen = entry.map(|entry| Seen::of(&entry));
+                if let Ok(seen) = &mut seen
+                    && let Some(error) = folder.check(seen)
+                    && send.send(Err(error)).is_err()
+                {
+                    return WalkState::Quit;
+                }
+                match send.send(seen) {
                     Ok(()) => WalkState::Continue,
                     Err(_) => WalkState::Quit,
-                },
-            )
+                }
+            })
         });
         drop(send);
         drop(builder);

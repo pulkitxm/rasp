@@ -235,6 +235,8 @@ fn a_result_that_depends_on_something_unseen_is_never_kept() {
             "PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\"",
             "SYSTEM",
         ),
+        with("").replace("-//Checkstyle//DTD", "-//acme//checks"),
+        with("").replace("https://checkstyle.org/dtds/", ""),
         "<module".to_owned(),
     ] {
         project.write("project/checkstyle.xml", &config);
@@ -244,6 +246,7 @@ fn a_result_that_depends_on_something_unseen_is_never_kept() {
     assert!(is_kept(&project, &[]));
     for quiet in [
         "<!DOCTYPE s [<!ENTITY rest SYSTEM \"rest.xml\">]><s>&rest;</s>",
+        r#"<!DOCTYPE s PUBLIC "-//acme//checks" "quiet.dtd"><s>&rest;</s>"#,
         r#"<suppress-xpath query="//IDENT[doc-available ('x.xml')]"/>"#,
         r#"<suppress-xpath query="//IDENT[environment-variable('X')]"/>"#,
         r#"<suppress-xpath query="let $f := doc#1 return $f('x.xml')"/>"#,
