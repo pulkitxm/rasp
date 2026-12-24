@@ -51,12 +51,12 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.yaml", "outdented_quotes"),
 ];
 
-const PAST_A_LIMIT: &[(&str, &str)] = &[
-    ("a.md", "open_directives"),
-    ("a.md", "tag_lines_below_definitions"),
-    ("a.md", "tag_lines_below_lists"),
-    ("a.md", "tag_lines_below_open_titles"),
-    ("a.md", "tag_lines_below_quotes"),
+const PAST_A_LIMIT: &[(&str, &str, usize)] = &[
+    ("a.md", "open_directives", STEP),
+    ("a.md", "tag_lines_below_definitions", STEP * STEP),
+    ("a.md", "tag_lines_below_lists", STEP * STEP),
+    ("a.md", "tag_lines_below_open_titles", STEP * STEP),
+    ("a.md", "tag_lines_below_quotes", STEP * STEP),
 ];
 
 const CHECKED: &[(&str, &str)] = &[
@@ -139,11 +139,11 @@ fn count(log: &Path) -> Option<u64> {
 }
 
 fn steep(rasp: &OsStr, case: &Case, args: &[&str]) -> Option<String> {
-    let smallest = if PAST_A_LIMIT.contains(&(case.file, case.name)) {
-        SMALL * STEP
-    } else {
-        SMALL
-    };
+    let times_larger = PAST_A_LIMIT
+        .iter()
+        .find(|(file, name, _)| (*file, *name) == (case.file, case.name))
+        .map_or(1, |(_, _, times)| *times);
+    let smallest = SMALL * times_larger;
     let [small, middle, large] = [smallest, smallest * STEP, smallest * STEP * STEP]
         .map(|bytes| instructions(rasp, &[(case.file.to_owned(), case.text(bytes))], args));
     let first = middle.saturating_sub(small).max(SMALLEST_FIRST_STEP);
