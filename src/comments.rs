@@ -19,9 +19,18 @@ struct Syntax {
     nested: bool,
     quotes: &'static [u8],
     hash_needs_space: bool,
-    triple_quotes: bool,
+    literals: Literals,
     escapes_outside_strings: bool,
     javascript: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Literals {
+    Plain,
+    Python,
+    Java,
+    Kotlin,
+    Swift,
 }
 
 #[derive(Debug, Default)]
@@ -74,7 +83,7 @@ const CLIKE: Syntax = Syntax {
     nested: false,
     quotes: b"\"'`",
     hash_needs_space: false,
-    triple_quotes: false,
+    literals: Literals::Plain,
     escapes_outside_strings: true,
     javascript: false,
 };
@@ -100,6 +109,12 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: matches!(lang, Lang::Rust | Lang::Swift | Lang::Kotlin),
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
                 javascript: lang.is_js_family(),
+                literals: match lang {
+                    Lang::Java => Literals::Java,
+                    Lang::Kotlin => Literals::Kotlin,
+                    Lang::Swift => Literals::Swift,
+                    _ => Literals::Plain,
+                },
                 ..CLIKE
             },
             rust,
@@ -113,7 +128,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"\"'",
                 hash_needs_space: true,
-                triple_quotes: false,
+                literals: Literals::Plain,
                 escapes_outside_strings: false,
                 javascript: false,
             },
@@ -128,7 +143,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"\"'",
                 hash_needs_space: false,
-                triple_quotes: true,
+                literals: Literals::Python,
                 escapes_outside_strings: false,
                 javascript: false,
             },
@@ -143,7 +158,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"'\"",
                 hash_needs_space: false,
-                triple_quotes: false,
+                literals: Literals::Plain,
                 escapes_outside_strings: false,
                 javascript: false,
             },
@@ -669,10 +684,11 @@ impl<'a> Lexer<'a> {
         if self.rust {
             return rust_literal(self.bytes, i);
         }
-        if self.syntax.triple_quotes {
-            return triple_string(self.bytes, i);
+        match self.syntax.literals {
+            Literals::Plain => None,
+            Literals::Python => triple_string(self.bytes, i),
+            literals => fenced_string(self.bytes, i, literals),
         }
-        None
     }
 
     fn template(&mut self, segment: usize, from: usize) -> (usize, bool) {
@@ -692,12 +708,19 @@ impl<'a> Lexer<'a> {
         (self.string(segment, bytes.len()), false)
     }
 
-    fn comment(&self, i: usize) -> Option<usize> {
-        let (bytes, syntax) = (self.bytes, self.syntax);
+    fn comment(&mut self, i: usize) -> Option<usize> {
+        let bytes = self.bytes;
         let rest = bytes.get(i..)?;
-        if !syntax.block_open.is_empty() && rest.starts_with(syntax.block_open.as_bytes()) {
-            return Some(block_end(bytes, i, syntax));
+        let open = self.syntax.block_open.as_bytes();
+        if !open.is_empty() && rest.starts_with(open) {
+            let mut end = block_end(bytes, i, self.syntax);
+            if end.is_none() && self.syntax.nested {
+                self.syntax.nested = false;
+                end = block_end(bytes, i, self.syntax);
+            }
+            return Some(end.unwrap_or(bytes.len()));
         }
+        let syntax = self.syntax;
         let marker = syntax
             .line
             .iter()
@@ -864,6 +887,96 @@ fn triple_string(bytes: &[u8], i: usize) -> Option<usize> {
     Some(close)
 }
 
+#[derive(Clone, Copy)]
+enum Open {
+    Code { opener: u8, closer: u8 },
+    Text { is_block: bool, hashes: u8 },
+}
+
+fn text_opening(bytes: &[u8], i: usize, literals: Literals) -> Option<(Open, usize)> {
+    let rest = bytes.get(i..)?;
+    let hashes = if literals == Literals::Swift {
+        let marks = rest.iter().take(256).take_while(|&&byte| byte == b'#');
+        u8::try_from(marks.count()).ok()?
+    } else {
+        0
+    };
+    let quotes = rest.get(usize::from(hashes)..)?;
+    let is_block = quotes.starts_with(b"\"\"\"");
+    let opens = is_block || quotes.starts_with(b"\"") && literals != Literals::Java;
+    let width = usize::from(hashes) + if is_block { 3 } else { 1 };
+    opens.then_some((Open::Text { is_block, hashes }, i + width))
+}
+
+fn fenced_string(bytes: &[u8], start: usize, literals: Literals) -> Option<usize> {
+    let (opened, mut i) = text_opening(bytes, start, literals)?;
+    let mut open = vec![opened];
+    while let (Some(&inside), Some(&byte)) = (open.last(), bytes.get(i)) {
+        match inside {
+            Open::Code { opener, closer } => {
+                if let Some((text, behind)) = text_opening(bytes, i, literals) {
+                    open.push(text);
+                    i = behind;
+                    continue;
+                }
+                if byte == b'\'' && literals == Literals::Kotlin {
+                    i = skip_quoted(bytes, i, byte, false);
+                    continue;
+                }
+                if byte == opener {
+                    open.push(inside);
+                } else if byte == closer {
+                    _ = open.pop();
+                }
+                i += 1;
+            }
+            Open::Text { is_block, hashes } => {
+                let hashes = usize::from(hashes);
+                let rest = bytes.get(i..).unwrap_or(&[]);
+                let has_hashes = |from: usize| {
+                    let marks = rest.get(from..from + hashes);
+                    marks.is_some_and(|marks| marks.iter().all(|&byte| byte == b'#'))
+                };
+                let is_raw = is_block && literals == Literals::Kotlin;
+                if byte == b'\\' && !is_raw && has_hashes(1) {
+                    let behind = i + 1 + hashes;
+                    if literals == Literals::Swift && bytes.get(behind) == Some(&b'(') {
+                        open.push(Open::Code {
+                            opener: b'(',
+                            closer: b')',
+                        });
+                    }
+                    i = behind + 1;
+                    continue;
+                }
+                if literals == Literals::Kotlin && rest.starts_with(b"${") {
+                    open.push(Open::Code {
+                        opener: b'{',
+                        closer: b'}',
+                    });
+                    i += 2;
+                    continue;
+                }
+                let quotes = rest.iter().take_while(|&&byte| byte == b'"').count();
+                let width = match (is_block, is_raw) {
+                    (false, _) => 1,
+                    (true, true) => quotes.max(3),
+                    (true, false) => 3,
+                };
+                if quotes >= width && has_hashes(width) {
+                    _ = open.pop();
+                    i += width + hashes;
+                } else if byte == b'\n' && !is_block {
+                    _ = open.pop();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+    Some(i.min(bytes.len()))
+}
+
 fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
     let rest = bytes.get(i..)?;
     let first = *rest.first()?;
@@ -907,7 +1020,7 @@ fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
     )
 }
 
-fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
+fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> Option<usize> {
     let open = syntax.block_open.as_bytes();
     let close = syntax.block_close.as_bytes();
     let mut depth = 0_usize;
@@ -921,13 +1034,13 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
             depth = depth.saturating_sub(1);
             i += close.len();
             if depth == 0 {
-                return i;
+                return Some(i);
             }
         } else {
             i += 1;
         }
     }
-    bytes.len()
+    None
 }
 
 #[cfg(test)]
@@ -1252,6 +1365,84 @@ mod tests {
         for lang in [Lang::Java, Lang::Go, Lang::C] {
             assert_eq!(bodies(code, lang), ["/* b /**/", "// e"], "{lang:?}");
         }
+    }
+
+    #[test]
+    fn a_nested_comment_that_never_closes_hides_no_other_comment() {
+        let code = "/* a /* b */ c\n// d\n/* /* e */\n";
+        assert_eq!(
+            bodies(code, Lang::Kotlin),
+            ["/* a /* b */", "// d", "/* /* e */"]
+        );
+        let many = "/* /* */ ".repeat(50_000);
+        assert_eq!(bodies(&many, Lang::Swift).len(), 50_000);
+    }
+
+    #[test]
+    fn texts_of_kotlin_swift_and_java_hold_no_comments() {
+        for (code, lang, comments) in [
+            (
+                "val a = \"\"\"\n  \"a/**\" \"b/**/c\"\n\"\"\"\n// d\n",
+                Lang::Kotlin,
+                vec!["// d"],
+            ),
+            ("a(\"\"\"b /* \\\"\"\") // c\n", Lang::Kotlin, vec!["// c"]),
+            (
+                "a(\"\"\"b /* \"\"\"\"\") // c\n",
+                Lang::Kotlin,
+                vec!["// c"],
+            ),
+            (
+                "a(\"\"\"${b(\"/*\", '\"', \"\"\"}\"\"\")} /* \"\"\") // c\n",
+                Lang::Kotlin,
+                vec!["// c"],
+            ),
+            (
+                "a(\"${if (b) { \"/*\" } else \"}\"} /*\") // c\n",
+                Lang::Kotlin,
+                vec!["// c"],
+            ),
+            (
+                "a('\"') /* b */ + '\"' // c\n",
+                Lang::Kotlin,
+                vec!["/* b */", "// c"],
+            ),
+            ("a = \"b\n/* c */\n", Lang::Kotlin, vec!["/* c */"]),
+            (
+                "let a = \"\"\"\n  \"/*\"\n  \"\"\"\n/* b */\n// c\n",
+                Lang::Swift,
+                vec!["/* b */", "// c"],
+            ),
+            ("a(#\"b\" /* \\\"#) // c\n", Lang::Swift, vec!["// c"]),
+            (
+                "a(##\"\"\"\n\"\"\"# /* \n\"\"\"##) // c\n",
+                Lang::Swift,
+                vec!["// c"],
+            ),
+            ("a(\"\\(b(\"/*\")) /*\") // c\n", Lang::Swift, vec!["// c"]),
+            (
+                "a(#\"\\(b /* \\#(c(\"/*\"))\"#) // d\n",
+                Lang::Swift,
+                vec!["// d"],
+            ),
+            (
+                "#if a // b\n#endif /* c */\n",
+                Lang::Swift,
+                vec!["// b", "/* c */"],
+            ),
+            (
+                "a = \"\"\"\n  \"/* \\\"\"\" /*\n  \"\"\"; // b\n",
+                Lang::Java,
+                vec!["// b"],
+            ),
+            ("a = \"/*\"; // b\n", Lang::Java, vec!["// b"]),
+            ("a(\"\"\"b ${", Lang::Kotlin, Vec::new()),
+            ("a(\"\\", Lang::Swift, Vec::new()),
+        ] {
+            assert_eq!(bodies(code, lang), comments, "{code}");
+        }
+        let deep = "\"${".repeat(100_000);
+        assert_eq!(bodies(&deep, Lang::Kotlin), Vec::<String>::new());
     }
 
     #[test]
