@@ -400,7 +400,7 @@ EOF;
 
 ## PHP: a file mago cannot finish is left as it is
 
-mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is and formats the rest.
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
 
 ## PHP: the project's oldest PHP version decides the syntax
 

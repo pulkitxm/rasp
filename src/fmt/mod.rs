@@ -267,7 +267,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
 const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-pub(crate) fn worker_threads() -> usize {
+fn worker_threads() -> usize {
     std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|threads| threads.parse::<usize>().ok())
@@ -799,6 +799,7 @@ pub(crate) fn run(
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let (c_family, files) = split_small_c_family(files);
+    let (php, files) = split_php(files);
     let results = result_cache(request.root, mode);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
@@ -829,6 +830,20 @@ pub(crate) fn run(
                     let tool = crate::tools::Formatter::ClangFormat;
                     format_batch(tool, batch, mode, &caches, resolver.external())
                 }))
+                .chain(
+                    php_batches(&php)
+                        .into_par_iter()
+                        .with_max_len(1)
+                        .flat_map_iter(|batch| {
+                            progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
+                            match batch.first() {
+                                Some((_, _, Kind::External(tool))) => {
+                                    format_batch(*tool, batch, mode, &caches, resolver.external())
+                                }
+                                _ => Vec::new(),
+                            }
+                        }),
+                )
                 .collect()
         });
         let batched: Outcomes = handles
@@ -1155,6 +1170,7 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 type Files = Vec<(PathBuf, String, Kind)>;
 
 const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
+const PHP_BATCH_BYTES: u64 = 1024 * 1024;
 
 fn split_small_c_family(files: Files) -> (Files, Files) {
     files.into_iter().partition(|(path, _, kind)| {
@@ -1170,10 +1186,40 @@ fn clang_format_batches(
     files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
 }
 
+fn split_php(files: Files) -> (Files, Files) {
+    #[cfg(feature = "php")]
+    return files
+        .into_iter()
+        .partition(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Mago));
+    #[cfg(not(feature = "php"))]
+    (Vec::new(), files)
+}
+
+fn php_batches(files: &[(PathBuf, String, Kind)]) -> Vec<&[(PathBuf, String, Kind)]> {
+    let most = files.len().div_ceil(worker_threads() * 4).clamp(4, 64);
+    let mut batches = Vec::new();
+    let mut rest = files;
+    while !rest.is_empty() {
+        let mut bytes = 0;
+        let fits = rest
+            .iter()
+            .take(most)
+            .take_while(|(path, ..)| {
+                bytes += std::fs::metadata(path).map_or(0, |meta| meta.len());
+                bytes <= PHP_BATCH_BYTES
+            })
+            .count();
+        let (batch, later) = rest.split_at(fits.max(1));
+        batches.push(batch);
+        rest = later;
+    }
+    batches
+}
+
 fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
     let mut rest = files;
     let mut groups = Vec::new();
-    for &tool in crate::tools::BATCHED {
+    for tool in crate::tools::BATCHED {
         let batch: Files;
         (batch, rest) = rest
             .into_iter()

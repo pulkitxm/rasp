@@ -3,6 +3,7 @@
         feature = "python",
         feature = "js",
         feature = "markup",
+        feature = "php",
         feature = "spell",
         feature = "sql"
     )),

@@ -149,7 +149,7 @@ impl std::fmt::Display for FixFailure {
 
 impl std::error::Error for FixFailure {}
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Crashed(String);
 
 impl std::fmt::Display for Crashed {
@@ -420,14 +420,12 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: &[Formatter] = &[
+pub(crate) const BATCHED: [Formatter; 5] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
-    #[cfg(feature = "php")]
-    Formatter::Mago,
 ];
 
 pub(crate) fn format_all(

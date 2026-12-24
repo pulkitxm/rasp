@@ -223,20 +223,20 @@ fn code_that_mago_needs_too_much_memory_for_is_left_alone() {
     }
     let output = rasp(dir.path(), &["fmt", "."]);
     let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
     for name in ["a.php", "with space/b.php", "z.php"] {
         assert_eq!(read(dir.path(), name), TIDY, "{shown}");
     }
     assert_ne!(read(dir.path(), "few.php"), nested(shapes[0], 5), "{shown}");
     let (chain, copied) = (shapes[3], &shapes[..3]);
     assert_ne!(read(dir.path(), "many-chain.php"), nested(chain, 40));
-    assert!(!shown.contains("skipped: many-chain.php"), "{shown}");
+    assert!(!shown.contains("failed many-chain.php"), "{shown}");
     for shape in copied {
         let name = format!("many-{}.php", shape.0);
         assert_eq!(read(dir.path(), &name), nested(*shape, 40), "{name}");
-        assert!(shown.contains(&name), "{name} is reported: {shown}");
         assert!(
             shown.contains(&format!(
-                "skipped: {name} (mago's formatter used more than 400 MiB of memory)"
+                "failed {name}  mago's formatter used more than 400 MiB of memory"
             )),
             "{shown}"
         );
@@ -259,7 +259,38 @@ fn files_too_large_to_read_together_do_not_take_a_small_one_with_them() {
     for name in &names {
         assert!(read(dir.path(), name) == large, "{name} is unchanged");
     }
-    assert!(!shown.contains("failed"), "{shown}");
+    let reported = |name: &String| shown.contains(&format!("failed {name}  mago's formatter"));
+    let failed = names.iter().filter(|name| reported(name)).count();
+    assert_eq!(
+        output.status.code(),
+        Some(if failed == 0 { 0 } else { 2 }),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_file_that_takes_too_long_costs_the_others_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "rasp.toml", "[limits]\ntimeout = 3\n");
+    let slow = format!("<?php\n$a = $b{};\n", " . $b".repeat(30_000));
+    let names: Vec<String> = (0..60).map(|at| format!("f{at:02}.php")).collect();
+    for name in &names {
+        write(dir.path(), name, MESSY);
+    }
+    write(dir.path(), "f30-slow.php", &slow);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    for name in &names {
+        assert_eq!(read(dir.path(), name), TIDY, "{name}: {shown}");
+    }
+    assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
+    assert!(
+        shown.contains("failed f30-slow.php  mago's formatter timed out after 3s"),
+        "{shown}"
+    );
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
 }
 
 #[test]

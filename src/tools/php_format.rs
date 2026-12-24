@@ -18,19 +18,16 @@ use mago_php_version::PHPVersion;
 use mago_syntax::cst::Program;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
-use rayon::prelude::*;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::Crashed;
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::tool_key::Key;
 use crate::child::Stopped;
 
 pub(crate) const CHILD: &str = "--serve-php-format";
 const STACK: usize = 256 * 1024 * 1024;
-const FILES_AT_ONCE: usize = 128;
 
 #[derive(Serialize, Deserialize)]
 enum Progress {
@@ -47,54 +44,39 @@ pub(crate) fn serve() -> Result<()> {
         stdout.write_all(&line)?;
         Ok(stdout.flush()?)
     };
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(crate::fmt::worker_threads().min(sources.len().max(1)))
-        .stack_size(STACK)
-        .build()?
-        .install(|| {
-            sources
-                .par_iter()
-                .with_max_len(1)
-                .enumerate()
-                .try_for_each(|(at, (path, text))| {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || {
+                for (at, (path, text)) in sources.iter().enumerate() {
                     note(&Progress::Started(at))?;
                     let formatted =
                         format_here(Path::new(path), text).map_err(|error| format!("{error:#}"));
-                    note(&Progress::Finished(at, formatted))
-                })
-        })
+                    note(&Progress::Finished(at, formatted))?;
+                }
+                Ok(())
+            })?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
-#[derive(Clone)]
-enum Problem {
-    Stopped(Stopped),
-    Crashed(Crashed),
-}
-
-impl From<Problem> for Error {
-    fn from(problem: Problem) -> Self {
-        match problem {
-            Problem::Stopped(stopped) => stopped.into(),
-            Problem::Crashed(crashed) => crashed.into(),
-        }
-    }
-}
-
-fn crash(output: &Output) -> Problem {
+fn crash(output: &Output) -> String {
     let reason = super::reason(output);
-    Problem::Crashed(Crashed(if output.status.success() {
+    if output.status.success() {
         "mago's formatter returned no result".to_owned()
     } else if reason.contains("overflowed its stack") {
         "mago's formatter ran out of stack".to_owned()
     } else {
         format!("mago's formatter crashed: {reason}")
-    }))
+    }
 }
 
 struct Attempt {
-    started: BTreeSet<usize>,
+    started: Option<usize>,
     finished: BTreeMap<usize, Result<String, String>>,
-    problem: Problem,
+    problem: String,
+    worth_a_retry: bool,
 }
 
 fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
@@ -105,28 +87,33 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
     let ended = crate::child::output(
         crate::child::rasp()?.arg(CHILD),
         Some(&serde_json::to_string(&sources)?),
-        crate::child::Limits::per_batch(files.len()),
+        crate::child::Limits::since_output(),
     );
-    let (said, problem) = match ended {
+    let (said, problem, worth_a_retry) = match ended {
         Ok(output) => {
             let problem = crash(&output);
-            (output.stdout, problem)
+            (output.stdout, problem, false)
         }
         Err(error) => {
             let mut stopped = error.downcast::<Stopped>()?;
             let said = stopped.take_stdout();
-            (said, Problem::Stopped(stopped.of("mago's formatter")))
+            let of_memory = !stopped.ran_out_of_time();
+            (said, stopped.of("mago's formatter").to_string(), of_memory)
         }
     };
     let mut attempt = Attempt {
-        started: BTreeSet::new(),
+        started: None,
         finished: BTreeMap::new(),
         problem,
+        worth_a_retry,
     };
     for line in said.split(|byte| *byte == b'\n') {
         match serde_json::from_slice(line) {
-            Ok(Progress::Started(at)) => _ = attempt.started.insert(at),
-            Ok(Progress::Finished(at, result)) => drop(attempt.finished.insert(at, result)),
+            Ok(Progress::Started(at)) => attempt.started = Some(at),
+            Ok(Progress::Finished(at, result)) => {
+                attempt.started = None;
+                drop(attempt.finished.insert(at, result));
+            }
             Err(_) => {}
         }
     }
@@ -136,38 +123,31 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
     let mut waiting: Vec<usize> = (0..files.len()).collect();
-    let mut alone: Vec<usize> = Vec::new();
-    let mut at_once = FILES_AT_ONCE;
-    loop {
-        let again = alone.pop();
-        let batch = match again {
-            Some(at) => vec![at],
-            None if waiting.is_empty() => break,
-            None => waiting.drain(..waiting.len().min(at_once)).collect(),
-        };
+    let mut at_once = files.len();
+    while !waiting.is_empty() {
+        let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();
         let chosen: Vec<(&Path, &str)> = batch
             .iter()
             .filter_map(|at| files.get(*at).copied())
             .collect();
         let mut tried = attempt(&chosen)?;
-        if again.is_none() {
-            at_once = if tried.finished.len() < batch.len() {
-                batch.len().div_ceil(2)
-            } else {
-                FILES_AT_ONCE.min(at_once * 2)
-            };
-        }
+        let settled = tried.finished.len();
+        let mut again = Vec::new();
         for (place, at) in batch.iter().copied().enumerate() {
+            let guilty = tried.started == Some(place);
             if let Some(result) = tried.finished.remove(&place) {
                 drop(results.insert(at, result.map_err(Error::msg)));
-            } else if batch.len() == 1 {
-                drop(results.insert(at, Err(tried.problem.clone().into())));
-            } else if tried.started.contains(&place) {
-                alone.push(at);
+            } else if batch.len() == 1 || (guilty && (place == 0 || !tried.worth_a_retry)) {
+                drop(results.insert(at, Err(Error::msg(tried.problem.clone()))));
             } else {
-                waiting.push(at);
+                again.push(at);
             }
         }
+        if settled == 0 && tried.started.is_none() {
+            at_once = batch.len().div_ceil(2);
+        }
+        again.append(&mut waiting);
+        waiting = again;
     }
     Ok(results.into_values().collect())
 }
@@ -306,9 +286,11 @@ impl Settings {
                 .with_context(|| format!("cannot read {}", path.display()))?,
             None => Value::Object(Map::new()),
         };
-        let mut settings: Self = serde_json::from_value(layers).map_err(|error| match &config {
-            Some(path) => anyhow!("invalid mago configuration in {}: {error}", path.display()),
-            None => anyhow!("invalid mago configuration: {error}"),
+        let mut settings: Self = serde_json::from_value(layers).map_err(|error| {
+            let place = config
+                .as_ref()
+                .map_or_else(String::new, |path| format!(" in {}", path.display()));
+            anyhow!("invalid mago configuration{place}: {error}")
         })?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
             settings.php_version = version
