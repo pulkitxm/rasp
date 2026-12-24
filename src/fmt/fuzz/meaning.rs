@@ -720,7 +720,49 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
+fn end_mark(behind: &str) -> &str {
+    let mark = behind.strip_prefix('-').unwrap_or(behind);
+    mark.trim_start_matches([' ', '"', '\''])
+}
+
+fn with_end_marks(before: &str, after: &str) -> String {
+    let mut marks: Vec<&str> = after
+        .lines()
+        .rev()
+        .take_while(|mark| {
+            !before.lines().any(|line| line.trim() == mark.trim())
+                && before
+                    .split("<<")
+                    .skip(1)
+                    .any(|rest| !mark.trim().is_empty() && end_mark(rest).starts_with(mark.trim()))
+        })
+        .collect();
+    marks.reverse();
+    format!("{before}\n{}", marks.join("\n"))
+}
+
+fn shell_commands(text: &str) -> Vec<String> {
+    const KEYWORDS: [&str; 7] = ["then", "do", "else", "elif", "fi", "done", "esac"];
+    let mut commands = vec![Vec::new()];
+    for line in text.replace("\\\n", " ").split(['\n', ';', '|', '(', ')']) {
+        commands.push(Vec::new());
+        for word in split_words(line) {
+            if KEYWORDS.contains(&word) {
+                commands.push(vec![word.to_owned()]);
+                commands.push(Vec::new());
+            } else if let Some(command) = commands.last_mut() {
+                command.push(word.to_owned());
+            }
+        }
+    }
+    for command in &mut commands {
+        command.sort_unstable();
+    }
+    commands.concat()
+}
+
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
+    let before = &with_end_marks(before, after);
     let read = |text: &str| {
         let mut code = text.to_owned();
         let mut comments = String::new();
@@ -742,7 +784,13 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
         found.dedup();
         expected.dedup();
     }
-    _ = first_difference(&expected, &found)?;
+    let moves_a_redirection = before.contains(['<', '>'])
+        && first_difference(&shell_commands(before), &shell_commands(after)).is_ok();
+    if !moves_a_redirection {
+        _ = first_difference(&expected, &found)?;
+    }
+    let strips = |text: &str| vec![text.replace("\\\n", "").matches("<<-").count().to_string()];
+    _ = first_difference(&strips(before), &strips(after))?;
     let read = |text: &str| signs(&text.replace("\\\n", ""), "\"'<>=!&|+*%^~?@-");
     first_difference(&read(before), &read(after))
 }
@@ -794,13 +842,20 @@ fn php_uses_apart(text: &str) -> String {
     apart + rest
 }
 
+fn without_end_tag(text: &str) -> &str {
+    let text = text.trim_end();
+    text.strip_suffix("?>").unwrap_or(text)
+}
+
 pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
+    let (before, after) = (without_end_tag(before), without_end_tag(after));
     let read = |text: &str| {
         let text = php_uses_apart(text);
         let mut words: Vec<String> = code_words_of(&text)
             .into_iter()
             .filter(|word| word != "use")
             .collect();
+        words.dedup_by(|a, b| a == b && matches!(a.as_str(), "readonly" | "public" | "static"));
         words.sort_unstable();
         words
     };
@@ -1276,4 +1331,48 @@ pub(super) fn python(before: &str, after: &str) -> Result<bool, String> {
         Some(found)
     };
     compare(before, after, comments)
+}
+
+#[test]
+fn the_shell_check_finds_what_changes_a_command() {
+    for (before, after) in [
+        ("<<d-", "<<d-\nd-\n"),
+        ("<<--", "<<--\n-\n"),
+        (
+            "if a ->\"l\" 1;then b\nfi",
+            "if a - 1 >\"l\"; then\n\tb\nfi\n",
+        ),
+    ] {
+        assert_eq!(shell(before, after), Ok(true), "{before:?}");
+    }
+    for (before, after) in [
+        ("cat << -E\nfoo\n-E\n", "cat <<-E\n\tfoo\n\t-E\nE\n"),
+        ("a b c\n", "a c b\n"),
+        ("a b >c; d\n", "a >c; d b\n"),
+        ("a >b\n", "a <b\n"),
+        ("a b >c\n", "a >c\n"),
+        ("a <<b\nc\nb\n", "a <<b\nb\n"),
+    ] {
+        assert!(shell(before, after).is_err(), "{before:?}");
+    }
+}
+
+#[test]
+fn the_php_check_finds_what_changes_the_code() {
+    for (before, after) in [
+        ("<??>", "<?\n"),
+        (
+            "<?function _(public//\npublic$s){}",
+            "<?\nfunction _(public $s //\n) {}\n",
+        ),
+    ] {
+        assert_eq!(php(before, after), Ok(true), "{before:?}");
+    }
+    for (before, after) in [
+        ("<?php a();?>b", "<?php a();\nb"),
+        ("<?php a(public $a);", "<?php a($a);"),
+        ("<?php a() ?><?php b();", "<?php a()\nb();"),
+    ] {
+        assert!(php(before, after).is_err(), "{before:?}");
+    }
 }
