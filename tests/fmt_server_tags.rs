@@ -62,3 +62,33 @@ fn pages_of_october_and_winter_cms_stay_as_written() {
         assert_eq!(format("a.md", &block), block);
     }
 }
+
+#[test]
+fn a_cms_page_that_another_parser_reads_stays_as_written() {
+    let page = "title = \"Blog\"\nurl = \"/blog\"\n==\nfunction onStart()\n{\n    // load it\n    $this[\"a\"] = 1;\n}\n==\n<h1>{{ title }}</h1>\n";
+    for parser in ["html", "vue", "angular"] {
+        let dir = tempfile::tempdir().unwrap();
+        let config =
+            format!(r#"{{"overrides":[{{"files":"*.htm","options":{{"parser":"{parser}"}}}}]}}"#);
+        std::fs::write(dir.path().join(".prettierrc"), config).unwrap();
+        std::fs::write(dir.path().join("a.htm"), page).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{parser}: {shown}");
+        let text = std::fs::read_to_string(dir.path().join("a.htm")).unwrap();
+        assert_eq!(text, page, "{parser}");
+    }
+}
+
+#[test]
+fn a_banner_in_an_angular_template_is_no_cms_section() {
+    let page = "@if (user) {\n<p   id=a>x</p>\n}\n<!--\n=======\n-->\n";
+    assert_eq!(
+        format("a.component.html", page),
+        "@if (user) {\n  <p id=\"a\">x</p>\n}\n<!--\n=======\n-->\n"
+    );
+}

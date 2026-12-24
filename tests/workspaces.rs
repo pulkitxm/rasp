@@ -563,6 +563,7 @@ fn new_package_ts_in_pnpm() {
     let root = dir.path();
     write(root, "tsconfig.base.json", "{}\n");
     let out = ok(root, &["new", "package", "button"]);
+    drop(ok(root, &["fmt", "--check", "packages/button"]));
     assert!(
         out.contains("created @acme/button in packages/button"),
         "{out}"

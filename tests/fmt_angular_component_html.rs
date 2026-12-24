@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const SOURCE: &str = r#"<div class="posts">
 @if (postsQuery.isPending()) {
@@ -29,26 +34,6 @@ Loading...
 </div>
 "#;
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 fn format_stdin(program: &Path, prefix: &[&str], filepath: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
@@ -74,8 +59,9 @@ fn format_stdin(program: &Path, prefix: &[&str], filepath: &str, text: &str) -> 
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn assert_matches_prettier(filepath: &str) -> String {
-    let expected = format_stdin(&prettier(), &[], filepath, SOURCE);
+fn assert_matches_prettier(filepath: &str) -> Option<String> {
+    let prettier = official("RASP_PARITY_PRETTIER", "prettier")?;
+    let expected = format_stdin(&prettier, &[], filepath, SOURCE);
     assert_eq!(
         expected.status.code(),
         Some(0),
@@ -96,12 +82,14 @@ fn assert_matches_prettier(filepath: &str) -> String {
         expected,
         "{filepath}"
     );
-    expected
+    Some(expected)
 }
 
 #[test]
 fn component_html_files_format_as_angular_templates() {
-    let angular = assert_matches_prettier("src/app/posts.component.html");
-    let html = assert_matches_prettier("src/app/posts.html");
+    let Some(angular) = assert_matches_prettier("src/app/posts.component.html") else {
+        return;
+    };
+    let html = assert_matches_prettier("src/app/posts.html").unwrap();
     assert_ne!(angular, html, "the source formats the same as plain HTML");
 }

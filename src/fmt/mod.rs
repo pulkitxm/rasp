@@ -35,7 +35,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -55,7 +55,7 @@ pub(crate) use self::range::Span;
 use self::range::{Printer, Yaml, formatted_part};
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
-use crate::engine::{self, Request};
+use crate::engine::{self, Request, ToolFailure};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -437,7 +437,11 @@ fn format_or_leave(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            if matches!(group, Group::Html) && server_tags::has(text) {
+            let is_page = !matches!(extension(&name).as_str(), "vue" | "astro")
+                && !name.ends_with(".component.html");
+            let has_server_code =
+                |text: &str| matches!(group, Group::Html) && server_tags::has(text, is_page);
+            if has_server_code(text) {
                 return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -449,15 +453,23 @@ fn format_or_leave(
                 return Ok(json);
             }
             let format = |text: &str| oxc::format(options, language, text);
-            match language {
+            let formatted = match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
                     template::format_html(&name, text, format)
                         .map(|formatted| formatted.unwrap_or_else(leave))
                 }
+                oxc::Language::Html(HtmlishVariant::Vue | HtmlishVariant::Astro) => {
+                    oxc::format_component(options, language, text, &|| kept.set(Kept::Part))
+                }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
-            }
+            }?;
+            Ok(if has_server_code(&formatted) {
+                leave()
+            } else {
+                formatted
+            })
         }
         Kind::External(_) => bail!("{} needs the project formatter settings", path.display()),
         #[cfg(feature = "markup")]
@@ -544,7 +556,9 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -586,10 +600,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Left(format!("skipped: {rel} ({stopped})")),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 
@@ -620,6 +631,9 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
+        if let Some(missing) = crate::tools::missing_formatter(path) {
+            return Err(missing.into());
+        }
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -747,6 +761,52 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
+#[derive(Default)]
+struct WithoutFormatter {
+    named: Vec<Failed>,
+    left_out: BTreeMap<String, ToolFailure>,
+}
+
+impl WithoutFormatter {
+    fn tell(self, report: &mut Report) -> Result<()> {
+        let (missing, left_out): (Vec<_>, Vec<_>) = self.left_out.into_iter().unzip();
+        report.notes.extend(missing);
+        report.files += self.named.len();
+        report.failed.extend(self.named);
+        engine::tell_pipeline(&left_out)
+    }
+}
+
+fn by_formatter(
+    request: &Request<'_>,
+    selected: Vec<PathBuf>,
+) -> Result<(Files, WithoutFormatter)> {
+    let mut files = Files::new();
+    let mut without = WithoutFormatter::default();
+    for path in crate::tools::in_scope(request.root, selected, true, None)? {
+        let rel = engine::relative(request.root, &path);
+        if let Some(kind) = Kind::detect(&rel) {
+            if kind.native() {
+                files.push((path, rel, kind));
+            }
+        } else if let Some(missing) = crate::tools::missing_formatter(&path) {
+            if request.paths.contains(&path) {
+                without.named.push(Failed {
+                    path: rel,
+                    message: missing.to_string(),
+                    missing: None,
+                });
+            } else {
+                _ = without
+                    .left_out
+                    .entry(missing.to_string())
+                    .or_insert_with(|| ToolFailure::new(missing.name(), &missing.into(), false));
+            }
+        }
+    }
+    Ok((files, without))
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
@@ -761,15 +821,7 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
-        })
-        .collect();
+    let (files, unformattable) = by_formatter(request, selected)?;
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -824,6 +876,7 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
+    unformattable.tell(&mut report)?;
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);

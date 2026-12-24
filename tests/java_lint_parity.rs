@@ -1,19 +1,13 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-type Key = (String, u64, u64, String);
+use reference::official;
 
-fn parity(var: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(var) {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "{var} must point at the official tool in CI"
-    );
-    None
-}
+type Key = (String, u64, u64, String);
 
 const FILES: &[(&str, &str)] = &[
     (
@@ -81,6 +75,10 @@ fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    report(output, prefix)
+}
+
+fn report(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -115,8 +113,10 @@ fn relative(root: &Path, path: &str) -> String {
 
 #[test]
 fn lint_matches_checkstyle() {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
+    let (Some(java), Some(jar)) = (
+        official("RASP_PARITY_JAVA", "java"),
+        official("RASP_PARITY_CHECKSTYLE", "checkstyle"),
+    ) else {
         return;
     };
     let (_dir, root) = project(None);
@@ -149,8 +149,10 @@ fn lint_matches_checkstyle() {
 
 #[test]
 fn lint_over_many_chunks_matches_one_checkstyle_run() {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
+    let (Some(java), Some(jar)) = (
+        official("RASP_PARITY_JAVA", "java"),
+        official("RASP_PARITY_CHECKSTYLE", "checkstyle"),
+    ) else {
         return;
     };
     let (_dir, root) = project(None);
@@ -202,7 +204,10 @@ fn lint_over_many_chunks_matches_one_checkstyle_run() {
 
 #[test]
 fn lint_matches_pmd() {
-    let (Some(java), Some(pmd)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_PMD")) else {
+    let (Some(java), Some(pmd)) = (
+        official("RASP_PARITY_JAVA", "java"),
+        official("RASP_PARITY_PMD", "pmd"),
+    ) else {
         return;
     };
     let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
@@ -252,8 +257,8 @@ fn lint_matches_pmd() {
 #[test]
 fn jvm_format_matches_the_native_build() {
     let (Some(java), Some(native)) = (
-        parity("RASP_PARITY_JAVA"),
-        parity("RASP_PARITY_GOOGLE_JAVA_FORMAT"),
+        official("RASP_PARITY_JAVA", "java"),
+        official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format"),
     ) else {
         return;
     };
@@ -342,7 +347,7 @@ fn pom(plugin: &str) -> String {
 
 #[test]
 fn lint_uses_the_checkstyle_config_named_in_the_pom() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let plain =
@@ -364,7 +369,7 @@ fn lint_uses_the_checkstyle_config_named_in_the_pom() {
 
 #[test]
 fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     for (script, text) in [
@@ -392,7 +397,7 @@ fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
 
 #[test]
 fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let (_dir, root) = project(Some("[lint.java]\nconfig = \"own.xml\"\n"));
@@ -445,7 +450,7 @@ const OLD_RULES: &str = r#"<?xml version="1.0"?>
 
 #[test]
 fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let (_dir, root) = project(None);
@@ -496,7 +501,7 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
 
 #[test]
 fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let (_dir, root) = project(None);
@@ -511,9 +516,10 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
         std::fs::write(root.join(rel), text).unwrap();
     }
     assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
-    let stderr = rasp(&root, &java, &["lint", "."]).stderr;
-    let stderr = String::from_utf8_lossy(&stderr);
+    let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(report(&output, "checkstyle/"), all);
+    let stderr = String::from_utf8_lossy(&output.stderr);
     for want in [
         "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
         "checkstyle could not lint src/main/java/demo/Bad.java: 2:0: no viable alternative",
@@ -524,7 +530,7 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
 
 #[test]
 fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let source = FILES[1].1;
@@ -558,7 +564,7 @@ fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
 
 #[test]
 fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let (_dir, root) = project(None);
@@ -589,7 +595,7 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
 
 #[test]
 fn pmd_reads_a_path_with_a_comma() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+    let Some(java) = official("RASP_PARITY_JAVA", "java") else {
         return;
     };
     let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));

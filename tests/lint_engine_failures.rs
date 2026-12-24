@@ -54,7 +54,7 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 }
 
 #[test]
-fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
+fn an_engine_that_cannot_run_on_a_discovered_file_fails_the_run() {
     let (_dir, root) = project(&[("app.py", "import os\n"), ("Dockerfile", "FROM alpine\n")]);
     let broken = script(
         &root,
@@ -62,15 +62,12 @@ fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
         "echo 'config is invalid' >&2\nexit 1\n",
     );
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert!(
-        stderr.contains(
-            "warning: hadolint could not run, so its files were not linted: hadolint failed: config is invalid"
-        ),
+        stderr.contains("rasp: hadolint failed: config is invalid"),
         "{stderr}"
     );
-    assert!(!stderr.contains("rasp: hadolint"), "{stderr}");
 }
 
 #[test]
@@ -88,7 +85,7 @@ fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run()
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &[], &[("RASP_HADOLINT", &broken)]);
-    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
 }
 
 const VET: &str = r#"case "$1" in
@@ -289,6 +286,36 @@ fi
 }
 
 #[test]
+fn a_syntax_error_does_not_hide_that_the_other_packages_were_not_vetted() {
+    let (_dir, root) = project(&[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("a/a.go", "package a\n\nfunc size( {\n"),
+        ("b/b.go", "package b\n\nfunc Size() int { return 1 }\n"),
+        ("rasp.toml", "[rules]\n\"govet/compile\" = \"error\"\n"),
+    ]);
+    let go = script(
+        &root,
+        "fake-go",
+        "echo 'b/b.go:3:2: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
+    );
+    let env = [("RASP_GO", go.as_path())];
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "json", "."], &env);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report["diagnostics"][0]["path"], "a/a.go", "{report}");
+    assert_eq!(report["summary"]["complete"], false, "{report}");
+    assert!(stderr.contains("could not lint go.mod"), "{stderr}");
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[rules]\n\"govet/compile\" = \"off\"\n",
+    )
+    .unwrap();
+    let (_, stdout, stderr) = lint(&root, &["."], &env);
+    assert!(!stdout.contains("no problems"), "{stdout}{stderr}");
+    assert!(stderr.contains("could not lint go.mod"), "{stderr}");
+}
+
+#[test]
 fn go_vet_findings_survive_a_go_mod_tidy_that_cannot_run() {
     let (_dir, root, _) = go_project();
     let offline = r#"if [ "$1" = mod ]; then
@@ -374,7 +401,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
     );
     let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &broken)];
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], env);
-    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert_eq!(
         std::fs::read_to_string(root.join("app.py")).unwrap(),
         "x = y\n"
@@ -385,9 +412,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .lines()
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
-        [
-            "warning: rubocop could not run, so its files were not linted: rubocop failed: Unable to find gem rubocop-example"
-        ],
+        ["rasp: rubocop failed: Unable to find gem rubocop-example"],
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &["--fix", "app.rb"], env);
@@ -447,4 +472,492 @@ fi
     assert!(stdout.contains("undefined: missing"), "{stdout}{stderr}");
     assert!(!stdout.contains("unused variable"), "{stdout}{stderr}");
     assert_eq!(code, Some(1), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_crate_that_clippy_did_not_reach_is_never_clean() {
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let returns = "pub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"cart\", \"price\", \"stock\"]\nresolver = \"3\"\n",
+        ),
+        (".gitignore", "/target\n/Cargo.lock\n"),
+        ("cart/Cargo.toml", &manifest("cart")),
+        ("cart/src/lib.rs", returns),
+        ("price/Cargo.toml", &manifest("price")),
+        (
+            "price/build.rs",
+            "fn main() {\n    panic!(\"no protoc\");\n}\n",
+        ),
+        ("price/src/lib.rs", returns),
+        ("stock/Cargo.toml", &manifest("stock")),
+        (
+            "stock/src/lib.rs",
+            "#![deny(clippy::needless_return)]\npub mod shelf;\npub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n",
+        ),
+        ("stock/src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let not_checked = "clippy could not lint price/src/lib.rs: cargo clippy failed in";
+
+    let (code, stdout, stderr) = lint(&root, &["price/src/lib.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains(not_checked), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["cart/src/lib.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["stock/src/shelf.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["--output-format", "json"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("\"complete\": false"), "{stdout}");
+    assert!(stdout.contains(not_checked), "{stdout}");
+    assert!(!stdout.contains("could not lint cart"), "{stdout}");
+    assert!(!stdout.contains("could not lint stock"), "{stdout}");
+}
+
+#[test]
+fn a_target_that_clippy_did_not_reach_is_named_in_every_workspace() {
+    let manifest = |name: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+        )
+    };
+    let denied = "#![deny(clippy::needless_return)]\npub mod shelf;\npub fn double(x: i32) -> i32 {\n    return x * 2;\n}\n";
+    let (_dir, root) = project(&[
+        ("a/Cargo.toml", &manifest("a")),
+        ("a/build.rs", "fn main() {\n    panic!(\"no protoc\");\n}\n"),
+        ("a/src/lib.rs", "pub const SIZE: usize = 4;\n"),
+        ("b/Cargo.toml", &manifest("b")),
+        ("b/src/lib.rs", denied),
+        ("b/src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+        (
+            "b/src/main.rs",
+            "#[path = \"flags.rs\"]\nmod options;\nfn main() {}\n",
+        ),
+        ("b/src/flags.rs", "pub const SIZE: usize = 4;\n"),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &[], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    for unlinted in ["a/src/lib.rs", "b/src/main.rs"] {
+        let message = format!("clippy could not lint {unlinted}: ");
+        assert!(stderr.contains(&message), "{stdout}{stderr}");
+    }
+    for (file, expected) in [
+        ("b/src/shelf.rs", Some(0)),
+        ("b/src/main.rs", Some(2)),
+        ("b/src/flags.rs", Some(2)),
+    ] {
+        let (code, stdout, stderr) = lint(&root, &[file], &[]);
+        assert_eq!(code, expected, "{file}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_fix_reaches_nothing_through_a_link_to_another_kind_of_file() {
+    let text = "SELECT a  from t\n";
+    let (_dir, root) = project(&[("notes.txt", text), ("sub/a.sql", text)]);
+    std::os::unix::fs::symlink("../notes.txt", root.join("sub/b.sql")).unwrap();
+    let (_, stdout, stderr) = lint(&root, &["--fix", "sub"], &[]);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_ne!(read("sub/a.sql"), text, "{stdout}{stderr}");
+    assert_eq!(read("notes.txt"), text, "{stdout}{stderr}");
+}
+
+#[test]
+fn a_named_file_that_is_missing_or_unreadable_by_name_fails_and_changes_nothing() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let text = "SELECT a  from t\n";
+    let (_dir, root) = project(&[("a.js", "let a = 1;\nexport { a };\n"), ("sub/a.sql", text)]);
+    let lint_in_sub = |name: &[u8]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix"])
+            .arg(std::ffi::OsStr::from_bytes(name))
+            .current_dir(root.join("sub"))
+            .output()
+            .unwrap()
+    };
+    let mut names: Vec<&[u8]> = vec![b"../gone.js", b"gone.js", b"gone.sql"];
+    if std::fs::write(
+        root.join("sub")
+            .join(std::ffi::OsStr::from_bytes(b"x\xff.sql")),
+        text,
+    )
+    .is_ok()
+    {
+        names.push(b"x\xff.sql");
+    }
+    for name in names {
+        let output = lint_in_sub(name);
+        assert!(!output.status.success(), "{output:?}");
+        let after = std::fs::read_to_string(root.join("sub/a.sql")).unwrap();
+        assert_eq!(after, text, "{output:?}");
+    }
+    std::fs::write(root.join("sub/-y.sql"), text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "--", "-y.sql"])
+        .current_dir(root.join("sub"))
+        .output()
+        .unwrap();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_ne!(read("sub/-y.sql"), text, "{output:?}");
+    assert_eq!(read("sub/a.sql"), text, "{output:?}");
+}
+
+#[test]
+fn a_named_link_is_linted_by_its_own_name_and_never_widens_the_run() {
+    let broken = "FROM alpine\nRUN cd /tmp\n";
+    let (_dir, root) = project(&[("notes.txt", broken), ("setup.sh", "echo $1\n")]);
+    std::os::unix::fs::symlink("notes.txt", root.join("Dockerfile")).unwrap();
+    std::os::unix::fs::symlink("gone.sh", root.join("lost.sh")).unwrap();
+    std::os::unix::fs::symlink("gone.js", root.join("lost.js")).unwrap();
+
+    let (code, stdout, stderr) = lint(&root, &["Dockerfile"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("Dockerfile"), "{stdout}{stderr}");
+    assert!(stdout.contains("hadolint/"), "{stdout}{stderr}");
+
+    let (code, stdout, stderr) = lint(&root, &["lost.sh"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("no such path lost.sh"), "{stdout}{stderr}");
+    for name in ["gone.js", "lost.js"] {
+        let (code, stdout, stderr) = lint(&root, &[name], &[]);
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
+        assert!(stdout.contains("No files found"), "{stdout}{stderr}");
+        assert!(!stdout.contains("setup.sh"), "{stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_target_that_shares_a_wrong_module_with_another_one_is_linted() {
+    let wrong = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let test = "mod common;\n\n#[test]\nfn one() {\n    assert_eq!(common::one(), 1);\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nneedless_return = \"deny\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", ""),
+        ("tests/a.rs", test),
+        ("tests/b.rs", test),
+        ("tests/common/mod.rs", wrong),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["tests/a.rs", "tests/b.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn unit_tests_that_were_not_built_are_never_clean() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        (
+            "src/lib.rs",
+            "pub mod shelf;\n#[cfg(test)]\nmod good;\n#[cfg(test)]\nmod wrong;\n",
+        ),
+        ("src/shelf.rs", "pub const SIZE: usize = 4;\n"),
+        ("src/good.rs", "const SIZE: usize = 4;\n"),
+        ("src/wrong.rs", "const SIZE: usize = \"4\";\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/good.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint src/lib.rs: its unit tests were not built: "),
+        "{stdout}{stderr}"
+    );
+    for path in ["src/shelf.rs", "src/lib.rs"] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(0), "{path}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_crate_that_two_workspaces_build_is_reported_once_and_each_broken_one_is_named() {
+    let manifest = |name: &str, more: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n{more}"
+        )
+    };
+    let gone = "\n[dependencies]\ngone = { path = \"../gone\" }\n";
+    let (_dir, root) = project(&[
+        ("cart/Cargo.toml", &manifest("cart", "")),
+        (
+            "cart/src/lib.rs",
+            "pub fn one() -> i32 {\n    let unused = 1;\n    1\n}\n",
+        ),
+        (
+            "cart/fuzz/Cargo.toml",
+            &manifest("fuzz", "\n[dependencies]\ncart = { path = \"..\" }\n"),
+        ),
+        ("cart/fuzz/src/lib.rs", ""),
+        ("x/Cargo.toml", &manifest("x", gone)),
+        ("x/src/lib.rs", ""),
+        ("y/Cargo.toml", &manifest("y", gone)),
+        ("y/src/lib.rs", ""),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let (_, stdout, stderr) = lint(&root, &["--output-format", "concise", "cart"], &[]);
+    assert_eq!(
+        stdout.matches("unused_variables").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = lint(&root, &["x", "y"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    for name in ["x", "y"] {
+        let message = format!("clippy could not lint {name}/Cargo.toml: ");
+        assert!(stderr.contains(&message), "{stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_dev_dependency_that_does_not_build_hides_no_unit_tests() {
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let dev = "\n[dev-dependencies]\nhelper = { path = \"../helper\" }\n\n[workspace]\n";
+    let inline = "pub mod plain;\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() {\n        let unused = 1;\n    }\n}\n";
+    let denied = "#![deny(clippy::needless_return)]\n#[cfg(test)]\nmod tests;\n\npub fn one() -> i32 {\n    return 1;\n}\n";
+    let (_dir, root) = project(&[
+        ("helper/Cargo.toml", &manifest("helper", "")),
+        (
+            "helper/build.rs",
+            "fn main() {\n    panic!(\"no libfoo\");\n}\n",
+        ),
+        ("helper/src/lib.rs", ""),
+        ("cart/Cargo.toml", &manifest("cart", dev)),
+        ("cart/src/lib.rs", inline),
+        ("cart/src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        ("shop/Cargo.toml", &manifest("shop", dev)),
+        ("shop/src/lib.rs", denied),
+        ("shop/src/tests.rs", "const SIZE: usize = 4;\n"),
+        (".gitignore", "target\nCargo.lock\n"),
+    ]);
+    let message = "clippy could not lint cart/src/lib.rs: its unit tests were not built: ";
+    for (path, expected) in [("cart", 0), ("cart/src/lib.rs", 2)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(stderr.contains(message), "{path}: {stdout}{stderr}");
+    }
+    for (path, expected) in [
+        ("cart/src/plain.rs", 0),
+        ("shop/src/tests.rs", 2),
+        ("shop", 1),
+    ] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        let is_named = stderr.contains("could not lint shop/src/lib.rs: its unit tests");
+        assert_eq!(
+            is_named,
+            path.starts_with("shop"),
+            "{path}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_target_is_named_when_a_feature_that_another_manifest_asks_for_turns_it_on() {
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\ntools = []\nunused = []\n\n[dev-dependencies]\ncart = { path = \".\", features = [\"tools\"] }\n\n[[test]]\nname = \"on\"\nrequired-features = [\"tools\"]\n\n[[test]]\nname = \"off\"\nrequired-features = [\"unused\"]\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub const SIZE: usize = \"4\";\n"),
+        ("tests/on.rs", "fn main() {}\n"),
+        ("tests/off.rs", "fn main() {}\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["tests/on.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(stderr.contains("could not lint tests/on.rs: "), "{stderr}");
+    let (code, stdout, stderr) = lint(&root, &["tests/off.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_library_whose_tests_break_another_rule_than_its_code_is_linted() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nwarnings = \"deny\"\n";
+    let library = "fn helper() -> usize {\n    4\n}\n\npub mod plain;\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn works() {\n        let unused = super::helper();\n    }\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/lib.rs"], &[]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("dead_code"), "{stdout}{stderr}");
+    assert!(stdout.contains("unused_variables"), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stdout}{stderr}");
+    let wrong = library.replace("super::helper()", "\"4\" - 1");
+    std::fs::write(root.join("src/lib.rs"), wrong).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_denied_lint_with_an_error_number_does_not_hide_the_other_files() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n";
+    let raw = "/// # Safety\n/// The place must hold two numbers.\npub unsafe fn get(place: *const u8) -> u8 {\n    let first = *place;\n    first + *place.add(1)\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", "pub mod plain;\npub mod raw;\n"),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        ("src/raw.rs", raw),
+    ]);
+    for (path, expected) in [("src/plain.rs", 0), ("src/raw.rs", 1), (".", 1)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(!stderr.contains("could not lint"), "{path}: {stderr}");
+    }
+    let wrong = format!("{raw}pub fn first(place: *const u8) -> u8 {{\n    place.read()\n}}\n");
+    std::fs::write(root.join("src/raw.rs"), wrong).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+}
+
+#[test]
+fn an_error_that_tests_word_in_another_way_is_still_in_both_builds() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.rust]\nunused_imports = \"deny\"\n";
+    let wrong = "pub trait Store {}\npub struct Real;\nimpl Store for Real {}\npub struct Wrong;\n#[cfg(test)]\npub struct Mock;\n#[cfg(test)]\nimpl Store for Mock {}\nfn need(_: impl Store) {}\npub fn run() {\n    need(Wrong);\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+        ("src/a.rs", wrong),
+        ("src/b.rs", "use std::fmt::Debug;\n"),
+        ("src/c.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/c.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+}
+
+#[test]
+fn text_of_a_project_that_reads_like_a_note_of_rustc_changes_nothing() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let library = "use std::collections::HashMap;\n\npub fn help(name: &str) -> &'static str {\n    if name == \"colour\" {\n        \"on by default\"\n    } else {\n        \"\"\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn helps() {\n        let wanted = HashMap::from([(\"colour\", \"on by default\")]);\n        assert_eq!(help(\"colour\"), wanted[\"colour\"]);\n    }\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["--fix"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let after = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    assert_eq!(after, library, "{stdout}{stderr}");
+}
+
+#[test]
+fn code_that_clippy_refused_is_linted_when_only_its_tests_do_not_compile() {
+    let manifest = "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nlen_zero = \"deny\"\nredundant_field_names = \"deny\"\n\n[lints.rust]\nunused_variables = \"deny\"\n";
+    let library = "pub mod plain;\n#[cfg(test)]\nmod tests;\npub struct Item {\n    pub size: usize,\n}\npub fn needs<T: Clone + Default>(_: &T) {}\npub fn blank(text: &str) -> bool {\n    text.len() == 0\n}\npub fn idle() {\n    let unused = 1;\n}\n";
+    let (_dir, root) = project(&[
+        ("Cargo.toml", manifest),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("build.rs", "fn main() {}\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+        (
+            "src/tests.rs",
+            "use super::*;\n#[test]\nfn works() {\n    needs(&Item { size: 4 });\n}\n",
+        ),
+    ]);
+    for (path, expected) in [("src/plain.rs", 0), ("src/lib.rs", 1)] {
+        let (code, stdout, stderr) = lint(&root, &[path], &[]);
+        assert_eq!(code, Some(expected), "{path}: {stdout}{stderr}");
+        assert!(!stderr.contains("could not lint"), "{path}: {stderr}");
+    }
+    let wrong = library.replace(
+        "    text.len() == 0\n}\n",
+        "    \"\"\n}\npub fn item(size: usize) -> Item {\n    Item { size: size }\n}\n",
+    );
+    std::fs::write(root.join("src/lib.rs"), wrong).unwrap();
+    std::fs::write(root.join("src/tests.rs"), "fn (\n").unwrap();
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_lint_that_is_an_error_by_default_does_not_hide_the_other_files() {
+    let library = "pub mod plain;\npub enum Way {\n    Up,\n    Down,\n}\npub fn go(way: &Way) -> u8 {\n    match way {\n        Up => 1,\n    }\n}\npub fn back(way: &Way) -> u8 {\n    match way {\n        Down => 1,\n    }\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_denied_lint_in_tests_that_do_not_compile_does_not_hide_the_code() {
+    let library = "#![deny(warnings)]\npub mod plain;\npub fn add(x: u8) -> u8 {\n    x + 0\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use std::collections::HashMap;\n    #[test]\n    fn adds() {\n        let sum: String = add(1);\n    }\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"cart\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        ("src/lib.rs", library),
+        ("src/plain.rs", "pub const SIZE: usize = 4;\n"),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn the_features_that_dev_dependencies_ask_for_stay_on_without_the_tests() {
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+    };
+    let cart = "#![deny(warnings)]\nuse std::collections::HashMap;\npub mod plain;\n#[cfg(feature = \"extra\")]\npub mod extra;\n";
+    let shop = "#![deny(clippy::all)]\npub mod plain;\npub fn go(text: &str) -> bool {\n    cart::go();\n    text.len() == 0\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn goes() {\n        let _: u8 = \"a\";\n    }\n}\n";
+    let asks = "\n[dependencies]\ncart = { path = \"../cart\" }\n\n[dev-dependencies]\ncart = { path = \"../cart\", features = [\"extra\"] }\n";
+    let plain = "pub const SIZE: usize = 4;\n";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"cart\", \"shop\"]\nresolver = \"2\"\n",
+        ),
+        (".gitignore", "target\nCargo.lock\n"),
+        (
+            "cart/Cargo.toml",
+            &manifest("cart", "\n[features]\nextra = []\n"),
+        ),
+        ("cart/build.rs", "fn main() {}\n"),
+        ("cart/src/lib.rs", cart),
+        ("cart/src/plain.rs", plain),
+        (
+            "cart/src/extra.rs",
+            "pub fn number() -> u8 {\n    \"a\"\n}\n",
+        ),
+        ("shop/Cargo.toml", &manifest("shop", asks)),
+        ("shop/src/lib.rs", shop),
+        ("shop/src/plain.rs", plain),
+    ]);
+    let (code, stdout, stderr) = lint(&root, &["cart/src/plain.rs"], &[]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    let working = "#[cfg(feature = \"extra\")]\npub fn go() {}\n";
+    std::fs::write(root.join("cart/src/lib.rs"), working).unwrap();
+    let (code, stdout, stderr) = lint(&root, &["shop/src/plain.rs"], &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
 }

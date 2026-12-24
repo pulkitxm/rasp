@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const SOURCES: &[&str] = &[
     "if (a)\n  b();\nelse // c\n  d();\n",
@@ -14,26 +19,6 @@ const SOURCES: &[&str] = &[
     "if (a) b();\nelse /* c */ d();\n",
     "if (a) b();\nelse if (c) // e\n  d();\nelse f();\n",
 ];
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
 
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -60,8 +45,8 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Outp
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn assert_matches_prettier(name: &str, text: &str) -> String {
-    let prettier = prettier();
+fn assert_matches_prettier(name: &str, text: &str) -> Option<String> {
+    let prettier = official("RASP_PARITY_PRETTIER", "prettier")?;
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let expected = format_stdin(&prettier, &[], name, text);
     assert_eq!(
@@ -79,16 +64,18 @@ fn assert_matches_prettier(name: &str, text: &str) -> String {
     );
     let actual = String::from_utf8_lossy(&actual.stdout).into_owned();
     assert_eq!(actual, String::from_utf8_lossy(&expected.stdout));
-    actual
+    Some(actual)
 }
 
 #[test]
 fn a_line_comment_after_else_leaves_the_consequent_alone() {
     for (index, source) in SOURCES.iter().enumerate() {
         let name = format!("case{index}.js");
-        let once = assert_matches_prettier(&name, source);
+        let Some(once) = assert_matches_prettier(&name, source) else {
+            return;
+        };
         assert_eq!(
-            assert_matches_prettier(&name, &once),
+            assert_matches_prettier(&name, &once).unwrap(),
             once,
             "{name} changed on a second pass"
         );

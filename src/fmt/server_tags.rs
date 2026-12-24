@@ -13,8 +13,8 @@ static NOT_SERVER_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static MAKO_LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?m)^[ \t]*%[ \t]*end(?:if|for|while|try|with)[ \t]*\r?$"));
-pub(super) fn has(html: &str) -> bool {
-    is_cms_page(html)
+pub(super) fn has(html: &str, is_page: bool) -> bool {
+    is_page && is_cms_page(html)
         || MAKO_LINE.as_ref().is_some_and(|line| line.is_match(html))
         || html.contains("<%")
             && NOT_SERVER_CODE
@@ -23,7 +23,9 @@ pub(super) fn has(html: &str) -> bool {
 }
 
 fn is_cms_page(html: &str) -> bool {
-    !html.trim_start().starts_with('<')
+    !html
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
+        .starts_with('<')
         && html.lines().any(|line| {
             let line = line.trim_end();
             line.len() > 1 && line.bytes().all(|byte| byte == b'=')
@@ -44,7 +46,7 @@ mod tests {
             "url = \"/blog\"\n\n[posts]\n==\n<p>x</p>",
             "==\r\n<p>x</p>",
         ] {
-            assert!(has(page), "{page}");
+            assert!(has(page, true), "{page}");
         }
     }
 
@@ -57,8 +59,16 @@ mod tests {
             "<p>50 % endif</p>",
             "<pre>\nTitle\n=====\n</pre>",
             "a == b\n<p>x</p>",
+            "\u{FEFF}<!doctype html>\n<pre>\nTitle\n=====\n</pre>",
         ] {
-            assert!(!has(page), "{page}");
+            assert!(!has(page, true), "{page}");
         }
+    }
+
+    #[test]
+    fn a_component_has_no_cms_sections() {
+        assert!(!has("saved\n==\n", false));
+        assert!(has("saved\n==\n", true));
+        assert!(has("saved <%= name %>\n", false));
     }
 }

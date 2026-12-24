@@ -1,6 +1,8 @@
 #![cfg(feature = "js")]
 
-use std::path::PathBuf;
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::process::Command;
 
 fn format(page: &str) -> String {
@@ -22,7 +24,7 @@ fn format(page: &str) -> String {
 }
 
 fn prettier(page: &str) -> Option<String> {
-    let binary = PathBuf::from(std::env::var_os("RASP_PARITY_PRETTIER")?);
+    let binary = reference::official("RASP_PARITY_PRETTIER", "prettier")?;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.md");
     std::fs::write(&file, page).unwrap();

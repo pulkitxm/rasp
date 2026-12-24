@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/skip.rs"]
+mod skip;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -561,6 +565,13 @@ fn every_command_survives_symlink_loops_and_dangling_links() {
 #[cfg(unix)]
 #[test]
 fn every_command_warns_about_unreadable_paths_on_unix_only_as_windows_has_no_mode_bits() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let locked = tempfile::NamedTempFile::new().unwrap();
+    std::fs::set_permissions(locked.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(locked.path()).is_ok() {
+        skip::skip("root reads every file, so no path is unreadable");
+        return;
+    }
     survive(vec![Case {
         name: "unreadable",
         build: unreadable,

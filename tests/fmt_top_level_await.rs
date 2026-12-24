@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const MODULE: &[&str] = &[
     "const m = await /re/g.exec(x);\n",
@@ -37,26 +42,6 @@ const SCRIPT: &[(&str, &str)] = &[
         "with (a) {\n  b;\n}\nasync () => await c;\n",
     ),
 ];
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
 
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> String {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -100,7 +85,9 @@ fn rasp(name: &str, text: &str) -> String {
 
 #[test]
 fn await_in_a_file_without_imports_is_the_operator() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     for source in MODULE {
         for name in ["a.js", "a.ts", "a.tsx"] {
             let once = rasp(name, source);
@@ -116,7 +103,9 @@ fn await_in_a_file_without_imports_is_the_operator() {
 
 #[test]
 fn await_in_embedded_code_is_the_operator() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     for (name, source) in [
         (
             "a.md",

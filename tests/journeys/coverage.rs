@@ -1,6 +1,9 @@
+#[path = "../support/reference.rs"]
+mod reference;
+
 use std::fmt::Write as _;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -12,6 +15,8 @@ use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Value, json};
 
 use super::{Journey, RASP};
+use reference::official;
+use reference::skip::skip;
 
 #[derive(Debug, Clone)]
 struct ApiCall {
@@ -819,12 +824,11 @@ fn overlaps(visits: &[(String, Instant, Instant)]) -> bool {
     visits.windows(2).any(|pair| pair[1].1 < pair[0].2)
 }
 
-fn unavailable(out: &str) -> bool {
+pub(crate) fn unavailable(out: &str) -> bool {
     let missing = out.contains("could not be installed") || out.contains("is not installed");
-    assert!(
-        !missing || std::env::var_os("CI").is_none(),
-        "CI must have every tool this journey needs:\n{out}"
-    );
+    if missing {
+        skip(&format!("a tool this journey needs is missing:\n{out}"));
+    }
     missing
 }
 
@@ -1114,26 +1118,6 @@ fn a_python_service_tunes_dead_code_and_reads_its_virtualenv() {
     assert!(resolved.contains("DEP001 'pytest'"), "{resolved}");
 }
 
-fn reference(var: &str, name: &str) -> Option<PathBuf> {
-    let names = if cfg!(windows) {
-        vec![format!("{name}.cmd"), format!("{name}.exe")]
-    } else {
-        vec![name.to_owned()]
-    };
-    let found = std::env::var_os(var).map(PathBuf::from).or_else(|| {
-        std::env::var_os("PATH").and_then(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .find(|path| path.is_file())
-        })
-    });
-    assert!(
-        found.is_some() || std::env::var_os("CI").is_none(),
-        "CI must install {name} and set {var}, so this journey never passes by skipping"
-    );
-    found
-}
-
 fn prettier_write(prettier: &Path, dir: &Path, config: Option<&str>, files: &[(String, &str)]) {
     std::fs::create_dir_all(dir).unwrap();
     for (name, text) in files {
@@ -1300,7 +1284,7 @@ const PRETTIER_OPTIONS: &[(&str, &str, &str, &str, &str)] = &[
 
 #[test]
 fn a_team_moving_off_prettier_keeps_every_option_from_its_prettierrc() {
-    let Some(prettier) = reference("RASP_PARITY_PRETTIER", "prettier") else {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
         return;
     };
     let repo = Journey::new(&[("rasp.toml", "")]);
@@ -1323,7 +1307,7 @@ fn a_team_moving_off_prettier_keeps_every_option_from_its_prettierrc() {
 
 #[test]
 fn per_language_fmt_sections_and_pragmas_match_prettier_overrides() {
-    let Some(prettier) = reference("RASP_PARITY_PRETTIER", "prettier") else {
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
         return;
     };
     let repo = Journey::new(&[("rasp.toml", "")]);
@@ -1430,7 +1414,7 @@ fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
         assert_eq!(repo.read("run.sh"), want, "[fmt.shell] {key}");
     }
 
-    let Some(gjf) = reference("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
+    let Some(gjf) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
         return;
     };
     let official = |flags: &[&str]| {

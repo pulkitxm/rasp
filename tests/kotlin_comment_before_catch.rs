@@ -1,3 +1,6 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -86,12 +89,7 @@ fun open() {
 ";
 
 fn java() -> Option<PathBuf> {
-    let java = std::env::var_os("RASP_PARITY_JAVA").map(PathBuf::from);
-    assert!(
-        java.is_some() || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_JAVA must point at Java in CI"
-    );
-    java
+    reference::official("RASP_PARITY_JAVA", "java")
 }
 
 fn rasp(root: &Path, java: &Path, args: &[&str]) -> Command {

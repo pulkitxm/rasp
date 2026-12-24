@@ -137,15 +137,22 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
+pub(crate) fn left_to_swiftformat(path: &Path) -> bool {
+    let Some(config) = swiftformat_config(path) else {
+        return false;
+    };
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(format!(
+            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+            config.parent().unwrap_or(&config).display()
+        ));
+    true
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if let Some(config) = swiftformat_config(path) {
-        _ = NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!(
-                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-                config.parent().unwrap_or(&config).display()
-            ));
+    if left_to_swiftformat(path) {
         return Ok(text.to_owned());
     }
     if !text.starts_with("#!") {
@@ -256,7 +263,10 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
 
 fn failure(stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
-    let message = super::message::message(&stderr);
+    with_hint(super::message::message(&stderr), &stderr)
+}
+
+fn with_hint(message: String, stderr: &str) -> String {
     if stderr.contains("sourcekitdInProc") {
         format!(
             "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
@@ -452,7 +462,10 @@ fn crash(mut output: Output) -> String {
         .collect::<Vec<_>>()
         .join("\n")
         .into_bytes();
-    super::reason(&output)
+    with_hint(
+        super::reason(&output),
+        &String::from_utf8_lossy(&output.stderr),
+    )
 }
 
 fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Found>> {
@@ -492,7 +505,7 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
 mod tests {
     use std::path::Path;
 
-    use super::{can_format, findings, format, format_all};
+    use super::{can_format, crash, findings, format, format_all};
 
     #[test]
     fn a_batch_prints_what_each_file_prints_alone() {
@@ -552,6 +565,19 @@ mod tests {
   {"character": null, "file": "blank.swift", "line": null, "reason": "Limit vertical whitespace to a single empty line; currently 2", "rule_id": "vertical_whitespace", "severity": "Warning", "type": "Vertical Whitespace"},
   {"character": 4, "file": "a.swift", "line": 1, "reason": "TODOs should be resolved (a)", "rule_id": "todo", "severity": "Warning", "type": "Todo"}
 ]"#;
+
+    #[test]
+    fn a_crash_without_sourcekit_says_what_to_install() {
+        let output = std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: b"warning: old rule\nFatal error: Loading sourcekitdInProc.dll failed\n"
+                .to_vec(),
+        };
+        let message = crash(output);
+        assert!(message.starts_with("Fatal error: Loading"), "{message}");
+        assert!(message.contains("install Swift from"), "{message}");
+    }
 
     #[test]
     fn a_violation_without_a_line_is_file_level_and_keeps_the_rest() {

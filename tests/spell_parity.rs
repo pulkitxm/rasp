@@ -1,16 +1,12 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_TYPOS") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_TYPOS must point at the official typos binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_TYPOS", "typos")
 }
 
 fn misspelled(parts: &[&str]) -> String {

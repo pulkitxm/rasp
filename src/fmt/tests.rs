@@ -1,3 +1,7 @@
+#[cfg(feature = "js")]
+#[path = "../../tests/support/reference.rs"]
+mod reference;
+
 use std::path::{Path, PathBuf};
 
 use super::options::Options;
@@ -1112,11 +1116,7 @@ fn configs_that_compute_options_are_not_guessed_statically() {
 #[cfg(feature = "js")]
 #[test]
 fn resolved_javascript_configs_match_prettier() {
-    let Some(prettier) = std::env::var_os("RASP_PARITY_PRETTIER") else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "RASP_PARITY_PRETTIER must point at the official prettier binary in CI"
-        );
+    let Some(prettier) = reference::official("RASP_PARITY_PRETTIER", "prettier") else {
         return;
     };
     for shape in NODE_SHAPES {

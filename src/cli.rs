@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1090,7 +1090,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
     };
-    let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
+    let nothing_exists = !given.iter().any(|path| setup.cwd.join(path).exists());
+    let missing = |path: &PathBuf| {
+        let path = setup.cwd.join(path);
+        !path.exists() && (nothing_exists || !path.is_symlink())
+    };
     let nothing_given =
         !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
     let left_to_oxlint = nothing_given
@@ -1145,6 +1149,11 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
+    let named = named(&setup.extras.rest, &setup.cwd);
+    if named.iter().any(|path| oxlint::is_lintable(path)) && !named.iter().any(|path| path.exists())
+    {
+        return named;
+    }
     targets(&setup.extras.rest, &setup.cwd)
 }
 
@@ -1160,13 +1169,22 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     let mut skip_value = false;
+    let mut only_paths = false;
     for arg in rest {
-        let Some(text) = arg.to_str() else { continue };
+        if only_paths {
+            targets.push(cwd.join(arg));
+            continue;
+        }
         if skip_value {
             skip_value = false;
             continue;
         }
+        let Some(text) = arg.to_str() else {
+            targets.push(cwd.join(arg));
+            continue;
+        };
         if text == "--" {
+            only_paths = true;
             continue;
         }
         if text.starts_with('-') {
@@ -1191,7 +1209,23 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
 
 struct Scan {
     external: Vec<PathBuf>,
-    checked: usize,
+    checked: Vec<PathBuf>,
+}
+
+impl Scan {
+    fn before_fixes(&self, setup: &Setup) -> HashMap<PathBuf, u128> {
+        let fixes = [
+            "--fix",
+            "--fix-only",
+            "--fix-suggestions",
+            "--fix-dangerously",
+        ];
+        if fixes.iter().any(|flag| setup.flag(flag)) {
+            tools::digests(&self.checked)
+        } else {
+            HashMap::new()
+        }
+    }
 }
 
 fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
@@ -1201,7 +1235,15 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let targets = lint_targets(setup);
+    let mut targets = lint_targets(setup);
+    targets.retain(|path| path.exists());
+    if let Some(path) = targets.iter().find(|path| {
+        path.to_str().is_none()
+            && path.is_file()
+            && tools::linter(Path::new(&*path.to_string_lossy())).is_some()
+    }) {
+        bail!("cannot lint {}: its name is not UTF-8", path.display());
+    }
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
@@ -1214,15 +1256,21 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = if linted || resolve {
-            canonical.path(&path).unwrap_or(path)
+        let target = if linted || resolve {
+            canonical.path(&path).unwrap_or_else(|_| path.clone())
         } else {
-            path
+            path.clone()
         };
         if only
             .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
+            .is_none_or(|selected| selected.contains(&target))
         {
+            let path = if linted && target != path && tools::linter(&target) != tools::linter(&path)
+            {
+                canonical.entry(&path).unwrap_or(path)
+            } else {
+                target
+            };
             if linted {
                 external.push(path.clone());
             }
@@ -1233,7 +1281,7 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len(),
+        checked: checked.into_iter().collect(),
     })
 }
 
@@ -1497,7 +1545,7 @@ fn engine_reports(
                     codes.push(2);
                     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
                     let outcome = engine::Outcome {
-                        failed: vec![engine::ToolFailure::new("ruff", &error)],
+                        failed: vec![engine::ToolFailure::new("ruff", &error, true)],
                         ..engine::Outcome::default()
                     };
                     output::render(
@@ -1525,7 +1573,7 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     };
     writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
     let outcome = engine::Outcome {
-        failed: vec![engine::ToolFailure::new("oxlint", &error)],
+        failed: vec![engine::ToolFailure::new("oxlint", &error, true)],
         ..engine::Outcome::default()
     };
     output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
@@ -1540,10 +1588,12 @@ fn merged_lint(
     let started = std::time::Instant::now();
     let scan = scan(setup, ruff.is_some(), script.is_some())?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
+    let before = scan.before_fixes(setup);
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    if reports.external.is_none() && reports.json.is_empty() {
+    let files_fixed = tools::changed_since(&before);
+    if reports.external.is_none() && reports.json.is_empty() && files_fixed == 0 {
         return Ok(ExitCode::from(code));
     }
     let mut found = match reports.outcome(setup) {
@@ -1557,7 +1607,8 @@ fn merged_lint(
     found.failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.len(),
+        files_fixed,
         duration: started.elapsed(),
         failed: found.failed,
         ..engine::Outcome::default()
@@ -1629,6 +1680,7 @@ fn lint_to_file(
     let (python, scripts) = languages(&lint_targets(setup));
     let scan = scan(setup, python, scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
+    let before = scan.before_fixes(setup);
     let reports = engine_reports(setup, &scan.external, ruff, script)?;
     let code = reports.code;
     let mut found = match reports.outcome(setup) {
@@ -1641,7 +1693,8 @@ fn lint_to_file(
     found.failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.len(),
+        files_fixed: tools::changed_since(&before),
         duration: started.elapsed(),
         failed: found.failed,
         ..engine::Outcome::default()
@@ -1709,6 +1762,7 @@ struct External {
     outcome: engine::Outcome,
     failures: Vec<tools::EngineFailure>,
     warnings: Vec<String>,
+    named: BTreeSet<tools::Linter>,
 }
 
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
@@ -1719,30 +1773,28 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
+    let named = lint_targets(setup)
+        .iter()
+        .filter(|target| target.is_file())
+        .filter_map(|target| tools::linter(target))
+        .collect();
+    let (outcome, failures, warnings) =
+        tools::lint(&setup.root, &setup.config, files, options, &named)?;
     Ok(Some(External {
         outcome,
         failures,
         warnings,
+        named,
     }))
 }
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
+        let (fatal, skipped): (Vec<_>, Vec<_>) = self
+            .failures
             .iter()
-            .filter(|target| target.is_file())
-            .filter_map(|target| tools::linter(target))
-            .collect();
-        let (fatal, skipped): (Vec<_>, Vec<_>) =
-            self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
-                    || error.is::<engine::Unsaved>()
-                    || tools::is_refused_fix(error)
-                    || error
-                        .downcast_ref::<tools::managed::NotInstalled>()
-                        .is_some()
-            });
+            .partition(|failure| tools::is_fatal(&self.named, failure));
+        engine::tell_pipeline(&self.outcome.failed)?;
         if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
             tools::say_sql_dialects();
         }
@@ -1750,7 +1802,21 @@ impl External {
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
         }
+        let mut told = BTreeSet::new();
+        for (_, failure) in &fatal {
+            let text = format!("{failure:#}");
+            if told.insert(text.clone()) {
+                writeln!(err, "rasp: {text}")?;
+            }
+        }
         for (linter, failure) in &skipped {
+            if let Some(runtime) = failure.downcast_ref::<tools::MissingRuntime>() {
+                let text = runtime.to_string();
+                if told.insert(text.clone()) {
+                    writeln!(err, "warning: {text}")?;
+                }
+                continue;
+            }
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
                 writeln!(err, "warning: {}", first_line(&file.to_string()))?;
                 continue;
@@ -1765,9 +1831,6 @@ impl External {
                 linter.tool(),
                 first_line(&format!("{failure:#}"))
             )?;
-        }
-        for (_, failure) in &fatal {
-            writeln!(err, "rasp: {failure:#}")?;
         }
         if !fatal.is_empty() {
             return Ok(2);
@@ -1857,6 +1920,7 @@ fn unreadable_failures(
             tool: "ruff".to_owned(),
             problem: engine::Problem::FileFailed,
             message: config.message(&setup.root, "linted"),
+            fatal: true,
         })
         .collect()
 }
@@ -1929,7 +1993,7 @@ fn lint_with(
         ))
     .then(|| {
         let (python, scripts) = languages(&lint_targets(&setup));
-        scan(&setup, python, scripts).map(|scan| scan.checked)
+        scan(&setup, python, scripts).map(|scan| scan.checked.len())
     })
     .transpose()?;
     let mut codes = vec![external];

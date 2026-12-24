@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const SOURCES: &[&str] = &[
     "this.exports=(\n// START\nfunction f(a){return a}\n)(x);\n",
@@ -50,26 +55,6 @@ const SOURCES: &[&str] = &[
     "a=(function(){return 1 /* i */} /* t */ /* u */)();\n",
 ];
 
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
 fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> String {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
@@ -112,7 +97,9 @@ fn rasp(name: &str, text: &str) -> String {
 
 #[test]
 fn comments_around_a_called_function_stay_inside_its_parentheses() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let mut wrong = Vec::new();
     for source in SOURCES {
         let once = rasp("a.js", source);

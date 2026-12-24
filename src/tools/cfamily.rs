@@ -302,6 +302,7 @@ pub(crate) fn lint(
             tool: CLANG_TIDY.name,
             path,
             reason,
+            excused: false,
         })
         .collect();
     Ok(linted)

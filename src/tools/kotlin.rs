@@ -7,9 +7,10 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
-use super::{Corrected, Fixed, Found};
+use super::{Corrected, Fixed, Found, Linter};
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -408,22 +409,6 @@ struct Error {
     rule: String,
 }
 
-fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
-    let mut reports = Vec::new();
-    for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
-            .map(|p| crate::engine::relative(root, p))
-            .collect();
-        reports.append(&mut lint_reports(
-            args,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?);
-    }
-    Ok(reports)
-}
-
 pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Fixed {
     corrected(files).unwrap_or_else(|error| Err(error).into())
 }
@@ -465,12 +450,17 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
     Ok(fixed)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
+    super::lint_batches(Linter::Ktlint.tool(), root, files, |rels| check(root, rels))
+}
+
+fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let mut found = Vec::new();
-    for report in run(root, files)? {
+    let limits = crate::child::Limits::per_file(rels.len());
+    for report in lint_reports(rels.to_vec(), root, limits)? {
         let path = crate::engine::relative(root, &root.join(&report.file));
         for error in report.errors {
             let rule = error.rule.replace(':', "/");

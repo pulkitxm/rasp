@@ -1989,3 +1989,22 @@ fn the_rows_of_a_rule_are_known() {
     assert_eq!(said.matches("RF01").count(), 1, "{said}");
     assert!(said.contains("b.sql"), "{said}");
 }
+
+#[test]
+fn a_batch_that_ends_the_file_is_no_alias() {
+    for text in [
+        "SELECT a\nGO\n",
+        "CREATE VIEW dbo.v AS\nSELECT a\nFROM dbo.t\nGO\n",
+    ] {
+        for args in [&["fmt"][..], &["lint", "--fix"]] {
+            let dir = project(&[("a.sql", text)]);
+            let output = rasp(dir.path(), args);
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+            assert_eq!(after, text, "{args:?}");
+        }
+    }
+    let dir = project(&[("a.sql", "SELECT a AS\ngo\nFROM t;\n")]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert!(!stderr(&output).contains("tsql"), "{}", stderr(&output));
+}

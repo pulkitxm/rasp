@@ -1,9 +1,11 @@
 #![cfg(feature = "js")]
 
+#[path = "support/prettier.rs"]
+mod prettier;
+
 use std::fmt::Write as _;
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+
+use prettier::assert_matches_prettier;
 
 const CELLS: &[&str] = &[
     "\u{644}\u{627}",
@@ -29,74 +31,6 @@ const CELLS: &[&str] = &[
 const ARABIC_KEYS: &str = "export default {\n  stats: {\n    vectors: {\n      description: \"\u{627}\u{644}\u{639}\u{62f}\u{62f} \u{627}\u{644}\u{625}\u{62c}\u{645}\u{627}\u{644}\u{64a} \u{644}\u{644}\u{645}\u{62a}\u{62c}\u{647}\u{627}\u{62a} \u{641}\u{64a} \u{642}\u{627}\u{639}\u{62f}\u{629} \u{628}\u{64a}\u{627}\u{646}\u{627}\u{62a} \u{627}\u{644}\u{645}\u{62a}\u{62c}\u{647}\u{627}\u{62a} \u{627}\u{644}\u{62e}\u{627}\u{635}\u{629} \u{628}\u{643}.\",\n    },\n  },\n};\n";
 
 const AFTER_A_TEMPLATE: &str = "const a = `\n\u{644}\u{627}\u{644}\u{627}\u{644}\u{627}\u{644}\u{627} \u{2764}\u{fe0f}`.concat(firstArgument, secondArgument, thirdArgument);\n";
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
-
-fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
-    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let root = dir.path();
-    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    let mut child = Command::new(program)
-        .args(prefix)
-        .args(["--stdin-filepath", name])
-        .current_dir(root)
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
-    child
-        .stdin
-        .take()
-        .unwrap_or_else(|| panic!("no stdin"))
-        .write_all(text.as_bytes())
-        .unwrap_or_else(|error| panic!("{error}"));
-    child
-        .wait_with_output()
-        .unwrap_or_else(|error| panic!("{error}"))
-}
-
-fn formatted(program: &Path, prefix: &[&str], name: &str, text: &str) -> String {
-    let output = format_stdin(program, prefix, name, text);
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{} refused {text:?}: {}",
-        program.display(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("{error}"))
-}
-
-fn assert_matches_prettier(name: &str, text: &str) {
-    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
-    let once = formatted(&rasp, &["fmt"], name, text);
-    assert_eq!(once, formatted(&prettier(), &[], name, text), "{text:?}");
-    assert_eq!(
-        formatted(&rasp, &["fmt"], name, &once),
-        once,
-        "second pass: {text:?}"
-    );
-}
 
 #[test]
 fn table_cells_are_as_wide_as_prettier_measures_them() {

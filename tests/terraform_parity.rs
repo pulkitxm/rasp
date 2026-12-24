@@ -1,16 +1,12 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_TERRAFORM") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_TERRAFORM must point at the official terraform binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_TERRAFORM", "terraform")
 }
 
 const FILES: &[(&str, &str)] = &[

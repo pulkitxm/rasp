@@ -1,3 +1,6 @@
+#[path = "support/skip.rs"]
+mod skip;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
@@ -384,10 +387,7 @@ fn cases(user: &str) -> Vec<Case> {
 #[test]
 fn files_matches_fd_for_every_flag() {
     let Some(fd) = fd_binary() else {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "fd must be installed in CI for the parity suite"
-        );
+        skip::skip("fd is not installed, install fd-find 10.5.2");
         return;
     };
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));

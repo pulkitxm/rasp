@@ -1,8 +1,13 @@
 #![cfg(feature = "js")]
 
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
+
+use reference::official;
 
 const SETTLED: &[&str] = &[
     "* Grouping:\n\n    `GROUP BY GROUPING SETS(\n        (warehouse, product), \n        (warehouse))`.\n",
@@ -33,26 +38,6 @@ const KEPT: &[&str] = &[
     "> a `b\n> 2. c` d\n",
     "> - a `b(\n>       - c)` d\n",
 ];
-
-fn prettier() -> PathBuf {
-    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
-        return PathBuf::from(path);
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["prettier.cmd", "prettier.exe"]
-    } else {
-        &["prettier"]
-    };
-    std::env::var_os("PATH")
-        .map_or_default(|paths| {
-            std::env::split_paths(&paths)
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
-}
 
 fn format_stdin(program: &Path, prefix: &[&str], text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -97,7 +82,9 @@ fn rasp(text: &str) -> String {
 
 #[test]
 fn indented_code_span_lines_settle_in_one_run() {
-    let prettier = prettier();
+    let Some(prettier) = official("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
     let mut wrong = Vec::new();
     for source in SETTLED {
         let once = rasp(source);

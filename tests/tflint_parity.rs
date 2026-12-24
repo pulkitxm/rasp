@@ -1,3 +1,6 @@
+#[path = "support/reference.rs"]
+mod reference;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -5,14 +8,7 @@ use std::process::Command;
 type Key = (String, u64, u64, String);
 
 fn official() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_PARITY_TFLINT") {
-        return Some(PathBuf::from(path));
-    }
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "RASP_PARITY_TFLINT must point at the official tflint binary in CI"
-    );
-    None
+    reference::official("RASP_PARITY_TFLINT", "tflint")
 }
 
 const FILES: &[(&str, &str)] = &[

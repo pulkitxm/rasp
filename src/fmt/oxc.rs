@@ -1,5 +1,6 @@
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Result, anyhow};
 use oxc_allocator::Allocator;
@@ -132,6 +133,8 @@ pub(crate) struct Settings {
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
     embedded: bool,
+    kept_code: AtomicBool,
+    samples: AtomicUsize,
 }
 
 impl Settings {
@@ -156,6 +159,8 @@ impl Settings {
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
+            kept_code: AtomicBool::new(false),
+            samples: AtomicUsize::new(0),
         }
     }
 
@@ -198,11 +203,25 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
             &|language, code| format(options, language, code).ok(),
         );
     }
+    format_component(options, language, text, &|| {})
+}
+
+pub(super) fn format_component(
+    options: &Options,
+    language: Language,
+    text: &str,
+    keeps_code: &dyn Fn(),
+) -> Result<String> {
     let mut settings = Settings::new(options, text);
     settings.js.arrow_type_parameter_comma =
         matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
     settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
-    format_with(&Arc::new(settings), language, text)
+    let settings = Arc::new(settings);
+    let formatted = format_with(&settings, language, text);
+    if settings.kept_code.load(Ordering::Relaxed) {
+        keeps_code();
+    }
+    formatted
 }
 
 fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
@@ -403,7 +422,26 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
 }
 
 fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+    Arc::new(move |session, request| {
+        if !is_sample(&request) {
+            return Ok(dispatch(&settings, session, &request));
+        }
+        _ = settings.samples.fetch_add(1, Ordering::Relaxed);
+        let response = dispatch(&settings, session, &request);
+        _ = settings.samples.fetch_sub(1, Ordering::Relaxed);
+        Ok(response)
+    })
+}
+
+fn is_sample(request: &DispatchRequest<'_, '_>) -> bool {
+    match Language::embedded(request.language) {
+        Some(Language::Markdown) => true,
+        Some(Language::Html(_)) => {
+            request.parent_context_as::<HtmlInJsTemplate>().is_some()
+                && request.text.contains(HtmlInJsTemplate::PLACEHOLDER.0)
+        }
+        _ => false,
+    }
 }
 
 fn dispatch<'a>(
@@ -412,7 +450,7 @@ fn dispatch<'a>(
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
     let Some(language) = Language::embedded(request.language).filter(|language| {
-        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
+        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text, true))
     }) else {
         return DispatchResponse::PreserveOriginal;
     };
@@ -523,10 +561,32 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
     };
+    if settings.samples.load(Ordering::Relaxed) == 0 && is_broken_block(language, request, &ir) {
+        settings.kept_code.store(true, Ordering::Relaxed);
+    }
     match ir {
         Ok(embedded) => DispatchResponse::Formatted(embedded),
         Err(EmbeddedError::Syntax(error)) => DispatchResponse::SyntaxError(error),
         Err(EmbeddedError::Unformattable(_)) => DispatchResponse::PreserveOriginal,
+    }
+}
+
+fn is_broken_block(
+    language: Language,
+    request: &DispatchRequest<'_, '_>,
+    ir: &Result<EmbeddedIr<'_>, EmbeddedError>,
+) -> bool {
+    match (language, ir) {
+        (Language::Js(_), Err(EmbeddedError::Syntax(_))) => {
+            request.parent_context_as::<JsInVueTemplate>().is_none()
+        }
+        (Language::Css(_), Err(_)) => {
+            request
+                .parent_context_as::<CssInHtmlStyleAttribute>()
+                .is_none()
+                && request.parent_context_as::<CssInJsTemplate>().is_none()
+        }
+        _ => false,
     }
 }
 
