@@ -6,12 +6,16 @@ use sqruff_lib_core::dialects::init::DialectKind::{
     Sparksql, Sqlite, Tsql,
 };
 
+use super::super::client;
+
 type Sign = (&'static str, &'static [(DialectKind, u32)]);
 
 const LEAST: u32 = 2;
 const MOST_WORDS: usize = 100_000;
 
 const SIGNS: &[Sign] = &[
+    ("\\X", &[(Postgres, 4)]),
+    (".X", &[(Sqlite, 3), (Duckdb, 2)]),
     (
         "::",
         &[(Postgres, 2), (Redshift, 1), (Snowflake, 1), (Duckdb, 1)],
@@ -450,8 +454,14 @@ impl Tokens {
         {
             let before = text.get(..at).unwrap_or_default();
             let line = || memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
+            let starts_a_line = before.is_empty() || before.ends_with('\n');
             at += if letter.is_whitespace() {
                 letter.len_utf8()
+            } else if starts_a_line
+                && let Some(owner) = client::owner(rest.lines().next().unwrap_or_default())
+            {
+                words.push(if owner == Sqlite { ".X" } else { "\\X" });
+                line()
             } else if rest.starts_with("--") || (letter == '#' && stands_alone(before, "")) {
                 let end = line();
                 let comment = rest.get(..end).unwrap_or_default();

@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be parsed.",
+                "At least one linter found an error, oxlint found more warnings than `--max-warnings` allows, or a SQL file could not be checked.",
               ],
               [
                 "`2`",

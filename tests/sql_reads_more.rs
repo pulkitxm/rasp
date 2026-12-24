@@ -762,12 +762,17 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "INSERT INTO t (a) VALUES ('ann')\nINSERT INTO t (a) VALUES ('bob')\n",
         "INSERT INTO t (a) VALUES ('ann')@@\nINSERT INTO t (a) VALUES ('bob')@@\n",
         "SELECT a FROM t WHERE a IN (1 2);\n",
+        "INSERT INTO t (a, b) VALUES ('bob' 2);\n",
+        "INSERT INTO t (a, b) VALUES (1 NULL);\n",
+        "FROM t;\n",
+        "FROM t WHERE a = 1;\n",
         "CREATE TABLE t (a int, b int,);\n",
         "CREATE TABLE t AS SELECT FROM u;\n",
         "UPDATE t SET a = FROM t INNER JOIN u ON t.a = u.a;\n",
         "UPDATE t SET a = 2 WHERE a = 1\n\nSELECT b FROM u;\n",
         "DELETE FROM t WHERE a = 1\n\nSELECT b FROM u;\n",
         "ALTER TABLE t ADD COLUMN a int\nALTER TABLE t ADD COLUMN b int;\n",
+        "app.set_config('search_path', '', false);\n",
     ];
     let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
     let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
@@ -788,10 +793,31 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "ALTER SYSTEM SET ob_vector_memory_limit_percentage = 30;\n",
         "SELECT 'a' 'b', -1, 2 FROM t;\nALTER TABLE t DROP CONSTRAINT c;\nSELECT 1",
         "ALTER TABLE t DROP CONSTRAINT c;;\n\n-- \\ is no command\nSELECT a FROM t;\n",
+        "SELECT TRANSFORM (a, b) USING 'cat' AS (x, y) FROM t;\n",
+        "FROM t SELECT a;\n",
+        "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
     ];
     for text in texts {
         let dir = project(&[("db/a.sql", text)]);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
         assert!(note(dir.path()).contains("the first that can read them"));
     }
+}
+
+#[test]
+fn a_command_of_a_shell_is_a_sign_of_its_database() {
+    for text in [
+        "\\connect foo\nREINDEX TABLE t;\n",
+        "\\set ON_ERROR_STOP on\nVACUUM t;\n",
+        "LOCK TABLE t;\n\\echo done\n",
+    ] {
+        let dir = project(&[("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        assert!(note(dir.path()).contains("chose postgres"), "{text}");
+    }
+    let dir = project(&[("db/a.sql", ".mode csv\nVACUUM;\nREINDEX t;\n")]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose sqlite"));
+    let dir = project(&[("db/a.sql", "SELECT a FROM t WHERE (;\n-- \\connect foo\n")]);
+    assert!(!note(dir.path()).contains("postgres"));
 }

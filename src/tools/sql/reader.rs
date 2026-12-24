@@ -19,15 +19,14 @@ pub(super) struct Reader<'a> {
     pub(super) used_for: Use,
 }
 
-struct Attempts<'a, T, Read, Failure> {
+struct Attempts<'a, T> {
     reader: &'a Reader<'a>,
-    read: Read,
-    failure: Failure,
+    read: &'a dyn Fn(&Setup, &Settings) -> Result<T>,
+    failure: &'a dyn Fn(&Setup, &T) -> Option<Unparsed>,
     is_set: bool,
     is_a_guess: bool,
     reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
-    result: std::marker::PhantomData<T>,
 }
 
 struct Furthest {
@@ -36,24 +35,20 @@ struct Furthest {
     dialect: Option<DialectKind>,
 }
 
-type Attempt<T> = std::result::Result<T, (Option<T>, Unparsed)>;
+type Attempt<T> = std::result::Result<T, Unparsed>;
 
 type Found<T> = Option<(T, Option<Choice>)>;
 
-impl<T, Read, Failure> Attempts<'_, T, Read, Failure>
-where
-    Read: Fn(&Setup, &Settings) -> Result<T>,
-    Failure: Fn(&Setup, &T) -> Option<Unparsed>,
-{
+impl<T> Attempts<'_, T> {
     fn read(&self, settings: &Settings) -> Result<Attempt<T>> {
         let Reader { text, used_for, .. } = *self.reader;
         let setup = Setup::of(settings.clone(), text, used_for)?;
         Ok(match (self.read)(&setup, settings) {
             Ok(result) => match (self.failure)(&setup, &result) {
                 None => Ok(result),
-                Some(reason) => Err((Some(result), reason)),
+                Some(reason) => Err(reason),
             },
-            Err(error) => Err((None, error.downcast::<Left>()?.0.into())),
+            Err(error) => Err(error.downcast::<Left>()?.0.into()),
         })
     }
 
@@ -72,7 +67,8 @@ where
         let Some(line) = setup.unread_line(path, text)? else {
             return Ok(self.read(&settings)?.ok());
         };
-        let is_further = |most: &Furthest| self.is_a_guess && line > most.line;
+        let is_refused = line == usize::MAX;
+        let is_further = |most: &Furthest| self.is_a_guess && !is_refused && line > most.line;
         if self.furthest.as_ref().is_none_or(is_further) {
             self.furthest = Some(Furthest {
                 line,
@@ -87,7 +83,7 @@ where
         for choice in &signs.choices {
             match self.read(&self.reader.settings_for(Some(choice)))? {
                 Ok(result) => return Ok(Some((result, Some(choice.clone())))),
-                Err((_, reason)) => drop(self.reasons.insert(choice.dialect, reason)),
+                Err(reason) => drop(self.reasons.insert(choice.dialect, reason)),
             }
         }
         let line = failed.line().unwrap_or(1);
@@ -153,9 +149,7 @@ where
             Some(furthest) => self.read(&furthest.settings)?.err(),
             None => None,
         };
-        let more = more
-            .map(|(_, reason)| reason)
-            .filter(|reason| !reason.too_large);
+        let more = more.filter(|reason| !reason.too_large);
         Ok(more.or_else(|| self.reasons.remove(&tried?)))
     }
 }
@@ -170,24 +164,23 @@ impl Reader<'_> {
             path,
             text,
             settings,
-            ..
+            used_for,
         } = self;
         dialect::forget(path);
+        let setup = Setup::of(settings.clone(), text, *used_for)?;
+        let result = read(&setup, settings)?;
+        let Some(failed) = failure(&setup, &result) else {
+            return Ok((result, None));
+        };
         let is_set = config::sets_dialect(settings) || config::names_dialect(text);
         let mut attempts = Attempts {
             reader: self,
-            read,
-            failure,
+            read: &read,
+            failure: &failure,
             is_set,
             is_a_guess: false,
             reasons: HashMap::new(),
             furthest: None,
-            result: std::marker::PhantomData,
-        };
-        let (result, failed) = match attempts.read(settings)? {
-            Ok(result) => return Ok((result, None)),
-            Err((None, reason)) if !is_set => return Err(Left(reason.to_string()).into()),
-            Err(failed) => failed,
         };
         let signs = if is_set {
             Signs::none()
@@ -212,10 +205,7 @@ impl Reader<'_> {
             Some(hint) => reason.because(hint),
             None => reason,
         };
-        match result {
-            Some(result) => Ok((result, Some(reason))),
-            None => Err(Left(reason.to_string()).into()),
-        }
+        Ok((result, Some(reason)))
     }
 
     fn settings_for(&self, choice: Option<&Choice>) -> Settings {

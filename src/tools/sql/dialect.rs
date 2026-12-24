@@ -419,21 +419,24 @@ const COMMON: &[DialectKind] = &[
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let because = |sign| {
+        move |dialect| Choice {
+            dialect,
+            sign,
+            why: "the first that can read them".to_owned(),
+        }
+    };
     let kin = KIN
         .iter()
         .filter(move |kin| kin.iter().any(is_tried))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let common = COMMON.iter().filter(|_| !signs.settled);
-    kin.chain(common)
-        .copied()
-        .filter(move |dialect| !is_tried(dialect) && seen.insert(*dialect))
-        .map(|dialect| Choice {
-            dialect,
-            sign: Sign::Parser,
-            why: "the first that can read them".to_owned(),
-        })
+    let common = COMMON.iter().filter(|_| !signs.settled).copied();
+    kin.copied()
+        .map(because(Sign::Syntax))
+        .chain(common.map(because(Sign::Parser)))
+        .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
 }
 
 const NEAR: &[DialectKind] = &[

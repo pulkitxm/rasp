@@ -359,6 +359,14 @@ fn command(text: &str, dialect: DialectKind, starts_line: bool) -> Option<Comman
         .then_some(Command::Local)
 }
 
+pub(super) fn owner(line: &str) -> Option<DialectKind> {
+    if let Some(rest) = line.strip_prefix('\\') {
+        return psql(rest).map(|_| DialectKind::Postgres);
+    }
+    let name = name_of(line.strip_prefix('.')?);
+    SQLITE.contains(&name).then_some(DialectKind::Sqlite)
+}
+
 fn without_quoted(text: &str) -> String {
     let mut quote = None;
     let mut kept = String::with_capacity(text.len());

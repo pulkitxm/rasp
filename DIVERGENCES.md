@@ -558,12 +558,19 @@ does the same first, and a file that `ansi` can read gives the findings and the
 formatting of `ansi`. For any other file rasp goes through the settings of the
 migration tool, the files of a Postgres extension, the name of the file and its
 folders, the SQL itself, the SQL files around it and the database drivers of the
-project. It tries up to four dialects and takes the first that can read the file.
-When none of them can, it tries the statement that failed in the common dialects,
-except `tsql`, and takes the first of those that can read the whole file. For a
-file in the migrations folder of Prisma, the `out` folder of Drizzle or a path of
-`sqlc.yaml`, rasp tries only the dialect of that setting, and `mariadb` beside
-`mysql`, so a file in the wrong dialect still fails. It prints what it chose and
+project. It takes the first reading that succeeds, in this order:
+
+1. The first four dialects that these signs name.
+2. The second reading that the next section describes, in the same dialects, and
+   as `ansi` unless a setting or a name shows the dialect.
+3. The statement that failed in the close relatives of these dialects, such as
+   `mariadb` for `mysql`, and in the common dialects, except `tsql`. rasp takes the
+   first of them that can read the whole file. When there is no sign at all, this
+   step comes before the second.
+
+For a file in the migrations folder of Prisma, the `out` folder of Drizzle or a
+path of `sqlc.yaml`, rasp tries only the dialect of that setting and its close
+relatives, so a file in the wrong dialect still fails. It prints what it chose and
 why. A file that none of them can read keeps its findings as `ansi` and is named
 as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
 and of an inline `-- sqlfluff:dialect:` line is used as it is. Without one, rasp
@@ -583,14 +590,16 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
 - Where nothing but the parser points to a dialect, rasp does not take one for a
-  file with a comma before `)`, two values without a comma such as `(2 'bob')`, a
-  `SELECT` of nothing, a query that starts with `FROM`, or statements without a
-  `;` between them. `clickhouse`, `duckdb`, `postgres` and `bigquery` read some of
-  these, so a mistake would pass.
+  file with a comma before `)`, a value such as `2` or `'x'` with another value and
+  no comma behind it, a `SELECT` of nothing, a `FROM` without a `SELECT`, a
+  statement that starts with a name, a command of `psql`, or statements without a
+  `;` between them. `clickhouse`, `duckdb`, `postgres`, `bigquery` and `oracle` read
+  some of these, so a mistake would pass. Two strings side by side are one string
+  in SQL, so they do not count.
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
-  known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
-  `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
-  SQLite cannot read.
+  known types and well-known functions. Every other rule reports, and does not
+  fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
+  SQLite would become `UNION DISTINCT`, which SQLite cannot read.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -602,9 +611,10 @@ missing keywords, so `CREATE TRIGGER x BEFORE INSERT ON t` is read.
 ## SQL: a file that sqruff cannot parse gets a second reading
 
 One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
-file. When no dialect that something points to reads the file, rasp reads it once
-more, in the same dialects, with two additions. A file that sqruff can parse never gets this
-second reading, so its findings and its formatting stay those of sqruff.
+file. rasp then reads it once more, with two additions, in the dialect that is set
+or else in the dialects and the order of the section above. A file that sqruff can
+parse never gets this second reading, so its findings and its formatting stay
+those of sqruff.
 
 - Grammar rules for statements that the dialects of sqruff lack, for `ansi`,
   `duckdb`, `mysql`, `mariadb`, `oracle`, `postgres`, `redshift`, `sparksql`,
@@ -622,15 +632,15 @@ second reading, so its findings and its formatting stay those of sqruff.
 
 In a script with a `DELIMITER` other than `;` the second reading does two more
 things. sqruff takes `BEGIN` for a statement of its own and accepts a routine
-without its `END`, so rasp matches the blocks itself. When they do not match, or when a routine is in
-a `/*!50003 ... */` comment that sqruff would skip, the file counts as unread and
-the message gives the line. sqruff also has no indentation for these blocks and
+without its `END`, so rasp matches the blocks itself. When they do not match, or
+when a routine is in a `/*!50003 ... */` comment that sqruff would skip, the file
+counts as unread and the message gives the line. sqruff also has no indentation for these blocks and
 would move every line of them to the left. Inside such a routine rasp therefore
 leaves out `LT02`, and reports the other rules that move lines without fixing them.
 
-When that fails too, the file is no template and only the text of the SQL files
-points to a dialect, rasp tries those of `postgres`, `sparksql` and `duckdb` that
-the syntax of another SQL file shows, in a folder above it or directly below one
+When all of this fails, the file is no template and no setting, name or driver
+points to a dialect, rasp tries the second reading in those of `postgres`,
+`sparksql` and `duckdb` that the syntax of another SQL file shows, in a folder above it or directly below one
 of those, inside the project. Without such a file, or when
 a driver in some part of the project names its database, it tries none of them:
 the grammars of sqruff also read broken SQL, so that a forgotten comma would pass
@@ -642,9 +652,9 @@ The loop that applies the fixes, `src/tools/sql/engine.rs`, follows that of
 sqruff 0.44.0 (<https://github.com/quarylabs/sqruff>, Apache License 2.0).
 
 A file that still cannot be parsed is named, and `rasp lint` exits with code 1
-even when nothing else is wrong. When it holds a tag such
-as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says that it looks like a
-template, with the line of the tag.
+even when nothing else is wrong. When it holds a tag such as `{{ ref('x') }}`,
+`<#if a>` or `{TABLE}`, the message says that it looks like a template, with the
+line of the tag.
 
 ## SQL: a name that the query does define is not reported
 

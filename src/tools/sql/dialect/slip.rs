@@ -12,7 +12,9 @@ pub(super) fn has_a_slip(tree: &ErasedSegment) -> bool {
         || words.windows(2).any(is_a_slip)
         || lacks_a_semicolon(tree)
         || joins_two_statements(tree)
+        || takes_a_value_for_a_type(tree)
         || selects_nothing(tree)
+        || starts_with_a_name(tree)
 }
 
 fn is_a_slip(pair: &[ErasedSegment]) -> bool {
@@ -65,15 +67,44 @@ fn joins_two_statements(tree: &ErasedSegment) -> bool {
     })
 }
 
+fn takes_a_value_for_a_type(tree: &ErasedSegment) -> bool {
+    let types = SyntaxSet::single(SyntaxKind::DataType);
+    let found = tree.recursive_crawl(&types, true, &SyntaxSet::EMPTY, true);
+    found.iter().any(|kind| {
+        let raw = kind.raw();
+        raw.starts_with(|first: char| first == '\'' || first.is_ascii_digit())
+    })
+}
+
 fn selects_nothing(tree: &ErasedSegment) -> bool {
-    let has = |part: &ErasedSegment, kind| part.segments().iter().any(|part| part.is_type(kind));
-    let clauses = SyntaxSet::new(&[SyntaxKind::SelectStatement, SyntaxKind::SelectClause]);
-    let found = tree.recursive_crawl(&clauses, true, &SyntaxSet::EMPTY, true);
-    found.iter().any(|part| {
-        if part.is_type(SyntaxKind::SelectClause) {
-            !has(part, SyntaxKind::SelectClauseElement)
-        } else {
-            !has(part, SyntaxKind::SelectClause)
+    let queries = SyntaxSet::new(&[
+        SyntaxKind::SelectStatement,
+        SyntaxKind::PipeStatement,
+        SyntaxKind::SelectClause,
+    ]);
+    let found = tree.recursive_crawl(&queries, true, &SyntaxSet::EMPTY, true);
+    found.iter().any(|query| {
+        let parts = query.segments().iter().filter(|part| part.is_code());
+        let has = |kind| parts.clone().any(|part| part.is_type(kind));
+        match query.get_type() {
+            SyntaxKind::SelectClause => parts.clone().all(|part| {
+                part.is_type(SyntaxKind::Keyword) || part.is_type(SyntaxKind::SelectClauseModifier)
+            }),
+            SyntaxKind::PipeStatement => parts
+                .clone()
+                .all(|part| part.is_type(SyntaxKind::FromClause)),
+            _ => has(SyntaxKind::FromClause) && !has(SyntaxKind::SelectClause),
         }
+    })
+}
+
+fn starts_with_a_name(tree: &ErasedSegment) -> bool {
+    let statements = SyntaxSet::single(SyntaxKind::Statement);
+    let names = [SyntaxKind::NakedIdentifier, SyntaxKind::QuotedIdentifier];
+    let found = tree.recursive_crawl(&statements, false, &SyntaxSet::EMPTY, true);
+    found.iter().any(|statement| {
+        let words = statement.get_raw_segments();
+        let first = words.iter().find(|word| word.is_code());
+        first.is_some_and(|word| names.iter().any(|kind| word.is_type(*kind)))
     })
 }
