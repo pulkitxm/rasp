@@ -87,6 +87,14 @@ count = 27
 issue = 753
 
 [[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 53
+issue = 766
+
+[[known]]
 repo = "outline/outline"
 class = "lost finding"
 command = "check"
@@ -629,6 +637,14 @@ command = "lint"
 rule = "links/broken"
 count = 11
 issue = 753
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 656
+issue = 766
 
 [[known]]
 repo = "dotnet/aspnetcore"
@@ -1535,6 +1551,14 @@ count = 3
 issue = 731
 
 [[known]]
+repo = "Significant-Gravitas/AutoGPT"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 1
+issue = 766
+
+[[known]]
 repo = "huggingface/transformers"
 class = "lost finding"
 command = "lint"
@@ -1719,6 +1743,14 @@ count = 10720
 issue = 753
 
 [[known]]
+repo = "openai/codex"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 16
+issue = 766
+
+[[known]]
 repo = "rust-lang/rust"
 class = "lost finding"
 command = "lint"
@@ -1783,12 +1815,28 @@ count = 3
 issue = 753
 
 [[known]]
+repo = "openinterpreter/openinterpreter"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 16
+issue = 766
+
+[[known]]
 repo = "warpdotdev/warp"
 class = "lost finding"
 command = "lint"
 rule = "links/broken"
 count = 1
 issue = 753
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "lint"
+rule = "sqruff/LT02"
+count = 86
+issue = 766
 
 [[known]]
 repo = "akka/akka-core"
