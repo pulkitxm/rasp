@@ -1321,7 +1321,7 @@ const LINTERS: &[&str] = &[
     "stylelint",
 ];
 
-fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Patterns) {
+fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Vec<Patterns>) {
     let source = crate::engine::read_text(path).unwrap_or_default();
     source_inputs(root, ws, plugin, path, &source)
 }
@@ -1393,7 +1393,7 @@ fn manifest_inputs(root: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
         let path = ws.dir.join("package.js");
         let (named, matched) = source_inputs(root, ws, key, &path, &source);
         files.extend(named);
-        patterns.push(matched);
+        patterns.extend(matched);
         if key == "mocha" {
             let settings = Json::Object(object.clone());
             patterns.push(mocha_tests(root, &ws.dir, &settings));
@@ -1408,9 +1408,26 @@ fn source_inputs(
     plugin: &str,
     path: &Path,
     source: &str,
-) -> (Vec<PathBuf>, Patterns) {
+) -> (Vec<PathBuf>, Vec<Patterns>) {
     let module = parse::parse(path, source, true);
+    module_inputs(root, ws, plugin, path, source, &module)
+}
+
+fn module_inputs(
+    root: &Path,
+    ws: &Ws,
+    plugin: &str,
+    path: &Path,
+    source: &str,
+    module: &Module,
+) -> (Vec<PathBuf>, Vec<Patterns>) {
+    let runs_tasks = matches!(plugin, "grunt" | "gulp" | "laravel-mix");
     let dir = path.parent().unwrap_or(&ws.dir);
+    let is_gulpfile = |name: &std::ffi::OsStr| name.to_string_lossy().starts_with("gulpfile.");
+    let dir = dir
+        .parent()
+        .filter(|_| plugin == "gulp" && dir.file_name().is_some_and(is_gulpfile))
+        .unwrap_or(dir);
     let existing = |folder: &str| {
         let folder = PathBuf::from(absolute(dir, folder));
         folder.is_dir().then_some(folder)
@@ -1427,6 +1444,9 @@ fn source_inputs(
     if folders.is_empty() {
         folders.extend(module.folders.iter().filter_map(|folder| existing(folder)));
         folders.push(dir.to_path_buf());
+        if plugin.is_empty() && dir != ws.dir {
+            folders.push(ws.dir.clone());
+        }
     }
     let bases: Vec<&Path> = folders
         .iter()
@@ -1443,6 +1463,7 @@ fn source_inputs(
         let value = &input.text;
         if (input.in_files && LINTERS.contains(&plugin))
             || (input.is_outside && builds::is_bundler(plugin))
+            || (input.no_source && runs_tasks)
             || value.contains(['*', '\n'])
             || value.is_empty()
             || Path::new(value).is_absolute()
@@ -1471,27 +1492,46 @@ fn source_inputs(
         }
     }
     if plugin == "karma" && config.get("files").is_some_and(Json::is_array) {
-        return (files, karma_files(root, dir, &config));
+        return (files, vec![karma_files(root, dir, &config)]);
     }
-    let mut patterns = Patterns::default();
     let loaded = module
         .inputs
         .iter()
         .filter(|input| matches!(plugin, "ava" | "karma") && input.in_files)
         .map(|input| &input.text)
         .filter(|text| text.starts_with('!') || text.contains('*'));
-    for pattern in module.patterns.iter().chain(loaded) {
-        let (sign, body) = pattern
-            .strip_prefix('!')
-            .map_or(("", pattern.as_str()), |rest| ("!", rest));
-        for folder in &folders {
-            let path = absolute(folder, &clean(body));
-            let path = rel_path(root, Path::new(&path));
-            patterns.add(&format!("{sign}{path}"));
-            if sign == "!" && !body.contains('*') {
-                patterns.add(&format!("!{path}/**"));
+    let placed = |names: Vec<&String>| {
+        let mut patterns = Patterns::default();
+        for pattern in names {
+            let (sign, body) = pattern
+                .strip_prefix('!')
+                .map_or(("", pattern.as_str()), |rest| ("!", rest));
+            for folder in &folders {
+                let path = absolute(folder, &clean(body));
+                let path = rel_path(root, Path::new(&path));
+                patterns.add(&format!("{sign}{path}"));
+                if sign == "!" && !body.contains('*') {
+                    patterns.add(&format!("!{path}/**"));
+                }
             }
         }
+        patterns
+    };
+    let mut patterns = vec![placed(module.patterns.iter().chain(loaded).collect())];
+    if runs_tasks {
+        let named = |source: &&String| {
+            source.starts_with('!')
+                || clean(source)
+                    .split('/')
+                    .next()
+                    .is_some_and(|first| !first.contains(['*', '{', '?']))
+        };
+        patterns.extend(
+            module
+                .sources
+                .iter()
+                .map(|sources| placed(sources.iter().filter(named).collect())),
+        );
     }
     (files, patterns)
 }
@@ -2678,15 +2718,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
-        if let Some(toolkit) = ws.manifest.get("10up-toolkit") {
-            let mut names = Vec::new();
-            collect_strings(toolkit, &mut names);
-            let group = named::Group {
-                names,
-                ..named::Group::default()
-            };
-            entries.extend(builds::existing(&ws.dir, &group, false, false));
-        }
         if let Some(Json::Object(hooks)) = ws.manifest.pointer("/husky/hooks") {
             config_texts.push((index, "husky".to_owned()));
             ws_scripts.extend(
@@ -2709,6 +2740,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     (index, name.to_owned())
                 }));
             }
+        }
+        if let Some(toolkit) = ws.manifest.get("10up-toolkit") {
+            let mut names = Vec::new();
+            for key in ["entry", "moduleEntry"] {
+                if let Some(value) = toolkit.get(key) {
+                    collect_strings(value, &mut names);
+                }
+            }
+            entries.extend(
+                names
+                    .iter()
+                    .map(|name| PathBuf::from(absolute(&ws.dir, name)))
+                    .filter(|path| is_script(path) && path.is_file()),
+            );
         }
         for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
@@ -2767,7 +2812,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     if !is_read {
                         let (files, patterns) = config_inputs(root, ws, &plugin.name, path);
                         entries.extend(files);
-                        config_patterns.push(patterns);
+                        config_patterns.extend(patterns);
                     }
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path.clone());
@@ -2795,7 +2840,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             _ = string_files.insert(path.clone());
             let (files, patterns) = config_inputs(root, ws, plugin, &path);
             entries.extend(files);
-            config_patterns.push(patterns);
+            config_patterns.extend(patterns);
         }
         let (scripts, globs) = html_entries(root, ws);
         entries.extend(scripts);

@@ -39,8 +39,64 @@ const BUNDLERS: &[&str] = &[
     "swc",
     "uglifyjs",
     "vp",
+    "watchify",
     "wp-scripts",
 ];
+
+fn is_bundler(binary: &str) -> bool {
+    BUNDLERS.contains(&binary) || super::builds::is_bundler(binary)
+}
+
+fn names_no_source(binary: &str, flag: &str) -> bool {
+    match flag {
+        "--define" | "--dist-dir" | "--exclude" | "--external" | "--ignore" | "--out"
+        | "--out-dir" | "--out-file" | "--outDir" | "--outdir" | "--outfile" | "--output"
+        | "--output-file" | "--output-filename" | "--output-path" | "--output.dir"
+        | "--output.file" | "--externals" | "--in-source-map" | "--name-cache" | "--noparse"
+        | "--standalone" | "--watch.exclude" | "-o" => true,
+        "--dir" | "--file" | "-d" | "-e" => matches!(binary, "rolldown" | "rollup"),
+        "-i" | "-s" | "-u" | "-x" => matches!(binary, "browserify" | "watchify"),
+        _ => false,
+    }
+}
+
+fn bundler_args(binary: &str, args: &[String], parsed: &mut Parsed) {
+    let builds = is_bundler(binary)
+        && (!matches!(binary, "10up-toolkit" | "wp-scripts")
+            || args
+                .first()
+                .is_some_and(|first| first == "build" || first == "start"));
+    if !builds {
+        return;
+    }
+    let before = std::iter::once("").chain(args.iter().map(String::as_str));
+    let mut files: Vec<(&str, &str)> = args
+        .iter()
+        .zip(before)
+        .map(|(arg, before)| {
+            arg.split_once('=')
+                .filter(|(flag, _)| flag.starts_with('-'))
+                .unwrap_or((before, arg))
+        })
+        .filter(|(flag, file)| {
+            !names_no_source(binary, flag) && !file.starts_with('-') && is_script_file(file)
+        })
+        .collect();
+    let names_output = |arg: &String| arg.starts_with("--output") || arg == "-o";
+    let is_old_output = binary == "webpack"
+        && files.len() > 1
+        && files.last().map(|(_, file)| *file) == args.last().map(String::as_str)
+        && !args.iter().any(names_output);
+    if is_old_output {
+        _ = files.pop();
+    }
+    for (flag, file) in files {
+        parsed.files.push(file.to_owned());
+        if matches!(flag, "-c" | "--config") {
+            parsed.build_configs.push(file.to_owned());
+        }
+    }
+}
 
 const MANAGER_WORDS: &[&str] = &[
     "add",
@@ -897,9 +953,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }) {
                     parsed.tools.extend(first.map(|(_, arg)| arg.to_owned()));
                 }
-                if let Some((start, _)) =
-                    first.filter(|(_, arg)| starts_files(arg) || WRAPPERS.contains(arg))
-                {
+                if let Some((start, _)) = first.filter(|(_, arg)| {
+                    starts_files(arg) || WRAPPERS.contains(arg) || is_bundler(arg)
+                }) {
                     let mut command = args.get(start..).unwrap_or(&[]).to_vec();
                     if let Some(first) = command.first_mut() {
                         *first = strip_version(first).to_owned();
@@ -913,7 +969,12 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             match positional.first().map(|s| s.as_str()) {
                 Some("exec" | "x") => {
                     if let Some(index) = args.iter().position(|a| a == "exec" || a == "x") {
-                        command_into(args.get(index + 1..).unwrap_or(&[]), parsed, depth + 1);
+                        let rest = args.get(index + 1..).unwrap_or(&[]);
+                        let rest = match rest {
+                            [dashes, command @ ..] if dashes == "--" => command,
+                            _ => rest,
+                        };
+                        command_into(rest, parsed, depth + 1);
                     }
                 }
                 Some("dlx") => {
@@ -943,6 +1004,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         }
         _ => {
             parsed.binaries.push(binary.to_owned());
+            bundler_args(binary, args, parsed);
             for arg in args {
                 if arg
                     .split_once(' ')
@@ -953,24 +1015,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                     parsed.extend(found.with_optional_binaries());
                 }
             }
-            if BUNDLERS.contains(&binary) || super::builds::is_bundler(binary) {
-                bundler_args(args, parsed);
-            }
         }
     }
 }
-
-const OUTPUT_FLAGS: &[&str] = &[
-    "-d",
-    "-o",
-    "--file",
-    "--out-file",
-    "--outdir",
-    "--outfile",
-    "--output",
-    "--output-file",
-    "--output-filename",
-];
 
 pub(crate) fn named_configs(script: &str) -> Vec<String> {
     quoted_commands(script, 0, TRIES)
@@ -985,23 +1032,6 @@ pub(crate) fn named_configs(script: &str) -> Vec<String> {
             })
         })
         .collect()
-}
-
-fn bundler_args(args: &[String], parsed: &mut Parsed) {
-    let mut before = "";
-    for arg in args {
-        let (option, value) = arg
-            .split_once('=')
-            .filter(|(option, _)| option.starts_with('-'))
-            .unwrap_or((before, arg));
-        if is_script_file(value) && !OUTPUT_FLAGS.contains(&option) {
-            parsed.files.push(value.to_owned());
-            if matches!(option, "-c" | "--config") {
-                parsed.build_configs.push(value.to_owned());
-            }
-        }
-        before = arg;
-    }
 }
 
 fn is_setting(arg: &str) -> bool {
