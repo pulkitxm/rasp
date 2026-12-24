@@ -24,6 +24,7 @@ COMPARED = {
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+BASELINE_TIMES = 3
 MEMORY = ("high memory", "memory limit")
 
 
@@ -60,14 +61,14 @@ def lost_findings(before, after):
     return by_rule
 
 
-def collect(path, rasp):
+def collect(path, rasp, times=1):
     with tempfile.TemporaryDirectory(prefix="rasp-gate-cache-") as cache:
         env = {**os.environ, "NO_COLOR": "1", "RASP_CACHE_DIR": cache}
         env.pop("GITHUB_ACTIONS", None)
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            limit = sweep.TIMEOUT_S
+            limit = times * sweep.TIMEOUT_S
             result = sweep.execute([rasp, *args], path, env, False, limit)
             if result["timed_out"]:
                 raise subprocess.TimeoutExpired([rasp, *args], limit)
@@ -80,7 +81,8 @@ def collect(path, rasp):
 
 
 def compare(path, baseline, candidate):
-    before, after = collect(path, baseline), collect(path, candidate)
+    before = collect(path, baseline, BASELINE_TIMES)
+    after = collect(path, candidate)
     failures = []
     for command in COMPARED:
         if before[command] is None:

@@ -53,6 +53,31 @@ class CollectTest(unittest.TestCase):
             sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
 
 
+SLOW = f"""#!{sys.executable}
+import time
+time.sleep(1.5)
+print('{{"diagnostics": []}}')
+"""
+
+
+class BaselineTimeTest(unittest.TestCase):
+    def test_only_the_last_release_may_take_longer_than_the_time_limit(self):
+        saved = sweep.TIMEOUT_S, sweep.GRACE_S
+        sweep.TIMEOUT_S, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                slow, fast = Path(root, "slow"), Path(root, "fast")
+                slow.write_text(SLOW)
+                fast.write_text("#!/bin/sh\necho '{\"diagnostics\": []}'\n")
+                for rasp in (slow, fast):
+                    rasp.chmod(0o755)
+                self.assertEqual(gate.compare(root, str(slow), str(fast)), [])
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    gate.compare(root, str(fast), str(slow))
+        finally:
+            sweep.TIMEOUT_S, sweep.GRACE_S = saved
+
+
 class DetailTest(unittest.TestCase):
     def test_high_memory_names_the_heaviest_process(self):
         heaviest = {"mb": 3000.5, "command": "clang-format a.h"}
