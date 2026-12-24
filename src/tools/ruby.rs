@@ -819,11 +819,20 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Result<Linted> {
             .map(|path| Skipped::by_design(path, LEFT_OUT))
             .collect();
     } else {
-        linted.failed.extend(unread.first().map(|path| FileFailure {
+        let missed = report
+            .summary
+            .target_file_count
+            .saturating_sub(report.summary.inspected_file_count);
+        let reason = if output.status.code() == Some(1) && output.stderr.trim_ascii().is_empty() {
+            "it stopped at an offense, as `--fail-fast` in `.rubocop` asks".to_owned()
+        } else {
+            format!("it stopped early: {}", super::reason(&output))
+        };
+        linted.failed.push(FileFailure {
             tool: "rubocop",
-            path: path.clone(),
-            reason: format!("RuboCop stopped early: {}", super::reason(&output)),
-        }));
+            path: crate::style::plural(missed, "file"),
+            reason,
+        });
         linted.unlinted = unread.into_iter().collect();
     }
     Ok(linted)

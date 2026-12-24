@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::needed::is_below;
+use super::needed::{is_below, left_out};
 use super::{FileFailure, Found, run_tool};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
@@ -341,7 +341,14 @@ impl Settings {
     }
 }
 
-pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) const LEFT_OUT: &str = "left out by buf.yaml";
+
+struct Scope<'a> {
+    needed: Vec<&'a PathBuf>,
+    excluded: Vec<&'a PathBuf>,
+}
+
+fn scopes<'a>(root: &Path, files: &'a [PathBuf]) -> impl Iterator<Item = Scope<'a>> {
     let mut modules: BTreeMap<Option<&Path>, Vec<&PathBuf>> = BTreeMap::new();
     for file in files {
         modules
@@ -349,18 +356,28 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
             .or_default()
             .push(file);
     }
-    let mut needed = Vec::with_capacity(files.len());
-    for (dir, files) in modules {
+    modules.into_iter().map(|(dir, files)| {
         let settings = dir.and_then(|dir| Some((dir, Settings::read(dir)?)));
-        let is_needed = |file: &&PathBuf| {
-            settings.as_ref().is_none_or(|(dir, settings)| {
-                !settings.leaves_out(&crate::engine::relative(dir, file))
+        let (excluded, needed) = files.into_iter().partition(|file| {
+            settings.as_ref().is_some_and(|(dir, settings)| {
+                settings.leaves_out(&crate::engine::relative(dir, file))
             })
-        };
-        let is_any = files.iter().any(is_needed);
-        needed.extend(files.into_iter().filter(|file| !is_any || is_needed(file)));
-    }
-    needed.into_iter().cloned().collect()
+        });
+        Scope { needed, excluded }
+    })
+}
+
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    scopes(root, files)
+        .flat_map(|scope| {
+            if scope.needed.is_empty() {
+                scope.excluded
+            } else {
+                scope.needed
+            }
+        })
+        .cloned()
+        .collect()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -390,6 +407,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             first.path,
             first.reason
         ));
+    }
+    if linted.failed.is_empty() {
+        let excluded = scopes(root, files).flat_map(|scope| scope.excluded);
+        linted.skipped.extend(left_out(root, excluded, LEFT_OUT));
     }
     Ok(linted)
 }

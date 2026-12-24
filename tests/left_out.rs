@@ -15,6 +15,14 @@ fn official(variable: &str) -> Option<PathBuf> {
 }
 
 fn lint(files: &[(&str, &str)], program: (&str, &Path)) -> (Option<i32>, Value) {
+    lint_only(".", files, program)
+}
+
+fn lint_only(
+    selected: &str,
+    files: &[(&str, &str)],
+    program: (&str, &Path),
+) -> (Option<i32>, Value) {
     let dir = tempfile::Builder::new()
         .prefix("left out ")
         .tempdir()
@@ -27,7 +35,7 @@ fn lint(files: &[(&str, &str)], program: (&str, &Path)) -> (Option<i32>, Value) 
         std::fs::write(path, text).unwrap();
     }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--format", "json"])
+        .args(["lint", "--format", "json", selected])
         .current_dir(&root)
         .env(program.0, program.1)
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
@@ -234,7 +242,8 @@ fn ruby_files_that_rubocop_did_not_reach_are_not_called_left_out() {
     assert_eq!(report["summary"]["complete"], false, "{report}");
     assert!(report["skipped"].as_array().unwrap().is_empty(), "{report}");
     let message = report["failed"][0]["message"].as_str().unwrap();
-    assert!(message.contains("m/b.rb"), "{report}");
+    assert!(message.contains("could not lint 2 files"), "{report}");
+    assert!(message.contains("missing.yml"), "{report}");
     assert_eq!(report["filesChecked"], 1, "{report}");
     assert_found(&report, "a.rb");
 }
@@ -257,4 +266,47 @@ fn a_config_that_its_tool_refuses_leaves_nothing_out() {
     assert_eq!(code, Some(2), "{report}");
     assert_eq!(report["summary"]["complete"], false, "{report}");
     assert!(report["skipped"].as_array().unwrap().is_empty(), "{report}");
+}
+
+#[test]
+fn files_are_left_out_also_when_only_they_are_selected() {
+    if let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") {
+        let files = [
+            (".swiftlint.yml", "excluded:\n  - Old\n"),
+            ("Old/a.swift", "let a = b as! Int\n"),
+            ("b.swift", "let b = a as! Int\n"),
+        ];
+        let ran = lint_only("Old", &files, ("RASP_SWIFTLINT", &swiftlint));
+        assert_left_out(&ran, &[("Old/a.swift", "left out by .swiftlint.yml")]);
+    }
+    if let Some(buf) = official("RASP_PARITY_BUF") {
+        let config = "version: v2\nmodules:\n  - path: .\n    excludes:\n      - old\n";
+        let files = [
+            ("buf.yaml", config),
+            ("old/v1/a.proto", "syntax = \"proto3\";\npackage old.v1;\n"),
+            ("new/v1/b.proto", "syntax = \"proto3\";\npackage new.v1;\n"),
+        ];
+        let ran = lint_only("old", &files, ("RASP_BUF", &buf));
+        assert_left_out(&ran, &[("old/v1/a.proto", "left out by buf.yaml")]);
+    }
+}
+
+#[test]
+fn an_excluded_list_that_swiftlint_cannot_read_keeps_the_included_folders() {
+    let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") else {
+        return;
+    };
+    let ran = lint(
+        &[
+            (
+                ".swiftlint.yml",
+                "included:\n  - Sources\nexcluded:\n  - 2048\n  - Sources\n",
+            ),
+            ("Sources/a.swift", "let a = b as! Int\n"),
+            ("Other/b.swift", "let b = a as! Int\n"),
+        ],
+        ("RASP_SWIFTLINT", &swiftlint),
+    );
+    assert_left_out(&ran, &[("Other/b.swift", "left out by .swiftlint.yml")]);
+    assert_found(&ran.1, "Sources/a.swift");
 }

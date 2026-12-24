@@ -46,9 +46,13 @@ pub(super) fn to_lint(
     }
 }
 
-fn left_out(root: &Path, files: &[PathBuf], reason: &str) -> Vec<Skipped> {
+pub(super) fn left_out<'a>(
+    root: &Path,
+    files: impl IntoIterator<Item = &'a PathBuf>,
+    reason: &str,
+) -> Vec<Skipped> {
     files
-        .iter()
+        .into_iter()
         .map(|file| Skipped::by_design(&crate::engine::relative(root, file), reason))
         .collect()
 }
@@ -64,8 +68,8 @@ pub(super) fn in_scope(
             dart::in_scope(root, &files),
             "left out by analysis_options.yaml",
         ),
-        Linter::Swiftlint => (swift::in_scope(root, &files), "left out by .swiftlint.yml"),
-        Linter::Buf => (proto::in_scope(root, &files), "left out by buf.yaml"),
+        Linter::Swiftlint => (swift::in_scope(root, &files), swift::LEFT_OUT),
+        Linter::Buf => (proto::in_scope(root, &files), proto::LEFT_OUT),
         _ => return files,
     };
     if needed.len() < files.len() {

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -8,7 +9,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::needed::is_below;
+use super::needed::{is_below, left_out};
 use super::relative::Relative;
 use super::tool_key::Key;
 use super::{Crashed, Found, run_tool};
@@ -213,7 +214,7 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
 #[serde(default)]
 struct Scope {
     included: Option<Paths>,
-    excluded: Option<Paths>,
+    excluded: serde_yaml_ng::Value,
     parent_config: Option<serde_yaml_ng::Value>,
     child_config: Option<serde_yaml_ng::Value>,
 }
@@ -267,34 +268,34 @@ impl Scope {
         if self.parent_config.is_some() || self.child_config.is_some() {
             return Vec::new();
         }
-        let mut paths = self.excluded.take().map_or_default(Paths::list);
+        let paths: Option<Paths> =
+            serde_yaml_ng::from_value(std::mem::take(&mut self.excluded)).ok();
+        let mut paths = paths.map_or_default(Paths::list);
         paths.retain(|path| !path.contains(['*', '?', '[', '{', '$', '\\', '~']));
-        paths.retain(|path| {
-            !matches!(
-                path.trim_start_matches("./").trim_end_matches('/'),
-                "" | "."
-            )
-        });
         paths
     }
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut scope = Scope::read(root).unwrap_or_default();
-    let left_out = scope.left_out();
-    let included = scope.included.and_then(Paths::matcher);
     let mut files = files.to_vec();
+    let included = Scope::read(root).and_then(|scope| scope.included?.matcher());
     if let Some(included) = included {
         files.retain(|file| included.is_match(crate::engine::relative(root, file)));
     }
-    let is_left_out = |file: &PathBuf| {
-        let path = crate::engine::relative(root, file);
-        left_out.iter().any(|folder| is_below(&path, folder))
-    };
-    if !files.iter().all(is_left_out) {
-        files.retain(|file| !is_left_out(file));
+    let excluded = excluded(root, &files);
+    if excluded.len() < files.len() {
+        files.retain(|file| !excluded.contains(file));
     }
     files
+}
+
+fn excluded(root: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
+    let folders = Scope::read(root).map_or_default(|mut scope| scope.left_out());
+    let is_excluded = |file: &&PathBuf| {
+        let path = crate::engine::relative(root, file);
+        folders.iter().any(|folder| is_below(&path, folder))
+    };
+    files.iter().filter(is_excluded).cloned().collect()
 }
 
 fn nothing_to_lint(output: &Output) -> bool {
@@ -354,8 +355,17 @@ fn crashed(output: &Output) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SWIFTLINT.name, root, files, |rels| check(root, rels, None))
+    let mut linted =
+        super::lint_batches(SWIFTLINT.name, root, files, |rels| check(root, rels, None))?;
+    if linted.failed.is_empty() {
+        linted
+            .skipped
+            .extend(left_out(root, &excluded(root, files), LEFT_OUT));
+    }
+    Ok(linted)
 }
+
+pub(super) const LEFT_OUT: &str = "left out by .swiftlint.yml";
 
 pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &Path) -> Result<Vec<Found>> {
     let mut found = Vec::new();
