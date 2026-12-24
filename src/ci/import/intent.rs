@@ -127,6 +127,11 @@ pub(super) fn reads_more_than_files(words: &[String]) -> bool {
     if name == "git" {
         return !words.iter().any(|word| word == "submodule");
     }
+    if matches!(name, "curl" | "wget" | "date" | "dig" | "nc" | "ping")
+        || matches!(name, "terraform" | "tofu") && words.iter().any(|word| word == "plan")
+    {
+        return true;
+    }
     let given = || words.iter().skip(1).map(String::as_str);
     let reads_history = READ_HISTORY.iter().any(|known| {
         let mut parts = known.split(' ');
@@ -249,6 +254,10 @@ mod tests {
             "npm audit",
             "cargo deny check",
             "git diff",
+            "curl -fsS http://localhost:8080/health",
+            "wget -q example.com",
+            "date +%Y",
+            "terraform plan",
         ] {
             assert!(reads_more_than_files(&split(command)), "{command}");
         }

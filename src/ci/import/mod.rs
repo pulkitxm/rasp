@@ -324,7 +324,7 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
     }
     let made = vec![format!("{prefix}{made}")];
     if program != "composer" && runs_own_scripts(root, &prefix) {
-        return (None, made);
+        return (None, Vec::new());
     }
     let manifests: &[&str] = if program == "composer" {
         &["composer.json"]
@@ -630,6 +630,27 @@ fn keep_own(found: &mut Found, own: &BTreeSet<String>) -> BTreeMap<String, Strin
     kept
 }
 
+fn note_needs_outside(found: &mut Found) {
+    let mut notes = Vec::new();
+    for job in found.jobs.iter().filter(|job| job.outside.is_none()) {
+        let outside: BTreeSet<&str> = found
+            .jobs
+            .iter()
+            .filter(|other| other.outside.is_some() && job.needs.contains(&other.source))
+            .map(|other| other.name.as_str())
+            .collect();
+        for need in outside {
+            notes.push(format!(
+                "{} runs without {need}, which is not in the ci pipeline; when it needs what {need} makes, run `rasp ci --job {need}` first",
+                job.name
+            ));
+        }
+    }
+    for note in notes {
+        found.note(note);
+    }
+}
+
 fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
     let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let missing: Vec<(String, String)> = found
@@ -676,6 +697,7 @@ fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported 
         found.note("pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`");
     }
     note_missing_needs(found, &own);
+    note_needs_outside(found);
     let compares = |job: &Job| {
         job.steps
             .iter()

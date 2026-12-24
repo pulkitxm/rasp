@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use anyhow::Result;
 use serde_yaml_ng::Value as Yaml;
@@ -47,7 +48,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             file,
             workflow: &workflow,
             repository: repository.clone(),
-            inputs: Values::new(),
+            inputs: typed_by_hand(&workflow),
             prefix: String::new(),
             depth: 0,
             found: &mut found,
@@ -70,6 +71,53 @@ fn repository(root: &Path) -> Option<String> {
     crate::ci::repository_of(&url).map(|(_, name)| name)
 }
 
+fn typed_by_hand(workflow: &Yaml) -> Values {
+    let on = workflow
+        .get("on")
+        .or_else(|| workflow.get(Yaml::Bool(true)));
+    let declared = on
+        .and_then(|on| on.get("workflow_dispatch"))
+        .and_then(|by_hand| by_hand.get("inputs"));
+    yaml::entries(declared)
+        .into_iter()
+        .map(|(name, _)| (name, String::new()))
+        .collect()
+}
+
+static READS_A_STEP: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+    regex::Regex::new(r"steps\.([A-Za-z_][\w-]*)\.(outcome|conclusion|outputs)").ok()
+});
+
+static FAILS: LazyLock<Option<regex::Regex>> =
+    LazyLock::new(|| regex::Regex::new(r"(?m)\b(?:exit|false|setFailed)\b|^\s*(?:\[|test )").ok());
+
+fn decided_by(step: &Yaml) -> Vec<(String, bool)> {
+    let script = step.get("with").and_then(|with| yaml::text(with, "script"));
+    let run = yaml::text(step, "run").or(script).unwrap_or_default();
+    let can_fail = FAILS.as_ref().is_some_and(|fails| fails.is_match(&run));
+    let Some(reads) = READS_A_STEP.as_ref().filter(|_| can_fail) else {
+        return Vec::new();
+    };
+    let mut text = run;
+    let values = yaml::entries(step.get("env"));
+    let condition = step.get("if").and_then(yaml::scalar);
+    for part in values
+        .into_iter()
+        .filter_map(|(_, value)| yaml::scalar(value))
+        .chain(condition)
+    {
+        text.push('\n');
+        text.push_str(&part);
+    }
+    reads
+        .captures_iter(&text)
+        .filter_map(|found| {
+            let is_output = found.get(2)?.as_str() == "outputs";
+            Some((found.get(1)?.as_str().to_owned(), is_output))
+        })
+        .collect()
+}
+
 fn not_ci(workflow: &Yaml) -> Option<String> {
     let on = workflow
         .get("on")
@@ -86,7 +134,9 @@ fn not_ci(workflow: &Yaml) -> Option<String> {
     };
     let only_tags = |settings: Option<&Yaml>| {
         settings.is_some_and(|settings| {
-            settings.get("tags").is_some() && settings.get("branches").is_none()
+            settings.get("tags").is_some()
+                && settings.get("branches").is_none()
+                && settings.get("branches-ignore").is_none()
         })
     };
     let is_ci = events.iter().any(|(name, settings)| match name.as_str() {
@@ -187,6 +237,7 @@ struct Built {
     loses_outputs: bool,
     is_past_setup: bool,
     toolchain: Option<String>,
+    unchecked: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -280,7 +331,7 @@ impl Reader<'_> {
             }
             let system = system(job.get("runs-on"), &scope);
             let mut leg_job = self.leg(&shown, job, &mut scope, system)?;
-            leg_job.outside = outside(&services, job, &scope);
+            leg_job.outside = outside(&services, job, &scope).or(leg_job.outside);
             built.push((leg.clone(), system, leg_job));
         }
         if built.is_empty() {
@@ -426,6 +477,18 @@ impl Reader<'_> {
                 unset.join(", ")
             ));
         }
+        let computed: Vec<&str> = env
+            .missing
+            .iter()
+            .filter(|(_, why)| !why.contains("secret"))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !computed.is_empty() && !built.steps.is_empty() {
+            self.found.note(format!(
+                "{shown} gets {} from an expression rasp cannot work out; here it is only set when your own environment sets it",
+                computed.join(", ")
+            ));
+        }
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares(&step.run);
         if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
@@ -451,6 +514,7 @@ impl Reader<'_> {
             outputs: built.outputs,
             uncached: built.loses_outputs,
             toolchain: built.toolchain,
+            outside: built.unchecked,
             ..Job::default()
         })
     }
@@ -523,6 +587,20 @@ impl Reader<'_> {
                         self.push(found, &label, place, built);
                     }
                     Err(why) => self.found.leave_out(place.job, label, why),
+                }
+            }
+        }
+        let listed = steps.and_then(Yaml::as_sequence).into_iter().flatten();
+        for (id, is_output) in listed.flat_map(decided_by) {
+            for kept in &mut built.steps {
+                if kept.id.as_deref() != Some(id.as_str()) {
+                    continue;
+                }
+                kept.may_fail = false;
+                if is_output {
+                    built.unchecked = Some(format!(
+                        "a step that is left out fails the job after looking at what `{id}` found"
+                    ));
                 }
             }
         }
@@ -906,6 +984,7 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
     let (env, scope) = environment(step, place.scope)?;
     let mut found = Step {
         run: String::new(),
+        id: yaml::text(step, "id"),
         may_fail: may_fail(step, place.scope),
         env,
         ..Step::default()

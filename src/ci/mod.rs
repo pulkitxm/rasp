@@ -1,5 +1,6 @@
 mod import;
 
+use std::fs::{File, TryLockError};
 use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
@@ -124,10 +125,31 @@ fn local(args: &CiArgs) -> Result<ExitCode> {
     } else {
         Detail::Failures
     };
+    let _turn = wait_for_turn(&loaded)?;
     let done = pipeline::execute("rasp ci", &graph, &loaded, &args.options, detail)?;
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
+}
+
+fn wait_for_turn(loaded: &Loaded) -> Result<Option<File>> {
+    if pipeline::is_inside_a_run() {
+        return Ok(None);
+    }
+    let Ok(folder) = pipeline::prepared_cache(&loaded.root) else {
+        return Ok(None);
+    };
+    let Ok(file) = File::create(folder.join("ci.lock")) else {
+        return Ok(None);
+    };
+    if matches!(file.try_lock(), Err(TryLockError::WouldBlock)) {
+        writeln!(
+            pipeline::stdout(),
+            "another `rasp ci` is running in this project; this one starts when it is done"
+        )?;
+        drop(file.lock());
+    }
+    Ok(Some(file))
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {

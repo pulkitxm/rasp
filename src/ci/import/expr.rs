@@ -320,6 +320,7 @@ fn lookup(name: &str, scope: &Scope) -> Value {
             .env
             .get(key)
             .map_or(Value::Unknown, |text| Value::Text(text.clone())),
+        Some(("github", key)) if key.starts_with("event.inputs.") => Value::Text(String::new()),
         Some(("inputs", key)) => known(&scope.inputs, key, Value::Unknown),
         Some(("steps", key)) if key.ends_with(".outputs.cache-hit") => Value::Null,
         Some(("steps", key)) => known(&scope.steps, key, Value::Unknown),
@@ -371,6 +372,20 @@ pub(super) fn condition(text: &str, scope: &Scope) -> Option<bool> {
     }
 }
 
+fn on_every_event(inner: &str, scope: &Scope) -> Option<String> {
+    if !inner.contains("github.event_name") {
+        return None;
+    }
+    let [push, request] = ["push", "pull_request"].map(|event| {
+        let scope = Scope {
+            event: Some(event),
+            ..scope.clone()
+        };
+        evaluate(inner, &scope).text()
+    });
+    push.filter(|text| request.as_ref() == Some(text))
+}
+
 const MOST_TEXT: usize = 100_000;
 
 pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
@@ -383,6 +398,7 @@ pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
         filled.push_str(before);
         let value = evaluate(inner, scope)
             .text()
+            .or_else(|| on_every_event(inner, scope))
             .ok_or_else(|| format!("${{{{ {} }}}}", inner.trim()))?;
         filled.push_str(&value);
         if filled.len() > MOST_TEXT {

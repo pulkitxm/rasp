@@ -7,6 +7,7 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value};
 use super::{Imported, Origin};
 use crate::config::{Config, FILE_NAMES};
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
+use crate::pipeline::validate;
 
 const BOM: &str = "\u{feff}";
 const END: &str = "[rasp-ci-import-end-of-file]\n";
@@ -216,6 +217,14 @@ impl Target {
         };
         let config = Config::parse(after.trim_start_matches(BOM), &self.root.join(self.name))
             .context("the imported tasks do not make a valid rasp.toml; nothing was written")?;
+        if let Err(why) = validate(&config)
+            && validate(&self.config).is_ok()
+        {
+            bail!(
+                "rasp could not run the {} this import makes ({why:#}); nothing was written",
+                self.name
+            );
+        }
         for (name, task) in &imported.tasks {
             if config.tasks.get(name) != Some(task) {
                 bail!(

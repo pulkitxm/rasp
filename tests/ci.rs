@@ -747,3 +747,32 @@ fn a_run_inside_a_run_that_ends_is_fine() {
     let shown = exits(root, &["ci", "--verbose"], 0);
     assert!(shown.contains("inside"), "{shown}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_second_run_waits_for_the_first() {
+    use std::process::Stdio;
+    let dir = shop();
+    let root = dir.path();
+    write(root, ".gitignore", "busy\nran.log\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"echo ran >> ran.log; mkdir busy && sleep 2 && rmdir busy\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+    );
+    let first = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("ci")
+        .current_dir(root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    while !root.join("busy").exists() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let shown = exits(root, &["ci"], 0);
+    assert!(shown.contains("another `rasp ci` is running"), "{shown}");
+    let first = first.wait_with_output().unwrap();
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first.stdout));
+    assert_eq!(runs(root), 2, "one after the other");
+}

@@ -97,7 +97,7 @@ pub(crate) fn known_targets(config: &Config) -> (Vec<String>, Vec<String>) {
     (pipelines.into_iter().collect(), tasks.into_iter().collect())
 }
 
-fn validate(config: &Config) -> Result<()> {
+pub(crate) fn validate(config: &Config) -> Result<()> {
     for (name, task) in &config.tasks {
         if task.run.is_some() && task.step.is_some() {
             bail!("task `{name}` sets both `run` and `step`; pick one");

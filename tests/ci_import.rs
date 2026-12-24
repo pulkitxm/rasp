@@ -1080,3 +1080,136 @@ fn a_build_folder_that_is_already_there_does_not_fail_the_job() {
     assert!(config.contains("mkdir -p build && cd build"), "{config}");
     drop(ok(root, &["ci"]));
 }
+
+#[test]
+fn a_package_with_its_own_install_scripts_makes_a_config_that_runs() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"scripts": {"prepare": "husky", "test": "true"}}"#,
+    );
+    write(root, "package-lock.json", "{}");
+    write(
+        root,
+        CI,
+        &workflow("      - run: npm ci\n      - run: npm test\n"),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("setup = true"), "{config}");
+    drop(ok(root, &["plan"]));
+}
+
+#[test]
+fn a_check_that_a_later_step_judges_fails_the_job() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "lint.sh",
+        "echo \"result=bad\" >> \"$GITHUB_OUTPUT\"; exit 1\n",
+    );
+    write(
+        root,
+        CI,
+        &workflow(
+            "      - id: lint\n        run: sh lint.sh\n        continue-on-error: true\n      - run: cargo --version\n      - if: steps.lint.outcome == 'failure'\n        run: exit 1\n",
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let out = rasp(root, &["ci"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  gate:\n    runs-on: ubuntu-latest\n    steps:\n      - id: lint\n        run: sh lint.sh || true\n      - run: if [ \"${{ steps.lint.outputs.result }}\" != ok ]; then exit 1; fi\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo --version\n",
+    );
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("gate (not in the ci pipeline"), "{shown}");
+}
+
+#[test]
+fn a_value_only_an_expression_knows_is_mentioned() {
+    let dir = project(".");
+    let root = dir.path();
+    let text = "on:\n  push:\n  workflow_dispatch:\n    inputs:\n      suite:\n        default: slow\njobs:\n  a:\n    runs-on: ubuntu-latest\n    env:\n      RUSTFLAGS: ${{ github.event_name == 'push' && '-D warnings' || '-D warnings' }}\n      SUITE: ${{ inputs.suite || 'all' }}\n      THREADS: ${{ vars.THREADS || 4 }}\n    steps:\n      - run: cargo test\n";
+    write(root, CI, text);
+    let shown = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("RUSTFLAGS = \"-D warnings\""), "{config}");
+    assert!(config.contains("SUITE = \"all\""), "{config}");
+    assert!(
+        shown.contains("a gets THREADS from an expression"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn targets_called_with_arguments_stay_whole() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        "justfile",
+        "ci: lint (test \"\") (test \"--all-features\")\n\nlint:\n    cargo clippy\n\ntest features=\"\":\n    cargo test {{features}}\n",
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("run = \"just ci\""), "{config}");
+    drop(std::fs::remove_file(root.join("justfile")));
+    write(
+        root,
+        "Taskfile.yml",
+        "version: '3'\ntasks:\n  ci:\n    cmds:\n      - task: test\n        vars: {FEATURES: a}\n      - task: test\n        vars: {FEATURES: b}\n  test:\n    cmds: ['cargo test --features {{.FEATURES}}']\n",
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("task test"), "{config}");
+}
+
+#[test]
+fn a_need_that_stays_out_of_the_pipeline_is_mentioned() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    services:\n      db:\n        image: postgres\n    steps:\n      - run: cargo test\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo build\n",
+    );
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("b runs without a"), "{shown}");
+}
+
+#[test]
+fn a_gitlab_rule_about_changed_files_does_not_end_the_rules() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        ".gitlab-ci.yml",
+        "test:\n  script: [cargo test]\n  rules:\n    - changes: ['docs/**']\n      when: never\n    - when: on_success\n",
+    );
+    drop(ok(root, &["ci", "import"]));
+    assert!(read(root, "rasp.toml").contains("cargo test"));
+}
+
+#[test]
+fn files_git_ignores_are_not_overwritten() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, ".gitignore", "data/\n*.log\n");
+    write(root, "data/mine", "work\n");
+    write(
+        root,
+        CI,
+        &workflow(
+            "      - run: cargo --version > out.log\n      - run: echo x > data/mine\n      - run: cp out.log data/mine\n",
+        ),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("data/mine"), "{config}");
+    assert!(config.contains("out.log"), "{config}");
+}

@@ -20,6 +20,9 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - `git submodule update` is left out. It would move a submodule in which a person may be working.
 - `deno task` and `hatch run <script>` are not followed, so they are left out unless `allow` names them.
 - Conditions: a branch is not known, so `github.ref == 'refs/heads/main'` is left out and `github.ref != ...` holds. The head repository is this one.
+- A step that is allowed to fail, and whose result a later step turns into a failure (`if: steps.lint.outcome == 'failure'` with `exit 1`), fails the job by itself here. When that later step looks at `outputs` instead, the job stays out of the pipeline: rasp cannot tell what it would decide.
+- The result of the import is validated like any `rasp.toml` before it is written.
+- `just` and Task dependencies with arguments are not split into tasks, because the name alone would lose the arguments. The whole target runs as one task.
 - `needs.*.outputs.*` in a condition counts as true: such gates exist to skip work that is not needed, and locally the cache does that.
 - Conditions on `github.event_name` hold when they hold for a push or for a pull request. A branch name is unknown, so a job for one branch only is left out and listed.
 - Scripts that call git are not cached: their result depends on more than the files.
@@ -37,6 +40,7 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - With `--affected`, a task that passed for the whole project is not run again for a part of it.
 - A failure drops the cached pass of that task for the same files, also with `--no-cache`.
 - A task ends when its command ends. A process it left in the background no longer holds the run; the output says that it is there.
+- One `rasp ci` at a time per project, through a file lock in `.rasp/cache`. Tasks of two runs would write the same build folder, and one could pass with the files of the other. A run inside a run does not wait. `rasp run` takes no lock, since it also starts servers that do not end.
 - A closed stdout (`rasp ci | head -1`) does not stop the run or change its exit code.
 - Git variables a hook sets are removed for the tasks when git finds the same repository without them, so `cd sub && git ...` works in a hook as it does in a shell.
 - A pipeline that keeps starting itself is stopped after five rounds, through the `RASP_RUNNING` variable. One that ends by itself still works.

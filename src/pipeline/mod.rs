@@ -25,8 +25,8 @@ use sha2::{Digest as _, Sha256};
 
 use self::cache::{Cache, KeyParts, Record};
 use self::exec::Finished;
-pub(crate) use self::graph::Graph;
 use self::graph::Node;
+pub(crate) use self::graph::{Graph, validate};
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural};
 
@@ -971,6 +971,15 @@ impl Scheduler<'_> {
         };
         if finished.success && after != before {
             self.remember(message.index, None);
+            if is_done {
+                self.warn(
+                    out,
+                    &format!(
+                        "{} is not cached: files it reads changed during the run",
+                        node.id
+                    ),
+                )?;
+            }
         }
         if finished.success
             && after == before
@@ -1263,6 +1272,16 @@ pub(crate) fn execute(
 
 pub(crate) fn cache_dir(root: &Path) -> PathBuf {
     Cache::new(root).dir
+}
+
+pub(crate) fn prepared_cache(root: &Path) -> Result<PathBuf> {
+    let cache = Cache::new(root);
+    cache.prepare()?;
+    Ok(cache.dir)
+}
+
+pub(crate) fn is_inside_a_run() -> bool {
+    std::env::var_os(exec::RUNNING).is_some_and(|value| !value.is_empty())
 }
 
 pub(crate) fn clean(root: &Path) -> Result<(PathBuf, bool)> {

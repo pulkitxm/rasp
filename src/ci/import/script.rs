@@ -41,6 +41,7 @@ pub(super) enum Lang {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Step {
+    pub(super) id: Option<String>,
     pub(super) name: Option<String>,
     pub(super) run: String,
     pub(super) dir: Option<String>,
