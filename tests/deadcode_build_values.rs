@@ -423,3 +423,35 @@ fn a_task_reads_its_settings_from_a_folder_above() {
     ];
     assert_eq!(unused(&package("gulp"), &files), Vec::<String>::new());
 }
+
+#[test]
+fn an_import_that_a_config_uses_only_as_text_names_no_entry() {
+    let page = "{\"name\":\"s\",\"scripts\":{\"b\":\"vite build\"},\"devDependencies\":{\"vite\":\"6.0.0\"}}";
+    for (settings, is_unused) in [
+        ("{ define: values }", true),
+        (
+            "{ build: { rollupOptions: { external: values.list } } }",
+            true,
+        ),
+        (
+            "{ define: values, build: { rollupOptions: values } }",
+            false,
+        ),
+        ("{ build: { rollupOptions: values } }", false),
+        ("values", false),
+    ] {
+        let config =
+            format!("import {{ values }} from './values.js';\nexport default {settings};\n");
+        let files = [
+            ("vite.config.js", config.as_str()),
+            (
+                "values.js",
+                "export const values = { input: './page.js' };\n",
+            ),
+            ("page.js", "export {};\n"),
+        ];
+        let text = unused(page, &files).concat();
+        assert_eq!(text.contains("page.js"), is_unused, "{settings}: {text}");
+        assert!(!text.contains("values.js"), "{settings}: {text}");
+    }
+}

@@ -86,6 +86,7 @@ pub(super) struct Named {
     tasks: Option<String>,
     package: serde_json::Value,
     place: Place,
+    uses: Uses,
 }
 
 const LEFT_OUT: &[&str] = &[
@@ -110,6 +111,8 @@ const LEFT_OUT: &[&str] = &[
     "rimrafSync",
     "watch",
 ];
+
+const HOLDS_NO_FILE: &[&str] = &["banner", "define", "external", "footer"];
 
 const CHECKS: &[&str] = &[
     "csslint",
@@ -190,7 +193,10 @@ const MOST_PASSES: usize = 6;
 pub(super) fn read(path: &Path, source: String) -> Named {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &source, source_type(path)).parse();
+    let mut uses = Uses::default();
+    uses.visit_program(&parsed.program);
     let mut constants = Constants(Named {
+        uses,
         runs_tasks: source.contains("gulp") || source.contains("grunt"),
         package: package_beside(path, &source),
         place: start(),
@@ -217,6 +223,37 @@ pub(super) fn read(path: &Path, source: String) -> Named {
     named.add_forgotten();
     named.source = source;
     named
+}
+
+#[derive(Debug, Default)]
+struct Uses {
+    elsewhere: HashSet<String>,
+    as_text: HashSet<String>,
+    is_text: bool,
+}
+
+impl Uses {
+    fn only_as_text(&self, name: &str) -> bool {
+        self.as_text.contains(name) && !self.elsewhere.contains(name)
+    }
+}
+
+impl<'a> Visit<'a> for Uses {
+    fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
+        let was_text = self.is_text;
+        self.is_text |= HOLDS_NO_FILE.contains(&key_of(it).as_str());
+        walk::walk_object_property(self, it);
+        self.is_text = was_text;
+    }
+
+    fn visit_identifier_reference(&mut self, it: &oxc_ast::ast::IdentifierReference<'a>) {
+        let uses = if self.is_text {
+            &mut self.as_text
+        } else {
+            &mut self.elsewhere
+        };
+        _ = uses.insert(it.name.to_string());
+    }
 }
 
 fn package_beside(path: &Path, source: &str) -> serde_json::Value {
@@ -306,8 +343,15 @@ impl<'a> Visit<'a> for Constants {
 
     fn visit_import_declaration(&mut self, it: &oxc_ast::ast::ImportDeclaration<'a>) {
         let package = text(it.source.value);
-        self.0.imports.push(package.clone());
         let names = it.specifiers.iter().flatten();
+        let holds_no_file = package.starts_with('.')
+            && names.clone().next().is_some()
+            && names
+                .clone()
+                .all(|name| self.0.uses.only_as_text(&name.name()));
+        if !holds_no_file {
+            self.0.imports.push(package.clone());
+        }
         for name in names.clone() {
             self.define(&name.name());
         }
