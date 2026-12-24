@@ -294,8 +294,10 @@ pub(super) fn ruby(before: &str, after: &str) -> Result<bool, String> {
         if hides_comments {
             words.sort_unstable();
         }
-        let mut signs = signs(&code, "<>=!&|+-*/%^~?@$.:\"'`");
+        let kept = "<>=!&|+-*/%^~?@$.:\"'`";
+        let mut signs = signs(&code, kept);
         if hides_comments {
+            signs = self::signs(&text, kept);
             signs.sort_unstable();
         }
         (words, signs, hides_comments)

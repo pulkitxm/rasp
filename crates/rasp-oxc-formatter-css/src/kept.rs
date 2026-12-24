@@ -8,7 +8,9 @@ pub fn changed_sign(before: &str, after: &str) -> Option<char> {
     }
     let holds_page_marks = before.contains("<!--") || before.contains("-->");
     if holds_page_marks {
-        let without = |text: &str| text.replace("<!--", "").replace("-->", "");
+        let without = |text: &str| -> String {
+            text.split("<!--").flat_map(|part| part.split("-->")).collect()
+        };
         return changed_sign(&without(before), &without(after));
     }
     let (old, new) = (count(before), count(after));
