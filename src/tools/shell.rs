@@ -324,7 +324,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     reason = "the pattern is a constant exercised by the tests"
 )]
 static SOURCES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[\s;&|({!`])(?:\.|source)\s+(.+)").expect("valid source command pattern")
+    let after = r"^|[;&|(){}!`]|\b(?:then|do|else|elif|if|while|until|time|builtin|command)\s";
+    let pattern = format!(r"(?:{after})\s*(?:\w+=\S*\s+)*(?:\.|source)\s+(.+)");
+    Regex::new(&pattern).expect("valid source command pattern")
 });
 
 #[expect(
@@ -570,7 +572,7 @@ fn check(root: &Path, rels: &[String], dataflow: bool) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_shader;
+    use super::{is_shader, names, sourced_lines};
 
     #[test]
     fn shader_headers_are_told_from_scripts() {
@@ -592,6 +594,38 @@ mod tests {
             "/usr/bin/true\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_source_command_reaches_another_script() {
+        let reaches = |text: &str| {
+            sourced_lines(text)
+                .iter()
+                .any(|(_, source)| names(source, "lib/set.sh"))
+        };
+        for text in [
+            ". lib/set.sh",
+            "\tsource \"$(dirname \"$0\")/set.sh\" quiet\r\n",
+            "[ -f x ] && . './lib/set.sh'",
+            "if . lib/set.sh; then :; fi",
+            "case $1 in\n*) . lib/set.sh ;;\nesac",
+            "( . lib/set.sh )",
+            "QUIET=1 . lib/set.sh",
+            "# shellcheck source=lib/set.sh\n\n. \"$1\"",
+        ] {
+            assert!(reaches(text), "{text:?}");
+        }
+        for text in [
+            "",
+            "find . -name set.sh",
+            "./lib/set.sh",
+            ". lib/reset.sh",
+            ". lib/set.sh.bak",
+            "# shellcheck source=lib/set.sh\necho x",
+            "echo source lib/set.sh",
+        ] {
+            assert!(!reaches(text), "{text:?}");
         }
     }
 }
