@@ -72,6 +72,14 @@ fn a_flow_scalar_may_end_in_a_hyphen() {
             ("[-- -\n]\n", "[-- -]\n"),
         ],
     );
+    becomes(
+        "a.yaml",
+        &[
+            ("[y:: ]\n", "[y:: ]\n"),
+            ("{y:: }\n", "{ y::  }\n"),
+            ("{y:: , a: 1}\n", "{ y:: , a: 1 }\n"),
+        ],
+    );
     refuses("a.yaml", &["[-]\n", "{a: -}\n", "[ -, b]\n"]);
 }
 
@@ -154,6 +162,82 @@ fn prose_between_two_markdown_rules_stays_prose() {
                 "---\n\ntitle:   x\n\n---\n\nbar\n",
                 "---\ntitle: x\n---\n\nbar\n",
             ),
+        ],
+    );
+}
+
+#[test]
+fn brackets_with_two_spaces_do_not_become_a_task() {
+    becomes(
+        "a.md",
+        &[
+            ("- [  ] a\n", "- [  ] a\n"),
+            ("* [   ]   a   b\n* [x] c\n", "- [   ] a b\n- [x] c\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_lazy_line_that_looks_like_a_list_stays_text() {
+    becomes(
+        "a.md",
+        &[
+            ("  2. t\n<a>\n    - x\n", "2. t\n   <a> - x\n"),
+            ("[^a]: <!--\n\n    x\n", "[^a]:\n    <!--\n    \n    x\n"),
+        ],
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_block_of_comments_that_is_off_keeps_its_blank_lines() {
+    becomes(
+        "a.py",
+        &[
+            (
+                "n\n# fmt: off\n\n# fmt: on\n",
+                "n\n# fmt: off\n\n# fmt: on\n",
+            ),
+            (
+                "if n:\n  n\n  # fmt: off\n  # c\n\n  # fmt: on\n",
+                "if n:\n    n\n    # fmt: off\n    # c\n\n    # fmt: on\n",
+            ),
+        ],
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_backslash_above_an_empty_line_never_joins_statements() {
+    refuses(
+        "a.py",
+        &["# fmt: off\ndef c():\n    ({})\\\n\n    ({\"\"})\n"],
+    );
+    becomes("a.py", &[("a\\\n\nb\n", "a\nb\n")]);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_loop_target_with_a_comment_never_loses_its_brackets() {
+    refuses(
+        "a.py",
+        &[
+            "for (  # c\n    ()\n) in x:\n    pass\n",
+            "for (  # c\n    (a, b)\n) in x:\n    pass\n",
+        ],
+    );
+    let kept = "for (  # c\n    a\n) in x:\n    pass\n";
+    becomes("a.py", &[(kept, kept)]);
+}
+
+#[test]
+fn nested_empty_lists_do_not_become_a_rule() {
+    becomes(
+        "a.md",
+        &[
+            ("- * *\n", "* - -\n"),
+            ("1. - * *\n", "1. * - -\n"),
+            ("- * + -  a\n", "- - - - a\n"),
         ],
     );
 }

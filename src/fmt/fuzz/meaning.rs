@@ -657,22 +657,52 @@ fn squeezed(text: &str) -> String {
 
 pub(super) fn markdown(before: &str, after: &str) -> Result<bool, String> {
     compare(before, after, |text| {
-        (!text.contains("$$")).then(|| rendered(&page(text)))
+        (!text.contains("$$") && !is_read_in_two_ways(text)).then(|| rendered(&page(text)))
     })
+}
+
+fn is_read_in_two_ways(text: &str) -> bool {
+    let follows =
+        |line: &str| line.contains('|') || line.trim_start_matches(['>', ' ']).starts_with("{%");
+    let indented = |line: &str| line.starts_with("    ") || line.starts_with('\t');
+    let one_column = |line: &str| line.split('|').filter(|cell| cell.contains('-')).count() < 2;
+    text.lines()
+        .zip(text.lines().skip(1))
+        .any(|(above, below)| {
+            follows(above) && indented(below) || is_delimiter_row(below) && one_column(below)
+        })
 }
 
 fn page(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let opening = text.lines().next().filter(|line| line.starts_with("---"));
-    let rest = opening.map(|line| text[line.len()..].trim_start_matches('\n'));
+    let opening = text
+        .lines()
+        .next()
+        .filter(|line| matches!(line.trim_end(), "---" | "---yaml"));
+    let rest = opening.map(|line| {
+        let blank = text[line.len()..]
+            .split_inclusive('\n')
+            .take_while(|line| line.trim().is_empty())
+            .map(str::len)
+            .sum::<usize>();
+        &text[line.len() + blank..]
+    });
     let text = match rest {
-        Some(rest) if rest.lines().next().is_some_and(|line| line.contains(':')) => {
+        Some(rest)
+            if rest.starts_with(char::is_alphanumeric)
+                && rest.lines().next().is_some_and(|line| line.contains(':')) =>
+        {
             format!("---\n{rest}")
         }
         _ => text,
     };
     let mut page: Vec<String> = Vec::new();
     for line in text.lines() {
+        let line = line.trim_end_matches('\u{c}');
+        let line = match line.as_bytes() {
+            [.., b'\t', b' '] | [.., b'\t'] => line.trim_end(),
+            _ => line,
+        };
         let content = line.trim_start_matches([' ', '\t']);
         let indent = line[..line.len() - content.len()]
             .chars()
@@ -685,12 +715,21 @@ fn page(text: &str) -> String {
             });
         let mut line = " ".repeat(indent) + content;
         let label = content
+            .trim_start_matches(['>', ' '])
             .strip_prefix("[^")
             .and_then(|rest| rest.split_once("]:"));
         if label.is_some_and(|(label, _)| label.contains(char::is_whitespace)) {
             line = line.replacen("[^", "[", 1);
         }
         let quotes = |line: &str| line.len() - line.trim_start_matches(['>', ' ']).len();
+        if (content.starts_with("!!!") || content.starts_with("???"))
+            && page.last().is_some_and(|last| last.len() > quotes(last))
+        {
+            page.push(line[..quotes(&line)].to_owned());
+        }
+        if is_delimiter_row(&line) {
+            line = line.replace('\t', " ");
+        }
         if is_delimiter_row(&line)
             && let [.., above, header] = page.as_slice()
             && header.contains('|')
@@ -713,6 +752,7 @@ fn page(text: &str) -> String {
 
 fn is_delimiter_row(line: &str) -> bool {
     line.contains('|')
+        && !line.trim_start_matches(['>', ' ']).starts_with("- ")
         && line.contains('-')
         && line
             .chars()
@@ -727,7 +767,7 @@ fn rendered(text: &str) -> Vec<String> {
         | Options::ENABLE_TASKLISTS;
     options.set(
         Options::ENABLE_YAML_STYLE_METADATA_BLOCKS,
-        text.starts_with("---"),
+        text.starts_with("---") && !text.starts_with("---\n---"),
     );
     let mut units = Vec::new();
     let mut run = String::new();
@@ -738,6 +778,10 @@ fn rendered(text: &str) -> Vec<String> {
             Event::Text(text) if code => run.push_str(&text),
             Event::Text(text) => run.push_str(&text),
             Event::SoftBreak => run.push(' '),
+            Event::Code(text) => {
+                units.extend(flushed(&mut run));
+                units.push(format!("Code {}", squeezed(&text)));
+            }
             Event::Start(tag) => {
                 units.extend(flushed(&mut run));
                 if let Tag::CodeBlock(kind) = &tag {

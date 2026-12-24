@@ -2199,3 +2199,19 @@ buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp wr
 ## Shell, Swift, Dart, Rust and PHP: a file that would lose a comment stays as written
 
 rasp compares the comments before and after the official formatter. When a word of a comment is gone from the file, rasp leaves the file as it is and names the word. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
+
+## Markdown: brackets with two spaces do not become a task box
+
+GitHub reads `- [ ] text` as a task and `- [  ] text`, with two spaces, as text. Prettier 3.10.3 prints the second as the first, which adds a box to the page. rasp keeps the two spaces.
+
+## Python: a `# fmt: off` block of only comments keeps its blank lines
+
+Ruff 0.17.7 adds blank lines above the `# fmt: on` of such a block at the end of the code, and more with every run. rasp keeps the number of blank lines of the source.
+
+## Python: two inputs are refused because Ruff would break them
+
+Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. rasp reports both files and leaves them as they are.
+
+## Markdown: three empty lists in each other do not become a rule
+
+`- * *` is a list in a list in a list. Prettier 3.10.3 prints `- - -`, which is a horizontal rule. rasp prints `* - -`.
