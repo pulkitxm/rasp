@@ -7,12 +7,12 @@ use notify_debouncer_mini::notify::event::{AccessKind, AccessMode, EventKind, Mo
 use notify_debouncer_mini::notify::{
     self, Config, Event, EventHandler, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
 };
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use rayon::prelude::*;
+
+use super::open_files::OpenFiles;
 
 static WRITTEN_TO: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-const TELLS_THE_END: bool = cfg!(any(target_os = "linux", target_os = "android"));
+pub(super) const TELLS_THE_END: bool = cfg!(any(target_os = "linux", target_os = "android"));
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -87,70 +87,29 @@ pub(super) fn being_written(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
     }
     let mut open = files & &written_to();
     open.retain(|file| changed_within(file, LONGEST_PAUSE));
-    open.extend(open_for_writing(files));
+    let handles = OpenFiles::now();
+    open.extend(
+        files
+            .iter()
+            .filter(|file| handles.can_be_written(file))
+            .cloned(),
+    );
     open
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn open_for_writing(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-    use std::collections::BTreeMap;
-    use std::os::unix::fs::MetadataExt as _;
-
-    let linked: BTreeMap<(u64, u64), &PathBuf> = files
-        .iter()
-        .filter_map(|file| {
-            let meta = std::fs::metadata(file).ok()?;
-            (meta.nlink() > 1).then_some(((meta.dev(), meta.ino()), file))
-        })
-        .collect();
-    let find = |target: &Path, handle: &Path| {
-        files.get(target).or_else(|| {
-            if linked.is_empty() || !target.is_absolute() || target.starts_with("/dev") {
-                return None;
-            }
-            let meta = std::fs::metadata(handle).ok()?;
-            linked.get(&(meta.dev(), meta.ino())).copied()
-        })
-    };
-    let processes: Vec<PathBuf> = std::fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name();
-            name.as_encoded_bytes().iter().all(u8::is_ascii_digit)
-        })
-        .map(|entry| entry.path())
-        .collect();
-    processes
-        .par_iter()
-        .flat_map_iter(|process| {
-            let handles = std::fs::read_dir(process.join("fd")).into_iter().flatten();
-            handles.flatten().filter_map(|handle| {
-                let path = handle.path();
-                let file = find(&std::fs::read_link(&path).ok()?, &path)?;
-                let info = process.join("fdinfo").join(handle.file_name());
-                writes(&std::fs::read_to_string(info).ok()?).then(|| file.clone())
-            })
-        })
-        .collect()
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn writes(info: &str) -> bool {
-    info.lines()
-        .find_map(|line| line.strip_prefix("flags:"))
-        .and_then(|flags| flags.trim().chars().next_back())
-        .is_some_and(|mode| !matches!(mode, '0' | '4'))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
-const fn open_for_writing(_: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-    BTreeSet::new()
+pub(super) fn is_being_written(file: &Path) -> bool {
+    if TELLS_THE_END {
+        OpenFiles::from_now_on().can_be_written(file)
+    } else {
+        changed_within(file, QUIET)
+    }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "android")))]
 mod tests {
+    use std::io::Read as _;
+    use std::process::{Command, Stdio};
+
     use notify::event::{CreateKind, DataChange};
 
     use super::*;
@@ -180,8 +139,6 @@ mod tests {
         let long_ago = std::time::SystemTime::now() - LONGEST_PAUSE;
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(long_ago).unwrap();
-        assert!(is_open(&path));
-        drop(file);
         assert!(!is_open(&path));
     }
 
@@ -194,13 +151,29 @@ mod tests {
         let reader = std::fs::File::open(&path).unwrap();
         assert!(!is_open(&path));
         drop(reader);
-        let writer = std::fs::File::options().append(true).open(&path).unwrap();
+        let mut writer = Command::new("sh")
+            .args(["-c", "exec 3>>\"$0\"; echo; read -r line"])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = [0];
+        writer
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut ready)
+            .unwrap();
         assert!(is_open(&path));
         std::fs::rename(&path, &moved).unwrap();
         assert!(is_open(&moved));
         std::fs::hard_link(&moved, &link).unwrap();
         assert!(is_open(&link));
-        drop(writer);
+        assert!(is_being_written(&link));
+        drop(writer.stdin.take());
+        assert!(writer.wait().unwrap().success());
+        assert!(!is_being_written(&link));
         assert!(!is_open(&moved) && !is_open(&link));
     }
 }

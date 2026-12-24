@@ -1,11 +1,18 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
-use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
 static WRITING: RwLock<()> = RwLock::new(());
+static GUARD: OnceLock<Guard> = OnceLock::new();
+
+pub type Guard = fn(&Path) -> io::Result<()>;
+
+pub fn ask_before_each_replacement(guard: Guard) {
+    _ = GUARD.set(guard);
+}
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)
@@ -99,6 +106,9 @@ fn swap(
     let Some(read) = read else {
         return platform::rename(staged, target);
     };
+    if let Some(guard) = GUARD.get() {
+        guard(target)?;
+    }
     if holds(target, read, contents)? {
         return Ok(());
     }

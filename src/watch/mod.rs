@@ -3,6 +3,7 @@ mod findings;
 mod gate;
 mod handover;
 mod job;
+mod open_files;
 mod own;
 mod python_files;
 mod report;
@@ -22,7 +23,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::Args;
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
-pub(crate) use self::handover::{expand, read};
+pub(crate) use self::handover::{expand, read, respect_writers};
 
 use self::findings::{Difference, Engine, Failure, Findings};
 use self::gate::Gate;
@@ -348,14 +349,20 @@ impl<'a> Session<'a> {
     }
 
     fn explain_the_wait(&self) -> Result<()> {
-        let Some(lock) = Gate::lock_above(&self.unwritten) else {
+        let until = Gate::lock_above(&self.unwritten).map_or_else(
+            || "another program stops writing".to_owned(),
+            |lock| format!("git removes {}", dunce::simplified(&lock).display()),
+        );
+        let Some(first) = self.unwritten.first() else {
             return Ok(());
         };
-        self.screen.say(&format!(
-            "{} not fixed or formatted until git removes {}",
-            plural(self.unwritten.len(), "file"),
-            dunce::simplified(&lock).display()
-        ))
+        let first = self.tree.relative(first);
+        let files = match self.unwritten.len() {
+            1 => first,
+            more => format!("{first} and {}", plural(more - 1, "other file")),
+        };
+        self.screen
+            .say(&format!("{files} will be fixed and formatted when {until}"))
     }
 
     fn release(&mut self, held: impl Fn(&mut Self) -> &mut Batch) -> Result<bool> {
@@ -499,6 +506,7 @@ impl<'a> Session<'a> {
             named: &self.named,
             python: &self.tree.python,
             cancelled: &stop::STOPPED,
+            held: None,
         }
     }
 

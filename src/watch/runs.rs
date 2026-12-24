@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
-use super::handover;
+use super::handover::{self, Held};
 use super::python_files::{PythonFiles, Selection};
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -62,6 +62,7 @@ pub(super) struct Runner<'a> {
     pub(super) named: &'a [PathBuf],
     pub(super) python: &'a Arc<PythonFiles>,
     pub(super) cancelled: &'a AtomicBool,
+    pub(super) held: Option<&'a Held>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -146,6 +147,9 @@ impl Runner<'_> {
             crate::cli::LINT_JSON,
         ] {
             _ = command.env_remove(name);
+        }
+        if let Some(held) = self.held {
+            held.ask(&mut command);
         }
         Ok(child::run_unless(&mut command, self.cancelled)?)
     }

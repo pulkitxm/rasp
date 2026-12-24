@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::findings::{Covered, Engine, Failure};
 use super::gate::{Gate, Untouched};
+use super::handover::{Held, IS_HELD};
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
@@ -71,6 +72,7 @@ impl Lint {
                     named: &named,
                     python: &python,
                     cancelled: &cancelled,
+                    held: None,
                 };
                 drop(send.send(runner.report(Engine::Lint, Target::Files(&files), false)));
             })
@@ -311,24 +313,51 @@ impl<'a> Writer<'a> {
         (!now.is_empty()).then_some(now)
     }
 
+    fn write(
+        &mut self,
+        files: &BTreeSet<PathBuf>,
+        run: impl FnOnce(Runner<'_>) -> Option<Vec<Failure>>,
+    ) -> Option<()> {
+        let held = match Held::new() {
+            Ok(held) => held,
+            Err(error) => {
+                self.failed.push(Failure {
+                    message: format!("{error:#}"),
+                    certain: true,
+                    files: Covered::Everything,
+                });
+                return Some(());
+            }
+        };
+        let mut failed = run(Runner {
+            held: Some(&held),
+            ..self.runner
+        })?;
+        self.untouched.later.extend(held.among(files));
+        failed.retain(|failure| !failure.message.contains(IS_HELD));
+        self.failed.extend(failed);
+        Some(())
+    }
+
     pub(super) fn fix(
         &mut self,
         engine: Engine,
         files: &BTreeSet<PathBuf>,
         is_for: impl Fn(&Path) -> bool,
     ) -> Option<()> {
-        if let Some(files) = self.admit(files, is_for) {
-            let answer = self.runner.report(engine, Target::Files(&files), true)?;
-            self.failed.extend(answer.failed);
-        }
-        Some(())
+        self.admit(files, is_for).map_or(Some(()), |files| {
+            self.write(&files, |runner| {
+                let answer = runner.report(engine, Target::Files(&files), true)?;
+                Some(answer.failed)
+            })
+        })
     }
 
     pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
-        if let Some(files) = self.admit(files, crate::cli::is_formattable) {
-            self.failed.extend(self.runner.format(&files)?);
-        }
-        Some(())
+        self.admit(files, crate::cli::is_formattable)
+            .map_or(Some(()), |files| {
+                self.write(&files, |runner| runner.format(&files))
+            })
     }
 }
 
@@ -343,6 +372,7 @@ impl Work {
             named: &self.named,
             python: &self.python,
             cancelled: &self.gives_way,
+            held: None,
         }
     }
 

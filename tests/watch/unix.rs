@@ -421,6 +421,16 @@ fn a_config_that_is_a_link_follows_its_target() {
     project.write("shared/ignored", "b.py\n");
     project.write("shared/base.toml", "lint.ignore = []\n");
     drop(watch.until(|summary| summary.names("ruff/F401")));
+    project.write("v1/ruff.toml", "lint.ignore = [\"F401\"]\n");
+    project.write("v2/ruff.toml", "");
+    symlink("v1", project.path("now")).unwrap();
+    project.write("sub/c.py", "import os\n");
+    symlink("../now/ruff.toml", project.path("sub/ruff.toml")).unwrap();
+    drop(watch.quiet(Duration::from_secs(2)));
+    assert!(!watch.seen.concat().contains("sub/c.py"));
+    project.remove("now");
+    symlink("v2", project.path("now")).unwrap();
+    drop(watch.until(|summary| summary.names("sub/c.py")));
 }
 
 #[test]

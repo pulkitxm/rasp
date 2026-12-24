@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -181,7 +181,7 @@ pub(super) struct Tree {
     files: BTreeMap<PathBuf, Known>,
     outside: BTreeMap<PathBuf, Known>,
     ignored: BTreeMap<PathBuf, Known>,
-    linked: BTreeSet<PathBuf>,
+    linked: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     departed: BTreeSet<Identity>,
     last_lines: VecDeque<String>,
     output_files: BTreeSet<PathBuf>,
@@ -198,6 +198,33 @@ impl std::fmt::Debug for Tree {
             .field("root", &self.root)
             .finish_non_exhaustive()
     }
+}
+
+fn route(link: &Path) -> BTreeSet<PathBuf> {
+    let mut route = BTreeSet::new();
+    let mut left: Vec<PathBuf> = vec![link.to_path_buf()];
+    let mut at = PathBuf::new();
+    while let Some(next) = left.pop() {
+        for (index, part) in next.components().enumerate() {
+            if part == Component::ParentDir {
+                _ = at.pop();
+                continue;
+            }
+            at.push(part);
+            let Ok(target) = std::fs::read_link(&at) else {
+                continue;
+            };
+            if !route.insert(at.clone()) {
+                return route;
+            }
+            _ = at.pop();
+            left.push(next.components().skip(index + 1).collect());
+            left.push(target);
+            break;
+        }
+    }
+    _ = route.insert(at);
+    route
 }
 
 fn configs_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
@@ -309,7 +336,7 @@ impl Tree {
             files: BTreeMap::new(),
             outside: BTreeMap::new(),
             ignored: BTreeMap::new(),
-            linked: BTreeSet::new(),
+            linked: BTreeMap::new(),
             departed: BTreeSet::new(),
             last_lines: VecDeque::new(),
             output_files: BTreeSet::new(),
@@ -398,7 +425,8 @@ impl Tree {
                 .flat_map_iter(|folder| configs_in(folder))
                 .filter(|path| path.is_symlink())
                 .collect();
-            self.linked.extend(links);
+            self.linked
+                .extend(links.into_iter().map(|link| (link.clone(), route(&link))));
             if new.is_empty() || !EACH_FOLDER {
                 self.folders.extend(new);
                 let mut files = engine::kept_files(&self.root, entries, &self.config)?;
@@ -441,20 +469,22 @@ impl Tree {
         let is_new = |path: &&PathBuf| {
             (depends::is_config(path) || shapes_the_walk(path)) && path.is_symlink()
         };
-        self.linked.extend(paths.iter().filter(is_new).cloned());
-        self.linked
+        let mut touched: BTreeSet<PathBuf> = paths.iter().filter(is_new).cloned().collect();
+        let led_there = self
+            .linked
             .iter()
-            .filter(|link| !paths.contains(*link))
-            .filter(|link| {
-                link.canonicalize()
-                    .is_ok_and(|target| paths.contains(&target))
-                    || std::fs::read_link(link).is_ok_and(|target| {
-                        link.parent()
-                            .is_some_and(|folder| paths.contains(&folder.join(target)))
-                    })
-            })
-            .cloned()
-            .collect()
+            .filter(|(_, route)| !route.is_disjoint(paths))
+            .map(|(link, _)| link.clone());
+        touched.extend(led_there);
+        for link in &touched {
+            if link.is_symlink() {
+                drop(self.linked.insert(link.clone(), route(link)));
+            } else {
+                drop(self.linked.remove(link));
+            }
+        }
+        touched.retain(|link| !paths.contains(link));
+        touched.into_iter().collect()
     }
 
     pub(super) fn update(&mut self, paths: &BTreeSet<PathBuf>, everything: bool) -> Result<Delta> {

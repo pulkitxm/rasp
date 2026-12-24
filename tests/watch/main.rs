@@ -638,11 +638,28 @@ fn a_program_that_was_writing_before_rasp_looked_keeps_all_of_its_text() {
     let mut under_another_name = shell(&format!(
         "{slow} > old.js & sleep 0.2; mv old.js moved.js; wait"
     ));
+    let mut during_a_fix: Vec<_> = (0..12)
+        .map(|index| {
+            let name = format!("quick{index}.js");
+            project.write(&name, "");
+            shell(&format!(
+                "sleep 0.3; echo 'let  old;' > {name}; sleep 0.0{:02}; {slow} > {name}",
+                index * 8
+            ))
+        })
+        .collect();
     let mut later = shell("{ sleep 0.8; echo 'let  b;'; } >> a.js");
     std::thread::sleep(Duration::from_millis(200));
     project.write_in_place("a.js", "let  a;\n");
     for child in [&mut into_a_new_folder, &mut under_another_name, &mut later] {
         assert!(child.wait().unwrap().success());
+    }
+    for child in &mut during_a_fix {
+        assert!(child.wait().unwrap().success());
+    }
+    for index in 0..during_a_fix.len() {
+        let name = format!("quick{index}.js");
+        until_it_reads(&project, &mut watch, &name, "let a;\nlet b;\nlet c;\n");
     }
     until_it_reads(
         &project,
@@ -661,7 +678,7 @@ fn a_noisy_folder_does_not_hold_up_a_file_that_waits() {
     let lock = project.path(".git/index.lock");
     std::fs::write(&lock, "").unwrap();
     project.write("a.js", "let  b;\n");
-    watch.until_said("until git removes");
+    watch.until_said("when git removes");
     assert_eq!(project.read("a.js"), "let  b;\n");
     std::fs::remove_file(&lock).unwrap();
     let end = std::time::Instant::now() + Duration::from_secs(10);
