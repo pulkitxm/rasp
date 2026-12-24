@@ -128,7 +128,7 @@ fn headers_with_an_extension_clang_does_not_know_keep_the_command_the_database_l
         serde_json::json!({
             "directory": root,
             "file": name,
-            "arguments": ["clang++", "-Iinclude", "-DEXTRA=0", "-c", name],
+            "arguments": ["clang++", "-I", "include", "-DEXTRA=0", "-c", name],
         })
     }));
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
