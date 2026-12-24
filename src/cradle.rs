@@ -6,16 +6,16 @@ const DEEPEST: usize = 32;
 
 #[derive(Debug)]
 struct Cradle {
-    job: Option<Job>,
-    depth: usize,
+    jobs: Vec<Job>,
+    protects: bool,
     starting: usize,
     renew: bool,
 }
 
 static CRADLE: LazyLock<Mutex<Cradle>> = LazyLock::new(|| {
     Mutex::new(Cradle {
-        job: None,
-        depth: 0,
+        jobs: Vec::new(),
+        protects: false,
         starting: 0,
         renew: true,
     })
@@ -30,8 +30,9 @@ impl Cradle {
         if self.starting == 0 {
             if self.renew {
                 self.renew = false;
-                self.depth += 1;
-                self.job = (self.depth <= DEEPEST).then(holding_rasp).flatten();
+                let next = (self.jobs.len() < DEEPEST).then(holding_rasp).flatten();
+                self.protects = next.is_some();
+                self.jobs.extend(next);
             }
             self.end_with_rasp(true);
         }
@@ -46,7 +47,7 @@ impl Cradle {
     }
 
     fn end_with_rasp(&self, end: bool) {
-        if let Some(job) = &self.job {
+        if let Some(job) = self.jobs.last().filter(|_| self.protects) {
             let mut limits = ExtendedLimitInfo::new();
             if end {
                 _ = limits.limit_kill_on_job_close();
@@ -167,6 +168,7 @@ mod tests {
         rasp.kill().unwrap();
         drop(rasp.wait());
         wait_until("the one that was starting ends", || !runs(starting));
+        std::thread::sleep(Duration::from_secs(1));
         let lives_on = runs(spared);
         drop(
             Command::new("taskkill")
