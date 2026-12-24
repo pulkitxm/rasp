@@ -841,6 +841,13 @@ fn an_old_config_with_its_own_language_loses_no_more_than_without_one() {
             .any(|found| found.3 == "checkstyle/MemberName")
     );
     assert_eq!(run(&japanese, &[]), want);
+    let twice = japanese.replace(
+        "<property name=\"localeLanguage\"",
+        "<property name=\"localeLanguage\" value=\"fr\"/><property name=\"localeLanguage\"",
+    );
+    assert_eq!(run(&twice, &[]), want);
+    let unset = japanese.replace("value=\"ja\"", "value=\"${lang}\"");
+    assert_eq!(run(&unset, &[]), want);
     assert_eq!(run(&old, &[("_JAVA_OPTIONS", "-Duser.language=ja")]), want);
 }
 

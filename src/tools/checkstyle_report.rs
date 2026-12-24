@@ -65,6 +65,9 @@ fn rule(source: &str) -> String {
 }
 
 fn one_line(message: &str) -> String {
+    if !message.contains('\n') {
+        return message.to_owned();
+    }
     message
         .lines()
         .map(str::trim)
@@ -99,7 +102,7 @@ fn pattern(text: &str) -> Regex {
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(\w+)="([^"]*)""#));
 
 static CONTROL: LazyLock<Regex> =
-    LazyLock::new(|| pattern("(?:&amp;)?#x([01]?[0-9a-f]|7f|[89][0-9a-f]);"));
+    LazyLock::new(|| pattern("(?:&(?:amp;)+)?#x([01]?[0-9a-f]|7f|[89][0-9a-f]);"));
 
 #[cfg(test)]
 mod tests {
@@ -152,6 +155,8 @@ mod tests {
             ),
             ("The String &quot;&amp;#x9;&quot;", "The String \"&#x9;\""),
             ("x#x9;y #x7f;#x85;z", "x\ty \u{7f}\u{85}z"),
+            ("&amp;amp;#x9;", "&amp;#x9;"),
+            (" a ", " a "),
             ("line=1 severity=info", "line=1 severity=info"),
             ("#x41; #xzz; &unknown;", "#x41; #xzz; &unknown;"),
         ] {

@@ -46,28 +46,35 @@ pub(crate) fn adapt(
         text = next;
         left_out.extend(note);
         std::fs::write(&adapted, in_english(&text))?;
-        match load(&adapted)? {
-            Some(next) => error = next,
-            None => {
-                std::fs::write(&adapted, &text)?;
-                return Ok(Some(Adapted {
-                    config: adapted,
-                    left_out,
-                    _dir: dir,
-                }));
-            }
+        if let Some(next) = load(&adapted)? {
+            error = next;
+            continue;
         }
+        std::fs::write(&adapted, &text)?;
+        return Ok(Some(Adapted {
+            config: adapted,
+            left_out,
+            _dir: dir,
+        }));
     }
     Ok(None)
 }
 
 fn in_english(text: &str) -> String {
+    let translates = |item: &&Element| {
+        !item.module
+            && item.name == "localeLanguage"
+            && item.parent == Some(0)
+            && (!item.value.contains("${") || !item.default.is_empty())
+    };
     elements(text)
         .and_then(|all| {
-            let language = all.iter().find(|item| {
-                !item.module && item.name == "localeLanguage" && item.parent == Some(0)
-            })?;
-            blanked(text, language.start, language.end)
+            all.iter()
+                .rev()
+                .filter(translates)
+                .try_fold(text.to_owned(), |text, item| {
+                    blanked(&text, item.start, item.end)
+                })
         })
         .unwrap_or_else(|| text.to_owned())
 }
