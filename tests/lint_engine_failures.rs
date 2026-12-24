@@ -403,7 +403,7 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
         "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\n",
     );
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], &[("RASP_RUBOCOP", &broken)]);
-    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
         stderr.contains("warning: rubocop could not fix its files: rubocop --autocorrect"),
         "{stderr}"

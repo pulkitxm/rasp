@@ -77,10 +77,10 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (slow timed out after 1s)"),
+        text.contains("failed deploy.sh  slow timed out after 1s, so it was left unformatted"),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[test]
@@ -105,12 +105,12 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
     for name in ["A", "B", "C"] {
         assert!(
             text.contains(&format!(
-                "skipped: {name}.java (slowjava timed out after 1s)"
+                "failed {name}.java  slowjava timed out after 1s, so it was left unformatted"
             )),
             "{text}"
         );
     }
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]
@@ -133,10 +133,12 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),
+        text.contains(
+            "failed deploy.sh  hungry used more than 100 MiB of memory, so it was left unformatted"
+        ),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]

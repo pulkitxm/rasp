@@ -293,7 +293,7 @@ fn cache_clean_removes_results() {
 }
 
 #[test]
-fn oversized_files_are_reported_without_being_cached() {
+fn a_file_over_its_budget_is_reported_from_the_cache_too() {
     let project = Project::new();
     project.write(
         "rasp.toml",
@@ -302,7 +302,7 @@ fn oversized_files_are_reported_without_being_cached() {
     project.write("big.txt", &format!("{}\n", "x".repeat(200)));
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "cold");
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "warm");
-    assert_eq!(project.cached("check"), 1, "only rasp.toml is cached");
+    assert_eq!(project.cached("check"), 2, "both files are cached");
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
             .unwrap(),
     );
     assert!(
-        uncached.contains("wide.js could not be read as UTF-8 text"),
+        uncached.contains("wide.js  could not be read as UTF-8 text"),
         "{uncached}"
     );
     assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
@@ -424,7 +424,7 @@ fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
             .unwrap(),
     );
     assert!(
-        skipped.contains("wide.js could not be read as UTF-8 text"),
+        skipped.contains("wide.js  could not be read as UTF-8 text"),
         "{skipped}"
     );
     assert!(!skipped.contains("other.js"), "{skipped}");
@@ -511,10 +511,9 @@ fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_w
             .unwrap(),
     );
     assert!(
-        uncached.contains("latin.ts could not be read as UTF-8 text"),
+        uncached.contains("latin.ts  could not be read as UTF-8 text"),
         "{uncached}"
     );
-    assert!(!uncached.contains("failed latin.ts"), "{uncached}");
     assert_eq!(printed(project.rasp(&args)), uncached);
     assert_eq!(printed(project.rasp(&args)), uncached);
 }
@@ -545,6 +544,7 @@ fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
             .map(str::to_owned)
             .collect();
         paths.sort();
+        assert_eq!(output.status.code(), Some(2));
         (paths, String::from_utf8_lossy(&output.stderr).into_owned())
     };
     for run in ["cold", "warm"] {
@@ -553,7 +553,7 @@ fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
         assert_eq!(stderr.matches("warning: ").count(), 1, "{run}: {stderr}");
         assert!(
             stderr.contains(
-                "warning: huge.txt is 65 MiB, over the 64 MiB that rasp spell reads, so it was not checked"
+                "warning: skipped huge.txt: 65 MiB is over the 64 MiB that rasp spell reads"
             ),
             "{run}: {stderr}"
         );

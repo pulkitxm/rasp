@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -262,7 +263,7 @@ fn quiet_stderr(stderr: &str) -> String {
 
 struct Rebase {
     root: PathBuf,
-    files: HashMap<PathBuf, PathBuf>,
+    files: HashMap<OsString, PathBuf>,
     canonical: Canonical,
 }
 
@@ -287,11 +288,16 @@ impl Rebase {
             files,
             canonical,
         } = self;
-        let resolved = files.entry(absolute).or_insert_with_key(|absolute| {
-            canonical
-                .entry(absolute)
-                .unwrap_or_else(|_| absolute.clone())
-        });
+        let resolved = files
+            .entry(absolute.into_os_string())
+            .or_insert_with_key(|absolute| {
+                canonical
+                    .entry(Path::new(absolute))
+                    .unwrap_or_else(|_| PathBuf::from(absolute))
+            });
+        if let Some(relative) = crate::engine::below(root, resolved) {
+            return relative.replace('\\', "/");
+        }
         resolved.strip_prefix(root).map_or_else(
             |_| path.replace('\\', "/"),
             |relative| relative.to_string_lossy().replace('\\', "/"),

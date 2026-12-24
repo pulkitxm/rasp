@@ -92,6 +92,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }
             Err(error) => failed.push(FileFailure {
                 tool: Linter::Hadolint.tool(),
+                is_excused: false,
                 path,
                 reason: error.to_string(),
             }),
@@ -116,6 +117,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let checked = analysis.finish(&issues);
         failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
             tool: Linter::Hadolint.tool(),
+            is_excused: false,
             path: path.clone(),
             reason: unchecked.to_string(),
         }));

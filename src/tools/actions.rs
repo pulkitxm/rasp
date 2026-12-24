@@ -48,6 +48,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             Ok(workflow) => workflows.push(workflow),
             Err(reason) => failed.push(FileFailure {
                 tool: Linter::Actionlint.tool(),
+                is_excused: false,
                 path,
                 reason,
             }),
@@ -136,6 +137,7 @@ fn check_python(
                     result.unwrap_or_else(|reason| {
                         failed.push(FileFailure {
                             tool: Linter::Actionlint.tool(),
+                            is_excused: false,
                             path: workflow.path.clone(),
                             reason: format!(
                                 "the Python script at line {line} was not checked: {reason}"
@@ -201,6 +203,7 @@ fn found(
     let checked = analysis.finish(&source, issues, python);
     failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
         tool: Linter::Actionlint.tool(),
+        is_excused: false,
         path: path.clone(),
         reason: unchecked.to_string(),
     }));

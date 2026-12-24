@@ -458,6 +458,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         .unwrap_or_else(|| "the project".to_owned());
     let failure = |path: String, reason: String| FileFailure {
         tool: "buf",
+        is_excused: false,
         path,
         reason,
     };
@@ -483,14 +484,19 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         for (file, cause) in unread {
             let needed = crate::engine::relative(root, &dir.join(&cause));
             let error = annotations.iter().find(|found| found.path == cause);
-            if let Some(error) = error.filter(|_| !wanted.contains(&needed)) {
-                linted.failed.push(failure(
-                    crate::engine::relative(root, &dir.join(file)),
-                    format!(
-                        "it needs {needed}, which has an error in line {}: {}",
-                        error.start_line, error.message
-                    ),
-                ));
+            let is_excused =
+                *build_adds_imports && error.is_some_and(|error| error.message == NO_IMPORT);
+            if let Some(error) = error.filter(|_| is_excused || !wanted.contains(&needed)) {
+                linted.failed.push(FileFailure {
+                    is_excused,
+                    ..failure(
+                        crate::engine::relative(root, &dir.join(file)),
+                        format!(
+                            "it needs {needed}, which has an error in line {}: {}",
+                            error.start_line, error.message
+                        ),
+                    )
+                });
             }
         }
     }
@@ -525,10 +531,13 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
         if wanted.contains(&path) {
-            linted.failed.push(failure(
-                path,
-                format!("line {line} imports a file that is not in {folder}"),
-            ));
+            linted.failed.push(FileFailure {
+                is_excused: true,
+                ..failure(
+                    path,
+                    format!("line {line} imports a file that is not in {folder}"),
+                )
+            });
         }
     }
     Ok(linted)

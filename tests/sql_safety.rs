@@ -142,10 +142,10 @@ fn a_file_that_cannot_be_parsed_is_named() {
     ]);
     for _ in 0..2 {
         let output = rasp(dir.path(), &["fmt", "."]);
-        assert!(output.status.success(), "{}", stderr(&output));
-        let message = "broken.sql could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
-        assert!(stderr(&output).contains(message), "{}", stderr(&output));
-        assert!(!stderr(&output).contains("good.sql"));
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let message = "broken.sql  could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
+        assert!(shown(&output).contains(message), "{output:?}");
+        assert!(!shown(&output).contains("failed good.sql"), "{output:?}");
     }
     assert_eq!(read(dir.path(), "broken.sql"), broken);
     assert_eq!(read(dir.path(), "good.sql"), "SELECT a FROM t;\n");
@@ -153,7 +153,7 @@ fn a_file_that_cannot_be_parsed_is_named() {
     assert!(stderr(&output).contains("skipped broken.sql: it could not be parsed as ansi SQL"));
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
     assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
-    assert!(stderr(&output).contains("x.sql could not be parsed"));
+    assert!(stderr(&output).contains("x.sql: could not be parsed"));
 }
 
 #[test]
@@ -273,8 +273,7 @@ fn a_size_limit_that_is_no_number_is_an_error_of_its_folder() {
         let shown = shown(&output);
         assert!(shown.contains(message), "{shown}");
         assert!(shown.contains("bad/a.sql"), "{shown}");
-        let walked = args == ["lint", "."];
-        assert_eq!(output.status.code() == Some(2), !walked, "{output:?}");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
     assert_eq!(read(dir.path(), "bad/a.sql"), messy);
     assert_eq!(read(dir.path(), "good/a.sql"), "SELECT a FROM t;\n");
@@ -692,7 +691,7 @@ fn an_unparsable_file_is_named_whatever_the_config_says() {
 fn a_check_of_a_file_that_cannot_be_parsed_fails() {
     let broken = "SELECT a FROM {{ ref('x') }} WHERE;\n";
     let dir = project(&[("bad.sql", broken), ("good.sql", "SELECT a FROM t;\n")]);
-    let message = "the file could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was not checked";
+    let message = "could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
     for args in [
         &["fmt", "--check", "."][..],
         &["fmt", "--check", "bad.sql"],
@@ -1320,12 +1319,7 @@ fn a_wrong_value_of_an_option_is_an_error_and_no_crash() {
             let key = setting.split(' ').next().unwrap();
             let name = section.rsplit(':').next().unwrap();
             let expected = format!("the config of sqruff sets {key} in {name} to ");
-            let code = output.status.code();
-            assert_eq!(
-                code,
-                Some(if args[0] == "fmt" { 2 } else { 1 }),
-                "{setting}"
-            );
+            assert_eq!(output.status.code(), Some(2), "{setting}");
             assert!(
                 shown(&output).contains(&expected),
                 "{expected}: {}",

@@ -16,7 +16,7 @@ pub(crate) struct Left(pub(crate) String);
 
 impl std::fmt::Display for Left {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "the file {}", self.0)
+        f.write_str(&super::left_unformatted(&self.0))
     }
 }
 
@@ -114,14 +114,6 @@ pub(crate) fn first(
     }
 }
 
-pub(crate) fn left(rel: &str, reason: &str) -> String {
-    format!("{rel} {reason}, so it was left unformatted")
-}
-
-pub(crate) fn unchecked(reason: &str) -> String {
-    format!("the file {reason}, so it was not checked")
-}
-
 pub(crate) fn resume(
     text: &str,
     first: String,
@@ -138,10 +130,8 @@ pub(crate) fn resume(
     }
 }
 
-pub(crate) fn unsettled(rel: &str) -> String {
-    format!(
-        "{rel} was left as it was: its formatter still changes its own output after {MAX_PASSES} runs"
-    )
+pub(crate) fn unsettled() -> String {
+    format!("its formatter still changes its own output after {MAX_PASSES} runs")
 }
 
 #[cfg(test)]

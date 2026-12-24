@@ -523,6 +523,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 "no source locale file found; pass --catalog or set [i18n.extract] catalog"
             );
         };
+        for file in plan.files.keys().chain([&path]) {
+            crate::keep::refuse(file, &std::fs::read(file).unwrap_or_default())?;
+        }
         write::apply(&path, kind, &locale, separator, &plan.additions, None)?;
         let files = extract::rewrite(&plan)?;
         if !args.json {

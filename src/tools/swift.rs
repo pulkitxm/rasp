@@ -172,6 +172,7 @@ fn for_each<T: Send>(
 const fn failed_file<T>(path: String, reason: String) -> Read<T> {
     Read::Failed(FileFailure {
         tool: "swiftlint",
+        is_excused: false,
         path,
         reason,
     })
@@ -194,6 +195,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         if project.root_configuration().replaces_contradiction() && !files.is_empty() {
             fixed.fail(anyhow::Error::new(FileFailure {
                 tool: "swiftlint",
+                is_excused: false,
                 path: CONFIG_FILE_NAME.to_owned(),
                 reason: "it contradicts itself, so `rasp lint --fix` changed no Swift file"
                     .to_owned(),
@@ -240,6 +242,7 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
         Err(error) => {
             return Err(anyhow::Error::new(FileFailure {
                 tool: "swiftlint",
+                is_excused: false,
                 path: relative.to_owned(),
                 reason: format!("lint --fix left it as it is: {error}"),
             }));
@@ -248,7 +251,13 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
     if fixed == text {
         return Ok(false);
     }
-    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
+    let content = crate::keep::Change::Content;
+    if let Some(keep) = crate::keep::refused(file, text, &fixed, content) {
+        crate::keep::note_left(file, keep);
+        return Ok(false);
+    }
+    crate::engine::overwrite(file, text, fixed, content)
+        .map_err(|error| Unsaved::new(file, error))?;
     Ok(true)
 }
 
@@ -272,6 +281,7 @@ fn broken_rules(root: &Path, project: &Project) -> Vec<FileFailure> {
         .into_iter()
         .map(|(folder, reason)| FileFailure {
             tool: "swiftlint",
+            is_excused: false,
             path: crate::engine::relative(root, &root.join(folder).join(CONFIG_FILE_NAME)),
             reason,
         })

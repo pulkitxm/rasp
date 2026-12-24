@@ -5,7 +5,7 @@ use std::{
     hash::{BuildHasherDefault, Hash, Hasher},
     mem::take,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering, mpsc},
+    sync::{Arc, OnceLock, atomic::Ordering, mpsc},
 };
 
 use indexmap::IndexSet;
@@ -36,6 +36,12 @@ use crate::{
 };
 
 use super::LintServiceOptions;
+
+static ON_UNREAD_FILE: OnceLock<fn(&Path, &str)> = OnceLock::new();
+
+pub fn on_unread_file(hook: fn(&Path, &str)) {
+    _ = ON_UNREAD_FILE.set(hook);
+}
 
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
@@ -428,6 +434,27 @@ pub trait RuntimeFileSystem {
 
 pub struct OsFileSystem;
 
+pub fn may_fix(path: &Path, source_text: &str, messages: &mut [Message]) -> bool {
+    let mut fixable = messages.iter_mut().filter(|message| !message.fixes.is_empty()).peekable();
+    if fixable.peek().is_none() {
+        return false;
+    }
+    let Some(reason) = rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before: source_text,
+        after: None,
+        change: rasp_write::Change::Content,
+        is_real: true,
+    }) else {
+        return true;
+    };
+    for message in fixable {
+        message.fixes = PossibleFixes::None;
+        message.error.message = format!("{} ({reason})", message.error.message).into();
+    }
+    false
+}
+
 impl RuntimeFileSystem for OsFileSystem {
     /// Read the file at `path` from disk into `allocator`, as a [`Source`].
     fn read_source<'a>(
@@ -605,6 +632,9 @@ impl Runtime {
 
     /// Create the diagnostic for a file which cannot be opened, with `reason` for the failure.
     fn open_file_error(path: &Path, reason: impl Display) -> Error {
+        if let Some(hook) = ON_UNREAD_FILE.get() {
+            hook(path, &reason.to_string());
+        }
         OxcDiagnostic::error(format!(
             "Failed to open file {} with error \"{reason}\"",
             path.display()
@@ -998,7 +1028,9 @@ impl Runtime {
                             me.directives_store.insert(path.to_path_buf(), disable_directives);
                         }
 
-                        if me.linter.options().fix.is_some() {
+                        if me.linter.options().fix.is_some()
+                            && may_fix(path, dep.source_text, &mut messages)
+                        {
                             let fix_result = Fixer::new(
                                 dep.source_text,
                                 messages,

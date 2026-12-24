@@ -844,7 +844,7 @@ fn the_nearest_settings_decide_how_a_file_is_read() {
         ("own dir/empty.sql", ""),
     ]);
     let output = rasp(dir.path(), &["fmt"]);
-    assert!(shown(&output).contains("a.sql could not be parsed as oracle SQL at line 3"));
+    assert!(shown(&output).contains("a.sql  could not be parsed as oracle SQL at line 3"));
     let check = rasp(dir.path(), &["fmt", "--check"]);
     assert_eq!(check.status.code(), Some(2), "{}", shown(&check));
     assert_eq!(read(dir.path(), "a.sql"), text);

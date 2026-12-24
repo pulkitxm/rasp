@@ -30,6 +30,12 @@ pub(crate) fn render(
     outcome: &Outcome,
     root: &str,
 ) -> Result<()> {
+    let whole;
+    let mut outcome = outcome;
+    if !matches!(format, Format::Pretty | Format::Compact) {
+        whole = with_unread(outcome, format);
+        outcome = whole.as_ref().unwrap_or(outcome);
+    }
     match format {
         Format::Pretty => pretty(out, outcome, Style::stdout()),
         Format::Compact => compact(out, outcome),
@@ -44,6 +50,34 @@ pub(crate) fn render(
     }
 }
 
+fn with_unread(outcome: &Outcome, format: Format) -> Option<Outcome> {
+    if format == Format::Json {
+        let mut whole = outcome.clone();
+        whole.failed.extend(crate::skipped::failures());
+        return Some(whole);
+    }
+    let is_reported = |path: &Path, reason: &str| {
+        let rel = crate::skipped::shown(path);
+        let mut found = outcome.diagnostics.iter();
+        found.any(|item| item.path == rel && item.message.contains(reason))
+    };
+    let mut unread = crate::skipped::unread();
+    unread.retain(|(path, reason)| !is_reported(path, reason));
+    if unread.is_empty() {
+        return None;
+    }
+    let mut whole = outcome.clone();
+    if format == Format::Gitlab {
+        whole.diagnostics.extend(
+            unread
+                .iter()
+                .map(|(path, reason)| crate::engine::unread(&crate::skipped::shown(path), reason)),
+        );
+    }
+    whole.failed.extend(crate::skipped::as_failures(unread));
+    Some(whole)
+}
+
 pub(crate) fn render_quiet(
     out: &mut dyn Write,
     format: Format,
@@ -53,7 +87,8 @@ pub(crate) fn render_quiet(
     match format {
         Format::Pretty | Format::Compact => counts(out, outcome, Style::stdout()),
         Format::Github => {
-            github(out, outcome, root)?;
+            let whole = with_unread(outcome, format);
+            github(out, whole.as_ref().unwrap_or(outcome), root)?;
             counts(out, outcome, Style { color: false })
         }
         Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
@@ -73,6 +108,14 @@ fn severity_word(style: Style, severity: Severity) -> String {
 pub(crate) fn pretty(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
     findings(out, outcome, style)?;
     summary(out, outcome, style)
+}
+
+fn first_chars(text: &str, most: usize) -> &str {
+    if text.len() <= most {
+        return text;
+    }
+    let end = text.char_indices().nth(most).map(|(at, _)| at);
+    end.and_then(|end| text.get(..end)).unwrap_or(text)
 }
 
 pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
@@ -103,9 +146,10 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
-                let indent = source.chars().count() - trimmed.chars().count();
-                let shown: String = trimmed.chars().take(100).collect();
-                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(&shown))?;
+                let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
+                let indent = before.chars().count();
+                let shown = first_chars(trimmed, 100);
+                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(shown))?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -241,7 +285,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
             "fixesApplied": outcome.fixes_applied,
-            "complete": outcome.failed.is_empty(),
+            "complete": outcome.failed.is_empty() && !crate::skipped::has_unchecked(),
         }),
         failed: &outcome.failed,
         diagnostics: &outcome.diagnostics,
@@ -317,7 +361,7 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         "runs": [{
             "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
             "invocations": [{
-                "executionSuccessful": outcome.failed.is_empty(),
+                "executionSuccessful": outcome.failed.is_empty() && !crate::skipped::has_unchecked(),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
                     "level": "error",
                     "message": { "text": failure.message },
@@ -553,7 +597,7 @@ pub(crate) fn fingerprint(d: &Diagnostic) -> String {
         d.path.as_str(),
         &d.line.to_string(),
         &d.column.to_string(),
-        d.message.as_str(),
+        d.message.split(" (not fixed: ").next().unwrap_or(""),
     ] {
         hasher.update(part.as_bytes());
         hasher.update([0]);
@@ -623,6 +667,16 @@ pub(crate) fn fmt_report(
     style: Style,
 ) -> Result<()> {
     for changed in &report.changed {
+        if let Some(reason) = changed.kept {
+            writeln!(
+                out,
+                "{} {}  {}",
+                style.dim("needs formatting"),
+                style.bold(&changed.path),
+                style.dim(reason)
+            )?;
+            continue;
+        }
         let verb = if check { "would reformat" } else { "formatted" };
         writeln!(
             out,
@@ -680,4 +734,16 @@ pub(crate) fn fmt_report(
         style.bold(&style.cyan(&duration(report.duration + others.duration)))
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_long_line_is_cut_between_characters() {
+        let long = "\u{e9}a".repeat(80);
+        for text in ["", "short", &"a".repeat(100), &"a".repeat(101), &long] {
+            let slow: String = text.chars().take(100).collect();
+            assert_eq!(super::first_chars(text, 100), slow);
+        }
+    }
 }

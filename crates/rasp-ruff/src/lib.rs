@@ -30,6 +30,7 @@ mod cache;
 mod commands;
 mod diagnostics;
 pub mod notebook;
+pub use diagnostics::{has_unread, unread};
 mod printer;
 pub mod resolve;
 mod stdin;
@@ -351,6 +352,12 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
                 eprintln!("Added {modifications} {suppression}{s}.");
             }
         }
+        if diagnostics::has_unread() {
+            return Ok(ExitStatus::Error);
+        }
+        if diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
+        }
         return Ok(ExitStatus::Success);
     }
 
@@ -462,6 +469,33 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     }
 
     let unsaved = fix_only && unsaved::name(&diagnostics);
+    let is_unreported = fix_only || cli.diff;
+    if is_unreported || cli.exit_zero {
+        for diagnostic in &diagnostics.inner {
+            let span = diagnostic.primary_span();
+            let file = span.as_ref().and_then(|span| span.as_ruff_file());
+            let name = file.map_or("-", |file| file.name());
+            if diagnostic.name() == "io-error"
+                || diagnostic.is_invalid_syntax() && diagnostics::is_unparsed(name)
+            {
+                diagnostics::mark_unread();
+                if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    #[expect(clippy::print_stderr)]
+                    {
+                        eprintln!(
+                            "error: Failed to lint {}: {}",
+                            name,
+                            diagnostic.concise_message()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if diagnostics::has_unread() {
+        return Ok(ExitStatus::Error);
+    }
+
     if !cli.exit_zero {
         if unsaved {
             return Ok(ExitStatus::Failure);
@@ -490,9 +524,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() {
+            if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
+        } else if fix_only && diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable
             // violations), unless we're explicitly asked to exit non-zero on fix.

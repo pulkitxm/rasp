@@ -14,7 +14,7 @@ use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::commands::format::{
     FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
-    warn_incompatible_formatter_settings,
+    warn_incompatible_formatter_settings, why_kept,
 };
 use crate::stdin::{parrot_stdin, read_from_stdin};
 
@@ -98,7 +98,7 @@ pub(crate) fn format_stdin(
         Ok(result) => match mode {
             FormatMode::Write => Ok(ExitStatus::Success),
             FormatMode::Check | FormatMode::Diff => {
-                if result.is_formatted() {
+                if result.is_formatted() || result.is_kept() {
                     Ok(ExitStatus::Failure)
                 } else {
                     Ok(ExitStatus::Success)
@@ -130,7 +130,17 @@ fn format_source_code(
     };
 
     // Format the source.
-    let formatted = format_source(&source_kind, path, settings, range)?;
+    let mut kept = None;
+    let formatted = match format_source(&source_kind, path, settings, range)? {
+        FormattedSource::Formatted(formatted) => {
+            kept = path.and_then(|path| why_kept(path, &source_kind, &formatted));
+            match kept {
+                Some(_) => FormattedSource::Unchanged,
+                None => FormattedSource::Formatted(formatted),
+            }
+        }
+        FormattedSource::Unchanged => FormattedSource::Unchanged,
+    };
 
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {
@@ -164,5 +174,5 @@ fn format_source_code(
         }
     }
 
-    Ok(FormatResult::from(formatted))
+    Ok(kept.map_or_else(|| FormatResult::from(formatted), FormatResult::Kept))
 }

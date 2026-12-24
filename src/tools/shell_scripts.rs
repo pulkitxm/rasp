@@ -187,6 +187,7 @@ impl Shellcheck<'_> {
             let mut fail = |reason| {
                 failed.push(FileFailure {
                     tool: SHELLCHECK.name,
+                    is_excused: false,
                     path: file.path.to_owned(),
                     reason,
                 });

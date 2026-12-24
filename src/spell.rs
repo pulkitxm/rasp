@@ -18,6 +18,8 @@ pub(crate) fn run(
 
 #[cfg(feature = "spell")]
 mod dictionary;
+#[cfg(feature = "spell")]
+mod prose;
 
 #[cfg(feature = "spell")]
 mod checker {
@@ -264,11 +266,15 @@ mod checker {
         }
     }
 
+    const GIT_CRYPT: &[u8] = b"\0GITCRYPT\0";
+
     struct Source {
         text: String,
         raw: Option<Vec<u8>>,
         lossless: bool,
     }
+
+    const MOST_ROUNDS: usize = 5;
 
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         decode(engine::read_bytes(path)?, explicit, policy)
@@ -277,12 +283,18 @@ mod checker {
     fn decode(bytes: Vec<u8>, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         use content_inspector::ContentType;
 
+        if bytes.starts_with(GIT_CRYPT) {
+            return None;
+        }
         match content_inspector::inspect(&bytes) {
             ContentType::UTF_8 | ContentType::UTF_8_BOM => Some(utf8(bytes)),
             ContentType::UTF_16LE => utf16(encoding_rs::UTF_16LE, &bytes),
             ContentType::UTF_16BE => utf16(encoding_rs::UTF_16BE, &bytes),
             ContentType::BINARY | ContentType::UTF_32LE | ContentType::UTF_32BE => {
-                (explicit || policy.binary).then(|| utf8(bytes))
+                (explicit || policy.binary).then(|| Source {
+                    lossless: false,
+                    ..utf8(bytes)
+                })
             }
         }
     }
@@ -310,6 +322,16 @@ mod checker {
         }
     }
 
+    fn is_odd_utf16(bytes: &[u8]) -> bool {
+        use content_inspector::ContentType;
+
+        match content_inspector::inspect(bytes) {
+            ContentType::UTF_16LE => encoding_rs::UTF_16LE.decode_with_bom_removal(bytes).1,
+            ContentType::UTF_16BE => encoding_rs::UTF_16BE.decode_with_bom_removal(bytes).1,
+            _ => false,
+        }
+    }
+
     fn utf16(encoding: &'static encoding_rs::Encoding, bytes: &[u8]) -> Option<Source> {
         let (text, had_errors) = encoding.decode_with_bom_removal(bytes);
         (!had_errors).then(|| Source {
@@ -319,37 +341,43 @@ mod checker {
         })
     }
 
-    fn find(text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
-        find_in(text, text.as_bytes(), resolved)
+    fn find(rel: &str, text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
+        find_in(rel, text, text.as_bytes(), resolved)
     }
 
-    fn find_in(text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
+    fn find_in(rel: &str, text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
         let policy = &resolved.policy;
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
-            .filter(|typo| {
-                let first = typo.byte_offset;
-                let last = (first + typo.typo.len()).saturating_sub(1);
-                !ignored
-                    .iter()
-                    .any(|range| range.contains(&first) || range.contains(&last))
-            })
-            .filter_map(|typo| {
-                let start = typo.byte_offset;
-                let end = start + typo.typo.len();
-                describe(&typo).map(|(message, fix)| {
-                    let finding = Finding::new(start, end, message);
-                    match fix {
-                        Some(fix) => finding.with_fix(fix),
-                        None => finding,
-                    }
+        let mut found: Vec<Finding> =
+            typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
+                .filter(|typo| {
+                    let first = typo.byte_offset;
+                    let last = (first + typo.typo.len()).saturating_sub(1);
+                    !ignored
+                        .iter()
+                        .any(|range| range.contains(&first) || range.contains(&last))
                 })
-            })
-            .collect()
+                .filter_map(|typo| {
+                    let start = typo.byte_offset;
+                    let end = start + typo.typo.len();
+                    describe(&typo).map(|(message, fix)| {
+                        let finding = Finding::new(start, end, message);
+                        match fix {
+                            Some(fix) => finding.with_fix(fix),
+                            None => finding,
+                        }
+                    })
+                })
+                .collect();
+        crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
+        if !rel.is_empty() {
+            super::prose::fix_only_prose(rel, text, &mut found);
+        }
+        found
     }
 
     fn describe<'t>(typo: &'t typos::Typo<'t>) -> Option<(String, Option<&'t str>)> {
@@ -378,10 +406,26 @@ mod checker {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             return Vec::new();
         };
-        find(name, resolved)
+        find("", name, resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
+    }
+
+    fn is_too_large(path: &Path) -> bool {
+        let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
+        if len > super::MAX_BYTES {
+            crate::skipped::unchecked(
+                path,
+                &format!(
+                    "{} MiB is over the {} MiB that rasp spell reads",
+                    len >> 20,
+                    super::MAX_BYTES >> 20
+                ),
+            );
+            return true;
+        }
+        false
     }
 
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
@@ -394,7 +438,6 @@ mod checker {
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
-        let too_big = std::sync::Mutex::new(Vec::new());
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
@@ -411,50 +454,66 @@ mod checker {
                 let Resolved {
                     policy, explicit, ..
                 } = &resolved;
-                if let Ok(meta) = std::fs::metadata(path)
-                    && meta.len() > super::MAX_BYTES
-                {
-                    too_big
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            meta.len() >> 20,
-                            super::MAX_BYTES >> 20
-                        ));
+                if is_too_large(path) {
                     return Vec::new();
                 }
-                let cached: Vec<Diagnostic> = results
+                let mut cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let source = bytes
-                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
-                            .and_then(|bytes| decode(bytes, *explicit, policy));
-                        Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
+                        let bytes =
+                            bytes.filter(|_| policy.check_files && !engine::is_encrypted(&rel));
+                        let is_binary = bytes
+                            .as_deref()
+                            .is_some_and(|bytes| content_inspector::inspect(bytes).is_binary());
+                        let reason = bytes
+                            .as_deref()
+                            .filter(|bytes| {
+                                is_binary && !*explicit && !policy.binary || is_odd_utf16(bytes)
+                            })
+                            .and_then(|bytes| engine::why_unread(&rel, bytes));
+                        let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));
+                        let mut found = diagnose(path, &rel, level, &resolved, source);
+                        found.extend(reason.map(|reason| engine::unread(&rel, reason)));
+                        Some(Computed::keep(found))
                     })
                     .unwrap_or_default();
+                engine::name_unread(path, &mut cached);
+                if cached.iter().any(|d| d.fixable)
+                    && let Some(keep) = crate::keep::beside(path)
+                {
+                    engine::keep_all(&mut cached, keep);
+                }
                 if !request.fix || !cached.iter().any(|d| d.fixable) {
                     return cached;
                 }
                 let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
                     return cached;
                 };
-                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
-                let count = edits.len();
-                let Some(updated) = engine::apply_fixes(&text, edits)
-                    .filter(|_| lossless)
-                    .filter(|updated| {
-                        let saved = crate::write::update(path, &text, updated)
+                let mut count = 0;
+                let mut latest = None;
+                for _ in 0..MOST_ROUNDS {
+                    let now = latest.as_ref().unwrap_or(&text);
+                    let found = tagged(find(&rel, now, &resolved), level);
+                    let edits = engine::wanted_fixes(now, &found);
+                    let more = edits.len();
+                    let Some(next) = engine::apply_fixes(now, edits) else {
+                        break;
+                    };
+                    count += more;
+                    latest = Some(next);
+                }
+                let Some(updated) = latest.filter(|_| lossless).filter(|updated| {
+                    let saved =
+                        engine::overwrite(path, &text, updated, crate::keep::Change::Content)
                             .map_err(|error| engine::Unsaved::new(path, error));
-                        saved
-                            .map_err(|error| {
-                                unsaved
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
-                            })
-                            .is_ok()
-                    })
-                else {
+                    saved
+                        .map_err(|error| {
+                            unsaved
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push(engine::ToolFailure::new("spell", &error.into()));
+                        })
+                        .is_ok()
+                }) else {
                     return cached;
                 };
                 _ = fixed_files.fetch_add(1, Ordering::Relaxed);
@@ -474,12 +533,8 @@ mod checker {
             .collect();
         progress(files.len());
         diagnostics.sort();
-        let mut notes = too_big
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        notes.sort();
         Ok(Outcome {
-            notes,
+            notes: Vec::new(),
             failed: unsaved
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
@@ -521,7 +576,12 @@ mod checker {
         else {
             return diagnostics;
         };
-        let mut found = find_in(&text, raw.as_deref().unwrap_or(text.as_bytes()), resolved);
+        let mut found = find_in(
+            rel,
+            &text,
+            raw.as_deref().unwrap_or(text.as_bytes()),
+            resolved,
+        );
         if !lossless {
             for finding in &mut found {
                 finding.fix = None;
@@ -552,7 +612,8 @@ mod checker {
                 config: 0,
             };
             let found = find(
-                &format!("let {word} = 1;\nfn calculate() {{}}\n"),
+                "a.rs",
+                &format!("// this is {word} one that they use\nfn calculate() {{}}\n"),
                 &resolved,
             );
             assert_eq!(found.len(), 1, "one typo");

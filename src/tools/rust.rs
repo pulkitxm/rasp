@@ -453,18 +453,21 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         for suggestion in suggestions.iter().rev() {
             drop(code.apply(suggestion));
         }
-        let saved = code
-            .finish()
-            .map_err(std::io::Error::other)
-            .and_then(|updated| {
-                if updated != *text {
-                    crate::write::update(&file, text, &updated)?;
-                }
-                Ok(updated)
-            });
-        match saved {
-            Ok(updated) if updated == *text => {}
-            Ok(updated) => {
+        let updated = match code.finish() {
+            Ok(updated) if updated == *text => continue,
+            Ok(updated) => updated,
+            Err(error) => {
+                drop(applied.left.insert(path, std::io::Error::other(error)));
+                continue;
+            }
+        };
+        let content = crate::keep::Change::Content;
+        if let Some(keep) = crate::keep::refused(&file, text, &updated, content) {
+            crate::keep::note_left(&file, keep);
+            continue;
+        }
+        match crate::engine::overwrite(&file, text, &updated, content) {
+            Ok(()) => {
                 let edit = Edit {
                     package,
                     before: text.clone(),

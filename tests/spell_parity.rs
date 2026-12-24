@@ -319,7 +319,8 @@ fn rasp_corrections(dir: &Path) -> BTreeMap<(String, u64), String> {
         .iter()
         .map(|diagnostic| {
             let path = diagnostic["path"].as_str().unwrap().to_owned();
-            let message = diagnostic["message"].as_str().unwrap().to_owned();
+            let message = diagnostic["message"].as_str().unwrap();
+            let message = message.split(" (not fixed").next().unwrap().to_owned();
             ((path, diagnostic["line"].as_u64().unwrap()), message)
         })
         .collect()

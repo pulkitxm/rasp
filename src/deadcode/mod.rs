@@ -216,6 +216,81 @@ pub(crate) struct PythonOptions {
     pub(crate) deps: bool,
 }
 
+fn has_read_all(err: &mut dyn std::io::Write, has_told: &mut bool) -> Result<bool> {
+    if !crate::skipped::has_unchecked() {
+        return Ok(true);
+    }
+    if !std::mem::replace(has_told, true) {
+        writeln!(
+            err,
+            "rasp deadcode: removed nothing, because a file that could not be read may use what looks unused"
+        )?;
+    }
+    Ok(false)
+}
+
+fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path) -> Result<()> {
+    match target.lang {
+        #[cfg(feature = "js")]
+        Lang::Js => drop(analyze_js(args, target)?),
+        #[cfg(feature = "python")]
+        Lang::Python => drop(analyze_python(args, target, paths, cwd)),
+        Lang::Rust => drop(rust::analyze(&target.root, cwd)?),
+        #[cfg(not(all(feature = "js", feature = "python")))]
+        _ => _ = paths,
+    }
+    Ok(())
+}
+
+#[cfg(feature = "js")]
+fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Analysis)> {
+    let root = if target.discovered {
+        target.root.clone()
+    } else {
+        js::root_of(&target.root)?
+    };
+    let options = js::Options {
+        config: args.config.clone(),
+        production: args.production,
+        strict: args.strict,
+        include_entry_exports: args.include_entry_exports,
+        workspace: args.workspace.clone(),
+        include: args.include.clone(),
+        exclude: args.exclude.clone(),
+        only_dependencies: args.dependencies,
+        only_exports: args.exports,
+        only_files: args.files,
+        remove_files: args.fix && args.allow_remove_files,
+    };
+    let analysis = js::analyze(&root, &options)?;
+    Ok((root, analysis))
+}
+
+#[cfg(feature = "python")]
+fn analyze_python(
+    args: &DeadcodeArgs,
+    target: &Target,
+    paths: &[PathBuf],
+    cwd: &Path,
+) -> Vec<report::Finding> {
+    let python_paths = target.python_paths.clone().unwrap_or_else(|| {
+        if target.discovered || paths.is_empty() {
+            vec![target.root.clone()]
+        } else {
+            paths.to_vec()
+        }
+    });
+    let options = PythonOptions {
+        paths: python_paths,
+        min_confidence: args.min_confidence,
+        ignore_names: args.ignore_names.clone(),
+        ignore_decorators: args.ignore_decorators.clone(),
+        exclude: args.exclude_paths.clone(),
+        deps: !args.no_deps && !args.make_whitelist,
+    };
+    python::analyze(&target.root, cwd, &options)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
@@ -247,6 +322,12 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             base.display()
         ));
     }
+    if args.fix && targets.len() > 1 {
+        for target in &targets {
+            read_all(args, target, &paths, &cwd)?;
+        }
+    }
+    let mut has_told = false;
     for target in targets {
         let lang_started = Instant::now();
         let name = match target.lang {
@@ -273,32 +354,14 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Js => {
                 #[cfg(feature = "js")]
                 {
-                    let root = if target.discovered {
-                        target.root
-                    } else {
-                        js::root_of(&target.root)?
-                    };
-                    let options = js::Options {
-                        config: args.config.clone(),
-                        production: args.production,
-                        strict: args.strict,
-                        include_entry_exports: args.include_entry_exports,
-                        workspace: args.workspace.clone(),
-                        include: args.include.clone(),
-                        exclude: args.exclude.clone(),
-                        only_dependencies: args.dependencies,
-                        only_exports: args.exports,
-                        only_files: args.files,
-                        remove_files: args.fix && args.allow_remove_files,
-                    };
-                    let analysis = js::analyze(&root, &options)?;
+                    let (root, analysis) = analyze_js(args, &target)?;
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix {
+                    if args.fix && has_read_all(&mut err, &mut has_told)? {
                         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
                         let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
                         writeln!(
@@ -336,22 +399,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Python => {
                 #[cfg(feature = "python")]
                 {
-                    let python_paths = target.python_paths.clone().unwrap_or_else(|| {
-                        if target.discovered || paths.is_empty() {
-                            vec![target.root.clone()]
-                        } else {
-                            paths.clone()
-                        }
-                    });
-                    let options = PythonOptions {
-                        paths: python_paths,
-                        min_confidence: args.min_confidence,
-                        ignore_names: args.ignore_names.clone(),
-                        ignore_decorators: args.ignore_decorators.clone(),
-                        exclude: args.exclude_paths.clone(),
-                        deps: !args.no_deps && !args.make_whitelist,
-                    };
-                    let findings = python::analyze(&target.root, &cwd, &options);
+                    let findings = analyze_python(args, &target, &paths, &cwd);
                     if args.stats {
                         writeln!(
                             err,
@@ -375,7 +423,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix {
+                if args.fix && has_read_all(&mut err, &mut has_told)? {
                     let removed = rust::fix(&findings, &cwd)?;
                     writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
                 }
