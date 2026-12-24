@@ -488,33 +488,63 @@ rules = { todo-comments = "warn" }`}</code></pre>
     and applies the override by path. CI, which runs from the root, sees what
     every developer sees.
   </p>
-  <h3 id="package-configs">What a package rasp.toml inherits</h3>
+  <h3 id="package-configs">A rasp.toml per package</h3>
   <p>
-    A package can also have its own <code>rasp.toml</code>. When you run rasp
-    inside that package, rasp reads every <code>rasp.toml</code> from there up
-    to the git root and merges them: rule levels key by key,{" "}
-    <code>[files] exclude</code>, <code>[[overrides]]</code> and the other
-    tables, with the nearest file winning. The package becomes the project root,
-    so paths are relative to it. With <code>root = true</code> in the package
-    file, rasp stops there and inherits nothing. The{" "}
-    <a href="/docs/monorepos/#per-package-config">monorepo guide</a> has the
-    details.
-  </p>
-  <p>
-    What does not carry over is the other direction. A run from the root never
-    reads a package's <code>rasp.toml</code>, so the same file can get two
-    answers. Here the root sets TODOs to errors and{" "}
-    <code>packages/web/rasp.toml</code> sets them to warnings:
+    A package can also have its own <code>rasp.toml</code>. rasp resolves the
+    config for each file from that file's folder, the way Prettier and ruff do:
+    the nearest <code>rasp.toml</code>, merged with every one above it up to the
+    git root, with the nearest file winning key by key. Paths in each file, such
+    as <code>[files] exclude</code> and <code>[[overrides]]</code> globs, match
+    from the folder that file sits in. With <code>root = true</code>, a package
+    file stops there and inherits nothing. Here the root sets TODOs to errors
+    and <code>packages/web/rasp.toml</code> sets them to warnings:
   </p>
   <pre data-title="packages/web/rasp.toml"><code>{`[rules]
 todo-comments = "warn"`}</code></pre>
   <pre><code>{packageOutput}</code></pre>
   <p>
-    For the same reason, a root override written as <code>packages/web/**</code>{" "}
-    does not match inside the package, where the path is{" "}
-    <code>src/cart.ts</code>. Keep per-package rules in root overrides as above,
-    and give a package its own file only when it is checked on its own anyway,
-    with <code>root = true</code> so nothing is half inherited.
+    Each file gets the same answer from the root, from inside the package and
+    when you pass its path. Inside <code>packages/web</code> paths are shown
+    from the package, since its <code>rasp.toml</code> makes it the project root
+    for that run. A <code>rasp.toml</code> inside a folder that the config above
+    it excludes is never read, so test fixtures can hold broken configs.
+  </p>
+  <h3 id="per-run">What comes from the folder you run in</h3>
+  <p>
+    Rule and format settings follow each file. Settings for the run as a whole
+    come from the <code>rasp.toml</code> nearest the folder you run rasp in:
+  </p>
+  <ul>
+    <li>
+      Resolved for each file: <code>preset</code>, <code>[rules]</code>,{" "}
+      <code>[[overrides]]</code>, <code>[[custom]]</code>,{" "}
+      <code>[files] exclude</code>, <code>[fmt]</code> and <code>[lint]</code>.
+    </li>
+    <li>
+      Taken from the nearest config for the run: <code>[hooks]</code>,{" "}
+      <code>[tasks]</code>, <code>[pipelines]</code>, <code>[agents]</code>,{" "}
+      <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
+      <code>[audit]</code>, <code>[loc]</code>, <code>[doctor]</code>,{" "}
+      <code>[limits]</code> and <code>[files] vendored</code>.
+    </li>
+  </ul>
+  <p>
+    Paths in <code>[lint.cpp]</code>, <code>[lint.java]</code> and{" "}
+    <code>[lint.terraform]</code> and the globs of <code>[lint.python]</code>{" "}
+    start at the folder of the config that holds them. A linter config or a{" "}
+    <code>compile_commands.json</code> that you do not name is looked up in the
+    project root of the run, so name it in the package's <code>rasp.toml</code>{" "}
+    to use it from every folder. Python files that the config of the run
+    excludes stay excluded, also below a package with <code>root = true</code>.
+    The config of the run also decides which files count as Python, so put{" "}
+    <code>include</code> and <code>extend-include</code> in the root{" "}
+    <code>rasp.toml</code>. Without <code>src</code>, ruff looks for your own
+    packages in the folder you run in, so name <code>src</code> in a package's{" "}
+    <code>rasp.toml</code> when imports there are sorted.
+  </p>
+  <p>
+    <code>--config path/to/rasp.toml</code> uses that one file for every file in
+    the run.
   </p>
 
   <h2>Related</h2>

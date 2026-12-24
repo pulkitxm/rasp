@@ -54,6 +54,7 @@ mod python;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
+mod ruff_reports;
 mod rules;
 mod schema;
 mod selection;

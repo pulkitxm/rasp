@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result, anyhow, bail};
 use globset::{GlobBuilder, GlobMatcher};
@@ -13,7 +13,9 @@ use super::options::{
     ArrowParens, AstroCompressHtml, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap,
     OperatorPosition, Options, Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
-use crate::config::FmtConfig;
+use rustc_hash::FxHashMap;
+
+use crate::config::{FmtConfig, Home, Tree};
 use crate::deadcode::glob::{self, Glob};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -363,7 +365,9 @@ fn in_helm_templates(path: &Path) -> bool {
 #[derive(Debug)]
 pub(crate) struct Resolver {
     discovery: Discovery,
-    rasp: Option<RaspLayers>,
+    tree: Arc<Tree>,
+    shared: OnceLock<Arc<Home>>,
+    rasp: Mutex<FxHashMap<usize, Arc<RaspLayers>>>,
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
@@ -373,22 +377,15 @@ pub(crate) struct Resolver {
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     left: Mutex<Option<String>>,
-    external: FmtConfig,
 }
 
 impl Resolver {
     pub(crate) fn new(
         root: &Path,
-        fmt: &FmtConfig,
+        tree: Arc<Tree>,
         discovery: Discovery,
         ignore_paths: &[PathBuf],
     ) -> Result<Self> {
-        let mut notes = Vec::new();
-        let rasp = if matches!(discovery, Discovery::Off) {
-            None
-        } else {
-            Some(rasp_layers(root, fmt, &mut notes)?)
-        };
         let mut ignores = Vec::new();
         let defaults = [root.join(".prettierignore")];
         let paths = if ignore_paths.is_empty() {
@@ -414,7 +411,9 @@ impl Resolver {
         }
         Ok(Self {
             discovery,
-            rasp,
+            tree,
+            shared: OnceLock::new(),
+            rasp: Mutex::new(FxHashMap::default()),
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
@@ -422,9 +421,8 @@ impl Resolver {
             #[cfg(feature = "js")]
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
-            notes: Mutex::new(notes.into_iter().collect()),
+            notes: Mutex::new(BTreeSet::new()),
             left: Mutex::new(None),
-            external: fmt.clone(),
         })
     }
 
@@ -574,6 +572,46 @@ impl Resolver {
         found
     }
 
+    pub(crate) fn share(&self, home: Arc<Home>) {
+        drop(self.shared.set(home));
+    }
+
+    pub(crate) fn home(&self, path: &Path) -> Result<Arc<Home>> {
+        if let Some(home) = self.shared.get() {
+            return Ok(Arc::clone(home));
+        }
+        self.tree.home(path.parent().unwrap_or(path))
+    }
+
+    fn rasp_for(&self, path: &Path) -> Result<Option<Arc<RaspLayers>>> {
+        if matches!(self.discovery, Discovery::Off) {
+            return Ok(None);
+        }
+        let home = self.home(path)?;
+        let key = Arc::as_ptr(&home).addr();
+        if let Some(found) = self
+            .rasp
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
+            return Ok(Some(Arc::clone(found)));
+        }
+        let mut notes = Vec::new();
+        let layers = Arc::new(rasp_layers(&home.base, &home.config.fmt, &mut notes)?);
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(notes);
+        drop(
+            self.rasp
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key, Arc::clone(&layers)),
+        );
+        Ok(Some(layers))
+    }
+
     fn python_site_pages(&self, dir: &Path) -> Arc<[PathBuf]> {
         if let Some(found) = self
             .python_sites
@@ -615,10 +653,6 @@ impl Resolver {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(dir.to_path_buf(), found);
         found
-    }
-
-    pub(crate) const fn external(&self) -> &FmtConfig {
-        &self.external
     }
 
     pub(crate) fn resolve(&self, path: &Path, group: Group) -> Result<Resolved> {
@@ -684,7 +718,7 @@ impl Resolver {
             skip |= group == Group::Svelte && options.svelte == Some(false);
             skip |= !external.enabled_for(path, group);
         }
-        if let Some(rasp) = &self.rasp {
+        if let Some(rasp) = self.rasp_for(path)? {
             options.layer(&rasp.global);
             if let Some(section) = rasp.sections.get(&group) {
                 options.layer(section);

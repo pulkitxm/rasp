@@ -38,17 +38,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
-use crate::config::{Config, FmtConfig};
+use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Formatter {
     Shfmt,
     Gofmt,
@@ -578,45 +579,84 @@ pub(crate) fn in_scope(
     Ok(files)
 }
 
+type Shares = BTreeMap<(Linter, String), (Arc<Home>, Vec<PathBuf>)>;
+
+fn shares(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Shares> {
+    let mut homes: Vec<Arc<Home>> = Vec::new();
+    let mut known = HashMap::new();
+    let mut parts: BTreeMap<(usize, Linter), Vec<PathBuf>> = BTreeMap::new();
+    let mut last: Option<(&Path, usize)> = None;
+    for file in files {
+        let Some(linter) = linter(file) else {
+            continue;
+        };
+        let dir = file.parent().unwrap_or(root);
+        let place = match last {
+            Some((seen, place)) if seen.as_os_str() == dir.as_os_str() => place,
+            _ => {
+                let home = tree.home(dir)?;
+                *known.entry(Arc::as_ptr(&home)).or_insert_with(|| {
+                    homes.push(home);
+                    homes.len() - 1
+                })
+            }
+        };
+        last = Some((dir, place));
+        parts.entry((place, linter)).or_default().push(file.clone());
+    }
+    let mut shares = Shares::new();
+    for ((place, linter), files) in parts {
+        let Some(home) = homes.get(place) else {
+            continue;
+        };
+        let (_, all) = shares
+            .entry((linter, lint_settings(linter, &home.config)))
+            .or_insert_with(|| (Arc::clone(home), Vec::new()));
+        let joins = !all.is_empty();
+        all.extend(files);
+        if joins {
+            all.sort();
+        }
+    }
+    Ok(shares)
+}
+
 fn collect(
     root: &Path,
-    config: &Config,
-    files: &[PathBuf],
+    shares: &Shares,
     options: LintOptions,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
 ) -> Vec<Found> {
-    let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
-    for file in files {
-        if let Some(linter) = linter(file) {
-            by_linter.entry(linter).or_default().push(file.clone());
-        }
-    }
     let mut found = Vec::new();
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
-    for (linter, files) in by_linter {
-        let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
+    for (share, (home, files)) in shares {
+        let (linter, settings) = share;
+        let files = files.clone();
+        let online =
+            *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
         let mut ready = if options.fix || online {
             lint_cache::Prepared::uncached(files)
         } else {
-            lint_cache::prepare(root, linter, files, &lint_settings(linter, config))
+            lint_cache::prepare(root, *linter, files, settings)
         };
         found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
         if !misses.is_empty() {
-            work.push((linter, misses, ready.caching()));
+            work.push((share, home, misses, ready.caching()));
         }
-        drop(prepared.insert(linter, ready));
+        drop(prepared.insert(share, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
-    let results = run_bounded(work, jobs, |(linter, files, track)| {
-        run_linter(linter, root, config, &files, options, track)
+    let engines: Vec<_> = work.iter().map(|(share, ..)| *share).collect();
+    let results = run_bounded(work, jobs, |((linter, _), home, files, track)| {
+        run_linter(*linter, root, &home.config, &files, options, track)
     });
-    for (linter, result) in engines.into_iter().zip(results) {
+    for (share, result) in engines.into_iter().zip(results) {
+        let linter = share.0;
         match result {
             Ok(Ok(linted)) => {
-                if let Some(ready) = prepared.remove(&linter) {
+                if let Some(ready) = prepared.remove(share) {
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
@@ -790,6 +830,9 @@ fn lint_batches(
 fn lint_settings(linter: Linter, config: &Config) -> String {
     match linter {
         Linter::Lychee => format!("{:?}", config.lint.links),
+        Linter::ClangTidy => format!("{:?}", config.lint.cpp),
+        Linter::Java => format!("{:?}", config.lint.java),
+        Linter::Tflint => format!("{:?}", config.lint.terraform),
         _ => String::new(),
     }
 }
@@ -1013,16 +1056,53 @@ fn run_fixers(
     (fixed, notes)
 }
 
+struct Levels<'a> {
+    root: &'a Path,
+    tree: &'a Tree,
+    plans: HashMap<PathBuf, Arc<Plan>>,
+}
+
+impl Levels<'_> {
+    fn home(&self, path: &str) -> Result<(PathBuf, Arc<Home>)> {
+        let path = self.root.join(path);
+        let home = self.tree.home(path.parent().unwrap_or(self.root))?;
+        Ok((path, home))
+    }
+
+    fn settle(&mut self, rule: String, path: &str, own: Severity) -> Result<(String, Severity)> {
+        let (path, home) = self.home(path)?;
+        let rule = reported_rule(&home.config, rule);
+        if !configured(&home.config, &rule) {
+            return Ok((rule, own));
+        }
+        let plan = if let Some(plan) = self.plans.get(home.key()) {
+            Arc::clone(plan)
+        } else {
+            let plan = Arc::new(Plan::new(&home.config, &[])?);
+            let key = home.key().to_path_buf();
+            drop(self.plans.insert(key, Arc::clone(&plan)));
+            plan
+        };
+        let severity = plan.engine_level(&rule, &home.rel(&path));
+        Ok((rule, severity))
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
-    config: &Config,
+    tree: &Tree,
     files: &[PathBuf],
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
     let files = &in_scope(root, files.to_vec(), false, None)?;
-    let plan = Plan::new(config, &[])?;
+    let shares = shares(root, tree, files)?;
+    let mut levels = Levels {
+        root,
+        tree,
+        plans: HashMap::new(),
+    };
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
@@ -1035,12 +1115,12 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, config, files, options, jobs, &mut failures);
+    let mut found = collect(root, &shares, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, config, files, options, jobs, &mut failures);
+            found = collect(root, &shares, options, jobs, &mut failures);
         }
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
@@ -1064,12 +1144,8 @@ pub(crate) fn lint(
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
-        item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
-        } else {
-            item.severity
-        };
+        let (rule, severity) = levels.settle(item.rule, &item.path, item.severity)?;
+        item.rule = rule;
         if severity == Severity::Off {
             continue;
         }
@@ -1103,7 +1179,11 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
-    warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(cfamily::missing_headers(
+        root,
+        |path| levels.home(path).ok().map(|(_, home)| home),
+        &outcome.diagnostics,
+    ));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
