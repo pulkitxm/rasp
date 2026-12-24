@@ -1883,3 +1883,53 @@ fn lint_says_when_a_crate_waits_for_one_that_does_not_compile() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("could not lint"), "{stderr}");
 }
+
+#[test]
+fn lint_shows_a_finding_in_a_macro_from_elsewhere_where_the_macro_is_used() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let user = manifest(
+        "user",
+        "\n[dependencies]\nnear = { path = \"near\" }\nother = { path = \"../other\" }\n\n[workspace]\nmembers = [\"near\"]\n",
+    );
+    let near = manifest("near", "");
+    let other = manifest("other", "\n[workspace]\n");
+    let code = "#[macro_export]\nmacro_rules! same {\n    ($left:expr, $right:expr) => {\n        match (&$left, &$right) {\n            (left, right) => **left == **right,\n        }\n    };\n}\n";
+    let (_dir, root) = project_with(
+        "macros from elsewhere",
+        &[
+            ("user/Cargo.toml", &user),
+            (
+                "user/src/lib.rs",
+                "pub fn check(name: &str) {\n    assert_eq!(format!(\"{name}!\"), format!(\"one\"));\n}\n\npub fn é(name: &str) -> bool {\n    /* é */ other::same!(name, format!(\"two\"))\n}\n\npub fn near(name: &str) -> bool {\n    near::same!(name, format!(\"three\"))\n}\n",
+            ),
+            ("other/Cargo.toml", &other),
+            ("other/src/lib.rs", code),
+            ("user/near/Cargo.toml", &near),
+            ("user/near/src/lib.rs", code),
+        ],
+    );
+    let user = root.join("user");
+    let shown = official(&cargo, &user, &["clippy", "--quiet"]);
+    let shown = String::from_utf8_lossy(&shown.stderr).replace('\\', "/");
+    let places: BTreeSet<String> = shown
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("--> "))
+        .map(|place| format!("user/{place}"))
+        .collect();
+    let expected = [
+        "user/src/lib.rs:10:5",
+        "user/src/lib.rs:2:5",
+        "user/src/lib.rs:6:13",
+    ];
+    assert_eq!(places, expected.map(str::to_owned).into(), "{shown}");
+    let found: BTreeSet<String> = rasp_findings(&user)
+        .into_iter()
+        .map(|(path, line, column, _)| format!("{path}:{line}:{column}"))
+        .collect();
+    assert_eq!(found, places, "{shown}");
+}
