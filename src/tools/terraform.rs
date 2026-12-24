@@ -453,6 +453,47 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     Ok(linted)
 }
 
+fn reported(root: &Path, issue: Issue) -> Found {
+    let (path, line, column, end_line, end_column) = position(root, &issue.range);
+    Found {
+        rule: format!("tflint/{}", issue.rule.name),
+        severity: match issue.rule.severity.as_str() {
+            "error" => Severity::Error,
+            _ => Severity::Warn,
+        },
+        path,
+        line,
+        column,
+        end_line,
+        end_column,
+        message: issue.message,
+        fixes: Vec::new(),
+    }
+}
+
+fn stopped_elsewhere(
+    root: &Path,
+    dir: &str,
+    config: Option<&str>,
+    errors: &[Problem],
+) -> Option<FileFailure> {
+    let is_own = |error: &Problem| {
+        error.place().is_none_or(|range| {
+            let path = position(root, range).0;
+            dir_of(&path) == dir || config == Some(&path)
+        })
+    };
+    if errors.iter().any(is_own) {
+        return None;
+    }
+    let error = errors.first()?;
+    let (path, line, ..) = position(root, error.place()?);
+    Some(unlinted(
+        dir,
+        format!("{path}, line {line}: {}", error.text()),
+    ))
+}
+
 struct Scope<'a> {
     config: Option<&'a Path>,
     own_config: bool,
@@ -503,7 +544,7 @@ fn lint_modules(
     };
     let mut linted = Linted::default();
     let mut problems = Vec::new();
-    let mut reported = HashSet::new();
+    let mut known = HashSet::new();
     let config_path = config.map(|config| crate::engine::relative(root, config));
     for (dir, report) in modules.iter().zip(reports) {
         let report = match report {
@@ -520,26 +561,12 @@ fn lint_modules(
                 continue;
             }
         };
-        for issue in report.issues {
-            let (path, line, column, end_line, end_column) = position(root, &issue.range);
-            if !wanted(&path) {
-                continue;
-            }
-            linted.found.push(Found {
-                rule: format!("tflint/{}", issue.rule.name),
-                severity: match issue.rule.severity.as_str() {
-                    "error" => Severity::Error,
-                    _ => Severity::Warn,
-                },
-                path,
-                line,
-                column,
-                end_line,
-                end_column,
-                message: issue.message,
-                fixes: Vec::new(),
-            });
-        }
+        let issues = report.issues.into_iter();
+        linted.found.extend(
+            issues
+                .map(|issue| reported(root, issue))
+                .filter(|item| wanted(&item.path)),
+        );
         let unplaced = report.errors.iter().find(|error| error.place().is_none());
         if let Some(error) = unplaced.filter(|_| !own_config) {
             linted
@@ -547,22 +574,12 @@ fn lint_modules(
                 .push(unlinted(dir, error.message.trim().to_owned()));
             continue;
         }
-        let is_own = |error: &Problem| {
-            error.place().is_none_or(|range| {
-                let path = position(root, range).0;
-                dir_of(&path) == *dir || config_path.as_ref() == Some(&path)
-            })
-        };
-        if let Some(error) = report.errors.first()
-            && let Some(range) = error.place()
-            && !report.errors.iter().any(is_own)
-        {
-            let (path, line, ..) = position(root, range);
-            linted.failed.push(unlinted(
-                dir,
-                format!("{path}, line {line}: {}", error.text()),
-            ));
-        }
+        linted.failed.extend(stopped_elsewhere(
+            root,
+            dir,
+            config_path.as_deref(),
+            &report.errors,
+        ));
         problems.extend(report.errors);
     }
     for problem in problems {
@@ -581,7 +598,7 @@ fn lint_modules(
             }
             continue;
         }
-        if !reported.insert((path.clone(), line, column, problem.text())) {
+        if !known.insert((path.clone(), line, column, problem.text())) {
             continue;
         }
         linted.found.push(Found {
