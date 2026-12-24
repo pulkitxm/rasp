@@ -199,7 +199,7 @@ fn a_killed_rasp_takes_its_formatter_down() {
         tools.path(),
         "slow",
         &format!(
-            "echo began> \"{}\"\r\n:wait\r\nping -n 2 127.0.0.1 >nul\r\nif not exist \"{}\" goto wait\r\necho ended> \"{}\"",
+            "echo began> \"{}\"\r\nfor /l %%i in (1,1,120) do if not exist \"{}\" ping -n 2 127.0.0.1 >nul\r\necho ended> \"{}\"",
             began.display(),
             killed.display(),
             ended.display()

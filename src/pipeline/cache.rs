@@ -299,33 +299,13 @@ impl Cache {
     }
 
     pub(crate) fn clean(&self) -> Result<bool> {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
-            return Ok(false);
-        };
-        let paths = entries
-            .map(|entry| entry.map(|entry| (entry.path(), removal::is_a_folder(&entry))))
-            .collect::<std::io::Result<Vec<_>>>()?;
         let kept = [
             crate::cache::RESULTS,
             crate::cache::CARGO_TARGET,
             crate::cache::RUFF_CACHE,
         ];
-        let mut removed = false;
-        for (path, is_a_folder) in paths {
-            if (removal::is_aside(&path) && is_a_folder)
-                || kept.iter().any(|kept| path.ends_with(kept))
-            {
-                continue;
-            }
-            if is_a_folder {
-                removal::folder(&path, removal::PATIENTLY)
-            } else {
-                removal::file(&path)
-            }
-            .with_context(|| format!("cannot remove {}", path.display()))?;
-            removed = true;
-        }
-        drop(std::fs::remove_dir(&self.dir));
-        Ok(removed)
+        removal::contents(&self.dir, |path| {
+            kept.iter().any(|kept| path.ends_with(kept))
+        })
     }
 }

@@ -364,12 +364,21 @@ fn project_root() -> Result<PathBuf> {
 fn cache_clean(all: bool) -> Result<ExitCode> {
     let root = project_root()?;
     let left = crate::cache::finish_removals(&root, &pipeline::cache_dir(&root));
-    let (tasks, tasks_removed) = pipeline::clean(&root)?;
-    let cleaned = crate::cache::clean(&root, all)?;
+    let cleaned =
+        pipeline::clean(&root).and_then(|tasks| Ok((tasks, crate::cache::clean(&root, all)?)));
+    let ((tasks, tasks_removed), cleaned) = match (cleaned, &left) {
+        (Err(error), Err(left)) => bail!("{error:#}\n{left:#}"),
+        (cleaned, _) => cleaned?,
+    };
+    let nothing = if matches!(left, Ok(true)) {
+        "removed what a stopped clean left in"
+    } else {
+        "no cache at"
+    };
     let mut out = std::io::stdout().lock();
     if crate::cache::configured_dir(&root).is_some() {
         if !tasks_removed && cleaned.removed.is_none() {
-            writeln!(out, "no cache at {}", tasks.display())?;
+            writeln!(out, "{nothing} {}", tasks.display())?;
         } else if tasks.exists() {
             writeln!(
                 out,
@@ -383,7 +392,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
         if tasks_removed {
             writeln!(out, "removed {}", tasks.display())?;
         } else {
-            writeln!(out, "no cache at {}", tasks.display())?;
+            writeln!(out, "{nothing} {}", tasks.display())?;
         }
         match cleaned.removed {
             Some(dir) => writeln!(out, "removed {}", dir.display())?,
@@ -399,7 +408,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     if cleaned.stale > 0 {
         writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
-    left?;
+    _ = left?;
     crate::footer::say("Cleaned the cache");
     Ok(ExitCode::SUCCESS)
 }

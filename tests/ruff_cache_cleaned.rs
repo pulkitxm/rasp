@@ -101,4 +101,10 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
         complained.contains("Failed to initialize cache at"),
         "{complained}"
     );
+    if cfg!(unix) {
+        assert!(
+            complained.contains("Failed to write the cache"),
+            "{complained}"
+        );
+    }
 }

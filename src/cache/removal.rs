@@ -12,6 +12,43 @@ const WINDOWS_DELETE_PENDING: i32 = 303;
 const PAUSE: Duration = Duration::from_millis(5);
 const ASIDE: &str = ".rasp-removed-";
 const HELD: &str = "held";
+const MOVED: &str = "folder";
+
+enum Claim {
+    Mine(File),
+    NoLocks,
+    Taken,
+}
+
+fn claim(aside: &Path) -> Claim {
+    let held = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(aside.join(HELD));
+    let Ok(held) = held else {
+        return Claim::NoLocks;
+    };
+    match held.try_lock() {
+        Ok(()) => Claim::Mine(held),
+        Err(TryLockError::WouldBlock) => Claim::Taken,
+        Err(TryLockError::Error(_)) => Claim::NoLocks,
+    }
+}
+
+fn clear(aside: &Path, held: Option<File>) -> Result<()> {
+    let moved = aside.join(MOVED);
+    if !is_gone(&moved) {
+        std::fs::remove_dir_all(moved)?;
+    }
+    if let Some(held) = held {
+        drop(held.unlock());
+    }
+    match std::fs::remove_file(aside.join(HELD)) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => std::fs::remove_dir(aside),
+    }
+}
 
 struct Aside {
     path: PathBuf,
@@ -20,27 +57,33 @@ struct Aside {
 
 impl Aside {
     fn beside(path: &Path) -> Option<Self> {
-        let path = tempfile::Builder::new()
-            .prefix(ASIDE)
-            .tempdir_in(path.parent()?)
-            .ok()?
-            .keep();
-        let held = File::create_new(path.join(HELD))
-            .ok()
-            .filter(|held| held.try_lock().is_ok());
-        Some(Self { path, held })
+        loop {
+            let path = tempfile::Builder::new()
+                .prefix(ASIDE)
+                .tempdir_in(path.parent()?)
+                .ok()?
+                .keep();
+            match claim(&path) {
+                Claim::Mine(held) => {
+                    return Some(Self {
+                        path,
+                        held: Some(held),
+                    });
+                }
+                Claim::NoLocks => return Some(Self { path, held: None }),
+                Claim::Taken => {}
+            }
+        }
     }
 
     fn remove(self, attempts: usize) -> Result<()> {
-        drop(self.held);
-        until_gone(&self.path, attempts, |path| std::fs::remove_dir_all(path))
-    }
-
-    fn put_back(self, moved: &Path, folder: &Path) {
-        drop(std::fs::rename(moved, folder));
-        drop(self.held);
-        drop(std::fs::remove_file(self.path.join(HELD)));
-        drop(std::fs::remove_dir(&self.path));
+        let Self { path, mut held } = self;
+        until_gone(&path, attempts, |path| clear(path, held.take())).map_err(|error| {
+            Error::new(
+                error.kind(),
+                format!("cannot remove {}: {error}", path.display()),
+            )
+        })
     }
 }
 
@@ -49,19 +92,19 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
         let Some(aside) = Aside::beside(folder) else {
             break;
         };
-        let moved = aside.path.join("folder");
+        let moved = aside.path.join(MOVED);
         match std::fs::rename(folder, &moved) {
             Ok(()) => {
                 let removed = until_gone(&moved, attempts, |moved| std::fs::remove_dir_all(moved));
-                if removed.is_err() {
-                    aside.put_back(&moved, folder);
+                if removed.is_err() && std::fs::rename(&moved, folder).is_ok() {
+                    drop(aside.remove(ONCE));
                     return removed;
                 }
-                return aside.remove(attempts);
+                return removed.and_then(|()| aside.remove(attempts));
             }
             Err(_) if is_gone(folder) => return aside.remove(attempts),
             Err(error) => {
-                aside.remove(attempts)?;
+                drop(aside.remove(attempts));
                 if !may_pass_soon(&error) {
                     break;
                 }
@@ -70,6 +113,32 @@ pub(crate) fn folder(folder: &Path, attempts: usize) -> Result<()> {
         }
     }
     until_gone(folder, attempts, |folder| std::fs::remove_dir_all(folder))
+}
+
+pub(crate) fn contents(folder: &Path, kept: impl Fn(&Path) -> bool) -> anyhow::Result<bool> {
+    let entries = match std::fs::read_dir(folder) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        entries => entries
+            .and_then(Iterator::collect::<Result<Vec<_>>>)
+            .with_context(|| format!("cannot read {}", folder.display()))?,
+    };
+    let mut removed = false;
+    for entry in entries {
+        let path = entry.path();
+        let is_a_folder = is_a_folder(&entry);
+        if (is_aside(&path) && is_a_folder) || kept(&path) {
+            continue;
+        }
+        if is_a_folder {
+            self::folder(&path, PATIENTLY)
+        } else {
+            file(&path)
+        }
+        .with_context(|| format!("cannot remove {}", path.display()))?;
+        removed = true;
+    }
+    drop(std::fs::remove_dir(folder));
+    Ok(removed)
 }
 
 pub(crate) fn file(file: &Path) -> Result<()> {
@@ -81,11 +150,11 @@ pub(crate) fn is_aside(path: &Path) -> bool {
         .is_some_and(|name| name.as_encoded_bytes().starts_with(ASIDE.as_bytes()))
 }
 
-pub(crate) fn is_a_folder(entry: &DirEntry) -> bool {
+fn is_a_folder(entry: &DirEntry) -> bool {
     entry.file_type().is_ok_and(|kind| kind.is_dir()) || entry.path().is_dir()
 }
 
-pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
+pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<bool> {
     let folders = [
         cache.to_path_buf(),
         cache.join(super::RESULTS),
@@ -98,23 +167,32 @@ pub(crate) fn finish(cache: &Path, attempts: usize) -> anyhow::Result<()> {
         .flat_map(Iterator::flatten)
         .filter(is_a_folder)
         .map(|entry| entry.path())
-        .filter(|path| is_aside(path) && !is_held(path))
+        .filter(|path| is_aside(path))
         .collect();
-    let mut finished = Ok(());
-    for path in left {
-        let removed = until_gone(&path, attempts, |path| std::fs::remove_dir_all(path))
-            .with_context(|| format!("cannot remove {}", path.display()));
-        finished = finished.and(removed);
+    let stuck: Vec<String> = left
+        .iter()
+        .filter_map(|path| {
+            let error = until_gone(path, attempts, finish_one).err()?;
+            Some(format!("cannot remove {}: {error}", path.display()))
+        })
+        .collect();
+    anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
+    Ok(left.iter().any(|path| is_gone(path)))
+}
+
+fn finish_one(aside: &Path) -> Result<()> {
+    match claim(aside) {
+        Claim::Mine(held) => clear(aside, Some(held)),
+        Claim::NoLocks => clear(aside, None),
+        Claim::Taken => Ok(()),
     }
-    finished
 }
 
-fn is_held(aside: &Path) -> bool {
-    File::open(aside.join(HELD))
-        .is_ok_and(|held| matches!(held.try_lock(), Err(TryLockError::WouldBlock)))
-}
-
-fn until_gone(path: &Path, attempts: usize, remove: impl Fn(&Path) -> Result<()>) -> Result<()> {
+fn until_gone(
+    path: &Path,
+    attempts: usize,
+    mut remove: impl FnMut(&Path) -> Result<()>,
+) -> Result<()> {
     let mut left = attempts;
     loop {
         left = left.saturating_sub(1);
@@ -189,7 +267,7 @@ mod tests {
         }
         let other = cache.path().join("ruff/other");
         std::fs::create_dir_all(&other).unwrap();
-        finish(cache.path(), PATIENTLY).unwrap();
+        assert!(finish(cache.path(), PATIENTLY).unwrap());
         for left in &left {
             assert!(!left.exists(), "{}", left.display());
         }
@@ -202,11 +280,13 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let aside = super::Aside::beside(&cache.path().join("tree")).unwrap();
         std::fs::create_dir_all(aside.path.join("folder")).unwrap();
-        finish(cache.path(), PATIENTLY).unwrap();
+        assert!(!finish(cache.path(), PATIENTLY).unwrap());
         assert!(aside.path.join("folder").exists());
         let path = aside.path.clone();
-        drop(aside);
-        finish(cache.path(), PATIENTLY).unwrap();
+        let held = aside.held.unwrap();
+        drop(held.unlock());
+        drop(held);
+        assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert!(!path.exists());
     }
 
@@ -227,7 +307,7 @@ mod tests {
                 })
                 .collect();
             while removing.iter().any(|removing| !removing.is_finished()) {
-                finish(cache.path(), PATIENTLY).unwrap();
+                _ = finish(cache.path(), PATIENTLY).unwrap();
             }
         });
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
@@ -264,12 +344,15 @@ mod tests {
         }
         for _ in 0..3 {
             let error = finish(cache.path(), PATIENTLY).unwrap_err().to_string();
-            assert_eq!(error, format!("cannot remove {}", left.display()));
+            assert!(
+                error.starts_with(&format!("cannot remove {}: ", left.display())),
+                "{error}"
+            );
             assert!(locked.join("leaf").exists());
             assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
         }
         allow(0o700);
-        finish(cache.path(), PATIENTLY).unwrap();
+        assert!(finish(cache.path(), PATIENTLY).unwrap());
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
     }
 
@@ -309,6 +392,14 @@ mod tests {
         const FOLDERS_TOO: u32 = 0x0200_0000;
         const LOOKS: usize = 5;
 
+        struct Stop<'a>(&'a AtomicUsize);
+
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.store(LOOKS, Ordering::Relaxed);
+            }
+        }
+
         let cache = tempfile::tempdir().unwrap();
         let looks = AtomicUsize::new(0);
         std::thread::scope(|scope| {
@@ -330,6 +421,7 @@ mod tests {
                     }
                 }
             });
+            let stop = Stop(&looks);
             while !looking.is_finished() {
                 let tree = cache.path().join("tree");
                 for at in 0..20 {
@@ -337,6 +429,7 @@ mod tests {
                 }
                 folder(&tree, PATIENTLY).unwrap();
             }
+            drop(stop);
         });
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
     }

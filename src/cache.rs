@@ -1051,6 +1051,14 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
+fn remove_whole(target: &Path, all: bool) -> Result<()> {
+    if all && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir()) {
+        return removal::contents(target, |_| false).map(drop);
+    }
+    removal::folder(target, removal::PATIENTLY)
+        .with_context(|| format!("cannot remove {}", target.display()))
+}
+
 fn clean_named(
     base: Option<PathBuf>,
     root: &Path,
@@ -1074,8 +1082,7 @@ fn clean_named(
         }
     }
     let removed = if target.exists() {
-        removal::folder(&target, removal::PATIENTLY)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+        remove_whole(&target, all)?;
         Some(target)
     } else {
         None
@@ -1084,15 +1091,20 @@ fn clean_named(
     Ok(removed)
 }
 
-pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<()> {
+pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<bool> {
     let results = base_dir(root);
     let caches = [Some(tasks), results.as_deref().and_then(Path::parent)];
-    let mut finished = Ok(());
+    let mut finished = false;
+    let mut stuck = std::collections::BTreeSet::new();
     for cache in caches.into_iter().flatten() {
-        let removed = removal::finish(cache, removal::PATIENTLY);
-        finished = finished.and(removed);
+        match removal::finish(cache, removal::PATIENTLY) {
+            Ok(removed) => finished |= removed,
+            Err(error) => _ = stuck.insert(error.to_string()),
+        }
     }
-    finished
+    let stuck: Vec<String> = stuck.into_iter().collect();
+    anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
+    Ok(finished)
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
@@ -1120,8 +1132,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
         }
     }
     if target.exists() {
-        removal::folder(&target, removal::PATIENTLY)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+        remove_whole(&target, all)?;
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {
