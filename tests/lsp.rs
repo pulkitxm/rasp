@@ -245,7 +245,7 @@ fn a_range_is_formatted_alone() {
 }
 
 #[test]
-fn a_range_in_a_file_with_windows_line_endings_is_refused_or_formatted_alone() {
+fn a_range_in_a_file_with_windows_line_endings_leaves_the_far_lines_alone() {
     let many = "para\r\n\r\n".repeat(20);
     let text = format!("x\r\n\r\n1) x\r\n2) y\r\n\r\n{many}* far\r\n\r\n\r\n");
     let dir = project(&[("a.md", &text)]);
@@ -259,14 +259,17 @@ fn a_range_in_a_file_with_windows_line_endings_is_refused_or_formatted_alone() {
             "options": { "tabSize": 2, "insertSpaces": true },
         })
     };
-    let edits = client.ask("textDocument/rangeFormatting", &params(3));
-    assert_eq!(edits.unwrap(), json!([]));
-    let said = client.wait(|message| message["method"] == "window/showMessage");
-    let said = said["params"]["message"].as_str().unwrap().to_owned();
-    assert!(said.contains("needs more than the chosen lines"), "{said}");
-    let edits = client.ask("textDocument/rangeFormatting", &params(4));
-    let updated = apply(&text, &edits.unwrap());
-    assert_eq!(updated, text.replace("1) x\r\n2) y\r\n", "1. x\n2. y\n"));
+    for last in [3, 4] {
+        let edits = client.ask("textDocument/rangeFormatting", &params(last));
+        let updated = apply(&text, &edits.unwrap());
+        assert_eq!(
+            updated.replace("\r\n", "\n"),
+            text.replace("1) x\r\n2) y", "1. x\r\n2. y")
+                .replace("\r\n", "\n")
+        );
+        let far = format!("{many}* far\r\n\r\n\r\n");
+        assert!(updated.ends_with(&far), "{updated:?}");
+    }
 }
 
 #[test]

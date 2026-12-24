@@ -273,17 +273,10 @@ fn a_range_in_a_file_with_windows_line_endings_leaves_the_other_lines_alone() {
                 .filter(|(_, (old, new))| old != new)
                 .map(|(at, _)| at + 1)
                 .collect();
-            let is_whole = range == "83-84";
-            assert_eq!(
-                changed,
-                if is_whole { vec![83, 84] } else { vec![] },
-                "{range}"
-            );
-            let said = String::from_utf8_lossy(&output.stderr);
-            assert_eq!(
-                said.contains("needs more than"),
-                !is_whole,
-                "{range}: {said}"
+            assert!(changed.contains(&83) && changed.contains(&84), "{range}");
+            assert!(
+                changed.iter().all(|at| (82..=85).contains(at)),
+                "{range}: {changed:?}"
             );
         }
     }

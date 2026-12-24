@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::aligned;
 use super::discover::ConfigError;
 use super::stable::MAX_PASSES;
 use crate::child::Stopped;
@@ -180,6 +181,14 @@ pub(super) fn formatted_part(
 ) -> Result<String> {
     let hunks = Hunks::new(original, formatted, printer.yaml);
     let (mut start, mut end) = span.lines(original);
+    if hunks.yaml_lines == 0 {
+        for part in aligned::parts(original, formatted, (start, end)) {
+            if part == original || part == formatted || becomes(&part, formatted, &printer.format)?
+            {
+                return Ok(part);
+            }
+        }
+    }
     let mut step = 1;
     loop {
         (start, end) = hunks.whole_runs(start, end);

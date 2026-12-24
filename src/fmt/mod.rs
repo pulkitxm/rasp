@@ -1,3 +1,4 @@
+mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
