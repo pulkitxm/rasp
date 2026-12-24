@@ -722,6 +722,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
 }
 
 const MOST_LINTED: usize = 2048;
+const FEWEST_LINTED: usize = 128;
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let runs: Vec<(PathBuf, Result<Linted>)> = grouped(root, files)
@@ -759,8 +760,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
     let version = version_args(&std::path::absolute(dir)?, None);
-    let chunks = batches::within_args(names, MOST_LINTED);
-    let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
+    let cores = super::cores();
+    let share = names.len().div_ceil(cores);
+    let chunks = batches::within_args(names, share.clamp(FEWEST_LINTED, MOST_LINTED));
+    let mut linted = super::lint_chunks(MAGO.name, cores, chunks, |names| {
         check(root, dir, &version, names)
     })?;
     for failed in &mut linted.failed {

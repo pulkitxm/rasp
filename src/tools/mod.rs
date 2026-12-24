@@ -1101,35 +1101,8 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
-    for mut item in found {
-        item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
-        } else {
-            item.severity
-        };
-        if severity == Severity::Off {
-            continue;
-        }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
-            let index = LineIndex::new(&text);
-            (text, index)
-        });
-        outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
-            rule: item.rule,
-            severity,
-            path: item.path,
-            line: item.line,
-            column: item.column,
-            end_line: item.end_line,
-            end_column: item.end_column,
-            message: item.message,
-            fixable: !item.fixes.is_empty(),
-        });
-    }
+    let described = described(root, config, &plan, found);
+    outcome.diagnostics.extend(described);
     outcome.diagnostics.sort();
     outcome.files_checked = files
         .iter()
@@ -1145,6 +1118,42 @@ pub(crate) fn lint(
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
+}
+
+fn described(root: &Path, config: &Config, plan: &Plan, found: Vec<Found>) -> Vec<Diagnostic> {
+    let mut by_path: BTreeMap<String, Vec<Found>> = BTreeMap::new();
+    for item in found {
+        by_path.entry(item.path.clone()).or_default().push(item);
+    }
+    by_path
+        .into_par_iter()
+        .flat_map_iter(|(path, items)| {
+            let text = std::fs::read_to_string(root.join(&path)).unwrap_or_default();
+            let index = LineIndex::new(&text);
+            let described = |item: Found| {
+                let rule = reported_rule(config, item.rule);
+                let severity = if configured(config, &rule) {
+                    plan.engine_level(&rule, &item.path)
+                } else {
+                    item.severity
+                };
+                let line = index.line_text(&text, item.line);
+                (severity != Severity::Off).then(|| Diagnostic {
+                    source: Some(crate::rules::mask_secrets(line).into_owned()),
+                    rule,
+                    severity,
+                    path: item.path,
+                    line: item.line,
+                    column: item.column,
+                    end_line: item.end_line,
+                    end_column: item.end_column,
+                    message: item.message,
+                    fixable: !item.fixes.is_empty(),
+                })
+            };
+            items.into_iter().filter_map(described).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]

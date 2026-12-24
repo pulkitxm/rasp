@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
@@ -330,13 +331,13 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
         .into_values()
         .map(|group| (group, OnceLock::new()))
         .collect();
-    let chunks: Vec<(&[usize], &OnceLock<ConfigError>)> = groups
+    let size = |index: usize| files.get(index).map_or(0, |(_, text)| text.len());
+    let chunks: Vec<(Vec<usize>, &OnceLock<ConfigError>)> = groups
         .iter()
         .flat_map(|(group, refused)| {
-            let share = group.len().div_ceil(rayon::current_num_threads());
-            group
-                .chunks(share.clamp(1, BATCH))
-                .map(move |chunk| (chunk, refused))
+            let parts = rayon::current_num_threads();
+            let chunks = shared_by_size(group, parts, size);
+            chunks.into_iter().map(move |chunk| (chunk, refused))
         })
         .collect();
     let formatted: Vec<_> = chunks
@@ -358,7 +359,7 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
             {
                 drop(refused.set(error.clone()));
             }
-            chunk.iter().copied().zip(results)
+            chunk.into_iter().zip(results)
         })
         .collect();
     let mut results: Vec<_> = files
@@ -373,12 +374,42 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     results
 }
 
+fn shared_by_size(group: &[usize], parts: usize, size: impl Fn(usize) -> usize) -> Vec<Vec<usize>> {
+    let mut ordered = group.to_vec();
+    ordered.sort_by_key(|index| Reverse(size(*index)));
+    let parts = parts.max(group.len().div_ceil(BATCH));
+    let mut chunks: Vec<(usize, Vec<usize>)> = vec![(0, Vec::new()); parts];
+    for index in ordered {
+        if let Some((load, chunk)) = chunks
+            .iter_mut()
+            .filter(|(_, chunk)| chunk.len() < BATCH)
+            .min_by_key(|(load, _)| *load)
+        {
+            *load += size(index) + 1;
+            chunk.push(index);
+        }
+    }
+    let chunks = chunks.into_iter().map(|(_, mut chunk)| {
+        chunk.sort_unstable();
+        chunk
+    });
+    chunks.filter(|chunk| !chunk.is_empty()).collect()
+}
+
 fn governs(config: &Path, path: &Path) -> bool {
-    path.ancestors()
+    let nearest = path
+        .ancestors()
         .skip(1)
-        .map(|dir| dir.join(".rubocop.yml"))
-        .find(|found| found.is_file())
-        .is_some_and(|found| found == config)
+        .map(|dir| dir.join(CONFIG))
+        .find(|found| found.is_file());
+    nearest.map_or_else(
+        || {
+            path.ancestors()
+                .skip(1)
+                .any(|dir| CONFIGS.iter().skip(1).any(|name| dir.join(name) == *config))
+        },
+        |found| found == config,
+    )
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

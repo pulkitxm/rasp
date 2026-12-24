@@ -135,24 +135,25 @@ fn with_end_of(text: &str, mut formatted: String) -> String {
 }
 
 const MOST_FILES: usize = 128;
-const WORTH_A_SECOND_PASS: usize = 32;
+const FEW_FILES: usize = 32;
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
+    let twice = files.len() <= FEW_FILES;
+    let share = files.len().div_ceil(super::cores());
     batches::format(
         files,
-        batches::share(files.len(), MOST_FILES).max(WORTH_A_SECOND_PASS),
-        &format_together,
+        share.clamp(FEW_FILES, MOST_FILES),
+        &|files| format_together(files, twice),
         &|path, text| format(path, text).map(Formatted::from),
     )
 }
 
-fn format_together(files: &[Source<'_>]) -> Result<Option<Results<Formatted>>> {
+fn format_together(files: &[Source<'_>], twice: bool) -> Result<Option<Results<Formatted>>> {
     let dir = tempfile::tempdir()?;
     let name = |index: usize| format!("{index}.tf");
     for (index, (_, text)) in files.iter().enumerate() {
         std::fs::write(dir.path().join(name(index)), text)?;
     }
-    let twice = files.len() <= WORTH_A_SECOND_PASS;
     let mut args = ["fmt", "-no-color"].map(str::to_owned).to_vec();
     for index in 0..files.len() {
         args.extend(std::iter::repeat_n(name(index), if twice { 2 } else { 1 }));
