@@ -1759,16 +1759,16 @@ fn a_section_someone_changed_stays() {
 fn an_instruction_file_rasp_cannot_edit_does_not_stop_the_rest() {
     let dir = git_repo();
     let root = dir.path();
-    std::fs::write(root.join("CLAUDE.md"), b"caf\xe9\n").unwrap();
+    std::fs::write(root.join("CLAUDE.md"), b"\xe9 menu\n").unwrap();
     let printed = init(root, &["claude"]);
     assert!(
         printed.contains("CLAUDE.md: not changed, because it cannot be read"),
         "{printed}"
     );
-    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"caf\xe9\n");
+    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"\xe9 menu\n");
     assert!(root.join(".claude/settings.json").is_file(), "the rest");
     drop(init(root, &["claude", "--undo"]));
-    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"caf\xe9\n");
+    assert_eq!(std::fs::read(root.join("CLAUDE.md")).unwrap(), b"\xe9 menu\n");
 }
 
 #[cfg(unix)]
