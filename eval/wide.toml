@@ -74,13 +74,13 @@ reason = "the root workspace needs packages/cmd_rules, a git submodule that is n
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
-reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones, and the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
 
 [[known]]
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint (second run)"
-reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
+reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones, and the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
 
 [[known]]
 repo = "rustdesk/rustdesk"
