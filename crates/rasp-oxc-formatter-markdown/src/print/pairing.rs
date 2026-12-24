@@ -6,6 +6,8 @@
 //! `oxc_markdown_parser::attention::pairs`; the result must be the tree being printed.
 //! When it is not, the paragraph is printed again with its markers as written.
 
+use std::cmp::Reverse;
+
 use oxc_markdown_parser::{
     Constructs, Span,
     attention::{Pair, Run, pairs},
@@ -49,13 +51,21 @@ pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
         Mark::Group { start, end } => Some((*start, *end)),
         _ => None,
     }));
+    groups[1..].sort_unstable_by_key(|&(start, end)| (start, Reverse(end)));
+    let mut around = vec![0; groups.len()];
+    for inner in 1..groups.len() {
+        let mut outer = inner - 1;
+        while outer > 0 && groups[outer].1 < groups[inner].1 {
+            outer = around[outer];
+        }
+        around[inner] = outer;
+    }
     let group_of = |offset: u32| -> usize {
-        groups
-            .iter()
-            .enumerate()
-            .filter(|(_, (start, end))| *start <= offset && offset < *end)
-            .min_by_key(|(_, (start, end))| end - start)
-            .map_or(0, |(i, _)| i)
+        let mut group = groups.partition_point(|(start, _)| *start <= offset).saturating_sub(1);
+        while group > 0 && groups[group].1 <= offset {
+            group = around[group];
+        }
+        group
     };
 
     // Every run outside opaque text (recorded in print order, so a cursor suffices), escapes skipped
@@ -101,19 +111,26 @@ pub fn consistent(flat: &str, marks: &[Mark], rules: Rules) -> bool {
         return false;
     }
 
-    for group in 0..groups.len() {
-        let members: Vec<&PrintedRun> = runs.iter().filter(|r| r.group == group).collect();
+    let mut members: Vec<Vec<&PrintedRun>> = vec![Vec::new(); groups.len()];
+    for run in &runs {
+        members[run.group].push(run);
+    }
+    let mut delimiters: Vec<Vec<(u32, u32, bool)>> = vec![Vec::new(); groups.len()];
+    for mark in marks {
+        if let Mark::Delimiter { open, close, strong } = *mark {
+            delimiters[group_of(open)].push((open, close, strong));
+        }
+    }
+
+    for (group, (members, delimiters)) in members.iter().zip(&delimiters).enumerate() {
         let index_of = |offset: u32| -> Option<usize> {
             let index = members.partition_point(|r| r.at <= offset).checked_sub(1)?;
             (offset < members[index].at + to_u32(members[index].run.len)).then_some(index)
         };
-        let mut expected: Vec<Pair> = marks
+        let mut expected: Vec<Pair> = delimiters
             .iter()
-            .filter_map(|m| match *m {
-                Mark::Delimiter { open, close, strong } if group_of(open) == group => {
-                    Some(Pair { opener: index_of(open)?, closer: index_of(close)?, strong })
-                }
-                _ => None,
+            .filter_map(|&(open, close, strong)| {
+                Some(Pair { opener: index_of(open)?, closer: index_of(close)?, strong })
             })
             .collect();
         expected.sort_unstable();

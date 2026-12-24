@@ -181,3 +181,9 @@ fn long_markdown_lists_beside_template_tags_format_in_linear_time() {
     assert_formats_in_time("apart.md", &"- a\n\n{% x %}\n\n".repeat(50_000));
     assert_formats_in_time("columns.md", &"- a\n\n - b\n\n{% x %}\n\n".repeat(30_000));
 }
+
+#[test]
+fn many_markdown_links_and_emphases_on_one_line_format_in_linear_time() {
+    assert_formats_in_time("links.md", &"[a](b\\)c) *d* ".repeat(60_000));
+    assert_formats_in_time("nested.md", &"![a [b](c) *d*](e) ".repeat(40_000));
+}
