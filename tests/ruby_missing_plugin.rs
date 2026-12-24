@@ -896,6 +896,25 @@ fn a_gem_named_by_its_file_is_told_once() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_gem_spelled_with_a_slash_is_the_same_gem() {
+    let twice = format!("plugins: rubocop-rails\nrequire: rubocop/rails\n{QUIET}");
+    let Some(project) = with(&twice) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert!(
+        shown.text.contains("run `gem install rubocop-rails`"),
+        "{}",
+        shown.text
+    );
+    let along =
+        format!("require: rubocop/rspec\nFactoryBot/CreateList:\n  Enabled: false\n{QUIET}");
+    write(&project.root.join(".rubocop.yml"), &along);
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+}
+
+#[test]
 fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
