@@ -803,6 +803,7 @@ pub(crate) fn format_file(
             Some(Unavailable::Missing(missing)) if !is_off(resolver, missing.formatter) => {
                 bail!("{missing}")
             }
+            Some(Unavailable::Owned(owner)) => return Err(owner.into()),
             Some(_) => return Ok(None),
             None => bail!("no formatter handles {rel}"),
         }
@@ -1059,6 +1060,7 @@ fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
 enum Unformattable {
     Skipped(Skipped),
     Missing(crate::tools::missing::MissingFormatter),
+    Owned(LeftAlone),
     LeftAlone,
     Unknown,
 }
@@ -1073,6 +1075,7 @@ impl Unformattable {
     ) -> Result<Option<Skipped>, Failed> {
         let (message, missing) = match self {
             Self::Skipped(file) => return Ok(Some(file)),
+            Self::Owned(LeftAlone(reason)) => return Ok(Some(Skipped::new(&rel, reason))),
             Self::LeftAlone => {
                 return Ok(Some(by_config(
                     &rel,
@@ -1137,6 +1140,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
         }
         _ => Some(match missing {
             Some(Unavailable::Missing(missing)) => Unformattable::Missing(missing),
+            Some(Unavailable::Owned(owner)) => Unformattable::Owned(owner),
             Some(Unavailable::LeftAlone) => Unformattable::LeftAlone,
             None => Unformattable::Unknown,
         }),

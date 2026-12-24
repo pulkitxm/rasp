@@ -33,6 +33,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -407,16 +408,16 @@ pub(crate) fn format(
 
 fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
-    group: impl Fn(&Path) -> Option<K>,
+    group: impl Fn(&Path) -> Result<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
     let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
     for (at, (path, text)) in files.iter().enumerate() {
-        if let Some(group) = group(path) {
+        results.push(group(path).map(|group| {
             groups.entry(group).or_default().push(at);
-        }
-        results.push(Ok((*text).to_owned()));
+            (*text).to_owned()
+        }));
     }
     for (group, members) in groups {
         let format = |files: &[(&Path, &str)]| format(files, group);
@@ -908,13 +909,6 @@ fn note(text: String) {
 
 fn take_lint_notes() -> BTreeSet<String> {
     std::mem::take(&mut *LINT_NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes()
-        .into_iter()
-        .chain(swift::take_notes())
-        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {

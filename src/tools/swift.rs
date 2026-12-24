@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -91,30 +90,6 @@ pub(crate) fn can_format() -> bool {
     swift_format().is_some()
 }
 
-static NOTES: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
-
-pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(
-        &mut *NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
-}
-
-pub(super) fn leaves_alone(path: &Path) -> bool {
-    let Some(config) = swiftformat_config(path) else {
-        return false;
-    };
-    _ = NOTES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(format!(
-            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-            config.parent().unwrap_or(&config).display()
-        ));
-    true
-}
-
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(path).ok()?;
     let find = |name: &str| {
@@ -126,10 +101,19 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
 
+pub(super) fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
+    swiftformat_config(path).map_or(Ok(()), |config| {
+        Err(super::project_formatter::formatted_by(
+            "SwiftFormat",
+            &config,
+            path,
+            "add a .swift-format file to use swift-format",
+        ))
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if leaves_alone(path) {
-        return Ok(text.to_owned());
-    }
+    by_swift_format(path)?;
     if !text.starts_with("#!") {
         return format_code(path, text);
     }

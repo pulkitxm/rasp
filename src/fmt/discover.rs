@@ -139,7 +139,7 @@ impl Matcher {
     }
 
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -212,7 +212,7 @@ struct PrettierFiles {
 
 impl PrettierFiles {
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -399,7 +399,7 @@ impl Resolver {
         };
         for path in paths {
             let path = if path.is_absolute() {
-                path.clone()
+                crate::canonical::named(path)?
             } else {
                 root.join(path)
             };
@@ -731,7 +731,7 @@ impl Resolver {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let Some(rel) = crate::engine::below(ignore.path(), path) else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();

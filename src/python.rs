@@ -839,6 +839,13 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
         Mode::Check => ruff::run(invocation.args)?,
     });
+    for (path, undone) in ruff::undone::take() {
+        let path = path.canonicalize().unwrap_or(path);
+        match undone {
+            ruff::undone::Undone::Read(error) => crate::skipped::unread(&path, &error),
+            ruff::undone::Undone::Write(error) => crate::skipped::unsaved(&path, &error),
+        }
+    }
     for Notebook {
         path,
         digest,

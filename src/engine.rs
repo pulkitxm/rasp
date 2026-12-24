@@ -847,11 +847,14 @@ fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
+    path.strip_prefix(dir)
+        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
+        .ok()
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
-    let rel = path
-        .strip_prefix(root)
-        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
-        .unwrap_or(path);
+    let rel = below(root, path).unwrap_or(path);
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()

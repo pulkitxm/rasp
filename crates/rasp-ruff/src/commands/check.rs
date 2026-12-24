@@ -15,10 +15,9 @@ use rustc_hash::FxHashMap;
 
 use ruff_db::panic::catch_unwind;
 use ruff_linter::package::PackageRoot;
-use ruff_linter::registry::Rule;
 use ruff_linter::settings::flags;
 use ruff_linter::settings::types::UnsafeFixes;
-use ruff_linter::{IOError, Violation, fs, warn_user_once};
+use ruff_linter::{IOError, Violation, warn_user_once};
 use ruff_source_file::SourceFileBuilder;
 use ruff_text_size::TextRange;
 use ruff_workspace::resolver::{
@@ -140,24 +139,12 @@ pub(crate) fn check(
 
         Some(result.unwrap_or_else(|(path, message)| {
             if let Some(path) = &path {
-                let settings = resolver.resolve(path);
-                if settings.linter.rules.enabled(Rule::IOError) {
-                    let dummy =
-                        SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
+                let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
 
-                    Diagnostics::new(
-                        vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
-                        FxHashMap::default(),
-                    )
-                } else {
-                    warn!(
-                        "{}{}{} {message}",
-                        "Failed to lint ".bold(),
-                        fs::relativize_path(path).bold(),
-                        ":".bold()
-                    );
-                    Diagnostics::default()
-                }
+                Diagnostics::new(
+                    vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
+                    FxHashMap::default(),
+                )
             } else {
                 warn!("{} {message}", "Encountered error:".bold());
                 Diagnostics::default()

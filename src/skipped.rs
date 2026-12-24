@@ -3,6 +3,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use crate::engine::Problem;
+
 const MIB: u64 = 1024 * 1024;
 const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
@@ -13,6 +15,7 @@ static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
@@ -107,7 +110,7 @@ pub(crate) fn leave_out(path: &Path, reason: &str) {
 }
 
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -122,6 +125,10 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     } else {
         _ = enter(&UNREAD, path, error);
     }
+}
+
+pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
+    _ = enter(&UNSAVED, path, error);
 }
 
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
@@ -285,12 +292,21 @@ pub(crate) fn unread_files() -> usize {
 }
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
-    take_unread()
+    let unread = take_unread()
         .into_iter()
-        .map(|(path, reason)| crate::engine::ToolFailure {
+        .map(|(path, reason)| (Problem::Unread, unread_message(&path, &reason)));
+    let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
+        .into_iter()
+        .map(|(path, reason)| {
+            let message = format!("cannot write {}: {reason}", shown(&path));
+            (Problem::Unsaved, message)
+        });
+    unread
+        .chain(unsaved)
+        .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
-            problem: crate::engine::Problem::Unread,
-            message: unread_message(&path, &reason),
+            problem,
+            message,
         })
         .collect()
 }

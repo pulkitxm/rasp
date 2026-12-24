@@ -32,6 +32,7 @@ mod diagnostics;
 mod printer;
 pub mod resolve;
 mod stdin;
+pub mod undone;
 mod version;
 
 #[derive(Copy, Clone)]

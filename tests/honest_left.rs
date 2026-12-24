@@ -223,3 +223,113 @@ fn standard_input_that_is_no_text_and_left_out_on_purpose_passes_a_strict_run() 
         assert_eq!(output.stdout, bytes, "{name}");
     }
 }
+
+#[test]
+fn standard_input_named_by_a_full_path_or_through_a_link_follows_the_ignore_files() {
+    let dir = project(&[
+        (".prettierignore", b"/left/\n"),
+        (".sqruffignore", b"/left/\n"),
+        ("left/kept.txt", b""),
+    ]);
+    let root = dir.path();
+    let folders = vec![root.join("left"), root.join("left/../left")];
+    #[cfg(unix)]
+    let folders = {
+        let link = root.join("link");
+        std::os::unix::fs::symlink(root, &link).unwrap();
+        let linked = [link.join("left"), Path::new("link/left").to_path_buf()];
+        [folders, linked.into()].concat()
+    };
+    let zero: &[u8] = b"a: 1\0";
+    let loose: &[u8] = b"a:   1\n";
+    for folder in folders {
+        for (name, bytes) in [("a.yml", zero), ("a.yml", loose), ("a.sql", zero)] {
+            let name = folder.join(name);
+            let name = name.to_str().unwrap();
+            let output = piped(root, &["--strict"], name, bytes);
+            assert_eq!(output.status.code(), Some(0), "{name} {}", text(&output));
+            assert_eq!(output.stdout, bytes, "{name}");
+        }
+    }
+    let gone = root.join("left/gone/a.yml");
+    let output = piped(root, &["--strict"], gone.to_str().unwrap(), loose);
+    assert_eq!(output.stdout, loose, "{}", text(&output));
+    let fresh = piped(root, &[], "not/there/yet.yml", loose);
+    assert_eq!(fresh.status.code(), Some(0), "{}", text(&fresh));
+    assert_eq!(fresh.stdout, b"a: 1\n");
+}
+
+#[test]
+fn settings_named_by_a_full_path_or_through_a_link_reach_standard_input_and_files() {
+    let source: &[u8] = b"const a = 'x'\n";
+    let single: &[u8] = b"const a = 'x';\n";
+    let settings: &[u8] =
+        br#"{ "overrides": [{ "files": "src/**", "options": { "singleQuote": true } }] }"#;
+    let dir = project(&[
+        ("src/a.js", source),
+        ("shared.json", settings),
+        ("skip", b"/src/\n"),
+    ]);
+    let root = dir.path();
+    let folders = vec![root.to_path_buf()];
+    #[cfg(unix)]
+    let folders = {
+        let link = root.join("link");
+        std::os::unix::fs::symlink(root, &link).unwrap();
+        [folders, vec![link]].concat()
+    };
+    for folder in folders {
+        let settings = folder.join("shared.json");
+        let skip = folder.join("skip");
+        let ignored = ["--ignore-path", skip.to_str().unwrap()];
+        let configured = ["--config", settings.to_str().unwrap()];
+        let output = piped(root, &configured, "src/a.js", source);
+        assert_eq!(output.stdout, single, "{}", text(&output));
+        let output = piped(root, &ignored, "src/a.js", source);
+        assert_eq!(output.stdout, source, "{}", text(&output));
+        write(root, "src/a.js", source);
+        for (args, wanted) in [(ignored, source), (configured, single)] {
+            let output = command(root, &args).arg("src").output().unwrap();
+            let written = std::fs::read(root.join("src/a.js")).unwrap();
+            assert_eq!(written, wanted, "{args:?} {}", text(&output));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn standard_input_ignored_by_the_name_of_a_link_is_left_as_written() {
+    let dir = project(&[
+        (".prettierignore", b"/link/\n"),
+        ("real/a.yml", b""),
+        ("chart/Chart.yaml", b"name: c\n"),
+    ]);
+    let root = dir.path();
+    for link in ["link", "chart/templates"] {
+        std::os::unix::fs::symlink(root.join("real"), root.join(link)).unwrap();
+        let loose = b"{{- if .Values.x }}\na:   1\n{{- end }}\n";
+        let output = piped(root, &["--strict"], &format!("{link}/a.yml"), loose);
+        assert_eq!(output.status.code(), Some(0), "{link} {}", text(&output));
+        assert_eq!(output.stdout, loose, "{link}");
+    }
+    let away = tempfile::tempdir().unwrap();
+    let whole = away.path().join("project");
+    std::os::unix::fs::symlink(root, &whole).unwrap();
+    write(root, "skip", b"/link/\n");
+    write(root, ".prettierignore", b"");
+    write(root, ".sqruffignore", b"/link/\n");
+    let skip = whole.join("skip");
+    let ignore = ["--strict", "--ignore-path", skip.to_str().unwrap()];
+    for folder in [root.join("link"), whole.join("link"), "link".into()] {
+        for (args, name, loose) in [
+            (&ignore[..], "a.yml", &b"a:   1\n"[..]),
+            (&["--strict"], "a.sql", b"select   a from b\n"),
+        ] {
+            let name = folder.join(name);
+            let output = piped(root, args, name.to_str().unwrap(), loose);
+            let said = text(&output);
+            assert_eq!(output.status.code(), Some(0), "{} {said}", name.display());
+            assert_eq!(output.stdout, loose, "{} {said}", name.display());
+        }
+    }
+}

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, ruby, rust, swift};
 use crate::engine::KeptOn;
+use crate::fmt::LeftAlone;
 use crate::style::plural;
 
 pub(super) struct Program {
@@ -107,6 +108,7 @@ pub(super) const fn java_for_google_java_format() -> MissingFormatter {
 
 pub(crate) enum Unavailable {
     Missing(MissingFormatter),
+    Owned(LeftAlone),
     LeftAlone,
 }
 
@@ -128,6 +130,9 @@ pub(crate) fn formatter(path: &Path, text: Option<&str>) -> Option<Unavailable> 
     };
     if (program.available)() {
         return None;
+    }
+    if let Err(owner) = needed::formatted_here(formatter, path) {
+        return Some(Unavailable::Owned(owner));
     }
     Some(if needed::is_left_alone(formatter, path, text) {
         Unavailable::LeftAlone
