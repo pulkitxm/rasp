@@ -3,6 +3,10 @@ use std::ops::Range;
 use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{Visitor, walk_stmt, walk_type_param};
 use ruff_python_ast::{Stmt, TypeParam};
+use ruff_text_size::Ranged;
+
+const JOINED: &str =
+    "a backslash above an empty line would join two statements, remove the backslash";
 
 pub fn accepted(source: &str) -> Result<(), &'static str> {
     if comments_behind(source, b"*", follows_an_opener) && comments_a_starred_parameter(source) {
@@ -13,16 +17,44 @@ pub fn accepted(source: &str) -> Result<(), &'static str> {
             "a comment beside the conversion of an f-string field, move it out of the text",
         );
     }
+    if switches_off(source)
+        && continues_into_a_blank_line(source)
+        && continues_code_into_a_blank_line(source)
+    {
+        return Err(JOINED);
+    }
     Ok(())
+}
+
+fn continues_code_into_a_blank_line(source: &str) -> bool {
+    let Ok(module) = ruff_python_parser::parse_module(source) else {
+        return false;
+    };
+    let code = source.as_bytes();
+    memchr::memchr_iter(b'\\', code).any(|slash| {
+        continues_blank(code, slash)
+            && !module.tokens().iter().any(|token| {
+                token.range().start().to_usize() <= slash && slash < token.range().end().to_usize()
+            })
+    })
 }
 
 fn comments_behind(code: &str, word: &[u8], is_opened_by: impl Fn(&[u8]) -> bool) -> bool {
     let code = code.as_bytes();
     memchr::memchr_iter(b'#', code).any(|at| {
         code.get(..at)
-            .and_then(|before| before.trim_ascii_end().strip_suffix(word))
+            .and_then(|before| without_line_ends(before).strip_suffix(word))
             .is_some_and(&is_opened_by)
     })
+}
+
+fn without_line_ends(mut code: &[u8]) -> &[u8] {
+    while let [before @ .., last] = code
+        && (*last == b'\\' || last.is_ascii_whitespace())
+    {
+        code = before;
+    }
+    code
 }
 
 fn follows_an_opener(before: &[u8]) -> bool {
@@ -107,29 +139,31 @@ fn comments_a_conversion(source: &str) -> bool {
 
 pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {
-        return Err(
-            "a backslash above an empty line would join two statements, remove the backslash",
-        );
+        return Err(JOINED);
     }
     if comments_behind(&output, b"for", starts_a_loop) && statements(&output).is_none() {
         return Err(
             "a comment behind the opening bracket of a loop target, move it above the loop",
         );
     }
-    Ok(with_source_gaps(source, output))
+    let output = with_source_gaps(source, output);
+    accepted(&output)?;
+    Ok(output)
 }
 
 fn continues_into_a_blank_line(text: &str) -> bool {
     let text = text.as_bytes();
-    memchr::memchr_iter(b'\\', text).any(|at| {
-        let rest = text.get(at + 1..).unwrap_or_default();
-        let next = rest.strip_prefix(b"\r").unwrap_or(rest);
-        let Some(next) = next.strip_prefix(b"\n") else {
-            return false;
-        };
-        let line = next.split(|byte| *byte == b'\n').next();
-        !next.is_empty() && line.is_some_and(|line| line.trim_ascii().is_empty())
-    })
+    memchr::memchr_iter(b'\\', text).any(|slash| continues_blank(text, slash))
+}
+
+fn continues_blank(text: &[u8], slash: usize) -> bool {
+    let rest = text.get(slash + 1..).unwrap_or_default();
+    let next = rest.strip_prefix(b"\r").unwrap_or(rest);
+    let Some(next) = next.strip_prefix(b"\n") else {
+        return false;
+    };
+    let line = next.split(|byte| *byte == b'\n').next();
+    !next.is_empty() && line.is_some_and(|line| line.trim_ascii().is_empty())
 }
 
 struct Statements(usize);

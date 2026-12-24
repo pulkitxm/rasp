@@ -921,7 +921,12 @@ impl Page {
     }
 
     fn add(&mut self, line: &str) {
-        let line = line.trim_end_matches('\u{c}');
+        let bare = line.trim_end_matches('\u{c}');
+        let marks = bare.len() < line.len()
+            && !bare.is_empty()
+            && !bare.contains(|c: char| c.is_alphanumeric() || c.is_whitespace());
+        let escaped = format!("\\{bare}");
+        let line = if marks { escaped.as_str() } else { bare };
         let end = &line[line.trim_end_matches([' ', '\t']).len()..];
         let line = if end.contains('\t') || line.trim_start().starts_with("{%") {
             line.trim_end()

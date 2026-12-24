@@ -326,8 +326,12 @@ pub fn collect_inlines<'a>(
                 // CommonMark keeps a paragraph's edge `\f`; HTML rendering drops it
                 if parent.paragraph {
                     if i == 0 {
-                        raw = raw.trim_start_matches(HTML_WHITESPACE);
-                        if opens_note(raw) {
+                        let trimmed = raw.trim_start_matches(HTML_WHITESPACE);
+                        let opens_definition = trimmed.len() < raw.len()
+                            && trimmed.starts_with('[')
+                            && trimmed.contains("]:");
+                        raw = trimmed;
+                        if opens_definition || opens_note(raw) {
                             parts.push_str("\\");
                         }
                     }
@@ -367,9 +371,13 @@ pub fn collect_inlines<'a>(
                 if i == 0
                     && parent.paragraph
                     && !parent.after_checkbox
-                    && (line_opens_block(source_line_at(children, t.span.start, f).1, false)
-                        || (parent.first_in_document
-                            && (raw.starts_with("---") || raw.starts_with("+++"))))
+                    && (line_opens_block(
+                        source_line_at(children, t.span.start, f)
+                            .1
+                            .trim_end_matches(HTML_WHITESPACE),
+                        false,
+                    ) || (parent.first_in_document
+                        && (raw.starts_with("---") || raw.starts_with("+++"))))
                 {
                     let digits = raw.bytes().take_while(u8::is_ascii_digit).count();
                     if digits > 0 && matches!(raw.as_bytes().get(digits), Some(b'.' | b')')) {

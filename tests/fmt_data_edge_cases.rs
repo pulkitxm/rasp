@@ -316,8 +316,23 @@ fn python_comments_that_would_disappear_are_errors() {
             "def f[*  # c\n    Ts]():\n    pass\n",
             "class A[\n    T,\n    **  # c\n    P,\n]:\n    pass\n",
             "x = f\"{a!r  # c\n}\"\n",
+            "x = f\"{a  # c\n.e!r}\"\n",
+            "def f[*\n    # c\n    Ts]():\n    pass\n",
         ],
     );
     let kept = "f(\n    *  # c\n    a\n)\nx = \"!r\"  # c\n";
     assert!(run("a.py", kept).0);
+}
+
+#[test]
+fn indented_markdown_code_below_an_ignore_comment_stays_code() {
+    let source = "<!-- prettier-ignore -->\n    a\n      b\n";
+    becomes("a.md", &[(source, source)]);
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_python_backslash_inside_a_text_is_fine_when_formatting_is_off() {
+    let source = "# fmt: off\nx = \"\"\"a\\\n\nb\"\"\"\n";
+    becomes("a.py", &[(source, source)]);
 }

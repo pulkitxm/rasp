@@ -483,6 +483,11 @@ pub fn write_block<'a>(
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     if is_ignored(siblings, index, f) {
+        if matches!(block, Block::CodeBlock(_))
+            && !f.context().slice(block.span()).starts_with(['`', '~', ' ', '\t'])
+        {
+            write!(f, text("    "));
+        }
         write_verbatim(block.span(), f);
         return;
     }
