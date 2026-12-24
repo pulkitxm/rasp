@@ -97,3 +97,26 @@ fn a_second_run_that_breaks_keeps_the_other_scripts_findings() {
         "shellcheck could not lint deep.sh: shellcheck used more than 100 MiB of memory"
     );
 }
+
+#[test]
+fn a_shellcheck_that_breaks_on_found_files_fails_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("small.sh"), "#!/bin/sh\necho 1\n").unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let shellcheck = tools.path().join("shellcheck");
+    std::fs::write(&shellcheck, "#!/bin/sh\necho broken >&2\nexit 4\n").unwrap();
+    std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(root)
+        .env("RASP_SHELLCHECK", &shellcheck)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("shellcheck could not run"), "{text}");
+    assert_eq!(output.status.code(), Some(1), "{text}");
+}

@@ -1036,6 +1036,7 @@ fn two_source_folders_that_import_each_other_in_a_circle_are_named_with_the_erro
     ]);
     let (_, found, failed) = lint(&root, &["."]);
     let text = format!("{found:?} {failed:?}");
+    assert_eq!(named(&found, "COMPILE").len(), 1, "{text}");
     assert!(
         text.contains("a/v1/x.proto") && text.contains("src2/b/v1/y.proto"),
         "{text}"
@@ -1301,6 +1302,63 @@ fn another_error_in_a_circle_of_imports_does_not_change_the_report() {
 }
 
 #[test]
+fn errors_that_stand_without_the_imports_are_kept_beside_a_circle() {
+    let (_dir, root) = project(&[
+        (
+            "a.proto",
+            &part(
+                "p",
+                &["b.proto", "gone.proto"],
+                "message A { B b = 1; }\nmessage Twice {}\nmessage Twice {}",
+            ),
+        ),
+        (
+            "b.proto",
+            &part("p", &["a.proto"], "message B { A a = 1; }"),
+        ),
+        (
+            "s.proto",
+            &part("p", &["a.proto"], "message S { string s = ; }"),
+        ),
+        (
+            "u.proto",
+            &part("p", &["a.proto", "missing.proto"], "message U { A a = 1; }"),
+        ),
+    ]);
+    let (found, failed) = always_the_same(&root);
+    let kept = |file: &str| found.iter().filter(|found| found.starts_with(file)).count();
+    assert!(
+        found.contains(&"a.proto:3 buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&"a.proto:4 buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&"a.proto:7 buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+    assert_eq!(kept("b.proto"), 0, "{found:?}");
+    assert!(
+        found.contains(&"s.proto:4 buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&"u.proto:4 buf/COMPILE".to_owned()),
+        "{found:?}"
+    );
+    assert_eq!(failed.len(), 3, "{failed:?}");
+    for (reason, file) in failed.iter().zip(["b.proto", "s.proto", "u.proto"]) {
+        assert!(
+            reason.contains(&format!("{file}: it needs a.proto"))
+                && reason.contains("errors that need the names of an import are not reported"),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
 fn a_file_with_errors_of_its_own_that_needs_a_circle_is_named() {
     let (_dir, root) = project(&[
         ("a.proto", &part("p", &["b.proto"], "")),
@@ -1378,6 +1436,46 @@ fn a_very_long_chain_of_imports_with_a_broken_end_is_named() {
     assert_eq!(code, Some(1));
     assert_eq!(found, ["c3000.proto:3 buf/COMPILE"]);
     assert_eq!(failed.len(), last);
+}
+
+#[cfg(unix)]
+#[test]
+fn borrowing_files_that_import_three_copies_cost_few_runs() {
+    let copy = |field: &str| proto("z.v1", &format!("message Z {{ string {field} = 1; }}\n"));
+    let mut files = vec![
+        ("b/one/v1/x.proto".to_owned(), copy("One")),
+        ("c/two/v1/y.proto".to_owned(), copy("Two")),
+        ("d/three/v1/w.proto".to_owned(), copy("Three")),
+    ];
+    let imports = ["three/v1/w.proto", "two/v1/y.proto", "one/v1/x.proto"];
+    for at in 0..20 {
+        let message = format!("message U{at} {{ z.v1.Z z = 1; }}");
+        files.push((format!("a/u{at}.proto"), part("a", &imports, &message)));
+    }
+    let (_dir, root) = written(&files);
+    let (_, _, failed) = lint(&root, &["."]);
+    assert_eq!(failed.len(), 20, "{failed:?}");
+    let runs = buf_runs(&root);
+    assert!(runs <= 8, "{runs}");
+}
+
+#[test]
+fn rules_that_compare_too_many_files_are_named_as_left_out() {
+    let deep = "a_long_name_of_a_folder/".repeat(9);
+    let mut files = vec![
+        ("buf.yaml".to_owned(), "version: v2\n".to_owned()),
+        ("broken.proto".to_owned(), "nonsense".to_owned()),
+    ];
+    for at in 0..2400 {
+        let folder = format!("{deep}{at}");
+        files.push((format!("{folder}/p.proto"), proto("p", "")));
+        files.push((format!("{folder}/o.proto"), proto("other", "")));
+    }
+    let (_dir, root) = written(&files);
+    let (code, _, failed) = lint(&root, &[&format!("{deep}0/p.proto")]);
+    assert_eq!(code, Some(2), "{failed:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("saw only the named ones"), "{failed:?}");
 }
 
 #[cfg(unix)]

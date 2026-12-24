@@ -197,7 +197,7 @@ def tools(result, failure):
     if failure["class"] != "tool failure":
         return {}
     command = result["stability"]["commands"][failure["command"]]
-    return {"tools": sorted({str(entry["tool"]) for entry in command["tool_failures"]})}
+    return {"tools": command["failed_tools"]}
 
 
 def check(repo, baseline):

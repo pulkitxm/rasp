@@ -173,6 +173,24 @@ impl Group {
             .collect()
     }
 
+    pub(super) fn take(&mut self, wanted: impl Fn(&Names) -> bool) -> Vec<PathBuf> {
+        let members = std::mem::take(&mut self.members);
+        let (taken, kept) = members
+            .into_iter()
+            .partition(|(_, names): &(String, Names)| wanted(names));
+        *self = Self::of(kept);
+        let taken: Vec<(String, Names)> = taken;
+        taken
+            .into_iter()
+            .filter_map(|(target, mut names)| names.remove(&target))
+            .collect()
+    }
+
+    pub(super) fn halves(mut self) -> [Self; 2] {
+        let rest = self.members.split_off(self.members.len().div_ceil(2));
+        [Self::of(self.members), Self::of(rest)]
+    }
+
     pub(super) fn split_first(mut self) -> (Self, Self) {
         let rest = self.members.split_off(self.members.len().min(1));
         (Self::of(self.members), Self::of(rest))

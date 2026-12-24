@@ -81,6 +81,31 @@ pub struct Config {
 }
 
 impl Config {
+    fn adds_tsgolint_rules(
+        &self,
+        plugins: LintPlugins,
+        overridden: &ResolvedOxlintOverride,
+    ) -> bool {
+        let added = plugins & !self.base.config.plugins;
+        let turned_off = |rule: &RuleEnum| {
+            overridden
+                .rules
+                .builtin_rules
+                .iter()
+                .any(|(other, config)| other == rule && !config.severity.is_warn_deny())
+        };
+        RULES.iter().any(|rule| {
+            rule.is_tsgolint_rule()
+                && LintPlugins::try_from(rule.plugin_name())
+                    .is_ok_and(|plugin| !plugin.is_empty() && added.contains(plugin))
+                && self
+                    .categories
+                    .get(&rule.category())
+                    .is_some_and(|severity| severity.is_warn_deny())
+                && !turned_off(rule)
+        })
+    }
+
     fn builtin_rule_plugins(plugins: LintPlugins) -> LintPlugins {
         plugins
     }
@@ -425,7 +450,9 @@ impl ConfigStore {
                 || config.overrides.iter().any(|overridden| {
                     overridden.rules.builtin_rules.iter().any(|(rule, config)| {
                         config.severity.is_warn_deny() && rule.is_tsgolint_rule()
-                    })
+                    }) || overridden
+                        .plugins
+                        .is_some_and(|plugins| config.adds_tsgolint_rules(plugins, overridden))
                 })
         })
     }

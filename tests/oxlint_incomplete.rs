@@ -104,6 +104,30 @@ fn a_nested_config_counts_only_when_its_rules_need_types() {
 }
 
 #[test]
+fn an_override_that_adds_a_plugin_counts_when_the_plugin_brings_type_aware_rules() {
+    let nested = |rules: &str| {
+        format!(
+            "{{\"plugins\":[\"import\"],\"overrides\":[{{\"files\":[\"**/*.ts\"],\"plugins\":[{rules}]}}]}}"
+        )
+    };
+    for (plugin, incomplete) in [("\"typescript\"", true), ("\"unicorn\"", false)] {
+        let config = nested(plugin);
+        let (_dir, root) = project(&[
+            (
+                ".oxlintrc.json",
+                "{\"options\":{\"typeAware\":true},\"plugins\":[],\"categories\":{\"correctness\":\"off\"}}",
+            ),
+            ("a.js", "export const a = 1;\n"),
+            ("pkg/.oxlintrc.json", &config),
+            ("pkg/b.ts", "export const b = 1;\n"),
+        ]);
+        let (code, _, failed) = report(&root, &["."]);
+        assert_eq!(!failed.is_empty(), incomplete, "{failed:?}");
+        assert_eq!(code, Some(if incomplete { 2 } else { 0 }));
+    }
+}
+
+#[test]
 fn a_config_whose_rules_need_no_types_is_complete_without_the_type_aware_linter() {
     let untyped = TYPED
         .replace(", \"typescript/no-floating-promises\": \"error\"", "")

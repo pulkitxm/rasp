@@ -1,7 +1,9 @@
 import collections
+import json
 import unittest
 
 import gate
+import sweep
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
@@ -76,8 +78,9 @@ class JudgeTest(unittest.TestCase):
 
     def test_a_tool_failure_names_its_tools(self):
         failure = {"class": "tool failure", "command": "lint"}
-        failed = [{"tool": "pmd"}, {"tool": "buf"}, {"tool": "pmd"}]
-        found = {"stability": {"commands": {"lint": {"tool_failures": failed}}}}
+        failed = [{"tool": "pmd"}] * 30 + [{"tool": "buf"}]
+        record = {"failed_tools": sweep.failed_tools({"stdout": json.dumps({"failed": failed})})}
+        found = {"stability": {"commands": {"lint": record}}}
         self.assertEqual(gate.tools(found, failure), {"tools": ["buf", "pmd"]})
         self.assertEqual(gate.tools(found, PANIC), {})
 

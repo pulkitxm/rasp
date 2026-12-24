@@ -142,7 +142,7 @@ pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
     matches!(
         linter,
         Linter::Buf | Linter::Dart | Linter::Shellcheck | Linter::Actionlint
-    ) && error.is::<FileFailure>()
+    ) && !error.is::<FixFailure>()
 }
 
 #[derive(Debug)]

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::proto_cycles::{Cycles, Imports};
-use super::proto_names;
+use super::proto_names::{self, Source};
 use super::proto_roots::{self, Group, Lost, Roots};
 use super::tidy_sources::cleaned;
 use super::{FileFailure, Found, run_tool};
@@ -248,6 +248,8 @@ struct Annotation {
     #[serde(rename = "type")]
     kind: String,
     message: String,
+    #[serde(skip)]
+    beside_a_circle: bool,
 }
 
 impl Annotation {
@@ -404,14 +406,22 @@ fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) ->
     let reported = circles.into_iter().map(named).collect();
     let others = others.into_iter().map(named).collect();
     let cycles = Cycles::find(roots, dir, &reported, &others);
-    found.retain(|found| !cycles.unread.contains(&named(found)));
+    let standing = |found: &Annotation| stands_beside_a_circle(&roots.read(&named(found)), found);
+    found.retain_mut(|found| {
+        found.beside_a_circle = cycles.unread.contains(&named(found));
+        !found.beside_a_circle || standing(found)
+    });
     found.extend(cycles.links.into_iter().map(|link| Annotation {
         path: link.path,
         start_line: link.line,
         start_column: link.start,
         end_line: link.line,
         end_column: link.end,
-        message: format!("{CYCLE}\"{}\"", link.import),
+        message: format!(
+            "{CYCLE}\"{}\", so errors that need the names of an import are not reported",
+            link.import
+        ),
+        beside_a_circle: false,
         ..sample.clone()
     }));
     found.sort_by(|one, other| one.place().cmp(&other.place()));
@@ -419,10 +429,18 @@ fn with_settled_cycles(roots: &Roots, dir: &Path, mut found: Vec<Annotation>) ->
     found
 }
 
+const SYNTAX: [&str; 2] = ["unexpected ", "missing "];
+
+fn stands_beside_a_circle(source: &Source, found: &Annotation) -> bool {
+    found.message == NO_IMPORT
+        || SYNTAX.iter().any(|start| found.message.starts_with(start))
+        || quoted(found).is_some_and(|name| source.declares_twice(name))
+}
+
 fn broken_files(annotations: &[Annotation]) -> BTreeSet<String> {
     annotations
         .iter()
-        .filter(|found| found.kind == "COMPILE")
+        .filter(|found| found.kind == "COMPILE" && !found.beside_a_circle)
         .map(|found| found.path.clone())
         .collect()
 }
@@ -432,7 +450,25 @@ struct Rest {
     found: Vec<Annotation>,
     unread: Vec<(String, String)>,
     failed: Vec<(String, String)>,
-    clash: Option<PathBuf>,
+    clash: Option<Clash>,
+}
+
+struct Clash {
+    file: PathBuf,
+    name: String,
+    reason: String,
+}
+
+impl Clash {
+    fn is_in<'file>(
+        &self,
+        roots: &Roots,
+        dir: &Path,
+        files: impl IntoIterator<Item = &'file PathBuf>,
+    ) -> bool {
+        let files: BTreeSet<&PathBuf> = files.into_iter().collect();
+        files.contains(&self.file) && roots.between_copies(dir, &self.file, &self.name, files)
+    }
 }
 
 const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
@@ -461,8 +497,13 @@ fn take_copies(
     taken
 }
 
-fn copies_reason(place: &str, message: &str) -> String {
-    format!("it needs two files that declare the same names; in {place}, {message}")
+fn clash(roots: &Roots, file: PathBuf, copy: &Annotation) -> Clash {
+    let (place, message) = (roots.relative(&file), &copy.message);
+    Clash {
+        reason: format!("it needs two files that declare the same names; in {place}, {message}"),
+        name: quoted(copy).unwrap_or_default().to_owned(),
+        file,
+    }
 }
 
 fn dispute(
@@ -569,12 +610,20 @@ impl Folder<'_> {
             Ok(checked) => checked,
             Err(reason) => return Ok(Err(reason)),
         };
-        let reason = checked.failed.first().map(|(_, reason)| reason.clone());
-        let same = |clash: &PathBuf| pair.contains(clash);
-        if let Some(reason) = reason.filter(|_| checked.clash.as_ref().is_some_and(same)) {
-            let others = others.into_iter().map(|file| (file, reason.clone()));
-            checked.failed.extend(others);
-        } else {
+        let mut others = others;
+        if let Some(clash) = &checked.clash {
+            let clashing = others.extract_if(.., |file| {
+                pair.contains(&clash.file)
+                    || clash.is_in(
+                        self.roots,
+                        self.dir,
+                        &self.needed(std::slice::from_ref(file)),
+                    )
+            });
+            let failed: Vec<_> = clashing.map(|file| (file, clash.reason.clone())).collect();
+            checked.failed.extend(failed);
+        }
+        if !others.is_empty() {
             match self.annotate_run(others, broken.clone())? {
                 Ok(rest) => {
                     checked.found.extend(rest.found);
@@ -653,10 +702,8 @@ impl Folder<'_> {
                     halve(rest);
                     continue;
                 }
-                let clash = dir.join(&copy.path);
-                let place = self.roots.relative(&clash);
-                let reason = copies_reason(&place, &copy.message);
-                let failed = rest.into_iter().map(|file| (file, reason.clone()));
+                let clash = clash(self.roots, dir.join(&copy.path), copy);
+                let failed = rest.into_iter().map(|file| (file, clash.reason.clone()));
                 checked.failed.extend(failed);
                 checked.clash = Some(clash);
                 continue;
@@ -756,6 +803,8 @@ impl Checked<'_> {
             .collect();
         if !apart && !fits(&selection(dir, &files, LONGEST), LONGEST) {
             files = wanted.iter().map(in_module).collect();
+            let reason = "it holds too many files for one run of buf, so the rules that compare the files of a package saw only the named ones";
+            self.failed(shown(root, dir), reason.to_owned());
         }
         let folder_of = Folder {
             roots: self.roots,
@@ -863,19 +912,22 @@ impl Checked<'_> {
 
     fn clashing(&mut self, group: Group, pair: &[PathBuf]) -> Result<()> {
         let (first, others) = group.split_first();
-        let clash = self.group(first)?;
-        let Some((_, reason)) = clash.filter(|(file, _)| pair.contains(file)) else {
-            return self.group(others).map(drop);
-        };
-        for target in others.targets() {
-            let file = others.original(&target);
-            let file = file.map_or_else(|| self.root.join(&target), Path::to_path_buf);
-            self.failed(self.roots.relative(&file), reason.clone());
+        let mut rest = others;
+        if let Some(clash) = self.group(first)? {
+            let clashing = rest.take(|names| {
+                pair.contains(&clash.file) || clash.is_in(self.roots, self.root, names.values())
+            });
+            for file in clashing {
+                self.failed(self.roots.relative(&file), clash.reason.clone());
+            }
+        }
+        for half in rest.halves() {
+            drop(self.group(half)?);
         }
         Ok(())
     }
 
-    fn group(&mut self, mut group: Group) -> Result<Option<(PathBuf, String)>> {
+    fn group(&mut self, mut group: Group) -> Result<Option<Clash>> {
         while !group.targets().is_empty() {
             let stage = group.stage()?;
             let targets = group.targets();
@@ -932,12 +984,11 @@ impl Checked<'_> {
                 }
             };
             if let Some(copy) = annotations.iter().find(|found| copies(found)) {
-                let clash = original(&copy.path);
-                let reason = copies_reason(&self.roots.relative(&clash), &copy.message);
+                let clash = clash(self.roots, original(&copy.path), copy);
                 for target in &targets {
-                    self.failed(real(target), reason.clone());
+                    self.failed(real(target), clash.reason.clone());
                 }
-                return Ok(Some((clash, reason)));
+                return Ok(Some(clash));
             }
             let broken = broken_files(&annotations);
             let mut settled = BTreeSet::new();
@@ -950,6 +1001,7 @@ impl Checked<'_> {
                 if broken.contains(target) {
                     self.compiled(real(target), &own);
                 } else if let Some(cause) = cause {
+                    self.compiled(real(target), &own);
                     let same = original(&cause) == original(target);
                     let error = annotations
                         .iter()
