@@ -604,8 +604,8 @@ fn should_indent_alias_union<'a>(
     )
 }
 
-/// How many of the `comments` between the `|` in front of a member and the member print before the `|`: all of them, but the ones that a union member prints
-/// with its own first member (`A | ( // c\n /* d */ B | C)`, see [`first_member_comment`]).
+/// How many of the `comments` behind a `|` print in front of it:
+/// all but those a union member prints with its own first member (`A | ( // c\n /* d */ B | C)`, see [`first_member_comment`]).
 fn hoisted_member_comments_len<'a>(
     comments: &[Comment],
     member: &AstNode<'_, 'a, TSType<'a>>,
@@ -693,15 +693,11 @@ fn format_union_types<'a>(
             // The asymmetry is an attachment artifact on Prettier's side:
             // only its trailing-comment printer preserves the empty line (`printTrailingComment`),
             // and this comment attaches as trailing there, leading in binary-like chains.
-            // The comments on both sides of the `|` are one run, or a block comment behind it would print in front of
-            // the line comments before it, which wait for the end of their line.
             let comments = f.context().comments().comments_before(next_node_span.start);
-            let (_, comments_behind_separator) =
-                comments.split_at(comments_before_separator.len().min(comments.len()));
-            let hoisted_len = hoisted_member_comments_len(comments_behind_separator, next_node, f);
-            let format_comments = FormatTrailingComments::Comments(
-                &comments[..comments.len() - comments_behind_separator.len() + hoisted_len],
-            );
+            let before_len = comments_before_separator.len().min(comments.len());
+            let hoisted_len = hoisted_member_comments_len(&comments[before_len..], next_node, f);
+            let format_comments =
+                FormatTrailingComments::Comments(&comments[..before_len + hoisted_len]);
             if has_leading_comment {
                 write!(f, [align(2, &format_comments)]);
             } else {

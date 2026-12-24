@@ -899,10 +899,22 @@ impl Outline {
             .position()
             .and_then(|position| self.source.get(..position.start.offset))
             .unwrap_or_default();
-        let named = before
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        let named = line
             .strip_suffix(']')
-            .and_then(|label| label.rsplit_once('['))
-            .map_or(before, |(named, _)| named);
+            .and_then(|labelled| {
+                let mut depth = 1_usize;
+                let (start, _) = labelled.rmatch_indices(['[', ']']).find(|(_, bracket)| {
+                    depth = if *bracket == "[" {
+                        depth - 1
+                    } else {
+                        depth + 1
+                    };
+                    depth == 0
+                })?;
+                labelled.get(..start)
+            })
+            .unwrap_or(line);
         let head = named.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'));
         head.len() < named.len() && head.ends_with(':')
     }
@@ -1041,7 +1053,7 @@ impl Outline {
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if is_space(value) {
                     let _ = self.space.get_or_insert(' ');
-                } else if self.is_of_a_directive(node) {
+                } else if !value.contains('\n') && self.is_of_a_directive(node) {
                     self.leaf(format!("attributes {value}"));
                 } else {
                     self.flush();

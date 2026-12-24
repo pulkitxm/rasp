@@ -592,6 +592,7 @@ fn the_attributes_of_a_directive_beside_an_element_are_no_code() {
         "<Icon />\n::youtube{id=\"abc\"}\n",
         "<Icon /> a :b[c d]{d=\"1\"} x\n",
         "<p>:b{d=\"1\"}</p>\n",
+        "<p>:b[c [d] e]{x=\"1\"}</p>\n",
     ] {
         assert_eq!(
             formatted(&format!("*  x\n\n{text}")),
@@ -599,6 +600,12 @@ fn the_attributes_of_a_directive_beside_an_element_are_no_code() {
         );
     }
     assert_eq!(formatted("<Icon />  a: {b+1}\n"), "<Icon /> a: {b + 1}\n");
+    assert_eq!(
+        formatted("*  x\n\n<p>\n  see port:80{\n    a+b\n  } y\n</p>\n")
+            .lines()
+            .next(),
+        Some("- x")
+    );
 }
 
 #[test]

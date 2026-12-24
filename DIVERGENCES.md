@@ -2689,6 +2689,7 @@ rasp also differs from prettier in these cases:
 - Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
 - A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
 - A paragraph with a `:::note` line, or one that starts with `[!NOTE]`, keeps its line breaks at any `proseWrap`, because Docusaurus and GitHub read the marker only on a line of its own. With `proseWrap` set to `always` or `never` prettier joins the lines, and the page shows the marker as text. When formatting would move a `:::note` line into the list or quote above it, take a `:::` out of the block that it closes, or turn it into a heading, or join a numbered list inside an admonition with one below it, the file is left as it was.
+- The braces behind a directive such as `:name[label]{id="a"}` hold attributes and stay as written. prettier formats them as code beside a JSX element, and prints `{(id = "a")}`.
 - The printed file is the one a second run leaves alone. prettier needs several runs for some files.
 - A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
 

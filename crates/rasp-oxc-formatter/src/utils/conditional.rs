@@ -135,7 +135,6 @@ fn format_trailing_comments<'a>(
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
-            // A comment in the parentheses of the last member of a union, which end inside the span of the union
             if comment.span.start < start {
                 if comment.preceded_by_newline() && comment.followed_by_newline() {
                     return &comments[..index];
