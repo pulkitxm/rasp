@@ -28,7 +28,7 @@ fn rasp(root: &Path, args: &[&str]) -> (Option<i32>, String) {
 
 fn formatted(files: &[(String, String)]) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (name, text) in files {
         std::fs::write(dir.path().join(name), text).unwrap();
     }

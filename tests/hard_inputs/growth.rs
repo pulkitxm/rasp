@@ -51,7 +51,13 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.yaml", "outdented_quotes"),
 ];
 
-const PAST_A_LIMIT: &[(&str, &str)] = &[("a.md", "open_directives")];
+const PAST_A_LIMIT: &[(&str, &str)] = &[
+    ("a.md", "open_directives"),
+    ("a.md", "tag_lines_below_definitions"),
+    ("a.md", "tag_lines_below_lists"),
+    ("a.md", "tag_lines_below_open_titles"),
+    ("a.md", "tag_lines_below_quotes"),
+];
 
 const CHECKED: &[(&str, &str)] = &[
     ("a.js", "console_logs_one_line"),
