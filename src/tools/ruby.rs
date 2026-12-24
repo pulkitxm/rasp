@@ -1146,8 +1146,8 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert_eq!(together(root, &files[..3]).len(), 3);
-        let broken = together(root, &files[5..7]);
+        assert_eq!(together(&files[..3]).len(), 3);
+        let broken = together(&files[5..7]);
         assert_eq!(broken.len(), 2);
         let expected = root.join("bad/.rubocop.yml").canonicalize().unwrap();
         for answer in broken {
