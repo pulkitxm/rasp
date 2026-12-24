@@ -779,7 +779,7 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "CREATE TABLE a (x int) this is garbage (y);\n",
         "BEGIN\nUPDATE t SET a = 1;\nCOMMIT;\n",
         "SET a = 1\nSELECT b FROM t;\n",
-        "GRANT SELEC ON a TO b;\n",
+        "GRANT lookup ON a TO b;\n",
         "INSERT INTO t (a, b) VALUES\n('ann' 31),\n('bob', 12);\n",
         "SELECT a FROM t WHERE b IN ('x' 'y', 'z');\n",
         "SELECT 'a' 1 FROM t;\n",
@@ -791,8 +791,9 @@ fn a_slip_is_no_sign_of_a_dialect_that_nothing_points_to() {
         "INSERT INTO t FORMAT;\n",
         "SELECT a, count(*) FROM t GROUP BY a,;\n",
         "SELECT a FROM t WHERE a =! 1;\n",
-        "ALTER TABLE t DROP CONSTRAINT c;\nGRANT SELEC ON a TO b;\n",
+        "ALTER TABLE t DROP CONSTRAINT c;\nGRANT lookup ON a TO b;\n",
         "ALTER TABLE t DROP CONSTRAINT c\nSELECT b FROM u;\n",
+        "CREATE TABLE t (a int DEFAULT (1))\nCREATE INDEX i ON t (a);\n",
     ];
     let names: Vec<_> = (0..slips.len()).map(|at| format!("{at}/a.sql")).collect();
     let files: Vec<_> = names.iter().map(String::as_str).zip(slips).collect();
@@ -816,6 +817,8 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "SELECT TRANSFORM (a, b) USING 'cat' AS (x, y) FROM t;\n",
         "\u{feff}ALTER TABLE t DROP CONSTRAINT c;\n",
         "SELECT a FROM t WHERE b REGEXP 'x';\n",
+        "SELECT a FROM t WHERE b > cast(c AS date) + INTERVAL 30 days;\n",
+        "SELECT struct_update(a, b := a.b * 10) FROM t;\n",
         "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
     ];
     for text in texts {

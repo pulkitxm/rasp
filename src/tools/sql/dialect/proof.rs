@@ -60,11 +60,30 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
             .any(|start| word.raw().starts_with(start));
         word.is_comment() && hides
     };
-    if words.iter().any(hides_code) {
+    if words.iter().any(hides_code) || starts_another_statement(&words) {
         return true;
     }
     words.retain(ErasedSegment::is_code);
     words.windows(2).any(is_a_slip)
+}
+
+fn starts_another_statement(words: &[ErasedSegment]) -> bool {
+    let mut is_inside = false;
+    let mut starts_a_line = false;
+    words.iter().any(|word| {
+        let raw = word.raw();
+        if !word.is_code() {
+            starts_a_line |= raw.contains('\n');
+            return false;
+        }
+        let starts = ["CREATE", "INSERT", "UPDATE", "GRANT"]
+            .iter()
+            .any(|start| raw.eq_ignore_ascii_case(start));
+        let starts_another = is_inside && starts_a_line && starts;
+        starts_a_line = false;
+        is_inside = raw != ";" && raw != "/";
+        starts_another
+    })
 }
 
 fn is_a_slip(pair: &[ErasedSegment]) -> bool {

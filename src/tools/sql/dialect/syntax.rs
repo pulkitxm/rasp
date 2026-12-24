@@ -277,6 +277,10 @@ const EXTENSIONS: &[&str] = &[
     "REINDEX",
     "VACUUM",
     "CALL",
+    "LAMBDA",
+    "INTERVAL 0",
+    "DEFAULT (",
+    ": =",
 ];
 
 const BEFORE_A_VALUE: &[&str] = &[

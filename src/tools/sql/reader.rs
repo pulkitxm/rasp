@@ -44,10 +44,10 @@ impl<T> Attempts<'_, T> {
         let Reader { text, used_for, .. } = *self.reader;
         let setup = Setup::of(settings.clone(), text, used_for)?;
         Ok(match (self.read)(&setup, settings) {
-            Ok(result) => match (self.failure)(&setup, &result) {
-                None => Ok(result),
-                Some(reason) => Err(reason),
-            },
+            Ok(result) => {
+                let failed = (self.failure)(&setup, &result);
+                failed.map_or(Ok(result), Err)
+            }
             Err(error) => Err(error.downcast::<Left>()?.0.into()),
         })
     }
