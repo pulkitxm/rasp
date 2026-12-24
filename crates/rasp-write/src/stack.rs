@@ -175,6 +175,17 @@ pub fn start<T, E>(
     }
 }
 
+fn has_room(sizes: &[usize]) -> io::Result<()> {
+    let mut held = Vec::with_capacity(sizes.len());
+    for size in sizes {
+        let mut room = Vec::<u8>::new();
+        room.try_reserve_exact(*size).map_err(io::Error::other)?;
+        held.push(room);
+    }
+    drop(std::hint::black_box(held));
+    Ok(())
+}
+
 pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
     if !*IS_LIMITED {
         return Ok(());
@@ -185,6 +196,7 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
     scope(|scope| {
         let mut threads_to_join = Vec::with_capacity(threads);
         let started = (0..threads).try_for_each(|_| {
+            has_room(&[stack, stack.min(LEFT_FOR_THE_WORK)])?;
             let (gate, allocated) = (&gate, allocated.clone());
             Builder::new()
                 .stack_size(stack)
@@ -198,11 +210,7 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
         drop(allocated);
         let started = started.and_then(|()| {
             running.iter().take(threads).for_each(drop);
-            let mut left = Vec::<u8>::new();
-            left.try_reserve_exact(stack.min(LEFT_FOR_THE_WORK))
-                .map_err(io::Error::other)?;
-            drop(std::hint::black_box(left));
-            Ok(())
+            has_room(&[stack.min(LEFT_FOR_THE_WORK)])
         });
         drop(closed);
         for thread in threads_to_join {
@@ -290,6 +298,12 @@ mod tests {
             SMALLEST / 8192
         };
         assert_eq!(super::run(move || deep(levels)).unwrap(), levels);
+    }
+
+    #[test]
+    fn room_that_cannot_be_reserved_is_an_error() {
+        assert!(super::has_room(&[1 << 20, 1 << 20]).is_ok());
+        assert!(super::has_room(&[1 << 20, usize::MAX >> 1]).is_err());
     }
 
     #[test]
