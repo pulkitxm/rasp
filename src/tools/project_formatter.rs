@@ -234,6 +234,7 @@ fn build_of(dir: &Path) -> Build {
 }
 
 pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) -> LeftAlone {
+    let config = dunce::simplified(config);
     let config = std::path::absolute(file)
         .ok()
         .and_then(|file| {
@@ -241,7 +242,7 @@ pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) ->
                 .find(|dir| dir.join(".git").exists())
                 .map(|project| crate::engine::relative(project, config))
         })
-        .unwrap_or_else(|| crate::slash::path(dunce::simplified(config)));
+        .unwrap_or_else(|| crate::slash::path(config));
     LeftAlone::new(format!("belongs to {tool}, which {config} sets up ({how})"))
 }
 

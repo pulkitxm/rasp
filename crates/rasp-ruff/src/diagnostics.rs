@@ -65,15 +65,7 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                let closed = match err {
-                    SourceError::Io(error) | SourceError::Notebook(NotebookError::Io(error)) => {
-                        !matches!(
-                            error.kind(),
-                            std::io::ErrorKind::InvalidData | std::io::ErrorKind::NotFound
-                        )
-                    }
-                    SourceError::Notebook(_) => false,
-                };
+                let closed = path.is_some_and(|path| crate::undone::is_closed(path, err));
                 if closed || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
@@ -258,7 +250,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                rasp_write::replace(path, transformed.as_bytes())?;
+                                crate::undone::save(path, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -352,7 +344,7 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut fixed = Vec::new();
                             transformed.write(&mut fixed)?;
-                            rasp_write::replace(path, fixed)?;
+                            crate::undone::save(path, fixed)?;
                         }
                         flags::FixMode::Diff => {
                             write!(

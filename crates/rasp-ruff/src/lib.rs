@@ -32,6 +32,7 @@ mod diagnostics;
 mod printer;
 pub mod resolve;
 mod stdin;
+pub mod undone;
 mod version;
 
 #[derive(Copy, Clone)]
@@ -478,25 +479,6 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
 ";
             error!("{message}");
             return Ok(ExitStatus::Error);
-        }
-        if cli.diff || fix_only {
-            let mut unread = false;
-            for diagnostic in &diagnostics.inner {
-                if diagnostic
-                    .secondary_code()
-                    .is_some_and(|code| code.as_str() == "E902")
-                {
-                    unread = true;
-                    let path = diagnostic
-                        .primary_span()
-                        .and_then(|span| Some(fs::relativize_path(span.as_ruff_file()?.name())))
-                        .unwrap_or_default();
-                    error!("Failed to lint {path}: {}", diagnostic.concise_message());
-                }
-            }
-            if unread {
-                return Ok(ExitStatus::Error);
-            }
         }
         if cli.diff {
             // If we're printing a diff, we always want to exit non-zero if there are

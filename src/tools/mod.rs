@@ -31,6 +31,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -766,10 +767,6 @@ fn note(text: String) {
 
 fn take_lint_notes() -> BTreeSet<String> {
     std::mem::take(&mut *LINT_NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-pub(crate) fn take_notes() -> Vec<String> {
-    rust::take_notes()
 }
 
 fn reason(output: &Output) -> String {

@@ -1,5 +1,6 @@
 #![cfg(all(unix, feature = "python"))]
 
+use std::io::Write as _;
 use std::os::unix::fs::{PermissionsExt as _, chown};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
@@ -38,6 +39,10 @@ fn a_python_file_that_went_to_another_owner_is_not_clean_from_the_cache() {
         .iter()
         .all(|path| chown(path, Some(USER), Some(USER)).is_ok());
     if !given || rasp(&root, &["--version"]).is_err() {
+        drop(writeln!(
+            std::io::stderr(),
+            "skipped: this user cannot give a file to another owner"
+        ));
         return;
     }
     let commands: [&[&str]; 3] = [&["fmt", "--check"], &["lint"], &["check"]];

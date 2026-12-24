@@ -527,6 +527,9 @@ mod closed {
         ]);
         let files = ["closed.py", "closed.ipynb"].map(|name| project.root().join(name));
         std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
+        std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
+        std::fs::create_dir(project.root().join("package")).unwrap();
+        std::os::unix::fs::symlink("package", project.root().join("plugin.py")).unwrap();
         let before = project.rasp(&["lint"]);
         if !files.iter().all(|file| close(file)) {
             return;
@@ -536,12 +539,29 @@ mod closed {
             &["lint", "--no-cache"],
             &["lint", "--fix"],
             &["lint", "--ignore", "E902"],
-            &["lint", "--diff"],
-            &["lint", "--fix-only"],
             &["lint", "--output-format", "json"],
+            &["lint", "--output-format", "grouped"],
+            &["lint", "--exit-zero"],
+            &["lint", "--quiet"],
+            &["lint", "--statistics"],
+            &["lint", "--diff"],
+            &["lint", "--diff", "--exit-zero"],
+            &["lint", "--diff", "--quiet"],
+            &["lint", "--fix-only"],
+            &["lint", "--fix-only", "--exit-zero"],
         ]
         .iter()
-        .map(|args| project.rasp(args))
+        .flat_map(|args| {
+            let alone = project.rasp(args);
+            if args.contains(&"--statistics") {
+                return vec![alone];
+            }
+            let script = project.root().join("script.sh");
+            std::fs::write(&script, "#!/bin/sh\ntrue\n").unwrap();
+            let beside_a_script = project.rasp(args);
+            std::fs::remove_file(script).unwrap();
+            vec![alone, beside_a_script]
+        })
         .collect();
         for file in &files {
             open(file);
@@ -568,11 +588,20 @@ mod closed {
         if std::fs::write(folder.join("probe"), "").is_ok() {
             return;
         }
-        let ran =
-            [&["lint", "--fix"][..], &["lint", "--fix", "shut"]].map(|args| project.rasp(args));
+        let ran = [
+            &["lint", "--fix"][..],
+            &["lint", "--fix", "shut"],
+            &["lint", "--fix", "--exit-zero"],
+            &["lint", "--fix", "--statistics"],
+            &["lint", "--fix", "--output-format", "grouped"],
+            &["lint", "--fix-only"],
+            &["lint", "--fix-only", "--quiet"],
+        ]
+        .map(|args| project.rasp(args));
         open(&folder);
         for ran in ran {
-            assert_ne!(ran.code, Some(0), "{}", ran.both());
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.both().contains("cannot write"), "{}", ran.both());
             assert!(ran.both().contains("a.py"), "{}", ran.both());
             assert!(!ran.both().contains("no problems"), "{}", ran.both());
         }
