@@ -2141,6 +2141,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, TSSign
                 | TSSignature::TSConstructSignatureDeclaration(_) => {
                     signature_end(end, joiner.fmt())
                 }
+                TSSignature::TSMethodSignature(method) if method.return_type.is_none() => {
+                    signature_end(end, joiner.fmt())
+                }
                 _ => end,
             };
             joiner.entry_with_content_end(

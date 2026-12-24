@@ -68,6 +68,13 @@ pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u3
         let end = if has_own_line_comment { content_end } else { end };
         return (end, end);
     }
+    if let Statement::FunctionDeclaration(function) = stmt
+        && function.body.is_none()
+        && function.return_type.is_none()
+    {
+        let end = signature_end(end, f);
+        return (end, end);
+    }
     if matches!(
         stmt,
         Statement::TSImportEqualsDeclaration(_)
@@ -116,7 +123,8 @@ pub fn class_element_ends(element: &ClassElement<'_>, f: &JsFormatter<'_, '_>) -
     }
 }
 
-/// [`statement_ends`] for a method of a class, a call signature or a construct signature:
+/// [`statement_ends`] for a method of a class or an interface, a call signature, a construct signature
+/// or a function without a body:
 /// with a comment on its own line in front of the `;` it ends before that comment.
 pub fn signature_end(end: u32, f: &JsFormatter<'_, '_>) -> u32 {
     let content_end = content_end(end, f);

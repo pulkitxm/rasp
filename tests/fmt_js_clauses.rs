@@ -2074,6 +2074,659 @@ fn a_comment_in_front_of_a_semicolon_a_colon_or_a_cast_stays_where_prettier_prin
     );
 }
 
+const BLANK_LINES_AROUND_COMMENTS_BEFORE_SEMICOLONS: &str = "declare function f()
+// c
+;
+
+g()
+declare function f()
+
+// c
+;
+
+g()
+declare function f(a): B
+// c
+;
+
+g()
+declare function f(a): B
+
+// c
+;
+
+g()
+declare function f(a): B
+
+// c
+
+;[1].g()
+export declare function f()
+// c
+;
+
+g()
+export declare function f()
+
+// c
+;
+
+g()
+export declare function f()
+
+// c
+
+;[1].g()
+export function f(a): B
+
+// c
+
+;[1].g()
+export default function f(a): B
+
+// c
+
+;[1].g()
+function f(a: C): B
+// c
+;
+
+g()
+function f(a: C): B
+
+// c
+;
+
+g()
+function f(a: C): B
+
+// c
+
+;[1].g()
+import x = require('a')
+// c
+;
+
+g()
+import x = require('a')
+
+// c
+;
+
+g()
+import x = require('a')
+
+// c
+
+;[1].g()
+export = a
+// c
+;
+
+g()
+export = a
+
+// c
+;
+
+g()
+export = a
+
+// c
+
+;[1].g()
+export as namespace A
+// c
+;
+
+g()
+export as namespace A
+
+// c
+;
+
+g()
+export as namespace A
+
+// c
+
+;[1].g()
+declare module 'a'
+// c
+;
+
+g()
+declare module 'a'
+
+// c
+;
+
+g()
+declare module 'a'
+
+// c
+
+;[1].g()
+type A = B
+// c
+;
+
+g()
+type A = B
+
+// c
+;
+
+g()
+export type A = B
+// c
+;
+
+g()
+export type A = B
+
+// c
+;
+
+g()
+export type A = B
+
+// c
+
+;[1].g()
+export const a = b
+// c
+;
+
+g()
+export const a = b
+
+// c
+;
+
+g()
+export const a = b
+
+// c
+
+;[1].g()
+const a = b
+// c
+;
+
+g()
+const a = b
+
+// c
+;
+
+g()
+const a = b
+
+// c
+
+;[1].g()
+let a
+// c
+;
+
+g()
+let a
+
+// c
+;
+
+g()
+let a
+
+// c
+
+;[1].g()
+declare const a: B
+// c
+;
+
+g()
+declare const a: B
+
+// c
+;
+
+g()
+declare const a: B
+
+// c
+
+;[1].g()
+import a from 'a'
+// c
+;
+
+g()
+import a from 'a'
+
+// c
+;
+
+g()
+import a from 'a'
+
+// c
+
+;[1].g()
+import 'a'
+// c
+;
+
+g()
+import 'a'
+
+// c
+;
+
+g()
+import 'a'
+
+// c
+
+;[1].g()
+export * from 'a'
+// c
+;
+
+g()
+export * from 'a'
+
+// c
+;
+
+g()
+export * from 'a'
+
+// c
+
+;[1].g()
+export { a } from 'a'
+// c
+;
+
+g()
+export { a } from 'a'
+
+// c
+;
+
+g()
+export { a } from 'a'
+
+// c
+
+;[1].g()
+export { a }
+// c
+;
+
+g()
+export { a }
+
+// c
+;
+
+g()
+export { a }
+
+// c
+
+;[1].g()
+export default a
+// c
+;
+
+g()
+export default a
+
+// c
+;
+
+g()
+export default a
+
+// c
+
+;[1].g()
+f()
+// c
+;
+
+g()
+f()
+
+// c
+;
+
+g()
+f()
+
+// c
+
+;[1].g()
+a = b
+// c
+;
+
+g()
+a = b
+
+// c
+;
+
+g()
+a = b
+
+// c
+
+;[1].g()
+throw a
+// c
+;
+
+g()
+throw a
+
+// c
+;
+
+g()
+throw a
+
+// c
+
+;[1].g()
+debugger
+// c
+;
+
+g()
+debugger
+
+// c
+;
+
+g()
+debugger
+
+// c
+
+;[1].g()
+if (a) f()
+// c
+;
+
+g()
+if (a) f()
+
+// c
+;
+
+g()
+if (a) f()
+
+// c
+
+;[1].g()
+for (;;) f()
+// c
+;
+
+g()
+for (;;) f()
+
+// c
+;
+
+g()
+for (;;) f()
+
+// c
+
+;[1].g()
+do {} while (a)
+// c
+;
+
+g()
+do {} while (a)
+
+// c
+;
+
+g()
+do {} while (a)
+
+// c
+
+;[1].g()
+while (a) b
+// c
+;
+
+g()
+while (a) b
+
+// c
+;
+
+g()
+while (a) b
+
+// c
+
+;[1].g()
+l: f()
+// c
+;
+
+g()
+l: f()
+
+// c
+;
+
+g()
+l: f()
+
+// c
+
+;[1].g()
+import x = A.B
+// c
+;
+
+g()
+import x = A.B
+
+// c
+;
+
+g()
+import x = A.B
+
+// c
+
+;[1].g()
+export import x = A.B
+
+// c
+
+;[1].g()
+a = function () {}
+// c
+;
+
+g()
+a = function () {}
+
+// c
+;
+
+g()
+a = function () {}
+
+// c
+
+;[1].g()
+export default a = b
+// c
+;
+
+g()
+export default a = b
+
+// c
+;
+
+g()
+export default a = b
+
+// c
+
+;[1].g()
+declare let a, b
+// c
+;
+
+g()
+declare let a, b
+
+// c
+;
+
+g()
+declare let a, b
+
+// c
+
+;[1].g()
+abstract class A { m()
+// c
+;
+
+g }
+interface A { m()
+// c
+;
+
+g }
+abstract class A { m()
+
+// c
+;
+
+g }
+interface A { m()
+
+// c
+;
+
+g }
+abstract class A { m(a): B
+// c
+;
+
+g }
+interface A { m(a): B
+// c
+;
+
+g }
+abstract class A { m(a): B
+
+// c
+;
+
+g }
+interface A { m(a): B
+
+// c
+;
+
+g }
+interface A { a
+// c
+;
+
+g }
+interface A { a
+
+// c
+;
+
+g }
+interface A { a: B
+// c
+;
+
+g }
+interface A { a: B
+
+// c
+;
+
+g }
+abstract class A { get a(): B
+// c
+;
+
+g }
+interface A { get a(): B
+// c
+;
+
+g }
+abstract class A { get a(): B
+
+// c
+;
+
+g }
+interface A { get a(): B
+
+// c
+;
+
+g }
+interface A { [a]: B
+// c
+;
+
+g }
+interface A { [a]: B
+
+// c
+;
+
+g }
+abstract class A { abstract m()
+// c
+;
+
+g }
+abstract class A { abstract m()
+
+// c
+;
+
+g }
+";
+
+#[test]
+fn an_empty_line_around_a_comment_in_front_of_a_semicolon_prints_once() {
+    assert_matches_prettier(
+        "semicolons.ts",
+        BLANK_LINES_AROUND_COMMENTS_BEFORE_SEMICOLONS,
+    );
+}
+
 const IGNORED_CLASS_MEMBERS: &str = "class A { a? // prettier-ignore
 ; b }
 class A { a // prettier-ignore

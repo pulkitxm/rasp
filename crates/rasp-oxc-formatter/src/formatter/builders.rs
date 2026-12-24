@@ -1,4 +1,3 @@
-use oxc_ast::Comment;
 use oxc_span::{GetSpan, Span};
 
 use super::{JsFormatContext, prelude::*, separated::FormatSeparatedIter};
@@ -223,13 +222,14 @@ where
                 return is_empty_behind;
             }
             // A comment on its own line in front of the `;` has printed the empty line in front of it
-            let is_printed = comments.is_empty()
-                && self
-                    .fmt
-                    .comments()
-                    .all_comments_in_range(content_end, end)
-                    .any(Comment::preceded_by_newline);
-            !is_printed && source_text.is_next_line_empty(content_end)
+            let last_printed = self
+                .fmt
+                .comments()
+                .all_comments_in_range(content_end, end)
+                .filter(|comment| comments.is_empty() && comment.preceded_by_newline())
+                .last();
+            source_text
+                .is_next_line_empty(last_printed.map_or(content_end, |comment| comment.span.end))
         })
     }
 }
