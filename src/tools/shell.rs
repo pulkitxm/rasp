@@ -356,7 +356,7 @@ fn check_around_stopped(root: &Path, batch: &[PathBuf], linted: &mut Linted) {
 
 const UNSURE_WITHOUT_DATAFLOW: [u32; 2] = [2086, 2223];
 
-const SILENT_WITHOUT_DATAFLOW: [u32; 6] = [2248, 2317, 2318, 2319, 2320, 2329];
+const SILENT_WITHOUT_DATAFLOW: [u32; 7] = [2248, 2317, 2318, 2319, 2320, 2324, 2329];
 
 fn dataflow_rules() -> String {
     UNSURE_WITHOUT_DATAFLOW

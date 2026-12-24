@@ -11,6 +11,9 @@ echo $number
 if [ "$1" ]; then echo "$?"; fi
 echo hi
 echo $?
+count=1
+count+=1
+echo "$count"
 values=(1 2)
 echo $values
 exit 0

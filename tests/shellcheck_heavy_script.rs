@@ -22,8 +22,8 @@ printf ']}'
 exit 1
 "#;
 
-const RULES: [&str; 8] = [
-    "SC2086", "SC2223", "SC2248", "SC2317", "SC2318", "SC2319", "SC2320", "SC2329",
+const RULES: [&str; 9] = [
+    "SC2086", "SC2223", "SC2248", "SC2317", "SC2318", "SC2319", "SC2320", "SC2324", "SC2329",
 ];
 
 fn write(path: PathBuf, text: &str) -> PathBuf {
