@@ -1054,7 +1054,7 @@ fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled
 fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
     let yaml = oxc::Language::Yaml;
     matches!(kind, Kind::Oxc(oxc::Language::Yaml))
-        && (options.require_pragma != Some(true) || has_pragma(text))
+        && (options.require_pragma != Some(true) || has_pragma(kind, text))
         && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
 }
 
