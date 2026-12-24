@@ -1591,6 +1591,26 @@ fn an_imported_google_font_with_icons_or_a_choice_stays() {
 }
 
 #[test]
+fn a_stylesheet_in_another_encoding_is_named() {
+    let face = "/* caf\u{e9} */@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let latin: Vec<u8> = face.chars().map(|c| c as u8).collect();
+    let wide: Vec<u8> = std::iter::once(0xfeff)
+        .chain(face.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for sheet in [latin, wide] {
+        let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.css", &sheet);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{}", said(&output));
+        let left = left(&output, "font-display");
+        assert_eq!(left, "Pen: its stylesheet is not valid UTF-8");
+    }
+}
+
+#[test]
 fn a_style_in_a_line_comment_is_not_the_source() {
     let address = "https://fonts.googleapis.com/css2?family=Lora";
     let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
@@ -1685,6 +1705,30 @@ fn tags_that_a_script_finds_by_place_need_a_yes() {
             "preconnect",
             whole(link, "x"),
             "const [font, theme] = document.querySelectorAll('link'); theme.href = 'dark.css'",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.querySelector('link[href*=\"fonts\"]').media = 'all'",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.querySelector('link[rel=\"stylesheet\"]').media = 'all'",
+            false,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "$('head link:first').remove()",
+            true,
+        ),
+        (
+            "preconnect",
+            whole(link, "x"),
+            "document.getElementsByTagName('head')[0].children[4].remove()",
             true,
         ),
         (
@@ -2629,6 +2673,7 @@ fn css_that_the_other_dimension_would_wake_up_is_seen() {
         ("img{width:50%;height:100}", image),
         ("img{width:50%;height:auto}.i{height:revert-layer}", image),
         (".i{content:url(a.png)}", image),
+        ("@media print{img{max-width:100% !important}}", image),
     ] {
         let page = whole(&format!("<style>{css}</style>\n"), body);
         assert_eq!(kept(&[], &page), None, "{css}");
@@ -5188,6 +5233,16 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         ("id=\"big\"", "[big.src,o.src]=[o.src,big.src]", false),
         ("id=\"big\"", "({u:big.src}=x)", false),
         ("id=\"big\"", "seen[big.src]=true", true),
+        (
+            "id=\"big\"",
+            "const i=[big,o];[i[0].src,i[1].src]=[i[1].src,i[0].src]",
+            false,
+        ),
+        (
+            "id=\"big\"",
+            "const all=[big];show([all[0].src]);on=1",
+            true,
+        ),
         ("id=\"big\"", "const u=[big.src,1];open(u)", true),
         (":src=\"now\"", "start()", false),
         (

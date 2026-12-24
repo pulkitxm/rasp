@@ -153,13 +153,6 @@ fn block_end(bytes: &[u8], open: usize) -> usize {
     bytes.len()
 }
 
-fn only_print(query: &str) -> bool {
-    query.split(',').all(|part| {
-        let part = part.trim().to_ascii_lowercase();
-        part.starts_with("print") || part.starts_with("only print")
-    })
-}
-
 fn shorthand(name: &str) -> &str {
     if name.ends_with("-writing-mode") {
         return "writing-mode";
@@ -549,10 +542,8 @@ impl Sheet {
             return;
         }
         if let Some(query) = after_name(prelude, "@media") {
-            if !only_print(query) {
-                let everywhere = matches!(query.trim(), "" | "all" | "screen");
-                self.inside(body, always && everywhere, parent);
-            }
+            let everywhere = matches!(query.trim(), "" | "all" | "screen");
+            self.inside(body, always && everywhere, parent);
             return;
         }
         if let Some(rest) = prelude.strip_prefix('@') {

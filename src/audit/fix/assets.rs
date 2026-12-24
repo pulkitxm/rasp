@@ -86,6 +86,7 @@ pub(crate) fn without_comments(css: &str) -> String {
     out
 }
 
+const FOREIGN: &str = "its stylesheet is not valid UTF-8";
 const ICON_FONT: &str = "an icon font would show its letters while it loads";
 const GENERATED: &str = "its stylesheet says that it is generated";
 
@@ -552,7 +553,12 @@ impl Assets<'_> {
             .into_iter()
             .filter(|path| self.only.is_none_or(|only| only.contains(path)))
             .filter_map(|path| {
-                let text = read(&path)?;
+                let bytes = std::fs::read(&path).ok()?;
+                let foreign = std::str::from_utf8(&bytes).is_err();
+                let mut text = String::from_utf8_lossy(&bytes).into_owned();
+                if foreign {
+                    text = text.replace('\0', "");
+                }
                 let slow = if loads_fonts(&text) {
                     let css = only_styles(&path, &text);
                     let mut symbols: BTreeMap<String, bool> = BTreeMap::new();
@@ -564,6 +570,9 @@ impl Assets<'_> {
                         {
                             face.stays = Some(ICON_FONT);
                         }
+                    }
+                    for face in slow.iter_mut().filter(|_| foreign) {
+                        face.stays = Some(FOREIGN);
                     }
                     slow
                 } else {

@@ -263,21 +263,27 @@ impl Script {
         static LINKS: Shape = OnceLock::new();
         static METAS: Shape = OnceLock::new();
         let (known, more) = if tag == "link" {
-            (&LINKS, r"|\[(?:href|rel)\]")
+            (
+                &LINKS,
+                r"|\[(?:(?:href|rel|crossorigin)\]|href[*^]=|rel[~^*|]?=[^\]]*preconnect)[^)]*?",
+            )
         } else {
             (&METAS, "")
         };
         let chosen =
             format!(r#"\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}(?:\s*[,:][^"'`]*{more})?)["'`]\)"#);
+        let placed =
+            format!(r#"|\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}:(?:first|last|eq|nth|only|lt|gt))"#);
         let shape = [
             r"(?s)\[[\w$,\s]+\]\s*=\s*[\w$.]*(?:getElementsByTagName|querySelectorAll|\$|jQuery)",
             &chosen,
             r"|(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
             &chosen,
-            r"(?:\s*\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get)\(\d|\.(?:first|last)\())",
-            r"|querySelector",
+            r"(?:\s*(?:\?\.)?\[|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last)\())",
+            "|querySelector",
             &chosen,
-            r"|\bhead\.(?:children|childNodes)\[",
+            &placed,
+            r#"|\bhead\b["'`)\[\]\d]*\.(?:children|childNodes)(?:\[|\.item\()"#,
         ]
         .concat();
         self.matches(known, &shape)
