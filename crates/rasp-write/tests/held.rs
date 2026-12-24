@@ -17,6 +17,27 @@ fn a_held_file_is_read_and_replaced_in_memory_only() {
     assert_eq!(rasp_write::held(&file).unwrap(), b"fixed");
     let refused = rasp_write::replace(&other, "changed").unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
+    rasp_write::update(&file, "fixed", "again").unwrap();
+    assert_eq!(rasp_write::held(&file).unwrap(), b"again");
+    drop(rasp_write::update(&file, "disk", "lost").unwrap_err());
+    let writers = rasp_write::Writers::default();
+    writers.update(&file, "again", "saved");
+    assert!(writers.finish().is_empty(), "the buffer takes the text");
+    assert_eq!(rasp_write::held(&file).unwrap(), b"saved");
+    let writers = rasp_write::Writers::of_whole_texts();
+    writers.update(&other, "other", "changed");
+    assert_eq!(writers.finish().len(), 1);
+    let new = dir.path().join("new.txt");
+    for refused in [
+        rasp_write::create_new(&new, "new"),
+        rasp_write::remove(&other, "other"),
+        rasp_write::remove(&file, "saved"),
+        rasp_write::remove_link(&other, &file),
+        rasp_write::move_new(&other, &new),
+    ] {
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    }
+    assert!(!new.exists(), "nothing new reaches the disk");
     assert_eq!(std::fs::read(&file).unwrap(), b"disk");
     assert_eq!(std::fs::read(&other).unwrap(), b"other");
 }

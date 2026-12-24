@@ -78,14 +78,24 @@ pub fn read_to_string(path: &Path) -> io::Result<String> {
     }
 }
 
-pub(crate) fn keep(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let Some(held) = find(path) else {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "only the open file may change while its text is held in memory",
-        ));
-    };
+pub(crate) fn allow_disk() -> io::Result<()> {
+    if is_holding() { Err(refused()) } else { Ok(()) }
+}
+
+fn refused() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "only the open file may change while its text is held in memory",
+    )
+}
+
+pub(crate) fn keep(path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
+    let held = find(path).ok_or_else(refused)?;
     let mut kept = held.contents();
+    let is_as_read = read.is_none_or(|read| kept.as_slice() == read);
+    if !is_as_read && kept.as_slice() != contents {
+        return Err(crate::changed());
+    }
     kept.clear();
     kept.extend_from_slice(contents);
     drop(kept);
