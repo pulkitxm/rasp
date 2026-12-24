@@ -843,7 +843,7 @@ impl Tidy<'_> {
 
     fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
         let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
-        if run.compile_error().is_none() || included || self.database.lists(self.root, rel) {
+        if run.error.is_none() || included || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
@@ -895,7 +895,12 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
         }
         if own.compile_error().is_none() || own.refusal.is_some() {
-            return Ok(own.or_first());
+            let own = own.or_first();
+            return if part {
+                self.with_definitions(own, rel, flags)
+            } else {
+                Ok(own)
+            };
         }
         if alone && !part {
             let (mut languages, likely) = other_languages(&self.root.join(rel));
@@ -926,6 +931,41 @@ impl Tidy<'_> {
             }
         }
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
+    }
+
+    fn with_definitions(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        if !own.found.iter().any(lacks_definition) {
+            return Ok(own);
+        }
+        let sources = self.includers.of(self.root, rel);
+        own.includers = Some(sources.clone());
+        let Some(first) = sources.first() else {
+            return Ok(own);
+        };
+        own.found.retain(|item| !lacks_definition(item));
+        for source in sources.iter().take(SOURCES_TRIED) {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            if whole.reads().is_ok() && whole.files.contains(rel) {
+                let lacking = whole.found.iter();
+                let lacking = lacking.filter(|item| item.path == rel && lacks_definition(item));
+                own.found.extend(lacking.cloned());
+                return Ok(own);
+            }
+        }
+        if own.failure.is_none() {
+            own.partial = true;
+            own.failure = Some(format!(
+                "it does not define every function it uses, and {first}, which includes it, cannot be read"
+            ));
+        }
+        Ok(own)
     }
 
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
@@ -1240,6 +1280,9 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders);
+            if self.no_cuda.load(Ordering::Relaxed) && is_cuda(request.rel) {
+                run.watched = None;
+            }
             if !learned.many_errors
                 && run
                     .failure
@@ -1386,6 +1429,14 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(
