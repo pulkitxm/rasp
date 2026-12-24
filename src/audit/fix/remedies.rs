@@ -1770,8 +1770,9 @@ fn points_at_any(script: &Script) -> bool {
     script.matches(
         &POINTS,
         concat!(
-            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|currentNode|addedNodes)\b",
-            r"|\bdocument\.all\b|\.(?:next|prev|siblings|parent|children)\(",
+            r"\.children\b|\b(?:elements?FromPoint|activeElement|composedPath|relatedTarget|currentNode|addedNodes|singleNodeValue|snapshotItem|iterateNext)\b",
+            r"|\bdocument\.all\b|\.(?:next|prev|siblings|parent|children|contents)\(|\.path\[",
+            r#"|\[["'`](?:currentT|t)arget["'`]\]"#,
             r"|\.(?:currentT|t)arget\s*(?:[^\s=]|==|$)|[(,{]\s*(?:currentT|t)arget\s*[:,}]",
         ),
     ) || reaches_inside(script)
@@ -1842,6 +1843,7 @@ fn swaps(script: &Script) -> bool {
         &SWAPS,
         concat!(
             r#"[(\[]["'`]src(?:set)?["'`]|\.src(?:set)?\s*(?:=[^=]|=$|(?:\|\||\?\?|\+)=)"#,
+            r"|\.(?:attr|prop)\(\s*\{[^}]*\bsrc(?:set)?\b",
             r"|(?s)\bassign\(.*\bsrc(?:set)?\s*[:,}]",
         ),
     )

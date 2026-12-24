@@ -5000,11 +5000,28 @@ fn a_viewport_needs_a_yes_when_a_style_is_not_known_to_fit() {
             "<input type=\"file\" aria-label=\"x\">",
         ),
         phone("h1{ font:14px/1.5 }", "<h1>Accommodationsandthings</h1>"),
+        phone(
+            "*{ box-sizing:border-box }body{ margin:0 }input{ width:100% }",
+            "<input type=\"range\" aria-label=\"x\">",
+        ),
         phone("p/**/.a{ width:900px }", "<p class=\"a\">x</p>"),
         "<link rel=\"stylesheet\" integrity=\"sha384-x\" href=\"a.css\">".to_owned(),
     ] {
         assert!(!gets_a_viewport(&body), "{body}");
     }
+}
+
+fn sizes_beside(attribute: &str, script: &str) -> (bool, String) {
+    let page = whole(
+        "",
+        &format!("<img {attribute} src=\"a.png\" alt=\"x\"><script>{script}</script>"),
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.png", png(300, 200));
+    track(dir.path());
+    let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+    let sized = read(dir.path(), "site/index.html").contains("width=\"300\"");
+    (sized, said(&output))
 }
 
 #[test]
@@ -5029,50 +5046,10 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         ("id=\"big\"", "big.srcset=\"b.png 1x\"", false),
         ("id=\"big\"", "big.setAttribute(\"srcset\",u)", false),
         (
-            "",
-            "document.querySelector(\"h1\").nextElementSibling.src=u",
-            false,
-        ),
-        ("", "on(\"click\",e=>{e.target.src=u})", false),
-        ("", "on(\"click\",e=>{const t=e.target;t.src=u})", false),
-        (
-            "",
-            "for(const i of document.querySelector(\"main\").children)i.src=u",
-            false,
-        ),
-        ("", "$(\"h1\").next().attr(\"src\",u)", false),
-        (
-            "",
-            "document.querySelector(\"main > :first-child\").src=u",
-            false,
-        ),
-        ("", "document.elementsFromPoint(1,1)[0].src=u", false),
-        (
-            "",
-            "function next(b){const i=b.previousElementSibling;i.src=u}",
-            false,
-        ),
-        (
-            "",
-            "const [i]=document.querySelector(\"p\").children;i.src=u",
-            false,
-        ),
-        (
-            "",
-            "on(\"click\",({ target: t })=>{if(t.src)t.src=u})",
-            false,
-        ),
-        (
-            "",
-            "for(const i of document.querySelectorAll(\"body *\"))i.src=u",
-            false,
-        ),
-        (
             "data-main",
             "document.querySelector(\"[data-other]\").src=u",
             true,
         ),
-        ("", "document.querySelector(\"[alt=x]\").src=u", false),
         (
             "class=\"main\"",
             "document.querySelector( \".main\" ).setAttribute( \"src\", u );",
@@ -5081,16 +5058,6 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
         (
             "class=\"main\"",
             "document.querySelector(\n  \".main\"\n).setAttribute(\n  \"srcset\",\n  u\n)",
-            false,
-        ),
-        (
-            "",
-            "on(\"click\",e=>{if(e.target.tagName===\"IMG\")e.target.src=u})",
-            false,
-        ),
-        (
-            "",
-            "on(\"click\",({target})=>{const t=target;if(t instanceof HTMLImageElement)t.src=u})",
             false,
         ),
         ("name=\"slide\"", "document.slide.src=u", false),
@@ -5112,20 +5079,34 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             false,
         ),
     ] {
-        let page = whole(
-            "",
-            &format!("<img {attribute} src=\"a.png\" alt=\"x\"><script>{script}</script>"),
-        );
-        let dir = project(&[("site/index.html", &page)]);
-        write(dir.path(), "site/a.png", png(300, 200));
-        track(dir.path());
-        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
-        assert_eq!(
-            read(dir.path(), "site/index.html").contains("width=\"300\""),
-            safe,
-            "{attribute} {script}: {}",
-            said(&output)
-        );
+        let (sized, output) = sizes_beside(attribute, script);
+        assert_eq!(sized, safe, "{attribute} {script}: {output}");
+    }
+}
+
+#[test]
+fn a_script_that_may_reach_any_image_needs_a_yes() {
+    for script in [
+        "document.querySelector(\"h1\").nextElementSibling.src=u",
+        "on(\"click\",e=>{e.target.src=u})",
+        "on(\"click\",e=>{const t=e.target;t.src=u})",
+        "for(const i of document.querySelector(\"main\").children)i.src=u",
+        "$(\"h1\").next().attr(\"src\",u)",
+        "$(\"h1\").next().attr({ src: u })",
+        "on(\"click\",e=>{const t=e[\"target\"];t.src=u})",
+        "document.evaluate(p,document).singleNodeValue.src=u",
+        "document.querySelector(\"main > :first-child\").src=u",
+        "document.elementsFromPoint(1,1)[0].src=u",
+        "function next(b){const i=b.previousElementSibling;i.src=u}",
+        "const [i]=document.querySelector(\"p\").children;i.src=u",
+        "on(\"click\",({ target: t })=>{if(t.src)t.src=u})",
+        "for(const i of document.querySelectorAll(\"body *\"))i.src=u",
+        "document.querySelector(\"[alt=x]\").src=u",
+        "on(\"click\",e=>{if(e.target.tagName===\"IMG\")e.target.src=u})",
+        "on(\"click\",({target})=>{const t=target;if(t instanceof HTMLImageElement)t.src=u})",
+    ] {
+        let (sized, output) = sizes_beside("", script);
+        assert!(!sized, "{script}: {output}");
     }
 }
 

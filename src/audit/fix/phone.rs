@@ -414,7 +414,7 @@ impl Seen<'_> {
             "dd" => 40.0,
             "body" => 16.0,
             "fieldset" => 4.0,
-            "input" if matches!(self.kind().as_str(), "checkbox" | "radio") => 8.0,
+            "input" if matches!(self.kind().as_str(), "checkbox" | "radio" | "range") => 8.0,
             _ => 0.0,
         };
         let given = if self.always("margin") { 0.0 } else { given };
