@@ -2775,6 +2775,18 @@
             "null"
           ]
         },
+        "build": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "built": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "budgets": {
           "$ref": "#/$defs/Budgets"
         },

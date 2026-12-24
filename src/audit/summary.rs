@@ -139,6 +139,10 @@ pub(crate) struct Report {
     pub(crate) shard: Option<Shard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fixes: Option<super::fix::outcome::Treatment>,
+    #[serde(skip)]
+    pub(crate) audits: Audits,
 }
 
 impl Report {
@@ -174,6 +178,17 @@ impl Report {
         for diagnostic in &mut self.static_findings {
             hide(&mut diagnostic.path);
             hide(&mut diagnostic.message);
+        }
+        if let Some(fixes) = &mut self.fixes {
+            for repair in &mut fixes.repairs {
+                hide(&mut repair.message);
+                repair.reason.iter_mut().for_each(hide);
+            }
+            for left in &mut fixes.left {
+                hide(&mut left.reason);
+                left.pages.iter_mut().for_each(hide);
+            }
+            hide(&mut fixes.diff);
         }
     }
 

@@ -13,7 +13,18 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let contents = contents.as_ref();
+    replace_now(path, contents.as_ref())
+}
+
+pub fn replace_while_blocked(
+    _blocked: &RwLockWriteGuard<'static, ()>,
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    replace_now(path, contents.as_ref())
+}
+
+fn replace_now(path: &Path, contents: &[u8]) -> io::Result<()> {
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == ErrorKind::NotFound => return create(path, contents),

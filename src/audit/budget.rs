@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::config::{Budgets, CATEGORIES, FormFactor, METRICS, Regression, Scope, WebConfig};
-use super::lighthouse::{Measurement, median};
+use super::lighthouse::{Hints, Measurement, median};
 use super::pages::PathGlobs;
 use super::problem::Problem;
 use super::static_audit::human_bytes;
@@ -65,6 +65,8 @@ pub(crate) struct TargetResult {
     pub(crate) problems: Vec<Problem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) measured_again: Option<MeasuredAgain>,
+    #[serde(default, skip_serializing_if = "Hints::is_empty")]
+    pub(crate) hints: Hints,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
