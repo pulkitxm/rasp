@@ -89,3 +89,52 @@ fn lint_fix_leaves_a_file_saved_while_it_was_being_linted() {
         );
     }
 }
+
+#[test]
+fn clippy_fixes_leave_a_file_saved_while_cargo_was_running() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let path = root.join("src/lib.rs");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("Cargo.lock"), "version = 4\n").unwrap();
+    let place = r#""file_name":"src/lib.rs","byte_start":7,"byte_end":8,"line_start":1,"line_end":1,"column_start":8,"column_end":9,"is_primary":true,"text":[{"text":"pub fn a() {}","highlight_start":8,"highlight_end":9}],"label":null,"expansion":null"#;
+    let report = format!(
+        r#"{{"reason":"compiler-message","package_id":"demo","message":{{"message":"name","code":{{"code":"clippy::name","explanation":null}},"level":"warning","spans":[{{{place},"suggested_replacement":null,"suggestion_applicability":null}}],"children":[{{"message":"rename","code":null,"level":"help","spans":[{{{place},"suggested_replacement":"b","suggestion_applicability":"MachineApplicable"}}],"children":[],"rendered":null}}],"rendered":"name"}}}}"#
+    );
+    for (save, expected) in [
+        ("", "pub fn b() {}\n"),
+        (
+            "[ -e \"$0.ran\" ] || printf '// saved\\npub fn a() {}\\n' > src/lib.rs\n: > \"$0.ran\"",
+            "// saved\npub fn a() {}\n",
+        ),
+    ] {
+        std::fs::write(&path, "pub fn a() {}\n").unwrap();
+        let cargo = tool(
+            tools.path(),
+            "cargo",
+            &format!(
+                "case \"$1\" in\nlocate-project) echo '{}';;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi;;\nesac",
+                root.join("Cargo.toml").display()
+            ),
+        );
+        let output = rasp(&root, &["lint", "--fix"], "RASP_CARGO", &cargo);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            expected,
+            "{}",
+            text(&output)
+        );
+        assert_eq!(
+            text(&output).contains("the file changed while rasp was running"),
+            !save.is_empty(),
+            "{}",
+            text(&output)
+        );
+    }
+}
