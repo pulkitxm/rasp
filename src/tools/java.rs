@@ -699,8 +699,11 @@ fn killed(output: &Output) -> Option<Crashed> {
         .then_some(Crashed("a signal that stopped it"))
 }
 
-fn is_whole(stdout: &str) -> bool {
-    stdout.ends_with('\n')
+fn is_whole(output: &Output, stdout: &str) -> bool {
+    let is_explained =
+        output.status.success() || stdout.lines().any(|line| line.starts_with("[ERROR] "));
+    is_explained
+        && stdout.ends_with('\n')
         && stdout.lines().count() > 1
         && stdout
             .lines()
@@ -758,7 +761,7 @@ fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<Str
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    if is_whole(&stdout) {
+    if is_whole(&output, &stdout) {
         return Ok(None);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -882,7 +885,7 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = is_whole(&stdout);
+    let finished = is_whole(&output, &stdout);
     if stopped.is_none()
         && let Some(crash) = crashed(&stderr)
     {

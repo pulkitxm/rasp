@@ -139,9 +139,9 @@ struct Entered {
 
 impl Entered {
     fn check(&mut self, seen: &mut Seen) -> Option<ignore::Error> {
-        if !matches!(seen.what, What::File(Kind::File)) {
+        let What::File(kind) = &mut seen.what else {
             return None;
-        }
+        };
         let folder = seen.path.parent()?;
         let mut denied = None;
         if self.folder != folder {
@@ -154,7 +154,7 @@ impl Entered {
             self.is_locked = denied.is_some();
         }
         if self.is_locked {
-            seen.what = What::File(Kind::Unknown);
+            *kind = Kind::Unknown;
         }
         denied.map(|error| ignore::Error::WithPath {
             path: self.folder.clone(),
