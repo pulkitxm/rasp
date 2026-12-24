@@ -1,5 +1,6 @@
 ---
 import {
+  cacheOf,
   commands,
   describeCase,
   duration,
@@ -75,7 +76,7 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
                     </td>
                     <td>{toolName(row.tool)}</td>
                     <td>{scopeNames[row.scope]}</td>
-                    <td>{row.cache}</td>
+                    <td>{cacheOf(row)}</td>
                     <td>{duration(row.rasp_ms)}</td>
                     <td>{duration(row.tool_ms)}</td>
                     <td>{speed(row.speedup)}</td>
@@ -186,15 +187,18 @@ const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=
               For fmt and lint of one language both tools get the same list of
               files. A list that makes any tool take more than{" "}
               {runner.target_s} s per run, or that is too long for a command
-              line, is thinned evenly for every tool alike until it fits; "Files
+              line, is thinned evenly for every tool alike until it fits or
+              start-up is most of the time; "Files
               used" shows the median of what was left. Shorter lists favour rasp
               against tools that start Node, Python, Ruby or Java, because
-              start-up is then most of their time.
+              start-up is then most of their time. A long list cut to fewer than
+              ten files is left out.
             </li>
             <li>
               spell, grep, files, loc and deadcode take no list: each tool walks
               the repository by its own rules, so they do not read exactly the
-              same files.
+              same files. A repository where rasp and typos report numbers of
+              typos more than 2% apart is left out.
             </li>
             <li>
               One file is the file of median size, one package the workspace

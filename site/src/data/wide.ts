@@ -5,6 +5,7 @@ type Row = {
   case: string;
   tool: string;
   cache: string;
+  tool_cache: string;
   repos: number;
   runs: number;
   files: number | null;
@@ -68,6 +69,11 @@ type Runner = {
 };
 
 export const runners = data.runners as Runner[];
+
+export const cacheOf = (row: Row) =>
+  row.cache === "warm" && row.tool_cache === "none"
+    ? "warm, the tool has none"
+    : row.cache;
 
 const subjects: Record<string, string> = {
   prettier: "the files prettier checks",
