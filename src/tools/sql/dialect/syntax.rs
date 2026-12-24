@@ -124,6 +124,7 @@ const SIGNS: &[Sign] = &[
     ("LOCK TABLES", &[(Mysql, 5)]),
     ("ON DUPLICATE KEY", &[(Mysql, 6)]),
     ("DELIMITER", &[(Mysql, 4)]),
+    ("DELIMITER X", &[(Mysql, 4)]),
     ("UNIQUE KEY", &[(Mysql, 3)]),
     ("MODIFY COLUMN", &[(Mysql, 3), (Clickhouse, 2)]),
     ("CHANGE COLUMN", &[(Mysql, 3), (Hive, 1)]),
@@ -602,6 +603,13 @@ impl Tokens {
                     || (word.eq_ignore_ascii_case("delimiter") && !sets_a_sign());
                 if !is_part_of_a_statement {
                     words.push(word);
+                }
+                let line = after.lines().next().unwrap_or_default().trim();
+                if starts_a_line
+                    && word.eq_ignore_ascii_case("delimiter")
+                    && ["//", "$$"].contains(&line)
+                {
+                    words.push("X");
                 }
                 end
             } else if let Some(sign) = ["::", "@>"].iter().find(|sign| rest.starts_with(**sign)) {

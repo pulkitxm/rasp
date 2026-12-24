@@ -16,7 +16,7 @@ use sqruff_lib_core::parser::segments::Tables;
 use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::cover::{self, Covers, Unread};
-use super::dialect::{self, Choice, Guess};
+use super::dialect::{self, Choice, Guess, Sign};
 use super::engine::{self, Fixer};
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
@@ -263,7 +263,9 @@ const MOST_KNOWN: usize = 64;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 
-static PLAIN: Mutex<BTreeMap<(DialectKind, bool), Plain>> = Mutex::new(BTreeMap::new());
+type PlainOf = (DialectKind, bool, Option<DialectKind>);
+
+static PLAIN: Mutex<BTreeMap<PlainOf, Plain>> = Mutex::new(BTreeMap::new());
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
@@ -514,15 +516,15 @@ impl Setup {
         }
     }
 
-    pub(super) fn plain(dialect: DialectKind, only_the_parser_chose: bool) -> Option<Arc<Self>> {
+    pub(super) fn plain(choice: &Choice) -> Option<Arc<Self>> {
+        let of = (choice.dialect, choice.sign == Sign::Parser, choice.shown);
         let plain = {
             let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(known.entry((dialect, only_the_parser_chose)).or_default())
+            Arc::clone(known.entry(of).or_default())
         };
         plain
             .get_or_init(|| {
-                let choice = Choice::plain(dialect, only_the_parser_chose);
-                let settings = config::guess(Settings::new(), &choice);
+                let settings = config::guess(Settings::new(), choice);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -633,15 +635,15 @@ impl Setup {
     fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
         let mut read = self.parsed(tables, path, text)?;
         let problem = read.file.tree.as_ref().and_then(|tree| {
-            let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
             if config::has_no_dialect(&self.config) {
+                let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
                 dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH)
             } else if config::is_guess(&self.config) {
                 let guess = Guess {
                     dialect: self.config.dialect_kind(),
                     only_the_parser_chose: config::only_the_parser_chose(&self.config),
                     shown: config::shown(&self.config),
-                    has_no_comments_with_a_hash: has_no_comments,
+                    hash: config::hash(&self.config),
                     reads_more: self.reads_more,
                 };
                 dialect::misread(guess, tree)

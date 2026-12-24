@@ -302,24 +302,36 @@ const WITHOUT_ESCAPES: &[DialectKind] = &[
 ];
 
 pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
-    let escaped = [&b"\\'"[..], b"\\\""];
-    if !escaped
-        .iter()
-        .any(|escaped| memchr::memmem::find(text.as_bytes(), escaped).is_some())
-    {
-        return false;
-    }
     let own = Syntax::new(dialect, false);
     let flipped = Syntax {
         escapes: !own.escapes,
         ..own
     };
+    ends_strings_elsewhere(text, own, flipped) || with_other_strings(text, dialect).next().is_some()
+}
+
+pub(super) fn with_other_strings(
+    text: &str,
+    dialect: DialectKind,
+) -> impl Iterator<Item = DialectKind> {
+    let own = Syntax::new(dialect, false);
     let others = if own.escapes {
         WITHOUT_ESCAPES
     } else {
         WITH_ESCAPES
     };
-    let others = others.iter().map(|other| Syntax::new(*other, false));
+    let mut others = others.iter().copied();
+    std::iter::from_fn(move || {
+        others.find(|other| ends_strings_elsewhere(text, own, Syntax::new(*other, false)))
+    })
+}
+
+fn ends_strings_elsewhere(text: &str, own: Syntax, other: Syntax) -> bool {
+    let escaped = [&b"\\'"[..], b"\\\""];
+    let is_there = |escaped: &&[u8]| memchr::memmem::find(text.as_bytes(), escaped).is_some();
+    if !escaped.iter().any(is_there) || !is_whole(text, other) {
+        return false;
+    }
     let strings = |syntax: Syntax| {
         Lexer::new(text, syntax)
             .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
@@ -331,13 +343,22 @@ pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -
             .binary_search_by_key(&start, |known| known.0)
             .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
     };
-    std::iter::once(flipped)
-        .chain(others)
-        .any(|other| is_whole(text, other) && strings(other).any(ends_elsewhere))
+    strings(other).any(ends_elsewhere)
+}
+
+pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
+    is_whole(text, Syntax::new(dialect, false))
+}
+
+pub(super) fn has_a_stray_backslash(text: &str, dialect: DialectKind) -> bool {
+    Lexer::new(text, Syntax::new(dialect, false)).any(|token| token.text.starts_with('\\'))
 }
 
 fn is_whole(text: &str, syntax: Syntax) -> bool {
-    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
+    let is_quote = |at: usize| {
+        let rest = text.get(at..).unwrap_or_default();
+        rest.trim_start_matches('\\').starts_with(['\'', '"'])
+    };
     Lexer::new(text, syntax).all(|token| {
         let is_stray = token.text.starts_with('\\');
         if syntax.escapes {

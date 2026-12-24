@@ -23,7 +23,7 @@ mod tests;
 mod text;
 
 pub(super) use self::hash::hides_an_operator;
-pub(super) use self::misread::{Guess, misread};
+pub(super) use self::misread::{Guess, Hash, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
@@ -83,10 +83,17 @@ impl Choice {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Known {
+    Settled,
+    Named,
+    OfTheProject,
+    Nothing,
+}
+
 #[derive(Debug)]
 pub(super) struct Signs {
-    names_a_database: bool,
-    is_of_a_project: bool,
+    known: Known,
     shows_mysql: bool,
     drivers: Vec<DialectKind>,
     shown: Option<DialectKind>,
@@ -96,8 +103,7 @@ pub(super) struct Signs {
 impl Signs {
     pub(super) const fn none() -> Self {
         Self {
-            names_a_database: false,
-            is_of_a_project: true,
+            known: Known::OfTheProject,
             shows_mysql: false,
             drivers: Vec::new(),
             shown: None,
@@ -210,8 +216,8 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     drop(run().tried.insert(file.to_path_buf(), choice));
 }
 
-pub(super) fn remembered(file: &Path) -> Option<DialectKind> {
-    run().chosen.get(file).map(|choice| choice.dialect)
+pub(super) fn remembered(file: &Path) -> Option<Choice> {
+    run().chosen.get(file).cloned()
 }
 
 pub(crate) fn take_note() -> Option<String> {
@@ -512,7 +518,7 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
     let signs = files.par_iter().map(|(name, file)| {
         let settings = settings.get(&file.parent()).and_then(Option::as_ref);
         let is_set = settings.is_none_or(config::sets_dialect);
-        let choices = (!is_set).then(|| choices(file, ""));
+        let choices = (!is_set).then(|| (choices(file, ""), near_a_file(file)));
         format!("{name} {} {choices:?}\n", is_postgres_of_sqlc(file))
     });
     let signs: String = signs.collect();
@@ -526,8 +532,16 @@ pub(crate) fn signs_of(folder: &Path, files: &[String], dialect: Option<&str>) -
 pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
     let shown = signs
         .shown
-        .filter(|_| signs.names_a_database && !signs.shows_mysql);
+        .filter(|_| matches!(signs.known, Known::Settled | Known::Named) && !signs.shows_mysql);
     shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+}
+
+pub(super) const fn is_settled(signs: &Signs) -> bool {
+    matches!(signs.known, Known::Settled)
+}
+
+pub(super) const fn shows_mysql(signs: &Signs) -> bool {
+    signs.shows_mysql
 }
 
 pub(super) fn may_be_postgres(signs: &Signs) -> bool {
@@ -567,7 +581,7 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     };
     let common = COMMON
         .iter()
-        .filter(move |dialect| !signs.is_of_a_project && may_be(dialect));
+        .filter(move |dialect| signs.known == Known::Nothing && may_be(dialect));
     kin.map(because(Sign::Syntax))
         .chain(common.map(because(Sign::Parser)))
         .filter(move |choice| !is_tried(&choice.dialect) && seen.insert(choice.dialect))
@@ -589,11 +603,7 @@ fn has_slash_comments(text: &str) -> bool {
         })
 }
 
-pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
-    let mut seen: BTreeSet<_> = signs.choices.iter().map(|choice| choice.dialect).collect();
-    if has_slash_comments(text) {
-        _ = seen.insert(DialectKind::Duckdb);
-    }
+fn near_a_file(file: &Path) -> Vec<DialectKind> {
     let (_, project) = place(file);
     if project.evidence().any(|found| !found.is_empty()) {
         return Vec::new();
@@ -604,7 +614,18 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
         votes.sort_by_key(|(_, files)| std::cmp::Reverse(**files));
         votes.into_iter().map(|(dialect, _)| *dialect)
     });
-    near.filter(|dialect| NEAR.contains(dialect) && seen.insert(*dialect))
+    let mut seen = BTreeSet::new();
+    near.filter(|dialect| seen.insert(*dialect)).collect()
+}
+
+pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
+    let mut seen: BTreeSet<_> = signs.choices.iter().map(|choice| choice.dialect).collect();
+    if has_slash_comments(text) {
+        _ = seen.insert(DialectKind::Duckdb);
+    }
+    near_a_file(file)
+        .into_iter()
+        .filter(|dialect| NEAR.contains(dialect) && seen.insert(*dialect))
         .map(|dialect| Choice {
             dialect,
             sign: Sign::Syntax,
@@ -630,8 +651,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         let choice = project.because(evidence);
         if evidence.rank.settles() {
             return Signs {
-                names_a_database: true,
-                is_of_a_project: true,
+                known: Known::Settled,
                 shows_mysql: false,
                 drivers: Vec::new(),
                 shown: choice.shown,
@@ -661,7 +681,10 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let Scores { clear, all } = syntax::dialects(text);
     let mut near = project.folders.iter().take(2);
     let around = near.find_map(|folder| neighbours(&folder.votes, clear));
-    let around = around.filter(|around| named.is_none_or(|named| are_kin(named, *around)));
+    let (around, around_a_name) = match (around, named) {
+        (Some(around), Some(named)) if !are_kin(named, around) => (None, Some(around)),
+        _ => (around, None),
+    };
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
     let shown = named.or(around).or(of_the_project);
@@ -684,6 +707,7 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     };
     choices.extend(clear.map(syntax));
     choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
+    choices.extend(around_a_name.map(|dialect| of(dialect, Sign::Parser, AROUND)));
     choices.extend(nearest);
     let of_known = all
         .iter()
@@ -701,8 +725,13 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
         choice.shown = shown;
     }
     Signs {
-        names_a_database,
-        is_of_a_project: known.is_some(),
+        known: if names_a_database {
+            Known::Named
+        } else if known.is_some() {
+            Known::OfTheProject
+        } else {
+            Known::Nothing
+        },
         shows_mysql,
         drivers,
         shown,

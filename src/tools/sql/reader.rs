@@ -67,7 +67,35 @@ impl<T> Attempts<'_, T> {
 
     fn is_certain(&self, dialect: DialectKind) -> bool {
         let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
-        !lexer::has_strings_of_another_dialect(text, dialect)
+        !lexer::with_other_strings(text, dialect).any(|other| {
+            !lexer::has_only_whole_strings(text, dialect)
+                || lexer::has_a_stray_backslash(text, other)
+                || self.can_be_read_as(other, text)
+        })
+    }
+
+    fn can_be_read_as(&self, dialect: DialectKind, text: &str) -> bool {
+        let choice = Choice::plain(dialect, false);
+        let parses = |setup: &Setup| setup.parses(self.reader.path, text);
+        if Setup::plain(&choice).is_some_and(|setup| parses(&setup)) {
+            return true;
+        }
+        let more = config::read_more(config::guess(Settings::new(), &choice));
+        Setup::of(more, text, Use::Lint).is_ok_and(|setup| parses(&setup))
+    }
+
+    fn dialect_of(&self, choice: Option<&Choice>) -> Option<DialectKind> {
+        let as_ansi = self.is_a_guess.then_some(DialectKind::Ansi);
+        choice.map(|choice| choice.dialect).or(as_ansi)
+    }
+
+    fn is_certain_with_covers(&self, choice: Option<&Choice>) -> bool {
+        let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+        let is_settled = choice.is_some() && dialect::is_settled(self.signs);
+        is_settled
+            || self
+                .dialect_of(choice)
+                .is_none_or(|dialect| !lexer::has_strings_of_another_dialect(text, dialect))
     }
 
     fn settings_for(&self, choice: Option<&Choice>) -> Settings {
@@ -84,11 +112,18 @@ impl<T> Attempts<'_, T> {
 
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
         let settings = config::read_more(self.settings_for(choice));
+        let dialect = self.dialect_of(choice);
+        if dialect.is_some_and(|dialect| !self.is_certain(dialect)) {
+            return Ok(None);
+        }
         self.read_further(choice, settings, |_, _| true)
     }
 
     fn read_with_covers(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
         let settings = config::with_covers(self.settings_for(choice));
+        if !self.is_certain_with_covers(choice) {
+            return Ok(None);
+        }
         self.read_further(choice, settings, Setup::has_covers)
     }
 
@@ -104,10 +139,7 @@ impl<T> Attempts<'_, T> {
             used_for,
             ..
         } = *self.reader;
-        let as_ansi = self.is_a_guess.then_some(DialectKind::Ansi);
-        let dialect = choice.map(|choice| choice.dialect).or(as_ansi);
-        let is_uncertain = dialect.is_some_and(|dialect| !self.is_certain(dialect));
-        if is_uncertain || self.reader.is_too_large_as_a_whole() {
+        if self.reader.is_too_large_as_a_whole() {
             return Ok(None);
         }
         let settings = with_parameters(path, text, &settings).unwrap_or(settings);
@@ -342,7 +374,7 @@ impl Reader<'_> {
                 )
                 .ok()
             } else {
-                Setup::plain(choice.dialect, choice.sign == Sign::Parser)
+                Setup::plain(choice)
             };
             setup.is_some_and(|setup| {
                 let statement = pieces::statement_at(self.text, setup.syntax(), line);

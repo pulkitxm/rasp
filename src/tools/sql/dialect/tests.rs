@@ -433,7 +433,7 @@ fn each_extension_of_a_database_is_no_slip() {
             let setup = Setup::of(guess(Settings::new(), &choice), text, Use::Lint).unwrap();
             setup.reads(Path::new("a.sql"), text)
         };
-        let ansi = Setup::plain(DialectKind::Ansi, false).unwrap();
+        let ansi = Setup::plain(&Choice::plain(DialectKind::Ansi, false)).unwrap();
         assert!(!ansi.reads(Path::new("a.sql"), text), "{extension}: {text}");
         assert!(COMMON.iter().any(reads), "{extension}: {text}");
     }

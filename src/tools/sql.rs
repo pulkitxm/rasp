@@ -78,9 +78,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
     let mut settings = settings(path)?;
     if !config::sets_dialect(&settings)
-        && let Some(dialect) = dialect::remembered(path)
+        && let Some(choice) = dialect::remembered(path)
     {
-        settings = config::choose_dialect(settings, dialect);
+        settings = config::choose_dialect(settings, choice.dialect);
     }
     settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
@@ -385,7 +385,8 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
         reason: format!("it {reason}"),
     }));
     let misfires = |rule: &str| {
-        chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
+        let chosen = chosen.as_ref();
+        chosen.is_some_and(|choice| config::misfires(rule, choice, &settings, &text))
     };
     linted.found.extend(result.unread.iter().map(|part| {
         let place = (part.line, part.column);

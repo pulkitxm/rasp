@@ -3153,3 +3153,120 @@ fn a_name_in_the_sql_does_not_speak_against_the_project() {
     let dir = project(&[("package.json", PG), ("db/a.sql", mergetree)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
 }
+
+#[test]
+fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
+    let mysql = "CREATE TABLE `t` (`a` VARCHAR(9) NOT NULL DEFAULT 'it\\'s') ENGINE = InnoDB;\n-- don't drop\nSELECT 1;\n";
+    let postgres = "SELECT a::text FROM t WHERE b = 'C:\\';\n-- it's\n";
+    let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
+    let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
+    let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    for files in [
+        &[
+            ("prisma/schema.prisma", schema),
+            ("prisma/migrations/1_a/migration.sql", mysql),
+        ][..],
+        &[("db/a.sql", mysql)],
+        &[("package.json", MYSQL2), ("db/a.sql", mysql)],
+        &[("db/a.sql", &dump)],
+        &[("postgres/a.sql", postgres)],
+        &[("db/a.sql", replaced)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+        let before = contents(dir.path());
+        assert!(rasp(dir.path(), &["fmt"]).status.success(), "{files:?}");
+        let strings = |text: &str| text.matches('\'').count();
+        let count = |texts: &[String]| texts.iter().map(|text| strings(text)).sum::<usize>();
+        assert_eq!(count(&contents(dir.path())), count(&before), "{files:?}");
+    }
+}
+
+fn contents(root: &Path) -> Vec<String> {
+    let files = [
+        "prisma/migrations/1_a/migration.sql",
+        "db/a.sql",
+        "postgres/a.sql",
+    ];
+    let files = files.iter();
+    files
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+        .collect()
+}
+
+#[test]
+fn clear_signs_of_mysql_let_an_unclear_hash_start_a_comment() {
+    let duplicate = "INSERT INTO t (a) VALUES (1) #- note\nON DUPLICATE KEY UPDATE a = 2;\n";
+    let mariadb = "SELECT a #- note\nFROM t;\nALTER TABLE t DROP COLUMN IF EXISTS b;\n";
+    for files in [
+        &[("package.json", PG), ("db/a.sql", duplicate)][..],
+        &[("postgres/a.sql", duplicate)],
+        &[("package.json", MYSQL2), ("db/a.sql", mariadb)],
+        &[("mysql/a.sql", mariadb)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+}
+
+#[test]
+fn clear_forms_of_another_database_are_read_beside_a_driver() {
+    let delimiter =
+        "DELIMITER //\nCREATE PROCEDURE p()\nBEGIN\n    SELECT 1;\nEND //\nDELIMITER ;\n";
+    for (manifest, text) in [
+        (PG, delimiter),
+        (PG, "SELECT a FROM `t` LIMIT 1, 2;\n"),
+        (
+            PG,
+            "ALTER TABLE `t` ADD COLUMN `a` int(11) NOT NULL AFTER `b`;\n",
+        ),
+        (
+            PG,
+            "CREATE TABLE `t` (`a` int(11), UNIQUE KEY `k` (`a`));\n",
+        ),
+        (
+            MYSQL2,
+            "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO NOTHING;\n",
+        ),
+        (MYSQL2, "CREATE TYPE a AS ENUM ('b', 'c');\n"),
+    ] {
+        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn the_files_around_a_file_speak_against_the_name_of_a_folder_only_with_proof() {
+    let around = "CREATE TABLE t (a int) USING PARQUET;\n";
+    let view = "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1 AS `not null`;\n";
+    let around: Vec<_> = (0..5)
+        .map(|at| (format!("postgres/{at}.sql"), around))
+        .collect();
+    let mut files: Vec<_> = around
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    files.push(("postgres/view.sql", view));
+    files.push(("postgres/broken.sql", "SELECT a FROM t WHERE x = = 1;\n"));
+    let dir = project(&files);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("broken.sql"), "{found:?}");
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_is_dropped_when_a_vote_of_a_neighbour_changes() {
+    let task = "[tasks.ci]\nstep = \"lint\"\nargs = [\"a\"]\ninputs = [\"a/**\"]\n";
+    let dir = project(&[
+        ("rasp.toml", task),
+        ("a/x.sql", "DROP ACCESS METHOD m;\n"),
+        ("b/m.sql", "INSERT IGNORE INTO t (a) VALUES (1);\n"),
+        ("b/p.sql", "SELECT a::text, '{}'::jsonb FROM t;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "ci"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    assert!(stdout(&run()).contains("cached"));
+    write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
+    assert!(!run().status.success());
+}

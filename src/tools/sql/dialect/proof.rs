@@ -5,6 +5,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
+use super::Choice;
 
 pub(super) const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
@@ -58,6 +59,11 @@ pub(super) const EXTENSIONS: &[&str] = &[
     "ILIKE",
     "LAMBDA",
     "RETURNING",
+    "ON CONFLICT",
+    "CREATE TYPE x AS ENUM (",
+    "UNIQUE KEY x",
+    "AFTER x",
+    "LIMIT 0 , 0",
     "REINDEX",
     "VACUUM",
     "CALL",
@@ -104,7 +110,7 @@ pub(super) fn is_of_a_database(tree: &ErasedSegment) -> bool {
 }
 
 fn is_standard(text: &str) -> bool {
-    let ansi = Setup::plain(DialectKind::Ansi, false);
+    let ansi = Setup::plain(&Choice::plain(DialectKind::Ansi, false));
     ansi.is_some_and(|ansi| ansi.reads(Path::new("standard.sql"), text))
 }
 
