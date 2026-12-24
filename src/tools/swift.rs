@@ -171,7 +171,10 @@ fn format_code(path: &Path, text: &str) -> Result<String> {
 
 fn failure(stderr: &[u8]) -> String {
     let stderr = String::from_utf8_lossy(stderr);
-    let message = super::message::message(&stderr);
+    with_hint(super::message::message(&stderr), &stderr)
+}
+
+fn with_hint(message: String, stderr: &str) -> String {
     if stderr.contains("sourcekitdInProc") {
         format!(
             "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
@@ -367,7 +370,10 @@ fn crash(mut output: Output) -> String {
         .collect::<Vec<_>>()
         .join("\n")
         .into_bytes();
-    super::reason(&output)
+    with_hint(
+        super::reason(&output),
+        &String::from_utf8_lossy(&output.stderr),
+    )
 }
 
 fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Found>> {
@@ -407,13 +413,26 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
 mod tests {
     use std::path::Path;
 
-    use super::findings;
+    use super::{crash, findings};
 
     const WHITESPACE_ONLY_AND_TODO: &str = r#"[
   {"character": null, "file": "blank.swift", "line": 1, "reason": "Files should not contain leading whitespace", "rule_id": "leading_whitespace", "severity": "Warning", "type": "Leading Whitespace"},
   {"character": null, "file": "blank.swift", "line": null, "reason": "Limit vertical whitespace to a single empty line; currently 2", "rule_id": "vertical_whitespace", "severity": "Warning", "type": "Vertical Whitespace"},
   {"character": 4, "file": "a.swift", "line": 1, "reason": "TODOs should be resolved (a)", "rule_id": "todo", "severity": "Warning", "type": "Todo"}
 ]"#;
+
+    #[test]
+    fn a_crash_without_sourcekit_says_what_to_install() {
+        let output = std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: Vec::new(),
+            stderr: b"warning: old rule\nFatal error: Loading sourcekitdInProc.dll failed\n"
+                .to_vec(),
+        };
+        let message = crash(output);
+        assert!(message.starts_with("Fatal error: Loading"), "{message}");
+        assert!(message.contains("install Swift from"), "{message}");
+    }
 
     #[test]
     fn a_violation_without_a_line_is_file_level_and_keeps_the_rest() {

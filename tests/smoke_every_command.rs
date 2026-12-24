@@ -10,6 +10,7 @@ mod sandbox;
 mod skip;
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::process::Stdio;
 
 use languages::{LANGUAGES, Language, Level};
@@ -182,7 +183,8 @@ fn missing_tool(language: &Language, runs: &[&Run]) -> bool {
         .flat_map(|run| run.stderr.lines().chain(run.stdout.lines()))
         .find(|line| {
             (line.contains(" is not installed, so ") && line.contains(" were not "))
-                || (cfg!(windows) && line.contains("Loading sourcekitdInProc.dll failed"))
+                || (cfg!(windows)
+                    && line.contains("install Swift from https://www.swift.org/install"))
         });
     let Some(line) = missing else {
         return false;
@@ -190,7 +192,12 @@ fn missing_tool(language: &Language, runs: &[&Run]) -> bool {
     for run in runs {
         assert!(!run.stdout.contains("no problems"), "{run}");
     }
-    if !(cfg!(windows) && language.name == "swift") {
+    if cfg!(windows) && language.name == "swift" {
+        drop(writeln!(
+            std::io::stderr(),
+            "SKIPPED the Swift comparison on Windows: {line}"
+        ));
+    } else {
         skip::skip(line);
     }
     true
@@ -323,6 +330,10 @@ fn a_broken_file_is_never_clean(language: &Language) {
         args.push(".");
         let run = with_toolchain(&repo, &args);
         if missing_tool(language, &[&run]) {
+            _ = args.pop();
+            args.push(broken.named);
+            let named = with_toolchain(&repo, &args);
+            assert_eq!(named.code, Some(2), "{named}");
             continue;
         }
         assert!(
