@@ -306,8 +306,8 @@ rasp ci --record`}</code></pre>
   <p>In the workflow:</p>
   <pre data-title=".github/workflows/rasp.yml"><code>{trustStep}</code></pre>
   <p>
-    <strong>Decide whether you trust it first.</strong> GitHub can tell who wrote
-    the status, not whether the tests ran. Everyone who may write to the
+    <strong>Decide whether you trust it first.</strong> GitHub can tell who
+    wrote the status, not whether the tests ran. Everyone who may write to the
     repository can record a pass without running anything, and a pass is only as
     good as the machine it comes from: its system, its tool versions, its
     leftover files. Use this where you trust those people anyway, list them in{" "}
@@ -318,8 +318,8 @@ rasp ci --record`}</code></pre>
     <li>
       rasp records only a pass of the whole <code>ci</code> pipeline on a commit
       without other changes in the work tree, never one of <code>--job</code> or{" "}
-      <code>--affected</code>. A failure on the same commit takes an earlier pass
-      back.
+      <code>--affected</code>. A failure on the same commit takes an earlier
+      pass back.
     </li>
     <li>
       The files (the git tree), the pipeline and the rasp version must match.{" "}
@@ -334,8 +334,8 @@ rasp ci --record`}</code></pre>
     </li>
     <li>
       Set <code>RASP_GITHUB_TOKEN</code>, <code>GITHUB_TOKEN</code> or{" "}
-      <code>GH_TOKEN</code>. Without a token the run still counts, it is just not
-      recorded.
+      <code>GH_TOKEN</code>. Without a token the run still counts, it is just
+      not recorded.
     </li>
     <li>
       When the status cannot be read, or anything in it does not fit, the action
@@ -345,9 +345,9 @@ rasp ci --record`}</code></pre>
   <p>
     The job itself still starts, checks out and installs rasp. What you save is
     the time of the pipeline. To skip steps of your own job, run the action with{" "}
-    <code>run: false</code> and test its output{" "}
-    <code>passed-locally</code>, or call <code>rasp ci verify</code>, which exits
-    0 when there is a matching pass.
+    <code>run: false</code> and test its output <code>passed-locally</code>, or
+    call <code>rasp ci verify</code>, which exits 0 when there is a matching
+    pass.
   </p>
 
   <h2>Limits</h2>
