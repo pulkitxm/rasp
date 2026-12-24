@@ -54,6 +54,27 @@ impl Wires {
 }
 
 fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
+    loop {
+        let (frame, head, was_mended) = framed(input)?;
+        return match Message::read(&mut frame.as_slice()) {
+            Ok(message) => Ok(message.map(|message| match message {
+                Message::Notification(note) if was_mended => {
+                    Message::Notification(without_halves(note))
+                }
+                other => other,
+            })),
+            Err(_) if frame.get(head..).is_some_and(asks_nothing) => continue,
+            Err(error) => Err(error),
+        };
+    }
+}
+
+fn asks_nothing(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .is_ok_and(|message| message.is_object() && message.get("method").is_none())
+}
+
+fn framed(input: &mut impl BufRead) -> io::Result<(Vec<u8>, usize, bool)> {
     let mut frame = Vec::new();
     let mut size = 0;
     loop {
@@ -74,18 +95,16 @@ fn next(input: &mut impl BufRead) -> io::Result<Option<Message>> {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     let was_mended = frame.get_mut(head..).is_some_and(mend);
-    let message = Message::read(&mut frame.as_slice())?;
-    Ok(message.map(|message| match message {
-        Message::Notification(note) if was_mended => Message::Notification(without_halves(note)),
-        other => other,
-    }))
+    Ok((frame, head, was_mended))
 }
 
 fn without_halves(mut note: Notification) -> Notification {
     if note.method == "textDocument/didChange"
         && let Some(changes) = note.params.get_mut("contentChanges")
         && let Some(list) = changes.as_array()
-        && list.iter().any(|change| change.get("range").is_some())
+        && list
+            .iter()
+            .any(|change| change.get("range").is_some_and(Value::is_object))
     {
         *changes = Value::from("half a character");
     }

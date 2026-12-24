@@ -243,17 +243,24 @@ fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
 #[test]
 fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
     let dir = messy_repo();
-    for (name, text, reason) in [
-        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte"),
-        (
-            "b.js",
-            b"let a  = '\xe9'\n",
-            "could not be read as UTF-8 text",
-        ),
+    std::fs::write(dir.path().join(".prettierignore"), "gen/\n").unwrap();
+    let latin = &b"let a  = '\xe9'\n"[..];
+    let unread = "could not be read as UTF-8 text";
+    for (name, text, reason, code) in [
+        ("a.js", &b"let a  = '\0'\n"[..], "contains a NUL byte", 2),
+        ("b.js", latin, unread, 2),
+        ("gen/a.js", latin, unread, 0),
     ] {
         for flag in ["--check", "--diff", "-l"] {
             let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
-                .args(["fmt", flag, "--stdin-filepath", name])
+                .args([
+                    "fmt",
+                    flag,
+                    "--log-level",
+                    "error",
+                    "--stdin-filepath",
+                    name,
+                ])
                 .current_dir(dir.path())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -262,9 +269,44 @@ fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
                 .unwrap();
             child.stdin.take().unwrap().write_all(text).unwrap();
             let output = child.wait_with_output().unwrap();
-            assert_eq!(output.status.code(), Some(2), "{flag}: {output:?}");
+            assert_eq!(output.status.code(), Some(code), "{flag}: {output:?}");
             let said = String::from_utf8_lossy(&output.stderr).into_owned();
-            assert!(said.contains(&format!("{name} {reason}")), "{said}");
+            let wanted = format!("error: {name} {reason}");
+            assert_eq!(said.contains(&wanted), code == 2, "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_range_does_not_mix_line_endings_when_the_config_asks_for_windows_ones() {
+    let dir = messy_repo();
+    let config = "root = true\n[*]\nend_of_line = crlf\n";
+    std::fs::write(dir.path().join(".editorconfig"), config).unwrap();
+    let args = ["fmt", "--stdin-filepath", "a.js", "--range", "2-2"];
+    let output = rasp(dir.path(), &args, Some(MESSY));
+    let updated = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(updated, "let a  =  1\nlet b = 2;\nlet c  =  3\n");
+}
+
+#[test]
+fn a_range_of_python_takes_whole_lines() {
+    let dir = messy_repo();
+    let line = |at: usize, spaces: &str| format!("x{at}{spaces}= {at}\n");
+    let text: String = (1..=3).map(|at| line(at, "  ")).collect();
+    let marked = format!("\u{feff}{text}");
+    for text in [text.as_str(), text.trim_end(), &marked] {
+        for (first, last) in [(1, 1), (2, 2), (2, 3), (3, 3), (1, 3), (3, 9)] {
+            let range = format!("{first}-{last}");
+            let args = ["fmt", "--stdin-filepath", "a.py", "--range", &range];
+            let output = rasp(dir.path(), &args, Some(text));
+            assert_eq!(output.status.code(), Some(0), "{range}: {output:?}");
+            let updated = String::from_utf8(output.stdout).unwrap();
+            let is_in = |at: usize| (first..=last).contains(&at);
+            let spaces = |at| if is_in(at) { " " } else { "  " };
+            let wanted: String = (1..=3).map(|at| line(at, spaces(at))).collect();
+            let (mark, body) = updated.split_at(updated.find('x').unwrap());
+            assert_eq!(body.trim_end(), wanted.trim_end(), "{range}");
+            assert_eq!(mark.is_empty(), text.starts_with('x'), "{range}");
         }
     }
 }
@@ -307,11 +349,24 @@ fn a_range_keeps_windows_line_endings() {
         ),
         (
             "a.css",
-            ".a{font-size:0}\r\n.b{font-size:0}",
+            ".a{ color:red}\r\n.b{ color:red}",
             "2-2",
-            ".a{font-size:0}\r\n.b {\r\n  font-size: 0;\r\n}\r\n",
+            ".a{ color:red}\r\n.b {\r\n  color: red;\r\n}\r\n",
         ),
         ("a.yaml", "a: 1\r\nb:   2\r\n", "1-1", "a: 1\r\nb:   2\r\n"),
+        ("b.js", "x  = 1\r\n", "1-1", "x = 1;\r\n"),
+        (
+            "c.js",
+            "x = 1;\r\ny = 2;\r\n",
+            "1-2",
+            "x = 1;\r\ny = 2;\r\n",
+        ),
+        (
+            "a.md",
+            "* a\r\n\r\n  x\r\n* b\r\n\r\npara\r\n",
+            "1-1",
+            "- a\r\n\r\n  x\r\n\r\n- b\r\n\r\npara\r\n",
+        ),
     ] {
         let args = ["fmt", "--stdin-filepath", name, "--range", range];
         let output = rasp(dir.path(), &args, Some(text));
