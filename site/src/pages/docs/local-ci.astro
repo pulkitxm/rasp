@@ -203,7 +203,7 @@ jobs:
     <li>
       Actions with a known command, such as{" "}
       <code>golangci/golangci-lint-action</code> or{" "}
-      <code>pre-commit/action</code>, become that command.
+      <code>crate-ci/typos</code>, become that command.
     </li>
   </ul>
 
@@ -357,6 +357,19 @@ rasp ci --record`}</code></pre>
       you know better.
     </li>
     <li>rasp does not start service containers.</li>
+    <li>
+      Time limits such as <code>timeout-minutes</code> are not imported. Stop a
+      job that hangs with Ctrl-C.
+    </li>
+    <li>
+      A command that names a Rust toolchain, such as{" "}
+      <code>cargo +1.80 check</code>, lets rustup download it when it is not
+      installed.
+    </li>
+    <li>
+      <code>rasp ci</code> does not look at the workflow files. After you change
+      one, import again.
+    </li>
     <li>
       The import judges commands by their text. It follows shell scripts,{" "}
       <code>make</code>, <code>just</code>, <code>task</code>,{" "}

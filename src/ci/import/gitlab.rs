@@ -327,7 +327,11 @@ fn rules(job: &Yaml) -> Option<String> {
             condition.as_deref().map_or(Holds::Yes, holds),
             when.as_str(),
         ) {
-            (Holds::Yes, "never") if condition.is_none() => break,
+            (Holds::Yes, "never") if condition.is_none() => {
+                if rule.get("changes").is_none() && rule.get("exists").is_none() {
+                    break;
+                }
+            }
             (Holds::No, _) | (_, "never" | "on_failure" | "delayed") => {}
             (_, "manual") => manual = true,
             (Holds::Yes, _) => return None,

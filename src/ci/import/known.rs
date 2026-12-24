@@ -1597,6 +1597,7 @@ const WRITE_ANYWHERE: &[&str] = &[
     "--fixit",
     "--in-place",
     "--inplace",
+    "--snapshot-update",
     "--unsafe-fixes",
     "--update-goldens",
     "--update-snapshot",

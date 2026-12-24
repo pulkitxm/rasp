@@ -23,6 +23,7 @@ const NAMED_LATE: &str = "changes files whose names are only known while it runs
 const KNOWN_LATE: &str = "runs a script that is only known while it runs";
 const PUBLISHES: &str = "publishes or deploys";
 const SYSTEM: &str = "changes the system, install what it needs yourself";
+const OVERWRITES: &str = "writes a file git ignores, which may be your own";
 const TOOLCHAIN: &str = "changes which toolchain is installed";
 const TOOL: &str = "installs a tool, install it yourself";
 const CLEANS: &str = "throws away what the build has cached";
@@ -1081,7 +1082,14 @@ fn risk_of_writing(target: &str, project: &Project) -> Option<&'static str> {
     if project.may_be_your_settings(target, false) {
         return Some(SETTINGS);
     }
-    project.is_tracked(target).then_some(TRACKED)
+    if project.is_tracked(target) {
+        return Some(TRACKED);
+    }
+    let is_settings = Path::new(target)
+        .extension()
+        .and_then(|ending| ending.to_str())
+        .is_some_and(|ending| SETTINGS_FILES.contains(&ending));
+    (!is_settings && project.may_be_your_data(target)).then_some(OVERWRITES)
 }
 
 fn edits_in_place(name: &str, words: &[String]) -> bool {

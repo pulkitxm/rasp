@@ -8,6 +8,7 @@ use super::{Imported, Origin};
 use crate::ci::settings::{Change, File, comment_lines, leave_at_end, table};
 use crate::config::Config;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
+use crate::pipeline::validate;
 
 #[derive(Debug)]
 pub(super) struct Target {
@@ -154,6 +155,14 @@ impl Target {
             Ok(())
         })?;
         let config = change.config()?;
+        if let Err(why) = validate(&config)
+            && validate(&self.config).is_ok()
+        {
+            bail!(
+                "rasp could not run the {} this import makes ({why:#}); nothing was written",
+                self.file.name
+            );
+        }
         for (name, task) in &imported.tasks {
             if config.tasks.get(name) != Some(task) {
                 bail!(

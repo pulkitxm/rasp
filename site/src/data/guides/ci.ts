@@ -13,6 +13,7 @@ const guide: CommandGuide = {
         {
           list: [
             "It prints the output of a task that fails or has findings. `--verbose` prints all of it.",
+            "One `rasp ci` runs in a project at a time. A second one waits, then takes what it can from the cache.",
             "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
             "A task whose files, environment and `rasp.toml` are the ones it last passed with comes from the cache, also after you commit them.",
           ],
@@ -144,7 +145,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp ci --affected origin/main",
-              text: "In a monorepo, run only what the branch touches.",
+              text: "Narrow tasks with `workspaces` and the built-in steps to what the branch touches. Imported tasks run whole until you give them `workspaces`.",
             },
             {
               command: "rasp ci --record",

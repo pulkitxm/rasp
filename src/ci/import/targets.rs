@@ -14,6 +14,7 @@ struct Target {
     deps: Vec<String>,
     body: Vec<String>,
     needs_arguments: bool,
+    passes_arguments: bool,
 }
 
 impl Target {
@@ -145,7 +146,9 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
         let parts: Option<Vec<&Target>> = (target.body.is_empty() && !target.deps.is_empty())
             .then(|| target.deps.iter().map(|dep| find(dep)).collect())
             .flatten();
-        if let Some(parts) = parts.filter(|_| is_aggregate(&target.name)) {
+        if let Some(parts) =
+            parts.filter(|_| is_aggregate(&target.name) && !target.passes_arguments)
+        {
             let within = within.or(Some(&target.name));
             queue.extend(parts.into_iter().rev().map(|part| (part, within)));
         } else {
@@ -878,11 +881,16 @@ fn just_targets(text: &str) -> Vec<Target> {
             .next()
             .unwrap_or_default()
             .replace("&&", " ");
+        let passes_arguments = deps
+            .split('(')
+            .skip(1)
+            .any(|call| call.split_whitespace().nth(1).is_some());
         let deps = called(&deps);
         targets.push(Target {
             name: name.to_owned(),
             deps,
             needs_arguments,
+            passes_arguments,
             ..Target::default()
         });
         in_recipe = true;
@@ -942,6 +950,7 @@ fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
     };
     let deps = task.get("deps").and_then(serde_yaml_ng::Value::as_sequence);
     for dep in deps.into_iter().flatten() {
+        target.passes_arguments |= dep.get("vars").is_some() || dep.get("for").is_some();
         target
             .deps
             .extend(yaml::scalar(dep).or_else(|| yaml::text(dep, "task")));
@@ -953,6 +962,7 @@ fn task_target(name: String, task: &serde_yaml_ng::Value) -> Target {
     };
     let mut only_calls = Vec::new();
     for command in commands {
+        target.passes_arguments |= command.get("vars").is_some() || command.get("for").is_some();
         if let Some(run) = yaml::scalar(command).or_else(|| yaml::text(command, "cmd")) {
             target.body.push(run);
         } else if let Some(call) = yaml::text(command, "task") {
@@ -1103,6 +1113,7 @@ fn script_target(name: String, run: &str) -> Target {
         deps,
         body,
         needs_arguments: false,
+        passes_arguments: false,
     }
 }
 
