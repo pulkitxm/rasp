@@ -5,7 +5,7 @@ edition = "2024"
 description = "Replaces a file in one step, or leaves it alone"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT"
-rust-version = "1.98"
+rust-version = "1.100"
 keywords = ["atomic", "file", "write"]
 categories = ["filesystem"]
 

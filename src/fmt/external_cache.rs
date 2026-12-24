@@ -158,13 +158,10 @@ fn namespace(
             key.tool(&tools::proto::BUF)?;
             key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
         }
+        #[cfg(feature = "php")]
         Formatter::Mago => {
-            key.tool(&tools::php::MAGO)?;
-            key.ancestors(files, &tools::php::CONFIG_NAMES)?;
+            tools::php_format::format_identity(&mut key, files)?;
             key.ancestors(files, &["composer.json"])?;
-            key.file(root.join("mago.toml"));
-            key.file(root.join("composer.json"));
-            key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;

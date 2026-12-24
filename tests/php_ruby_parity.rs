@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -169,6 +169,190 @@ fn php_matches_mago() {
         );
     }
     assert!(changed > 0, "mago fixed something");
+}
+
+const PHP_TREE: &[(&str, &str)] = &[
+    PHP[1],
+    PHP[2],
+    (
+        "src/crlf.php",
+        "<?php\r\nfunction a($x){return $x;}\r\n// note\r\n$y=[1,2,3];\r\n",
+    ),
+    (
+        "src/page.php",
+        "<html>\n<? if($x): ?>\n  <p><?=$x?></p>\n<? endif ?>\n<?php foreach($a as $b){ echo $b ;} ?>\n</html>\n",
+    ),
+    (
+        "src/chain.php",
+        "<?php\nuse B\\C;use A\\B;\n$x=$query->where('name','=',$name)->orWhere('email','=',$email)->orderBy('created_at','desc')->first();\n$s=<<<EOT\n  Hello {$name}\n  EOT;\n$f=fn(int|null $v):?string=>$v===null?null:(string)$v;\nfinal class K{const A=1;abstract protected static function z(?int $a=null,string ...$r):void;}\n",
+    ),
+    ("extra/lib.php", "<?php\n$a=array(1,2);\n"),
+    ("mixed/gen/out.php", "<?php\n$a=array(1,2);\n"),
+];
+
+type Files = &'static [(&'static str, &'static str)];
+
+const PHP_CONFIGS: &[(&str, Files)] = &[
+    ("no config", &[]),
+    ("an empty config", &[("mago.toml", "")]),
+    (
+        "the PER-CS preset",
+        &[("mago.toml", "[formatter]\npreset = \"per-cs\"\n")],
+    ),
+    (
+        "the Laravel preset with an override",
+        &[(
+            "mago.toml",
+            "[formatter]\npreset = \"laravel\"\nprint-width = 60\n",
+        )],
+    ),
+    (
+        "the Drupal preset for an older PHP",
+        &[(
+            "mago.toml",
+            "php-version = \"8.1\"\n[formatter]\npreset = \"drupal\"\n",
+        )],
+    ),
+    (
+        "tabs and double quotes",
+        &[(
+            "mago.toml",
+            "[formatter]\nuse-tabs = true\nsingle-quote = false\n",
+        )],
+    ),
+    (
+        "a YAML config",
+        &[("mago.yaml", "formatter:\n  tab-width: 3\n")],
+    ),
+    (
+        "a JSON config",
+        &[("mago.json", "{\"formatter\": {\"tab-width\": 6}}\n")],
+    ),
+    (
+        "a dist config",
+        &[("mago.dist.toml", "[formatter]\ntab-width = 2\n")],
+    ),
+    (
+        "a config beside a dist config",
+        &[
+            ("mago.toml", "[formatter]\nprint-width = 50\n"),
+            ("mago.dist.toml", "[formatter]\ntab-width = 2\n"),
+        ],
+    ),
+    (
+        "a config that extends another",
+        &[
+            (
+                "mago.toml",
+                "extends = \"base/mago.yaml\"\n[formatter]\nprint-width = 70\nexcludes = [\"mixed\"]\n",
+            ),
+            (
+                "base/mago.yaml",
+                "formatter:\n  tab-width: 2\n  print-width: 40\n  excludes: [extra]\n",
+            ),
+        ],
+    ),
+    (
+        "excluded paths and globs",
+        &[(
+            "mago.toml",
+            "[source]\nexcludes = [\"extra\"]\n[formatter]\nexcludes = [\"**/gen/**\", \"./src/c*.php\"]\n",
+        )],
+    ),
+    (
+        "short tags switched off",
+        &[("mago.toml", "[parser]\nenable-short-tags = false\n")],
+    ),
+    (
+        "a matching version pin",
+        &[(
+            "mago.toml",
+            "version = \"1.66\"\n[formatter]\ntab-width = 5\n",
+        )],
+    ),
+    (
+        "a version pin that does not match",
+        &[("mago.toml", "version = \"2\"\n")],
+    ),
+    (
+        "an unknown option",
+        &[("mago.toml", "[formatter]\nno-such-option = true\n")],
+    ),
+    (
+        "a file with a syntax error",
+        &[("src/broken.php", "<?php\nfunction ( { $a = ;\n")],
+    ),
+];
+
+fn php_files(root: &Path) -> BTreeMap<PathBuf, String> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut files = BTreeMap::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if !path.ends_with(".git") {
+                    pending.push(path);
+                }
+            } else {
+                let text = std::fs::read_to_string(&path).unwrap();
+                drop(files.insert(path.strip_prefix(root).unwrap().to_path_buf(), text));
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn php_configs_match_mago() {
+    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let mut layouts = BTreeSet::new();
+    for (name, config) in PHP_CONFIGS {
+        let files = [PHP_TREE, *config].concat();
+        let (_expected_dir, expected) = project(&files);
+        let official = Command::new(&mago)
+            .args(if config.iter().any(|(file, _)| file.contains("mago.")) {
+                &[][..]
+            } else {
+                &["--php-version=7.4", "--allow-unsupported-php-version"]
+            })
+            .args(["fmt", "."])
+            .current_dir(&expected)
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .output()
+            .unwrap();
+        let (_got_dir, got) = project(&files);
+        let ours = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "."])
+            .current_dir(&got)
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("RASP_NO_CACHE", "1")
+            .env("RASP_MAGO", home.path().join("missing"))
+            .env_remove("XDG_CONFIG_HOME")
+            .output()
+            .unwrap();
+        assert_eq!(
+            ours.status.success(),
+            official.status.success(),
+            "{name}: {}{}",
+            String::from_utf8_lossy(&ours.stdout),
+            String::from_utf8_lossy(&official.stderr)
+        );
+        let want = php_files(&expected);
+        for (rel, text) in php_files(&got) {
+            if rel.extension().is_some_and(|ext| ext == "php") {
+                assert_eq!(text, want[&rel], "{name}: {} differs", rel.display());
+            }
+        }
+        _ = layouts.insert(want[Path::new("src/chain.php")].clone());
+    }
+    assert!(layouts.len() >= 11, "{} layouts", layouts.len());
 }
 
 const RUBY: &[(&str, &str)] = &[

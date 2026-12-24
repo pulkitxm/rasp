@@ -380,6 +380,56 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 
 The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
+## PHP: a file mago would break is left as it is
+
+mago 1.66.3 can print PHP that no longer parses. With the source below, where `<?php` is indented with a tab, it moves the heredoc and mixes tabs with spaces in front of the closing `EOF`:
+
+```php
+<?php
+function a() {
+?>
+<p>
+	<?php
+	$b = <<<EOF
+one
+EOF;
+}
+```
+
+`mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
+
+It also compares the code before and after: names, values, strings, operators, their order and how they nest, and the words of the comments. Only what a formatter may change can differ, such as white space, redundant parentheses, trailing commas, the order of `use` lines, or quotes around the same text. When anything else differs, rasp reports the file as failed and does not change it.
+
+## PHP: Windows line endings inside a string are not changed
+
+mago 1.66.3 writes Unix line endings, also inside a heredoc or a double-quoted string with a variable, where the line ending is part of the value. A file with Windows line endings and such a string of several lines would then print other bytes. rasp names the file, asks to convert it to Unix line endings first, and does not change it. Files with Windows line endings that have no such string are formatted as mago formats them.
+
+## PHP: no comma after the last argument of `exit` and `die` before PHP 8.4
+
+When the argument of `exit()` or `die()` does not fit on a line, mago 1.66.3 adds a comma after it. PHP accepts that comma since 8.4, where `exit` became a function; before that, the file no longer parses:
+
+```php
+// mago fmt
+die(
+    'a long message'
+        . $reason,
+);
+```
+
+rasp leaves the comma out when the project's PHP version is older than 8.4.
+
+## PHP: code nested too deep to format safely is left as it is
+
+mago 1.66.3 copies the arguments of some calls two or three times, when the first of two arguments or the last one may take several lines and mago has to choose where to break, such as `f([1] + $a)` or `f(1, 2, function () {})`. Such calls inside each other multiply the copies, so a dozen of them need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and 13 such calls inside each other, or 7 when each of them copies three times. A small file at that limit takes less than 300 MB.
+
+## PHP: code that mago reads in another order than PHP is left as it is
+
+mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
+
+## PHP: only the formatter's part of a mago config is checked
+
+mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
