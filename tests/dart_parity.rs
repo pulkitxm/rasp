@@ -1117,6 +1117,12 @@ fn lint_and_fix_skip_hidden_folders_as_dart_does() {
             ("lib/a.dart", wrong),
             (".hidden/build/entry.dart", wrong),
             ("lib/.entry.dart", wrong),
+            (".tools/entry/pubspec.yaml", "name: 3\n"),
+            (
+                ".tools/entry/analysis_options.yaml",
+                "analyzer:\n  nonsense: true\n",
+            ),
+            (".tools/entry/lib/c.dart", wrong),
         ];
         if nested {
             files.extend([
@@ -1153,9 +1159,13 @@ fn lint_checks_a_hidden_file_that_is_named_and_a_project_in_a_hidden_folder() {
         ("lib/.entry.dart", wrong),
         ("sub/pubspec.yaml", PUBSPEC),
         ("sub/lib/b.dart", wrong),
+        (".tools/pubspec.yaml", PUBSPEC),
+        (".tools/lib/c.dart", wrong),
     ]);
     for (dir, given, files) in [
-        ("", &[".hidden/entry.dart"][..], 1),
+        ("", &[".tools"][..], 1),
+        (".tools", &["."], 1),
+        ("", &[".hidden/entry.dart"], 1),
         ("", &[".hidden"], 1),
         ("", &["lib/.entry.dart"], 1),
         ("", &[".hidden/entry.dart", "sub/lib/b.dart"], 2),
@@ -1175,4 +1185,23 @@ fn lint_checks_a_hidden_file_that_is_named_and_a_project_in_a_hidden_folder() {
         assert_eq!(found.len(), files, "{dir} {given:?}: {found:?}");
         assert_eq!(output.status.code(), Some(1), "{dir} {given:?}");
     }
+}
+
+#[test]
+fn lint_checks_a_package_in_a_hidden_folder_that_no_package_holds() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = demo(&[
+        (".tools/pubspec.yaml", PUBSPEC),
+        (
+            ".tools/lib/a.dart",
+            "void main() {\n  int count = 'x';\n}\n",
+        ),
+    ]);
+    let found = rasp_findings(&root, &dart);
+    assert!(
+        found.iter().any(|item| item.0 == ".tools/lib/a.dart"),
+        "{found:?}"
+    );
 }
