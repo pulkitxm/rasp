@@ -163,6 +163,11 @@ pub fn write_blocks<'a>(
                 line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
         {
             write!(f, text(indent));
+            if matches!(block, Block::Liquid(_)) {
+                write_verbatim(block.span(), f);
+                index += 1;
+                continue;
+            }
             write!(
                 f,
                 space_align(

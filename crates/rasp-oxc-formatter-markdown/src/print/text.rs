@@ -203,7 +203,13 @@ fn push_words<'a>(
             break;
         }
         prev_word = Some(word);
-        let printed: Cow<'a, str> = if in_delimiter {
+        let printed: Cow<'a, str> = if is_first
+            && is_last
+            && !leading_ws
+            && escapes_fake_setext(word, &cx, f.options().prose_wrap)
+        {
+            Cow::Owned(format!("\\{word}"))
+        } else if in_delimiter {
             let prev = if is_first { edge_prev } else { Some(' ') };
             let next = if is_last { edge_next } else { Some(' ') };
             // A leading marker character would merge with the opening marker (`**foo*`)
@@ -215,12 +221,6 @@ fn push_words<'a>(
             } else {
                 print_delimited_word(word, escape_leading, autolink_stretch, prev, next)
             }
-        } else if is_first
-            && is_last
-            && !leading_ws
-            && escapes_fake_setext(word, &cx, f.options().prose_wrap)
-        {
-            Cow::Owned(format!("\\{word}"))
         } else {
             Cow::Borrowed(word)
         };

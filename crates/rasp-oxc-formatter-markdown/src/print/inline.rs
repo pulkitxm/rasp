@@ -375,6 +375,9 @@ pub fn collect_inlines<'a>(
                     }
                     parts.push_str("\\");
                 }
+                if i == 0 && parent.paragraph && joins_into_rule(children, t.span.start, f) {
+                    parts.push_str("\\");
+                }
                 if i == 0
                     && parent.paragraph
                     && let Some(rest) = after_wide_brackets(raw)
@@ -906,4 +909,19 @@ fn after_wide_brackets(text: &str) -> Option<&str> {
     let rest = inside.trim_start_matches([' ', '\t']);
     (inside.len() - rest.len() > 1).then_some(())?;
     rest.strip_prefix(']').filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+}
+
+fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let Some(last) = children.last() else { return false };
+    let mut stars = 0;
+    let mut lines = 0;
+    for line in f.context().slice(Span::new(start, last.span().end)).lines() {
+        let line = line.trim_matches([' ', '\t', '>']);
+        if line.is_empty() || !line.bytes().all(|byte| matches!(byte, b'*' | b' ' | b'\t')) {
+            break;
+        }
+        stars += line.bytes().filter(|byte| *byte == b'*').count();
+        lines += 1;
+    }
+    lines >= 2 && stars >= 3
 }

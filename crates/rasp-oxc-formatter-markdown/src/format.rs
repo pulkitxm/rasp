@@ -310,19 +310,25 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
 }
 
 fn holds_prose(front_matter: &FrontMatter<'_>) -> bool {
+    let mut lines = front_matter
+        .value
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
     let is_data = |line: &str| {
-        line.starts_with(['-', '[', '{', '?', '&', '!'])
+        line.starts_with(['[', '{', '?', '&', '!'])
+            || line.starts_with("- ")
             || line.ends_with(':')
             || line.contains(": ")
             || line.contains(":\t")
     };
+    let opens_blank = front_matter.value.lines().next().is_some_and(|line| line.trim().is_empty());
     front_matter.language() == "yaml"
-        && front_matter
-            .value
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty() && !line.starts_with('#'))
-            .is_some_and(|line| !is_data(line))
+        && match lines.next() {
+            Some(line) if opens_blank => !starts_with_key(line),
+            Some(line) => !is_data(line),
+            None => opens_blank && front_matter.value.contains('#'),
+        }
 }
 
 fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
