@@ -36,6 +36,7 @@ fn a_virtual_environment_is_no_reason_to_look_for_python() {
         (".venv/pyvenv.cfg", "home = /usr/bin\n"),
         (".venv/lib/site.py", "import os\n"),
         (".tools/pyvenv.cfg", "home = /usr/bin\n"),
+        (".tools/bin/activate", ""),
         (".tools/lib/site.py", "import os\n"),
     ] {
         let path = dir.path().join(rel);
