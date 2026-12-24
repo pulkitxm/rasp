@@ -455,8 +455,8 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       buf and terraform share the time of a batch instead: one{" "}
       <code>timeout</code> and a 64th of it for each file. A Java file over 128
       KiB is linted on its own and gets one <code>timeout</code> for every 128
-      KiB it holds, counted up, but no more than eight. Default{" "}
-      <code>120</code>; <code>0</code> turns the limit off.
+      KiB it holds, counted up, with eight at most. Default <code>120</code>;{" "}
+      <code>0</code> turns the limit off.
     </dd>
     <dt>
       <code>memory</code>
