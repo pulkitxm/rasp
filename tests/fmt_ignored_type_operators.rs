@@ -47,6 +47,18 @@ const CASES: &[(&str, &str)] = &[
         "type T = (\n// prettier-ignore\n| (A /* c\n */)) extends B ? C : D;\n",
         "type T = // prettier-ignore\n  | (A /* c\n */) extends B\n  ? C\n  : D;\n",
     ),
+    (
+        "type T = ((\n/* prettier-ignore */\n& (A)\n/* c\n */ )// d\n)[];\n",
+        "type T =\n  /* prettier-ignore */\n  (& (A)\n/* c\n */\n)[]; // d\n",
+    ),
+    (
+        "type T = (\n/* prettier-ignore */\n| A &   B\n/* c\n */ )[/* d */ \"a\"];\n",
+        "type T =\n  /* prettier-ignore */\n  (| A &   B\n/* c\n */\n)[/* d */ \"a\"];\n",
+    ),
+    (
+        "type T = A | (\n// prettier-ignore\n|  A  &  B);\n",
+        "type T =\n  | A\n  // prettier-ignore\n  | (|  A  &  B);\n",
+    ),
 ];
 
 #[test]

@@ -130,6 +130,15 @@ pub fn operand_end(mut ty: &TSType<'_>, f: &JsFormatter<'_, '_>) -> u32 {
     ty.span().end
 }
 
+/// Whether the parentheses printed around an operand hold the comments before its closing one:
+/// a union prints them, and so does a suppressed type that keeps an operator.
+/// Asked before the operand prints.
+pub fn operand_keeps_comments(ty: &TSType<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    union_operand(ty).is_some()
+        || (matches!(ty, TSType::TSUnionType(_) | TSType::TSIntersectionType(_))
+            && f.comments().is_span_suppressed(ty.span()))
+}
+
 fn write_line_ending_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
     let comments = f.context().comments().comments_before(start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {

@@ -16,7 +16,7 @@ use crate::{
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
-        suppressed::{FormatSuppressedNode, write_suppressed_expression},
+        suppressed::{FormatSuppressedNode, write_suppressed_expression, write_suppressed_operand},
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
             format_outer_leading_comments_and_open_paren, format_type_cast_comment_node,
@@ -6117,7 +6117,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(
+            write_suppressed_operand(
                 self.span(),
                 self.leading_comments_start(),
                 operand_needs_parentheses(self.span(), self.parent()),
@@ -6163,7 +6163,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSIntersectionType<
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
-            write_suppressed_expression(
+            write_suppressed_operand(
                 self.span(),
                 self.leading_comments_start(),
                 operand_needs_parentheses(self.span(), self.parent()),

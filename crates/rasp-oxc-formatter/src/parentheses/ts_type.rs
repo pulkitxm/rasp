@@ -128,6 +128,19 @@ pub fn operand_needs_parentheses(span: Span, parent: &AstNodes<'_, '_>) -> bool 
     }
 }
 
+/// [`operand_needs_parentheses`] for a member of a union that prints as written.
+pub fn suppressed_member_needs_parentheses(
+    member: &AstNode<'_, '_, TSType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    match member.as_ref() {
+        TSType::TSUnionType(_) | TSType::TSIntersectionType(_) => {
+            operand_needs_parentheses(member.span(), member.parent())
+        }
+        _ => member.needs_parentheses(f),
+    }
+}
+
 /// Returns `true` if a function-like TS type (TSFunctionType, TSConstructorType)
 /// needs parentheses based on their parent context.
 ///

@@ -14,7 +14,7 @@ use crate::{
             is_jsdoc_comment,
         },
     },
-    parentheses::{NeedsParentheses, effective_parent},
+    parentheses::{NeedsParentheses, effective_parent, suppressed_member_needs_parentheses},
     print::FormatWrite,
     utils::{
         suppressed::write_suppressed_expression,
@@ -794,7 +794,7 @@ fn format_union_types<'a>(
             write_suppressed_expression(
                 element_span,
                 element_span.start,
-                element.needs_parentheses(f),
+                suppressed_member_needs_parentheses(&element, f),
                 f,
             );
         } else if should_hug {

@@ -44,6 +44,31 @@ const CASES: &[(&str, &str, &str)] = &[
         "// prettier-ignore\r\n@a:   1 // \u{e9}\r\n;\r\n@b:   2;\r\n",
         "// prettier-ignore\n@a:   1 // \u{e9}\n;\n@b: 2;\n",
     ),
+    (
+        "next-ignored.css",
+        "/* prettier-ignore */\n.a   {b:c}\n\n/* prettier-ignore */\n.d   {e:f}\n",
+        "/* prettier-ignore */\n.a   {b:c}\n\n/* prettier-ignore */\n.d   {e:f}\n",
+    ),
+    (
+        "next-ignored.scss",
+        "@include  m{a:b}\n// prettier-ignore\n$a:   1\n/* c */;\n// prettier-ignore\n@include  m{a:b}\n\n\n// d\n  // prettier-ignore\n$b:   2;\n",
+        "@include m {\n  a: b;\n}\n// prettier-ignore\n$a:   1\n/* c */;\n// prettier-ignore\n@include  m{a:b}\n\n// d\n// prettier-ignore\n$b:   2;\n",
+    ),
+    (
+        "next-ignored.less",
+        "// prettier-ignore\n@d:   {a:b}\n  // c\n;\n// prettier-ignore\n@e:   1;\n",
+        "// prettier-ignore\n@d:   {a:b}\n// c\n// prettier-ignore\n@e:   1;\n",
+    ),
+    (
+        "comments-behind.css",
+        "a {\n  /* prettier-ignore */\n  b:   c   /* c */\n}\n",
+        "a {\n  /* prettier-ignore */\n  b:   c /* c */\n}\n",
+    ),
+    (
+        "block.scss",
+        ".a {\n  // prettier-ignore\n  @include  m{a:b} // c\n  ;\n}\n",
+        ".a {\n  // prettier-ignore\n  @include  m{a:b} // c\n}\n",
+    ),
 ];
 
 fn format(folder: &Path) {
@@ -56,7 +81,7 @@ fn format(folder: &Path) {
 }
 
 #[test]
-fn an_ignored_statement_keeps_the_semicolon_behind_a_line_comment() {
+fn an_ignored_statement_ends_behind_its_semicolon_and_keeps_no_later_comment() {
     let project = tempfile::tempdir().unwrap();
     for (name, source, _) in CASES {
         std::fs::write(project.path().join(name), source).unwrap();

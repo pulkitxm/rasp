@@ -27,6 +27,27 @@ pub fn write_suppressed_expression(
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
+    write_suppressed(span, leading_comments_start, needs_parentheses, false, f);
+}
+
+/// [`write_suppressed_expression`] for a union or an intersection: an own-line comment before the `)` stays before it, too.
+/// Behind it, the comment would go to the end of the line, past the ones in the `[..]` of `(| A /* c */)[/* d */ "a"]`.
+pub fn write_suppressed_operand(
+    span: Span,
+    leading_comments_start: u32,
+    needs_parentheses: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    write_suppressed(span, leading_comments_start, needs_parentheses, true, f);
+}
+
+fn write_suppressed(
+    span: Span,
+    leading_comments_start: u32,
+    needs_parentheses: bool,
+    keeps_own_line_comments: bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
     if write_suppressed_cast_target(span, f) {
         return;
     }
@@ -43,7 +64,10 @@ pub fn write_suppressed_expression(
         let previous_limit = f.context_mut().comments_mut().take_view_limit();
         let run = write_comments_before_closing_paren(f, span.end);
         f.context_mut().comments_mut().restore_view_limit(previous_limit);
-        if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
+        if run.is_some_and(|run| {
+            run.last().is_some_and(Comment::is_line)
+                || (keeps_own_line_comments && run.iter().any(Comment::preceded_by_newline))
+        }) {
             write!(f, [hard_line_break()]);
         }
         write!(f, ")");

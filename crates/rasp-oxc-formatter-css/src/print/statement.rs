@@ -73,8 +73,13 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
 }
 
-/// [`end_with_semicolon`] for a statement printed as written: a `//` comment before its `;` stays inside it, too.
-fn suppressed_end(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
+/// [`stmt_end`] for a statement printed as written: a `//` comment before its `;` stays inside it, too.
+/// Without that `;`, the comments behind the statement are not part of it.
+fn suppressed_end(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
+    let end = stmt.span().end;
+    if has_block(stmt) {
+        return end_with_semicolon(end, f);
+    }
     let source = f.context().source_text();
     let is_blank = |from: u32, to: u32| source.slice_range(from, to).trim_ascii().is_empty();
     let mut tail_end = end;
@@ -84,7 +89,26 @@ fn suppressed_end(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
         }
         tail_end = comment.span.end;
     }
-    end_with_semicolon(tail_end, f).max(end)
+    let with_semicolon = end_with_semicolon(tail_end, f);
+    if with_semicolon > tail_end { with_semicolon } else { end }
+}
+
+/// Whether the statement ends with its block, so that a `;` behind it is an empty statement.
+fn has_block(stmt: &Statement<'_>) -> bool {
+    match stmt {
+        Statement::AtRule(at_rule) => at_rule.block.is_some(),
+        Statement::UnknownSassAtRule(at_rule) => at_rule.block.is_some(),
+        Statement::LessVariableDeclaration(declaration) => {
+            matches!(declaration.value, ComponentValue::LessDetachedRuleset(_))
+        }
+        Statement::KeyframeBlock(_)
+        | Statement::LessConditionalQualifiedRule(_)
+        | Statement::LessMixinDefinition(_)
+        | Statement::QualifiedRule(_)
+        | Statement::SassIfAtRule(_)
+        | Statement::UnknownQualifiedRule(_) => true,
+        _ => false,
+    }
 }
 
 fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
@@ -158,8 +182,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             let gap = classify_gap(source.bytes_range(last.span.end, start));
             write_statement_separator(gap, style_attribute, f);
         }
-        let end =
-            if is_suppressed { suppressed_end(stmt.span().end, f) } else { stmt_end(stmt, f) };
+        let end = if is_suppressed { suppressed_end(stmt, f) } else { stmt_end(stmt, f) };
         prev_end = end;
         // `end` already consumes a trailing `;`,
         // so a source `;` is present exactly when it advanced past the raw statement span.

@@ -45,7 +45,7 @@ pub use embedded::{
     FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
     object_prints_double_brace, root_wrapper, split_host_suffix,
 };
-pub use intersection_type::{operand_end, union_operand};
+pub use intersection_type::{operand_end, operand_keeps_comments, union_operand};
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;
 pub use union_type::{
@@ -1575,7 +1575,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             node: &element_type,
             node_end: operand_end(&self.element_type, f),
             next_start: self.span.end - 1,
-            keeps_comments_in_parentheses: union_operand(&self.element_type).is_some(),
+            keeps_comments_in_parentheses: operand_keeps_comments(&self.element_type, f),
         };
         if is_suppressed_across_lines(element_type.node_end, element_type.next_start, f) {
             FormatSuppressedNode(self.span).fmt(f);
@@ -1600,7 +1600,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
             node: &self.object_type(),
             node_end: operand_end(&self.object_type, f),
             next_start: self.index_type.span().start,
-            keeps_comments_in_parentheses: union_operand(&self.object_type).is_some(),
+            keeps_comments_in_parentheses: operand_keeps_comments(&self.object_type, f),
         };
         if is_suppressed_across_lines(object_type.node_end, object_type.next_start, f) {
             FormatSuppressedNode(self.span).fmt(f);
