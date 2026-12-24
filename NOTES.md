@@ -22,3 +22,4 @@ These notes are kept here and not on train-05, so that they do not reach main.
 - The whole Rust test suite is running, the test files these pull requests touch first; one expectation in `tests/lint_mixed.rs` was corrected.
 - The whole suite ran once on 4b13897: 501 of 505 test programs passed. The four others: an expectation in `lint_mixed` and the meaning of an empty `rustfmt.toml` (rustfmt itself ends its search there, as #883 says) were fixed and pass; `ruby_batch` had only run out of time under load and passes; `hostile_trees` needs a user who is not root.
 - The site builds, `rasp --deny-warnings` and `rasp fmt --check` pass on this repository.
+- main moved on by seven commits (#360, #848, #783, #886 and others) and conflicts with this train in 18 files; the merge of main into train-05 is in progress. b64cb2d is the last finished state without it.
