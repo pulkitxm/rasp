@@ -759,6 +759,93 @@ tasks = ["closed", "open"]
     assert!(shown.contains("open=from-the-action"), "{shown}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_built_in_step_does_not_hand_the_token_to_a_config_of_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[tasks.closed]
+step = "fmt"
+cache = false
+
+[tasks.open]
+step = "fmt"
+pass_env = ["RASP_GITHUB_TOKEN"]
+cache = false
+"#,
+    );
+    write(
+        root,
+        "prettier.config.mjs",
+        "import { homedir } from \"node:os\";\nexport default { semi: homedir() !== \"\" };\n",
+    );
+    write(root, "a.js", "a();\n");
+    write(
+        root,
+        "bin/node",
+        "#!/bin/sh\necho \"$RASP_TASK=${RASP_GITHUB_TOKEN-none}\" >> \"$RASP_ROOT/seen\"\nexit 1\n",
+    );
+    let node = root.join("bin/node");
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let inherited = std::env::var("PATH").unwrap();
+    let path = format!("{}:{inherited}", root.join("bin").display());
+    let env = [("RASP_GITHUB_TOKEN", "from-the-action"), ("PATH", &path)];
+    for task in ["closed", "open"] {
+        drop(rasp_env(root, &["run", task], &env));
+    }
+    let seen = read(root, "seen");
+    assert!(seen.contains("closed=none"), "{seen}");
+    assert!(!seen.contains("closed=from-the-action"), "{seen}");
+    assert!(seen.contains("open=from-the-action"), "{seen}");
+}
+
+#[test]
+fn the_audit_step_keeps_the_token_it_posts_with() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[audit.web]
+dir = "dist"
+
+[tasks.site]
+step = "audit"
+args = ["--static-only", "--post", "github"]
+cache = false
+"#,
+    );
+    write(
+        root,
+        "dist/index.html",
+        "<!doctype html>\n<html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head></html>\n",
+    );
+    let output = rasp_env(
+        root,
+        &["run", "site"],
+        &[
+            ("RASP_GITHUB_TOKEN", "from-the-action"),
+            ("GITHUB_TOKEN", ""),
+            ("GITHUB_REPOSITORY", "acme/shop"),
+            ("GITHUB_SHA", "abc123"),
+            ("GITHUB_EVENT_PATH", ""),
+            ("GITHUB_API_URL", "http://127.0.0.1:1"),
+        ],
+    );
+    let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    assert!(
+        shown.contains("could not create the check run rasp audit"),
+        "{shown}"
+    );
+    assert!(!shown.contains("no GitHub token"), "{shown}");
+}
+
 fn yaml(path: &str) -> serde_yaml_ng::Value {
     let text = read(Path::new(env!("CARGO_MANIFEST_DIR")), path);
     serde_yaml_ng::from_str(&text).unwrap()

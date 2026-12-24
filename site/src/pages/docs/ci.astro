@@ -570,8 +570,9 @@ const annotations = `::group::check failed
           Token rasp writes its <a href="#check-runs">check runs</a> with, which
           needs <code>checks: write</code>. Doctor and audit also post a
           comment, which needs <code>pull-requests: write</code>. rasp takes it
-          out of the environment of your own commands, unless a task lists{" "}
-          <code>RASP_GITHUB_TOKEN</code> in <code>pass_env</code>.
+          out of the environment of your own commands, and of every built-in
+          step but <code>audit</code>, which can post with it, unless a task
+          lists <code>RASP_GITHUB_TOKEN</code> in <code>pass_env</code>.
         </td>
       </tr>
       <tr>

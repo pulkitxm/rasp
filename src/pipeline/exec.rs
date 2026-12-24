@@ -76,7 +76,15 @@ fn split(mut command: Command) -> Result<Split> {
 
 const TOKEN: &str = "RASP_GITHUB_TOKEN";
 
+fn sees_token(node: &Node) -> bool {
+    let posts = node.spec.run.is_none() && node.spec.step == Some(Step::Audit);
+    posts || node.spec.pass_env.iter().any(|name| name == TOKEN)
+}
+
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
+    if !sees_token(node) {
+        _ = command.env_remove(TOKEN);
+    }
     _ = command
         .current_dir(&node.dir)
         .env("RASP_TASK", &node.task)
@@ -110,9 +118,6 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         (Some(script), _) => {
             let mut command = Command::new(crate::hooks::run::shell());
             _ = command.arg("-c").arg(script);
-            if !node.spec.pass_env.iter().any(|name| name == TOKEN) {
-                _ = command.env_remove(TOKEN);
-            }
             base_env(&mut command, node, ctx);
             let captured = capture(command)?;
             StepResult::plain(captured.code, captured.output)
