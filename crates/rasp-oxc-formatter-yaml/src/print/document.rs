@@ -60,7 +60,6 @@ pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool
     // (or comments trailing its explicit `...` marker).
     let anchor = documents.last().map(|document| document_end_comment_anchor(document, f));
     let remaining = f.context().comments().take_remaining();
-    keep_chomped_tail &= remaining.is_empty();
     write_end_comments(anchor, remaining, f);
 
     keep_chomped_tail

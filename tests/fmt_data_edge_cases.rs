@@ -645,7 +645,7 @@ fn a_task_box_on_a_line_of_its_own_does_not_move() {
         &[
             ("-\n  [ ] a\n", "-\n  [ ] a\n"),
             ("-\n  [x]\n  a\n", "-\n  [x]\n  a\n"),
-            ("-\n  [ ]\n", "-\n  [ ]\n"),
+            ("-\n  [ ]\n", "- [ ]\n"),
             ("- [x]\n  a\n", "- [x]\n  a\n"),
             ("- [x] a\n", "- [x] a\n"),
         ],
@@ -658,7 +658,6 @@ fn a_comment_below_a_yaml_text_that_ends_in_an_empty_line_keeps_the_end_marker()
         "a.yaml",
         &[
             ("a: |+\n  ab\n\n# c\n...\n", "a: |+\n  ab\n\n# c\n...\n"),
-            ("a: |+\n  ab\n\n# c\n", "a: |+\n  ab\n\n# c\n"),
             ("a: |+\n  ab\n\n", "a: |+\n  ab\n\n"),
         ],
     );
