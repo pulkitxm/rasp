@@ -155,6 +155,10 @@ const guide: CommandGuide = {
               text: "Only lint the workspace packages changed since `REF` and the packages that depend on them.",
               default: "`HEAD` when the flag has no value",
             },
+            {
+              flag: "--stdin-filename <PATH>",
+              text: "Lint Python from stdin as if it lived at `PATH`. A path of another language is an error, because only Python can be linted from stdin.",
+            },
           ],
         },
         { h3: "Fixing" },

@@ -1084,16 +1084,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         (Ok(ruff), Ok(script)) => (Some(ruff), Some(script)),
     };
-    if let Some(path) = ruff
-        .as_ref()
-        .and_then(|python| python.stdin_name.as_deref())
-        .filter(|path| !is_python_input(path, python::Mode::Check))
-    {
-        bail!(
-            "{} was not checked: rasp lint reads only Python from stdin",
-            path.display()
-        );
-    }
+    refuse_other_input(ruff.as_ref())?;
     let given = match (&ruff, &script) {
         (Some(python), _) if python.stdin => &[],
         (Some(python), _) => python.files.as_slice(),
@@ -1152,6 +1143,19 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
+}
+
+fn refuse_other_input(ruff: Option<&python::Invocation>) -> Result<()> {
+    if let Some(path) = ruff
+        .and_then(|python| python.stdin_name.as_deref())
+        .filter(|path| !is_python_input(path, python::Mode::Check))
+    {
+        bail!(
+            "{} was not checked: rasp lint reads only Python from stdin",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {

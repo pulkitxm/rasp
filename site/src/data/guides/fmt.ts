@@ -188,7 +188,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--stdin-filepath <PATH>",
-              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. `--stdin-filename` is an alias.",
+              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. A `-` after it changes nothing. A path that no formatter handles is an error. `--stdin-filename` is an alias.",
             },
             {
               flag: "--range <START-END>",
