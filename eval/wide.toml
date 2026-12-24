@@ -352,16 +352,32 @@ issue = 794
 repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint"
-tools = ["shellcheck"]
-reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+tools = ["actionlint", "shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which install.sh, update_test_mocks.sh and two workflows read; the rules that work without it run"
 issue = 794
 
 [[known]]
 repo = "nvm-sh/nvm"
 class = "tool failure"
 command = "lint (second run)"
-tools = ["shellcheck"]
-reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh; the rules that work without it run"
+tools = ["actionlint", "shellcheck"]
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on nvm.sh, which install.sh, update_test_mocks.sh and two workflows read; the rules that work without it run"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC1091"
+reason = "update_test_mocks.sh is linted with nvm.sh, which it reads, so nothing is left unfollowed"
+issue = 794
+
+[[known]]
+repo = "nvm-sh/nvm"
+class = "lost finding"
+command = "lint"
+rule = "shellcheck/SC2329"
+reason = "update_test_mocks.sh reads nvm.sh, whose data flow needs too much memory, so the file is named as not fully checked"
 issue = 794
 
 [[known]]

@@ -150,9 +150,12 @@ pub(super) fn not_followed(message: &str) -> Option<String> {
 }
 
 fn silences(line: &str) -> bool {
-    line.split_once("disable=").is_some_and(|(_, codes)| {
-        codes.contains("1091") || codes.contains("all") || codes.contains('-')
-    }) || line.contains("external-sources")
+    let codes = line.split_once("disable=").map(|(_, codes)| codes);
+    let codes = codes.and_then(|codes| codes.split_whitespace().next());
+    let codes = codes.unwrap_or("").trim_matches(['"', '\'']);
+    let mut codes = codes.split(',');
+    codes.any(|code| code == "all" || code.contains("1091") || code.contains('-'))
+        || line.contains("external-sources")
 }
 
 const NAMESAKES: usize = 8;
@@ -537,7 +540,10 @@ mod tests {
                 "range.sh",
                 "# shellcheck disable=SC1000-SC1999\n. >&2 ./heavy.sh",
             ),
-            ("tar.sh", "tar -c . heavy.sh"),
+            (
+                "tar.sh",
+                "# shellcheck disable=SC2034,SC2086 # non-exported, for all\ntar -c . heavy.sh",
+            ),
         ];
         std::fs::create_dir_all(dir.path().join("lib")).unwrap();
         for (name, text) in scripts {

@@ -44,6 +44,9 @@ fn a_script_whose_data_flow_is_too_large_is_linted_without_it() {
             .env("RASP_SHELLCHECK", &shellcheck)
             .env("RASP_CACHE_DIR", tools.path().join("cache"))
             .env_remove("RASP_NO_CACHE")
+            .env("HOME", tools.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("SHELLCHECK_OPTS")
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
@@ -198,6 +201,9 @@ exec "{}" "$@"
             .env("RUNS", &runs)
             .env("RASP_CACHE_DIR", tools.path().join("cache"))
             .env_remove("RASP_NO_CACHE")
+            .env("HOME", tools.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("SHELLCHECK_OPTS")
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
