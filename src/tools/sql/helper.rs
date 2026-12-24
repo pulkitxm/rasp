@@ -323,6 +323,7 @@ impl Drop for Place {
     }
 }
 
+#[cfg(unix)]
 const OPEN_FILES_FOR_EACH: u64 = 8;
 
 fn most_alone() -> usize {
