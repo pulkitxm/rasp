@@ -914,6 +914,36 @@ fn an_encrypted_key_in_lines_with_long_prefixes_is_found() {
 }
 
 #[test]
+fn a_cut_off_key_in_lines_with_long_prefixes_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let random = short_key();
+    let prefix = "2026-01-01 00:00:00 ".repeat(20);
+    for (file, start) in [
+        (
+            "encrypted.log",
+            ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,0A1B2C3D"].as_slice(),
+        ),
+        (
+            "openssh.log",
+            &["b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAA"],
+        ),
+    ] {
+        let lines: String = start
+            .iter()
+            .chain(&[random.as_str(); 4])
+            .map(|line| format!("{prefix}{line}\n"))
+            .collect();
+        std::fs::write(
+            dir.path().join(file),
+            format!("{prefix}{}\n{lines}", header("RSA ")),
+        )
+        .unwrap();
+        let report = check(dir.path(), "compact");
+        assert!(report.contains(&format!("{file}:1:")), "{file}: {report}");
+    }
+}
+
+#[test]
 fn a_key_directly_after_an_escaped_line_end_is_found_and_hidden() {
     let dir = tempfile::tempdir().unwrap();
     let secret = short_key();
@@ -1012,6 +1042,17 @@ fn public_text_between_the_two_markers_is_no_key() {
             format!("data:image/png;base64,iVBORw0KGgo{random}"),
         ),
         ("integrity.js", format!("sha256-{random}")),
+        ("fingerprint.txt", format!("256 SHA256:{random} me")),
+        (
+            "joined.js",
+            pieces(&format!("MIIBojANBgkqhkiG9w0BAQEF{random}"), 44).join("' +\n  '"),
+        ),
+        ("wrapped.pem", format!("MFkwEwYHKoZIzj0CAQYIKoZI\n{random}")),
+        ("curve.js", format!("MHYwEAYHKoZIzj0CAQYFK4EE{random}")),
+        ("largest.js", format!("MIGbMBAGByqGSM49AgEGBSuB{random}")),
+        ("edwards.js", format!("MCowBQYDK2VwAyEA{random}")),
+        ("small.js", format!("MIGfMA0GCSqGSIb3DQEBAQUA{random}")),
+        ("large.js", format!("MIICIjANBgkqhkiG9w0BAQEF{random}")),
         (
             "links.md",
             pieces(&random, 11)

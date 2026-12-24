@@ -48,10 +48,13 @@ static KEY_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static ESCAPED_CHAR: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"%2[BbFf]|\\+(?:/|u002[BbFf])").ok());
-static NOT_KEYS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|]*"#,
-        r"|\bsha(?:256|384|512)-[A-Za-z0-9+/=]+|;base64,[A-Za-z0-9+/=]+",
+        r"|\b(?i:sha(?:256|384|512))[-:][A-Za-z0-9+/=]+|;base64,[A-Za-z0-9+/=]+",
+        "|\\b(?:MIIBIjAN|MIIBojAN|MIICIjAN|MIGfMA0G|MFkwEwYH|MHYwEAYH|MIGbMBAG|MCowBQYD",
+        "|AAAA[BCEGI][0-9A-Za-z]{2})",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
     ))
     .ok()
 });
@@ -63,7 +66,6 @@ const SHORTEST_KEY: usize = 60;
 const LONG_RUN_CHARS: usize = 40;
 const FILLED: usize = 16;
 const FILLED_FROM_START: usize = 64;
-const PUBLIC_STARTS: [&str; 2] = ["AAAA", "MIIBIjAN"];
 const LONG_PIECE: usize = 16;
 const LONG_PIECES: usize = 48;
 const EVEN_PIECES: usize = 44;
@@ -75,6 +77,7 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
+const KEY_FORMATS: [&str; 2] = ["DEK-Info", "b3BlbnNzaC1rZXktdjE"];
 const DER_PARTS: [&str; 3] = ["MI", "CAQ", "KoZI"];
 const OPENSSH_PART: &str = "b3Blbn";
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
@@ -242,15 +245,15 @@ impl Block<'_> {
             .unwrap_or(self.body);
         LINE.as_ref().is_some_and(|line| line.is_match(start))
             || is_random(&key_at_start(start), SHORTEST_KEY)
-            || self.closed && {
-                let rest = without_links_and_hashes(start);
-                holds_a_long_run(&rest) || holds_pieces(&rest)
+            || (self.closed || KEY_FORMATS.iter().any(|format| start.contains(format))) && {
+                let rest = without_public_text(start);
+                holds_a_long_run(&rest) || self.closed && holds_pieces(&rest)
             }
     }
 }
 
-fn without_links_and_hashes(body: &str) -> Cow<'_, str> {
-    NOT_KEYS
+fn without_public_text(body: &str) -> Cow<'_, str> {
+    PUBLIC_TEXT
         .as_ref()
         .map_or(Cow::Borrowed(body), |other| other.replace_all(body, " "))
 }
@@ -337,7 +340,6 @@ fn holds_a_long_run(body: &str) -> bool {
     LONG_RUN.as_ref().is_some_and(|run| {
         run.find_iter(before_a_token)
             .map(|run| run.as_str())
-            .filter(|run| !PUBLIC_STARTS.iter().any(|start| run.starts_with(start)))
             .any(|run| is_random(run, LONG_RUN_CHARS))
     })
 }

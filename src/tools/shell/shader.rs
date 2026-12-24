@@ -35,6 +35,10 @@ const SHADER_INPUTS: &[&str] = &["$input", "$output", "$raw"];
 static HERE_DOCUMENT: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?:^|[^<])<<(-?)\s*["'\\]?([A-Za-z_]\w*)"#).ok());
 
+static OPEN_QUOTE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"^(?:(?:export|local|readonly)\s+)?[A-Za-z_]\w*=(?:"[^"]*|'[^']*)$"#).ok()
+});
+
 static SCRIPT_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:fi|done|esac)\s*(?:$|[;&|<>)])|;;$|(?:^|;\s*)then$|;\s*do$",
@@ -77,6 +81,7 @@ pub(super) fn is_shader(text: &str) -> bool {
         .any(|line| {
             line.contains("<<") && !is_statement(line)
                 || line.ends_with(['\'', '"']) && comment_start(line).is_none()
+                || matches(&OPEN_QUOTE, line)
         });
     if is_quoted || has_here_document(text) {
         return false;
@@ -298,6 +303,8 @@ mod tests {
             "#shellcheck shell=bash\n#define the dir\nGET url;\n",
             "#define the dir\n# Say hello.\nhello\n",
             "#define the page\nxdg-open https://example.com\n",
+            "SRC=\"#version 330\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
+            "export SRC='// Probe.\n#include <a.h>\nint a;\nint b;\nint c;\n'\n",
             "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {
             assert!(!is_shader(text), "{text:?}");
