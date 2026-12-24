@@ -1247,6 +1247,10 @@ fn without_quoted_tabs(line: &str) -> String {
     for c in line.chars() {
         if c == '\t'
             && !plain.starts_with("    ")
+            && !plain
+                .trim_start()
+                .trim_start_matches(['-', '*', '+'])
+                .starts_with("     ")
             && follows_a_quote_mark(plain.trim_end_matches(' '))
         {
             let width = 4 - plain.chars().count() % 4;
@@ -1278,13 +1282,38 @@ fn with_plain_end(line: &str) -> String {
     let end = &line[line.trim_end_matches([' ', '\t']).len()..];
     let breaks = end.contains('\t') && end.ends_with("  ");
     let broken = format!("{}  ", line.trim_end());
+    let slashes = line.trim_end().len() - line.trim_end().trim_end_matches('\\').len();
+    if end.contains('\t') && !breaks && slashes % 2 == 1 {
+        return line.trim_end().to_owned() + "\\";
+    }
     if breaks {
         broken
-    } else if end.contains('\t') || line.trim_start().starts_with("{%") {
+    } else if end.contains('\t') || line.trim_start_matches(['>', ' ', '\t']).starts_with("{%") {
         line.trim_end().to_owned()
     } else {
         line.to_owned()
     }
+}
+
+fn opens_html(inside: &str) -> bool {
+    let Some(tag) = inside.strip_prefix('<') else {
+        return false;
+    };
+    let name = tag.strip_prefix('/').unwrap_or(tag);
+    let end = name
+        .find(|c: char| !c.is_ascii_alphanumeric())
+        .unwrap_or(name.len());
+    let blocks = " address article aside base basefont blockquote body caption center col colgroup \
+        dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 \
+        h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol \
+        optgroup option p param pre script search section style summary table tbody td textarea \
+        tfoot th thead title tr track ul ";
+    tag.starts_with("!--")
+        || tag.starts_with('?')
+        || tag
+            .strip_prefix('!')
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '['))
+        || end > 0 && blocks.contains(&format!(" {} ", name[..end].to_lowercase()))
 }
 
 fn is_rule(line: &str) -> bool {
@@ -1355,16 +1384,18 @@ impl Page {
                 || item_width(inside) > 0
                 || is_rule(inside)
                 || inside.starts_with('#')
-                || inside.strip_prefix('<').is_some_and(|tag| {
-                    tag.contains('>')
-                        && tag.starts_with(|c: char| c.is_alphabetic() || "/!?".contains(c))
-                })
+                || opens_html(inside)
                 || ["```", "~~~"].iter().any(|fence| inside.starts_with(fence));
-            if indent < 4 && !is_blank(&line) && !opens {
+            let inner = if quotes(&line) < self.item {
+                indent
+            } else {
+                indent.saturating_sub(self.item)
+            };
+            if inner < 4 && !is_blank(&line) && !opens {
                 return line;
             }
             self.in_table = false;
-            if !opens || inside.starts_with('<') {
+            if !opens || opens_html(inside) {
                 self.lines.push(line[..quotes(&line)].to_owned());
             }
         }
@@ -1377,7 +1408,11 @@ impl Page {
             indent.saturating_sub(self.item)
         };
         if inner >= 4 {
-            return if self.ends_blank() {
+            let below_block = self.lines.last().is_some_and(|last| {
+                let last = &last[quotes(last)..];
+                last.starts_with('#') || last.starts_with("<!--")
+            });
+            return if self.ends_blank() || below_block {
                 line
             } else {
                 line.replace('|', "\\|")
@@ -1393,6 +1428,7 @@ impl Page {
         let name = header[quotes(&header)..].trim();
         let is_other = matches!(name, "-" | "*" | "+")
             || name.starts_with('#')
+            || name.starts_with("<!--")
             || header.starts_with("    ")
             || is_rule(&header)
             || (item_width(name) > 0 || quotes(&header) >= self.item) && quotes(&line) < self.item;
@@ -1505,9 +1541,11 @@ impl Page {
             .rev()
             .take_while(|above| !is_blank(above))
             .map(|above| &above[quotes(above)..])
-            .any(|above| {
-                above.starts_with('[') && !above.starts_with("[^") && above.contains("]:")
-            });
+            .scan(false, |closed, above| {
+                *closed |= above.contains("]:");
+                Some(*closed && above.starts_with('[') && !above.starts_with("[^"))
+            })
+            .any(|opens| opens);
         let continues = !below_definition
             && self.lines.last().is_some_and(|last| {
                 !is_blank(last)
@@ -1534,7 +1572,7 @@ impl Page {
             && let Some(last) = self.lines.last_mut()
         {
             last.push(' ');
-            last.push_str(content);
+            last.push_str(inside);
             return None;
         } else if label.is_some_and(|(label, _)| !label.is_empty())
             && indent >= 4
@@ -1657,6 +1695,9 @@ impl Page {
 }
 
 fn page(text: &str) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
     let text = text
         .replace("\r\n", "\n")
         .replace('\r', "\n")
@@ -1768,7 +1809,11 @@ fn rendered(text: &str) -> Vec<String> {
                     if std::mem::take(&mut is_page) {
                         units.extend(rendered(&page(&run)));
                     } else if embedded {
-                        units.extend(code_words_of(&run));
+                        let mut words = code_words_of(&run);
+                        if run.contains("<!--") {
+                            words.sort_unstable();
+                        }
+                        units.extend(words);
                     } else {
                         units.extend(
                             run.trim_end()
