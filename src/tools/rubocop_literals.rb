@@ -1,9 +1,14 @@
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
+  FIXED = /(?<!\\)\[[^\]]*\n|\(\?[a-z]*-[a-z]*x/
 
   class << self
     def of_file(source)
       [encoding(source.raw_source), of(source.ast)]
+    end
+
+    def free_space?(node)
+      node.type == :regexp && node.extended? && !node.source.match?(FIXED)
     end
 
     private
@@ -12,6 +17,7 @@ module Shape
       return node unless node.is_a?(Parser::AST::Node)
       return :int if node.type == :int
       return [TEXTS[node.type], *joined(node)] if TEXTS.key?(node.type)
+      return [:str, *joined(node)] if sum?(node)
       return [:squish, *squished(node.children.first)] if squish?(node)
 
       [node.type, *node.children.map { |child| of(child) }]
@@ -27,7 +33,7 @@ module Shape
       parts = pieces(node).reject { |part| part == '' }
       parts = parts.slice_when { |left, right| !left.is_a?(String) || !right.is_a?(String) }
       parts = parts.map { |part| part.first.is_a?(String) ? part.join : part.first }
-      return parts unless node.type == :regexp && node.extended?
+      return parts unless free_space?(node)
 
       parts.map { |part| part.is_a?(String) ? part.gsub(/\n[ \t]+/, "\n") : part }
     end
@@ -37,8 +43,17 @@ module Shape
       when :str, :sym then [node.children.first.to_s.b]
       when :dstr, :dsym, :xstr, :regexp then node.children.flat_map { |child| pieces(child) }
       when :begin then text?(node.children) ? pieces(node.children.first) : [of(node)]
+      when :send then pieces(node.children.first) + pieces(node.children.last)
       else [of(node)]
       end
+    end
+
+    def sum?(node)
+      return false unless node.is_a?(Parser::AST::Node)
+      return true if %i[str dstr].include?(node.type)
+
+      left, name, right = node.children
+      node.type == :send && name == :+ && sum?(left) && sum?(right)
     end
 
     def text?(children)
@@ -68,7 +83,7 @@ module KeepLiteralText
       nodes = ast.each_node(:regexp, :sym, :dsym, :xstr).select do |node|
         node.loc.respond_to?(:begin) && node.loc.begin && node.loc.end
       end
-      nodes.reject! { |node| node.type == :regexp && node.extended? }
+      nodes.reject! { |node| Shape.free_space?(node) }
       nodes.map { |node| node.loc.begin.end.join(node.loc.end.begin) }
     end
   end
@@ -87,7 +102,8 @@ module KeepLiteralText
     private
 
     def string_literal_ranges(ast)
-      super.to_a + KeepLiteralText.insides(ast)
+      commands = ast ? ast.each_node(:xstr).select(&:heredoc?) : []
+      super.to_a + KeepLiteralText.insides(ast) + commands.map { |node| node.loc.heredoc_body }
     end
   end
 
