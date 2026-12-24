@@ -107,7 +107,7 @@ fn governs(path: &Path) -> Option<Governs> {
     let xml = |stem: &str| {
         name.contains(stem) && path.extension().is_some_and(|extension| extension == "xml")
     };
-    if crate::config::is_config_name(name, false) {
+    if super::is_rasp_config(name) {
         return Some(Governs::Everything);
     }
     match name {
@@ -222,9 +222,25 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
         .collect()
 }
 
+fn import_names(path: &Path) -> Vec<String> {
+    let of = |path: &Path| Some(path.file_stem()?.to_string_lossy().into_owned());
+    let folder = path
+        .parent()
+        .filter(|_| of(path).is_some_and(|stem| stem == "index"));
+    folder.map_or_else(|| of(path), of).into_iter().collect()
+}
+
 fn mentioning_in_turn(files: &[&PathBuf], start: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    in_turn(files, start, names)
+}
+
+fn in_turn(
+    files: &[&PathBuf],
+    start: &BTreeSet<PathBuf>,
+    names_of: impl Fn(&Path) -> Vec<String>,
+) -> BTreeSet<PathBuf> {
     let mut found: BTreeSet<PathBuf> = BTreeSet::new();
-    let mut names: Vec<String> = start.iter().flat_map(|path| names(path)).collect();
+    let mut names: Vec<String> = start.iter().flat_map(|path| names_of(path)).collect();
     for _ in 0..MOST_ROUNDS {
         let left: Vec<&PathBuf> = files
             .iter()
@@ -235,7 +251,7 @@ fn mentioning_in_turn(files: &[&PathBuf], start: &BTreeSet<PathBuf>) -> BTreeSet
         if new.is_empty() {
             return found;
         }
-        names = new.iter().flat_map(|path| self::names(path)).collect();
+        names = new.iter().flat_map(|path| names_of(path)).collect();
         found.extend(new.into_iter().cloned());
     }
     files.iter().copied().cloned().collect()
@@ -614,8 +630,21 @@ impl Search<'_> {
     }
 
     fn follow_scripts(&mut self, scripts: &[PathBuf]) {
-        let folders =
-            affected_packages(self.root, scripts).unwrap_or_else(|| vec![self.root.to_path_buf()]);
+        let everything = || vec![self.root.to_path_buf()];
+        let mut folders = affected_packages(self.root, scripts).unwrap_or_else(everything);
+        let elsewhere: Vec<&PathBuf> = self
+            .files
+            .iter()
+            .filter(|file| is_script(file))
+            .filter(|file| !folders.iter().any(|folder| file.starts_with(folder)))
+            .collect();
+        let changed: BTreeSet<PathBuf> = scripts.iter().cloned().collect();
+        let importing: Vec<PathBuf> = in_turn(&elsewhere, &changed, import_names)
+            .into_iter()
+            .collect();
+        if !importing.is_empty() {
+            folders.extend(affected_packages(self.root, &importing).unwrap_or_else(everything));
+        }
         self.add(|file, language| {
             language == Language::Script && folders.iter().any(|folder| file.starts_with(folder))
         });
@@ -800,6 +829,25 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
         assert_eq!(project.lint(&["p/c/c.ts"], &[]), ["p/c/c.ts"]);
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn a_module_that_another_package_imports_by_its_path_is_followed() {
+        let project = project(&[
+            ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
+            (".oxlintrc.json", r#"{"plugins":["import"]}"#),
+            ("p/a/package.json", r#"{"name":"a"}"#),
+            ("p/a/a.js", "import { x } from '../b/shared';"),
+            ("p/b/package.json", r#"{"name":"b"}"#),
+            ("p/b/shared/index.js", ""),
+            ("p/c/package.json", r#"{"name":"c"}"#),
+            ("p/c/c.js", ""),
+        ]);
+        assert_eq!(
+            project.lint(&["p/b/shared/index.js"], &[]),
+            ["p/a/a.js", "p/b/shared/index.js"]
+        );
     }
 
     #[test]

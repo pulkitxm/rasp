@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -11,19 +12,23 @@ use notify_debouncer_mini::{
 use rayon::prelude::*;
 
 use super::depends;
+use super::own::Text;
 use super::python_files::PythonFiles;
 use crate::config::Config;
 use crate::engine;
 
 const DEBOUNCE: Duration = Duration::from_millis(15);
+const RECENT_FOR: Duration = Duration::from_secs(60);
 const UNSURE_FOR: Duration = Duration::from_secs(2);
 const EACH_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+const MOST_PRINTED: usize = 4;
+const END_OF_AN_OUTPUT: u64 = 64 * 1024;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
 const SHAPES_THE_WALK: [&str; 3] = ["package.json", "__init__.py", "pyvenv.cfg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    len: u64,
+pub(super) struct Stamp {
+    pub(super) len: u64,
     modified: Option<SystemTime>,
     changed: Option<(i64, i64)>,
     file: Option<(u64, u64)>,
@@ -36,7 +41,7 @@ struct Known {
 }
 
 #[cfg(unix)]
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(super) fn stamp(path: &Path) -> Option<Stamp> {
     use std::os::unix::fs::MetadataExt as _;
     let meta = std::fs::metadata(path).ok()?;
     Some(Stamp {
@@ -48,7 +53,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 #[cfg(not(unix))]
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(super) fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some(Stamp {
         len: meta.len(),
@@ -71,6 +76,13 @@ impl Known {
 }
 
 impl Stamp {
+    pub(super) fn are_same(one: Option<Self>, two: Option<Self>) -> bool {
+        one.is_none() && two.is_none()
+            || one
+                .zip(two)
+                .is_some_and(|(one, two)| one.is_same_file(&two))
+    }
+
     fn is_same_file(&self, other: &Self) -> bool {
         self.len == other.len && self.modified == other.modified && self.file == other.file
     }
@@ -139,6 +151,10 @@ pub(super) struct Tree {
     above: Vec<PathBuf>,
     files: BTreeMap<PathBuf, Known>,
     outside: BTreeMap<PathBuf, Known>,
+    ignored: BTreeMap<PathBuf, Known>,
+    printed: VecDeque<String>,
+    outputs: BTreeSet<PathBuf>,
+    new_outputs: Vec<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<RecommendedWatcher>,
     pub(super) python: Arc<PythonFiles>,
@@ -152,14 +168,24 @@ impl std::fmt::Debug for Tree {
     }
 }
 
+fn holds_a_config(folder: &Path) -> bool {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| shapes_the_walk(&entry.path()) || depends::is_config(&entry.path()))
+}
+
 fn folders_above(root: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
-    let info = root
+    let top = root
         .ancestors()
-        .map(|folder| folder.join(".git/info"))
-        .find(|info| info.is_dir());
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(root);
+    let info = Some(top.join(".git/info")).filter(|info| info.is_dir());
     let above: BTreeSet<PathBuf> = starts
         .iter()
         .flat_map(|start| start.ancestors().skip(1))
+        .filter(|folder| EACH_FOLDER || folder.starts_with(top) || holds_a_config(folder))
         .map(Path::to_path_buf)
         .collect();
     above
@@ -186,7 +212,7 @@ pub(super) fn shapes_the_walk(path: &Path) -> bool {
     };
     IGNORE_FILES.contains(&name)
         || SHAPES_THE_WALK.contains(&name)
-        || crate::config::is_config_name(name, false)
+        || super::is_rasp_config(name)
         || is_exclude(path)
 }
 
@@ -245,6 +271,10 @@ impl Tree {
             config,
             files: BTreeMap::new(),
             outside: BTreeMap::new(),
+            ignored: BTreeMap::new(),
+            printed: VecDeque::new(),
+            outputs: BTreeSet::new(),
+            new_outputs: Vec::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -284,6 +314,21 @@ impl Tree {
         self.files.get(path).and_then(|known| known.content)
     }
 
+    pub(super) fn text(&self, path: &Path) -> Option<Text> {
+        let known = self.files.get(path)?;
+        Some(Text {
+            content: known.content?,
+            stamp: known.stamp,
+        })
+    }
+
+    pub(super) fn is_recent(&self, path: &Path) -> bool {
+        self.files
+            .get(path)
+            .and_then(|known| known.stamp?.modified)
+            .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+    }
+
     pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) {
         for path in paths {
             if let Some(known) = self.files.get_mut(path) {
@@ -297,20 +342,19 @@ impl Tree {
         loop {
             let entries =
                 engine::walk_with(&self.starts, within, true, true, self.config.files.vendored);
-            let new: Vec<PathBuf> = if EACH_FOLDER {
-                entries
-                    .iter()
-                    .filter(|entry| entry.is_dir)
-                    .map(|entry| &entry.path)
-                    .chain(self.starts.iter().filter(|start| start.is_dir()))
-                    .filter(|folder| !self.folders.contains(*folder))
-                    .cloned()
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            if new.is_empty() {
-                return engine::kept_files(&self.root, entries, &self.config);
+            let new: Vec<PathBuf> = entries
+                .iter()
+                .filter(|entry| entry.is_dir)
+                .map(|entry| &entry.path)
+                .chain(self.starts.iter().filter(|start| start.is_dir()))
+                .filter(|folder| !self.folders.contains(*folder))
+                .cloned()
+                .collect();
+            if new.is_empty() || !EACH_FOLDER {
+                self.folders.extend(new);
+                let mut files = engine::kept_files(&self.root, entries, &self.config)?;
+                files.retain(|file| !self.outputs.contains(file));
+                return Ok(files);
             }
             for folder in new {
                 self.watch(&folder, RecursiveMode::NonRecursive)?;
@@ -319,10 +363,16 @@ impl Tree {
         }
     }
 
+    fn unwatch(&mut self, folder: &Path) {
+        if EACH_FOLDER {
+            drop(self.debouncer.watcher().unwatch(folder));
+        }
+    }
+
     fn drop_folders(&mut self, path: &Path) {
         let gone: Vec<PathBuf> = beneath(&self.folders, path).cloned().collect();
         for folder in gone {
-            drop(self.debouncer.watcher().unwatch(&folder));
+            self.unwatch(&folder);
             _ = self.folders.remove(&folder);
         }
     }
@@ -349,7 +399,7 @@ impl Tree {
         }
         if everything {
             for folder in std::mem::take(&mut self.folders) {
-                drop(self.debouncer.watcher().unwatch(&folder));
+                self.unwatch(&folder);
             }
         }
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
@@ -398,6 +448,14 @@ impl Tree {
             })
             .collect();
         for (file, now) in looked {
+            if self.holds_what_was_printed(&file) {
+                if self.files.remove(&file).is_some() {
+                    _ = delta.removed.insert(file.clone());
+                }
+                _ = self.outputs.insert(file.clone());
+                self.new_outputs.push(file);
+                continue;
+            }
             let known = self.files.insert(file.clone(), now);
             match known {
                 None => _ = delta.created.insert(file),
@@ -414,12 +472,86 @@ impl Tree {
         {
             self.look_outside(&mut delta);
         }
+        self.look_at_ignored_configs(&paths, &mut delta);
         self.python.follow(
             &self.root,
             &delta,
             self.files.keys().chain(self.outside.keys()),
         );
         Ok(delta)
+    }
+
+    pub(super) fn has_printed(&mut self, line: String) {
+        self.printed.push_back(line);
+        if self.printed.len() > MOST_PRINTED {
+            drop(self.printed.pop_front());
+        }
+    }
+
+    fn holds_what_was_printed(&self, file: &Path) -> bool {
+        if self.printed.is_empty() {
+            return false;
+        }
+        let end = || -> std::io::Result<Vec<u8>> {
+            let mut file = std::fs::File::open(file)?;
+            let from = file.metadata()?.len().saturating_sub(END_OF_AN_OUTPUT);
+            _ = file.seek(SeekFrom::Start(from))?;
+            let mut end = Vec::new();
+            _ = file.take(END_OF_AN_OUTPUT).read_to_end(&mut end)?;
+            Ok(end)
+        };
+        end().is_ok_and(|end| {
+            self.printed
+                .iter()
+                .any(|line| memchr::memmem::find(&end, line.as_bytes()).is_some())
+        })
+    }
+
+    pub(super) fn new_outputs(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.new_outputs)
+    }
+
+    pub(super) fn forget_content(&mut self, path: &Path) {
+        if let Some(known) = self.files.get_mut(path) {
+            known.stamp = None;
+            known.content = None;
+        }
+    }
+
+    pub(super) fn knows_folder(&self, path: &Path) -> bool {
+        self.folders.contains(path)
+    }
+
+    fn look_at_ignored_configs(&mut self, paths: &[PathBuf], delta: &mut Delta) {
+        for path in paths {
+            let is_near = path
+                .parent()
+                .is_some_and(|folder| self.folders.contains(folder));
+            if !is_near
+                || self.files.contains_key(path)
+                || self.outside.contains_key(path)
+                || delta.removed.contains(path)
+                || !(depends::is_config(path) || shapes_the_walk(path))
+            {
+                continue;
+            }
+            let known = self.ignored.get(path).copied();
+            match look(path, known, true) {
+                Look::Same => {}
+                Look::Gone => {
+                    _ = self.ignored.remove(path);
+                    _ = delta.removed.insert(path.clone());
+                }
+                Look::Now(now) => {
+                    _ = self.ignored.insert(path.clone(), now);
+                    match known {
+                        None => _ = delta.created.insert(path.clone()),
+                        Some(known) if known.holds_the_same(&now) => {}
+                        Some(_) => _ = delta.changed.insert(path.clone()),
+                    }
+                }
+            }
+        }
     }
 
     fn look_outside(&mut self, delta: &mut Delta) {
@@ -454,6 +586,15 @@ impl Tree {
 
     pub(super) fn files(&self) -> impl Iterator<Item = &PathBuf> {
         self.files.keys()
+    }
+
+    pub(super) fn is_link_to_elsewhere(&self, path: &Path) -> bool {
+        path.is_symlink()
+            && path.is_file()
+            && !self.is_watched(path)
+            && path
+                .canonicalize()
+                .is_ok_and(|target| !self.is_watched(&target))
     }
 
     pub(super) fn is_link_to_a_watched_file(&self, name: &str) -> bool {

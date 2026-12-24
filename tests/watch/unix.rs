@@ -263,8 +263,15 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     ]);
     let mut watch = project.watch(WRITES);
     drop(watch.next());
+    project.write("sub/.gitignore", "c.js\n");
+    project.write("sub/c.js", UNTIDY);
+    drop(watch.quiet(Duration::from_millis(300)));
+    project.remove("sub/.gitignore");
+    let folder = std::fs::File::open(project.path("sub")).unwrap();
+    folder.set_modified(std::time::SystemTime::now()).unwrap();
     project.write(".gitignore", "\n");
     drop(watch.until(|summary| summary.names("gen/b.js")));
+    assert_eq!(project.read("sub/c.js"), UNTIDY);
     assert_eq!(project.read("gen/b.js"), "debugger;\nlet  b;\n");
     project.write("gen/b.js", "let  b;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
@@ -374,4 +381,18 @@ fn a_save_while_files_are_fixed_and_formatted_is_never_lost() {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+#[test]
+#[cfg(feature = "python")]
+fn a_new_link_to_a_file_outside_the_project_is_linted() {
+    let project = Project::new(&[("a.py", "x = 1\n")]);
+    let outside = project.outside().join("o.py");
+    std::fs::write(&outside, "import os\n").unwrap();
+    let mut watch = project.watch(&["--only", "lint"]);
+    drop(watch.whole_project());
+    symlink(&outside, project.path("link.py")).unwrap();
+    drop(watch.until(|summary| summary.names("link.py:1:8")));
+    project.remove("link.py");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
 }

@@ -402,3 +402,169 @@ fn a_path_outside_the_project_is_refused() {
         assert!(!output.status.success(), "{output:?}");
     }
 }
+
+#[test]
+fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
+    use std::io::Write as _;
+
+    let project = Project::new(&[("b.js", "export const b = 1;\n")]);
+    let mut watch = ready(&project, &["--fix", "--fmt", "--only", "check"]);
+    for pause in [5, 40, 120, 500] {
+        let mut file = std::fs::File::create(project.path("a.js")).unwrap();
+        for part in 0..4 {
+            writeln!(file, "export   const p{pause}_{part}={part}").unwrap();
+            std::thread::sleep(Duration::from_millis(pause));
+        }
+        drop(file);
+        let wanted = [0, 1, 2, 3].map(|part| format!("export const p{pause}_{part} = {part};\n"));
+        let wanted = wanted.concat();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while project.read("a.js") != wanted {
+            assert!(
+                std::time::Instant::now() < end,
+                "{pause} {}\n{}",
+                project.read("a.js"),
+                watch.seen.join("\n")
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(watch.quiet(SILENCE));
+    }
+}
+
+#[test]
+fn a_file_that_holds_its_own_output_is_not_watched() {
+    let project = Project::new(&[("a.js", "debugger;\n")]);
+    let mut watch = ready(&project, CHECK);
+    let copy = |watch: &watching::Watch| {
+        project.write_in_place("out.log", &format!("{}\n", watch.seen.join("\n")));
+    };
+    for _ in 0..10 {
+        copy(&watch);
+        drop(watch.quiet(Duration::from_millis(150)));
+    }
+    let summaries = watch.seen.iter().filter(|line| line.contains(" remaining"));
+    assert!(summaries.count() <= 3, "{:#?}", watch.seen);
+    assert!(watch.seen.iter().any(|line| line.contains("out.log holds")));
+    project.write("a.js", "export const a = 1;\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+}
+
+#[test]
+fn a_config_that_git_ignores_still_counts() {
+    let project = Project::new(&[
+        (".git/info/exclude", "rasp.toml\nruff.toml\n"),
+        ("a.js", "debugger;\n"),
+        ("b.py", "import os\n"),
+        ("ruff.toml", "lint.select = [\"E9\"]\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "check,lint"]);
+    drop(watch.whole_project());
+    project.write("ruff.toml", "lint.select = [\"F\"]\n");
+    drop(watch.until(|summary| summary.names("ruff/F401")));
+    project.write("rasp.toml", "[rules]\ndebug-leftovers = \"error\"\n");
+    drop(watch.until(|summary| summary.names("a.js:1:1 error")));
+    project.remove("rasp.toml");
+    drop(watch.until(|summary| summary.names("a.js:1:1 warn")));
+}
+
+#[test]
+fn files_that_git_writes_are_checked_and_not_rewritten() {
+    let untidy = "debugger;\nlet  x;\n";
+    let project = Project::new(&[("a.js", "let a;\n"), ("b.js", "let b;\n")]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "."],
+        &["commit", "-qm", "one"],
+        &["checkout", "-qb", "side"],
+    ] {
+        project.git(args);
+    }
+    project.write("a.js", untidy);
+    project.git(&["commit", "-qam", "two"]);
+    project.git(&["checkout", "-q", "main"]);
+    let mut watch = ready(&project, &["--fix", "--fmt", "--only", "check"]);
+    project.git(&["checkout", "-q", "side"]);
+    drop(watch.until(|summary| summary.names("a.js:1:1")));
+    drop(watch.quiet(SILENCE));
+    assert_eq!(project.read("a.js"), untidy);
+    project.write("a.js", "let  y;\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
+    assert_eq!(project.read("a.js"), "let y;\n");
+}
+
+#[test]
+fn a_named_folder_that_goes_away_is_waited_for() {
+    let project = Project::new(&[("src/a.js", "let a;\n")]);
+    let mut watch = ready(&project, &["--only", "check", "src"]);
+    std::fs::remove_dir_all(&project.root).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::create_dir_all(project.path(".git")).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    project.write("src/b.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("src/b.js:1:1")));
+}
+
+#[test]
+fn a_file_that_is_saved_twice_with_the_same_text_is_formatted() {
+    let project = Project::new(&[("a.js", "let a;\n")]);
+    let mut watch = ready(&project, &["--fix", "--fmt", "--only", "check"]);
+    for round in 0..40 {
+        let text = format!("let  a{round};\n");
+        for _ in 0..2 {
+            project.write("a.js", &text);
+            std::thread::sleep(Duration::from_millis(15 + round * 4));
+        }
+        let wanted = format!("let a{round};\n");
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        while project.read("a.js") != wanted {
+            assert!(
+                std::time::Instant::now() < end,
+                "{round}\n{}",
+                watch.quiet(SILENCE).len()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
+fn files_that_only_move_are_checked_and_not_rewritten() {
+    let untidy = "debugger;\nlet  x;\n";
+    let project = Project::new(&[("src/a.js", untidy), ("b.js", untidy)]);
+    let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+    for name in ["src/a.js", "b.js"] {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(project.path(name));
+        file.unwrap().set_modified(old).unwrap();
+    }
+    let mut watch = project.watch(&["--fix", "--fmt", "--only", "check"]);
+    drop(watch.next());
+    project.rename("src", "lib");
+    project.rename("b.js", "c.js");
+    drop(watch.until(|summary| summary.names("lib/a.js:1:1")));
+    drop(watch.quiet(SILENCE));
+    assert_eq!(project.read("lib/a.js"), untidy);
+    assert_eq!(project.read("c.js"), untidy);
+}
+
+#[test]
+#[cfg(feature = "python")]
+fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
+    let project = Project::new(&[("a.py", "x = 1\n"), ("ruff.toml", "line-length = 90\n")]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    drop(watch.whole_project());
+    for round in 0..15 {
+        project.write("ruff.toml", &format!("line-length = {}\n", 100 + round));
+        std::thread::sleep(Duration::from_millis(15 + round * 3));
+        project.write("p/q/c.py", "import os\n");
+        std::thread::sleep(Duration::from_millis(25));
+        std::fs::remove_dir_all(project.path("p")).unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    project.write("a.py", "import sys\n");
+    let last = watch.until(|summary| summary.has(" 1 remaining"));
+    assert!(last.names("a.py:1:8"));
+}

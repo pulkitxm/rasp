@@ -42,7 +42,7 @@ impl Screen {
         Ok(())
     }
 
-    pub(super) fn show(self, summary: &Summary, findings: &Findings) -> Result<()> {
+    pub(super) fn show(self, summary: &Summary, findings: &Findings) -> Result<String> {
         let mut text = Vec::new();
         if self.clears {
             write!(text, "{CLEAR}")?;
@@ -51,7 +51,8 @@ impl Screen {
         let mut out = std::io::stdout().lock();
         out.write_all(&text)?;
         out.flush()?;
-        Ok(())
+        let text = String::from_utf8_lossy(&text);
+        Ok(text.lines().last().unwrap_or_default().to_owned())
     }
 }
 

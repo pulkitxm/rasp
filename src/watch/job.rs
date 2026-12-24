@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -6,11 +6,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::displaced::Displaced;
 use super::findings::{Covered, Engine, Failure};
+use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
 use super::tree::{self, Delta, Tree};
-use super::{MOST_FIX_ROUNDS, Message, WatchArgs, depends, is_inside};
+use super::{Message, WatchArgs, depends, is_inside};
 use crate::config::Config;
 use crate::engine;
 use crate::style::plural;
@@ -32,12 +34,11 @@ pub(super) enum Whole {
     Again,
 }
 
-pub(super) type Written = BTreeMap<PathBuf, u128>;
-
 #[derive(Debug, Default)]
 pub(super) struct Known {
     pub(super) units: BTreeSet<String>,
-    pub(super) written: Arc<Mutex<Written>>,
+    pub(super) own: Arc<Mutex<Own>>,
+    pub(super) displaced: Arc<Mutex<Displaced>>,
 }
 
 #[derive(Debug)]
@@ -162,7 +163,8 @@ struct Work {
     analyzed: BTreeSet<String>,
     python: Arc<PythonFiles>,
     fmt: bool,
-    written: Arc<Mutex<Written>>,
+    own: Arc<Mutex<Own>>,
+    displaced: Arc<Mutex<Displaced>>,
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
     fixing: BTreeSet<PathBuf>,
@@ -201,7 +203,8 @@ impl Running {
             analyzed: known.units,
             python: Arc::clone(&watched.python),
             fmt: args.fmt,
-            written: known.written,
+            own: known.own,
+            displaced: known.displaced,
             cancelled: Arc::clone(&cancelled),
             gives_way: Arc::clone(&gives_way),
             fixing: fixing.clone(),
@@ -297,30 +300,6 @@ pub(super) fn write(
         failed.extend(format(runner, files)?);
     }
     Some(failed)
-}
-
-pub(super) fn until_settled<State>(
-    state: &mut State,
-    files: &BTreeSet<PathBuf>,
-    mut read: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Written,
-    mut write: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Option<()>,
-) -> Option<Written> {
-    let mut left = files.clone();
-    let mut last = read(state, &left);
-    for _ in 0..MOST_FIX_ROUNDS {
-        write(state, &left)?;
-        let now = read(state, &left);
-        left = now
-            .iter()
-            .filter(|(path, content)| last.get(*path) != Some(*content))
-            .map(|(path, _)| path.clone())
-            .collect();
-        last.extend(now);
-        if left.is_empty() {
-            break;
-        }
-    }
-    Some(last)
 }
 
 fn format(runner: Runner<'_>, files: &BTreeSet<PathBuf>) -> Option<Vec<Failure>> {
@@ -471,8 +450,12 @@ impl Work {
         let settled = until_settled(
             &mut (),
             &self.fixing,
-            |(), files| contents(files),
+            |(), files| texts(files),
             |(), files| {
+                self.displaced
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .keep(files);
                 let runner = self.writer();
                 failed = runner
                     .report(Engine::Lint, Target::Files(files), true)?
@@ -483,10 +466,10 @@ impl Work {
                 Some(())
             },
         )?;
-        self.written
+        self.own
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(settled);
+            .settle(settled);
         Some(failed)
     }
 
@@ -554,46 +537,13 @@ impl Work {
     }
 }
 
-fn contents(files: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, u128> {
+pub(super) fn texts(files: &BTreeSet<PathBuf>) -> Texts {
     files
         .iter()
         .filter_map(|path| {
-            let bytes = std::fs::read(path).ok()?;
-            Some((path.clone(), crate::cache::content(&bytes)))
+            let stamp = tree::stamp(path);
+            let content = crate::cache::content(&std::fs::read(path).ok()?);
+            Some((path.clone(), Text { content, stamp }))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::VecDeque;
-
-    use super::*;
-
-    fn settle(texts: &[u128], next: impl Fn(u128) -> u128) -> (u128, usize) {
-        let file = PathBuf::from("a");
-        let mut saves = VecDeque::from(texts.to_vec());
-        let first = saves.pop_front().unwrap();
-        let mut state = (saves, first, 0);
-        let settled = until_settled(
-            &mut state,
-            &BTreeSet::from([file.clone()]),
-            |state, _| BTreeMap::from([(PathBuf::from("a"), state.1)]),
-            |state, _| {
-                state.1 = state.0.pop_front().unwrap_or_else(|| next(state.1));
-                state.2 += 1;
-                Some(())
-            },
-        );
-        (settled.unwrap()[&file], state.2)
-    }
-
-    #[test]
-    fn a_file_is_written_until_a_round_leaves_it_alone() {
-        let even = |text: u128| text & !1;
-        assert_eq!(settle(&[2], even), (2, 1));
-        assert_eq!(settle(&[3], even), (2, 2));
-        assert_eq!(settle(&[3, 5, 3], even), (2, 4));
-        assert_eq!(settle(&[3], |text| text + 1).1, MOST_FIX_ROUNDS);
-    }
 }

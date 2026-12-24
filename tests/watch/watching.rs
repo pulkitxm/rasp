@@ -103,6 +103,18 @@ impl Project {
         command
     }
 
+    pub(crate) fn git(&self, args: &[&str]) {
+        let output = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+            .args(args)
+            .current_dir(&self.root)
+            .env("GIT_CONFIG_GLOBAL", self.dir.path().join("none"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?} {output:?}");
+    }
+
     pub(crate) fn watch(&self, args: &[&str]) -> Watch {
         self.watch_with(args, &[])
     }

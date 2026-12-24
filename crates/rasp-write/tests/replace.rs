@@ -248,6 +248,12 @@ fn a_hidden_file_stays_hidden() {
 }
 
 #[test]
+fn a_file_that_already_holds_the_new_text_is_no_change() {
+    let (_directory, path) = file("a");
+    rasp_write::replace_unchanged(&path, "read before", std::fs::read(&path).unwrap()).unwrap();
+}
+
+#[test]
 fn a_file_that_changed_since_it_was_read_is_left_alone() {
     let (directory, path) = file("a.txt");
     let error = rasp_write::replace_unchanged(&path, "another text", "new").unwrap_err();

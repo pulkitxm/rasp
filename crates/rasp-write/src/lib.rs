@@ -23,12 +23,15 @@ pub fn replace_unchanged(
     write(path, Some(read.as_ref()), contents.as_ref())
 }
 
-fn is_still(path: &Path, read: &[u8]) -> io::Result<()> {
-    if std::fs::read(path)? == read {
-        Ok(())
-    } else {
-        Err(changed())
+fn holds(path: &Path, read: &[u8], contents: &[u8]) -> io::Result<bool> {
+    let now = std::fs::read(path)?;
+    if now == contents {
+        return Ok(true);
     }
+    if now == read {
+        return Ok(false);
+    }
+    Err(changed())
 }
 
 fn changed() -> io::Error {
@@ -39,8 +42,10 @@ fn changed() -> io::Error {
 
 fn write(path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    if let Some(read) = read {
-        is_still(path, read)?;
+    if let Some(read) = read
+        && holds(path, read, contents)?
+    {
+        return Ok(());
     }
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
@@ -94,7 +99,9 @@ fn swap(
     let Some(read) = read else {
         return platform::rename(staged, target);
     };
-    is_still(target, read)?;
+    if holds(target, read, contents)? {
+        return Ok(());
+    }
     exchange(staged, target, read, contents)
 }
 
@@ -118,7 +125,7 @@ fn exchange(mut staged: TempPath, target: &Path, read: &[u8], contents: &[u8]) -
         ))
     };
     let mut displaced = std::fs::read(&staged).map_err(lost)?;
-    let is_replaced = displaced == read;
+    let is_replaced = displaced == read || displaced == contents;
     if !is_replaced {
         let mut placed = contents.to_vec();
         loop {

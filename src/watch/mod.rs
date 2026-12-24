@@ -1,9 +1,12 @@
 mod depends;
+mod displaced;
 mod findings;
 mod handover;
 mod job;
+mod own;
 mod python_files;
 mod report;
+mod repository;
 mod runs;
 mod stop;
 mod tree;
@@ -21,8 +24,10 @@ use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
 pub(crate) use self::handover::{expand, read};
 
+use self::displaced::Displaced;
 use self::findings::{Difference, Engine, Failure, Findings};
-use self::job::{InTime, Job, Known, Lint, Outcome, Running, Whole, Written};
+use self::job::{InTime, Job, Known, Lint, Outcome, Running, Whole};
+use self::own::{Own, until_settled};
 use self::report::{Screen, Summary};
 use self::runs::{Answer, Runner, Target};
 use self::tree::{Delta, Tree};
@@ -34,8 +39,8 @@ const LONGEST_BURST: Duration = Duration::from_secs(1);
 const LINT_BUDGET: Duration = Duration::from_millis(110);
 const SOON_AFTER: Duration = Duration::from_millis(150);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
+const LOOK_AT_GIT_AGAIN: Duration = Duration::from_millis(30);
 const A_FEW: usize = 3;
-const MOST_FIX_ROUNDS: usize = 20;
 
 #[derive(Debug, Args)]
 pub(crate) struct WatchArgs {
@@ -89,6 +94,15 @@ struct Batch {
 }
 
 impl Batch {
+    fn is_empty(&self) -> bool {
+        !self.lost && self.paths.is_empty()
+    }
+
+    fn add(&mut self, other: Self) {
+        self.lost |= other.lost;
+        self.paths.extend(other.paths);
+    }
+
     fn take(&mut self, result: DebounceEventResult) {
         match result {
             Ok(DebouncedEventBatch::Events(events)) => {
@@ -111,12 +125,16 @@ struct Session<'a> {
     tree: Tree,
     identity: Option<u128>,
     findings: Findings,
-    written: Arc<Mutex<Written>>,
+    own: Arc<Mutex<Own>>,
     pending: Job,
     running: Option<Running>,
     send: Sender<Message>,
     waiting: VecDeque<Message>,
     held: Batch,
+    behind_git: Batch,
+    again: Batch,
+    again_at: Instant,
+    displaced: Arc<Mutex<Displaced>>,
     last_run: Option<Instant>,
     screen: Screen,
 }
@@ -176,12 +194,16 @@ impl<'a> Session<'a> {
             tree,
             identity,
             findings: Findings::default(),
-            written: Arc::default(),
+            own: Arc::default(),
             pending: Job::default(),
             running: None,
             send,
             waiting: VecDeque::new(),
             held: Batch::default(),
+            behind_git: Batch::default(),
+            again: Batch::default(),
+            again_at: Instant::now(),
+            displaced: Arc::default(),
             last_run: None,
             screen: Screen::new(),
         })
@@ -197,9 +219,17 @@ impl<'a> Session<'a> {
             if stop::requested() {
                 return Ok(End::Stopped);
             }
-            let message = match self.waiting.pop_front() {
-                Some(message) => message,
-                None => receive.recv()?,
+            self.look_again_later()?;
+            if Instant::now() >= self.again_at && self.release(|session| &mut session.again)? {
+                return Ok(End::Moved);
+            }
+            let Some(message) = self.next(receive)? else {
+                let behind = !self.behind_git.is_empty() && !repository::is_busy(&self.tree.root);
+                if behind && self.release(|session| &mut session.behind_git)? {
+                    return Ok(End::Moved);
+                }
+                self.start_job();
+                continue;
             };
             match message {
                 Message::Stop => return Ok(End::Stopped),
@@ -207,13 +237,14 @@ impl<'a> Session<'a> {
                     if let Some(running) = &mut self.running {
                         running.end_of_fixes();
                     }
-                    if self.release_held()? {
+                    self.look_again_later()?;
+                    if self.release(|session| &mut session.held)? {
                         return Ok(End::Moved);
                     }
                 }
                 Message::Done(outcome) => {
                     self.finish_job(outcome)?;
-                    if self.release_held()? {
+                    if self.release(|session| &mut session.held)? {
                         return Ok(End::Moved);
                     }
                 }
@@ -230,19 +261,70 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn release_held(&mut self) -> Result<bool> {
-        let held = std::mem::take(&mut self.held);
-        if !held.lost && held.paths.is_empty() {
+    fn next(&mut self, receive: &Receiver<Message>) -> Result<Option<Message>> {
+        if let Some(message) = self.waiting.pop_front() {
+            return Ok(Some(message));
+        }
+        let keeps = self.give_back();
+        let wait = [
+            (!self.behind_git.is_empty()).then_some(LOOK_AT_GIT_AGAIN),
+            keeps.then_some(LOOK_AGAIN),
+            (!self.again.is_empty())
+                .then(|| self.again_at.saturating_duration_since(Instant::now())),
+        ];
+        let Some(wait) = wait.into_iter().flatten().min() else {
+            return Ok(Some(receive.recv()?));
+        };
+        match receive.recv_timeout(wait) {
+            Ok(message) => Ok(Some(message)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn look_again_later(&mut self) -> Result<()> {
+        let unsettled = self.own().take_unsettled();
+        for path in &unsettled.given_up {
+            self.screen.say(&format!(
+                "{} keeps changing while it is fixed, so it is left as it is until the next save",
+                self.tree.relative(path)
+            ))?;
+        }
+        if !unsettled.again.is_empty() {
+            for path in &unsettled.again {
+                self.tree.forget_content(path);
+            }
+            self.again.paths.extend(unsettled.again);
+            self.again_at = Instant::now() + unsettled.pause;
+        }
+        Ok(())
+    }
+
+    fn give_back(&self) -> bool {
+        let own = self.own();
+        let mut displaced = self.displaced();
+        displaced.give_back(&own);
+        !displaced.is_empty()
+    }
+
+    fn displaced(&self) -> MutexGuard<'_, Displaced> {
+        self.displaced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn release(&mut self, held: impl Fn(&mut Self) -> &mut Batch) -> Result<bool> {
+        let batch = std::mem::take(held(self));
+        if batch.is_empty() {
             return Ok(false);
         }
-        self.follow_batch(held)
+        self.follow_batch(batch)
     }
 
     fn follow_batch(&mut self, mut batch: Batch) -> Result<bool> {
         if let Some(running) = &self.running {
             if batch.lost && running.is_writing() {
-                self.held.lost = true;
-                self.held.paths.extend(batch.paths);
+                self.held.add(batch);
                 return Ok(false);
             }
             self.held.paths.extend(batch.paths.extract_if(.., |path| {
@@ -251,7 +333,12 @@ impl<'a> Session<'a> {
                         && !self.tree.is_watched(path))
             }));
         }
-        if !batch.lost && batch.paths.is_empty() {
+        batch.paths.retain(|path| !self.again.paths.contains(path));
+        if batch.is_empty() {
+            return Ok(false);
+        }
+        if self.args.writes() && repository::is_busy(&self.tree.root) {
+            self.behind_git.add(batch);
             return Ok(false);
         }
         if self.is_another_folder()? || self.has_moved(&batch)? {
@@ -273,7 +360,8 @@ impl<'a> Session<'a> {
                 dunce::simplified(&self.tree.root).display()
             ))?;
         }
-        while !self.cwd.is_dir() && !stop::requested() {
+        let is_back = || self.cwd.is_dir() && self.named.iter().all(|path| path.exists());
+        while !is_back() && !stop::requested() {
             std::thread::sleep(LOOK_AGAIN);
         }
         Ok(true)
@@ -310,9 +398,7 @@ impl<'a> Session<'a> {
             || batch.paths.iter().any(|path| {
                 path.file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| {
-                        config::is_config_name(name, cfg!(not(target_os = "linux")))
-                    })
+                    .is_some_and(is_rasp_config)
             });
         if !touched {
             return Ok(false);
@@ -354,11 +440,18 @@ impl<'a> Session<'a> {
             } else {
                 skip
             };
+            let engine = answer.source.engine;
             answer
                 .found
-                .retain(|found| !self.tree.is_link_to_a_watched_file(&found.path));
+                .retain(|found| !self.is_gone(engine, &found.path));
             self.findings.replace(answer, skip, to);
         }
+    }
+
+    fn is_gone(&self, engine: Engine, name: &str) -> bool {
+        let path = self.tree.root.join(name);
+        self.tree.is_link_to_a_watched_file(name)
+            || (engine != Engine::Deadcode && !self.tree.is_watched(&path) && !path.is_symlink())
     }
 
     fn first_run(&mut self) -> Result<()> {
@@ -387,7 +480,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn show_first(&self, difference: Difference, what: String, took: Duration) -> Result<()> {
+    fn show_first(&mut self, difference: Difference, what: String, took: Duration) -> Result<()> {
         let summary = Summary {
             failures: difference.failures,
             first: true,
@@ -395,11 +488,13 @@ impl<'a> Session<'a> {
             took,
             ..Summary::default()
         };
-        self.screen.show(&summary, &self.findings)
+        let line = self.screen.show(&summary, &self.findings)?;
+        self.tree.has_printed(line);
+        Ok(())
     }
 
     fn show(
-        &self,
+        &mut self,
         mut difference: Difference,
         follows: bool,
         what: String,
@@ -413,12 +508,25 @@ impl<'a> Session<'a> {
             what,
             took,
         };
-        self.screen.show(&summary, &self.findings)
+        let line = self.screen.show(&summary, &self.findings)?;
+        self.tree.has_printed(line);
+        Ok(())
     }
 
     fn changed(&mut self, batch: &Batch) -> Result<()> {
         let started = Instant::now();
+        let arrived: BTreeSet<&PathBuf> = batch
+            .paths
+            .iter()
+            .filter(|path| !self.tree.knows_folder(path))
+            .collect();
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
+        for path in self.tree.new_outputs() {
+            self.screen.say(&format!(
+                "{} holds what rasp watch prints, so it is not watched",
+                self.tree.relative(&path)
+            ))?;
+        }
         let gone: Vec<String> = batch
             .paths
             .iter()
@@ -426,22 +534,30 @@ impl<'a> Session<'a> {
             .map(|path| self.tree.relative(path))
             .filter(|name| self.findings.has_any_in(name))
             .collect();
+        if self.args.runs(Engine::Lint)
+            && arrived
+                .iter()
+                .any(|path| depends::is_linted(path) && self.tree.is_link_to_elsewhere(path))
+        {
+            self.pending.whole = Some(Whole::Again);
+        }
         if delta.is_empty() && gone.is_empty() {
             return Ok(());
         }
         if let Some(running) = &self.running {
             running.give_way();
         }
-        if self.findings.has_unchecked_projects()
-            && delta
-                .every()
-                .any(|path| depends::is_config(path) || tree::shapes_the_walk(path))
+        if batch.lost
+            || (self.findings.has_unchecked_projects()
+                && delta
+                    .every()
+                    .any(|path| depends::is_config(path) || tree::shapes_the_walk(path)))
         {
             self.pending.whole = Some(Whole::Again);
         }
         let mut difference = Difference::default();
         for path in &delta.removed {
-            _ = self.written().remove(path);
+            self.own().forget(path);
             let name = self.tree.relative(path);
             self.findings.forget_file(&name, &mut difference);
         }
@@ -453,19 +569,7 @@ impl<'a> Session<'a> {
             .into_iter()
             .filter(|path| self.tree.is_watched(path))
             .collect();
-        let foreign: BTreeSet<PathBuf> = {
-            let written = self.written();
-            present
-                .iter()
-                .filter(|path| delta.changed.contains(*path) || self.is_saved(path, batch))
-                .filter(|path| {
-                    written
-                        .get(*path)
-                        .is_none_or(|own| self.tree.content(path) != Some(*own))
-                })
-                .cloned()
-                .collect()
-        };
+        let foreign = self.foreign(&present, &delta, &arrived);
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
                 return Ok(());
@@ -522,38 +626,63 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn is_saved(&self, path: &Path, batch: &Batch) -> bool {
+    fn foreign(
+        &self,
+        present: &BTreeSet<PathBuf>,
+        delta: &Delta,
+        arrived: &BTreeSet<&PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let foreign: BTreeSet<PathBuf> = {
+            let own = self.own();
+            present
+                .iter()
+                .filter(|path| {
+                    delta.changed.contains(*path)
+                        || (self.tree.is_recent(path) && self.is_saved(path, arrived))
+                })
+                .filter(|path| !own.holds(path, self.tree.content(path)))
+                .cloned()
+                .collect()
+        };
+        if !self.args.writes() || foreign.is_empty() {
+            return foreign;
+        }
+        &foreign - &repository::as_git_has_them(&foreign)
+    }
+
+    fn is_saved(&self, path: &Path, arrived: &BTreeSet<&PathBuf>) -> bool {
         path.ancestors()
             .take_while(|folder| *folder == path || !self.tree.starts.iter().any(|s| s == folder))
-            .any(|at| batch.paths.contains(at))
+            .any(|at| arrived.iter().any(|path| *path == at))
     }
 
     fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
         let mut failed: Vec<Failure> = Vec::new();
         let args = self.args;
-        let settled = job::until_settled(
+        let settled = until_settled(
             self,
             files,
             |session, files| {
                 session.tree.reread(files);
                 files
                     .iter()
-                    .filter_map(|path| Some((path.clone(), session.tree.content(path)?)))
+                    .filter_map(|path| Some((path.clone(), session.tree.text(path)?)))
                     .collect()
             },
             |session, files| {
+                session.displaced().keep(files);
                 let linted = depends::fixed_at_once(files);
                 failed = job::write(session.runner(), args, files, &linted)?;
                 Some(())
             },
         )?;
-        self.written().extend(settled);
+        self.own().settle(settled);
         delta.changed.retain(|path| path.exists());
         Some(failed)
     }
 
-    fn written(&self) -> MutexGuard<'_, Written> {
-        self.written.lock().unwrap_or_else(PoisonError::into_inner)
+    fn own(&self) -> MutexGuard<'_, Own> {
+        self.own.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn start_job(&mut self) {
@@ -573,7 +702,8 @@ impl<'a> Session<'a> {
             self.args,
             Known {
                 units: self.findings.units(),
-                written: Arc::clone(&self.written),
+                own: Arc::clone(&self.own),
+                displaced: Arc::clone(&self.displaced),
             },
             send,
         ));
@@ -616,6 +746,7 @@ impl<'a> Session<'a> {
         };
         running.cancel();
         drop(running.join());
+        _ = self.give_back();
         let left: Vec<Message> = self.waiting.drain(..).chain(receive.try_iter()).collect();
         if left.iter().any(|message| matches!(message, Message::Stop)) {
             drop(self.send.send(Message::Stop));
@@ -625,7 +756,9 @@ impl<'a> Session<'a> {
     fn is_finished(&self) -> bool {
         self.running.is_none()
             && self.pending.is_empty()
-            && self.held.paths.is_empty()
+            && self.held.is_empty()
+            && self.behind_git.is_empty()
+            && self.again.is_empty()
             && !self
                 .waiting
                 .iter()
@@ -661,8 +794,13 @@ fn identity(folder: &Path) -> Option<u128> {
         .map(|age| age.as_nanos())
 }
 
+fn is_rasp_config(name: &str) -> bool {
+    config::is_config_name(name, cfg!(not(target_os = "linux")))
+}
+
 fn describe(checked: usize, removed: usize) -> String {
     match (checked, removed) {
+        (0, 0) => "a config changed".to_owned(),
         (0, removed) => format!("removed {}", plural(removed, "file")),
         (checked, 0) => format!("checked {}", plural(checked, "file")),
         (checked, removed) => format!(

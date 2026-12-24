@@ -1,0 +1,247 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::tree::Stamp;
+
+const MOST_ROUNDS: usize = 5;
+const TRIES_OF_A_FIGHT: usize = 6;
+const FIRST_PAUSE: Duration = Duration::from_millis(250);
+const LAST_PAUSE: Duration = Duration::from_secs(4);
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Text {
+    pub(super) content: u128,
+    pub(super) stamp: Option<Stamp>,
+}
+
+pub(super) type Texts = BTreeMap<PathBuf, Text>;
+
+#[derive(Debug, Default)]
+pub(super) struct Own {
+    written: BTreeMap<PathBuf, u128>,
+    tries: BTreeMap<PathBuf, Vec<Text>>,
+    unsettled: Unsettled,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Unsettled {
+    pub(super) again: BTreeSet<PathBuf>,
+    pub(super) pause: Duration,
+    pub(super) given_up: BTreeSet<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Settled {
+    texts: Texts,
+    left: BTreeSet<PathBuf>,
+    rounds: BTreeMap<PathBuf, Vec<Text>>,
+}
+
+pub(super) fn until_settled<State>(
+    state: &mut State,
+    files: &BTreeSet<PathBuf>,
+    mut read: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Texts,
+    mut write: impl FnMut(&mut State, &BTreeSet<PathBuf>) -> Option<()>,
+) -> Option<Settled> {
+    let mut settled = Settled {
+        texts: read(state, files),
+        left: files.clone(),
+        ..Settled::default()
+    };
+    let mut rewritten = BTreeSet::new();
+    for _ in 0..MOST_ROUNDS {
+        write(state, &settled.left)?;
+        let now = read(state, &settled.left);
+        settled.left.clear();
+        for (path, text) in now {
+            settled.rounds.entry(path.clone()).or_default().push(text);
+            let before = settled.texts.insert(path.clone(), text);
+            let holds_the_same = before.is_some_and(|before| before.content == text.content);
+            let is_the_same = before
+                .is_some_and(|before| holds_the_same && Stamp::are_same(before.stamp, text.stamp));
+            if is_the_same || (holds_the_same && !rewritten.insert(path.clone())) {
+                continue;
+            }
+            if !holds_the_same {
+                _ = rewritten.remove(&path);
+            }
+            _ = settled.left.insert(path);
+        }
+        if settled.left.is_empty() {
+            break;
+        }
+    }
+    Some(settled)
+}
+
+fn is_a_fight(rounds: &[Text]) -> bool {
+    let contents: BTreeSet<u128> = rounds.iter().map(|text| text.content).collect();
+    let grows = rounds.windows(2).all(|pair| {
+        matches!(pair, [one, two] if one.stamp.zip(two.stamp).is_some_and(|(one, two)| one.len < two.len))
+    });
+    rounds.len() >= MOST_ROUNDS * TRIES_OF_A_FIGHT && (contents.len() * 2 <= rounds.len() || grows)
+}
+
+fn pause_after(rounds: usize) -> Duration {
+    (0..rounds)
+        .step_by(MOST_ROUNDS)
+        .skip(1)
+        .fold(FIRST_PAUSE, |pause, _| (pause * 2).min(LAST_PAUSE))
+}
+
+impl Own {
+    pub(super) fn holds(&self, path: &Path, content: Option<u128>) -> bool {
+        content.is_some() && self.written.get(path).copied() == content
+    }
+
+    pub(super) fn forget(&mut self, path: &Path) {
+        _ = self.written.remove(path);
+        drop(self.tries.remove(path));
+    }
+
+    pub(super) fn settle(&mut self, mut settled: Settled) {
+        for (path, text) in settled.texts {
+            if settled.left.contains(&path) {
+                let rounds = self.tries.entry(path.clone()).or_default();
+                rounds.extend(settled.rounds.remove(&path).unwrap_or_default());
+                if !is_a_fight(rounds) {
+                    let pause = pause_after(rounds.len());
+                    let most = MOST_ROUNDS * TRIES_OF_A_FIGHT;
+                    drop(rounds.drain(..rounds.len().saturating_sub(most)));
+                    self.unsettled.pause = self.unsettled.pause.max(pause);
+                    _ = self.unsettled.again.insert(path.clone());
+                    _ = self.written.remove(&path);
+                    continue;
+                }
+                _ = self.unsettled.given_up.insert(path.clone());
+            }
+            drop(self.tries.remove(&path));
+            _ = self.written.insert(path, text.content);
+        }
+    }
+
+    pub(super) fn take_unsettled(&mut self) -> Unsettled {
+        std::mem::take(&mut self.unsettled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::super::job::texts;
+    use super::*;
+
+    struct File {
+        _folder: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    impl File {
+        fn new() -> Self {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("a");
+            Self {
+                _folder: folder,
+                path,
+            }
+        }
+
+        fn save(&self, text: &str) {
+            let saved = self.path.with_extension("new");
+            std::fs::write(&saved, text).unwrap();
+            std::fs::rename(saved, &self.path).unwrap();
+        }
+
+        fn read(&self) -> String {
+            std::fs::read_to_string(&self.path).unwrap()
+        }
+
+        fn settle(&self, saves: &[&str], fix: impl Fn(&str) -> String) -> (usize, Settled) {
+            let mut saves: VecDeque<&str> = saves.iter().copied().collect();
+            let mut rounds = 0;
+            let settled = until_settled(
+                &mut rounds,
+                &BTreeSet::from([self.path.clone()]),
+                |_, files| texts(files),
+                |rounds, _| {
+                    *rounds += 1;
+                    let text = self.read();
+                    let fixed = fix(&text);
+                    if fixed != text {
+                        self.save(&fixed);
+                    }
+                    if let Some(text) = saves.pop_front() {
+                        self.save(text);
+                    }
+                    Some(())
+                },
+            );
+            (rounds, settled.unwrap())
+        }
+    }
+
+    #[test]
+    fn a_file_is_written_until_a_round_leaves_it_alone() {
+        let file = File::new();
+        let trim = |text: &str| text.trim().to_owned();
+        for (saves, rounds) in [
+            (&["a"][..], 1),
+            (&["a "], 2),
+            (&["a ", "b "], 3),
+            (&["a ", "a "], 3),
+            (&["a ", "a ", "b ", "b "], 5),
+        ] {
+            file.save(saves[0]);
+            let (took, settled) = file.settle(&saves[1..], trim);
+            assert_eq!((took, settled.left.len()), (rounds, 0), "{saves:?}");
+            assert_eq!(file.read(), saves[saves.len() - 1].trim());
+        }
+    }
+
+    #[test]
+    fn a_tool_that_writes_what_was_there_settles() {
+        let file = File::new();
+        file.save("a");
+        let same = ["a"; 9];
+        let (rounds, settled) = file.settle(&same, str::to_owned);
+        assert_eq!((rounds, settled.left.len()), (2, 0));
+    }
+
+    fn tries(own: &mut Own, file: &File, mut next: impl FnMut(&str) -> String) -> Vec<u128> {
+        let mut pauses = Vec::new();
+        let next = std::cell::RefCell::new(&mut next);
+        for _ in 0..12 {
+            let (_, settled) = file.settle(&[], |text| next.borrow_mut()(text));
+            own.settle(settled);
+            let found = own.take_unsettled();
+            let content = crate::cache::content(file.read().as_bytes());
+            assert_eq!(own.holds(&file.path, Some(content)), found.again.is_empty());
+            if found.again.is_empty() {
+                assert!(found.given_up.contains(&file.path));
+                return pauses;
+            }
+            pauses.push(found.pause.as_millis());
+        }
+        pauses
+    }
+
+    #[test]
+    fn a_fight_ends_and_a_busy_writer_does_not() {
+        let file = File::new();
+        let mut own = Own::default();
+        let short = [250, 500, 1000, 2000, 4000];
+        file.save("a");
+        let turns = |text: &str| if text == "a" { "b" } else { "a" }.to_owned();
+        assert_eq!(tries(&mut own, &file, turns), short);
+        let grows = |text: &str| format!("{text}a");
+        assert_eq!(tries(&mut own, &file, grows), short);
+        let mut saves = 100;
+        let busy = |_: &str| {
+            saves += 1;
+            saves.to_string()
+        };
+        assert_eq!(tries(&mut own, &file, busy).len(), 12);
+    }
+}

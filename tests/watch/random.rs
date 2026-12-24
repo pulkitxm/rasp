@@ -249,10 +249,12 @@ fn agrees_with_fresh_runs(seed: u64) {
     let mut watch = project.watch(&[]);
     let mut state = BTreeSet::new();
     let mut steps = Vec::new();
+    let mut compared = 0;
     for _ in 0..STEPS {
         if let Some(wanted) = fresh(&project)
             && wanted.found.len() <= 7
         {
+            compared += 1;
             assert!(
                 follow(&mut watch, &mut state, &wanted),
                 "seed {seed}\n{}\n\nmissing {:#?}\n\nextra {:#?}\n\n{}",
@@ -266,6 +268,10 @@ fn agrees_with_fresh_runs(seed: u64) {
             steps.push(step(&project, &mut random));
         }
     }
+    assert!(
+        compared * 2 > STEPS,
+        "seed {seed} compared {compared} times"
+    );
 }
 
 #[test]

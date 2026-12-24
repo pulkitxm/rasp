@@ -138,3 +138,25 @@ fn clippy_fixes_leave_a_file_saved_while_cargo_was_running() {
         );
     }
 }
+
+#[test]
+#[cfg(feature = "python")]
+fn a_file_and_a_link_to_it_are_fixed_and_formatted_together() {
+    for arguments in [&["fmt"][..], &["lint", "--fix"]] {
+        for _ in 0..10 {
+            let project = tempfile::tempdir().unwrap();
+            let path = project.path().join("real.py");
+            std::fs::write(&path, "import os\nx = [ 1 ]\n").unwrap();
+            std::os::unix::fs::symlink("real.py", project.path().join("link.py")).unwrap();
+            let output = rasp(project.path(), arguments, "RASP_SHFMT", Path::new("none"));
+            assert!(output.status.success(), "{}", text(&output));
+            let now = std::fs::read_to_string(&path).unwrap();
+            let wanted = if arguments == ["fmt"] {
+                "import os\n\nx = [1]\n"
+            } else {
+                "x = [ 1 ]\n"
+            };
+            assert_eq!(now, wanted);
+        }
+    }
+}
