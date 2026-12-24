@@ -161,7 +161,7 @@ fn bytes_that_are_not_text_are_skipped_as_typos_does() {
         b"\xe2\x82",
         b"\xffstart",
         b"end\xf0\x9f\x98",
-        b"caf\xe9 au lait",
+        b"one \xe9 two",
     ] {
         assert_same(content);
         let mut ascii_only = TokenizerBuilder::new();
