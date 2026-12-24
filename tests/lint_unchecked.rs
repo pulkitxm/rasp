@@ -1392,7 +1392,11 @@ fn the_files_that_the_build_tags_choose_are_checked() {
     .lint(&[("RASP_GO", &go), ("GOFLAGS", Path::new("-tags=special"))]);
     assert_eq!(
         report.rules,
-        ["t/a.go:6 govet/assign", "t/a.go:7 govet/compile"]
+        [
+            "t/a.go:6 govet/assign",
+            "t/a.go:7 govet/compile",
+            "t/b.go:6 govet/assign"
+        ]
     );
 }
 
