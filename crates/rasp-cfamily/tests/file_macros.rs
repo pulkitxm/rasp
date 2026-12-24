@@ -164,6 +164,17 @@ fn a_comment_is_never_broken_after_a_backslash() {
 }
 
 #[test]
+fn blanks_after_a_backslash_become_one() {
+    let blanks = " ".repeat(90);
+    becomes(
+        "",
+        "x.cpp",
+        &format!("// | \\{blanks}//\nint x;\n"),
+        "// | \\ //\nint x;\n",
+    );
+}
+
+#[test]
 fn a_body_that_is_not_formatted_gets_no_braces() {
     let braces = "InsertBraces: true\n";
     stays(
@@ -218,5 +229,15 @@ fn a_number_at_the_start_of_a_continued_line_gets_its_separators() {
         "x.cpp",
         "#define X \\\n10000\nint a = \\\n20000;\n",
         "#define X 10'000\nint a = 20'000;\n",
+    );
+}
+
+#[test]
+fn a_moved_qualifier_keeps_its_distance_to_the_name() {
+    becomes(
+        RIGHT,
+        "x.cpp",
+        "const std::vector<int>q9;\n",
+        "std::vector<int> const q9;\n",
     );
 }

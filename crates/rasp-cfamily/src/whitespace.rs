@@ -396,7 +396,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             .cast_signed()
             .max(1);
         for _ in 0..change.newlines_before {
-            append_repeated(text, spaces.cast_unsigned(), ' ');
+            budget::push_repeated(text, spaces.cast_unsigned(), ' ');
             text.push_str(if self.use_crlf { "\\\r\n" } else { "\\\n" });
             spaces = column.wrapping_sub(1).cast_signed().max(0);
         }
@@ -412,18 +412,18 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
     ) {
         let tab_width = self.style.tab_width;
         match self.style.use_tab {
-            UseTabStyle::Never => append_repeated(text, spaces, ' '),
+            UseTabStyle::Never => budget::push_repeated(text, spaces, ' '),
             UseTabStyle::Always => {
                 if tab_width != 0 {
                     let first_tab_width = tab_width - whitespace_start_column % tab_width;
                     if spaces < first_tab_width || spaces == 1 {
-                        append_repeated(text, spaces, ' ');
+                        budget::push_repeated(text, spaces, ' ');
                         return;
                     }
                     spaces -= first_tab_width;
                     text.push('\t');
-                    append_repeated(text, spaces / tab_width, '\t');
-                    append_repeated(text, spaces % tab_width, ' ');
+                    budget::push_repeated(text, spaces / tab_width, '\t');
+                    budget::push_repeated(text, spaces % tab_width, ' ');
                 } else if spaces == 1 {
                     text.push(' ');
                 }
@@ -433,13 +433,13 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                     let indentation = indent_level.wrapping_mul(self.style.indent_width);
                     spaces = self.append_tab_indent(text, spaces, indentation);
                 }
-                append_repeated(text, spaces, ' ');
+                budget::push_repeated(text, spaces, ' ');
             }
             UseTabStyle::ForContinuationAndIndentation => {
                 if whitespace_start_column == 0 {
                     spaces = self.append_tab_indent(text, spaces, spaces);
                 }
-                append_repeated(text, spaces, ' ');
+                budget::push_repeated(text, spaces, ' ');
             }
             UseTabStyle::AlignWithSpaces => {
                 if whitespace_start_column == 0 {
@@ -450,7 +450,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                     };
                     spaces = self.append_tab_indent(text, spaces, indentation);
                 }
-                append_repeated(text, spaces, ' ');
+                budget::push_repeated(text, spaces, ' ');
             }
         }
     }
@@ -460,17 +460,9 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
         let Some(tabs) = indentation.checked_div(self.style.tab_width) else {
             return spaces;
         };
-        append_repeated(text, tabs, '\t');
+        budget::push_repeated(text, tabs, '\t');
         spaces - tabs * self.style.tab_width
     }
-}
-
-fn append_repeated(text: &mut String, count: u32, character: char) {
-    budget::reserve(count as usize);
-    if budget::spent().is_some() {
-        return;
-    }
-    text.extend(std::iter::repeat_n(character, count as usize));
 }
 
 struct Layout<'a, 's> {

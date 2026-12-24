@@ -6,6 +6,7 @@ Translated to Rust and changed for rasp. */
 
 use rustc_hash::FxHashMap;
 
+use crate::budget::vec_for;
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, LangOpts, Pp, TT};
 use crate::numbers::saturate;
@@ -125,7 +126,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
             is_first_token: true,
             column,
             trailing_whitespace: 0,
-            tokens: Vec::with_capacity(code.len() / 4 + 1),
+            tokens: vec_for(code.len() / 4 + 1),
             first_in_line_index: 0,
             formatting_disabled: false,
             macros: name_map([

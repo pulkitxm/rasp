@@ -119,6 +119,24 @@ pub fn reserve(bytes: usize) {
 }
 
 #[must_use]
+pub fn vec_for<T>(count: usize) -> Vec<T> {
+    let bytes = count.saturating_mul(size_of::<T>());
+    reserve(bytes);
+    if spent().is_some() {
+        return Vec::new();
+    }
+    release(bytes);
+    Vec::with_capacity(count)
+}
+
+pub fn push_repeated(text: &mut String, count: u32, character: char) {
+    reserve((count as usize).saturating_mul(3));
+    if spent().is_none() {
+        text.extend(std::iter::repeat_n(character, count as usize));
+    }
+}
+
+#[must_use]
 pub fn held() -> u64 {
     BUDGET.with(|budget| budget.bytes.get())
 }

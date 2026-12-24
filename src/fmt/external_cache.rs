@@ -117,7 +117,7 @@ fn namespace(
             const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
             key.ancestors(files, &CONFIGS)?;
             key.ancestors(files, &[".clang-format-ignore"])?;
-            key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by);
+            key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
         Formatter::Buf => {
             key.tool(&tools::proto::BUF)?;

@@ -1,6 +1,6 @@
 use super::comments::{append, sorted_words};
 use super::{Item, describe, describe_change, trailing_commas_may_change};
-use crate::budget::{is_spent, is_too_deep_to_lay_out};
+use crate::budget::{is_spent, is_too_deep_to_lay_out, vec_for};
 use crate::include_sorter::is_header;
 use crate::macros::{LITERAL, Names, Piece, Statements};
 use crate::style::{
@@ -706,7 +706,7 @@ fn with_qualifiers_in_front<'a>(
     items: Vec<Item<'a>>,
     names: &Names<'_>,
 ) -> Vec<Item<'a>> {
-    let mut out: Vec<Item<'a>> = Vec::with_capacity(items.len());
+    let mut out: Vec<Item<'a>> = vec_for(items.len());
     let mut moved: Vec<(usize, Item<'a>)> = Vec::new();
     let mut items = items.into_iter().peekable();
     while let Some(item) = items.next() {
@@ -725,7 +725,7 @@ fn with_qualifiers_in_front<'a>(
         }
     }
     moved.sort_unstable();
-    let mut merged = Vec::with_capacity(out.len() + moved.len());
+    let mut merged = vec_for(out.len() + moved.len());
     let mut moved = moved.into_iter().peekable();
     for (index, item) in out.into_iter().enumerate() {
         while let Some((_, qualifier)) = moved.next_if(|(at, _)| *at <= index) {
@@ -738,7 +738,7 @@ fn with_qualifiers_in_front<'a>(
 }
 
 fn with_joined_comments(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
-    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len());
+    let mut out: Vec<Item<'_>> = vec_for(items.len());
     for item in items {
         if let (Item::Comment(comment), Some(Item::Comment(last))) = (&item, out.last_mut()) {
             append(last, comment);
@@ -750,7 +750,7 @@ fn with_joined_comments(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
 }
 
 fn with_sorted_attributes(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
-    let mut out = Vec::with_capacity(items.len());
+    let mut out = vec_for(items.len());
     let mut rest = items.into_iter().peekable();
     while let Some(item) = rest.next() {
         let starts = item.is("property") && out.last().is_some_and(|last: &Item<'_>| last.is("@"));
@@ -798,7 +798,7 @@ fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
 }
 
 fn with_sorted_usings<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
-    let mut out: Vec<Item<'_>> = Vec::with_capacity(items.len());
+    let mut out: Vec<Item<'_>> = vec_for(items.len());
     let mut index = 0;
     while let Some(rest) = items.get(index..)
         && let Some(item) = rest.first()
@@ -887,7 +887,7 @@ fn braced<'a>(style: &FormatStyle, items: &[Item<'a>], names: &Names<'_>) -> Opt
     let mut braces = Braces {
         statements: Statements::read(pieces(&items), names, &loops),
         loops,
-        out: Vec::with_capacity(items.len()),
+        out: vec_for(items.len()),
         items: &items,
         at: 0,
     };

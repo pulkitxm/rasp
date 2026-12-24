@@ -32,6 +32,20 @@ fn deep_code_stays_below_the_memory_limit() {
             "{result:?}"
         );
     }
+    for option in [
+        "SpacesBeforeTrailingComments: 2147483647",
+        "SpacesInLineCommentPrefix: {Minimum: 2000000000, Maximum: -1}",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = format!("BasedOnStyle: LLVM\n{option}\n");
+        std::fs::write(dir.path().join(".clang-format"), config).unwrap();
+        let code = "//a\nint x; //a\n";
+        let result = format(&dir.path().join("x.c"), code, limits);
+        assert!(
+            matches!(result, Err(Failure::Spent(Spent::Memory(256)))),
+            "{option}: {result:?}"
+        );
+    }
     let used = most_memory_used();
     assert!(used < 2 * limit, "{used} MiB");
 }

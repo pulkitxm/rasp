@@ -3,6 +3,7 @@ LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::push_repeated;
 use crate::encoding::{
     code_point_num_bytes, column_width, column_width_with_tabs, escape_sequence_length,
 };
@@ -254,14 +255,19 @@ fn comment_split(
     if space_offset.is_none_or(|offset| last_non_blank_before(bytes, offset).is_none()) {
         let first_non_whitespace = first_non_blank(bytes)?;
         space_offset = first_blank_from(bytes, max_split_bytes.max(first_non_whitespace));
+        let width = byte_range_width(text, 0, bytes.len(), content_start_column, style.tab_width);
         while let Some(offset) = space_offset
             && let Some(last_non_blank) = last_non_blank_before(bytes, offset)
             && bytes.get(last_non_blank) == Some(&b'\\')
         {
-            space_offset = bytes
-                .get(offset..)
-                .and_then(first_non_blank)
-                .and_then(|word| first_blank_from(bytes, offset + word));
+            let next = bytes.get(offset..).and_then(first_non_blank)?;
+            let blanks = saturate(offset + next - last_non_blank - 1);
+            let fits_with_one_blank =
+                content_start_column.saturating_add(width) < column_limit.saturating_add(blanks);
+            if fits_with_one_blank {
+                break;
+            }
+            space_offset = first_blank_from(bytes, offset + next);
         }
     }
     let offset = space_offset.filter(|offset| *offset != 0)?;
@@ -1037,9 +1043,8 @@ impl<'a> LineCommentLine<'a> {
     }
 
     fn prefix(&self) -> String {
-        let mut prefix = String::with_capacity(self.prefix_len() as usize);
-        prefix.push_str(self.known_prefix);
-        prefix.extend(std::iter::repeat_n(' ', self.spaces as usize));
+        let mut prefix = self.known_prefix.to_owned();
+        push_repeated(&mut prefix, self.spaces, ' ');
         prefix
     }
 }

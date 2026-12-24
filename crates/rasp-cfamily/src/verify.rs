@@ -3,7 +3,7 @@ mod rewrites;
 
 pub use comments::{labels_only_a_namespace, name_parts};
 
-use crate::budget::is_spent;
+use crate::budget::{is_spent, vec_for};
 use crate::include_sorter::is_header;
 use crate::kinds::{Kind, LangOpts};
 use crate::macros::{Names, Source, may_quote};
@@ -677,7 +677,7 @@ impl Rules<'_> {
         let mut lexer = RawLexer::new(text, self.lang);
         lexer.set_comment_retention(true);
         let mut scan = Scan {
-            items: Vec::with_capacity(text.len() / 4),
+            items: vec_for(text.len() / 4),
             ..Scan::default()
         };
         let mut end = 0;

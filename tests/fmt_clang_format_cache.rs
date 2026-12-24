@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -112,4 +113,28 @@ fn an_edit_of_an_inherited_config_is_seen_in_the_home_folder() {
         "BasedOnStyle: InheritParentConfig=~/shared\n",
         "shared/.clang-format",
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn folders_that_link_to_themselves_do_not_hang_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(base.join(".git")).unwrap();
+    let languages = [("Cpp", "x"), ("Java", "y"), ("Proto", "z")];
+    let mut config = String::new();
+    for (language, link) in languages {
+        std::os::unix::fs::symlink(".", base.join(link)).unwrap();
+        _ = write!(
+            config,
+            "---\nLanguage: {language}\nBasedOnStyle: InheritParentConfig={link}\n"
+        );
+    }
+    write(&base, ".clang-format", &config);
+    write(&base, "a.cpp", TWO);
+    let cache = tempfile::tempdir().unwrap();
+    let started = std::time::Instant::now();
+    let (code, _) = passes(&base, Some(cache.path()), &base);
+    assert_eq!(code, Some(2));
+    assert!(started.elapsed().as_secs() < 30);
 }

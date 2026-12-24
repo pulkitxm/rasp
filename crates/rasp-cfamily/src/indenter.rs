@@ -797,14 +797,20 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         if current.is(TT::ImplicitStringLiteral)
             && (!previous.has_ident.get() || previous.word.get().pp == Pp::None)
         {
-            let end_column = spelling_column(self.code, current.ws_end.get());
-            state.column = if current.last_newline_offset.get() != 0 {
-                end_column
+            let (start, end) = (current.ws_start.get(), current.ws_end.get());
+            let breaks = current.last_newline_offset.get() != 0;
+            let returns = || {
+                let blank = self.code.as_bytes().get(start as usize..end as usize);
+                blank.is_some_and(|blank| blank.contains(&b'\r'))
+            };
+            state.column = if breaks {
+                spelling_column(self.code, end)
+            } else if returns() {
+                let width =
+                    spelling_column(self.code, end).wrapping_sub(spelling_column(self.code, start));
+                state.column.wrapping_add(width)
             } else {
-                let start_column = spelling_column(self.code, current.ws_start.get());
-                state
-                    .column
-                    .wrapping_add(end_column.wrapping_sub(start_column))
+                state.column.wrapping_add(end.wrapping_sub(start))
             };
             self.move_state_to_next_token(state, dry_run, false);
             return 0;

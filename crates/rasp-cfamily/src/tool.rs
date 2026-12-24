@@ -35,6 +35,8 @@ pub fn invalid_byte_order_mark(code: &[u8]) -> Option<&'static str> {
     })
 }
 
+const CONFLICT: &str = "the changes contradict each other, the file is left as it is";
+
 pub fn format_with_style(
     style: &FormatStyle,
     code: &str,
@@ -51,7 +53,7 @@ pub fn format_with_style(
         None
     } else {
         let Some(sorted) = includes.apply(code) else {
-            return Ok(code.to_owned());
+            return Err(CONFLICT.to_owned());
         };
         Some(sorted)
     };
@@ -71,12 +73,10 @@ pub fn format_with_style(
             status.line
         ));
     }
-    if !changes.is_empty()
-        && let Some(formatted) = changes.apply(code)
-    {
-        return Ok(formatted);
+    if changes.is_empty() {
+        return Ok(code.to_owned());
     }
-    Ok(code.to_owned())
+    changes.apply(code).ok_or_else(|| CONFLICT.to_owned())
 }
 
 pub fn resolve(path: &Path, code: &str) -> Result<Option<FormatStyle>, String> {

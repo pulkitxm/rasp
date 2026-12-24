@@ -413,7 +413,13 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
             if !may_cross(tok, type_token, self.names) {
                 return tok;
             }
-            insert_qualifier_after(fixes, type_token, qualifier_text(self.qualifier));
+            let mut qualifier = qualifier_text(self.qualifier).to_owned();
+            if type_token.nxt().is_some_and(|next| {
+                next.has_ident.get() && next.ws_start.get() == next.ws_end.get()
+            }) {
+                qualifier.push(' ');
+            }
+            insert_qualifier_after(fixes, type_token, &qualifier);
             if let Some(following) = tok.nxt() {
                 replace(
                     fixes,

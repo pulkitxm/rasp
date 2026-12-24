@@ -7,6 +7,8 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 
+const MOST_INHERITED: usize = 4096;
+
 pub(crate) struct Key {
     parts: Vec<String>,
     candidates: BTreeSet<PathBuf>,
@@ -97,7 +99,8 @@ impl Key {
         &mut self,
         names: &[&str],
         folders: impl Fn(&Path) -> Vec<PathBuf>,
-    ) {
+    ) -> Option<()> {
+        let most = self.candidates.len() + MOST_INHERITED;
         let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
         while let Some(path) = queue.pop() {
             if !path
@@ -116,7 +119,11 @@ impl Key {
                     }
                 }
             }
+            if self.candidates.len() > most {
+                return None;
+            }
         }
+        Some(())
     }
 
     pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {

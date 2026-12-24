@@ -1,108 +1,108 @@
-differs catch2/examples/300-Gen-OwnGenerator.cpp
-differs catch2/src/catch2/generators/catch_generators.hpp
-differs ccache/src/third_party/cxxurl/cxxurl/url.cpp
-refused ccache/src/third_party/fmt/fmt/format.h
-refused ccache/src/third_party/nonstd-span/nonstd/span.hpp
-refused cpprest/Release/tests/functional/pplx/pplx_test/pplxtask_tests.cpp
-refused cura-engine/libs/rapidjson/include/rapidjson/rapidjson.h
-differs cura-engine/src/Application.cpp
-differs cura-engine/src/Application.h
-differs cura-engine/src/progress/Progress.h
-differs cura-engine/src/settings/EnumSettings.h
-differs cura-engine/src/settings/ZSeamConfig.h
-refused doctest/doctest/doctest.h
-refused doctest/doctest/parts/doctest.cpp
-refused doctest/doctest/parts/doctest_fwd.h
-refused doctest/examples/all_features/assert_returns_disabled.cpp
-refused doctest/examples/all_features/logging.cpp
-differs doxygen/deps/TinyDeflate/gunzip.hh
-refused doxygen/src/docbookvisitor.cpp
-differs doxygen/src/types.h
-differs emacs/exec/exec.c
-refused emacs/lib/verify.h
-differs emacs/src/android.h
-differs emacs/src/androidgui.h
-differs emacs/src/androidselect.c
-differs emacs/src/bidi.c
-differs emacs/src/comp.c
-differs emacs/src/composite.c
-refused emacs/src/dbusbind.c
-differs emacs/src/emacs-module.c
-differs emacs/src/filelock.c
-differs emacs/src/font.c
-differs emacs/src/fontset.c
-differs emacs/src/frame.c
-differs emacs/src/intervals.c
-differs emacs/src/itree.c
-differs emacs/src/keyboard.h
-differs emacs/src/keymap.c
-differs emacs/src/lread.c
-differs emacs/src/print.c
-differs emacs/src/process.c
-differs emacs/src/regex-emacs.c
-differs emacs/src/regex-emacs.h
-differs emacs/src/sound.c
-differs emacs/src/termhooks.h
-differs emacs/src/textconv.c
-differs emacs/src/textprop.c
-differs emacs/src/tparam.c
-differs emacs/src/w32fns.c
-differs emacs/src/w32menu.c
-differs emacs/src/xselect.c
-differs emacs/test/manual/etags/c-src/emacs/src/keyboard.c
-refused emacs/test/manual/etags/c-src/emacs/src/lisp.h
-differs emacs/test/manual/etags/c-src/etags.c
-differs emacs/test/manual/noverlay/itree-tests.c
-refused fmtlib/include/fmt/core.h
-refused fmtlib/include/fmt/format.h
-refused frr/bgpd/rfapi/rfapi_import.c
-refused frr/pimd/pim_mlag.c
-refused frr/tests/bgpd/test_peer_attr.c
-differs gimp/libgimp/gimpdrawable_pdb.c
-differs gimp/libgimp/gimppdb.c
-differs gimp/libgimpbase/gimpversion-private.h
-differs gimp/libgimpconfig/gimpconfig-utils.c
-differs git/compat/nedmalloc/nedmalloc.c
-differs git/dir.c
-differs git/git-compat-util.h
-differs git/pathspec.c
-refused glib2.0/glib/gmessages.h
-differs glslang/glslang/MachineIndependent/ShaderLang.cpp
-refused gmsh/examples/api/onelab_run_auto.c
-refused google-glog/src/logging_custom_prefix_unittest.cc
-refused google-glog/src/logging_unittest.cc
-refused googletest/googletest/test/googletest-output-test_.cc
-refused googletest/googletest/test/gtest_unittest.cc
-differs gtk4/gtk/gtktextbuffer.c
-refused hdf5/test/dtypes.c
-refused hdf5/test/tcoords.c
-refused hdf5/tools/src/h5perf/pio_engine.c
-refused hdf5/tools/test/h5copy/h5copygentest.c
-refused highway/hwy/abort_header_only_test.cc
-refused icu/source/common/ucnv_bld.cpp
-refused icu/source/i18n/astro.cpp
-refused icu/source/i18n/chnsecal.cpp
-refused icu/source/i18n/olsontz.cpp
-refused icu/source/test/cintltst/cmsgtst.c
-refused icu/source/test/cintltst/putiltst.c
-refused icu/source/test/intltest/itspoof.cpp
-refused icu/source/test/intltest/locnmtst.cpp
-refused icu/source/test/intltest/numbertest_api.cpp
-refused icu/source/test/intltest/rbbiapts.cpp
-refused icu/source/test/intltest/tzfmttst.cpp
-refused icu/source/test/intltest/v32test.cpp
-refused icu/source/test/perf/howExpensiveIs/howExpensiveIs.cpp
-refused icu/source/tools/gensprep/store.c
-differs inkscape/src/extension/internal/emf-inout.cpp
-differs inkscape/src/ui/widget/canvas-notice.h
-differs intel-graphics-compiler/IGC/AdaptorOCL/SPIRV/libSPIRV/SPIRVMemAliasingINTEL.h
-refused jemalloc/include/jemalloc/internal/assert.h
-refused kodi/lib/libUPnP/Neptune/Source/Tests/Zip1/ZipTest1.cpp
-refused kodi/lib/libUPnP/Platinum/Source/Tests/Time/TimeTest1.cpp
-refused leveldb/db/c_test.c
-refused libgit2/tests/libgit2/core/structinit.c
-refused libgit2/tests/libgit2/index/filemodes.c
-refused librdkafka/tests/0057-invalid_topic.cpp
-refused librdkafka/tests/0097-ssl_verify.cpp
-refused librdkafka/tests/0113-cooperative_rebalance.cpp
-refused librdkafka/tests/testcpp.h
+catch2/examples/300-Gen-OwnGenerator.cpp differs bd581b72dffff954
+catch2/src/catch2/generators/catch_generators.hpp differs 8f9a26924921a7bc
+ccache/src/third_party/cxxurl/cxxurl/url.cpp differs 74b632b11827aba5
+ccache/src/third_party/fmt/fmt/format.h refused
+ccache/src/third_party/nonstd-span/nonstd/span.hpp refused
+cpprest/Release/tests/functional/pplx/pplx_test/pplxtask_tests.cpp refused
+cura-engine/libs/rapidjson/include/rapidjson/rapidjson.h refused
+cura-engine/src/Application.cpp differs 56b8fcde38f12616
+cura-engine/src/Application.h differs a56d05290114bc64
+cura-engine/src/progress/Progress.h differs 611a08d87dcb113d
+cura-engine/src/settings/EnumSettings.h differs f1756db3c13d4309
+cura-engine/src/settings/ZSeamConfig.h differs 10fd2de53259adf2
+doctest/doctest/doctest.h refused
+doctest/doctest/parts/doctest.cpp refused
+doctest/doctest/parts/doctest_fwd.h refused
+doctest/examples/all_features/assert_returns_disabled.cpp refused
+doctest/examples/all_features/logging.cpp refused
+doxygen/deps/TinyDeflate/gunzip.hh differs 750ae48d0935bda6
+doxygen/src/docbookvisitor.cpp refused
+doxygen/src/types.h differs 4a2de8d020f59cc4
+emacs/exec/exec.c differs 97a59e721763b95b
+emacs/lib/verify.h refused
+emacs/src/android.h differs 5633d6cbc4252ca6
+emacs/src/androidgui.h differs a4ee033728ecf67a
+emacs/src/androidselect.c differs 7469ba62bfaeceaa
+emacs/src/bidi.c differs 2d519af460df4b01
+emacs/src/comp.c differs 77720a1e8543e730
+emacs/src/composite.c differs c318230bb8e6c186
+emacs/src/dbusbind.c refused
+emacs/src/emacs-module.c differs 2b394ae533636a3b
+emacs/src/filelock.c differs 386f34a777a79d66
+emacs/src/font.c differs 4d9683171fc3360c
+emacs/src/fontset.c differs 21c35db4d123b5c2
+emacs/src/frame.c differs aa8d8d6992b89ba3
+emacs/src/intervals.c differs 2ad50fef6ded0467
+emacs/src/itree.c differs 6843d285d208eaf2
+emacs/src/keyboard.h differs 5179c64047235a40
+emacs/src/keymap.c differs 6a564b010cc72a85
+emacs/src/lread.c differs 3b257a6847b56833
+emacs/src/print.c differs a31ec27899ad55dd
+emacs/src/process.c differs 21cebd458910469c
+emacs/src/regex-emacs.c differs 8ceec895fa7f1a51
+emacs/src/regex-emacs.h differs 3de777c50f9da0fc
+emacs/src/sound.c differs 7d54d0efb438b343
+emacs/src/termhooks.h differs 1ae9600d71414178
+emacs/src/textconv.c differs 29d820e2eb8e91cb
+emacs/src/textprop.c differs 15589cf056288ed6
+emacs/src/tparam.c differs 58364dd317e4b8aa
+emacs/src/w32fns.c differs 447e1877232149bf
+emacs/src/w32menu.c differs 70a482a333ac0082
+emacs/src/xselect.c differs b4d14ef82374b4ad
+emacs/test/manual/etags/c-src/emacs/src/keyboard.c differs 5efa9076a9e1c772
+emacs/test/manual/etags/c-src/emacs/src/lisp.h refused
+emacs/test/manual/etags/c-src/etags.c differs b5f6c2b73638a334
+emacs/test/manual/noverlay/itree-tests.c differs 4e8a73f5e347afda
+fmtlib/include/fmt/core.h refused
+fmtlib/include/fmt/format.h refused
+frr/bgpd/rfapi/rfapi_import.c refused
+frr/pimd/pim_mlag.c refused
+frr/tests/bgpd/test_peer_attr.c refused
+gimp/libgimp/gimpdrawable_pdb.c differs f38c6a48923fd25e
+gimp/libgimp/gimppdb.c differs 9060308df9a2bd9f
+gimp/libgimpbase/gimpversion-private.h differs 05a6d9d27b9502f9
+gimp/libgimpconfig/gimpconfig-utils.c differs 401c531d1649d984
+git/compat/nedmalloc/nedmalloc.c differs 83a6cb914c1206c1
+git/dir.c differs 6b430b7931093c4e
+git/git-compat-util.h differs aa8200fe7edbf65f
+git/pathspec.c differs 21ccdc59e451ebf7
+glib2.0/glib/gmessages.h refused
+glslang/glslang/MachineIndependent/ShaderLang.cpp differs e22bab6f16e05a42
+gmsh/examples/api/onelab_run_auto.c refused
+google-glog/src/logging_custom_prefix_unittest.cc refused
+google-glog/src/logging_unittest.cc refused
+googletest/googletest/test/googletest-output-test_.cc refused
+googletest/googletest/test/gtest_unittest.cc refused
+gtk4/gtk/gtktextbuffer.c differs 03b62915d2fdc38b
+hdf5/test/dtypes.c refused
+hdf5/test/tcoords.c refused
+hdf5/tools/src/h5perf/pio_engine.c refused
+hdf5/tools/test/h5copy/h5copygentest.c refused
+highway/hwy/abort_header_only_test.cc refused
+icu/source/common/ucnv_bld.cpp refused
+icu/source/i18n/astro.cpp refused
+icu/source/i18n/chnsecal.cpp refused
+icu/source/i18n/olsontz.cpp refused
+icu/source/test/cintltst/cmsgtst.c refused
+icu/source/test/cintltst/putiltst.c refused
+icu/source/test/intltest/itspoof.cpp refused
+icu/source/test/intltest/locnmtst.cpp refused
+icu/source/test/intltest/numbertest_api.cpp refused
+icu/source/test/intltest/rbbiapts.cpp refused
+icu/source/test/intltest/tzfmttst.cpp refused
+icu/source/test/intltest/v32test.cpp refused
+icu/source/test/perf/howExpensiveIs/howExpensiveIs.cpp refused
+icu/source/tools/gensprep/store.c refused
+inkscape/src/extension/internal/emf-inout.cpp differs c76c7152d92cc418
+inkscape/src/ui/widget/canvas-notice.h differs 4af06aa760c177a6
+intel-graphics-compiler/IGC/AdaptorOCL/SPIRV/libSPIRV/SPIRVMemAliasingINTEL.h differs 45ee55581629f579
+jemalloc/include/jemalloc/internal/assert.h refused
+kodi/lib/libUPnP/Neptune/Source/Tests/Zip1/ZipTest1.cpp refused
+kodi/lib/libUPnP/Platinum/Source/Tests/Time/TimeTest1.cpp refused
+leveldb/db/c_test.c refused
+libgit2/tests/libgit2/core/structinit.c refused
+libgit2/tests/libgit2/index/filemodes.c refused
+librdkafka/tests/0057-invalid_topic.cpp refused
+librdkafka/tests/0097-ssl_verify.cpp refused
+librdkafka/tests/0113-cooperative_rebalance.cpp refused
+librdkafka/tests/testcpp.h refused

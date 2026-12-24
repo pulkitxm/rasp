@@ -4,10 +4,15 @@ LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use rustc_hash::FxHashSet;
 use std::path::{Component, Path, PathBuf};
 
 #[must_use]
 pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
+    matches_rest(pattern, file_path, &mut FxHashSet::default())
+}
+
+fn matches_rest(pattern: &[u8], file_path: &[u8], failed: &mut FxHashSet<(usize, usize)>) -> bool {
     let (Some(&pattern_back), Some(&path_back)) = (pattern.last(), file_path.last()) else {
         return pattern.is_empty() && file_path.is_empty();
     };
@@ -80,8 +85,12 @@ pub fn match_file_path(pattern: &[u8], file_path: &[u8]) -> bool {
                     while let [first, after @ ..] = path
                         && (globstar || *first != b'/')
                     {
-                        if match_file_path(rest, path) {
-                            return true;
+                        let place = (rest.len(), path.len());
+                        if !failed.contains(&place) {
+                            if matches_rest(rest, path, failed) {
+                                return true;
+                            }
+                            failed.insert(place);
                         }
                         path = after;
                     }
@@ -431,6 +440,15 @@ foo", "foo*",
         ("a/x/b", "a**/b"),
         ("a/x/b", "a/**b"),
     ];
+
+    #[test]
+    fn many_stars_take_no_longer_than_one() {
+        let pattern = format!("{}*b*c", "*a".repeat(30));
+        let path = format!("{}.c", "a".repeat(200));
+        assert!(!match_file_path(pattern.as_bytes(), path.as_bytes()));
+        let path = format!("{}b.c", "a".repeat(200));
+        assert!(match_file_path(pattern.as_bytes(), path.as_bytes()));
+    }
 
     #[test]
     fn matches_file_paths() {

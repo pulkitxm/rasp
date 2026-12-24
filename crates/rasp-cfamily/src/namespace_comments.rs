@@ -6,7 +6,7 @@ Translated to Rust and changed for rasp. */
 use std::sync::LazyLock;
 
 use crate::analyzer::{Analyzer, Context, KeptLines};
-use crate::budget::is_spent;
+use crate::budget::{is_spent, push_repeated};
 use crate::kinds::{Kind, TT};
 use crate::line::Line;
 use crate::posix_regex::PosixRegex;
@@ -188,7 +188,7 @@ fn compute_end_comment_text(
 }
 
 fn push_spaces(text: &mut String, count: u32) {
-    text.extend(std::iter::repeat_n(' ', count as usize));
+    push_repeated(text, count, ' ');
 }
 
 fn end_comment(r_brace: Tok<'_>) -> Option<Tok<'_>> {

@@ -6,6 +6,7 @@ mod statements;
 pub use spelling::{Gap, may_quote};
 pub use statements::{LITERAL, Piece, Statements};
 
+use crate::budget;
 use crate::kinds::{Kind, LangOpts};
 use crate::raw_lexer::RawLexer;
 use crate::verify::{
@@ -433,14 +434,14 @@ fn spelled_out(code: &str) -> &str {
 fn words<'a>(text: &'a str, lang: LangOpts, strings: &'a Arena<String>) -> Vec<Word<'a>> {
     let mut lexer = RawLexer::new(text, lang);
     lexer.set_comment_retention(true);
-    let mut words = Vec::with_capacity(text.len() / 4);
+    let mut words = budget::vec_for(text.len() / 4);
     let mut end = 0;
     let mut breaks = true;
     loop {
         let token = lexer.lex();
         let mut start = token.start as usize;
         breaks |= has_line_break(text.get(end..start).unwrap_or_default());
-        if token.kind == Kind::Eof {
+        if token.kind == Kind::Eof || budget::is_spent() {
             return words;
         }
         end = start + token.len as usize;

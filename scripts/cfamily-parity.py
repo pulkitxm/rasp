@@ -19,7 +19,9 @@ USAGE = """Compare the C formatter of rasp with clang-format on the source packa
       their SHA-256, and picks up to 150 files of each by the hash of their
       path. clang-format runs on them until nothing changes, up to 16 times.
       The example "tree" of rasp-cfamily then has to give the same text. Every
-      other result has to be in parity/known.txt, or the exit code is 1.
+      other result has to be in parity/known.txt, with the hash of the text when
+      it differs, or the exit code is 1. A line of known.txt that no longer
+      holds gives 1 as well.
 """
 
 MIRROR = "http://snapshot.ubuntu.com/ubuntu/20261222T000000Z"
@@ -68,6 +70,8 @@ def main():
         stopped = set().union(*settled)
 
     names = [name for package in files.values() for name in package]
+    kept = options.work / "kept"
+    kept.mkdir(exist_ok=True)
     ours = cpu_time()
     report = subprocess.run(
         [options.tree, "settled", sources, wanted, str(os.cpu_count())],
@@ -75,10 +79,11 @@ def main():
         stdout=subprocess.PIPE,
         text=True,
         check=True,
+        env={**os.environ, "KEEP": str(kept)},
     ).stdout
     ours = cpu_time() - ours
 
-    results = classify(report, names, stopped)
+    results = classify(report, names, stopped, kept)
     known = read_known(set(files))
     unexpected = sorted(
         (name, result)
@@ -91,7 +96,7 @@ def main():
     if options.summary:
         with options.summary.open("a", encoding="utf-8") as file:
             file.write(text)
-    sys.exit(1 if unexpected else 0)
+    sys.exit(1 if unexpected or gone else 0)
 
 
 def cpu_time():
@@ -205,7 +210,7 @@ def settle(clang_format, folder, names):
     return stopped
 
 
-def classify(report, names, stopped):
+def classify(report, names, stopped, kept):
     results = {}
     for line in report.splitlines():
         kind, _, rest = line.partition(" ")
@@ -215,7 +220,8 @@ def classify(report, names, stopped):
             (name for name in names if f"{rest} ".startswith(f"{name} ")), key=len
         )
         if kind == "DIFFERS":
-            results[name] = "differs"
+            text = (kept / name.replace("/", "%")).read_bytes()
+            results[name] = f"differs {hashlib.sha256(text).hexdigest()[:16]}"
         elif kind == "UNREADABLE":
             results[name] = "unreadable"
         else:
@@ -238,12 +244,15 @@ def classify(report, names, stopped):
 def read_known(packages):
     lines = (PARITY / "known.txt").read_text().splitlines()
     known = (line.split(" ", 1) for line in lines)
-    return {name: result for result, name in known if name.split("/")[0] in packages}
+    return {name: result for name, result in known if name.split("/")[0] in packages}
 
 
 def summary(files, results, known, unexpected, gone, once, ours, shard):
     total = sum(map(len, files.values()))
-    count = collections.Counter(results.values())
+    count = collections.Counter(
+        "differs" if result.startswith("differs ") else result
+        for result in results.values()
+    )
     rows = [("identical", total - len(results)), *sorted(count.items())]
     lines = [
         f"## C formatter against clang-format, part {shard}",

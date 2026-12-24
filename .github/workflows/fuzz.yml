@@ -58,12 +58,14 @@ jobs:
           RASP_BROKEN_SEED: ${{ github.run_id }}${{ matrix.shard }}
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --release --locked -p rasp-cfamily --test broken_code
       - name: Compare the strings of random macros before and after formatting
         env:
           SEED: ${{ github.run_id }}${{ matrix.shard }}
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: |
           cargo build --release --locked -p rasp-cfamily --example tree
           python3 scripts/cfamily-quoted-text.py "$RUNNER_TEMP/quoted" --tree target/release/examples/tree --count 200000 --seed "$SEED"
