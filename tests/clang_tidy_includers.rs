@@ -19,15 +19,11 @@ fn whole(folder: &str) -> String {
 
 #[cfg(unix)]
 #[test]
-fn a_cuda_source_is_linted_again_when_the_toolkit_appears() {
+fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
     use std::os::unix::fs::PermissionsExt as _;
     let source = "#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
     let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
     let cache = dir.path().join("cache");
-    for _ in 0..2 {
-        let linted = lint(&root, &["."], Some(&cache));
-        assert_eq!(linted.errors().len(), 1, "{:?}", linted.found);
-    }
     let toolkit = dir.path().join("cuda");
     for (file, text) in [
         ("bin/ptxas", "#!/bin/sh\n"),
@@ -44,9 +40,20 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_appears() {
     let path = std::env::var_os("PATH").unwrap();
     let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
     let path = std::env::join_paths(path).unwrap();
-    let linted = lint_with(&root, &["."], Some(&cache), &[("PATH", &path)]);
-    let own = |error: &&(String, String, u64)| error.1 == "wide.cu";
-    assert!(!linted.errors().iter().any(own), "{:?}", linted.found);
+    let plain = std::env::var_os("PATH").unwrap();
+    let mut seen = Vec::new();
+    for path in [&plain, &path, &plain, &path] {
+        let env = [("PATH", path.as_os_str())];
+        let cached = lint_with(&root, &["."], Some(&cache), &env);
+        let fresh = lint_with(&root, &["."], None, &env);
+        assert_eq!(cached.found, fresh.found);
+        assert_eq!(cached.failed, fresh.failed);
+        seen.push(cached.found);
+    }
+    assert_eq!(seen[0].len(), 1, "{:?}", seen[0]);
+    assert_eq!(seen[0][0].1, "wide.cu");
+    assert_ne!(seen[0], seen[1]);
+    assert_eq!(seen[0], seen[2]);
 }
 
 #[test]
@@ -291,5 +298,99 @@ fn a_definition_that_goes_from_the_includer_of_a_header_is_missed_again() {
         let linted = lint(&root, &["part.hpp"], Some(&cache));
         assert_eq!(linted.lines(rule, "part.hpp"), lines, "{:?}", linted.found);
         assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    }
+}
+
+#[test]
+fn a_missing_definition_is_a_warning_while_any_includer_lacks_it() {
+    let header = "#pragma once\ninline int twice(int a);\n#ifndef SMALL\ninline int used(int a) { return twice(a); }\n#endif\n";
+    let include = "#include \"part.hpp\"\n";
+    let body = "inline int twice(int a) { return 2 * a; }\n";
+    let defines = format!("{include}{body}int one() {{ return used(1); }}\n");
+    let lacks = format!("{include}int two() {{ return used(2); }}\n");
+    let declares = format!("inline int twice(int a);\n{lacks}");
+    let broken = format!("{defines}UNKNOWN int three();\n");
+    let small = format!("#define SMALL\n{include}");
+    let inside =
+        format!("namespace deep {{\n{include}}}\nint four() {{ return deep::used(4); }}\n");
+    let silent = format!("#pragma clang diagnostic ignored \"-Wundefined-inline\"\n{lacks}");
+    let rule = "clang-tidy/clang-diagnostic-undefined-inline";
+    for (sources, lines) in [
+        (vec![&defines], &[][..]),
+        (vec![&defines, &small], &[]),
+        (vec![&defines, &lacks], &[2]),
+        (vec![&lacks, &defines], &[2]),
+        (vec![&declares], &[2]),
+        (vec![&inside], &[2]),
+        (vec![&silent], &[2]),
+        (vec![&small], &[2]),
+        (vec![&defines, &declares], &[2]),
+        (vec![&defines, &broken], &[2]),
+        (vec![&defines; 8], &[2]),
+    ] {
+        let (_dir, root) = project(&[("part.hpp", header.as_bytes())]);
+        for (at, source) in sources.iter().enumerate() {
+            std::fs::write(root.join(format!("{at}.cpp")), source).unwrap();
+        }
+        let linted = lint(&root, &["part.hpp"], None);
+        assert_eq!(
+            linted.lines(rule, "part.hpp"),
+            lines,
+            "{sources:?} {:?}",
+            linted.found
+        );
+    }
+}
+
+#[test]
+fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
+    let (_dir, root) = project(&[
+        (
+            "part.inl",
+            b"#ifdef NEW\nint broken( { return 1; }\n#endif\n",
+        ),
+        ("whole.cpp", b"#include \"part.inl\"\n"),
+    ]);
+    let database = serde_json::json!([{
+        "directory": root,
+        "file": "whole.cpp",
+        "arguments": ["clang++", "-DNEW", "-c", "whole.cpp"],
+    }]);
+    std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+    let linted = lint(&root, &["part.inl"], None);
+    assert!(
+        linted
+            .failed
+            .iter()
+            .any(|failed| failed.contains("part.inl:2")),
+        "{:?} {:?}",
+        linted.failed,
+        linted.found
+    );
+}
+
+#[test]
+fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
+    let (_dir, root) = project(&[
+        ("listed.cu", SLIP.as_bytes()),
+        ("other.cuh", b"#pragma once\nUNKNOWN int other();\n"),
+    ]);
+    let database = serde_json::json!([{
+        "directory": root,
+        "file": "listed.cu",
+        "arguments": ["clang++", "-c", "listed.cu"],
+    }]);
+    std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+    for target in ["listed.cu", "."] {
+        let linted = lint(&root, &[target], None);
+        assert_eq!(linted.lines(RULE, "listed.cu"), [2], "{:?}", linted.found);
+        assert!(
+            !linted
+                .failed
+                .iter()
+                .any(|failed| failed.contains("listed.cu")),
+            "{:?}",
+            linted.failed
+        );
     }
 }

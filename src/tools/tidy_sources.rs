@@ -9,7 +9,7 @@ use regex::Regex;
 
 use super::tidy_commands::Folders;
 
-const INCLUDERS: usize = 8;
+pub(super) const INCLUDERS: usize = 8;
 
 pub(super) fn compile(pattern: &str) -> Regex {
     #[expect(clippy::expect_used, reason = "every pattern is a literal")]

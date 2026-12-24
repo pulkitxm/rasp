@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
@@ -15,8 +14,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header, other_languages,
-    unescaped, unknown_to_clang, utf16_sources,
+    INCLUDERS, Includers, Reach, Utf8Views, cleaned, is_a_system_header, is_header,
+    other_languages, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{Found, run_bounded, run_tool};
@@ -295,7 +294,6 @@ pub(crate) fn lint(
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
-        no_cuda: AtomicBool::new(false),
     };
     let merged = Merged::default();
     let failures = if results.enabled() {
@@ -783,6 +781,7 @@ struct Learned {
     crashed: BTreeSet<String>,
     unknown: BTreeSet<String>,
     many_errors: bool,
+    no_cuda: bool,
 }
 
 #[derive(Default)]
@@ -808,7 +807,6 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
-    no_cuda: AtomicBool,
 }
 
 impl Tidy<'_> {
@@ -842,13 +840,13 @@ impl Tidy<'_> {
     }
 
     fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
-        let settled = if unknown_to_clang(rel).is_some() {
-            run.error.is_none()
+        let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
+        let error = if unknown_to_clang(rel).is_some() {
+            run.error.as_deref()
         } else {
-            let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
-            run.compile_error().is_none() || included
+            run.compile_error()
         };
-        if settled || self.database.lists(self.root, rel) {
+        if error.is_none() || included || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
@@ -884,7 +882,7 @@ impl Tidy<'_> {
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
         let run = self.read_alone_or_in_a_source(rel, flags)?;
-        if is_header(rel) && run.found.iter().any(lacks_definition) {
+        if is_header(rel) && run.found.iter().any(|item| undefined(item).is_some()) {
             return self.without_defined_elsewhere(run, rel, flags);
         }
         Ok(run)
@@ -893,26 +891,38 @@ impl Tidy<'_> {
     fn without_defined_elsewhere(&self, mut run: Run, rel: &str, flags: Flags) -> Result<Run> {
         let sources = self.includers.of(self.root, rel);
         run.includers = Some(sources.clone());
-        for source in sources.iter().take(SOURCES_TRIED) {
-            let whole = self.whole(source, rel, flags)?;
+        if sources.len() == INCLUDERS {
+            return Ok(run);
+        }
+        let mut lacking = BTreeSet::new();
+        let mut texts = BTreeSet::new();
+        for source in sources {
+            let whole = self.whole(&source, rel, flags)?;
             let Some(whole) = whole.whole.get() else {
-                continue;
+                return Ok(run);
             };
             run = run.after(Consulted {
                 watched: whole.watched.clone(),
                 reach: whole.reach.clone(),
             });
-            if whole.reads().is_ok() && whole.files.contains(rel) {
-                run.found.retain(|item| {
-                    let same = |other: &Found| {
-                        (&other.rule, &other.path, other.line, &other.message)
-                            == (&item.rule, &item.path, item.line, &item.message)
-                    };
-                    !lacks_definition(item) || whole.found.iter().any(same)
-                });
-                break;
+            if whole.reads().is_err() {
+                return Ok(run);
+            }
+            if whole.files.contains(rel) {
+                lacking.extend(whole.found.iter().filter_map(undefined).map(str::to_owned));
+                texts.extend(whole.files.iter().cloned());
+                _ = texts.insert(source);
             }
         }
+        let texts: Vec<String> = texts
+            .iter()
+            .filter_map(|rel| std::fs::read(self.root.join(rel)).ok())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .collect();
+        run.found.retain(|item| {
+            undefined(item)
+                .is_none_or(|name| lacking.contains(name) || !is_defined_in(name, &texts))
+        });
         Ok(run)
     }
 
@@ -1116,10 +1126,6 @@ impl Tidy<'_> {
         Ok(file)
     }
 
-    fn lacks_cuda(&self, rel: &str) -> bool {
-        self.no_cuda.load(Ordering::Relaxed) && is_cuda(rel)
-    }
-
     fn args(
         &self,
         request: Request<'_>,
@@ -1153,7 +1159,7 @@ impl Tidy<'_> {
                 format!("--checks={checks}")
             });
         }
-        if self.lacks_cuda(rel) {
+        if learned.no_cuda {
             args.extend(NO_CUDA.map(str::to_owned));
         }
         if let Some(overlay) = self.views.overlay() {
@@ -1219,7 +1225,6 @@ impl Tidy<'_> {
         let mut unread = BTreeSet::new();
         let mut learned = Learned::default();
         loop {
-            let no_cuda = self.no_cuda.load(Ordering::Relaxed);
             let output = match run_tool(
                 &CLANG_TIDY,
                 &self.args(request, config, found, &learned),
@@ -1243,13 +1248,12 @@ impl Tidy<'_> {
                     ..Run::stopped(format!("{DATABASE} does not fit it"))
                 });
             }
-            if !no_cuda
-                && request.flags == Flags::Alone
+            if !learned.no_cuda
                 && [&stdout, &stderr]
                     .iter()
                     .any(|text| text.contains(CUDA_MISSING))
             {
-                self.no_cuda.store(true, Ordering::Relaxed);
+                learned.no_cuda = true;
                 continue;
             }
             let folders = Folders::read(self.root, &stderr);
@@ -1282,7 +1286,7 @@ impl Tidy<'_> {
             {
                 continue;
             }
-            let mut run = self.read(request, &output, &folders);
+            let mut run = self.read(request, &output, &folders, &learned);
             if !learned.many_errors
                 && run
                     .failure
@@ -1300,7 +1304,13 @@ impl Tidy<'_> {
         }
     }
 
-    fn read(&self, request: Request<'_>, output: &std::process::Output, folders: &Folders) -> Run {
+    fn read(
+        &self,
+        request: Request<'_>,
+        output: &std::process::Output,
+        folders: &Folders,
+        learned: &Learned,
+    ) -> Run {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let mut found: Vec<Found> = stdout
@@ -1356,7 +1366,7 @@ impl Tidy<'_> {
         Run {
             first: None,
             reach: BTreeMap::new(),
-            watched: (self.watching && !self.lacks_cuda(request.rel))
+            watched: (self.watching && !learned.no_cuda && !is_cuda(request.rel))
                 .then(|| {
                     let main = self.root.join(request.rel);
                     Watched::read(
@@ -1429,12 +1439,21 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-system-header-outside-header",
 ];
 
-fn lacks_definition(found: &Found) -> bool {
-    matches!(
-        &*found.rule,
-        "clang-tidy/clang-diagnostic-undefined-internal"
-            | "clang-tidy/clang-diagnostic-undefined-inline"
-    )
+fn undefined(found: &Found) -> Option<&str> {
+    let rule = found.rule.strip_prefix("clang-tidy/clang-diagnostic-")?;
+    if !matches!(rule, "undefined-internal" | "undefined-inline") {
+        return None;
+    }
+    let (name, _) = found.message.split_once('\'')?.1.split_once('\'')?;
+    Some(name.rsplit_once("::").map_or(name, |(_, name)| name))
+}
+
+fn is_defined_in(name: &str, texts: &[String]) -> bool {
+    let name = regex::escape(name);
+    regex::Regex::new(&format!(
+        r"[\w>]\s*[\s*&]\s*(?:\w+::)*{name}\s*\([^;{{}}]*\)[^;{{}}]*\{{"
+    ))
+    .is_ok_and(|definition| texts.iter().any(|text| definition.is_match(text)))
 }
 
 fn is_doubtful(rule: &str) -> bool {
