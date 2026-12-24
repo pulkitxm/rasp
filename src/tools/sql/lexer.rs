@@ -381,6 +381,19 @@ pub(super) fn with_plain_strings(text: &str, dialect: DialectKind) -> String {
     plain
 }
 
+pub(super) fn closes_its_brackets(text: &str, dialect: DialectKind) -> bool {
+    let mut open = 0_usize;
+    for token in Lexer::new(text, Syntax::new(dialect, false)) {
+        match token.text {
+            "(" => open += 1,
+            ")" if open == 0 => return false,
+            ")" => open -= 1,
+            _ => {}
+        }
+    }
+    open == 0
+}
+
 pub(super) fn has_a_stray_backslash(text: &str, dialect: DialectKind) -> bool {
     Lexer::new(text, Syntax::new(dialect, false)).any(|token| token.text.starts_with('\\'))
 }

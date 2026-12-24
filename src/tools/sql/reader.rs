@@ -99,8 +99,9 @@ impl<T> Attempts<'_, T> {
                 let is_small = |text: &str| text.len() <= LARGEST_READ_ANOTHER_WAY;
                 !is_small(statement) || (parses(statement) && (!is_small(text) || parses(text)))
             };
-            let can = Setup::plain(&choice).is_some_and(|setup| reads(&setup))
-                || more().is_some_and(|setup| reads(&setup));
+            let can = lexer::closes_its_brackets(text, dialect)
+                && (Setup::plain(&choice).is_some_and(|setup| reads(&setup))
+                    || more().is_some_and(|setup| reads(&setup)));
             _ = self.other_readings.borrow_mut().insert(dialect, can);
             can
         })

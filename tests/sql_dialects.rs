@@ -3161,6 +3161,7 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
     let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
     let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    let large = insert.repeat(1200);
     let patterns = [
         "SELECT a::text FROM t WHERE c LIKE $1 ESCAPE '\\' AND d ~ '^\\d+$';\n",
         "SELECT a::text FROM t WHERE b = 'C:\\' AND c LIKE '%\\_%';\n",
@@ -3192,6 +3193,9 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         let count = |texts: &[String]| texts.iter().map(|text| strings(text)).sum::<usize>();
         assert_eq!(count(&contents(dir.path())), count(&before), "{files:?}");
     }
+    let dir = project(&[("db/a.sql", &large)]);
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 fn contents(root: &Path) -> Vec<String> {
