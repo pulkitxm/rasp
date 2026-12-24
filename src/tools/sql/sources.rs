@@ -89,6 +89,9 @@ fn creates_a_rule(statement: &ErasedSegment) -> bool {
 }
 
 fn is_a_call(reference: &ErasedSegment) -> bool {
+    if !reference.is_type(SyntaxKind::ColumnReference) {
+        return false;
+    }
     let words = reference.get_raw_segments();
     let mut words = words.iter().filter(|word| word.is_code());
     words.nth(1).is_some_and(|word| word.raw() == "(")
@@ -96,12 +99,12 @@ fn is_a_call(reference: &ErasedSegment) -> bool {
 
 fn is_known(context: &RuleContext<'_>, anchor: &ErasedSegment) -> bool {
     let around = parts_around(context, anchor);
+    if around.iter().any(is_a_call) {
+        return true;
+    }
     let Some(reference) = around.last() else {
         return false;
     };
-    if is_a_call(anchor) || is_a_call(reference) {
-        return true;
-    }
     let mut names = names_of(reference);
     names.truncate(names.len().saturating_sub(1));
     let is_a_row = names.len() == 1
