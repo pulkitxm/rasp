@@ -928,6 +928,9 @@ fn a_missing_style_is_told_when_the_config_turns_every_cop_off() {
 
 const CLEAN: &str = "def one\n  1\nend\n";
 
+const WIDER: &str =
+    "RuboCop::ConfigLoader.default_configuration['Layout/IndentationWidth']['Width'] = 6\n";
+
 struct Cached {
     project: Project,
     gems: PathBuf,
@@ -1012,12 +1015,11 @@ fn a_cached_result_ends_when_a_gem_is_installed_updated_or_removed() {
 #[test]
 fn a_cached_result_ends_when_the_code_of_the_project_changes() {
     const MINE: &str = "require 'lint_roller'\n\nclass Mine < LintRoller::Plugin\n  def about\n    LintRoller::About.new(name: 'mine', version: '1', homepage: '', description: '')\n  end\n\n  def supported?(_context)\n    true\n  end\n\n  def rules(_context)\n    LintRoller::Rules.new(type: :object, config_format: :rubocop, value: {})\n  end\nend\n";
-    const WIDER: &str =
-        "RuboCop::ConfigLoader.default_configuration['Layout/IndentationWidth']['Width'] = 6\n";
     const DEEP: &str = "require_relative 'deep/width'\n";
     for (named, edited) in [
         ("require: ./lib/mine\n", "lib/mine.rb"),
         ("require:\n  - ./lib/mine\n", "lib/deep/width.rb"),
+        ("require: ./beside\n", "lib/deep/width.rb"),
         (
             "plugins:\n  - mine:\n      plugin_class_name: Mine\n      require_path: ./lib/mine\n",
             "lib/mine.rb",
@@ -1029,6 +1031,7 @@ fn a_cached_result_ends_when_the_code_of_the_project_changes() {
             (".rubocop.yml", &*config),
             ("lib/mine.rb", &*mine),
             ("lib/deep/width.rb", ""),
+            ("beside.rb", "require_relative 'lib/mine'\n"),
             ("a.rb", CLEAN),
         ];
         let Some(cached) = Cached::new(&files) else {
@@ -1125,6 +1128,65 @@ fn a_gem_that_conflicts_with_another_is_named_with_the_reason() {
         assert_eq!(ran, style.is_empty(), "{}", shown.text);
         let install = shown.text.contains("gem install rubocop-graphql");
         assert!(!install, "{}", shown.text);
+    }
+}
+
+#[test]
+fn a_gem_that_needs_something_missing_is_named_with_the_reason() {
+    let spec = "Gem::Specification.new do |s|\n  s.name = 'rubocop-rake'\n  s.version = '9.0.0'\n  s.summary = 'cops'\n  s.authors = ['acme']\n  s.metadata['default_lint_roller_plugin'] = 'Mine'\nend\n";
+    for key in ["require", "plugins"] {
+        let config = format!("{key}: rubocop-rake\n{QUIET}");
+        let Some(cached) = Cached::new(&[(".rubocop.yml", &config), ("a.rb", UGLY)]) else {
+            return;
+        };
+        let gems = &cached.gems;
+        write(
+            &gems.join("specifications/rubocop-rake-9.0.0.gemspec"),
+            spec,
+        );
+        let code = gems.join("gems/rubocop-rake-9.0.0/lib/rubocop-rake.rb");
+        write(&code, "require 'acme/support'\n");
+        let shown = cached.rasp(&["lint", "."]);
+        let reason = "rubocop-rake (cannot load such file -- acme/support) did not load";
+        for (told, wanted) in [
+            (reason, true),
+            ("Layout/ExtraSpacing", true),
+            ("gem install", false),
+            ("gem update", false),
+            ("under `require`", false),
+        ] {
+            assert_eq!(shown.text.contains(told), wanted, "{told} {}", shown.text);
+        }
+    }
+}
+
+#[test]
+fn a_config_that_cannot_be_followed_gets_no_cached_result() {
+    let wide = format!("{QUIET}Layout/IndentationWidth:\n  Width: 6\n");
+    for (config, options, edited, after) in [
+        ("inherit_from: conf/*.yml\n", "", "conf/x.yml", &*wide),
+        ("", "--config conf/x.yml\n", "conf/x.yml", &wide),
+        ("", "--require ./lib/w.rb\n", "lib/w.rb", WIDER),
+        (
+            "Layout/LineLength:\n  Max: 90\nLayout/LineLength:\n  Max: 90\nrequire: ./lib/w.rb\n",
+            "",
+            "lib/w.rb",
+            WIDER,
+        ),
+    ] {
+        let config = format!("{config}{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            (".rubocop", options),
+            ("conf/x.yml", QUIET),
+            ("lib/w.rb", ""),
+            ("a.rb", CLEAN),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join(edited), after);
+        cached.check("a.rb", 1);
     }
 }
 

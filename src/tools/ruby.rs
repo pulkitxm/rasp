@@ -104,6 +104,9 @@ fn anywhere(program: PathBuf) -> PathBuf {
 const VERSIONS: [&str; 4] = [".ruby-version", ".tool-versions", "mise.toml", ".mise.toml"];
 
 pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> Option<()> {
+    if std::env::var("RUBOCOP_OPTS").is_ok_and(|options| loads_more(&options)) {
+        return None;
+    }
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
     let own = tempfile::tempdir().ok()?;
@@ -159,6 +162,19 @@ fn asks_for_a_server(dir: &Path) -> bool {
     let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
     let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
     options.contains("--server")
+}
+
+pub(crate) fn options_load_more(path: &Path, text: &[u8]) -> bool {
+    path.file_name().is_some_and(|name| name == ".rubocop")
+        && loads_more(&String::from_utf8_lossy(text))
+}
+
+fn loads_more(options: &str) -> bool {
+    options.split_whitespace().any(|option| {
+        ["-r", "-c", "--require", "--config", "--plugin"]
+            .iter()
+            .any(|loads| option.trim_start_matches(['\'', '"']).starts_with(loads))
+    })
 }
 
 const CONFIGS: [&str; 3] = [CONFIG, ".config/.rubocop.yml", ".config/rubocop/config.yml"];

@@ -93,7 +93,9 @@ impl Key {
             else {
                 continue;
             };
-            let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(&text) else {
+            let read = serde_yaml_ng::from_str(&text).ok();
+            let read = read.filter(|_| !text.contains("<%"))?;
+            let serde_yaml_ng::Value::Mapping(map) = read else {
                 continue;
             };
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -106,7 +108,7 @@ impl Key {
                     _ => Vec::new(),
                 };
                 for reference in references {
-                    if reference.contains("://") {
+                    if reference.contains("://") || reference.contains(['*', '?', '{', '[']) {
                         return None;
                     }
                     if reference.starts_with("package:") {
@@ -126,8 +128,7 @@ impl Key {
     }
 
     fn ruby_code(&mut self, dir: &Path, reference: &str) {
-        let named = [dir.join(format!("{reference}.rb")), dir.join(reference)];
-        let Some(code) = named.into_iter().find(|path| path.is_file()) else {
+        let Some(code) = ruby_file(dir, reference) else {
             return;
         };
         let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
@@ -136,12 +137,13 @@ impl Key {
                 .as_ref()
                 .is_some_and(|folder| dir.starts_with(folder))
         });
-        self.file(code);
+        self.required_code(code);
         let Some(folder) = folder.filter(|_| !own) else {
             return;
         };
         let beside = ignore::WalkBuilder::new(folder)
             .standard_filters(false)
+            .follow_links(true)
             .build()
             .flatten()
             .map(ignore::DirEntry::into_path)
@@ -150,6 +152,21 @@ impl Key {
                     .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
             });
         self.files(beside);
+    }
+
+    fn required_code(&mut self, named: PathBuf) {
+        let mut found = vec![named];
+        let mut next = 0;
+        while let Some(path) = found.get(next).cloned() {
+            next += 1;
+            let text = std::fs::read(&path).unwrap_or_default();
+            let folder = path.parent().unwrap_or(Path::new(""));
+            for name in required_beside(&String::from_utf8_lossy(&text)) {
+                let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
+                found.extend(code.filter(|code| !found.contains(code)));
+            }
+        }
+        self.files(found);
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
@@ -194,6 +211,19 @@ pub(crate) fn answer(command: &mut Command) -> Option<String> {
 }
 
 const RUBY_CODE: [&str; 2] = ["require", "plugins"];
+
+fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let named = [dir.join(format!("{name}.rb")), dir.join(name)];
+    named.into_iter().find(|path| path.is_file())
+}
+
+fn required_beside(code: &str) -> impl Iterator<Item = &str> {
+    code.split("require_relative").skip(1).filter_map(|after| {
+        let after = after.trim_start_matches([' ', '\t', '(']);
+        let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        after.get(1..)?.split(quote).next()
+    })
+}
 
 fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
     let path = item.as_str().or_else(|| {

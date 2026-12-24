@@ -98,8 +98,8 @@ module Partial
       @without_code ||= []
     end
 
-    def conflicts
-      @conflicts ||= {}
+    def reasons
+      @reasons ||= {}
     end
 
     def required
@@ -146,13 +146,13 @@ module Partial
 
       present << name if plugin && Gem.loaded_specs.key?(name)
       wanted = e.path.to_s if e.is_a?(::LoadError)
-      conflict = [e, e.cause].find { |cause| cause.is_a?(Gem::ConflictError) }
-      conflicts[name] = conflict.message.lines.first.strip if conflict
       gem_name = name.to_s.tr('/', '-')
+      reason = [e, e.cause].find { |cause| cause.is_a?(Gem::ConflictError) || needs_more?(name, gem_name, cause) }
+      reasons[name] = reason.message.lines.first.strip if reason
       no_file = e.message.lines.first.to_s.strip == "cannot load such file -- #{name}"
       without_code << gem_name if no_file && Gem::Specification.stubs_for(gem_name).any?
       note(wanted) if own_cops(wanted)
-      named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
+      named = plugin || reason || (wanted && (own_cops(name) || names?(name, wanted)))
       note(named ? name : "#{name} (#{e.message.lines.first.to_s.strip})")
       nil
     end
@@ -185,18 +185,18 @@ module Partial
     end
 
     def no_plugins
-      (present & missing - local).reject do |name|
+      (present & missing - local - reasons.keys).reject do |name|
         Gem.loaded_specs[name].metadata.key?('default_lint_roller_plugin')
       end
     end
 
     def installable
       names = (gems & missing).map { |name| name.tr('/', '-') }.uniq
-      names - unlisted - present - local - without_code - conflicts.keys.map { |name| name.tr('/', '-') }
+      names - unlisted - present - local - without_code - reasons.keys.map { |name| name.tr('/', '-') }
     end
 
     def told(names)
-      names.map { |name| conflicts.key?(name) ? "#{name} (#{conflicts[name]})" : name }
+      names.map { |name| reasons.key?(name) ? "#{name} (#{reasons[name]})" : name }
     end
 
     def blocking
@@ -204,7 +204,7 @@ module Partial
     end
 
     def unexplained?
-      explained = installable + present + without_code + conflicts.keys.map { |name| name.tr('/', '-') }
+      explained = installable + present + without_code + reasons.keys.map { |name| name.tr('/', '-') }
       (blocking - explained).any?
     end
 
@@ -229,6 +229,15 @@ module Partial
     end
 
     private
+
+    def needs_more?(name, gem_name, error)
+      return false unless error.is_a?(::LoadError) && !error.is_a?(Gem::LoadError)
+
+      path = error.path.to_s
+      return false if path.empty? || own_path?(name, path) || names?(name, path) || own_cops(path)
+
+      Gem::Specification.stubs_for(gem_name).any?
+    end
 
     def names?(name, path)
       path.empty? || path.end_with?(name.delete_prefix('./'))

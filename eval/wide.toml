@@ -20,68 +20,11 @@ message = "clippy could not lint"
 reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
 
 [[known]]
-repo = "AppFlowy-IO/AppFlowy"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "A type after `DROP COLUMN`, which SQLite does not accept."
-files = [
-  "frontend/rust-lib/flowy-sqlite/migrations/2024-03-09-031208_user_workspace_icon/down.sql",
-]
-
-[[known]]
-repo = "calcom/cal.com"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "Statements without a separator between them."
-files = ["scripts/delete-empty-google-credentials.sql"]
-
-[[known]]
-repo = "dbeaver/dbeaver"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "A separator is missing between an UPDATE and a SELECT."
-files = [
-  "plugins/org.jkiss.dbeaver.ui.editors.sql/src/org/jkiss/dbeaver/ui/editors/sql/preferences/format_preview.sql",
-]
-
-[[known]]
 repo = "denoland/deno"
 class = "tool failure"
 command = "lint"
 message = "clippy could not lint"
 reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
-
-[[known]]
-repo = "duckdb/duckdb"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
-files = [
-  "test/api/serialized_plans/cases/geo_update_3.sql",
-  "test/api/serialized_plans/cases/lambda_invoke.sql",
-  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
-  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
-  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
-  "test/api/serialized_plans/cases/struct_update_new_field.sql",
-  "test/load.sql",
-  "test/schema.sql",
-  "test/sql/storage_version/generate_storage_version.sql",
-]
-
-[[known]]
-repo = "ente/ente"
-class = "tool failure"
-command = "lint"
-message = "could not be parsed"
-reason = "A comma is missing between two actions of ALTER TABLE. `DROP INDEX IF NOT EXISTS`, which Postgres does not accept."
-files = [
-  "server/migrations/3_add_encypted_collection_name.down.sql",
-  "server/migrations/44_trash_add_index.down.sql",
-]
 
 [[known]]
 repo = "github-linguist/linguist"
@@ -322,6 +265,130 @@ message = "go vet could not lint"
 reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
 
 [[known]]
+repo = "netdata/netdata"
+class = "tool failure"
+command = "lint"
+message = "go vet could not lint"
+reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
+
+[[known]]
+repo = "apache/spark"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements that Spark rejects, which test its error messages. A `$` without quotes in the value of SET, which the lexer of sqruff cannot read. A table named `from` without quotes, which Spark reads only outside its ANSI mode."
+files = [
+  "sql/core/src/test/resources/sql-tests/inputs/bitwise.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/comments.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/cte.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/execute-immediate.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/grouping_set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/ignored.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-errors.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-asof-grammar.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/join-nearest-by.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/literals.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/non-excludable-rule.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/postgreSQL/window_part3.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/predicate-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/selectExcept.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/show-tables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-compatibility-functions.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/sql-session-variables.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/timezone.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/transform.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/udaf/udaf-grouping-set.sql",
+  "sql/core/src/test/resources/sql-tests/inputs/variant-field-extractions.sql",
+]
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A type after `DROP COLUMN`, which SQLite does not accept."
+files = [
+  "frontend/rust-lib/flowy-sqlite/migrations/2024-03-09-031208_user_workspace_icon/down.sql",
+]
+
+[[known]]
+repo = "calcom/cal.com"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Statements without a separator between them."
+files = ["scripts/delete-empty-google-credentials.sql"]
+
+[[known]]
+repo = "dbeaver/dbeaver"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A separator is missing between an UPDATE and a SELECT."
+files = [
+  "plugins/org.jkiss.dbeaver.ui.editors.sql/src/org/jkiss/dbeaver/ui/editors/sql/preferences/format_preview.sql",
+]
+
+[[known]]
+repo = "denoland/deno"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "Broken SQL that tests the ignore comments of the formatter. A comma is missing between two columns, on purpose."
+files = [
+  "tests/specs/fmt/sql/ignore_file.sql",
+  "tests/specs/fmt/sql/ignore_file2.sql",
+  "tests/specs/fmt/sql/ignore_file3.sql",
+  "tests/specs/fmt/sql/ignore_file4.sql",
+  "tests/specs/fmt/sql/wrong_file_ignore.sql",
+  "tests/testdata/fmt/badly_formatted.sql",
+  "tests/testdata/fmt/badly_formatted_fixed.sql",
+]
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "DuckDB SQL with no file near it that shows the dialect: `dialect = \"duckdb\"` reads it."
+files = [
+  "test/api/serialized_plans/cases/geo_update_3.sql",
+  "test/api/serialized_plans/cases/lambda_invoke.sql",
+  "test/api/serialized_plans/cases/lambda_invoke_capture.sql",
+  "test/api/serialized_plans/cases/optimized_topn_struct_field_filter.sql",
+  "test/api/serialized_plans/cases/struct_update_existing_field.sql",
+  "test/api/serialized_plans/cases/struct_update_new_field.sql",
+  "test/load.sql",
+  "test/schema.sql",
+  "test/sql/storage_version/generate_storage_version.sql",
+]
+
+[[known]]
+repo = "ente/ente"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "A comma is missing between two actions of ALTER TABLE. `DROP INDEX IF NOT EXISTS`, which Postgres does not accept."
+files = [
+  "server/migrations/3_add_encypted_collection_name.down.sql",
+  "server/migrations/44_trash_add_index.down.sql",
+]
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "tool failure"
+command = "lint"
+message = "could not be parsed"
+reason = "`DROP TABLE y CASCADE`, which Oracle does not accept. Db2 SQL PL whose statements end with `!`, which no dialect of sqruff reads."
+files = [
+  "samples/SQL/drop_stuff.sql",
+  "samples/SQLPL/check_reorg.sql",
+  "samples/SQLPL/runstats.sql",
+  "samples/SQLPL/sleep.sql",
+  "samples/SQLPL/trigger.sql",
+]
+
+[[known]]
 repo = "gkd-kit/gkd"
 class = "tool failure"
 command = "lint"
@@ -409,8 +476,9 @@ files = ["misc/package/WebAppGallery/install.sql"]
 repo = "netdata/netdata"
 class = "tool failure"
 command = "lint"
-message = "go vet could not lint"
-reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
+message = "could not be parsed"
+reason = "CockroachDB, which no dialect of sqruff reads."
+files = ["src/go/tools/functions-validation/seed/cockroachdb/seed.sql"]
 
 [[known]]
 repo = "playframework/playframework"
