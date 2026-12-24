@@ -289,7 +289,7 @@ Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
 ## Markdown: a template tag over several lines stays as written
 
-A shortcode or tag that opens on one line and closes on a later one (`{{< … >}}`, `{{% … %}}`, `{% … %}` or `{{ … }}`) stays as written. Inside a list item it moves with its item. Prettier 3.10.3 reads its lines as Markdown: it removes their indent, and takes a line that starts with `>}}` for a quote, which breaks the tag.
+A shortcode or tag that opens on one line and closes on a later one (`{{< … >}}`, `{{% … %}}`, `{% … %}` or `{{ … }}`) stays as written. Inside a list item it moves with its item; there, a `{% … %}` or `{{ … }}` with a line that starts with a list marker is formatted as in Prettier. Prettier 3.10.3 reads its lines as Markdown: it removes their indent, and takes a line that starts with `>}}` for a quote, which breaks the tag.
 
 With the source:
 
