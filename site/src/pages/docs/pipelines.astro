@@ -624,8 +624,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the path and contents of every input file;</li>
     <li>
-      the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
-      file passed to <code>--config</code>);
+      every <code>rasp.toml</code> and <code>.rasp.toml</code> below the project
+      root and above it up to the git root, or the file passed to{" "}
+      <code>--config</code>;
     </li>
     <li>
       the values of the <code>pass_env</code> variables;

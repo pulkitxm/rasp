@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::Serialize;
@@ -71,10 +71,11 @@ pub(crate) struct Context {
 }
 
 pub(crate) fn gather(root: &Path, config: &Config) -> Result<Context> {
-    let mut files = engine::collect_files(root, &[], config)?;
-    if let Ok(groups) = config::Tree::new(root, None).and_then(|tree| tree.groups(files.clone())) {
-        files = groups.into_iter().flat_map(|group| group.files).collect();
-    }
+    let files: Vec<PathBuf> = config::Tree::new(root, None)?
+        .groups(engine::collect_files(root, &[], config)?)?
+        .into_iter()
+        .flat_map(|group| group.files)
+        .collect();
     let mut counts: BTreeMap<Lang, usize> = BTreeMap::new();
     for path in &files {
         let lang = Lang::detect(&engine::relative(root, path));

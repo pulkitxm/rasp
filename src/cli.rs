@@ -1735,6 +1735,7 @@ fn lint_format(rest: &[OsString]) -> Format {
 type Linted = (engine::Outcome, Vec<tools::EngineFailure>, Vec<String>);
 
 fn lint_group(
+    root: &Path,
     group: &config::Group,
     options: tools::LintOptions,
     parts: &mut Vec<(PathBuf, Linted)>,
@@ -1748,7 +1749,7 @@ fn lint_group(
         };
         let dir = known
             .entry(linter)
-            .or_insert_with(|| tools::project_dir(linter, home));
+            .or_insert_with(|| tools::project_dir(linter, home, root));
         dirs.entry(dir.clone()).or_default().push(file.clone());
     }
     for (dir, files) in dirs {
@@ -1768,7 +1769,7 @@ fn lint_by_home(setup: &Setup, files: Vec<PathBuf>, options: tools::LintOptions)
     let mut warnings = Vec::new();
     let mut parts = Vec::new();
     for group in setup.tree.partition(files)? {
-        lint_group(&group, options, &mut parts)?;
+        lint_group(&setup.root, &group, options, &mut parts)?;
     }
     for (dir, (outcome, failed, warned)) in parts {
         merged

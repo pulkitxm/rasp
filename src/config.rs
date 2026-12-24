@@ -456,7 +456,7 @@ impl Home {
             .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
     }
 
-    pub(crate) fn nearest_with(&self, holds: impl Fn(&Path) -> bool) -> PathBuf {
+    pub(crate) fn nearest_with(&self, holds: impl Fn(&Path) -> bool) -> Option<PathBuf> {
         let nearest = self
             .layers
             .last()
@@ -465,8 +465,7 @@ impl Home {
             .ancestors()
             .take_while(|dir| dir.starts_with(&self.top))
             .find(|dir| holds(dir))
-            .unwrap_or(&self.base)
-            .to_path_buf()
+            .map(Path::to_path_buf)
     }
 
     pub(crate) fn rel(&self, path: &Path) -> String {

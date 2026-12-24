@@ -518,7 +518,9 @@ todo-comments = "warn"`}</code></pre>
     <code>.swiftlint.yml</code>, comes from the package, or else from the
     nearest folder above it that has one, up to the git root or a config with{" "}
     <code>root = true</code>. When none has one, the linter runs from the folder
-    of the topmost <code>rasp.toml</code>.
+    of the topmost <code>rasp.toml</code>. A <code>respect-gitignore</code> or{" "}
+    <code>extend-include</code> that Ruff reads for the folder you run in
+    decides which Python files that run looks at, also in the packages below it.
   </p>
   <h3 id="per-run">What comes from the folder you run in</h3>
   <p>

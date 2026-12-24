@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -119,24 +119,51 @@ pub(crate) struct Outcome {
 struct Loaded {
     root: PathBuf,
     config: crate::config::Config,
-    config_text: String,
+    explicit: Option<PathBuf>,
+    configs: OnceLock<String>,
+}
+
+impl Loaded {
+    fn configs(&self) -> Result<String> {
+        if let Some(known) = self.configs.get() {
+            return Ok(known.clone());
+        }
+        let mut found = match &self.explicit {
+            Some(_) => String::new(),
+            None => {
+                cache::hash_inputs(
+                    &self.root,
+                    &crate::config::FILE_NAMES.map(|name| format!("**/{name}")),
+                    &[],
+                )?
+                .0
+            }
+        };
+        let top = git_toplevel(&self.root).unwrap_or_else(|_| self.root.clone());
+        let above = self
+            .root
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&top))
+            .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)));
+        for path in above.chain(self.explicit.clone()) {
+            found.push('\0');
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                found.push_str(&text);
+            }
+        }
+        Ok(self.configs.get_or_init(|| found).clone())
+    }
 }
 
 fn load(selection: &Selection) -> Result<Loaded> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = crate::config::load(&cwd, selection.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config_text = crate::config::FILE_NAMES
-        .iter()
-        .map(|name| root.join(name))
-        .chain(selection.config.clone())
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .collect::<Vec<_>>()
-        .join("\n");
     Ok(Loaded {
         root,
         config: loaded.config,
-        config_text,
+        explicit: selection.config.clone(),
+        configs: OnceLock::new(),
     })
 }
 
@@ -218,7 +245,7 @@ fn node_key(
         node,
         dep_keys,
         inputs: inputs_hash,
-        config: loaded.config_text.clone(),
+        config: loaded.configs()?,
         extra: base.into_iter().cloned().collect(),
     })?))
 }

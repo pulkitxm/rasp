@@ -1019,7 +1019,7 @@ pub(crate) struct Project<'a> {
     pub(crate) config: &'a Config,
 }
 
-pub(crate) fn project_dir(linter: Linter, home: &crate::config::Home) -> PathBuf {
+pub(crate) fn project_dir(linter: Linter, home: &crate::config::Home, root: &Path) -> PathBuf {
     let holds = |names: &[&str], dir: &Path| names.iter().any(|name| dir.join(name).is_file());
     home.nearest_with(|dir| match linter {
         Linter::ClangTidy => cfamily::has_compile_commands(dir),
@@ -1032,6 +1032,13 @@ pub(crate) fn project_dir(linter: Linter, home: &crate::config::Home) -> PathBuf
         Linter::Swiftlint => holds(&[".swiftlint.yml"], dir),
         Linter::Tflint => terraform::has_config(dir),
         _ => false,
+    })
+    .unwrap_or_else(|| {
+        if linter == Linter::Lychee {
+            root.to_path_buf()
+        } else {
+            home.base.clone()
+        }
     })
 }
 

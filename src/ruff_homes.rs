@@ -144,7 +144,9 @@ impl Homes<'_> {
         };
         for target in targets {
             if !target.is_dir() {
-                let home = self.tree.home(target.parent().unwrap_or(self.root))?;
+                let home = self
+                    .tree
+                    .home(&real_folder(&target).unwrap_or_else(|| self.root.to_path_buf()))?;
                 enter(&home, target, true);
                 continue;
             }
@@ -247,6 +249,19 @@ impl Homes<'_> {
     }
 }
 
+fn real_folder(file: &Path) -> Option<PathBuf> {
+    let target = if file.is_symlink() {
+        file.canonicalize().ok()
+    } else {
+        None
+    };
+    target
+        .as_deref()
+        .unwrap_or(file)
+        .parent()
+        .map(Path::to_path_buf)
+}
+
 #[derive(Default)]
 struct Claims {
     canonical: Canonical,
@@ -261,13 +276,13 @@ impl Claims {
             .canonical
             .entry(path)
             .unwrap_or_else(|_| path.to_path_buf());
-        let dir = path.parent().unwrap_or(homes.root);
-        let owner = if let Some((owner, _)) = self.owners.get(dir) {
+        let dir = real_folder(&path).unwrap_or_else(|| homes.root.to_path_buf());
+        let owner = if let Some((owner, _)) = self.owners.get(&dir) {
             owner
         } else {
-            let home = homes.tree.home(dir)?;
+            let home = homes.tree.home(&dir)?;
             let owner = (key(&home), home);
-            &self.owners.entry(dir.to_path_buf()).or_insert(owner).0
+            &self.owners.entry(dir).or_insert(owner).0
         };
         let mine = owner == own_key;
         if mine {
@@ -284,7 +299,8 @@ impl Claims {
             if self.claimed.contains(&path) {
                 continue;
             }
-            let Some((owner, home)) = path.parent().and_then(|dir| self.owners.get(dir)) else {
+            let Some((owner, home)) = real_folder(&path).and_then(|dir| self.owners.get(&dir))
+            else {
                 continue;
             };
             found

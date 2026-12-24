@@ -1292,3 +1292,72 @@ fn a_linter_without_a_config_runs_from_the_folder_of_the_only_rasp_config() {
         assert_ne!(text("app/b.sql"), messy, "{dir} {target}");
     }
 }
+
+#[test]
+fn a_cached_task_runs_again_when_the_config_of_a_package_changes() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[tasks.chk]\nstep = \"check\"\ninputs = [\"**/*.js\"]\n",
+        ),
+        ("pkg/rasp.toml", "[rules]\ndebug-leftovers = \"off\"\n"),
+        ("pkg/a.js", "debugger;\n"),
+    ]);
+    let cached = |run: &Run| run.both().contains("cached");
+    let first = repo.rasp("", &["run", "chk"]);
+    assert_eq!(first.code, Some(0), "{}", first.both());
+    let second = repo.rasp("", &["run", "chk"]);
+    assert!(
+        second.code == Some(0) && cached(&second),
+        "{}",
+        second.both()
+    );
+    std::fs::write(
+        repo.root.join("pkg/rasp.toml"),
+        "[rules]\ndebug-leftovers = \"error\"\n",
+    )
+    .unwrap();
+    let third = repo.rasp("", &["run", "chk"]);
+    assert_eq!(third.code, Some(1), "{}", third.both());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_into_another_package_is_formatted_with_the_config_of_the_real_file() {
+    for name in ["x.py", "x.ts", "x.md"] {
+        let text = match name {
+            "x.py" | "x.ts" => "print('ab')\n",
+            _ => "```python\nprint('ab')\n```\n",
+        };
+        let repo = Repo::new(&[
+            ("a/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+            ("a/own.py", "x = 1\n"),
+            ("b/rasp.toml", "[fmt]\nsingle_quote = false\n"),
+            (&format!("b/{name}"), text),
+        ]);
+        let link = format!("a/link-{name}");
+        std::os::unix::fs::symlink(format!("../b/{name}"), repo.root.join(&link)).unwrap();
+        for args in [&["fmt"][..], &["fmt", &link], &["fmt", "a"], &["fmt", "b"]] {
+            let run = repo.rasp("", args);
+            assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+            let check = repo.rasp("", &["fmt", "--check"]);
+            assert_eq!(check.code, Some(0), "{name} {args:?}: {}", check.both());
+        }
+        let now = std::fs::read_to_string(repo.root.join("b").join(name)).unwrap();
+        assert!(now.contains("print(\"ab\")"), "{name}: {now}");
+        assert!(repo.root.join(&link).is_symlink());
+    }
+}
+
+#[test]
+fn a_dead_link_is_named_from_the_folder_of_the_run() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("p/rasp.toml", ""),
+        ("p/README.md", "# A\n\n[a](./missing.md)\n"),
+    ]);
+    let run = repo.rasp("p", &["lint"]);
+    assert!(run.both().contains(" missing.md"), "{}", run.both());
+    let run = repo.rasp("", &["lint"]);
+    assert!(run.both().contains(" p/missing.md"), "{}", run.both());
+}
