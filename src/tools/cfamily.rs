@@ -1248,12 +1248,10 @@ impl Tidy<'_> {
                     ..Run::stopped(format!("{DATABASE} does not fit it"))
                 });
             }
-            if !no_cuda
-                && request.flags == Flags::Alone
-                && [&stdout, &stderr]
-                    .iter()
-                    .any(|text| text.contains(CUDA_MISSING))
-            {
+            let lacks_cuda = [&stdout, &stderr]
+                .iter()
+                .any(|text| text.contains(CUDA_MISSING));
+            if !no_cuda && request.flags == Flags::Alone && lacks_cuda {
                 self.no_cuda.store(true, Ordering::Relaxed);
                 continue;
             }
@@ -1288,7 +1286,7 @@ impl Tidy<'_> {
                 continue;
             }
             let mut run = self.read(request, &output, &folders);
-            if self.without_cuda(request) {
+            if lacks_cuda || self.without_cuda(request) {
                 run.watched = None;
             }
             if !learned.many_errors

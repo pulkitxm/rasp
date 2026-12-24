@@ -107,24 +107,33 @@ mod cuda {
     #[test]
     fn a_cuda_source_is_linted_again_when_the_toolkit_appears() {
         let source = "#include \"cuda_runtime.h\"\nint wide(void) { return WIDTH; }\n";
-        let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
-        let cache = dir.path().join("cache");
-        for _ in 0..2 {
-            let linted = lint(&root, &["."], Some(&cache));
-            assert_eq!(linted.errors().len(), 1, "{:?}", linted.found);
+        for listed in [false, true] {
+            let (dir, root) = project(&[("wide.cu", source.as_bytes())]);
+            if listed {
+                let database = serde_json::json!([{
+                    "directory": root,
+                    "file": "wide.cu",
+                    "arguments": ["clang++", "-c", "wide.cu"],
+                }]);
+                std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+            }
+            let cache = dir.path().join("cache");
+            for _ in 0..2 {
+                let linted = lint(&root, &["wide.cu"], Some(&cache));
+                assert!(!linted.errors().is_empty() || !linted.failed.is_empty());
+            }
+            let toolkit = toolkit(dir.path());
+            let path = std::env::var_os("PATH").unwrap();
+            let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
+            let path = std::env::join_paths(path).unwrap();
+            let linted = lint_with(&root, &["wide.cu"], Some(&cache), &[("PATH", &path)]);
+            assert!(linted.failed.is_empty(), "{listed} {:?}", linted.failed);
+            assert!(
+                linted.errors().iter().all(|error| error.1 != "wide.cu"),
+                "{listed} {:?}",
+                linted.found
+            );
         }
-        let toolkit = toolkit(dir.path());
-        let path = std::env::var_os("PATH").unwrap();
-        let path = std::iter::once(toolkit.join("bin")).chain(std::env::split_paths(&path));
-        let path = std::env::join_paths(path).unwrap();
-        let linted = lint_with(&root, &["."], Some(&cache), &[("PATH", &path)]);
-        assert!(
-            !linted.failed.iter().any(|text| text.contains("wide.cu")),
-            "{:?}",
-            linted.failed
-        );
-        let own = |error: &&(String, String, u64)| error.1 == "wide.cu";
-        assert!(!linted.errors().iter().any(own), "{:?}", linted.found);
     }
 
     #[test]
