@@ -313,7 +313,8 @@ impl<'a> Hidden<'a> {
         }
         out.push_str(rest);
         let marks = [self.marks.open, self.marks.close, self.marks.fill];
-        (!out.contains(marks)).then_some(out)
+        let is_kept = out.is_ascii() || !out.contains(marks);
+        is_kept.then_some(out)
     }
 }
 

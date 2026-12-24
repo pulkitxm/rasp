@@ -224,7 +224,7 @@ pub fn embedded_content<'a>(
     let context = embedded_in.as_ref().map(|e| e as &dyn Any);
     let ends_script =
         |at: usize| value.get(at..at + 8).is_some_and(|end| end.eq_ignore_ascii_case("</script"));
-    if t.tag(id) == "script" && value.match_indices("</").any(|(at, _)| ends_script(at)) {
+    if t.tag(id) == "script" && memchr::memchr_iter(b'<', value.as_bytes()).any(ends_script) {
         return None;
     }
     let ir = dispatch_fragment_ir(f, language, value, context)?;

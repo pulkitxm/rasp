@@ -557,13 +557,15 @@ fn dispatch_js<'a>(
 }
 
 fn holds_comment_mark(code: &str) -> bool {
-    let starts_a_line = |(at, _)| {
+    let starts_a_line = |at| {
         let before = code.get(..at).unwrap_or_default();
         let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
         let before = before.rsplit(breaks).next().unwrap_or_default().trim();
         before.is_empty() || before.ends_with("*/")
     };
-    code.contains('-') && (code.contains("<!--") || code.match_indices("-->").any(starts_a_line))
+    code.contains('-')
+        && (code.contains("<!--")
+            || memchr::memmem::find_iter(code.as_bytes(), "-->").any(starts_a_line))
 }
 
 pub(super) fn without_html_comments(source_type: SourceType, code: &str) -> SourceType {

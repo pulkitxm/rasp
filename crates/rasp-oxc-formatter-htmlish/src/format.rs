@@ -220,15 +220,8 @@ fn parse_root<'a>(
         if dialect != Dialect::Astro {
             return None;
         }
-        if let Some(text) = text_with_a_commented_end_tag(&root, source) {
-            return Some(("a comment before the name of an end tag", text));
-        }
-        let hidden_space = root.nodes.iter().find(|node| {
-            matches!(node.kind, NodeKind::AstroExpression(_))
-                && has_loose_bracket(node.span.slice(source))
-        });
-        if let Some(node) = hidden_space {
-            return Some(("a `<` that opens no tag", node.span));
+        if let Some(odd) = odd_bracket(&root, source) {
+            return Some(odd);
         }
         let fence = open_fence(source)?;
         let code = root.nodes.iter().find_map(|node| match &node.kind {
@@ -247,34 +240,57 @@ fn parse_root<'a>(
     Ok(ParsedHtmlish { root: allocator.alloc(root), source, front_matter, has_bom })
 }
 
-fn text_with_a_commented_end_tag(root: &Root<'_>, source: &str) -> Option<Span> {
-    root.nodes.iter().find_map(|node| {
-        if matches!(node.kind, NodeKind::AstroExpression(_)) {
-            let code = node.span.slice(source).trim_start_matches('{').trim_start_matches(is_wide_space);
-            let mut ends = code.match_indices("</").filter(|(at, _)| code[at + 2..].starts_with(['*', '/']));
-            let has_comment = ends.any(|(at, _)| {
-                let before = code[..at].trim_end_matches(is_wide_space);
-                before.is_empty()
-                    || before.ends_with([
-                        '>', '(', '[', '{', '?', ':', '&', '|', '=', ',', ';', '!', '+', '-', '*', '~', '%',
-                        '^',
-                    ])
-                    || before.ends_with("*/")
-            });
-            return has_comment.then_some(node.span);
+fn holds_odd_bracket(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    memchr::memchr_iter(b'<', bytes).any(|at| match bytes.get(at + 1) {
+        Some(b'/') => {
+            bytes.get(at + 2).is_some_and(|&byte| !byte.is_ascii_alphanumeric() && byte != b'>')
         }
-        let is_raw = node.parent.is_some_and(
-            |parent| matches!(&root[parent].kind, NodeKind::Element(el) if el.content == Content::Raw),
-        );
-        let has_comment = matches!(node.kind, NodeKind::Text(_))
-            && !is_raw
-            && node
-                .span
-                .slice(source)
-                .split("</")
-                .skip(1)
-                .any(|after| after.starts_with(['*', '/']) || after.trim_start().starts_with("//"));
-        has_comment.then_some(node.span)
+        Some(&byte) => !byte.is_ascii_alphabetic() && !matches!(byte, b'!' | b'>'),
+        None => false,
+    })
+}
+
+fn end_marks(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let bytes = text.as_bytes();
+    memchr::memchr_iter(b'<', bytes).filter(move |at| bytes.get(at + 1) == Some(&b'/'))
+}
+
+fn odd_bracket(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
+    let is_raw = |parent: NodeId| matches!(&root[parent].kind, NodeKind::Element(el) if el.content == Content::Raw);
+    root.nodes.iter().find_map(|node| {
+        let is_expression = matches!(node.kind, NodeKind::AstroExpression(_));
+        if !is_expression
+            && (!matches!(node.kind, NodeKind::Text(_)) || node.parent.is_some_and(is_raw))
+        {
+            return None;
+        }
+        let text = node.span.slice(source);
+        if !holds_odd_bracket(text) {
+            return None;
+        }
+        if is_expression && has_commented_end_tag(text) || !is_expression && has_slashed_end(text) {
+            return Some(("a comment before the name of an end tag", node.span));
+        }
+        (is_expression && has_loose_bracket(text)).then_some(("a `<` that opens no tag", node.span))
+    })
+}
+
+fn has_slashed_end(text: &str) -> bool {
+    end_marks(text).any(|at| {
+        let after = &text[at + 2..];
+        after.starts_with(['*', '/']) || after.trim_start().starts_with("//")
+    })
+}
+
+fn has_commented_end_tag(expression: &str) -> bool {
+    let code = expression.trim_start_matches('{').trim_start_matches(is_wide_space);
+    let signs =
+        ['>', '(', '[', '{', '?', ':', '&', '|', '=', ',', ';', '!', '+', '-', '*', '~', '%', '^'];
+    end_marks(code).any(|at| {
+        let before = code[..at].trim_end_matches(is_wide_space);
+        code[at + 2..].starts_with(['*', '/'])
+            && (before.is_empty() || before.ends_with(signs) || before.ends_with("*/"))
     })
 }
 
@@ -338,7 +354,7 @@ fn open_fence(source: &str) -> Option<Span> {
             return None;
         }
     };
-    source[open + 3..].contains("---").then(|| {
+    memchr::memmem::find(&source.as_bytes()[open + 3..], b"---").map(|_| {
         let start = u32::try_from(open).unwrap_or(u32::MAX);
         Span::new(start, start + 3)
     })
