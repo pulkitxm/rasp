@@ -185,7 +185,7 @@ const CANARY: &str = "let  canary = 1\n";
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let Some(binary) = swift_format() else {
-        bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
+        return Ok(batch::alone(files, format));
     };
     let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     let mut single = Vec::new();
