@@ -486,7 +486,7 @@ mod tests {
             .map(Path::new)
             .collect();
         assert_eq!(names, [Path::new("a.sh"), Path::new("b.sh")]);
-        assert!(readers(&scripts, &[]).is_empty());
+        assert_eq!(readers(&scripts, &[]), Vec::<PathBuf>::new());
     }
 
     #[test]
