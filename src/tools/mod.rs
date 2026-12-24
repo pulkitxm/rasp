@@ -345,6 +345,26 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
+    error.is::<sql::RefusedFix>()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> bool {
+    !sql::is_sql(&path.to_string_lossy()) || sql::keeps_code(path, before, after).unwrap_or(false)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn keeps_code(_: &Path, _: &str, _: &str) -> bool {
+    true
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,
@@ -458,6 +478,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
@@ -603,12 +624,17 @@ pub(crate) struct LintOptions {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(
+    root: &Path,
+    files: Vec<PathBuf>,
+    formats: bool,
+    stdin: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     if files
         .iter()
         .any(|file| linter(file) == Some(Linter::Sqruff))
     {
-        sql::in_scope(root, files)
+        sql::in_scope(root, files, formats, stdin)
     } else {
         Ok(files)
     }
@@ -619,7 +645,12 @@ pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>>
     clippy::unnecessary_wraps,
     reason = "the signature is the one of the build with SQL"
 )]
-pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(
+    _: &Path,
+    files: Vec<PathBuf>,
+    _: bool,
+    _: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
@@ -1090,7 +1121,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec())?;
+    let files = &in_scope(root, files.to_vec(), false, None)?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
@@ -1119,7 +1150,7 @@ pub(crate) fn lint(
     }
     let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
-        if error.is::<engine::Unsaved>() {
+        if error.is::<engine::Unsaved>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
