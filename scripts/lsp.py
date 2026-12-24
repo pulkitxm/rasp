@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 USAGE = """Measure the language server on a folder that holds one project per subfolder.
@@ -19,10 +20,12 @@ USAGE = """Measure the language server on a folder that holds one project per su
       time from didOpen on a new server (cold) and from didChange on a running
       one (warm) to publishDiagnostics.
 
-  lsp.py compare PROJECTS --rasp target/release/rasp [--files 20]
+  lsp.py compare PROJECTS --rasp target/release/rasp [--files 20] [--unsaved]
       Opens --files files of every project and fails when the published findings
       differ from what rasp check, rasp lint and rasp spell print for the file,
       or when the formatted text differs from what rasp fmt prints.
+      With --unsaved the text comes from the editor alone: the file on disk holds
+      other text while the server runs and is put back afterwards.
 """
 
 IN_PROCESS = {
@@ -259,7 +262,7 @@ def report(rasp, project, command, path):
     return findings, incomplete
 
 
-def compared(args, project, server, path, text):
+def from_server(server, path, text):
     server.open(path, text)
     published = server.published(1)[1]
     found = sorted(
@@ -283,6 +286,25 @@ def compared(args, project, server, path, text):
         },
     )
     server.close(path)
+    return found, unchecked, answer
+
+
+@contextmanager
+def replaced_on_disk(path, wanted):
+    if not wanted:
+        yield
+        return
+    saved = path.read_bytes()
+    path.write_bytes(b"\n")
+    try:
+        yield
+    finally:
+        path.write_bytes(saved)
+
+
+def compared(args, project, server, path, text):
+    with replaced_on_disk(path, args.unsaved):
+        found, unchecked, answer = from_server(server, path, text)
     commands = ["check", "spell"] + (["lint"] if path.suffix in IN_PROCESS else [])
     reports = [report(args.rasp, project, command, path) for command in commands]
     expected = sorted(finding for findings, _ in reports for finding in findings)
@@ -405,6 +427,7 @@ def main():
         else:
             command.add_argument("--files", type=int, default=20)
             command.add_argument("--jobs", type=int, default=2)
+            command.add_argument("--unsaved", action="store_true")
     args = parser.parse_args()
     return args.run(args)
 
