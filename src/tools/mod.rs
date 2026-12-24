@@ -960,9 +960,12 @@ fn fixes_on_its_own(path: &Path) -> bool {
 fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     use crate::keep::{Change, of};
 
+    let could_change = |item: &Found| {
+        !item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path))
+    };
     let paths: std::collections::HashSet<&str> = found
         .iter()
-        .filter(|item| fix || !item.fixes.is_empty())
+        .filter(|item| could_change(item))
         .map(|item| item.path.as_str())
         .collect();
     let known: HashMap<String, crate::keep::Keep> = paths
@@ -980,7 +983,7 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
     for item in found {
         let keep = known.get(&item.path).copied();
         if let Some(keep) = keep
-            && (!item.fixes.is_empty() || fix && fixes_on_its_own(&root.join(&item.path)))
+            && could_change(item)
         {
             item.fixes.clear();
             item.message = format!("{} ({})", item.message, keep.note());

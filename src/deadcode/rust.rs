@@ -37,10 +37,11 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
 
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(text) = crate::engine::read_text(root.join("Cargo.toml")) else {
+    let manifest = root.join("Cargo.toml");
+    let Ok(text) = crate::engine::read_text(&manifest) else {
         return out;
     };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some(doc) = crate::skipped::parsed(&manifest, &text, text.parse::<toml::Table>()) else {
         return out;
     };
     if doc.contains_key("package") {
@@ -123,8 +124,8 @@ fn line_of(text: &str, section_header: &str, key: &str) -> usize {
     1
 }
 
-fn dependencies(text: &str) -> Vec<Dependency> {
-    let Ok(doc) = text.parse::<toml::Table>() else {
+fn dependencies(manifest: &Path, text: &str) -> Vec<Dependency> {
+    let Some(doc) = crate::skipped::parsed(manifest, text, text.parse::<toml::Table>()) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -225,7 +226,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         let manifest = dir.join("Cargo.toml");
         let text = crate::engine::read_text(&manifest)
             .with_context(|| format!("cannot read {}", manifest.display()))?;
-        let deps = dependencies(&text);
+        let deps = dependencies(&manifest, &text);
         if deps.is_empty() {
             continue;
         }

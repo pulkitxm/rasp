@@ -81,6 +81,8 @@ fn without_comments(source: &str) -> String {
 pub(crate) struct Page {
     pub(crate) scripts: Vec<String>,
     pub(crate) globs: Vec<Vec<String>>,
+    pub(crate) code: Vec<String>,
+    pub(crate) broken: Option<String>,
 }
 
 fn named_files(code: &str) -> Vec<String> {
@@ -106,7 +108,9 @@ pub(crate) fn page(source: &str) -> Page {
             let module = parse::parse(Path::new("inline.tsx"), body, false);
             if module.broken.is_some() {
                 page.scripts.extend(named_files(body));
+                page.broken = module.broken;
             }
+            page.code.push(body.to_owned());
             page.scripts
                 .extend(module.imports.into_iter().map(|import| import.specifier));
             page.globs

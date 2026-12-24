@@ -55,6 +55,20 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
     report(path, reason);
 }
 
+pub(crate) fn parsed<T, E: std::fmt::Display>(
+    path: &Path,
+    text: &str,
+    value: Result<T, E>,
+) -> Option<T> {
+    value
+        .map_err(|error| {
+            if !text.trim().is_empty() {
+                unchecked(path, &format!("it does not parse: {error}"));
+            }
+        })
+        .ok()
+}
+
 pub(crate) fn want_only(files: &HashSet<PathBuf>) {
     drop(WANTED.set(files.clone()));
 }
@@ -69,21 +83,40 @@ fn may_be_wanted(path: &Path) -> bool {
     })
 }
 
-pub(crate) fn failures() -> Vec<crate::engine::ToolFailure> {
-    let mut failed: Vec<_> = UNCHECKED
+pub(crate) fn unread() -> Vec<(PathBuf, String)> {
+    let mut unread: Vec<_> = UNCHECKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
         .filter(|(path, _)| may_be_wanted(path))
+        .cloned()
+        .collect();
+    unread.sort();
+    unread.dedup();
+    unread
+}
+
+pub(crate) fn failures() -> Vec<crate::engine::ToolFailure> {
+    unread()
+        .into_iter()
         .map(|(path, reason)| crate::engine::ToolFailure {
             tool: "rasp".to_owned(),
             problem: crate::engine::Problem::FileFailed,
-            message: format!("{}: {reason}", shown(path)),
+            message: format!("{}: {reason}", shown(&path)),
         })
-        .collect();
-    failed.sort_by(|a, b| a.message.cmp(&b.message));
-    failed.dedup_by(|a, b| a.message == b.message);
-    failed
+        .collect()
+}
+
+pub(crate) fn forget() {
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    REPORTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    HAS_UNCHECKED.store(false, Ordering::Relaxed);
 }
 
 pub(crate) fn settle(code: ExitCode) -> ExitCode {

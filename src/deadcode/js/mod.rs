@@ -549,6 +549,10 @@ impl Graph<'_> {
             match resolver.resolve_file(from, clean) {
                 Ok(resolution) => return Ok(resolution.into_path_buf()),
                 Err(ResolveError::Builtin { .. }) => builtin = true,
+                Err(ResolveError::Json(error)) => {
+                    let reason = format!("it does not parse: {}", error.message);
+                    crate::skipped::unchecked(&error.path, &reason);
+                }
                 Err(_) => {}
             }
         }
@@ -951,9 +955,12 @@ impl Marker<'_> {
 }
 
 fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
-    let listed = crate::engine::read_text(root.join("pnpm-workspace.yaml"))
+    let pnpm = root.join("pnpm-workspace.yaml");
+    let listed = crate::engine::read_text(&pnpm)
         .ok()
-        .and_then(|text| serde_yaml_ng::from_str::<Json>(&text).ok())
+        .and_then(|text| {
+            crate::skipped::parsed(&pnpm, &text, serde_yaml_ng::from_str::<Json>(&text))
+        })
         .and_then(|doc| doc.get("packages").cloned())
         .or_else(|| {
             let text = crate::engine::read_text(root.join("package.json")).ok()?;
@@ -987,8 +994,10 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
             && dir != root
-            && crate::engine::read_text(&manifest)
-                .is_ok_and(|text| serde_json::from_str::<Json>(&text).is_ok())
+            && crate::engine::read_text(&manifest).is_ok_and(|text| {
+                let value = serde_json::from_str::<Json>(&text);
+                crate::skipped::parsed(&manifest, &text, value).is_some()
+            })
         {
             dirs.push((rel_path(root, dir), dir.to_path_buf()));
         }
@@ -1005,9 +1014,11 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut list: Vec<Ws> = dirs
         .into_iter()
         .map(|(rel, dir)| {
-            let manifest_text =
-                crate::engine::read_text(dir.join("package.json")).unwrap_or_default();
-            let manifest: Json = serde_json::from_str(&manifest_text).unwrap_or(Json::Null);
+            let path = dir.join("package.json");
+            let manifest_text = crate::engine::read_text(&path).unwrap_or_default();
+            let manifest = serde_json::from_str(&manifest_text);
+            let manifest =
+                crate::skipped::parsed(&path, &manifest_text, manifest).unwrap_or(Json::Null);
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
             let peer: BTreeSet<String> = names(manifest.get("peerDependencies"))
@@ -1326,7 +1337,7 @@ fn mocha_settings(path: &Path, text: &str) -> Option<Json> {
     let script = format!("module.exports = {text}");
     parse::config_object(Path::new("mocharc.js"), &script)
         .filter(Json::is_object)
-        .or_else(|| serde_yaml_ng::from_str(text).ok())
+        .or_else(|| crate::skipped::parsed(path, text, serde_yaml_ng::from_str(text)))
 }
 
 fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
@@ -1645,7 +1656,12 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
 
 const HTML_PLUGINS: &[&str] = &["bun", "electron-vite", "parcel", "vite", "webpack", "wxt"];
 
-type Pages = (Vec<PathBuf>, Vec<Patterns>);
+#[derive(Default)]
+struct Pages {
+    scripts: Vec<PathBuf>,
+    globs: Vec<Patterns>,
+    code: Vec<String>,
+}
 
 fn vite_roots(ws: &Ws) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -1676,7 +1692,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .iter()
         .any(|plugin| HTML_PLUGINS.contains(&plugin.name.as_str()))
     {
-        return (Vec::new(), Vec::new());
+        return Pages::default();
     }
     let mut roots = vec![ws.dir.clone()];
     roots.extend(vite_roots(ws));
@@ -1721,8 +1737,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     }
     pages.sort();
     pages.dedup();
-    let mut out = Vec::new();
-    let mut globs = Vec::new();
+    let mut found = Pages::default();
     for root in &roots {
         for page in &pages {
             let path = root.join(page.trim_start_matches('/'));
@@ -1731,7 +1746,12 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
             };
             let dir = path.parent().unwrap_or(root);
             let page = html::page(&text);
-            globs.extend(page.globs.iter().map(|glob| {
+            if let Some(reason) = &page.broken {
+                let reason = format!("a module in it does not parse: {reason}");
+                crate::skipped::unchecked(&path, &reason);
+            }
+            found.code.extend(page.code);
+            found.globs.extend(page.globs.iter().map(|glob| {
                 let patterns: Vec<String> = glob
                     .iter()
                     .map(|pattern| {
@@ -1752,7 +1772,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
                     || vec![dir.join(script)],
                     |rest| vec![root.join(rest), root.join("public").join(rest)],
                 );
-                out.extend(
+                found.scripts.extend(
                     bases
                         .into_iter()
                         .filter(|p| p.is_file() && is_script(p))
@@ -1761,7 +1781,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
             }
         }
     }
-    (out, globs)
+    found
 }
 
 fn is_html(token: &str) -> bool {
@@ -1811,7 +1831,8 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         let Ok(text) = crate::engine::read_text(&path) else {
             continue;
         };
-        let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) else {
+        let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text);
+        let Some(value) = crate::skipped::parsed(&path, &text, value) else {
             continue;
         };
         let mut runs = Runs::new();
@@ -1903,8 +1924,10 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         ".lefthook.yml",
         "lefthook-local.yml",
     ] {
-        if let Ok(text) = crate::engine::read_text(root.join(name))
-            && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+        let path = root.join(name);
+        if let Ok(text) = crate::engine::read_text(&path)
+            && let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+            && let Some(value) = crate::skipped::parsed(&path, &text, value)
         {
             let mut runs = Runs::new();
             yaml_runs(&value, None, &mut runs);
@@ -2044,10 +2067,12 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(entry.path()) else {
+        let path = entry.path();
+        let Ok(text) = crate::engine::read_text(&path) else {
             continue;
         };
-        let Ok(value) = json5::from_str::<Json>(&text) else {
+        let value = json5::from_str::<Json>(&text);
+        let Some(value) = crate::skipped::parsed(&path, &text, value) else {
             continue;
         };
         match value.get("extends") {
@@ -2774,9 +2799,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             entries.extend(files);
             config_patterns.push(patterns);
         }
-        let (scripts, globs) = html_entries(root, ws);
-        entries.extend(scripts);
-        config_patterns.extend(globs);
+        let pages = html_entries(root, ws);
+        entries.extend(pages.scripts);
+        config_patterns.extend(pages.globs);
+        config_texts.extend(pages.code.into_iter().map(|code| (index, code)));
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
         config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
         for reference in tsconfig_refs(&ws.dir) {

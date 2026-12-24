@@ -835,7 +835,8 @@ fn project(top: &Path) -> Arc<Lists> {
     }
     let project = std::thread::scope(|scope| {
         let read = scope.spawn(|| in_project(top));
-        Arc::new(read.join().unwrap_or_default())
+        let lists = read.join();
+        Arc::new(lists.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     });
     drop(projects.insert(top.to_path_buf(), Arc::clone(&project)));
     project

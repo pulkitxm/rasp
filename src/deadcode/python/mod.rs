@@ -1096,10 +1096,11 @@ struct VultureConfig {
 }
 
 fn vulture_config(root: &Path) -> VultureConfig {
-    let Ok(text) = crate::engine::read_text(root.join("pyproject.toml")) else {
+    let path = root.join("pyproject.toml");
+    let Ok(text) = crate::engine::read_text(&path) else {
         return VultureConfig::default();
     };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some(doc) = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()) else {
         return VultureConfig::default();
     };
     let Some(table) = doc.get("tool").and_then(|t| t.get("vulture")) else {

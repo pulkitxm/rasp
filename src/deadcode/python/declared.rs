@@ -329,8 +329,10 @@ pub(super) struct Project {
 }
 
 pub(super) fn read(root: &Path, cwd: &Path) -> Project {
-    let text = crate::engine::read_text(root.join("pyproject.toml")).unwrap_or_default();
-    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let path = root.join("pyproject.toml");
+    let text = crate::engine::read_text(&path).unwrap_or_default();
+    let doc =
+        crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()).unwrap_or_default();
     let tool = |name: &str| doc.get("tool").and_then(|tools| tools.get(name));
     let settings = Settings::read(tool("deptry"));
     let project = doc.get("project").and_then(toml::Value::as_table);

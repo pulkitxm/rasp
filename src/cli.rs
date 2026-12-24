@@ -2704,6 +2704,10 @@ fn fmt_json(
             &failed.message,
         ));
     }
+    for (path, reason) in crate::skipped::unread() {
+        let rel = engine::relative(root, &path);
+        items.push(unformatted(root, &rel, "failed-to-format", &reason));
+    }
     let base = dunce::simplified(root);
     items.sort_by_cached_key(|item| {
         let filename = Path::new(item["filename"].as_str().unwrap_or_default());

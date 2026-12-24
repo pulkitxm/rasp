@@ -241,10 +241,6 @@ pub(crate) fn hush() {
     HUSHED.store(true, Ordering::Relaxed);
 }
 
-pub(crate) fn forget_folders() {
-    listed::forget();
-}
-
 pub(crate) fn forget() {
     listed::forget();
     drop(take_notes());

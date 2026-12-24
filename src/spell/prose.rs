@@ -805,12 +805,15 @@ pub(super) fn fix_only_prose(rel: &str, text: &str, found: &mut [Finding]) {
             finding.lose_fix(reason);
         }
     }
+    let mut has_right_word: HashMap<String, bool> = HashMap::new();
     for finding in found.iter_mut() {
         let Some(fix) = &finding.fix else { continue };
         let word = word(finding);
-        let is_deliberate = || {
+        let mut is_deliberate = || {
             slips.get(&word).is_some_and(|slips| *slips > MOST_SLIPS)
-                && !text.contains(&fix.replacement)
+                && !*has_right_word
+                    .entry(fix.replacement.clone())
+                    .or_insert_with(|| text.contains(&fix.replacement))
         };
         if names.contains(&word) || is_deliberate() {
             finding.lose_fix(NAME);
