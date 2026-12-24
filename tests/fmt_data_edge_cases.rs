@@ -434,6 +434,7 @@ fn markdown_emphasis_that_readers_pair_differently_stays_as_written() {
         "a.md",
         &[
             ("**t*>*>\n", "**t*>*>\n"),
+            ("[r]: x\n2. b **t*>*>\n", "[r]: x\n\n2\\. b **t*>*>\n"),
             (":*{*6**\n", ":*{*6**\n"),
             ("***a** b*\n", "_**a** b_\n"),
             ("***a* b**\n", "**_a_ b**\n"),
@@ -473,6 +474,11 @@ fn a_markdown_rule_below_a_template_tag_is_no_underline() {
         &[
             ("{% endif %}\n***\n", "{% endif %}\n***\n"),
             ("{% endif %}\n\n***\n", "{% endif %}\n\n---\n"),
+            (
+                "{% include a.html %}\n- - -\ntext\n",
+                "{% include a.html %}\n***\n\ntext\n",
+            ),
+            ("{% endif %}\n---\n", "{% endif %}\n---\n"),
             ("*)\n**\n*\n", "*)\n\\*\\* *\n"),
             ("- [  ]\u{c}b\n", "- [  ]\u{c}b\n"),
             ("[o]: d\n    <td>\n", "[o]: d\n    <td>\n"),

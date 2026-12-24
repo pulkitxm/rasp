@@ -53,32 +53,77 @@ impl Parent {
     }
 }
 
-fn tagged_list_end(
+#[derive(Default)]
+struct TaggedLists {
+    chain: Option<(usize, Option<usize>)>,
+    indented: Vec<IndentedRun>,
+}
+
+struct IndentedRun {
+    column: usize,
+    end: usize,
+    last_inside: Option<usize>,
+}
+
+impl TaggedLists {
+    fn list_end(
+        &mut self,
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+    ) -> Option<usize> {
+        let Block::List(list) = siblings.get(index)? else { return None };
+        if let Some(next) = siblings.get(index + 1)
+            && is_indented_code(next)
+            && list.children.last().is_some_and(|item| !item.children.is_empty())
+            && list.children.iter().any(|item| item.children.first().is_some_and(is_indented_code))
+        {
+            return Some(index + 1);
+        }
+        let (end, last_leaving) = match self.chain {
+            Some(chain) if chain.0 >= index => chain,
+            _ => *self.chain.insert(chain_from(siblings, index, ctx)),
+        };
+        if last_leaving.is_some_and(|at| at >= index) {
+            return Some(end);
+        }
+        let column = indent_of(&siblings[index], ctx);
+        let run = match self.indented.iter().position(|run| run.column == column) {
+            Some(at) if self.indented[at].end >= index => &self.indented[at],
+            known => {
+                let run = indented_run_from(siblings, index, column, ctx);
+                if let Some(at) = known {
+                    self.indented[at] = run;
+                    &self.indented[at]
+                } else {
+                    self.indented.push(run);
+                    &self.indented[self.indented.len() - 1]
+                }
+            }
+        };
+        run.last_inside.is_some_and(|at| at >= index).then_some(run.end)
+    }
+}
+
+fn indent_of(block: &Block<'_>, ctx: &MarkdownFormatContext<'_>) -> usize {
+    let source = ctx.source_text().as_str();
+    let start = block.span().start;
+    let text = &source[start as usize..];
+    column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
+}
+
+fn chain_from(
     siblings: &[Block<'_>],
     index: usize,
     ctx: &MarkdownFormatContext<'_>,
-) -> Option<usize> {
+) -> (usize, Option<usize>) {
     let source = ctx.source_text().as_str();
-    let indent = |block: &Block<'_>| {
-        let start = block.span().start;
-        let text = &source[start as usize..];
-        column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
-    };
-    let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
-    let inside = |block: &Block<'_>| indent(block) > list + 1;
-    if let [Block::List(list), next, ..] = &siblings[index..]
-        && is_indented_code(next)
-        && list.children.last().is_some_and(|item| !item.children.is_empty())
-        && list.children.iter().any(|item| item.children.first().is_some_and(is_indented_code))
-    {
-        return Some(index + 1);
-    }
     let adjacent = siblings[index..]
         .windows(2)
         .take_while(|pair| !ctx.has_blank_between(pair[0].span().end, pair[1].span().start))
         .count();
     let chain = &siblings[index..=index + adjacent];
-    let leaves_the_list = chain.windows(2).enumerate().any(|(at, pair)| {
+    let last_leaving = chain.windows(2).enumerate().rev().find(|(at, pair)| {
         let open_tag = matches!(pair, [Block::List(_), Block::HtmlBlock(html)] if html.kind == 7);
         if (open_tag && at + 2 < chain.len()) || ends_in_open_tag(&pair[0]) {
             return true;
@@ -89,13 +134,20 @@ fn tagged_list_end(
                     matches!(chain.get(at + 2), Some(Block::List(_)))
                         || paragraph.span.slice(source).lines().skip(1).any(starts_an_item)
                 }
-                html @ Block::HtmlBlock(_) => indent(html) >= 2,
+                html @ Block::HtmlBlock(_) => indent_of(html, ctx) >= 2,
                 _ => false,
             }
     });
-    if leaves_the_list {
-        return Some(index + adjacent);
-    }
+    (index + adjacent, last_leaving.map(|(at, _)| index + at))
+}
+
+fn indented_run_from(
+    siblings: &[Block<'_>],
+    index: usize,
+    column: usize,
+    ctx: &MarkdownFormatContext<'_>,
+) -> IndentedRun {
+    let inside = |block: &Block<'_>| indent_of(block, ctx) > column + 1;
     let pairs = siblings[index..]
         .windows(2)
         .take_while(|pair| {
@@ -104,10 +156,11 @@ fn tagged_list_end(
                 || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
         })
         .count();
-    siblings[index..=index + pairs]
+    let last_inside = siblings[index..=index + pairs]
         .windows(2)
-        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
-        .then_some(index + pairs)
+        .rposition(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
+        .map(|at| index + at);
+    IndentedRun { column, end: index + pairs, last_inside }
 }
 
 fn is_indented_code(block: &Block<'_>) -> bool {
@@ -203,6 +256,7 @@ pub fn write_blocks<'a>(
     let mut below_liquid = false;
     let mut below_margin_list = false;
     let mut passed = 0;
+    let mut tagged_lists = TaggedLists::default();
     while index < blocks.len() {
         let block = &blocks[index];
         if index > 0 {
@@ -216,7 +270,7 @@ pub fn write_blocks<'a>(
         }
 
         if parent == Parent::Root
-            && let Some(end) = tagged_list_end(blocks, index, f.context())
+            && let Some(end) = tagged_lists.list_end(blocks, index, f.context())
         {
             if let Some(indent) = line_indent(block, f) {
                 write!(f, text(indent));
@@ -634,13 +688,13 @@ pub fn write_block<'a>(
         Block::ThematicBreak(rule)
             if index > 0
                 && matches!(siblings[index - 1], Block::Liquid(_))
-                && !f.context().slice(rule.span).trim_start().starts_with('-')
+                && !f.context().slice(rule.span).trim().trim_matches('-').is_empty()
                 && !f
                     .context()
                     .has_blank_between(siblings[index - 1].span().end, rule.span.start) =>
         {
-            let stars = f.context().slice(rule.span).trim_start().starts_with('*');
-            write!(f, token(if stars { "***" } else { "___" }));
+            let lines = f.context().slice(rule.span).trim_start().starts_with('_');
+            write!(f, token(if lines { "___" } else { "***" }));
         }
         Block::ThematicBreak(_) => write_thematic_break(index, parent, f),
         Block::CodeBlock(c) => code::write_code_block(c, f),

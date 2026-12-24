@@ -418,6 +418,7 @@ pub fn collect_inlines<'a>(
         match child {
             Inline::Text(t) => {
                 let mut raw = f.context().slice(t.span);
+                let mut is_safe = false;
                 // CommonMark keeps a paragraph's edge `\f`; HTML rendering drops it
                 if parent.paragraph {
                     if i == 0 {
@@ -439,15 +440,38 @@ pub fn collect_inlines<'a>(
                             && line_opens_block(source_line_at(children, t.span.start, f).1, false)
                         {
                             parts.push_str("\u{c}");
+                            is_safe = true;
                         }
                         raw = trimmed;
                         if opens_definition || opens_note(raw) {
                             parts.push_str("\\");
+                            is_safe = true;
                         }
                     }
                     if i == last {
                         raw = raw.trim_end_matches(HTML_WHITESPACE);
                     }
+                }
+                // A paragraph's first line that opens a block
+                // (the rest of a paragraph a definition was split from) is escaped: `\- x`, `1\. x`
+                if i == 0
+                    && parent.paragraph
+                    && !parent.after_checkbox
+                    && !is_safe
+                    && (line_opens_block(
+                        source_line_at(children, t.span.start, f)
+                            .1
+                            .trim_end_matches(HTML_WHITESPACE),
+                        false,
+                    ) || (parent.first_in_document
+                        && (raw.starts_with("---") || raw.starts_with("+++"))))
+                {
+                    let digits = raw.bytes().take_while(u8::is_ascii_digit).count();
+                    if digits > 0 && matches!(raw.as_bytes().get(digits), Some(b'.' | b')')) {
+                        parts.push_str(&raw[..digits]);
+                        raw = &raw[digits..];
+                    }
+                    parts.push_str("\\");
                 }
                 if f.context().raw_text().get() != Raw::No {
                     // A line ending with `\` would be a hard break
@@ -476,26 +500,6 @@ pub fn collect_inlines<'a>(
                 };
                 let has_cjk =
                     *sentence_has_cjk.get_or_insert_with(|| sentence_has_cjk_at(children, i));
-                // A paragraph's first line that opens a block
-                // (the rest of a paragraph a definition was split from) is escaped: `\- x`, `1\. x`
-                if i == 0
-                    && parent.paragraph
-                    && !parent.after_checkbox
-                    && (line_opens_block(
-                        source_line_at(children, t.span.start, f)
-                            .1
-                            .trim_end_matches(HTML_WHITESPACE),
-                        false,
-                    ) || (parent.first_in_document
-                        && (raw.starts_with("---") || raw.starts_with("+++"))))
-                {
-                    let digits = raw.bytes().take_while(u8::is_ascii_digit).count();
-                    if digits > 0 && matches!(raw.as_bytes().get(digits), Some(b'.' | b')')) {
-                        parts.push_str(&raw[..digits]);
-                        raw = &raw[digits..];
-                    }
-                    parts.push_str("\\");
-                }
                 let starts_line = i.checked_sub(1).map_or(parent.paragraph, |before| {
                     matches!(children[before], Inline::SoftBreak(_) | Inline::HardBreak(_))
                 });

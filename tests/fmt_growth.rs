@@ -174,3 +174,10 @@ fn long_svelte_tags_and_code_format_in_linear_time() {
     let preformatted = "a {b}\n".repeat(80_000);
     assert_formats_in_time("pre.svelte", &format!("<pre>{preformatted}</pre>\n"));
 }
+
+#[test]
+fn long_markdown_lists_beside_template_tags_format_in_linear_time() {
+    assert_formats_in_time("tags.md", &"- a\n{% x %}\n".repeat(100_000));
+    assert_formats_in_time("apart.md", &"- a\n\n{% x %}\n\n".repeat(50_000));
+    assert_formats_in_time("columns.md", &"- a\n\n - b\n\n{% x %}\n\n".repeat(30_000));
+}
