@@ -945,10 +945,26 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
     let splits =
         count(after, "var") + count(after, "let") > count(before, "var") + count(before, "let");
     compare(before, after, |text| {
+        let kinds = [
+            "typealias",
+            "struct",
+            "class",
+            "enum",
+            "protocol",
+            "let",
+            "var",
+            "func",
+            "actor",
+        ];
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut joined = String::new();
         for line in text.lines() {
+            let mut words = line.split_whitespace();
+            let is_open = words.next() == Some("import")
+                && words.next().is_none_or(|word| kinds.contains(&word))
+                && words.next().is_none();
             joined.push_str(line);
-            joined.push(if line.trim() == "import" { ' ' } else { '\n' });
+            joined.push(if is_open { ' ' } else { '\n' });
         }
         let text = joined
             .replace("...", " \u{2026} ")
@@ -2491,6 +2507,8 @@ const SAME_CODE: &[(Check, &str, &str)] = &[
     ),
     (java, "import\tn.e;class e/**/{}", "class e /**/ {}\n"),
     (swift, "import A\nimport A", "import A\n"),
+    (swift, "//y\rt", "//y\nt\n"),
+    (swift, "import struct\nL", "import struct L\n"),
     (rust, "a. 0 .1 .b..4", "a.0.1.b..4"),
     (
         php,
