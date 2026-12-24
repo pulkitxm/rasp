@@ -421,7 +421,7 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 7] = [
+pub(crate) const BATCHED: [Formatter; 8] = [
     Formatter::Shfmt,
     Formatter::Mago,
     Formatter::Ktlint,
@@ -429,6 +429,7 @@ pub(crate) const BATCHED: [Formatter; 7] = [
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    Formatter::Dart,
 ];
 
 pub(crate) fn format_all(
@@ -451,6 +452,7 @@ pub(crate) fn format_all(
         Formatter::Rubocop => ruby::format_all(files),
         Formatter::Terraform => terraform::format_all(files),
         Formatter::Buf => unsettled(proto::format_all(files)),
+        Formatter::Dart => unsettled(dart::format_all(files)),
         _ => files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config).map(Formatted::from))
