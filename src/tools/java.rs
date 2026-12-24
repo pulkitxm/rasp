@@ -619,8 +619,10 @@ fn limits(root: &Path, sources: &[String]) -> crate::child::Limits {
     };
     let size = std::fs::metadata(root.join(source)).map_or(0, |file| file.len());
     let size = usize::try_from(size).unwrap_or(usize::MAX);
-    crate::child::Limits::per_file(size.div_ceil(super::LARGE_FILE))
+    crate::child::Limits::per_file(size.div_ceil(super::LARGE_FILE).min(MOST_LIMITS))
 }
+
+const MOST_LIMITS: usize = 8;
 
 const LARGEST_BATCH: usize = if cfg!(windows) { 256 } else { 1024 };
 

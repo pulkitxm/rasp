@@ -326,3 +326,116 @@ fn a_script_that_sources_a_heavy_one_gets_no_false_findings_and_is_named() {
         assert_eq!(of(&heavy, script), of(&light, script), "{heavy}");
     }
 }
+
+#[test]
+fn every_way_to_source_a_heavy_script_is_found_and_no_other_script_is_named() {
+    let Some(shellcheck) = official() else {
+        return;
+    };
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let stops_heavy = write(
+        tools.path().join("shellcheck"),
+        &format!(
+            "#!/bin/sh\nhold() {{\n  exec python3 -c 'import time; held = b\"x\" * (600 * 1024 * 1024); time.sleep(30)'\n}}\ncase \"$ALONE $*\" in\n1*usage.sh*a/lib/set.sh*) hold ;;\n*--extended-analysis=false*) ;;\n*a/lib/set.sh*) hold ;;\nesac\nexec '{}' \"$@\"\n",
+            shellcheck.display()
+        ),
+    );
+    std::fs::set_permissions(&stops_heavy, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let sources = [
+        "\\. ./a/lib/set.sh",
+        ". \\\n  ./a/lib/set.sh",
+        ". a/lib/\"set\".sh",
+        "2>/dev/null . a/lib/set.sh",
+        "x=\"a b\" . a/lib/set.sh",
+        "# shellcheck source=a/lib/set.sh\n. \"$1\"",
+    ];
+    let mut files = vec![
+        (
+            "a/lib/set.sh".to_owned(),
+            "#!/bin/sh\ncount=1\ndie() { exit 1; }\n".to_owned(),
+        ),
+        ("b/lib/set.sh".to_owned(), "#!/bin/sh\nother=1\n".to_owned()),
+        (
+            "same.sh".to_owned(),
+            "#!/bin/sh\n. ./b/lib/set.sh\necho $1 \"$other\"\n".to_owned(),
+        ),
+        (
+            "usage.sh".to_owned(),
+            "#!/bin/sh\necho 'run (source a/lib/set.sh)'\n# then; . a/lib/set.sh\necho $1\n"
+                .to_owned(),
+        ),
+    ];
+    for (at, source) in sources.iter().enumerate() {
+        let body = format!("{source}\necho $count\ndie\necho never\n");
+        files.push((format!("loud{at}.sh"), format!("#!/bin/sh\n{body}")));
+        files.push((
+            format!("quiet{at}.sh"),
+            format!("#!/bin/sh\n# shellcheck disable=SC1091,SC2034\n{body}"),
+        ));
+    }
+    let lint = |shellcheck: &Path, memory: u32, alone: &str| {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let root = dir.path();
+        for folder in [".git", "a/lib", "b/lib"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap_or_else(|error| panic!("{error}"));
+        }
+        drop(write(
+            root.join("rasp.toml"),
+            &format!("[limits]\nmemory = {memory}\n"),
+        ));
+        for (rel, text) in &files {
+            drop(write(root.join(rel), text));
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(root)
+            .env("RASP_SHELLCHECK", shellcheck)
+            .env("RASP_NO_CACHE", "1")
+            .env("ALONE", alone)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout)
+            .unwrap_or_else(|error| panic!("{error}"))
+    };
+    let light = lint(&shellcheck, 4096, "");
+    assert_eq!(texts(&light, "failed", "message"), [""; 0], "{light}");
+    let of = |report: &serde_json::Value, script: &str| -> BTreeSet<String> {
+        report["diagnostics"].as_array().map_or_default(|found| {
+            found
+                .iter()
+                .filter(|found| found["path"] == script)
+                .map(|found| format!("{} {}", found["line"], found["rule"]))
+                .collect()
+        })
+    };
+    for alone in ["", "1"] {
+        let heavy = lint(&stops_heavy, 300, alone);
+        let named: BTreeSet<&str> = files
+            .iter()
+            .map(|(rel, _)| rel.as_str())
+            .filter(|rel| {
+                texts(&heavy, "failed", "message")
+                    .iter()
+                    .any(|message| message.contains(&format!("could not lint {rel}:")))
+            })
+            .collect();
+        let users = files
+            .iter()
+            .map(|(rel, _)| rel.as_str())
+            .filter(|rel| !["b/lib/set.sh", "same.sh", "usage.sh"].contains(rel));
+        assert_eq!(named, users.collect(), "{heavy}");
+        for (script, _) in &files {
+            let (expected, found) = (of(&light, script), of(&heavy, script));
+            assert!(
+                found.is_subset(&expected),
+                "{script}: {found:?} {expected:?}"
+            );
+            assert!(
+                named.contains(script.as_str()) || found == expected,
+                "{script}: {found:?} {expected:?}"
+            );
+        }
+    }
+}

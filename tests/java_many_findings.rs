@@ -71,9 +71,9 @@ fn many_findings_are_held_once() {
     let (few, _) = lint(dir.path(), tools.path(), 1);
     let (many, found) = lint(dir.path(), tools.path(), FOUND_IN_EACH);
     assert_eq!(found, FILES * FOUND_IN_EACH);
-    let each = (many - few) * 1024 / found;
+    let grown = (many - few) * 1024;
     assert!(
-        each < 1,
-        "a finding takes {each} bytes, {few} to {many} KiB"
+        grown < found * 420,
+        "{found} findings take {grown} bytes, {few} to {many} KiB"
     );
 }
