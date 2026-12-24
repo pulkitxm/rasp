@@ -209,11 +209,6 @@
       "license": "BSD-2-Clause"
     },
     {
-      "name": "css_dataset",
-      "url": "https://github.com/g-plane/css_dataset",
-      "license": "MIT"
-    },
-    {
       "name": "difflib",
       "url": "https://github.com/DimaKudosh/difflib",
       "license": "MIT"

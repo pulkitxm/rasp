@@ -500,6 +500,11 @@ def generate():
                 text,
             )
     check_kept(used)
+    names = {package["name"] for package in packages}
+    for component in components:
+        for name in component.get("stands_for", []):
+            if name not in names:
+                fail(f"{label(component)} stands for {name}, which is not linked")
 
     folders = [Path(package["manifest_path"]).parent for package in packages]
     found = [files_of(folder) for folder in folders]
