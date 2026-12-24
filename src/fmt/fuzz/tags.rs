@@ -777,6 +777,9 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
             }
             format!("{name}={}", code(dialect, value))
         }
+        Some(Value::Text(value)) if name == "generic" && is_code => {
+            format!("{name}={}", code(dialect, &comments_last(value)))
+        }
         Some(Value::Text(value)) if is_code || lower == "style" || lower.starts_with("on") => {
             format!("{name}={}", code(dialect, value))
         }
@@ -945,9 +948,10 @@ impl Walk {
         if block(&[':']) && text[1..].trim_start().starts_with("elseif") {
             self.rejected = true;
         }
+        let outside = self.dialect == Dialect::Vue && self.open.is_empty();
         let (ends, starts) = (block(&['/', ':']), block(&['#', ':']));
         let unit = format!("{{{}}}", code(self.dialect, text));
-        self.visible(ends, unit, starts);
+        self.visible(ends || outside, unit, starts || outside);
     }
 
     fn raw(&mut self, text: &str) {
@@ -1030,6 +1034,9 @@ impl Walk {
             "/" => self.open.last().cloned().unwrap_or_default(),
             name => self.name(name),
         };
+        if self.dialect == Dialect::Astro && VOID.contains(&name.as_str()) {
+            return None;
+        }
         let section = self.in_section();
         if let Some(at) = self.open.iter().rposition(|open| *open == name) {
             let closed = self.open.split_off(at);
