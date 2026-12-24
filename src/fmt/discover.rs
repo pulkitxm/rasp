@@ -139,7 +139,7 @@ impl Matcher {
     }
 
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -212,7 +212,7 @@ struct PrettierFiles {
 
 impl PrettierFiles {
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -730,8 +730,14 @@ impl Resolver {
     }
 }
 
+fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
+    dunce::simplified(path)
+        .strip_prefix(dunce::simplified(dir))
+        .ok()
+}
+
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let Some(rel) = below(ignore.path(), path) else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();

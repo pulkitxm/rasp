@@ -82,6 +82,10 @@ pub(crate) struct FileCacheKey {
 impl FileCacheKey {
     pub(crate) fn from_path(path: &Path, script_mode: ScriptCacheMode) -> io::Result<FileCacheKey> {
         // Construct a cache key for the file
+        // An access list on Windows can close a file without changing its metadata, so open it.
+        #[cfg(windows)]
+        let metadata = fs::File::open(path)?.metadata()?;
+        #[cfg(not(windows))]
         let metadata = path.metadata()?;
 
         #[cfg(unix)]
