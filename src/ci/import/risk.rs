@@ -478,6 +478,14 @@ struct Seen {
     visited: BTreeSet<(PathBuf, String)>,
     functions: BTreeSet<String>,
     reads_more_than_files: bool,
+    runs: Option<Vec<Run>>,
+}
+
+#[derive(Debug)]
+pub(super) struct Run {
+    pub(super) words: Vec<String>,
+    pub(super) env: BTreeMap<String, String>,
+    pub(super) project: Project,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -754,13 +762,51 @@ impl Project {
         })
     }
 
-    pub(super) fn words(&self, command: &Command) -> Vec<String> {
-        let mut runs = filled(&command.words, &self.values);
-        if runs.len() == 1 {
-            runs.pop().unwrap_or_default()
-        } else {
-            command.words.clone()
+    pub(super) fn beside(&self, dir: Option<&str>, env: &BTreeMap<String, String>) -> Self {
+        Self {
+            dir: dir.map_or_default(PathBuf::from),
+            seen: Rc::default(),
+            ..self.clone()
         }
+        .with_values(env)
+    }
+
+    pub(super) fn runs_of(&self, script: &str) -> Vec<Run> {
+        let project = Self {
+            depth: 1,
+            seen: Rc::new(RefCell::new(Seen {
+                runs: Some(Vec::new()),
+                ..Seen::default()
+            })),
+            ..self.clone()
+        };
+        drop(risk_in(script, &project));
+        project.seen.take().runs.unwrap_or_default()
+    }
+
+    fn remember(&self, command: &Command) {
+        if self.seen.borrow().runs.is_none() {
+            return;
+        }
+        let mut env: BTreeMap<String, String> = self
+            .values
+            .iter()
+            .map(|(name, values)| (name.clone(), values.join("\n")))
+            .collect();
+        env.extend(command.sets.iter().cloned());
+        let run = Run {
+            words: command.words.clone(),
+            env,
+            project: Self {
+                seen: Rc::default(),
+                ..self.clone()
+            },
+        };
+        self.seen
+            .borrow_mut()
+            .runs
+            .get_or_insert_default()
+            .push(run);
     }
 
     pub(super) fn folder(&self, name: &str) -> Option<String> {
@@ -1442,6 +1488,26 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             (unpacks(name, words) && (is_the_root || project.is_tracked(&target)))
                 .then_some(UNPACKS)
         }
+        "cmake" | "ctest" | "make" | "gmake" | "ninja" => {
+            let flags: &[&str] = match name {
+                "cmake" => &["-B", "--build"],
+                "ctest" => &["--test-dir"],
+                _ => &["-C"],
+            };
+            let glued = || {
+                let mut words = words.iter();
+                words.find_map(|word| flags.iter().find_map(|flag| word.strip_prefix(flag)))
+            };
+            after_flag(words, flags)
+                .map(String::as_str)
+                .or_else(glued)
+                .filter(|target| project.is_outside(target))
+                .and_then(|target| risk_of_writing(target, project))
+        }
+        "meson" => given
+            .into_iter()
+            .any(|target| target.starts_with("..") && project.is_outside(target))
+            .then_some(OUTSIDE),
         "dd" => words
             .iter()
             .find_map(|word| word.strip_prefix("of="))
@@ -1928,7 +1994,13 @@ fn risk_of_a_tool(
 }
 
 fn risk_of_uv(rest: &[String], project: &Project) -> Option<String> {
-    let cause = locks_anew(rest, |name| project.values.contains_key(name))?;
+    let cause = locks_anew(rest, |name| {
+        let values = project.values.get(name)?;
+        values
+            .iter()
+            .map(String::as_str)
+            .find(|value| !value.is_empty())
+    })?;
     (!project.is_ignored("uv.lock"))
         .then(|| format!("writes uv.lock anew because of {cause}, and git tracks that file"))
 }
@@ -2060,6 +2132,7 @@ fn risk_of(command: &Command, project: &Project) -> Option<String> {
 }
 
 fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
+    project.remember(command);
     if let Some(why) = command
         .writes
         .iter()
@@ -2341,8 +2414,13 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     }
     let mut found = None;
     walk(&script, &project, |command, project| {
-        if found.is_none() {
-            found = risk_of(command, project).map(|why| {
+        let goes_on = project.seen.borrow().runs.is_some();
+        if found.is_none() || goes_on {
+            let why = risk_of(command, project);
+            if found.is_some() {
+                return;
+            }
+            found = why.map(|why| {
                 let words: Vec<&str> = command.words.iter().take(4).map(String::as_str).collect();
                 let shown = match (words.as_slice(), command.writes.first()) {
                     ([], Some(file)) => format!("> {file}"),
@@ -2356,7 +2434,7 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     found
 }
 
-pub(super) fn walk(script: &str, project: &Project, mut each: impl FnMut(&Command, &Project)) {
+fn walk(script: &str, project: &Project, mut each: impl FnMut(&Command, &Project)) {
     let found = commands(&with_known_folders(script));
     let mut project = project.clone();
     project.values = Rc::new(places::values_in(&found, &project.values));

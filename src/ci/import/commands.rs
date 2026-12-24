@@ -133,7 +133,16 @@ pub(super) fn only_prepares(script: &str) -> bool {
             || installs
             || matches!(
                 name,
-                "" | "cd" | "echo" | "export" | "ls" | "mkdir" | "pwd" | "set"
+                "" | "autoreconf"
+                    | "cd"
+                    | "config"
+                    | "configure"
+                    | "echo"
+                    | "export"
+                    | "ls"
+                    | "mkdir"
+                    | "pwd"
+                    | "set"
             )
     })
 }

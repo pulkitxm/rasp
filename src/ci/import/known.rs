@@ -1754,7 +1754,10 @@ pub(super) const UV_VALUES: &[&str] = &[
     "--no-build-package",
 ];
 
-pub(super) fn locks_anew(rest: &[String], is_set: impl Fn(&str) -> bool) -> Option<String> {
+pub(super) fn locks_anew<'a>(
+    rest: &'a [String],
+    set_to: impl Fn(&str) -> Option<&'a str>,
+) -> Option<String> {
     const CAUSES: &[(&str, &str)] = &[
         ("--upgrade", ""),
         ("-U", ""),
@@ -1765,36 +1768,46 @@ pub(super) fn locks_anew(rest: &[String], is_set: impl Fn(&str) -> bool) -> Opti
         ("--exclude-newer", "UV_EXCLUDE_NEWER"),
         ("--fork-strategy", "UV_FORK_STRATEGY"),
     ];
+    const USUAL: &[&str] = &["highest", "if-necessary-or-explicit", "requires-python"];
     let mut words = rest.iter().map(String::as_str);
     let mut verb = "";
-    let mut flags = Vec::new();
+    let mut flags: Vec<(&str, &str)> = Vec::new();
     while let Some(word) = words.next() {
         if word.starts_with('-') {
-            let flag = word.split('=').next().unwrap_or(word);
-            flags.push(flag);
-            if UV_VALUES.contains(&word) {
-                _ = words.next();
-            }
+            let value = if UV_VALUES.contains(&word) {
+                words.next().map(|value| (word, value))
+            } else {
+                word.split_once('=')
+            };
+            flags.push(value.unwrap_or((word, "")));
         } else if verb.is_empty() {
             verb = word;
         } else if verb == "run" {
             break;
         }
     }
-    if !matches!(verb, "sync" | "run") {
+    if !matches!(verb, "sync" | "run" | "export" | "tree") {
         return None;
     }
+    let has = |wanted: &str| flags.iter().any(|(flag, _)| *flag == wanted);
     let keeps = ["--frozen", "--locked", "--no-project"]
         .iter()
-        .any(|flag| flags.contains(flag));
-    if keeps || is_set("UV_FROZEN") || is_set("UV_LOCKED") {
+        .any(|flag| has(flag))
+        || ["UV_FROZEN", "UV_LOCKED"]
+            .iter()
+            .any(|name| set_to(name).is_some())
+        || verb == "run" && (has("--no-sync") || set_to("UV_NO_SYNC").is_some());
+    if keeps {
         return None;
     }
-    CAUSES.iter().find_map(|(flag, name)| {
-        if flags.contains(flag) {
-            return Some((*flag).to_owned());
+    CAUSES.iter().find_map(|(cause, name)| {
+        let given = flags.iter().find(|(flag, _)| flag == cause);
+        if let Some((_, value)) = given {
+            return (!USUAL.contains(value)).then(|| (*cause).to_owned());
         }
-        (!name.is_empty() && is_set(name)).then(|| (*name).to_owned())
+        set_to(name)
+            .filter(|value| !USUAL.contains(value))
+            .map(|_| (*name).to_owned())
     })
 }
 
