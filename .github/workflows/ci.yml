@@ -242,8 +242,11 @@ jobs:
       - name: Compare instructions and size
         shell: bash
         run: |
-          python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3 |
-            tee >(sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY")
+          code=0
+          python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3 > "$RUNNER_TEMP/speed.txt" || code=$?
+          cat "$RUNNER_TEMP/speed.txt"
+          sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
 
   versions:
     name: Versions match

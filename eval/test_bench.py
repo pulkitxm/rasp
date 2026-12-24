@@ -1,9 +1,17 @@
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
+from queue import Queue
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench
 
@@ -30,6 +38,57 @@ class SizeTest(unittest.TestCase):
         self.assertEqual(
             self.sizes(1020, None), ["binary", "bytes", "not", "measured", "1020"]
         )
+
+
+class LintTest(unittest.TestCase):
+    def test_lint_is_given_every_python_and_typescript_file_and_no_other(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bench.project(root, 80)
+            cpus = Queue()
+            cpus.put(0)
+            with mock.patch.object(bench, "instructions", return_value=1) as counted:
+                bench.measure(Path("rasp"), "lint", root, 1, cpus)
+            command = counted.call_args.args[0]
+        self.assertEqual(command[:2], [Path("rasp"), "lint"])
+        self.assertEqual(len(command[2:]), 20)
+        self.assertEqual({path.suffix for path in command[2:]}, {".py", ".ts"})
+
+
+class SummaryTest(unittest.TestCase):
+    def step(self, code):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        body = workflow.split("- name: Compare instructions and size\n", 1)[1]
+        body = body.split("run: |\n", 1)[1].split("\n\n", 1)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stubs = {
+                "python3": f"echo first\necho last\nexit {code}",
+                "sed": f'sleep 0.3\nexec {shutil.which("sed")} "$@"',
+            }
+            for name, lines in stubs.items():
+                (root / name).write_text(f"#!/bin/sh\n{lines}\n", encoding="utf-8")
+                (root / name).chmod(0o755)
+            summary = root / "summary.md"
+            summary.touch()
+            done = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", textwrap.dedent(body)],
+                env=os.environ
+                | {
+                    "PATH": f"{root}:{os.environ['PATH']}",
+                    "RUNNER_TEMP": folder,
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                },
+                stdout=subprocess.DEVNULL,
+                check=False,
+            )
+            return done.returncode, summary.read_text(encoding="utf-8")
+
+    def test_the_summary_is_complete_when_the_step_ends(self):
+        self.assertEqual(self.step(0), (0, "    first\n    last\n"))
+
+    def test_a_slower_command_fails_the_step_and_keeps_the_table(self):
+        self.assertEqual(self.step(1), (1, "    first\n    last\n"))
 
 
 if __name__ == "__main__":
