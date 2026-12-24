@@ -9,9 +9,9 @@ const RULE: &str = "clang-tidy/bugprone-assignment-in-if-condition";
 
 const PART: &str = "HIDDEN int part(size_t a) {\n  if (a = 1) return LIMIT;\n  return 3;\n}\n";
 
-const WHOLE: &str = "typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n#include \"../parts/middle.inl\"\nint whole(void) { return part(1); }\n";
+const WHOLE: &str = "typedef __SIZE_TYPE__ size_t;\n#define HIDDEN static\n#define LIMIT 9\n#include \"../parts/middle.h++\"\nint whole(void) { return part(1); }\n";
 
-const MIDDLE: &str = "  #  include  \"part.inl\"\n";
+const MIDDLE: &str = "  #  include  \"part.h++\"\n";
 
 fn whole(folder: &str) -> String {
     WHOLE.replace("parts", folder)
@@ -65,10 +65,10 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
 #[test]
 fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
     let (_dir, root) = project(&[
-        ("parts/part.inl", PART.as_bytes()),
-        ("parts/middle.inl", MIDDLE.as_bytes()),
+        ("parts/part.h++", PART.as_bytes()),
+        ("parts/middle.h++", MIDDLE.as_bytes()),
         ("src/whole.cpp", whole("parts").as_bytes()),
-        ("src/lost.inl", b"UNKNOWN int lost(void);\n"),
+        ("src/lost.h++", b"UNKNOWN int lost(void);\n"),
     ]);
     let database = serde_json::json!([{
         "directory": root,
@@ -79,14 +79,14 @@ fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
     let linted = lint(&root, &["."], None);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
     assert_eq!(
-        linted.lines(RULE, "parts/part.inl"),
+        linted.lines(RULE, "parts/part.h++"),
         [2],
         "{:?}",
         linted.found
     );
     assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
     assert!(
-        linted.failed[0].contains("src/lost.inl"),
+        linted.failed[0].contains("src/lost.h++"),
         "{:?}",
         linted.failed
     );
@@ -96,7 +96,7 @@ fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
 fn a_part_beside_c_sources_of_a_compile_database_is_read_as_its_own_language() {
     let part = format!("#pragma once\ntemplate <typename T> struct Box {{ T held; }};\n{SLIP}");
     let (_dir, root) = project(&[
-        ("box.inl", part.as_bytes()),
+        ("box.h++", part.as_bytes()),
         ("box.c", b"int box(void) { return 1; }\n"),
     ]);
     let database = serde_json::json!([{
@@ -108,14 +108,14 @@ fn a_part_beside_c_sources_of_a_compile_database_is_read_as_its_own_language() {
     let linted = lint(&root, &["."], None);
     assert!(linted.failed.is_empty(), "{:?}", linted.failed);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
-    assert_eq!(linted.lines(RULE, "box.inl"), [4], "{:?}", linted.found);
+    assert_eq!(linted.lines(RULE, "box.h++"), [4], "{:?}", linted.found);
 }
 
 #[test]
 fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_project() {
     let (_dir, root) = project(&[
-        ("src/part.inl", PART.as_bytes()),
-        ("src/middle.inl", MIDDLE.as_bytes()),
+        ("src/part.h++", PART.as_bytes()),
+        ("src/middle.h++", MIDDLE.as_bytes()),
         ("src/whole.cpp", whole("src").as_bytes()),
         ("src/slip.cpp", SLIP.as_bytes()),
     ]);
@@ -137,7 +137,7 @@ fn a_compile_database_in_a_build_folder_with_relative_paths_keeps_paths_in_the_p
     assert!(linted.failed.is_empty(), "{:?}", linted.failed);
     assert!(linted.errors().is_empty(), "{:?}", linted.found);
     assert_eq!(
-        linted.lines(RULE, "src/part.inl"),
+        linted.lines(RULE, "src/part.h++"),
         [2],
         "{:?}",
         linted.found
@@ -264,10 +264,10 @@ fn a_changed_header_is_seen_when_the_flags_hide_the_folder_of_the_build() {
 fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
     let (_dir, root) = project(&[
         (
-            "part.inl",
+            "part.h++",
             b"#ifdef NEW\nint broken( { return 1; }\n#endif\n",
         ),
-        ("whole.cpp", b"#include \"part.inl\"\n"),
+        ("whole.cpp", b"#include \"part.h++\"\n"),
     ]);
     let database = serde_json::json!([{
         "directory": root,
@@ -275,12 +275,12 @@ fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
         "arguments": ["clang++", "-DNEW", "-c", "whole.cpp"],
     }]);
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
-    let linted = lint(&root, &["part.inl"], None);
+    let linted = lint(&root, &["part.h++"], None);
     assert!(
         linted
             .failed
             .iter()
-            .any(|failed| failed.contains("part.inl:2")),
+            .any(|failed| failed.contains("part.h++:2")),
         "{:?} {:?}",
         linted.failed,
         linted.found
@@ -352,13 +352,13 @@ fn a_header_that_only_c_includes_is_read_as_cpp_only_when_that_compiles() {
 #[test]
 fn a_cached_part_is_linted_again_when_cpp_starts_to_include_it() {
     let (dir, root) = project(&[
-        ("c/names.inl", b"char *name(void) { return \"x\"; }\n"),
-        ("c/names.c", b"#include \"names.inl\"\n"),
+        ("c/names.h++", b"char *name(void) { return \"x\"; }\n"),
+        ("c/names.c", b"#include \"names.h++\"\n"),
         ("app/app.cpp", b"int main() { return 0; }\n"),
     ]);
     let cache = dir.path().join("cache");
     let as_c = lint(&root, &["c"], Some(&cache));
-    std::fs::write(root.join("app/all.hpp"), "#include \"../c/names.inl\"\n").unwrap();
+    std::fs::write(root.join("app/all.hpp"), "#include \"../c/names.h++\"\n").unwrap();
     let cached = lint(&root, &["c"], Some(&cache));
     let fresh = lint(&root, &["c"], None);
     assert_ne!(as_c.found, fresh.found);

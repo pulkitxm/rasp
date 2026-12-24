@@ -581,11 +581,18 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
+        root.join("src/table.cuh"),
+        "static const int table[] = {1, 2, 3};\n",
+    )
+    .unwrap();
+    std::fs::write(
         root.join("src/table.inl"),
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
-    std::fs::write(root.join("src/values.inl"), "{1, 2},\n{3, 4},\n").unwrap();
+    for name in ["src/values.inl", "src/values.h++"] {
+        std::fs::write(root.join(name), "{1, 2},\n{3, 4},\n").unwrap();
+    }
     for cached in [true, true, false] {
         let value = lint_json(&root, &tidy, cached);
         let rules: Vec<(&str, &str)> = value["diagnostics"]
@@ -605,7 +612,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         let message = failed[0]["message"].as_str().unwrap();
         assert!(
             message.starts_with(
-                "clang-tidy could not lint src/values.inl: it does not compile on its own (src/values.inl:1: "
+                "clang-tidy could not lint src/values.h++: it does not compile on its own (src/values.h++:1: "
             ),
             "{value}"
         );
