@@ -5,6 +5,7 @@ use super::tidy_sources::cleaned;
 
 struct Script {
     sourced: Vec<String>,
+    mentioned: Vec<String>,
     settings: Vec<String>,
     directives: Vec<String>,
 }
@@ -19,6 +20,7 @@ pub(super) struct Sources {
 #[derive(Default)]
 struct Personal {
     folders: Vec<String>,
+    has_options: bool,
     configs: Vec<PathBuf>,
 }
 
@@ -31,19 +33,26 @@ impl Personal {
             .or_else(|| Some(home.as_ref()?.join(".config")));
         let shared = shared.map(|folder| folder.join("shellcheckrc"));
         let own = home.map(|home| home.join(".shellcheckrc"));
+        let options = std::env::var("SHELLCHECK_OPTS").unwrap_or_default();
         Self {
-            folders: option_paths(&std::env::var("SHELLCHECK_OPTS").unwrap_or_default()),
+            folders: option_paths(&options),
+            has_options: !options.trim().is_empty(),
             configs: own.into_iter().chain(shared).collect(),
         }
     }
 }
 
 impl Sources {
-    pub(super) fn read(root: &Path, scripts: &[String]) -> Self {
-        Self::with(&Personal::read(), root, scripts)
+    pub(super) fn read(root: &Path, scripts: &[String], runs: &Runs) -> Self {
+        Self::with(&Personal::read(), root, scripts, runs)
     }
 
-    fn with(personal: &Personal, root: &Path, scripts: &[String]) -> Self {
+    fn with(personal: &Personal, root: &Path, scripts: &[String], runs: &Runs) -> Self {
+        let mut named: HashMap<&str, Vec<&String>> = HashMap::new();
+        for script in scripts {
+            let name = script.rsplit('/').next().unwrap_or(script);
+            named.entry(name).or_default().push(script);
+        }
         let mut real: HashMap<PathBuf, Vec<String>> = HashMap::new();
         for script in scripts {
             if let Ok(path) = std::fs::canonicalize(root.join(script)) {
@@ -53,10 +62,20 @@ impl Sources {
         let parsed = |script: &String| {
             let bytes = std::fs::read(root.join(script)).unwrap_or_default();
             let text = joined(&String::from_utf8_lossy(&bytes));
-            let mut settings = configured(&personal.configs, root, script);
+            let config = configured(&personal.configs, root, script);
+            let settings = config.lines().filter(|line| !line.starts_with('#'));
+            let mut lines = settings.clone().chain(text.lines().filter_map(directive));
+            let is_silent = personal.has_options || lines.any(silences);
+            let run = runs.get(script).filter(|_| !is_silent);
+            let mut settings = named_paths(settings);
             settings.extend(personal.folders.iter().cloned());
             Script {
-                sourced: sourced(&text),
+                sourced: run.cloned().unwrap_or_else(|| sourced(&text)),
+                mentioned: if is_silent {
+                    mentioned(&text, &named)
+                } else {
+                    Vec::new()
+                },
                 settings,
                 directives: named_paths(text.lines().filter_map(directive)),
             }
@@ -74,38 +93,83 @@ impl Sources {
     }
 
     pub(super) fn of(&mut self, script: &str) -> BTreeSet<String> {
-        let Some(checked) = self.scripts.get(script) else {
-            return BTreeSet::new();
-        };
+        let mut folders = BTreeSet::from([PathBuf::new()]);
+        if let Some(checked) = self.scripts.get(script) {
+            folders.extend(
+                checked
+                    .settings
+                    .iter()
+                    .map(|folder| from_script(script, folder)),
+            );
+        }
+        loop {
+            let reached = self.within(script, &folders);
+            let read = reached.iter().map(String::as_str).chain([script]);
+            let directives = read
+                .filter_map(|script| self.scripts.get(script))
+                .flat_map(|read| &read.directives)
+                .map(|folder| from_script(script, folder));
+            let known = folders.len();
+            folders.extend(directives);
+            if folders.len() == known {
+                return reached;
+            }
+        }
+    }
+
+    fn within(&mut self, script: &str, folders: &BTreeSet<PathBuf>) -> BTreeSet<String> {
         let mut reached = BTreeSet::new();
         let mut queue = vec![script.to_owned()];
         while let Some(at) = queue.pop() {
             let Some(read) = self.scripts.get(&at) else {
                 continue;
             };
-            let folders = [&checked.settings, &checked.directives, &read.directives];
-            let folders: BTreeSet<PathBuf> = folders
-                .into_iter()
-                .flatten()
-                .map(|folder| from_script(script, folder))
-                .chain([PathBuf::new()])
-                .collect();
-            let paths = read.sourced.iter().flat_map(|path| {
-                let path = from_script(script, path);
-                folders.iter().map(move |folder| folder.join(&path))
-            });
-            for path in paths {
-                let found = self
+            let mut found = read.mentioned.clone();
+            let paths = read.sourced.iter().map(|path| from_script(script, path));
+            for path in paths.flat_map(|path| folders.iter().map(move |folder| folder.join(&path)))
+            {
+                let same = self
                     .resolved
                     .entry(path)
                     .or_insert_with_key(|path| resolve(&self.root, &self.real, path));
-                let new = found.iter().filter(|next| *next != script);
-                let new = new.filter(|next| reached.insert((*next).clone()));
-                queue.extend(new.cloned());
+                found.extend(same.iter().cloned());
             }
+            found.retain(|next| next != script && reached.insert(next.clone()));
+            queue.append(&mut found);
         }
         reached
     }
+}
+
+pub(super) type Runs = BTreeMap<String, Vec<String>>;
+
+pub(super) fn not_followed(message: &str) -> Option<String> {
+    let path = message.strip_prefix("Not following: ")?;
+    let (path, _) = path.rsplit_once(" was not specified as input")?;
+    Some(path.to_owned())
+}
+
+fn silences(line: &str) -> bool {
+    line.split_once("disable=").is_some_and(|(_, codes)| {
+        codes.contains("1091") || codes.contains("all") || codes.contains('-')
+    }) || line.contains("external-sources")
+}
+
+const NAMESAKES: usize = 8;
+
+fn mentioned(text: &str, named: &HashMap<&str, Vec<&String>>) -> Vec<String> {
+    let words: BTreeSet<&str> = text
+        .split(|c: char| !c.is_alphanumeric() && !"._-+@".contains(c))
+        .map(|word| word.trim_end_matches('.'))
+        .filter(|word| word.contains('.'))
+        .collect();
+    words
+        .into_iter()
+        .filter_map(|name| named.get(name))
+        .filter(|scripts| scripts.len() <= NAMESAKES)
+        .flatten()
+        .map(|script| (*script).clone())
+        .collect()
 }
 
 fn from_script(script: &str, folder: &str) -> PathBuf {
@@ -138,7 +202,7 @@ fn named_paths<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-fn configured(personal: &[PathBuf], root: &Path, script: &str) -> Vec<String> {
+fn configured(personal: &[PathBuf], root: &Path, script: &str) -> String {
     let script = root.join(script);
     let near = script.ancestors().skip(1);
     let config = near
@@ -147,12 +211,7 @@ fn configured(personal: &[PathBuf], root: &Path, script: &str) -> Vec<String> {
         .find(|path| path.is_file())
         .and_then(|path| std::fs::read(path).ok())
         .unwrap_or_default();
-    let config = String::from_utf8_lossy(&config);
-    named_paths(
-        config
-            .lines()
-            .filter(|line| !line.trim_start().starts_with('#')),
-    )
+    String::from_utf8_lossy(&config).into_owned()
 }
 
 fn option_paths(options: &str) -> Vec<String> {
@@ -238,7 +297,11 @@ fn after_source(line: &str) -> Vec<String> {
     starts.sort_unstable();
     starts
         .into_iter()
-        .filter_map(|at| words(line.get(at..)?).into_iter().find(|word| word != "--"))
+        .filter_map(|at| {
+            first_words(line.get(at..)?, 2)
+                .into_iter()
+                .find(|word| word != "--")
+        })
         .map(|path| {
             path.strip_prefix('\0')
                 .filter(|rest| rest.starts_with('/'))
@@ -248,6 +311,10 @@ fn after_source(line: &str) -> Vec<String> {
 }
 
 fn words(text: &str) -> Vec<String> {
+    first_words(text, usize::MAX)
+}
+
+fn first_words(text: &str, most: usize) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut chars = text.chars().peekable();
@@ -271,13 +338,19 @@ fn words(text: &str) -> Vec<String> {
                 word.push('\0');
             }
             _ if !is_quoted && (c.is_whitespace() || ";&|()<>'\"`".contains(c)) => {
-                words.push(std::mem::take(&mut word));
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                if words.len() >= most {
+                    return words;
+                }
             }
             _ => word.push(c),
         }
     }
-    words.push(word);
-    words.retain(|word| !word.is_empty());
+    if !word.is_empty() {
+        words.push(word);
+    }
     words
 }
 
@@ -308,7 +381,7 @@ fn skip_expansion(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Personal, Sources, option_paths, words};
+    use super::{Personal, Runs, Sources, not_followed, option_paths, words};
 
     fn reached(scripts: &[(&str, &str)], script: &str) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
@@ -322,7 +395,9 @@ mod tests {
             .map(|(name, _)| (*name).to_owned())
             .filter(|name| !name.ends_with("shellcheckrc"))
             .collect();
-        Vec::from_iter(Sources::with(&Personal::default(), dir.path(), &names).of(script))
+        Vec::from_iter(
+            Sources::with(&Personal::default(), dir.path(), &names, &Runs::new()).of(script),
+        )
     }
 
     #[test]
@@ -449,6 +524,57 @@ mod tests {
     }
 
     #[test]
+    fn what_shellcheck_did_not_follow_says_more_than_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let scripts = [
+            ("a.sh", "cat <<X\n. ./heavy.sh\nX\n. $\"lib/b.sh\""),
+            ("lib/b.sh", "# shellcheck source-path=lib\n. ./d.sh"),
+            ("d.sh", ". c.sh"),
+            ("heavy.sh", ""),
+            ("lib/c.sh", ""),
+            ("quiet.sh", "# shellcheck disable=SC1091\n. >&2 ./heavy.sh"),
+            (
+                "range.sh",
+                "# shellcheck disable=SC1000-SC1999\n. >&2 ./heavy.sh",
+            ),
+            ("tar.sh", "tar -c . heavy.sh"),
+        ];
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        for (name, text) in scripts {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let names = scripts.map(|(name, _)| name.to_owned());
+        let mut runs = Runs::new();
+        for (name, paths) in [
+            ("a.sh", &["lib/b.sh"][..]),
+            ("lib/b.sh", &["./d.sh"]),
+            ("d.sh", &["c.sh"]),
+            ("quiet.sh", &[]),
+            ("range.sh", &[]),
+            ("tar.sh", &[]),
+        ] {
+            let paths = paths.iter().map(|path| (*path).to_owned());
+            drop(runs.insert(name.to_owned(), paths.collect()));
+        }
+        let mut sources = Sources::with(&Personal::default(), dir.path(), &names, &runs);
+        let mut all = |script: &str| Vec::from_iter(sources.of(script));
+        assert_eq!(all("a.sh"), ["d.sh", "lib/b.sh", "lib/c.sh"]);
+        assert_eq!(all("quiet.sh"), ["heavy.sh"]);
+        assert_eq!(all("range.sh"), ["heavy.sh"]);
+        assert_eq!(all("tar.sh"), [""; 0]);
+        for (message, path) in [
+            (
+                "Not following: ./a: b.sh was not specified as input (see shellcheck -x).",
+                Some("./a: b.sh"),
+            ),
+            ("Not following: a.sh: openBinaryFile: does not exist", None),
+            ("foo appears unused.", None),
+        ] {
+            assert_eq!(not_followed(message).as_deref(), path);
+        }
+    }
+
+    #[test]
     fn a_nested_path_is_looked_up_from_the_checked_script() {
         let rc = (".shellcheckrc", "source-path=SCRIPTDIR\n");
         let scripts = [
@@ -477,7 +603,7 @@ mod tests {
         std::fs::write(root.join("a.sh"), ". \"$DIR/../proj/v.sh\"").unwrap();
         std::fs::write(root.join("v.sh"), "").unwrap();
         let names = ["a.sh", "v.sh"].map(str::to_owned);
-        let found = Sources::with(&Personal::default(), &root, &names).of("a.sh");
+        let found = Sources::with(&Personal::default(), &root, &names, &Runs::new()).of("a.sh");
         assert_eq!(Vec::from_iter(found), ["v.sh"]);
     }
 

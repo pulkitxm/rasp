@@ -160,6 +160,11 @@ fn scripts_beside_a_heavy_one_are_linted_with_the_scripts_they_read_and_only_onc
             "reads lib.sh",
             "#!/bin/sh\n. ./lib.sh\necho \"$shared\" $1\n",
         ),
+        (
+            "reads maybe.sh",
+            "#!/bin/sh\n# shellcheck source=lib.sh\n[ -n \"$1\" ] && {\n  . \"$1\"\n}\necho \"$shared\"\n",
+        ),
+        ("tar.sh", "#!/bin/sh\ntar -c . heavy.sh $1\n"),
         ("unknown.sh", "#!/bin/sh\necho \"$nothing\"\n"),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
@@ -222,6 +227,7 @@ exec "{}" "$@"
         [
             "heavy.sh shellcheck/SC2046",
             "reads lib.sh shellcheck/SC2086",
+            "tar.sh shellcheck/SC2086",
             "unknown.sh shellcheck/SC2154",
         ],
         "{failed:?}"
@@ -235,7 +241,7 @@ exec "{}" "$@"
         failed[1].contains("could not lint reads heavy.sh: it reads heavy.sh, and shellcheck used"),
         "{failed:?}"
     );
-    assert_eq!(first, 8);
+    assert_eq!(first, 10);
     assert_eq!(lint(), (found.clone(), failed, 0));
     let raised = "[limits]\nmemory = 201\n";
     std::fs::write(root.join("rasp.toml"), raised).unwrap();

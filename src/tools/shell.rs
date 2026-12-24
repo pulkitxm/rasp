@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::shell_sources::Sources;
+use super::shell_sources::{self, Sources};
 use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -416,7 +416,13 @@ fn lint_apart<'a>(
             .filter_map(|(script, run)| Some((script, run.err()?)))
             .collect());
     }
-    let mut sources = Sources::read(root, every);
+    let runs = alone.iter().filter_map(|(script, run)| {
+        let found = run.as_ref().ok()?.iter();
+        let found = found.filter(|item| item.rule == "shellcheck/SC1091");
+        let paths = found.filter_map(|item| shell_sources::not_followed(&item.message));
+        Some(((*script).clone(), paths.collect()))
+    });
+    let mut sources = Sources::read(root, every, &runs.collect());
     let mut causes: BTreeMap<&String, Cause> = BTreeMap::new();
     let mut settled = Vec::new();
     for (script, run) in alone {

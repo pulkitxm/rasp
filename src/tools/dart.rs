@@ -490,6 +490,22 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .files
             .push(file.clone());
     }
+    let holders: Vec<PathBuf> = targets.keys().cloned().collect();
+    targets.retain(|path, target| {
+        let is_out = holders.iter().any(|holder| {
+            path != holder
+                && path.starts_with(holder)
+                && path
+                    .parent()
+                    .is_some_and(|parent| included.leaves_out(holder, parent))
+        });
+        if is_out {
+            for file in &target.files {
+                _ = wanted.remove(&crate::engine::relative(root, file));
+            }
+        }
+        !is_out
+    });
     let mut targets: BTreeMap<PathBuf, Target> =
         dart_runs::merged(targets, FILES_PER_RUN, |holder, target| {
             let mut files = target.files.iter();

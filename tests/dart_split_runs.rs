@@ -343,3 +343,17 @@ fn a_broken_file_that_a_config_includes_is_reported_after_a_split() {
     ];
     assert_eq!(found, expected, "{runs}");
 }
+
+#[test]
+fn a_package_in_a_folder_that_an_included_config_leaves_out_stays_out() {
+    let (found, failed, runs) = lint(&[
+        ("pubspec.yaml", "name: demo\n"),
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        ("base.yaml", "analyzer:\n  exclude: [packages]\n"),
+        ("main.dart", ""),
+        ("packages/q/pubspec.yaml", "name: q\n"),
+        ("packages/q/lib/a.dart", ""),
+    ]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(found, ["main.dart"], "{runs}");
+}
