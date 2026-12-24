@@ -1,6 +1,66 @@
 # Benchmark notes
 
-`eval/wide.py` times every rasp command on the pinned public repositories of `eval/repos.toml`, on the whole repository, one package and one file, with a cold and a warm cache, next to the tool it replaces. No results are recorded yet.
+`eval/wide.py` times every rasp command on the pinned public repositories of `eval/repos.toml`, on the whole repository, one package and one file, with a cold and a warm cache, next to the tool it replaces. [The benchmarks page](https://rasp.pulkit.page/benchmarks/) shows the results.
+
+## Results
+
+linux-x64-vm: rasp 0.1.6 at `6df2f6a4b`, 24 repositories in 19 languages, 23,030 timed runs behind 2,303 medians, measured 2026-12-24 to 2026-12-24 on Intel(R) Xeon(R) Processor @ 2.30GHz. `python3 eval/wide.py report --markdown wide.md` writes every row, these included.
+
+Whole repository, rasp alone:
+
+| Command         | Repos | Cold median | Warm median | Slowest cold |
+| --------------- | ----- | ----------- | ----------- | ------------ |
+| check           | 24    | 24 ms       | 14 ms       | 89 ms        |
+| deadcode        | 24    | 47 ms       | n/a         | 2.37 s       |
+| deadcode-js     | 11    | 166 ms      | n/a         | 940 ms       |
+| deadcode-python | 8     | 54 ms       | n/a         | 516 ms       |
+| doctor          | 23    | 286 ms      | n/a         | 4.11 s       |
+| files           | 24    | 11 ms       | n/a         | 52 ms        |
+| fmt             | 20    | 189 ms      | 109 ms      | 7.91 s       |
+| grep            | 24    | 13 ms       | n/a         | 70 ms        |
+| lint            | 22    | 720 ms      | 170 ms      | 7.90 s       |
+| loc             | 24    | 24 ms       | n/a         | 93 ms        |
+| spell           | 24    | 145 ms      | 33 ms       | 1.45 s       |
+| startup         | 24    | 0.9 ms      | n/a         | 1.1 ms       |
+
+Slower than the tool it replaces: the median speedup, then the number of repositories. Rows with few repositories say little.
+
+| Case                                | Cache | Whole repository | One package | One file   |
+| ----------------------------------- | ----- | ---------------- | ----------- | ---------- |
+| fmt-php against mago                | cold  | 0.05x (1)        | n/a         | 0.35x (1)  |
+| fmt-shell against shfmt             | cold  | 0.20x (17)       | n/a         | 0.24x (17) |
+| fmt-c against clang-format          | cold  | 0.86x (5)        | 0.40x (1)   | 0.33x (5)  |
+| lint-php against mago               | cold  | 0.35x (1)        | n/a         | 0.62x (1)  |
+| lint-php against mago               | warm  | 0.35x (1)        | n/a         | 0.63x (1)  |
+| fmt-java against google-java-format | cold  | 0.49x (5)        | 0.69x (1)   | 0.39x (5)  |
+| lint-oxlint against oxlint          | warm  | 0.41x (15)       | 0.40x (6)   | 0.39x (15) |
+| lint-oxlint against oxlint          | cold  | 0.44x (15)       | 0.39x (6)   | 0.40x (15) |
+| fmt-dart against dart               | cold  | 0.46x (1)        | 0.81x (1)   | 0.42x (1)  |
+| fmt-go against gofmt                | warm  | 3.69x (2)        | n/a         | 0.47x (2)  |
+| fmt-go against gofmt                | cold  | 3.67x (2)        | n/a         | 0.47x (2)  |
+| fmt-shell against shfmt             | warm  | 0.53x (17)       | n/a         | 0.48x (17) |
+| fmt-ruby against rubocop            | cold  | 0.48x (1)        | n/a         | 0.48x (2)  |
+| fmt-rust against rustfmt            | cold  | 0.53x (4)        | 0.57x (2)   | 0.52x (4)  |
+| fmt-ruff against ruff               | warm  | 0.58x (8)        | n/a         | 0.59x (8)  |
+| fmt-ruff against ruff               | cold  | 0.60x (8)        | n/a         | 0.58x (8)  |
+| lint-actions against actionlint     | cold  | 0.72x (21)       | n/a         | 0.59x (22) |
+| lint-shell against shellcheck       | cold  | 0.87x (15)       | n/a         | 0.62x (17) |
+| lint-swift against swiftlint        | warm  | 0.65x (3)        | n/a         | 0.87x (3)  |
+| lint-swift against swiftlint        | cold  | 0.69x (3)        | n/a         | 0.66x (3)  |
+| fmt-kotlin against ktlint           | cold  | n/a              | n/a         | 0.70x (4)  |
+| lint-ruff against ruff              | cold  | 0.75x (8)        | n/a         | 0.77x (8)  |
+| lint-ruff against ruff              | warm  | 0.82x (8)        | n/a         | 0.81x (8)  |
+| spell against typos                 | cold  | 1.04x (21)       | 0.86x (13)  | 0.82x (24) |
+| files against fd                    | none  | 0.82x (24)       | n/a         | n/a        |
+| spell against typos                 | warm  | 3.34x (21)       | 0.90x (13)  | 0.84x (24) |
+| lint-docker against hadolint        | cold  | 0.84x (7)        | n/a         | 0.84x (7)  |
+| lint-sql against sqruff             | warm  | 1.10x (4)        | n/a         | 0.90x (4)  |
+| lint-sql against sqruff             | cold  | 1.07x (4)        | n/a         | 0.90x (4)  |
+| loc against tokei                   | none  | 1.26x (24)       | 0.91x (13)  | 1.02x (24) |
+| lint-kotlin against ktlint          | cold  | 0.91x (2)        | 0.96x (1)   | 0.94x (4)  |
+| lint-ruby against rubocop           | warm  | 0.93x (2)        | n/a         | 0.97x (2)  |
+| grep against rg                     | none  | 0.98x (24)       | 0.97x (13)  | 0.94x (24) |
+| lint-ruby against rubocop           | cold  | 1.07x (2)        | n/a         | 0.96x (2)  |
 
 ## How to repeat it
 
@@ -9,7 +69,7 @@ Build rasp, install the pinned tools, measure and write the tables:
 ```sh
 cargo build --release --locked
 python3 eval/wide.py tools
-python3 eval/wide.py bench --count 340 --rasp-commit "$(git rev-parse HEAD)"
+python3 eval/wide.py bench --count 300 --rasp-commit "$(git rev-parse HEAD)"
 python3 eval/wide.py report --summary wide.json --markdown wide.md
 ```
 
@@ -29,6 +89,7 @@ Each repository gets one file, `eval/results/wide/<runner>/<owner>__<repo>.json`
 - spell, grep, files, loc and deadcode take no list. Each tool walks the repository by its own rules. `rasp spell` skips bundles and generated files that typos reads, so a repository where their numbers of typos differ by more than 2% is left out.
 - knip runs without the dependencies of the repository, because nothing of a measured repository is installed. Where it cannot load a config for that reason, the repository is left out.
 - rustfmt gets the edition that rasp reads from `Cargo.toml`, and only the files of the most common edition.
+- A comparison is also left out when rasp warns that it left the files to the formatter that the build uses, such as ktfmt.
 - For the same files, linters do not run the same rules. rasp runs its oxlint rules where ESLint runs the recommended rules of typescript-eslint.
 - cargo and go are kept off the path, because clippy and go vet would build the measured repositories.
 
