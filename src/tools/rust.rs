@@ -234,7 +234,7 @@ fn edition(path: &Path) -> Option<String> {
     shared(&root)
 }
 
-const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
+pub(super) const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
 
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
@@ -259,7 +259,7 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
-fn ignored_by_config(path: &Path) -> bool {
+pub(super) fn ignored_by_config(path: &Path) -> bool {
     let Ok(path) = std::path::absolute(path) else {
         return false;
     };

@@ -27,6 +27,7 @@ mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
+pub(crate) mod toolchain;
 
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;

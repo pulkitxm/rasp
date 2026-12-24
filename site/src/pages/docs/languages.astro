@@ -206,11 +206,12 @@ const sections: Section[] = [
           ],
           [
             "Your toolchain",
-            "Some tools ship only with a language's SDK, such as rustfmt, `go vet`, swift-format, `dart` and RuboCop, so rasp runs the one you have. When a formatter is missing, files of that language are left alone.",
+            "Some tools ship only with a language's SDK, such as rustfmt, `go vet`, swift-format, `dart` and RuboCop, so rasp runs the one you have. When a formatter is missing, `rasp fmt` leaves files of that language as they are.",
           ],
         ],
       },
       "Kotlin, and Java linting, use a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
+      "Without the toolchain of a language, `rasp fmt` leaves its files as they are and warns once, for example `the Dart SDK is not installed, so Dart files were not formatted; install it or set RASP_DART`. With `--check`, `--diff` or `-l` such a file is not checked, so rasp names it and exits `2`; `--check` prints `failed lib/a.dart  the Dart SDK is not installed; install it or set RASP_DART`. Install the toolchain, or leave the files out with `[files] exclude`. A file that `rustfmt.toml`, `.swiftformat` or a ktfmt setup already leaves alone needs no toolchain, and neither does a Ruby file that `AllCops: Exclude` in `.rubocop.yml` names by its path or by `folder/**/*`.",
       { h3: "Environment variables" },
       {
         table: {

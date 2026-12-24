@@ -646,6 +646,9 @@ pub(crate) fn format_file(
     range: Option<Span>,
 ) -> Result<Option<String>> {
     let Some(kind) = Kind::detect(rel) else {
+        if let Some(missing) = crate::tools::toolchain::unavailable(path, rel) {
+            bail!(missing.reason());
+        }
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
@@ -759,7 +762,7 @@ fn template_note(path: &str) -> String {
     format!("{path} holds template code that a new layout could break, so it was left unformatted")
 }
 
-fn not_text_note(root: &Path, path: &str) -> Option<String> {
+pub(crate) fn not_text_note(root: &Path, path: &str) -> Option<String> {
     let bytes = std::fs::read(root.join(path)).ok()?;
     let reason = if std::str::from_utf8(&bytes).is_err() {
         "could not be read as UTF-8 text"
@@ -785,7 +788,9 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected, true, None)?
+    let scope = crate::tools::in_scope(request.root, selected, true, None)?;
+    let missing = crate::tools::toolchain::Missing::find(request.root, &scope);
+    let files: Vec<_> = scope
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
@@ -876,6 +881,7 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
+    missing.report(mode.write, &mut report);
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
     report.sources.sort();
