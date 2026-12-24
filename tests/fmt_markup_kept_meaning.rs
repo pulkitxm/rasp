@@ -133,3 +133,12 @@ fn the_only_space_next_to_an_astro_comment_is_no_place_to_break_the_line() {
         &format!("<p>\n  {words} Row <!-- comment -->\n  more text\n</p>\n"),
     );
 }
+
+#[test]
+fn a_script_in_a_vue_svg_with_markup_in_it_keeps_its_lines() {
+    assert_formats(
+        "a.vue",
+        "<template><svg><script>\n  // one\n  a()\n  <b></b>\n    // two\n  b()\n</script></svg></template>\n",
+        "<template>\n  <svg>\n    <script>\n      // one\n      a()\n      <b></b>\n        // two\n      b()\n    </script>\n  </svg>\n</template>\n",
+    );
+}

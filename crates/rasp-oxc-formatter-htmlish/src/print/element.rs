@@ -264,7 +264,7 @@ fn ends_at_indentation(
 /// Children Prettier prints as written between the tags.
 /// Only for Prettier's own cases, glued to the tags: no line break at the content's edges.
 /// Content kept as written in an element otherwise formatted (Angular's `i18n`) prints in `write_element`'s own branch.
-fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
+pub fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
     let mut breaks = 0;
     for line in dedent_string(value, f).split('\n').map(str::trim_ascii_end) {
         if line.is_empty() {
