@@ -180,16 +180,6 @@ impl AddAssign for FixMap {
     }
 }
 
-pub(crate) fn read_notebook(
-    path: &Path,
-    source_type: ruff_python_ast::PySourceType,
-    writes: bool,
-) -> Option<Vec<u8>> {
-    (writes && source_type.is_ipynb())
-        .then(|| std::fs::read(path).ok())
-        .flatten()
-}
-
 /// Lint the source code at the given `Path`.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lint_path(
@@ -254,11 +244,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                rasp_write::replace_unchanged(
-                                    path,
-                                    &contents,
-                                    transformed.as_bytes(),
-                                )?;
+                                rasp_write::update(path, &contents, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -295,8 +281,8 @@ pub(crate) fn lint_path(
         SourceType::Python(source_type) => source_type,
     };
 
+    let notebook = crate::unchanged::notebook(path, SourceType::Python(source_type));
     // Extract the sources from the file.
-    let notebook = read_notebook(path, source_type, matches!(fix_mode, flags::FixMode::Apply));
     let source_kind = match SourceKind::from_path(path, SourceType::Python(source_type)) {
         Ok(Some(source_kind)) => match source_kind {
             SourceKind::Markdown(_) => return Ok(Diagnostics::default()), // skip linting markdown
@@ -353,14 +339,11 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut fixed = Vec::new();
                             transformed.write(&mut fixed)?;
-                            match &notebook {
-                                Some(read) => rasp_write::replace_unchanged(path, read, fixed),
-                                None => rasp_write::replace_unchanged(
-                                    path,
-                                    source_kind.source_code(),
-                                    fixed,
-                                ),
-                            }?;
+                            let read = crate::unchanged::text(&source_kind, notebook.as_deref());
+                            if source_kind.as_ipy_notebook().is_some() {
+                                fixed = crate::notebook::in_order(read, fixed);
+                            }
+                            rasp_write::update(path, read, fixed)?;
                         }
                         flags::FixMode::Diff => {
                             write!(

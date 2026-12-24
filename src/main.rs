@@ -28,6 +28,7 @@ mod doctor;
 mod engine;
 mod env;
 mod files;
+mod first_look;
 mod fmt;
 mod footer;
 mod github;
@@ -95,12 +96,13 @@ fn main() -> ExitCode {
     let ran = cli::run();
     #[cfg(feature = "sql")]
     tools::end_sql_helpers();
+    write::name_left_texts();
     match ran {
         Ok(code) => {
             footer::finish();
             code
         }
-        Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
+        Err(error) if closed_stdout(&error) => write::name_unsaved(),
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

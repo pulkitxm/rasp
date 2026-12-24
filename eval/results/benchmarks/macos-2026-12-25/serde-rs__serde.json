@@ -1,0 +1,214 @@
+{
+ "category": "rust",
+ "language": "Rust",
+ "stars": 11214,
+ "group": 2,
+ "url": "https://github.com/serde-rs/serde",
+ "commit": "0233d417233589e5429d6235cacdb93d738d543a",
+ "name": "serde-rs/serde",
+ "languages": {
+  "Markdown": 4,
+  "Rust": 208,
+  "TOML": 7
+ },
+ "code_lines": 33463,
+ "has_js": false,
+ "has_py": false,
+ "config_files": {},
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.045501249842345715,
+    "rss_mb": 15.75,
+    "stderr": "",
+    "median_s": 0.007560437500000001,
+    "mean_s": 0.007777679200000001,
+    "stddev_s": 0.0006901771902969396,
+    "runs": 10,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 0.012332417070865631,
+     "rss_mb": 15.203125,
+     "stderr": "",
+     "median_s": 0.006630250000000001,
+     "mean_s": 0.006769679000000001,
+     "stddev_s": 0.00032777022002006224,
+     "runs": 10,
+     "prime_s": 0.014560291077941656
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.5213551248889416,
+    "rss_mb": 36.359375,
+    "stderr": "",
+    "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/1-problem.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/3-documentation.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/4-other.md  +0 -3\nwould reformat Cargo.toml  +5 -5\nwould reformat serde/Cargo.toml  +12 -8\nwould reformat serde/src/private/de.rs  +3 -1\nwould reformat serde/src/private/ser.rs  +3 -1\nwould reformat serde_core/Cargo.toml  +9 -7\nwould reformat serde_core/README.md  +4 -4\nwould reformat serde_derive/Cargo.toml  +17 -8\nwould reformat serde_derive_internals/Cargo.toml  +16 -8\nwould reformat test_suite/Cargo.toml  +4 -1\n\u2717 13 files need formatting\nScanned 225 files in 1.46s",
+    "stderr_tail": "",
+    "median_s": 1.708636625,
+    "mean_s": 1.8851855668,
+    "stddev_s": 0.3543474713340332,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.06108762486837804,
+     "rss_mb": 27.78125,
+     "stderr": "",
+     "stdout_tail": "would reformat .github/ISSUE_TEMPLATE/1-problem.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/2-suggestion.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/3-documentation.md  +0 -3\nwould reformat .github/ISSUE_TEMPLATE/4-other.md  +0 -3\nwould reformat Cargo.toml  +5 -5\nwould reformat serde/Cargo.toml  +12 -8\nwould reformat serde/src/private/de.rs  +3 -1\nwould reformat serde/src/private/ser.rs  +3 -1\nwould reformat serde_core/Cargo.toml  +9 -7\nwould reformat serde_core/README.md  +4 -4\nwould reformat serde_derive/Cargo.toml  +17 -8\nwould reformat serde_derive_internals/Cargo.toml  +16 -8\nwould reformat test_suite/Cargo.toml  +4 -1\n\u2717 13 files need formatting\nScanned 225 files in 27ms",
+     "stderr_tail": "",
+     "median_s": 0.0432406045,
+     "mean_s": 0.043223770800000005,
+     "stddev_s": 0.0019833948838650244,
+     "runs": 10,
+     "prime_s": 2.4047765829600394
+    }
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 3.4332632499281317,
+    "rss_mb": 38.390625,
+    "stderr": "warning: clippy could not run, so its files were not linted: cargo clippy failed in $RASP_EVAL_CACHE/repos/serde-rs__serde: error: no matching package named `automod` found\n",
+    "median_s": 3.257545958,
+    "mean_s": 3.454412225,
+    "stddev_s": 0.48741490336794546,
+    "runs": 5,
+    "repeat": {
+     "exit": 0,
+     "status": "ok",
+     "probe_s": 2.9207920420449227,
+     "rss_mb": 38.375,
+     "stderr": "warning: clippy could not run, so its files were not linted: cargo clippy failed in $RASP_EVAL_CACHE/repos/serde-rs__serde: error: no matching package named `automod` found\n",
+     "median_s": 3.153743208,
+     "mean_s": 3.4388200914000002,
+     "stddev_s": 0.6558237528946375,
+     "runs": 5,
+     "prime_s": 2.973963915836066
+    }
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.051607207860797644,
+    "rss_mb": 26.265625,
+    "stderr": "",
+    "stdout_tail": "         \u2502                               ^^^\n     16:66  error  `ser` should be `set` (fixable)  typos\n         \u2502  = help: the following other types implement trait `serde_core::ser::Serialize`:\n         \u2502                                                                 ^^^\n     26:38  error  `ser` should be `set` (fixable)  typos\n         \u2502  note: required by a bound in `assert_ser_tokens`\n         \u2502                                       ^^^\n     29:19  error  `ser` should be `set` (fixable)  typos\n         \u2502  | pub fn assert_ser_tokens<T>(value: &T, tokens: &[Token])\n         \u2502                  ^^^\n     32:65  error  `ser` should be `set` (fixable)  typos\n         \u2502  |                 ^^^^^^^^^ required by this bound in `assert_ser_tokens`\n         \u2502                                                                ^^^\n\ntest_suite/tests/ui/unsupported/union_ser.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_newtype_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_newtype_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_struct_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_struct_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_tuple_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_tuple_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_whole_variant.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\n\u2717 26 errors and 0 warnings in 19 files \u00b7 8 fixable with --fix\nChecked 339 files in 34ms",
+    "stderr_tail": "",
+    "median_s": 0.028543938,
+    "mean_s": 0.028852929299999996,
+    "stddev_s": 0.001160467159611743,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.024030332919210196,
+     "rss_mb": 23.90625,
+     "stderr": "",
+     "stdout_tail": "         \u2502                               ^^^\n     16:66  error  `ser` should be `set` (fixable)  typos\n         \u2502  = help: the following other types implement trait `serde_core::ser::Serialize`:\n         \u2502                                                                 ^^^\n     26:38  error  `ser` should be `set` (fixable)  typos\n         \u2502  note: required by a bound in `assert_ser_tokens`\n         \u2502                                       ^^^\n     29:19  error  `ser` should be `set` (fixable)  typos\n         \u2502  | pub fn assert_ser_tokens<T>(value: &T, tokens: &[Token])\n         \u2502                  ^^^\n     32:65  error  `ser` should be `set` (fixable)  typos\n         \u2502  |                 ^^^^^^^^^ required by this bound in `assert_ser_tokens`\n         \u2502                                                                ^^^\n\ntest_suite/tests/ui/unsupported/union_ser.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_newtype_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_newtype_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_struct_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_struct_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_tuple_field.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_tuple_field_if.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\ntest_suite/tests/ui/with-variant/skip_ser_whole_variant.stderr\n       1:1  error  file name `ser` should be `set`  typos\n\n\u2717 26 errors and 0 warnings in 19 files \u00b7 8 fixable with --fix\nChecked 339 files in 11ms",
+     "stderr_tail": "",
+     "median_s": 0.017065854499999998,
+     "mean_s": 0.017122537599999998,
+     "stddev_s": 0.00045142913305245246,
+     "runs": 10,
+     "prime_s": 0.036950958194211125
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.0898060838226229,
+    "rss_mb": 20.671875,
+    "stderr": "",
+    "stdout_tail": "error: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/duplicate-attribute/rename-ser-ser.stderr\n  \u2570\u2574                                                     \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/duplicate-attribute/rename-ser-rename.stderr\n  \u2570\u2574                                                 \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_struct_field_if.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_newtype_field_if.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_tuple_field_if.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_whole_variant.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_newtype_field.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_struct_field.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/with-variant/skip_ser_tuple_field.stderr\n  \u2570\u2574                                        \u2501\u2501\u2501\nerror: `ser` should be `set`\n  \u256d\u25b8 \n1 \u2502 ./test_suite/tests/ui/transparent/ser_at_least_one.stderr\n  \u2570\u2574                                  \u2501\u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.033666625000000006,
+    "mean_s": 0.035273608500000005,
+    "stddev_s": 0.0067411796131388564,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05153824994340539,
+    "rss_mb": 13.09375,
+    "stderr": "",
+    "median_s": 0.024294834,
+    "mean_s": 0.0235063168,
+    "stddev_s": 0.005387718613001979,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.04263920779339969,
+    "rss_mb": 6.359375,
+    "stderr": "",
+    "median_s": 0.020680833500000002,
+    "mean_s": 0.021678625000000003,
+    "stddev_s": 0.0038508541707604443,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02584262494929135,
+    "rss_mb": 13.359375,
+    "stderr": "",
+    "median_s": 0.022747104,
+    "mean_s": 0.0227928626,
+    "stddev_s": 0.002823715102419198,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05980804190039635,
+    "rss_mb": 9.03125,
+    "stderr": "",
+    "median_s": 0.0214502085,
+    "mean_s": 0.0217061376,
+    "stddev_s": 0.006920179576251331,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.030948458006605506,
+    "rss_mb": 18.015625,
+    "stderr": "",
+    "median_s": 0.022741041500000003,
+    "mean_s": 0.024804991699999997,
+    "stddev_s": 0.0076464592752610696,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.02704487508162856,
+    "rss_mb": 6.71875,
+    "stderr": "",
+    "median_s": 0.012618604,
+    "mean_s": 0.012767958400000001,
+    "stddev_s": 0.0023393495403116363,
+    "runs": 10
+   }
+  }
+ },
+ "file_lists": {}
+}

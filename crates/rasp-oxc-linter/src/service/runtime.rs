@@ -440,7 +440,7 @@ impl RuntimeFileSystem for OsFileSystem {
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
-        rasp_write::replace_unchanged(path, read, content)
+        rasp_write::update(path, read, content)
     }
 }
 

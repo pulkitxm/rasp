@@ -10,7 +10,7 @@ pub(crate) use self::apart::{HELPER, serve};
 use self::config::{Settings, settings};
 use self::dialect::Named;
 pub(crate) use self::dialect::{configure, may_choose, take_note};
-use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, same_code};
+use self::fixed::{Checked, Rewritten, Setup, UNPARSABLE, Use, mixes};
 pub(crate) use self::helper::end_helpers;
 use self::limits::Limits;
 use self::reader::{Reader, with_parameters};
@@ -109,9 +109,11 @@ fn answer(request: &Request) -> Reply {
             other => other.into(),
         }),
         Work::Lint { shown } => lint_file(path, shown, text),
-        Work::Keeps { after, dialect } => {
-            stays_the_same(path, dialect.as_ref(), text, after).map(Reply::Keeps)
-        }
+        Work::Keeps {
+            formatted,
+            after,
+            dialect,
+        } => stays_the_same(path, dialect.as_ref(), text, formatted, after).map(Reply::Keeps),
         Work::Scope {
             files,
             formats,
@@ -150,7 +152,13 @@ fn format_file(path: &Path, text: &str) -> Result<Rewritten> {
     Ok(failed.map_or(rewritten, Rewritten::Unparsed))
 }
 
-fn stays_the_same(path: &Path, dialect: Option<&Named>, before: &str, after: &str) -> Result<bool> {
+fn stays_the_same(
+    path: &Path,
+    dialect: Option<&Named>,
+    before: &str,
+    formatted: &str,
+    after: &str,
+) -> Result<bool> {
     let mut settings = settings(path)?;
     if !config::sets_dialect(&settings)
         && let Some(Named(dialect)) = dialect
@@ -160,15 +168,16 @@ fn stays_the_same(path: &Path, dialect: Option<&Named>, before: &str, after: &st
     settings = with_parameters(path, before, &settings).unwrap_or(settings);
     for settings in [settings.clone(), config::read_more(settings)] {
         let setup = Setup::of(settings, before, Use::Format)?;
-        if same_code(&setup, before, after).is_ok() {
+        if mixes(&setup, before, formatted, after) {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> Result<bool> {
     let work = Work::Keeps {
+        formatted: formatted.to_owned(),
         after: after.to_owned(),
         dialect: dialect::remembered(path).map(Named),
     };

@@ -58,6 +58,7 @@ pub(super) enum Work {
         shown: String,
     },
     Keeps {
+        formatted: String,
         after: String,
         dialect: Option<Named>,
     },
