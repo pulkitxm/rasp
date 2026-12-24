@@ -67,4 +67,9 @@ fn a_comment_of_several_lines_stays_behind_the_bar_of_a_later_member() {
         "type T = X | (\n /*\n  * d\n  */ A | B);\n",
         "type T =\n  | X\n  | /*\n     * d\n     */ (A | B);\n",
     );
+    assert_formats_to(
+        "input.ts",
+        "type T = X |\n /*\n  * d\n  */ A;\n",
+        "type T =\n  | X\n  | /*\n     * d\n     */ A;\n",
+    );
 }

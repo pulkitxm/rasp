@@ -387,8 +387,8 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// Outside are, for an operand of an intersection or a union, and for a union whose members hug:
 /// - inline comments that preceded the node's source `(`
-///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments up to the last one that ends its line or has several lines, even from inside the source parentheses
+///   inline comments on one line keep their source side (`X & /* outside */ (/* inside */ A | B)`)
+/// - blocks of several lines, and own-line comments up to the last one that ends its line or has several lines, even from inside the source parentheses
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (

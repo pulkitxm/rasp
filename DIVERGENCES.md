@@ -2325,7 +2325,7 @@ type A = ((B | C) /* one
 
 Prettier 3.10.3 prints `B | C` on one line. rasp breaks the union, one member to a line. Both keep the comment behind `C`.
 
-## TypeScript: a block comment inside the parentheses of a later union member stays there
+## TypeScript: a block comment on one line inside the parentheses of a later union member stays there
 
 With the source:
 
@@ -2351,7 +2351,7 @@ type T =
   | (/* d */ A | B);
 ```
 
-## TypeScript: a comment that starts its line before a later union member stays behind the bar
+## TypeScript: a lone comment that starts its line before a later union member stays behind the bar
 
 With the source:
 
@@ -2382,6 +2382,8 @@ type T =
      * d
      */ A;
 ```
+
+When a comment before it ends its line, rasp prints both above the `|`, as Prettier does.
 
 ## TypeScript: a comment inside a negative number type stays there
 
