@@ -369,10 +369,14 @@ pub(crate) fn converse<T: Send>(
     }
 }
 
-fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+pub(crate) fn wait_while_stopping() {
     while STOPPING.load(Ordering::Acquire) {
         thread::park();
     }
+}
+
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    wait_while_stopping();
     let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     started(slot, child.id());
     Ok(child)

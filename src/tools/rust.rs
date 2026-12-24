@@ -464,6 +464,23 @@ pub(super) fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+fn with_target_of_root(cargo: &Path, asked: &Path, mut found: Workspace) -> Result<Workspace> {
+    let root = canonical(&found.root);
+    let is_configured_below = canonical(asked)
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&root) && *dir != root)
+        .any(|dir| {
+            ["config.toml", "config"]
+                .iter()
+                .any(|name| dir.join(".cargo").join(name).is_file())
+        });
+    if is_configured_below {
+        found.target = metadata(cargo, &root.join("Cargo.toml"), &["--no-deps"])?.target;
+    }
+    Ok(found)
+}
+
 type Broken = Vec<(PathBuf, anyhow::Error)>;
 
 fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
@@ -475,7 +492,9 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
         if known.contains(&canonical(&manifest)) {
             continue;
         }
-        match metadata(cargo, &manifest, &["--no-deps"]) {
+        let asked = metadata(cargo, &manifest, &["--no-deps"])
+            .and_then(|found| with_target_of_root(cargo, &manifest, found));
+        match asked {
             Ok(mut found) => {
                 found
                     .packages
@@ -740,6 +759,13 @@ impl Run {
     }
 }
 
+fn is_progress(line: &str) -> bool {
+    line.starts_with(' ')
+        && line.trim_start().split_once(' ').is_some_and(|(verb, _)| {
+            matches!(verb, "Checking" | "Compiling" | "Finished" | "Blocking")
+        })
+}
+
 fn stopped_by(output: &Output, unit: &Unit<'_>) -> String {
     let package = unit.package;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -747,7 +773,7 @@ fn stopped_by(output: &Output, unit: &Unit<'_>) -> String {
     for line in stderr.lines().filter(|line| !line.starts_with("warning: ")) {
         if let Some(first) = line.strip_prefix("error: ") {
             errors.push((first, first.to_owned()));
-        } else if let Some((_, whole)) = errors.last_mut() {
+        } else if let Some((_, whole)) = errors.last_mut().filter(|_| !is_progress(line)) {
             whole.push('\n');
             whole.push_str(line);
         }
@@ -779,6 +805,7 @@ struct Message {
     level: String,
     code: Option<Code>,
     spans: Vec<Span>,
+    rendered: Option<String>,
 }
 
 impl Message {
@@ -788,6 +815,15 @@ impl Message {
 
     fn primary(&self) -> Option<&Span> {
         self.spans.iter().find(|span| span.is_primary)
+    }
+
+    fn shown(&self) -> Option<&Span> {
+        let primary = self.primary()?;
+        self.rendered
+            .as_deref()?
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("--> "))
+            .find_map(|place| primary.uses().find(|span| span.is_at(place)))
     }
 
     fn stops_the_crate(&self) -> bool {
@@ -813,6 +849,24 @@ struct Span {
     column_start: usize,
     column_end: usize,
     expansion: Option<Box<Expansion>>,
+}
+
+impl Span {
+    fn uses(&self) -> impl Iterator<Item = &Self> {
+        std::iter::successors(Some(self), |span| {
+            span.expansion.as_deref().map(|outer| &outer.span)
+        })
+    }
+
+    fn is_at(&self, place: &str) -> bool {
+        let Self {
+            file_name,
+            line_start,
+            column_start,
+            ..
+        } = self;
+        place == format!("{file_name}:{line_start}:{column_start}")
+    }
 }
 
 #[derive(Deserialize)]
@@ -1036,19 +1090,18 @@ impl<'a> Names<'a> {
         self.wanted.contains(&path)
     }
 
-    fn place<'s>(&mut self, primary: &'s Span) -> Place<'s> {
-        let mut next = Some(primary);
-        while let Some(span) = next {
+    fn place<'s>(&mut self, message: &'s Message) -> Option<Place<'s>> {
+        let primary = message.primary()?;
+        for span in message.shown().into_iter().chain(primary.uses()) {
             let path = self.relative(&span.file_name);
             if !Path::new(&path).has_root() {
-                return Place { path, span };
+                return Some(Place { path, span });
             }
-            next = span.expansion.as_ref().map(|outer| &outer.span);
         }
-        Place {
+        Some(Place {
             path: self.relative(&primary.file_name),
             span: primary,
-        }
+        })
     }
 }
 
@@ -1060,6 +1113,7 @@ struct Check<'a> {
     asked: &'a [Asked<'a>],
     online: bool,
     deadline: Option<Instant>,
+    is_one_of_several: bool,
 }
 
 impl Check<'_> {
@@ -1210,7 +1264,7 @@ impl Check<'_> {
                 && let Some(message) = event.message
                 && (message.is_error() || message.level == "warning")
             {
-                let place = message.primary().map(|span| names.place(span));
+                let place = names.place(&message);
                 let target = event.target.map(|target| target.src_path);
                 if let Some(target) = &target {
                     run.record_error(target, place.as_ref(), &message);
@@ -1526,6 +1580,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> super::Fixed 
         let manifest = crate::engine::relative(root, &manifest);
         fixed.fail(error.context(format!("clippy could not fix {manifest}")));
     }
+    let is_one_of_several = workspaces.len() > 1;
     for workspace in workspaces {
         let _turn = match turn(&workspace, true) {
             Ok(turn) => turn,
@@ -1545,6 +1600,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> super::Fixed 
             asked: &asked(&workspace, files),
             online,
             deadline,
+            is_one_of_several,
         };
         let mut refused = Vec::new();
         let ended = fix_workspace(&check, &mut changed, &mut refused, &mut fixed);
@@ -1582,8 +1638,18 @@ fn fix_workspace(
     let mut current = Checked { read, offered };
     let mut runs_left = MOST_RUNS;
     let mut locked = BTreeSet::new();
+    let mut saved = BTreeSet::new();
     for _ in 0..FIX_PASSES {
-        let (mut sources, mut fixes) = offers(check, &current, refused)?;
+        let mut now_saved = BTreeSet::new();
+        let (mut sources, mut fixes) = offers(check, &current, refused, &mut now_saved)?;
+        for path in now_saved {
+            if saved.insert(path.clone()) {
+                outcome.fail(Unsaved::new(
+                    &check.root.join(path),
+                    crate::write::changed(),
+                ));
+            }
+        }
         sources.retain(|path, _| {
             let file = check.root.join(path);
             let Err(error) = File::options().write(true).open(&file) else {
@@ -1636,15 +1702,23 @@ fn offers(
     check: &Check<'_>,
     Checked { read, offered }: &Checked,
     refused: &[Refused],
+    saved: &mut BTreeSet<String>,
 ) -> Result<(Sources, Vec<Fix>)> {
     let root = check.root;
     let mut names = Names::new(root, &check.workspace.root, check.wanted);
+    let unfinished: Vec<Unit<'_>> = offered.unfinished(check.workspace).collect();
+    let ours: BTreeSet<String> = check
+        .asked
+        .iter()
+        .map(|asked| crate::engine::relative(root, asked.name))
+        .collect();
     let unsure: BTreeSet<String> = check
         .asked
         .iter()
         .filter(|asked| {
             let mut holders = asked.holders.iter();
             holders.any(|target| offered.is_broken(&target.src_path))
+                || unfinished.iter().any(|unit| asked.is_held_by(unit))
         })
         .map(|asked| crate::engine::relative(root, asked.name))
         .collect();
@@ -1665,7 +1739,10 @@ fn offers(
         let (Some(path), None) = (paths.next(), paths.next()) else {
             continue;
         };
-        if !read.contains_key(&path) || unsure.contains(&path) {
+        if !read.contains_key(&path)
+            || (check.is_one_of_several && !ours.contains(&path))
+            || unsure.contains(&path)
+        {
             continue;
         }
         let fix = Fix {
@@ -1678,6 +1755,7 @@ fn offers(
         if let Entry::Vacant(entry) = sources.entry(path) {
             let text = std::fs::read_to_string(root.join(entry.key()))?;
             if read.get(entry.key()) != Some(&XxHash3_128::oneshot(text.as_bytes())) {
+                _ = saved.insert(entry.key().clone());
                 continue;
             }
             _ = entry.insert(Source {
@@ -1736,6 +1814,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             asked: &asked,
             online,
             deadline: None,
+            is_one_of_several: false,
         };
         match check.run() {
             Ok(run) => {

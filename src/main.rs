@@ -93,7 +93,9 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    match cli::run() {
+    let ended = cli::run();
+    child::wait_while_stopping();
+    match ended {
         Ok(code) => {
             footer::finish();
             code

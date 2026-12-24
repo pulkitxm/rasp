@@ -75,6 +75,10 @@ pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     put(&Rooms::default(), path, None, contents.as_ref())
 }
 
+pub fn changed() -> io::Error {
+    io::Error::other(CHANGED)
+}
+
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let read = Some(read.as_ref());
     put(&Rooms::default(), path, read, contents.as_ref())
@@ -98,7 +102,7 @@ fn put_locked(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) 
         if let Some(read) = read
             && std::fs::read(&target)? != read
         {
-            return already(&target, contents, io::Error::other(CHANGED));
+            return already(&target, contents, changed());
         }
         let swap = Swap {
             target: &target,
@@ -113,7 +117,7 @@ fn put_locked(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) 
             Err(error) => return already(&target, contents, error),
         }
     }
-    Err(io::Error::other(CHANGED))
+    Err(changed())
 }
 
 fn already(target: &Path, contents: &[u8], error: io::Error) -> io::Result<()> {

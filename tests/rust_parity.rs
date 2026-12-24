@@ -1219,3 +1219,462 @@ fn lint_asks_cargo_about_a_workspace_once() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn lint_reads_the_target_folder_from_the_workspace_and_not_from_a_member() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "member-config",
+        &[
+            (
+                "nested/Cargo.toml",
+                "[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "nested/member/Cargo.toml",
+                "[package]\nname = \"member\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "nested/member/src/lib.rs",
+                "pub fn one() -> i32 {\n    return 1;\n}\n",
+            ),
+            (
+                "nested/member/.cargo/config.toml",
+                "[build]\ntarget-dir = \"out\"\n",
+            ),
+            ("nested/member/out/kept", ""),
+        ],
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let output = rasp_cached(&root, cache.path(), &["lint", "."]);
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("needless_return"),
+        "{output:?}"
+    );
+    assert!(!root.join("nested/target").exists(), "{output:?}");
+}
+
+#[test]
+fn lint_reports_and_fixes_a_module_whose_path_goes_through_a_parent_folder() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let source = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let (_dir, root) = project_with(
+        "parent-path",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "src/lib.rs",
+                "#[path = \"../shared.rs\"]\npub mod shared;\n",
+            ),
+            (
+                "examples/tool.rs",
+                "#[path = \"../shared.rs\"]\nmod shared;\nfn main() {\n    println!(\"{}\", shared::one());\n}\n",
+            ),
+            ("shared.rs", source),
+        ],
+    );
+    let (_, stdout, stderr) = linted(&root, &["shared.rs"]);
+    assert_eq!(
+        stdout.matches("clippy/needless_return").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains("\"path\": \"shared.rs\""),
+        "{stdout}{stderr}"
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    assert_eq!(
+        std::fs::read_to_string(root.join("shared.rs")).unwrap(),
+        "pub fn one() -> i32 {\n    1\n}\n",
+        "{output:?}"
+    );
+}
+
+#[test]
+fn lint_names_a_file_that_a_file_it_was_not_given_stopped() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "two-broken-bins",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/bin/one.rs", "fn main() {\n    let _: i32 = \"\";\n}\n"),
+            (
+                "src/bin/two.rs",
+                "#[path = \"../part/mod.rs\"]\nmod part;\nfn main() {}\n",
+            ),
+            ("src/part/mod.rs", MISTYPED),
+        ],
+    );
+    let (code, stdout, stderr) = linted(&root, &["src/bin/one.rs", "src/bin/two.rs"]);
+    assert!(
+        code == Some(2)
+            && stdout.contains("\"complete\": false")
+            && stderr.contains("could not lint Cargo.toml: src/part/mod.rs:2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[test]
+fn lint_fix_takes_back_a_fix_whose_test_build_never_ran() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let shared = "use std::collections::HashMap;\n\npub fn one() -> i32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn empty() {\n        assert!(HashMap::<i32, i32>::new().is_empty());\n    }\n}\n";
+    let source = format!("#[path = \"../../shared.rs\"]\npub mod shared;\n\n{shared}");
+    let (_dir, root) = project_with(
+        "test-build",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"app\", \"helper\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dev-dependencies]\nhelper = { path = \"../helper\" }\n",
+            ),
+            ("app/src/lib.rs", &source),
+            ("shared.rs", shared),
+            (
+                "helper/Cargo.toml",
+                "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("helper/src/lib.rs", MISTYPED),
+        ],
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("app/src/lib.rs"), source, "{output:?}");
+    assert_eq!(read("shared.rs"), shared, "{output:?}");
+    let (_, _, stderr) = linted(&root, &["app/src/lib.rs"]);
+    assert!(
+        stderr.contains("could not compile `helper`") && !stderr.contains("Checking "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn lint_fix_keeps_what_a_crate_it_could_not_check_uses() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let shared =
+        "pub(crate) use std::collections::HashMap;\npub(crate) fn one() -> i32 {\n    1\n}\n";
+    let own = "pub fn two() -> i32 {\n    return 2;\n}\n";
+    let first = "mod util;\nmod own;\npub use own::two;\npub struct One;\nimpl One {\n    pub fn next(&mut self) -> Option<i32> {\n        Some(util::one())\n    }\n}\n";
+    let (_dir, root) = project_with(
+        "shared-by-two",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lints.clippy]\nshould_implement_trait = \"deny\"\n",
+            ),
+            ("src/lib.rs", first),
+            ("src/own.rs", own),
+            ("src/util.rs", shared),
+            (
+                "src/main.rs",
+                "mod util;\nfn main() {\n    let map: util::HashMap<i32, i32> = util::HashMap::new();\n    println!(\"{}{}{}\", map.len(), util::one(), app::two());\n}\n",
+            ),
+        ],
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("src/util.rs"), shared, "{output:?}");
+    assert_eq!(
+        read("src/own.rs"),
+        "pub fn two() -> i32 {\n    2\n}\n",
+        "{output:?}"
+    );
+}
+
+#[test]
+fn lint_names_a_file_that_only_looks_held_by_a_checked_crate() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let returns = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let (_dir, root) = project_with(
+        "looks held",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nextra = []\n",
+            ),
+            (
+                "src/lib.rs",
+                "// mod told;\n#[cfg(feature = \"extra\")]\nmod gated;\npub mod held;\n",
+            ),
+            ("src/held.rs", returns),
+            ("src/told.rs", returns),
+            ("src/gated.rs", returns),
+            ("src/outer/inner.rs", returns),
+            ("src/bad.rs", MISTYPED),
+            (
+                "src/main.rs",
+                "mod bad;\nmod told;\nmod gated;\nmod outer {\n    pub mod inner;\n}\nfn main() {\n    let path = \"/dev/stdin\";\n    println!(\"{path}\");\n}\n",
+            ),
+        ],
+    );
+    for file in ["src/told.rs", "src/gated.rs", "src/outer/inner.rs"] {
+        let (code, stdout, stderr) = linted(&root, &[file]);
+        assert!(
+            code == Some(2) && stderr.contains("clippy could not lint Cargo.toml: src/bad.rs"),
+            "{file}: {stdout}{stderr}"
+        );
+    }
+    let (code, stdout, stderr) = linted(&root, &["src/held.rs"]);
+    assert!(code == Some(0) && stderr.is_empty(), "{stdout}{stderr}");
+}
+
+#[test]
+fn lint_fix_leaves_a_file_of_another_crate_alone() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let shared =
+        "pub(crate) use std::collections::HashMap;\npub(crate) fn one() -> i32 {\n    1\n}\n";
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let (first, second) = (manifest("first"), manifest("second"));
+    let (_dir, root) = project_with(
+        "two-crates",
+        &[
+            ("first/Cargo.toml", &first),
+            (
+                "first/src/lib.rs",
+                "#[path = \"../../shared/util.rs\"]\nmod util;\npub fn a() -> i32 {\n    return util::one();\n}\n",
+            ),
+            ("second/Cargo.toml", &second),
+            (
+                "second/src/lib.rs",
+                "#[path = \"../../shared/util.rs\"]\nmod util;\npub fn b() -> usize {\n    let map: util::HashMap<i32, i32> = util::HashMap::new();\n    map.len() + util::one().unsigned_abs() as usize\n}\n",
+            ),
+            ("shared/util.rs", shared),
+        ],
+    );
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("shared/util.rs"), shared, "{output:?}");
+    assert!(
+        read("first/src/lib.rs").contains("\n    util::one()\n"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn lint_follows_the_cargo_config_of_a_nested_workspace() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "nested",
+        &[
+            (
+                "svc/Cargo.toml",
+                "[package]\nname = \"svc\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "svc/src/lib.rs",
+                "pub fn one() -> i32 {\n    return 1;\n}\n",
+            ),
+            (
+                "svc/.cargo/config.toml",
+                "[build]\ntarget-dir = \"../build\"\n",
+            ),
+            ("build/.gitignore", "*\n"),
+        ],
+    );
+    let output = rasp(&root, &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("needless_return"), "{stdout}");
+    assert!(root.join("build/debug").is_dir(), "{stdout}");
+}
+
+#[test]
+fn lint_names_a_workspace_that_cargo_cannot_read_once() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("unread", SPLIT_FILES);
+    std::fs::write(root.join("Cargo.lock"), "broken = [\n").unwrap();
+    std::fs::create_dir_all(root.join("crates")).unwrap();
+    for name in ["alpha", "beta"] {
+        std::fs::rename(root.join(name), root.join("crates").join(name)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        manifest
+            .replace("\"alpha\"", "\"crates/alpha\"")
+            .replace("\"beta\"", "\"crates/beta\""),
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches("could not lint").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn lint_names_the_crate_a_build_script_stops_beside_an_error_in_another() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("beside", SPLIT_FILES);
+    std::fs::write(
+        root.join("alpha/build.rs"),
+        "fn main() { panic!(\"no\") }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("beta/src/lib.rs"),
+        "pub fn two(x: i32) -> bool {\n    x == x\n}\npub fn three() -> i32 {\n    return 1;\n}\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        printed.contains("clippy/eq_op")
+            && printed.contains("\"complete\": false")
+            && printed.contains("clippy could not lint alpha/Cargo.toml")
+            && !printed.contains("clippy could not lint beta/Cargo.toml"),
+        "{printed}"
+    );
+    drop(rasp(&root, &["lint", "--fix", "."]));
+    let fixed = std::fs::read_to_string(root.join("beta/src/lib.rs")).unwrap();
+    assert!(!fixed.contains("return 1;"), "{fixed}");
+}
+
+#[test]
+fn lint_says_when_a_crate_waits_for_one_that_does_not_compile() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("waits", SPLIT_FILES);
+    let manifest = std::fs::read_to_string(root.join("beta/Cargo.toml")).unwrap();
+    std::fs::write(
+        root.join("beta/Cargo.toml"),
+        manifest + "\n[dependencies]\nalpha = { path = \"../alpha\" }\n",
+    )
+    .unwrap();
+    let alpha = "pub mod other;\npub fn one() -> i32 {\n    \"no\"\n}\n";
+    std::fs::write(root.join("alpha/src/lib.rs"), alpha).unwrap();
+    std::fs::write(root.join("alpha/src/other.rs"), "").unwrap();
+    for (file, named) in [
+        ("beta/src/lib.rs", "clippy could not lint beta/Cargo.toml"),
+        (
+            "alpha/src/other.rs",
+            "clippy could not lint alpha/Cargo.toml",
+        ),
+    ] {
+        let output = rasp(&root, &["lint", file]);
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        assert!(
+            printed.contains("incomplete") && printed.contains(named),
+            "{printed}"
+        );
+    }
+    let output = rasp(&root, &["lint", "alpha/src/lib.rs"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
+fn lint_shows_a_finding_in_a_macro_from_elsewhere_where_the_macro_is_used() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let user = manifest(
+        "user",
+        "\n[dependencies]\nnear = { path = \"near\" }\nother = { path = \"../other\" }\n\n[workspace]\nmembers = [\"near\"]\n",
+    );
+    let near = manifest("near", "");
+    let other = manifest("other", "\n[workspace]\n");
+    let code = "#[macro_export]\nmacro_rules! same {\n    ($left:expr, $right:expr) => {\n        match (&$left, &$right) {\n            (left, right) => **left == **right,\n        }\n    };\n}\n";
+    let (_dir, root) = project_with(
+        "macros from elsewhere",
+        &[
+            ("user/Cargo.toml", &user),
+            (
+                "user/src/lib.rs",
+                "pub fn check(name: &str) {\n    assert_eq!(format!(\"{name}!\"), format!(\"one\"));\n}\n\npub fn é(name: &str) -> bool {\n    /* é */ other::same!(name, format!(\"two\"))\n}\n\npub fn near(name: &str) -> bool {\n    near::same!(name, format!(\"three\"))\n}\n",
+            ),
+            ("other/Cargo.toml", &other),
+            ("other/src/lib.rs", code),
+            ("user/near/Cargo.toml", &near),
+            ("user/near/src/lib.rs", code),
+        ],
+    );
+    let user = root.join("user");
+    let shown = official(&cargo, &user, &["clippy", "--quiet"]);
+    let shown = String::from_utf8_lossy(&shown.stderr).replace('\\', "/");
+    let places: BTreeSet<String> = shown
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("--> "))
+        .map(|place| format!("user/{place}"))
+        .collect();
+    let expected = [
+        "user/src/lib.rs:10:5",
+        "user/src/lib.rs:2:5",
+        "user/src/lib.rs:6:13",
+    ];
+    assert_eq!(places, expected.map(str::to_owned).into(), "{shown}");
+    let found: BTreeSet<String> = rasp_findings(&user)
+        .into_iter()
+        .map(|(path, line, column, _)| format!("{path}:{line}:{column}"))
+        .collect();
+    assert_eq!(found, places, "{shown}");
+}
+
+#[test]
+fn lint_reports_an_error_in_a_macro_from_elsewhere_whose_text_holds_an_arrow() {
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "arrow",
+        &[
+            (
+                "user/Cargo.toml",
+                "[package]\nname = \"user\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nother = { path = \"../other\" }\n\n[workspace]\n",
+            ),
+            ("user/src/lib.rs", "other::page!();\n"),
+            (
+                "other/Cargo.toml",
+                "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+            ),
+            (
+                "other/src/lib.rs",
+                "#[macro_export]\nmacro_rules! page {\n    () => {\n        compile_error!(\"bad template\\n --> page.html:3:1\");\n    };\n}\n",
+            ),
+        ],
+    );
+    let output = rasp(&root.join("user"), &["lint", "--output-format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["path"], "user/src/lib.rs", "{report}");
+    assert_eq!(output.status.code(), Some(1), "{report}");
+}

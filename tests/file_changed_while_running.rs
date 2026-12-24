@@ -227,3 +227,46 @@ fn stopping_a_rust_lint_leaves_no_lockfile_behind() {
         assert!(!lock.exists(), "{signal}");
     }
 }
+
+#[test]
+fn lint_fix_of_rust_names_a_file_saved_during_the_run_and_fixes_the_other_workspaces() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let source = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    for name in ["first", "second"] {
+        let dir = project.path().join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), source).unwrap();
+    }
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        "cargo \"$@\"\ncode=$?\nif [ \"$1\" = clippy ] && [ \"${PWD##*/}\" = first ] && [ ! -e \"$0.ran\" ]; then\n: > \"$0.ran\"\n{ echo '// saved'; cat src/lib.rs; } > saved && mv saved src/lib.rs\nfi\nexit $code",
+    );
+    let output = rasp(project.path(), &["lint", "--fix"], "RASP_CARGO", &cargo);
+    let read =
+        |name: &str| std::fs::read_to_string(project.path().join(name).join("src/lib.rs")).unwrap();
+    assert_eq!(
+        read("first"),
+        format!("// saved\n{source}"),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(
+        read("second"),
+        "pub fn one() -> i32 {\n    1\n}\n",
+        "{}",
+        text(&output)
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        text(&output).contains("the file changed while rasp was running"),
+        "{}",
+        text(&output)
+    );
+}
