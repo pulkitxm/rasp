@@ -27,6 +27,7 @@ use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
+use crate::strict;
 use crate::style::{Style, plural, thousands};
 use crate::tools;
 use crate::workspaces;
@@ -259,6 +260,11 @@ pub(crate) struct CheckArgs {
     config: Option<PathBuf>,
     #[arg(long, help = "Exit non-zero when warnings are found")]
     deny_warnings: bool,
+    #[arg(
+        long,
+        help = "Exit 2 when a file that should have been checked was not"
+    )]
+    strict: bool,
     #[arg(
         long,
         short,
@@ -776,6 +782,7 @@ fn scope(
 type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcome>;
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
+    refuse_special(&args.paths)?;
     let scope = scope(
         gone,
         args.config.as_deref(),
@@ -817,7 +824,13 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     }
     out.flush()?;
-    if !outcome.failed.is_empty() {
+    let configured = match gone {
+        Gone::Spell => scope.config.spell.strict,
+        _ => scope.config.check.strict,
+    };
+    let strict = strict::requested(args.strict, configured);
+    let unchecked = strict::conclude(&outcome.skipped, strict, args.quiet)?;
+    if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
     let failed = outcome.count(Severity::Error) > 0
@@ -835,6 +848,7 @@ struct Extras {
     changed: Option<String>,
     affected: Option<String>,
     online: bool,
+    strict: bool,
     rest: Vec<OsString>,
 }
 
@@ -862,6 +876,7 @@ fn extras(raw: Vec<OsString>) -> Extras {
             }
             Some("--staged") => out.staged = true,
             Some("--online") => out.online = true,
+            Some("--strict") => out.strict = true,
             Some("--changed") => out.changed = Some(optional_ref(&mut args)),
             Some(text) if let Some(base) = text.strip_prefix("--changed=") => {
                 out.changed = Some(base.to_owned());
@@ -901,6 +916,17 @@ struct Setup {
 impl Setup {
     fn flag(&self, name: &str) -> bool {
         self.extras.rest.iter().any(|arg| arg == name)
+    }
+
+    fn add_reported(&self, skipped: &mut Vec<Skipped>) {
+        skipped.extend(crate::skipped::reported(&self.root));
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+    }
+
+    fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
+        let strict = strict::requested(self.extras.strict, self.config.lint.strict);
+        strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -1093,6 +1119,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         None => (None, raw),
     };
     let setup = setup(raw, Gone::Lint)?;
+    refuse_special(&named(&setup.extras.rest, &setup.cwd))?;
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
@@ -1180,6 +1207,18 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
+}
+
+fn refuse_special(paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir()) {
+            bail!(
+                "{} is not a regular file, so rasp cannot check it",
+                crate::skipped::shown(path)
+            );
+        }
+    }
+    Ok(())
 }
 
 fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
@@ -1553,11 +1592,6 @@ impl Reports {
             return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
-        for entry in crate::skipped::reported(&setup.root) {
-            if !outcome.skipped.contains(&entry) {
-                outcome.skipped.push(entry);
-            }
-        }
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         outcome.diagnostics.extend(found);
         outcome
@@ -1587,13 +1621,15 @@ fn is_unread(root: &Path, found: &Diagnostic) -> bool {
         return false;
     }
     let path = root.join(&found.path);
-    let denied = std::fs::File::open(&path)
-        .err()
-        .filter(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
-    if let Some(error) = &denied {
+    let path = path.canonicalize().unwrap_or(path);
+    let closed = std::fs::File::open(&path).err().filter(|error| {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        !matches!(error.kind(), NotFound | NotADirectory) && !path.is_dir()
+    });
+    if let Some(error) = &closed {
         crate::skipped::unread(&path, error);
     }
-    denied.is_some()
+    closed.is_some()
 }
 
 fn engine_reports(
@@ -1733,6 +1769,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
     let files_checked = scan.checked(&found);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
@@ -1765,6 +1802,11 @@ fn merged_lint(
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     out.flush()?;
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 
@@ -1825,6 +1867,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    setup.add_reported(&mut found.skipped);
     let files_checked = scan.checked(&found);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
@@ -1851,6 +1894,11 @@ fn lint_to_file(
         &root,
         Style::stdout(),
     )?;
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 
@@ -1901,7 +1949,12 @@ fn external_into(
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
     let code = external.settle(setup)?;
-    Ok((code.max(unread), incomplete))
+    let strict = if setup.refuses(&external.outcome.skipped)? {
+        2
+    } else {
+        0
+    };
+    Ok((code.max(unread).max(strict), incomplete))
 }
 
 struct External {
@@ -2204,6 +2257,8 @@ struct WebFlags {
     formatter_config: Option<PathBuf>,
     ignore_path: Vec<PathBuf>,
     log_level: Option<LogLevel>,
+    strict: bool,
+    ignore_unknown: bool,
 }
 
 impl WebFlags {
@@ -2300,6 +2355,8 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
         match name.as_str() {
             "-l" | "--list-different" => flags.list_different = true,
             "--no-config" => flags.no_config = true,
+            "--strict" => flags.strict = true,
+            "-u" | "--ignore-unknown" => flags.ignore_unknown = true,
             "--stdin-filepath" | "--stdin-filename" => {
                 flags.stdin_filepath = Some(PathBuf::from(value(&name)?));
             }
@@ -2533,6 +2590,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if flags.list_different && !flags.check && !flags.diff {
         rest.insert(0, "--check".into());
     }
+    refuse_special(&named(&rest, &crate::canonical::working_folder()?))?;
     let mut prepared = prepare(python::Mode::Format, rest.clone())?;
     let stdin = flags.stdin_filepath.is_some()
         || prepared
@@ -2617,8 +2675,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             writeln!(err, "warning: {note}")?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
-        let to_say =
-            |file: &&Skipped| !file.said && !tools::TOLD_IN_A_NOTE.contains(&file.reason.as_str());
+        let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
         for file in report.skipped.iter().filter(to_say) {
             by_reason
                 .entry(crate::skipped::kind(&file.reason))
@@ -2746,7 +2803,12 @@ fn format_web(
                             .and_then(|ruff| ruff.others)
                             .is_some_and(|others| others.failed > 0),
                 };
-                fmt_output::write(&prepared.root, &python, &report, style)
+                let code = fmt_output::write(&prepared.root, &python, &report, style)?;
+                Ok(if refuses(prepared, flags, &report)? {
+                    2
+                } else {
+                    code
+                })
             }
         };
     }
@@ -2812,11 +2874,17 @@ fn format_web(
     } else if !flags.diff {
         output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
-    Ok(if report.failed.is_empty() {
+    let unchecked = refuses(prepared, flags, &report)?;
+    Ok(if report.failed.is_empty() && !unchecked {
         u8::from(dry && !report.changed.is_empty())
     } else {
         2
     })
+}
+
+fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
+    let strict = strict::requested(flags.strict, prepared.config.fmt.strict);
+    strict::conclude(&report.skipped, strict, flags.level() < LogLevel::Error)
 }
 
 fn native_report(
@@ -2829,9 +2897,7 @@ fn native_report(
     let discovery = if flags.no_config {
         fmt::Discovery::Off
     } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(
-            &std::env::current_dir()?.join(path),
-        )?)
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(&crate::canonical::named(path)?)?)
     } else {
         fmt::Discovery::Auto
     };
@@ -2846,7 +2912,8 @@ fn native_report(
         .as_ref()
         .filter(|path| !python::is_python(path))
     {
-        return format_stdin(flags, &resolver, &prepared.root, path, range, level)
+        let configured = prepared.config.fmt.strict;
+        return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
     let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
@@ -2859,6 +2926,13 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
+        unknown: if flags.ignore_unknown
+            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some()
+        {
+            fmt::Unknown::Ignored
+        } else {
+            fmt::Unknown::Fails
+        },
         python_blocks: blocks,
     };
     let request = Request {
@@ -2872,42 +2946,56 @@ fn native_report(
     fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }
 
+fn is_left_out(resolver: &fmt::Resolver, root: &Path, path: &Path, bytes: &[u8]) -> Result<bool> {
+    let text = String::from_utf8_lossy(bytes);
+    Ok(resolver.ignored(path)
+        || tools::in_scope(root, vec![path.to_path_buf()], true, Some(&text))?.is_empty())
+}
+
 fn format_stdin(
     flags: &WebFlags,
     resolver: &fmt::Resolver,
     root: &Path,
     path: &Path,
     range: Option<fmt::Span>,
-    level: LogLevel,
+    strict: bool,
 ) -> Result<u8> {
+    let level = flags.level();
+    let strict = strict::requested(flags.strict, strict);
+    let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) => {
-            if level >= LogLevel::Warn {
-                writeln!(
-                    std::io::stderr().lock(),
-                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
-                    path.display()
-                )?;
-            }
-            if !flags.dry() {
-                std::io::stdout().lock().write_all(error.as_bytes())?;
-            }
+    let absolute = crate::canonical::named(path)?;
+    let rel = engine::relative(root, &absolute);
+    let written = crate::canonical::as_written(root, path)?;
+    let ignored = is_left_out(resolver, root, &absolute, &bytes)?
+        || (written != absolute && is_left_out(resolver, root, &written, &bytes)?);
+    if let Some(reason) = fmt::not_text(&rel, &bytes) {
+        if !flags.dry() {
+            std::io::stdout().lock().write_all(&bytes)?;
+        }
+        if ignored || engine::skip_by_name(&rel) {
             return Ok(0);
         }
-    };
-    let absolute = std::env::current_dir()?.join(path);
-    let rel = engine::relative(root, &absolute);
-    let ignored = resolver.ignored(&absolute)
-        || tools::in_scope(root, vec![absolute.clone()], Some(&text))?.is_empty();
+        if level >= LogLevel::Warn {
+            writeln!(
+                std::io::stderr().lock(),
+                "warning: {}",
+                fmt::left_unformatted(&path.display().to_string(), reason)
+            )?;
+        }
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
+        return Ok(if fails { 2 } else { 0 });
+    }
+    let text = String::from_utf8(bytes)?;
+    let mut skipped = crate::skipped::reported(root);
     let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
             Err(error) if error.is::<fmt::LeftAlone>() => {
+                skipped.push(Skipped::new(&rel, error.to_string()));
                 resolver.warn(fmt::left_unformatted(
                     &path.display().to_string(),
                     &error.to_string(),
@@ -2939,6 +3027,9 @@ fn format_stdin(
         }
         return Ok(2);
     }
+    if let Some(reason) = resolver.untouched() {
+        skipped.push(Skipped::new(&rel, reason));
+    }
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
@@ -2960,6 +3051,10 @@ fn format_stdin(
         }
     } else {
         out.write_all(formatted.as_bytes())?;
+    }
+    drop(out);
+    if strict::conclude(&skipped, strict, quiet)? {
+        return Ok(2);
     }
     Ok(u8::from(flags.dry() && differs))
 }

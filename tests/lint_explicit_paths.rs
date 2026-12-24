@@ -188,10 +188,10 @@ fn fmt_keeps_scripts_with_a_python_shebang_and_names_the_others() {
         assert!(text.contains(name), "{name}: {text}");
     }
     assert!(
-        text.contains("warning: bin/deploy has no formatter in rasp, so it was left unformatted"),
+        text.contains("failed bin/deploy  rasp has no formatter for it"),
         "{text}"
     );
-    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(code, Some(2), "{text}");
 }
 
 #[test]

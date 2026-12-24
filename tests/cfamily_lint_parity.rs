@@ -538,6 +538,31 @@ fn a_header_finding_shared_by_several_files_is_reported_once_cold_warm_and_uncac
 }
 
 #[test]
+fn findings_are_read_when_the_config_asks_for_colours() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "UseColor: true\nChecks: '-*,bugprone-sizeof-expression'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("size.c"),
+        "int size(int *p) { return sizeof(p) / sizeof(int *); }\n",
+    )
+    .unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found = value["diagnostics"].as_array().unwrap();
+        assert_eq!(found.len(), 1, "{value}");
+        assert_eq!(found[0]["rule"], "clang-tidy/bugprone-sizeof-expression");
+    }
+}
+
+#[test]
 fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     let Some(tidy) = official() else {
         return;
@@ -553,6 +578,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     std::fs::write(
         root.join("src/ok.c"),
         "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/table.cuh"),
+        "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
     std::fs::write(
@@ -578,7 +608,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         assert_eq!(failed.len(), 1, "{value}");
         assert_eq!(
             failed[0]["message"],
-            "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
+            "clang-tidy could not lint src/table.cuh: unable to handle compilation, expected exactly one compiler job in ''",
             "{value}"
         );
     }

@@ -65,7 +65,8 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                if settings.rules.enabled(Rule::IOError) {
+                let closed = path.is_some_and(|path| crate::undone::is_closed(path, err));
+                if closed || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
                     Self::new(
@@ -203,8 +204,13 @@ pub(crate) fn lint_path(
                 .relative_path(path)
                 .expect("wrong package cache for file");
 
-            let cache_key =
-                FileCacheKey::from_path(path, script_mode).context("Failed to create cache key")?;
+            let cache_key = match FileCacheKey::from_path(path, script_mode) {
+                Ok(cache_key) => cache_key,
+                Err(err) => {
+                    let err = SourceError::Io(err);
+                    return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
+                }
+            };
             let cached_diagnostics = cache
                 .get(relative_path, &cache_key)
                 .is_some_and(FileCache::linted);
@@ -244,7 +250,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                rasp_write::replace(path, transformed.as_bytes())?;
+                                crate::undone::save(path, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -338,7 +344,7 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut fixed = Vec::new();
                             transformed.write(&mut fixed)?;
-                            rasp_write::replace(path, fixed)?;
+                            crate::undone::save(path, fixed)?;
                         }
                         flags::FixMode::Diff => {
                             write!(

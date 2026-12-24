@@ -318,6 +318,13 @@ fn command(mode: Mode) -> clap::Command {
                             ),
                     )
                     .arg(
+                        clap::Arg::new("rasp_ignore_unknown")
+                            .short('u')
+                            .long("ignore-unknown")
+                            .action(clap::ArgAction::SetTrue)
+                            .help("Do not fail for a named file that has no formatter"),
+                    )
+                    .arg(
                         clap::Arg::new("rasp_stdin_filepath")
                             .long("stdin-filepath")
                             .value_name("PATH")
@@ -379,6 +386,14 @@ fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
                 .long("staged")
                 .action(clap::ArgAction::SetTrue)
                 .help(format!("Only {verb} files staged in git")),
+        )
+        .arg(
+            clap::Arg::new("rasp_strict")
+                .long("strict")
+                .action(clap::ArgAction::SetTrue)
+                .help(format!(
+                    "Exit 2 when a file that rasp should {verb} was not"
+                )),
         )
         .arg(
             clap::Arg::new("rasp_changed")
@@ -650,9 +665,10 @@ fn too_deep(bytes: Option<Vec<u8>>) -> Computed<TooDeep> {
     let Some(bytes) = bytes else {
         return Computed::skip(TooDeep(false));
     };
-    Computed::keep(TooDeep(std::str::from_utf8(&bytes).is_ok_and(|text| {
-        depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING
-    })))
+    Computed::keep(TooDeep(
+        std::str::from_utf8(&bytes)
+            .is_ok_and(|text| depth::is_too_deep(text, depth::Syntax::Python)),
+    ))
 }
 
 pub(crate) fn formattable(
@@ -838,6 +854,13 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
         Mode::Check => ruff::run(invocation.args)?,
     });
+    for (path, undone) in ruff::undone::take() {
+        let path = path.canonicalize().unwrap_or(path);
+        match undone {
+            ruff::undone::Undone::Read(error) => crate::skipped::unread(&path, &error),
+            ruff::undone::Undone::Write(error) => crate::skipped::unsaved(&path, &error),
+        }
+    }
     for Notebook {
         path,
         digest,

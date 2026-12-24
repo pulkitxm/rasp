@@ -174,13 +174,6 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
             .iter()
             .map(|file| entry(root, &file.path, "unformatted", "File would be reformatted")),
     );
-    for file in &report.skipped {
-        let mut item = entry(root, &file.path, "skipped", &file.reason);
-        if let Some(item) = item.as_object_mut() {
-            drop(item.insert("severity".to_owned(), "warning".into()));
-        }
-        items.push(item);
-    }
     items.extend(
         report
             .failed
@@ -260,7 +253,7 @@ fn reviewdog(items: &[Diagnostic]) -> Value {
 }
 
 fn is_failure(item: &Value) -> bool {
-    !matches!(item["code"].as_str(), Some("unformatted" | "skipped"))
+    item["code"] != "unformatted"
 }
 
 fn incomplete(items: &[Value], python: &Python<'_>) -> Option<ToolFailure> {
@@ -329,23 +322,28 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
     }
     let mut out = std::io::stdout().lock();
     if style == Style::Array {
-        serde_json::to_writer_pretty(&mut out, &items)?;
+        let whole = json!({ "diagnostics": items, "skipped": report.skipped });
+        serde_json::to_writer_pretty(&mut out, &whole)?;
         writeln!(out)?;
     } else if style == Style::Lines {
-        for item in &items {
-            serde_json::to_writer(&mut out, item)?;
+        let skipped = report.skipped.iter().map(|file| json!({ "skipped": file }));
+        for item in items.into_iter().chain(skipped) {
+            serde_json::to_writer(&mut out, &item)?;
             writeln!(out)?;
         }
     } else {
         let diagnostics: Vec<Diagnostic> = items
             .iter()
-            .filter(|item| item["code"] != "skipped")
             .map(|item| diagnostic(root, item))
             .collect();
         let skipped: Vec<Skipped> = report
             .skipped
             .iter()
-            .map(|file| Skipped::new(&file.path, file.reason.clone()))
+            .map(|file| Skipped {
+                said: false,
+                was_named: false,
+                ..file.clone()
+            })
             .collect();
         if let Style::Rendered(format) = style {
             let outcome = Outcome {

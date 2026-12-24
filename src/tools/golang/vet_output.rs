@@ -233,6 +233,11 @@ const NO_ERROR: [&str; 3] = [": warning: ", ": note: ", ": too many errors"];
 
 pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 
+fn told_by_vet(line: &str) -> Option<&str> {
+    line.strip_prefix("vet: ")
+        .or_else(|| line.strip_prefix("vet.exe: "))
+}
+
 pub(super) fn read(stdout: &str, stderr: &str) -> Output {
     let mut output = Output::default();
     for Block { section, lines } in blocks(stdout, stderr, &mut output) {
@@ -247,7 +252,8 @@ pub(super) fn read(stdout: &str, stderr: &str) -> Output {
         {
             continue;
         }
-        let plain = first.strip_prefix("vet: ").unwrap_or(first);
+        let from_vet = told_by_vet(first);
+        let plain = from_vet.unwrap_or(first);
         let text = more
             .iter()
             .map(|line| line.trim())
@@ -289,7 +295,7 @@ pub(super) fn read(stdout: &str, stderr: &str) -> Output {
             });
         }
         if let Some(package) = section.package {
-            let spreads = !section.is_told_by_vet && !first.starts_with("vet: ");
+            let spreads = !section.is_told_by_vet && from_vet.is_none();
             let broken = output
                 .broken
                 .entry(package)
@@ -467,6 +473,23 @@ mod tests {
                 ("C:\\work\\a b\\d.go:7:2", "undefined: x"),
             ])
         );
+    }
+
+    #[test]
+    fn vet_names_itself_with_its_extension_on_windows() {
+        let said = |name: &str| {
+            let lines =
+                format!("# example.com/m/b\n{name}: b\\b.go:3:23: undefined: undefined1\r\n");
+            read("", &lines)
+        };
+        for name in ["vet", "vet.exe"] {
+            let output = said(name);
+            assert_eq!(
+                errors(&output),
+                at(&[("b\\b.go:3:23", "undefined: undefined1")])
+            );
+            assert!(output.broken.values().all(|broken| !broken.spreads));
+        }
     }
 
     #[test]

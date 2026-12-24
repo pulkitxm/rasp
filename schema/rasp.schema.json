@@ -122,6 +122,12 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
+    },
+    "check": {
+      "$ref": "#/$defs/Gate"
+    },
+    "spell": {
+      "$ref": "#/$defs/Gate"
     }
   },
   "title": "rasp.toml",
@@ -301,6 +307,10 @@
             "$ref": "#/$defs/FmtOverride"
           }
         },
+        "strict": {
+          "type": "boolean",
+          "default": false
+        },
         "print_width": {
           "type": [
             "integer",
@@ -435,6 +445,18 @@
             }
           ]
         },
+        "astro_allow_shorthand": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "astro_skip_frontmatter": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vue_indent_script_and_style": {
           "type": [
             "boolean",
@@ -442,6 +464,18 @@
           ]
         },
         "svelte_indent_script_and_style": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "svelte_sort_order": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "svelte_allow_shorthand": {
           "type": [
             "boolean",
             "null"
@@ -631,6 +665,18 @@
             }
           ]
         },
+        "astro_allow_shorthand": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "astro_skip_frontmatter": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vue_indent_script_and_style": {
           "type": [
             "boolean",
@@ -638,6 +684,18 @@
           ]
         },
         "svelte_indent_script_and_style": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "svelte_sort_order": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "svelte_allow_shorthand": {
           "type": [
             "boolean",
             "null"
@@ -1480,6 +1538,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
+        },
         "python": {
           "type": "object",
           "additionalProperties": true,
@@ -3119,6 +3181,16 @@
           "format": "uint64",
           "minimum": 0,
           "default": null
+        }
+      }
+    },
+    "Gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

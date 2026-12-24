@@ -146,12 +146,8 @@ fn failure(output: &Output) -> String {
     }
 }
 
-pub(super) const BY_KTFMT: &str = "is formatted by ktfmt in its build";
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    if !super::project_formatter::formats_kotlin(path) {
-        return crate::fmt::LeftAlone::because(BY_KTFMT);
-    }
+    super::project_formatter::kotlin_by_ktlint(path)?;
     if COMMENT_BEFORE_HANDLER.is_match(text) {
         return format_alone(path, text);
     }
@@ -216,8 +212,7 @@ fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<St
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        BY_KTFMT,
-        |path| super::project_formatter::formats_kotlin(path).then_some(()),
+        |path| Ok(super::project_formatter::kotlin_by_ktlint(path)?),
         |files, ()| format_all_with_ktlint(files),
     )
 }

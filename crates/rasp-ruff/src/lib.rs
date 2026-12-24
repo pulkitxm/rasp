@@ -12,7 +12,7 @@ use colored::Colorize;
 use log::error;
 use notify::{RecursiveMode, Watcher, recommended_watcher};
 
-use args::{GlobalConfigArgs, ServerCommand};
+use args::GlobalConfigArgs;
 use ruff_command_line::TerminalColor;
 use ruff_db::diagnostic::{Diagnostic, Severity};
 use ruff_linter::logging::{LogLevel, set_up_logging};
@@ -32,6 +32,7 @@ mod diagnostics;
 mod printer;
 pub mod resolve;
 mod stdin;
+pub mod undone;
 mod version;
 
 pub use commands::check::{folders_read, linted_files, named_read};
@@ -155,11 +156,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
         }));
     }
 
-    // Don't set up logging for the server command, as it has its own logging setup
-    // and setting the global logger can only be done once.
-    if !matches!(args.command, Command::Server { .. }) {
-        set_up_logging(args.global_options.log_level())?;
-    }
+    set_up_logging(args.global_options.log_level())?;
 
     run_command(args)
 }
@@ -210,7 +207,6 @@ pub fn run_command(
         }
         Command::Check(args) => check(args, global_options),
         Command::Format(args) => format(args, global_options),
-        Command::Server(args) => server(args),
         Command::Analyze(AnalyzeCommand::Graph(args)) => analyze_graph(args, global_options),
     }
 }
@@ -232,10 +228,6 @@ fn analyze_graph(
     let (cli, config_arguments) = args.partition(global_options)?;
 
     commands::analyze_graph::analyze_graph(cli, &config_arguments)
-}
-
-fn server(args: ServerCommand) -> Result<ExitStatus> {
-    commands::server::run_server(args.resolve_preview(), args.resolve_workspace_trust())
 }
 
 pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<ExitStatus> {

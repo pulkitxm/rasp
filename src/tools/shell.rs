@@ -148,7 +148,7 @@ pub(crate) fn is_shell(name: &str) -> bool {
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
-const SHADER: &str = "is a shader, not a shell script";
+use crate::skipped::SHADER;
 
 fn is_shader(text: &str) -> bool {
     if text.starts_with("#!") {

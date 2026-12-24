@@ -113,6 +113,7 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<crate::engine::ToolFailure>,
     pub(crate) duration: Duration,
     pub(crate) reason: Option<String>,
+    pub(crate) skipped_files: bool,
 }
 
 #[derive(Debug)]
@@ -383,7 +384,7 @@ impl Printer {
     fn print(self, out: &mut dyn std::io::Write, outcome: &Outcome) -> Result<()> {
         let style = self.style;
         let mark = match outcome.status {
-            Status::Passed | Status::Cached => style.green("✓"),
+            Status::Passed | Status::Cached => style.passed(outcome.skipped_files),
             Status::Failed => style.red("✗"),
             Status::Skipped => style.dim("-"),
         };
@@ -491,6 +492,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::ZERO,
             reason: Some(reason),
+            skipped_files: false,
         }
     }
 
@@ -525,6 +527,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::from_millis(u64::try_from(record.duration_ms).unwrap_or(u64::MAX)),
             reason: None,
+            skipped_files: record.skipped,
         }))
     }
 
@@ -587,6 +590,7 @@ impl Scheduler<'_> {
             diagnostics: Vec::new(),
             failed: Vec::new(),
             waits: false,
+            skipped: false,
             duration: Duration::ZERO,
         });
         if finished.success
@@ -600,6 +604,7 @@ impl Scheduler<'_> {
                 log: finished.log.clone(),
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
+                skipped: finished.skipped,
             };
             if let Err(error) = self.cache.store(node, &mut record) {
                 writeln!(
@@ -629,6 +634,7 @@ impl Scheduler<'_> {
             failed: finished.failed,
             duration: finished.duration,
             reason: None,
+            skipped_files: finished.skipped,
         };
         self.finish(out, message.index, outcome)
     }
@@ -787,7 +793,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
     let mark = if failed > 0 {
         style.red("✗")
     } else {
-        style.green("✓")
+        style.passed(outcomes.iter().any(|outcome| outcome.skipped_files))
     };
     writeln!(out, "{mark} {summary}")?;
     if github {

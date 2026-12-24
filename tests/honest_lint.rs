@@ -450,12 +450,13 @@ fn text_that_a_linter_cannot_decode_is_counted() {
 
 #[cfg(feature = "sql")]
 #[test]
-fn sql_that_sqruff_reads_only_in_part_is_named() {
-    for text in [&b"SELEC a FORM b;\n"[..], b"select from where ((;\n"] {
+fn sql_that_sqruff_reads_only_in_part_is_named_and_fails_the_lint() {
+    for text in [&b"SELECX a FORM b;\n"[..], b"select from where ((;\n"] {
         let project = Project::new(&[("a.sql", text)]);
         let ran = project.lint(None);
         assert!(
-            ran.text.contains("sqruff could not lint a.sql"),
+            ran.text
+                .contains("could not lint a.sql: it could not be parsed"),
             "{}",
             ran.text
         );

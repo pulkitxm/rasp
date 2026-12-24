@@ -62,6 +62,7 @@ mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
 mod tools;
 mod workspaces;
@@ -103,17 +104,17 @@ fn main() -> ExitCode {
 }
 
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
-    let unread = skipped::take_unread();
+    let unread = skipped::failures("rasp");
     if unread.is_empty() {
         return code;
     }
     let mut err = std::io::stderr().lock();
-    for (path, reason) in &unread {
+    for failure in &unread {
         drop(writeln!(
             err,
             "{}: {}",
             if gate { "rasp" } else { "warning" },
-            skipped::unread_message(path, reason)
+            failure.message
         ));
     }
     if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {

@@ -26,6 +26,7 @@ fn rasp(root: &Path, args: &[&str]) -> (String, String) {
         .args(args)
         .current_dir(root)
         .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
     (
@@ -55,14 +56,18 @@ fn said_with_mode(root: &Path, folder: &str, mode: u32, args: &[&str]) -> Option
     let folder = root.join(folder);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
     let reads_everything = folder.join("inside").metadata().is_ok();
-    let (printed, warned) = rasp(root, args);
+    let (found, said) = rasp(root, args);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    (!reads_everything).then_some(printed + &warned)
+    (!reads_everything).then_some(found + &said)
 }
 
 fn unread(said: &str) -> Vec<&str> {
     said.lines()
-        .filter(|line| line.contains("cannot read"))
+        .filter(|line| {
+            ["skipped", "open", "cannot read"]
+                .iter()
+                .any(|sign| line.contains(sign))
+        })
         .collect()
 }
 
@@ -91,8 +96,7 @@ fn a_selected_file_that_cannot_be_read_is_named_once() {
                 return;
             };
             assert!(
-                (said.contains("cannot read locked") || said.contains("failed locked"))
-                    && said.contains("permission denied"),
+                said.contains("locked") && said.contains("permission denied"),
                 "{args:?} with {mode:o}: {said}"
             );
             let named = unread(&said);

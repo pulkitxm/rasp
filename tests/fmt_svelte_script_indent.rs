@@ -71,15 +71,26 @@ fn a_script_in_another_language_keeps_the_indentation_of_its_lines() {
 }
 
 #[test]
-fn a_script_that_does_not_parse_fails_with_its_place_in_the_file() {
-    let output = run("<script>
+fn a_script_that_cannot_be_formatted_keeps_its_indentation_on_every_run() {
+    let source = "<script>
+    let entry = {
+        name: 1,
+    ;
+</script>
+";
+    check(source, source);
+    check(
+        "<script>
     interface Entry {
         name: string;
     }
 </script>
-");
-    assert_eq!(output.status.code(), Some(2));
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert!(said.contains("a.svelte") && said.contains("2:14"), "{said}");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+",
+        "<script>
+  interface Entry {
+    name: string;
+  }
+</script>
+",
+    );
 }

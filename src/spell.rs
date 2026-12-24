@@ -416,13 +416,13 @@ mod checker {
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
-                    leave_out(&rel, "turned off in the config");
+                    leave_out(&rel, crate::skipped::TURNED_OFF);
                     return Vec::new();
                 };
                 let (policy, explicit) = (&resolved.policy, resolved.explicit);
                 let size = std::fs::metadata(path).map(|meta| meta.len());
                 if size.as_ref().is_err_and(is_gone) {
-                    leave_out(&rel, REMOVED);
+                    leave_out(&rel, crate::skipped::REMOVED);
                     return Vec::new();
                 }
                 if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
@@ -438,7 +438,7 @@ mod checker {
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let (left, source) = bytes.map_or_else(
                             || (lost(path, &unread), None),
-                            |bytes| readable(bytes, &resolved),
+                            |bytes| readable(bytes, &rel, &resolved),
                         );
                         Some(Computed::keep((
                             left.map(str::to_owned),
@@ -455,10 +455,7 @@ mod checker {
                 let Some(Source { text, lossless, .. }) = read(path, explicit, policy) else {
                     return cached;
                 };
-                let edits: Vec<_> = find(&text, &resolved)
-                    .into_iter()
-                    .filter_map(|f| f.fix)
-                    .collect();
+                let edits = engine::wanted_fixes(&text, &tagged(find(&text, &resolved), level));
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
@@ -519,14 +516,12 @@ mod checker {
         )
     }
 
-    const REMOVED: &str = "removed while rasp was running";
-
     fn lost(path: &Path, unread: &AtomicUsize) -> Option<&'static str> {
         let gone = path.symlink_metadata().as_ref().is_err_and(is_gone);
         if !gone {
             _ = unread.fetch_add(1, Ordering::Relaxed);
         }
-        gone.then_some(REMOVED)
+        gone.then_some(crate::skipped::REMOVED)
     }
 
     fn is_gone(error: &std::io::Error) -> bool {
@@ -546,14 +541,23 @@ mod checker {
 
     fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {
         if !policy.check_files {
-            return Some(engine::name_skip(rel).unwrap_or("left out by typos' file policy"));
+            return Some(engine::name_skip(rel).unwrap_or(crate::skipped::LEFT_OUT_BY_TYPOS));
         }
         engine::is_encrypted(rel).then_some("encrypted")
     }
 
-    fn readable(bytes: Vec<u8>, resolved: &Resolved<'_>) -> (Option<&'static str>, Option<Source>) {
+    fn readable(
+        bytes: Vec<u8>,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<&'static str>, Option<Source>) {
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        (source.is_none().then_some("binary"), source)
+        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+            "contains a NUL byte"
+        } else {
+            "binary"
+        };
+        (source.is_none().then_some(reason), source)
     }
 
     fn diagnose(
@@ -592,12 +596,15 @@ mod checker {
                 finding.fix = None;
             }
         }
-        let tagged = found
+        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged(found, level)));
+        diagnostics
+    }
+
+    fn tagged(found: Vec<Finding>, level: Severity) -> Vec<(String, Severity, Finding)> {
+        found
             .into_iter()
             .map(|finding| (RULE.to_owned(), level, finding))
-            .collect();
-        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
-        diagnostics
+            .collect()
     }
 
     #[cfg(test)]

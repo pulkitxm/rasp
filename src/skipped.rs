@@ -3,6 +3,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::engine::Problem;
+
 const MIB: u64 = 1024 * 1024;
 const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
@@ -10,7 +12,10 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 type Ledger = Mutex<BTreeMap<PathBuf, String>>;
 
 static REPORTED: Ledger = Mutex::new(BTreeMap::new());
+static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
+static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
 static ASKED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
 static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<ignore::gitignore::Gitignore>>>> =
@@ -25,15 +30,70 @@ pub(crate) struct Skipped {
     pub(crate) said: bool,
     #[serde(skip)]
     pub(crate) was_named: bool,
+    #[serde(
+        default,
+        rename = "byDesign",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) by_design: bool,
 }
+
+pub(crate) const REMOVED: &str = "removed while rasp was running";
+
+pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
+
+pub(crate) const TURNED_OFF: &str = "turned off in the config";
+pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
+
+pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
+pub(crate) const XML: &str = "holds XML, not TypeScript";
+pub(crate) const MACHINE_DESCRIPTION: &str = "is a GCC machine description, not Markdown";
+pub(crate) const SHADER: &str = "is a shader, not a shell script";
+pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt config";
+const RASPIGNORE: &str = "is listed in .raspignore";
+const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
+
+const BY_DESIGN: [&str; 20] = [
+    "lock file",
+    "minified",
+    "generated",
+    "encrypted",
+    "binary",
+    REMOVED,
+    LEFT_OUT_BY_TYPOS,
+    TURNED_OFF,
+    NO_PRAGMA,
+    XML,
+    MACHINE_DESCRIPTION,
+    SHADER,
+    DOCKERFILE,
+    RUSTFMT_IGNORE,
+    RASPIGNORE,
+    RUFF_SETTINGS,
+    NO_LINTER,
+    EXCLUDED_FILE,
+    EXCLUDED_FOLDER,
+    EXCLUDED_PYTHON,
+];
 
 impl Skipped {
     pub(crate) fn new(path: &str, reason: impl Into<String>) -> Self {
+        let reason = reason.into();
+        let by_design = BY_DESIGN.contains(&reason.as_str());
         Self {
             path: path.to_owned(),
-            reason: reason.into(),
+            reason,
             said: false,
             was_named: false,
+            by_design,
+        }
+    }
+
+    pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {
+        Self {
+            by_design: true,
+            ..Self::new(path, reason)
         }
     }
 }
@@ -47,23 +107,40 @@ fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
     entries.len() > known
 }
 
-pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
-    [(&REPORTED, true), (&ASKED, false)]
-        .into_iter()
-        .flat_map(|(ledger, said)| {
-            ledger
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .iter()
-                .map(|(path, reason)| Skipped {
-                    path: crate::engine::relative(root, path),
-                    reason: reason.clone(),
-                    said,
-                    was_named: !said,
-                })
-                .collect::<Vec<_>>()
-        })
+fn entries(ledger: &Ledger) -> Vec<(PathBuf, String)> {
+    ledger
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(path, reason)| (path.clone(), reason.clone()))
         .collect()
+}
+
+pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
+    let named = |path: &Path| crate::engine::relative(root, path);
+    let said = entries(&REPORTED)
+        .into_iter()
+        .map(|(path, reason)| Skipped {
+            said: true,
+            ..Skipped::new(&named(&path), reason)
+        });
+    let left_out = entries(&LEFT_OUT)
+        .into_iter()
+        .map(|(path, reason)| Skipped {
+            said: true,
+            ..Skipped::by_design(&named(&path), reason)
+        });
+    let asked = entries(&ASKED)
+        .into_iter()
+        .map(|(path, reason)| Skipped {
+            was_named: true,
+            ..Skipped::new(&named(&path), reason)
+        });
+    said.chain(left_out).chain(asked).collect()
+}
+
+pub(crate) fn leave_out(path: &Path, reason: &str) {
+    _ = enter(&LEFT_OUT, path, &reason);
 }
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
@@ -83,7 +160,7 @@ pub(crate) fn asked(path: &Path, reason: &str) {
 pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
     RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
-    for ledger in [&REPORTED, &UNREAD, &ASKED] {
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED, &ASKED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -98,6 +175,10 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     } else {
         _ = enter(&UNREAD, path, error);
     }
+}
+
+pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
+    _ = enter(&UNSAVED, path, error);
 }
 
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
@@ -149,18 +230,18 @@ fn is_wanted(path: &Path) -> bool {
         .as_ref()
         .is_none_or(|only| {
             only.iter()
-                .any(|chosen| chosen.starts_with(path) || path.starts_with(chosen))
+                .any(|picked| picked.starts_with(path) || path.starts_with(picked))
         });
     selected && !is_excluded(path)
 }
 
 pub(crate) fn passed_over_by_ruff(path: &Path) -> &'static str {
     if is_in_raspignore(path) {
-        "is listed in .raspignore"
+        RASPIGNORE
     } else if is_excluded(path) {
         EXCLUDED_FILE
     } else {
-        "is left out by the settings of ruff"
+        RUFF_SETTINGS
     }
 }
 
@@ -257,7 +338,8 @@ pub(crate) fn count(skipped: &[Skipped]) -> String {
 }
 
 pub(crate) fn kind(reason: &str) -> &str {
-    let end = [" (", " at line "]
+    let reason = reason.strip_prefix("is ").unwrap_or(reason);
+    let end = [" (", "; ", " at line "]
         .iter()
         .filter_map(|sign| reason.find(sign))
         .min();
@@ -267,16 +349,16 @@ pub(crate) fn kind(reason: &str) -> &str {
 pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for file in skipped {
-        let reason = if file.said {
+        let reason = if file.said && !file.by_design {
             "named in a warning"
         } else {
-            let reason = match (file.reason.as_str(), file.reason.strip_prefix("is ")) {
-                (NO_LINTER, _) => "without a linter in rasp",
-                (EXCLUDED_FOLDER, _) => "left out by `files.exclude`",
-                (EXCLUDED_PYTHON, _) => "with Python files left out by `files.exclude`",
-                (whole, reason) => reason.unwrap_or(whole),
+            let reason = match file.reason.as_str() {
+                NO_LINTER => "without a linter in rasp",
+                EXCLUDED_FOLDER => "left out by `files.exclude`",
+                EXCLUDED_PYTHON => "with Python files left out by `files.exclude`",
+                whole => whole,
             };
-            kind(reason).split("; ").next().unwrap_or(reason)
+            kind(reason)
         };
         *counts.entry(reason).or_default() += 1;
     }
@@ -304,12 +386,21 @@ pub(crate) fn unread_files() -> usize {
 }
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
-    take_unread()
+    let unread = take_unread()
         .into_iter()
-        .map(|(path, reason)| crate::engine::ToolFailure {
+        .map(|(path, reason)| (Problem::Unread, unread_message(&path, &reason)));
+    let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
+        .into_iter()
+        .map(|(path, reason)| {
+            let message = format!("cannot write {}: {reason}", shown(&path));
+            (Problem::Unsaved, message)
+        });
+    unread
+        .chain(unsaved)
+        .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
-            problem: crate::engine::Problem::Unread,
-            message: unread_message(&path, &reason),
+            problem,
+            message,
         })
         .collect()
 }
@@ -328,14 +419,24 @@ pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
         ignore::Error::WithPath { path, err } => match err.io_error() {
             Some(error) => read_error(path, error),
-            None => report(path, &reason(err)),
+            None => walk_warning(path, &reason(err)),
         },
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
-        ignore::Error::Loop { child, .. } => report(child, &"it is a symlink loop"),
+        ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
         other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
+    }
+}
+
+fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
+    if enter(&WALK, path, reason) {
+        drop(writeln!(
+            std::io::stderr().lock(),
+            "warning: {}: {reason}",
+            shown(path)
+        ));
     }
 }
 

@@ -31,6 +31,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::rust::take_notes;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -296,7 +297,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
-pub(crate) fn missing_formatter(name: &str) -> Option<String> {
+pub(crate) fn missing_formatter(path: &Path, name: &str) -> Option<String> {
     let (needed, install) = if ruby::is_ruby(name) {
         (RUBOCOP.name, RUBOCOP.install)
     } else if rust::is_rust(name) {
@@ -310,9 +311,20 @@ pub(crate) fn missing_formatter(name: &str) -> Option<String> {
     } else {
         return None;
     };
-    formatter(name)
-        .is_none()
-        .then(|| format!("needs {needed}, which is not installed ({install})"))
+    if formatter(name).is_some() {
+        return None;
+    }
+    let owned = if kotlin::is_kotlin(name) {
+        project_formatter::kotlin_by_ktlint(path)
+    } else if swift::is_swift(name) {
+        swift::by_swift_format(path)
+    } else {
+        Ok(())
+    };
+    Some(owned.map_or_else(
+        |owner| owner.to_string(),
+        |()| format!("needs {needed}, which is not installed ({install})"),
+    ))
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
@@ -373,24 +385,20 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-const NO_RESULT: &str = "the formatter returned no result";
-const IS_DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+use crate::skipped::DOCKERFILE as IS_DOCKERFILE;
 
 fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
-    left_alone: &str,
-    group: impl Fn(&Path) -> Option<K>,
+    group: impl Fn(&Path) -> Result<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
     let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
-    for (at, (path, _)) in files.iter().enumerate() {
-        let Some(group) = group(path) else {
-            results.push(crate::fmt::LeftAlone::because(left_alone));
-            continue;
-        };
-        groups.entry(group).or_default().push(at);
-        results.push(Err(anyhow::anyhow!(NO_RESULT)));
+    for (at, (path, text)) in files.iter().enumerate() {
+        results.push(group(path).map(|group| {
+            groups.entry(group).or_default().push(at);
+            (*text).to_owned()
+        }));
     }
     for (group, members) in groups {
         let format = |files: &[(&Path, &str)]| format(files, group);
@@ -445,12 +453,13 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 5] = [
+pub(crate) const BATCHED: [Formatter; 6] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
     Formatter::Terraform,
     Formatter::Buf,
+    Formatter::Dart,
 ];
 
 pub(crate) fn format_all(
@@ -461,9 +470,11 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         Formatter::Terraform => Ok(terraform::format_all(files)),
         Formatter::Buf => Ok(proto::format_all(files)),
+        Formatter::Dart => Ok(dart::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -521,7 +532,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if links::is_markdown(name) {
         return Some(Linter::Lychee);
     }
-    if cfamily::is_c_family(name) {
+    if cfamily::is_c_family(name) && !cfamily::is_include_fragment(name) {
         return Some(Linter::ClangTidy);
     }
     if java::is_java(name) {
@@ -575,13 +586,14 @@ pub(crate) struct LintOptions {
 pub(crate) fn in_scope(
     root: &Path,
     files: Vec<PathBuf>,
+    formats: bool,
     stdin: Option<&str>,
 ) -> Result<Vec<PathBuf>> {
     if files
         .iter()
         .any(|file| linter(file) == Some(Linter::Sqruff))
     {
-        sql::in_scope(root, files, stdin)
+        sql::in_scope(root, files, formats, stdin)
     } else {
         Ok(files)
     }
@@ -592,7 +604,12 @@ pub(crate) fn in_scope(
     clippy::unnecessary_wraps,
     reason = "the signature is the one of the build with SQL"
 )]
-pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>, _: Option<&str>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(
+    _: &Path,
+    files: Vec<PathBuf>,
+    _: bool,
+    _: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
@@ -767,13 +784,6 @@ fn note(text: String) {
 
 fn take_lint_notes() -> BTreeSet<String> {
     std::mem::take(&mut *LINT_NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes()
-        .into_iter()
-        .chain(swift::take_notes())
-        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -1154,7 +1164,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec(), None)?;
+    let files = &in_scope(root, files.to_vec(), false, None)?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
@@ -1366,12 +1376,6 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
             .filter_entry(|entry| entry.file_name() != ".git");
     })
 }
-
-pub(crate) const TOLD_IN_A_NOTE: [&str; 3] = [
-    java::BY_ANOTHER_TOOL,
-    kotlin::BY_KTFMT,
-    swift::BY_SWIFTFORMAT,
-];
 
 pub(crate) fn walk_lintable(
     roots: &[PathBuf],

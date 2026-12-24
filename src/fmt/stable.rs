@@ -160,7 +160,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never | Settled::Left(_) | Settled::LeftAlone(_)) => None,
+            Ok(Settled::Never | Settled::LeftAlone(_) | Settled::Left(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)

@@ -42,6 +42,7 @@ impl Project {
             .env("GOMODCACHE", self.cache.path().join("go"))
             .env("CARGO_HOME", self.cache.path().join("cargo"))
             .env_remove("CARGO_TARGET_DIR")
+            .env_remove("RUSTC_WRAPPER")
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap()
@@ -563,6 +564,32 @@ fn a_pipeline_remembers_a_clean_run_and_none_that_waits_in_any_format() {
         let output = project.rasp(&["run", "lint"]);
         let text = String::from_utf8_lossy(&output.stdout);
         assert_eq!(text.contains("(1 cached)"), remembered, "{text}");
+    }
+}
+
+#[test]
+fn broken_sql_is_a_finding_and_another_dialect_fails_the_lint() {
+    let project = Project::new(&[
+        ("open.sql", "SELECT ARRAY[1, 2 FROM b;\n"),
+        ("tag.sql", "SELECT (a FROM b; -- {{ note }}\n"),
+        ("other.sql", "CREATE TABLE a (b int) FROBNICATE zz;\n"),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&[]);
+        assert_eq!(
+            ran.rules,
+            pairs(&[("open.sql", "sqruff/????"), ("tag.sql", "sqruff/????")]),
+            "{}",
+            ran.text
+        );
+        assert!(
+            ran.text.contains(
+                "sqruff could not lint other.sql: it could not be parsed as ansi SQL at line 1"
+            ),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
     }
 }
 
@@ -1731,6 +1758,85 @@ fn settings_of_the_cargo_terminal_change_no_answer() {
     let ran = project.lint(&["src/b.rs"]);
     assert_eq!(ran.skipped, [], "{}", ran.text);
     assert_eq!(ran.code, Some(0), "{}", ran.text);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_compiler_wrapper_that_repeats_how_clippy_ended_changes_no_answer() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (ending, code) in [("(exit status: 1)", 1), ("(signal: 9, SIGKILL: kill)", 2)] {
+        let project = Project::new(&[
+            ("Cargo.toml", &package("one")),
+            (
+                ".cargo/config.toml",
+                "[build]\nrustc-wrapper = \"./wrap.sh\"\n",
+            ),
+            (
+                "wrap.sh",
+                &format!(
+                    "#!/bin/sh\n\"$@\" && exit 0\necho \"error: process didn't exit successfully: \\`$*\\` {ending}\" >&2\nexit 1\n"
+                ),
+            ),
+            (
+                "src/lib.rs",
+                "#![deny(clippy::approx_constant)]\npub fn f() -> f64 {\n    3.14\n}\n",
+            ),
+        ]);
+        std::fs::set_permissions(
+            project.root.join("wrap.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let ran = project.lint(&["src"]);
+        assert_eq!(
+            ran.rules,
+            pairs(&[("src/lib.rs", "clippy/approx_constant")]),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.failed.len(), code - 1, "{}", ran.text);
+        assert_eq!(ran.code, i32::try_from(code).ok(), "{}", ran.text);
+    }
+}
+
+#[test]
+fn a_macro_that_ends_clippy_without_an_error_is_never_hidden_by_another_finding() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"m\"]\nresolver = \"2\"\n",
+        ),
+        ("a/Cargo.toml", &package("a")),
+        (
+            "a/src/lib.rs",
+            "#![deny(clippy::approx_constant)]\npub fn f() -> f64 {\n    3.14\n}\n",
+        ),
+        (
+            "b/Cargo.toml",
+            &format!(
+                "{}[dependencies]\nm = {{ path = \"../m\" }}\n",
+                package("b")
+            ),
+        ),
+        (
+            "b/src/lib.rs",
+            "pub fn g() -> u32 {\n    2\n}\n#[cfg(test)]\nmod tests {\n    m::schema!();\n    #[test]\n    fn t() {\n        assert!(3.14 > super::g().into());\n    }\n}\n",
+        ),
+        (
+            "m/Cargo.toml",
+            &format!("{}[lib]\nproc-macro = true\n", package("m")),
+        ),
+        (
+            "m/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn schema(_: TokenStream) -> TokenStream {\n    std::process::exit(1)\n}\n",
+        ),
+    ]);
+    for _ in 0..2 {
+        let ran = project.lint(&[]);
+        assert_eq!(ran.failed.len(), 1, "{}", ran.text);
+        assert_eq!(ran.code, Some(2), "{}", ran.text);
+    }
 }
 
 #[test]

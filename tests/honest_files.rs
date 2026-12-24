@@ -55,7 +55,8 @@ impl Project {
             .args(args)
             .current_dir(self.root())
             .env("RASP_CACHE_DIR", self.cache.path())
-            .env_remove("GITHUB_ACTIONS");
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("CI");
         command
     }
 
@@ -86,51 +87,53 @@ const BROKEN_SQL: [(&str, &str); 4] = [
 ];
 
 #[test]
-fn sql_that_cannot_be_parsed_is_never_called_formatted() {
-    for config in [&b"[sqruff]\n"[..], b"[sqruff]\ndialect = postgres\n"] {
-        let files: Vec<(&str, &[u8])> = BROKEN_SQL
-            .iter()
-            .map(|(name, text)| (*name, text.as_bytes()))
-            .chain([(".sqruff", config)])
-            .collect();
-        let project = Project::new(&files);
-        for _ in 0..2 {
-            let ran = project.rasp(&["fmt", "--check"]);
-            assert_eq!(ran.code, Some(2), "{}", ran.both());
-            for (name, _) in BROKEN_SQL {
-                assert!(
-                    ran.stdout.lines().any(|line| {
-                        line.starts_with(&format!("failed {name}"))
-                            && line.contains("could not be parsed at line ")
-                    }),
-                    "{name}: {}",
-                    ran.both()
-                );
-            }
-            assert!(
-                ran.stdout.contains("4 files could not be formatted"),
-                "{}",
-                ran.stdout
-            );
-        }
-        let json = project
-            .rasp(&["fmt", "--check", "--output-format", "json"])
-            .json();
-        assert_eq!(json[0]["code"], "failed-to-format", "{json}");
-        let ran = project.rasp(&["fmt"]);
-        assert!(ran.stdout.contains("4 files skipped"), "{}", ran.both());
-        for (name, text) in BROKEN_SQL {
-            assert!(
-                ran.stderr.contains(&format!("warning: {name} could not")),
-                "{name}: {}",
-                ran.both()
-            );
-            assert_eq!(
-                std::fs::read(project.root().join(name)).unwrap(),
-                text.as_bytes()
-            );
-        }
+fn sql_that_cannot_be_parsed_fails_the_check_and_is_named_by_fmt() {
+    let files: Vec<(&str, &[u8])> = BROKEN_SQL
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .chain([(".sqruff", &b"[sqruff]\ndialect = postgres\n"[..])])
+        .collect();
+    let project = Project::new(&files);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    for (name, _) in BROKEN_SQL {
+        assert!(
+            ran.stdout.lines().any(|line| {
+                line.starts_with(&format!("failed {name}")) && line.contains("could not be parsed")
+            }),
+            "{name}: {}",
+            ran.both()
+        );
     }
+    let ran = project.rasp(&["fmt"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(ran.stdout.contains("4 files skipped"), "{}", ran.both());
+    assert!(!ran.stdout.contains('\u{2713}'), "{}", ran.both());
+    for (name, text) in BROKEN_SQL {
+        assert_eq!(
+            std::fs::read(project.root().join(name)).unwrap(),
+            text.as_bytes()
+        );
+    }
+}
+
+#[test]
+fn sql_with_an_unclosed_bracket_fails_without_a_dialect_too() {
+    let project = Project::new(&[("bad.sql", b"select from where ((;\n")]);
+    let ran = project.rasp(&["fmt", "--check", "--output-format", "json"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(
+        ran.json()["diagnostics"][0]["code"],
+        "failed-to-format",
+        "{}",
+        ran.stdout
+    );
+    assert!(
+        ran.stderr
+            .contains("error: bad.sql: the file could not be parsed: "),
+        "{}",
+        ran.stderr
+    );
 }
 
 #[test]
@@ -144,18 +147,28 @@ fn a_byte_order_mark_does_not_keep_sql_from_being_formatted() {
 }
 
 #[test]
-fn sql_of_another_dialect_is_named_until_the_dialect_is_set() {
+fn sql_of_another_dialect_is_named_and_fails_only_the_check() {
     let text =
         b"CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n";
     let project = Project::new(&[("pg.sql", text), ("good.sql", b"SELECT a FROM b;\n")]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.stdout
-            .contains("pg.sql  the file could not be parsed as ansi SQL at line 1"),
-        "{}",
-        ran.stdout
-    );
+    for _ in 0..2 {
+        let ran = project.rasp(&["fmt"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        assert!(
+            ran.stderr
+                .contains("warning: pg.sql could not be parsed as ansi SQL at line 1"),
+            "{}",
+            ran.stderr
+        );
+        assert!(ran.stdout.contains("1 file skipped"), "{}", ran.stdout);
+        let ran = project.rasp(&["fmt", "--check"]);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+    }
+    let json = project
+        .rasp(&["fmt", "--check", "--output-format", "json"])
+        .json();
+    assert_eq!(json["skipped"], serde_json::json!([]), "{json}");
+    assert_eq!(json["diagnostics"][0]["code"], "failed-to-format", "{json}");
     project.write(".sqruff", b"[sqruff]\ndialect = postgres\n");
     let ran = project.rasp(&["fmt"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -168,16 +181,28 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
         ("Dockerfile", b"FROM alpine:3\n"),
         ("package-lock.json", b"{}\n"),
     ]);
-    for (name, reason) in [
-        ("Dockerfile", "has no formatter in rasp"),
-        ("package-lock.json", "is left out by its name (lock file)"),
+    let ran = project.rasp(&["fmt", "--check", "Dockerfile"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(
+        ran.stdout.contains("rasp has no formatter for it"),
+        "{}",
+        ran.both()
+    );
+    for (args, reason) in [
+        (
+            ["fmt", "--check", "--ignore-unknown", "Dockerfile"].as_slice(),
+            "Dockerfile has no formatter in rasp",
+        ),
+        (
+            ["fmt", "--check", "package-lock.json"].as_slice(),
+            "package-lock.json is left out by its name (lock file)",
+        ),
     ] {
-        let ran = project.rasp(&["fmt", "--check", name]);
+        let ran = project.rasp(args);
         assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(
-            ran.stderr.contains(&format!(
-                "warning: {name} {reason}, so it was left unformatted"
-            )),
+            ran.stderr
+                .contains(&format!("warning: {reason}, so it was left unformatted")),
             "{}",
             ran.both()
         );
@@ -216,6 +241,27 @@ fn a_language_without_its_runtime_is_named_and_counted() {
         );
     }
     assert!(ran.stdout.contains("3 files skipped"), "{}", ran.both());
+}
+
+#[test]
+fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check() {
+    let project = Project::new(&[
+        (
+            "jt.sql",
+            b"SELECT jt.* FROM j, JSON_TABLE(js, '$.a[*]' COLUMNS (id FOR ORDINALITY)) AS jt;\n",
+        ),
+        (".sqruff", b"[sqruff]\ndialect = postgres\n"),
+    ]);
+    let ran = project.rasp(&["fmt"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(
+        ran.stderr
+            .contains("warning: jt.sql could not be parsed as postgres SQL at line 1"),
+        "{}",
+        ran.stderr
+    );
+    assert!(ran.stdout.contains("1 file skipped"), "{}", ran.stdout);
+    assert_eq!(project.rasp(&["fmt", "--check"]).code, Some(2));
 }
 
 #[test]
@@ -467,6 +513,124 @@ mod closed {
         assert_eq!(ran.code, Some(0), "{}", ran.both());
     }
 
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_closed_python_file_fails_lint_when_its_rule_is_not_selected() {
+        let project = Project::new(&[
+            ("a.py", b"a = 1\n"),
+            ("closed.py", b"b = 1\n"),
+            (
+                "closed.ipynb",
+                br#"{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}"#,
+            ),
+            ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+        ]);
+        let files = ["closed.py", "closed.ipynb"].map(|name| project.root().join(name));
+        std::os::unix::fs::symlink("gone.py", project.root().join("dangling.py")).unwrap();
+        std::os::unix::fs::symlink("a.py/gone.py", project.root().join("inside.py")).unwrap();
+        std::fs::create_dir_all(project.root().join("package")).unwrap();
+        std::os::unix::fs::symlink("package", project.root().join("plugin.py")).unwrap();
+        let before = project.rasp(&["lint"]);
+        if !files.iter().all(|file| close(file)) {
+            return;
+        }
+        let closed: Vec<Ran> = [
+            &["lint"][..],
+            &["lint", "--no-cache"],
+            &["lint", "--fix"],
+            &["lint", "--ignore", "E902"],
+            &["lint", "--output-format", "json"],
+            &["lint", "--output-format", "grouped"],
+            &["lint", "--exit-zero"],
+            &["lint", "--quiet"],
+            &["lint", "--statistics"],
+            &["lint", "--diff"],
+            &["lint", "--diff", "--exit-zero"],
+            &["lint", "--diff", "--quiet"],
+            &["lint", "--fix-only"],
+            &["lint", "--fix-only", "--exit-zero"],
+        ]
+        .iter()
+        .flat_map(|args| {
+            let alone = project.rasp(args);
+            if args.contains(&"--statistics") {
+                return vec![alone];
+            }
+            let script = project.root().join("script.sh");
+            std::fs::write(&script, "#!/bin/sh\ntrue\n").unwrap();
+            let beside_a_script = project.rasp(args);
+            std::fs::remove_file(script).unwrap();
+            vec![alone, beside_a_script]
+        })
+        .collect();
+        for file in &files {
+            open(file);
+        }
+        assert_eq!(before.code, Some(0), "{}", before.both());
+        for ran in closed {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.both().contains("closed.py"), "{}", ran.both());
+            assert!(ran.both().contains("closed.ipynb"), "{}", ran.both());
+            assert!(!ran.both().contains("cache key"), "{}", ran.both());
+            assert!(!ran.both().contains("no problems"), "{}", ran.both());
+        }
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_closed_python_file_behind_a_link_is_named_once() {
+        let project = Project::new(&[("real/a.py", b"a = 1\n"), ("real/closed.py", b"b = 1\n")]);
+        std::os::unix::fs::symlink("real", project.root().join("link")).unwrap();
+        std::os::unix::fs::symlink("real/a.py/gone.py", project.root().join("gone.py")).unwrap();
+        let file = project.root().join("real/closed.py");
+        if !close(&file) {
+            return;
+        }
+        let closed =
+            [&["lint", "link"][..], &["lint", "--add-noqa", "link"]].map(|args| project.rasp(args));
+        open(&file);
+        let opened = project.rasp(&["lint"]);
+        for closed in closed {
+            assert_eq!(closed.code, Some(2), "{}", closed.both());
+            let named = closed.both().matches("cannot read").count();
+            assert_eq!(named, 1, "{}", closed.both());
+        }
+        assert_eq!(opened.code, Some(1), "{}", opened.both());
+        assert!(opened.both().contains("gone.py"), "{}", opened.both());
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_python_fix_that_cannot_be_written_is_not_called_clean() {
+        let project = Project::new(&[
+            ("shut/a.py", b"import os\n"),
+            ("ruff.toml", b"[lint]\nselect = [\"F401\"]\n"),
+        ]);
+        let folder = project.root().join("shut");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::write(folder.join("probe"), "").is_ok() {
+            return;
+        }
+        let ran = [
+            &["lint", "--fix"][..],
+            &["lint", "--fix", "shut"],
+            &["lint", "--fix", "--exit-zero"],
+            &["lint", "--fix", "--statistics"],
+            &["lint", "--fix", "--output-format", "grouped"],
+            &["lint", "--fix-only"],
+            &["lint", "--fix-only", "--quiet"],
+            &["lint", "--add-noqa"],
+        ]
+        .map(|args| project.rasp(args));
+        open(&folder);
+        for ran in ran {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.both().contains("cannot write"), "{}", ran.both());
+            assert!(ran.both().contains("a.py"), "{}", ran.both());
+            assert!(!ran.both().contains("no problems"), "{}", ran.both());
+        }
+    }
+
     #[test]
     fn a_closed_folder_outside_the_run_does_not_fail_it() {
         let excludes = ["data", "data/**", "**/data"];
@@ -697,7 +861,7 @@ mod closed {
             "{}",
             text.both()
         );
-        assert_eq!(json.as_array().unwrap().len(), 1, "{json}");
+        assert_eq!(json["diagnostics"].as_array().unwrap().len(), 1, "{json}");
     }
 
     #[test]

@@ -50,6 +50,18 @@ const NO_TOOLCHAIN: [&str; 3] = [
 ];
 const BUILD_SCRIPT: &str = "failed to run custom build command for";
 const STOPPED: &str = "process didn't exit successfully: ";
+const REPEATED_BY_A_WRAPPER: &str = "error: process didn't exit successfully: ";
+const REPORTED_ERRORS: [&str; 2] = ["(exit status: 1)", "(exit code: 1)"];
+
+fn crashed(said: &str) -> bool {
+    said.lines().any(|line| {
+        let is_repeated = line.starts_with(REPEATED_BY_A_WRAPPER)
+            && REPORTED_ERRORS
+                .iter()
+                .any(|end| line.trim_end().ends_with(end));
+        line.contains(STOPPED) && !is_repeated
+    })
+}
 
 fn before_the_build(said: &str, online: bool) -> Option<Trouble> {
     let has = |signs: &[&str]| signs.iter().any(|sign| said.contains(sign));
@@ -111,7 +123,7 @@ pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Troub
     if let Some(reason) = build_script(&said) {
         return Some(Trouble::Failed(reason));
     }
-    (!has_error || said.contains(STOPPED)).then(|| Trouble::Failed(super::super::reason(output)))
+    (!has_error || crashed(&said)).then(|| Trouble::Failed(super::super::reason(output)))
 }
 
 pub(super) fn of_manifest(reason: &str) -> Trouble {
@@ -171,7 +183,7 @@ impl Trouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{Trouble, before_the_build, build_script};
+    use super::{Trouble, before_the_build, build_script, crashed};
 
     fn kind(said: &str) -> &'static str {
         match before_the_build(said, false) {
@@ -180,6 +192,46 @@ mod tests {
             Some(Trouble::NoToolchain) => "toolchain",
             Some(Trouble::NoBuild(super::NoBuild { why, .. })) => why,
             Some(Trouble::Failed(_)) | None => "failed",
+        }
+    }
+
+    #[test]
+    fn a_wrapper_that_repeats_exit_status_one_is_not_a_crash() {
+        for (said, wanted) in [
+            (
+                "error: process didn't exit successfully: `clippy-driver rustc src/lib.rs` (exit status: 1)\n",
+                false,
+            ),
+            (
+                "error: process didn't exit successfully: `clippy-driver.exe rustc src\\lib.rs` (exit code: 1)\r\n",
+                false,
+            ),
+            (
+                "error: could not compile `a` (lib) due to 1 previous error\n",
+                false,
+            ),
+            (
+                "Caused by:\n  process didn't exit successfully: `clippy-driver rustc src/lib.rs` (signal: 9, SIGKILL: kill)\n",
+                true,
+            ),
+            (
+                "error: process didn't exit successfully: `clippy-driver rustc src/lib.rs` (exit status: 101)\n",
+                true,
+            ),
+            (
+                "error: could not compile `b` (lib test)\n\nCaused by:\n  process didn't exit successfully: `clippy-driver rustc src/lib.rs` (exit status: 1)\n",
+                true,
+            ),
+            (
+                "Caused by:\n  process didn't exit successfully: `clippy-driver /a (exit status: 1)\n/b` (signal: 9, SIGKILL: kill)\n",
+                true,
+            ),
+            (
+                "error: process didn't exit successfully: `a` (exit status: 1)\n  process didn't exit successfully: `b` (exit code: 0xc0000005, STATUS_ACCESS_VIOLATION)\n",
+                true,
+            ),
+        ] {
+            assert_eq!(crashed(said), wanted, "{said}");
         }
     }
 

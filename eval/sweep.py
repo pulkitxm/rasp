@@ -578,6 +578,8 @@ def unformattable(name, result, root=None):
     stdout = run.ANSI.sub("", result["stdout"])
     stderr = run.ANSI.sub("", result["stderr"])
     data = parse_json(stdout)
+    if isinstance(data, dict):
+        data = data.get("diagnostics")
     if isinstance(data, list) and data:
         codes = {item.get("code") for item in data if isinstance(item, dict)}
         if not codes & PER_FILE_CODES:
