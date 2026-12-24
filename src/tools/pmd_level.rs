@@ -36,9 +36,7 @@ impl Level {
     }
 
     pub(crate) fn for_old_name(self, problem: &Problem, text: &str) -> Option<Self> {
-        let (line, column) = problem
-            .place
-            .filter(|_| problem.reason.starts_with("Encountered "))?;
+        let (line, column) = problem.place.filter(|_| problem.may_be_an_old_name())?;
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         let mut before: Vec<&str> = lines.by_ref().take(line.checked_sub(1)?).collect();
@@ -89,6 +87,10 @@ impl Problem {
             place: number(1).zip(number(2)),
             reason: part(3).unwrap_or(first).to_owned(),
         }
+    }
+
+    pub(crate) fn may_be_an_old_name(&self) -> bool {
+        self.reason.starts_with("Encountered ")
     }
 
     pub(crate) fn only_needs_newer_java(&self) -> bool {

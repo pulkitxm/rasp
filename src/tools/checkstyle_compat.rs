@@ -64,9 +64,9 @@ pub(crate) fn adapt(
 fn in_english(text: &str) -> String {
     elements(text)
         .and_then(|all| {
-            let language = all
-                .iter()
-                .find(|item| !item.module && item.name == "localeLanguage")?;
+            let language = all.iter().find(|item| {
+                !item.module && item.name == "localeLanguage" && item.parent == Some(0)
+            })?;
             blanked(text, language.start, language.end)
         })
         .unwrap_or_else(|| text.to_owned())

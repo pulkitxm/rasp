@@ -346,6 +346,10 @@ fn pmd_checks_valid_java_of_every_level() {
         dir.path(),
         &[
             ("Record.java", record),
+            (
+                "Slip.java",
+                "class Slip {\n    <T> void a() { record L<T>(T t) {} }\n    void f(Object record) {\n        use(record x);\n    }\n}\n",
+            ),
             ("Statement.java", statement),
             ("Array.java", array),
             ("lf/Old.java", FIELD),
@@ -386,12 +390,16 @@ fn pmd_checks_valid_java_of_every_level() {
         );
     }
     let unchecked = run.unchecked();
-    assert_eq!(unchecked.len(), 2, "{}", run.report);
+    assert_eq!(unchecked.len(), 3, "{}", run.report);
     assert_eq!(
         unchecked[0],
         "pmd could not lint Bad.java: 2:13: Encountered \";\"."
     );
     assert!(unchecked[1].starts_with("pmd could not lint Quote.java: "));
+    assert!(
+        unchecked[2].starts_with("pmd could not lint Slip.java: 4:20: "),
+        "{unchecked:?}"
+    );
     let bad = run.found("Bad.java");
     assert_eq!(
         bad,

@@ -960,7 +960,9 @@ fn take(
         }
         let first = earlier
             .iter()
-            .find(|(known, _)| problem.only_needs_newer_java() && *known == path)
+            .find(|(known, first)| {
+                *known == path && (first.may_be_an_old_name() || problem.only_needs_newer_java())
+            })
             .map_or(&problem, |(_, first)| first);
         leave_unfinished(linted, path.clone(), first);
     }
