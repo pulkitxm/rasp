@@ -30,11 +30,14 @@ fn summary(text: &str) -> String {
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
+    let placed = lines
+        .iter()
+        .find(|line| !is_noise(line))
+        .is_some_and(|line| line.contains(": error: "));
     let error = lines
         .iter()
-        .position(|line| {
-            starts_with(line, "error:") || starts_with(line, "error[") || line.contains(": error: ")
-        })
+        .position(|line| starts_with(line, "error:") || starts_with(line, "error["))
+        .filter(|_| !placed)
         .unwrap_or(0);
     let mut told = lines
         .iter()
@@ -111,8 +114,19 @@ mod tests {
             "Error[] e = ;",
             "error: for (;;) { int x = ; }",
         ] {
-            assert_eq!(summary(&format!("{reason}\n    {source}\n    ^\n")), reason);
+            let told = format!("{reason}\n    {source}\n    ^\n");
+            assert_eq!(summary(&told), reason);
+            assert_eq!(
+                summary(&format!("Picked up JAVA_TOOL_OPTIONS: -Xmx1g\n{told}")),
+                reason
+            );
         }
+        assert_eq!(
+            summary(
+                "Could not format because the source could not be parsed:\n\nline 2, column 27 of d.dart: Expected to find ')'.\n2 | print('x: error: boom' ;;;)\n"
+            ),
+            "Could not format because the source could not be parsed: line 2, column 27 of d.dart: Expected to find ')'."
+        );
     }
 
     #[test]
