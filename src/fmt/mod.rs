@@ -851,6 +851,9 @@ pub(crate) fn run(
         outcomes.extend(on_large_stacks(|| {
             settings
                 .par_iter()
+                .for_each(|(path, _, kind)| drop(resolver.resolve(path, kind.group())));
+            settings
+                .par_iter()
                 .filter_map(format_one)
                 .collect::<Outcomes>()
         })?);

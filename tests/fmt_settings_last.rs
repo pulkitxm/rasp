@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
-const LOOSE: &str = "{ \"semi\":false }\n";
-const TIDY: &str = "{ \"semi\": false }\n";
+const LOOSE: &str = "{ \"semi\":false, \"useTabs\":true }\n";
+const TIDY: &str = "{ \"semi\": false, \"useTabs\": true }\n";
 
 fn fmt(root: &Path, variables: &[(&str, &Path)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -33,6 +33,7 @@ fn every_file_gets_its_settings_while_they_are_formatted_too() {
     for folder in &folders {
         std::fs::create_dir_all(folder).unwrap();
         std::fs::write(folder.join(".prettierrc"), LOOSE).unwrap();
+        std::fs::write(folder.join("package.json"), "{\n  \"name\": \"a\"\n}\n").unwrap();
         for name in ["a.ts", "z.ts"] {
             std::fs::write(folder.join(name), "let one = 1;\n").unwrap();
         }
@@ -42,6 +43,7 @@ fn every_file_gets_its_settings_while_they_are_formatted_too() {
     for folder in &folders {
         for (name, expected) in [
             (".prettierrc", TIDY),
+            ("package.json", "{\n\t\"name\": \"a\"\n}\n"),
             ("a.ts", "let one = 1\n"),
             ("z.ts", "let one = 1\n"),
         ] {
