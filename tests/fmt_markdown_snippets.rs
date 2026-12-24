@@ -29,6 +29,8 @@ fn a_code_block_with_an_include_line_stays_as_written() {
         "```html\n--8<-- \"a.html\"\n--8<-- \"b.html\"\n```\n",
         "```html\n--8<--\na.html\nb.html\n--8<--\n```\n",
         "```vue\n--8<-- \"a.vue\"\n--8<-- \"b.vue\"\n```\n",
+        "=== \"a\"\n\n    ```python title=\"a.py\"\n    --8<-- \"a.py\"\n    ```\n\n=== \"b\"\n\n    ~~~~py\n    --8<-- \"b.py\"\n    ~~~~\n",
+        "!!! note\n    ```python\n    --8<-- \"a.py\"\n    ```\n",
     ] {
         assert_eq!(formatted(source), source, "{source:?}");
     }
@@ -46,6 +48,10 @@ fn other_code_blocks_are_still_formatted() {
             "```python\n# --8<-- [start:a]\nx = 1\n# --8<-- [end:a]\n```\n",
         ),
         (
+            "=== \"a\"\n\n    ```python\n    --8<-- \"a.py\"\n    ```\n\n    ```python\n    x=1\n    ```\n",
+            "=== \"a\"\n\n    ```python\n    --8<-- \"a.py\"\n    ```\n\n    ```python\n    x = 1\n    ```\n",
+        ),
+        (
             "```python\nx=y\nz--8<--w\n```\n",
             "```python\nx = y\nz - -8 < --w\n```\n",
         ),
@@ -53,4 +59,31 @@ fn other_code_blocks_are_still_formatted() {
     ] {
         assert_eq!(formatted(source), expected, "{source:?}");
     }
+}
+
+#[test]
+fn an_include_line_is_found_anywhere_in_the_page() {
+    for source in [
+        "```py\nx=1\n--8<-- \"docs/src/app.py:setup\"\n```\n",
+        "```python\nif x:\n    ---8<--- 'app.py'\n```\n",
+        "<div>\n```python\nx=1\n```\n</div>\n\n```python\n--8<-- \"app.py\"\n```\n",
+    ] {
+        assert_eq!(formatted(source), source, "{source:?}");
+    }
+}
+
+#[test]
+fn blocks_of_other_languages_with_an_include_line_stay_as_written() {
+    for language in ["yaml", "html", "css", "json", "js", "markdown"] {
+        let source = format!("```{language}\n--8<--\ndocs/a.txt\ndocs/b.txt\n--8<--\n```\n");
+        assert_eq!(formatted(&source), source, "{language}");
+    }
+}
+
+#[test]
+fn a_comparison_next_to_an_include_line_is_still_formatted() {
+    assert_eq!(
+        formatted("```python\n--8<-- \"app.py\"\n```\n\n```python\ny=x--8<-1\n```\n"),
+        "```python\n--8<-- \"app.py\"\n```\n\n```python\ny = x - -8 < -1\n```\n"
+    );
 }
