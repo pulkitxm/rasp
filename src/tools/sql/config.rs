@@ -132,9 +132,7 @@ pub(super) fn without_a_dialect(settings: Settings, may_be_wrong: bool) -> Setti
 }
 
 pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -> Settings {
-    if let Some(shown) = signs.shown {
-        settings = noted(settings, SHOWN, Value::String(shown.as_ref().into()));
-    }
+    settings = with_shown(settings, signs.shown);
     let found = [
         (
             NO_HASH_COMMENTS,
@@ -153,6 +151,13 @@ pub(super) fn with_signs(mut settings: Settings, signs: &Signs, used_for: Use) -
         }
     }
     settings
+}
+
+pub(super) fn with_shown(settings: Settings, shown: Option<DialectKind>) -> Settings {
+    match shown {
+        Some(shown) => noted(settings, SHOWN, Value::String(shown.as_ref().into())),
+        None => settings,
+    }
 }
 
 fn marked(settings: Settings, mark: &str, value: bool) -> Settings {

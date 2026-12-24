@@ -117,6 +117,6 @@ pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
     } else {
         return false;
     };
-    let other = Setup::plain(other, false);
+    let other = Setup::plain(other, false, None);
     other.is_some_and(|other| other.parses(Path::new("other.sql"), tree.raw()))
 }

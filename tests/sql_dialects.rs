@@ -3459,11 +3459,10 @@ fn a_string_behind_a_hash_keeps_its_blanks() {
 
 #[test]
 fn a_hash_in_a_project_of_postgres_is_a_comment_in_no_dialect() {
-    let dir = project(&[(
-        "postgres/a.sql",
-        "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n",
-    )]);
-    assert_eq!(unread(dir.path()).len(), 1);
+    let hash = "SELECT a # b, c\nFROM t;\n";
+    let backtick = "SELECT `a` FROM t;\nSELECT a # b, c\nFROM t;\n";
+    let dir = project(&[("postgres/a.sql", hash), ("postgres/b.sql", backtick)]);
+    assert_eq!(unread(dir.path()).len(), 2);
 }
 
 #[test]
