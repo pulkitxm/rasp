@@ -114,16 +114,16 @@ Measured the cache in 3ms`;
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ktlint, mago, rustfmt, <code>dart format</code> and
+    cores: ktlint, mago, rustfmt, terraform, <code>dart format</code> and
     google-java-format start once for a batch of files, not once for each. When
     a batch runs past a <a href="/docs/configuration/#limits">limit</a>, its
     files are tried again alone or in smaller batches, so the others keep their
     result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
-    with <code>-XX:+UseSerialGC</code>, <code>-Xss4m</code> and, except for
-    ktlint runs of more than 100 files, <code>-XX:TieredStopAtLevel=1</code>.
-    Options you set in <code>JAVA_TOOL_OPTIONS</code>,{" "}
-    <code>JDK_JAVA_OPTIONS</code> or <code>_JAVA_OPTIONS</code> win.
+    with <code>-XX:+UseSerialGC</code> and, except for ktlint runs of more than
+    100 files, <code>-XX:TieredStopAtLevel=1</code>. Options you set in{" "}
+    <code>JAVA_TOOL_OPTIONS</code>, <code>JDK_JAVA_OPTIONS</code> or{" "}
+    <code>_JAVA_OPTIONS</code> win.
   </p>
   <p>
     ShellCheck reads every script that another one sources again, so rasp hands
