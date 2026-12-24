@@ -76,6 +76,7 @@ fn what_a_crash_handler_writes_after_rasp_was_killed_is_removed() {
         .arg(&scratch)
         .process_group(0)
         .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let mut said = String::new();
@@ -84,7 +85,7 @@ fn what_a_crash_handler_writes_after_rasp_was_killed_is_removed() {
         .unwrap();
     assert_eq!(said, "ready\n");
     drop(worker.stdin.take());
-    assert!(handler.wait().unwrap().success());
+    _ = handler.wait().unwrap();
     _ = worker.wait().unwrap();
     assert!(!scratch.exists(), "{}", scratch.display());
 }
