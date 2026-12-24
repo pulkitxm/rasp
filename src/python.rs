@@ -18,7 +18,9 @@ use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::Ranged;
-use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{
+    ResolvedFile, Resolver, match_any_exclusion, match_exclusion, project_files_in_path,
+};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::cache::{Computed, ResultCache};
@@ -552,7 +554,16 @@ pub(crate) fn blocks_of(
         .pop()
     } else {
         discover(&args, overrides, |_, resolver| {
-            Some(resolver.resolve(&path).formatter.clone())
+            let settings = resolver.resolve(&path);
+            let is_excluded = settings.file_resolver.force_exclude
+                && match_any_exclusion(
+                    &path,
+                    &settings.file_resolver,
+                    None,
+                    Some(&settings.formatter.exclude),
+                )
+                .is_some();
+            (!is_excluded).then(|| settings.formatter.clone())
         })?
     };
     Ok(Blocks(

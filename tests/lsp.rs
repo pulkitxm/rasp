@@ -1207,3 +1207,55 @@ fn many_findings_on_one_long_line_have_exact_places() {
         .count();
     assert_eq!(words, 3002, "{} findings", found.len());
 }
+
+#[test]
+fn python_is_formatted_like_the_command_line_whatever_the_file_is_called() {
+    let script = "#!/usr/bin/env python3\nx  = 1\n";
+    let dir = project(&[("a.pyw", script), ("tool", script)]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in ["a.pyw", "tool"] {
+        let path = dir.path().join(name);
+        client.open(&path, script);
+        let edits = client.format(&path).unwrap();
+        assert_eq!(apply_lines(script, &edits), script.replace("  =", " ="));
+    }
+}
+
+#[test]
+fn a_formatted_notebook_keeps_its_layout() {
+    let text = "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{},\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"x = 1\"]}]}";
+    let dir = project(&[("a.ipynb", text)]);
+    let path = dir.path().join("a.ipynb");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_eq!(client.format(&path), Ok(json!([])));
+}
+
+#[test]
+fn python_blocks_that_ruff_excludes_are_left_alone_before_the_file_is_saved() {
+    let text = "```python\nf( 'a' )\n```\n";
+    let ruff = "force-exclude = true\nextend-exclude = [\"docs\"]\n";
+    let dir = project(&[("ruff.toml", ruff), ("docs/a.md", text)]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    for name in ["docs/a.md", "docs/unsaved.md"] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        assert_eq!(client.format(&path), Ok(json!([])), "{name}");
+    }
+}
+
+#[test]
+fn a_folder_added_later_gets_findings() {
+    let text = "import os\n";
+    let dir = project(&[("build/app/x.py", text), ("other/a.py", "")]);
+    let path = dir.path().join("build/app/x.py");
+    let mut client = Client::start(&dir.path().join("other"), &json!({}));
+    client.open(&path, text);
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let added = json!([{ "uri": uri(&dir.path().join("build/app")), "name": "app" }]);
+    client.tell(
+        "workspace/didChangeWorkspaceFolders",
+        &json!({ "event": { "added": added, "removed": [] } }),
+    );
+    assert_eq!(rules(&client.published(&path, 1)), ["ruff/F401"]);
+}

@@ -641,6 +641,11 @@ impl Server {
                 .filter_map(|folder| file_path(&folder.uri))
                 .collect()
         };
+        let is_inside = |folders: &[PathBuf], document: &Document| {
+            folders
+                .iter()
+                .any(|folder| document.path.starts_with(folder))
+        };
         let removed = paths(params.event.removed);
         self.folders.retain(|folder| !removed.contains(folder));
         self.folders.extend(paths(params.event.added));
@@ -649,17 +654,15 @@ impl Server {
             .iter()
             .map(|(uri, document)| (uri.clone(), self.folder_of(&document.path)))
             .filter(|(uri, folder)| {
-                self.documents
-                    .get(uri)
-                    .is_some_and(|document| document.folder != *folder)
+                self.documents.get(uri).is_some_and(|document| {
+                    document.folder != *folder
+                        || document.is_inside != is_inside(&self.folders, document)
+                })
             })
             .collect();
         for (uri, folder) in moved {
             if let Some(document) = self.documents.get_mut(&uri) {
-                document.is_inside = self
-                    .folders
-                    .iter()
-                    .any(|open| document.path.starts_with(open));
+                document.is_inside = is_inside(&self.folders, document);
                 document.folder = folder;
                 document.refresh();
             }
@@ -941,7 +944,7 @@ impl Server {
         }
         let name = document.path.to_string_lossy().replace('\\', "/");
         let file = name.rsplit('/').next().unwrap_or(&name);
-        let is_python = crate::python::is_python(&document.path);
+        let is_python = crate::cli::formats_as_python(&document.path);
         let is_slow = crate::tools::needs_toolchain(file)
             || matches!(
                 crate::fmt::Kind::detect(file),

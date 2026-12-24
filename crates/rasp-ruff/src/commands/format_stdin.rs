@@ -125,12 +125,7 @@ fn format_source_code(
         Ok(Some(source_kind)) => source_kind,
         Ok(None) => {
             if mode.is_write() {
-                stdout()
-                    .lock()
-                    .write_all(source_code.as_bytes())
-                    .map_err(|err| {
-                        FormatCommandError::Write(path.map(Path::to_path_buf), SourceError::Io(err))
-                    })?;
+                echo(&source_code, path)?;
             }
             return Ok(FormatResult::Unchanged);
         }
@@ -165,13 +160,17 @@ fn format_source_code(
         FormattedSource::Unchanged => {
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
-                let mut writer = stdout().lock();
-                source_kind
-                    .write(&mut writer)
-                    .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
+                echo(&source_code, path)?;
             }
         }
     }
 
     Ok(FormatResult::from(formatted))
+}
+
+fn echo(source_code: &str, path: Option<&Path>) -> Result<(), FormatCommandError> {
+    stdout()
+        .lock()
+        .write_all(source_code.as_bytes())
+        .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), SourceError::Io(err)))
 }

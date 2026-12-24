@@ -2151,8 +2151,14 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
+pub(crate) fn formats_as_python(path: &Path) -> bool {
+    python::is_python(path)
+        || cfg!(feature = "python")
+            && (python::is_named(path, python::Mode::Format) || python_script(path))
+}
+
 fn python_script(path: &Path) -> bool {
-    if path.extension().is_some() {
+    if path.extension().is_some() || !path.is_file() {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else {
@@ -2318,7 +2324,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| python::is_python(path))
+        .filter(|path| formats_as_python(path))
     {
         rest.insert(0, path.as_os_str().to_owned());
         rest.insert(0, "--stdin-filename".into());
@@ -2660,7 +2666,7 @@ fn native_report(
     if let Some(path) = flags
         .stdin_filepath
         .as_ref()
-        .filter(|path| !python::is_python(path))
+        .filter(|path| !formats_as_python(path))
     {
         let resolver = resolver.with_blocks(blocks);
         return format_stdin(flags, &resolver, &prepared.root, path, range, level)
@@ -2703,7 +2709,7 @@ fn format_stdin(
         if level >= LogLevel::Warn {
             writeln!(
                 std::io::stderr().lock(),
-                "warning: {} is not UTF-8 text, so it was left unformatted",
+                "warning: {} could not be read as UTF-8 text, so it was left unformatted",
                 path.display()
             )?;
         }

@@ -10,7 +10,7 @@ type Key = fn(&str) -> String;
 type Pair = (Range<usize>, Range<usize>);
 
 const LONGEST_GAP: usize = 256;
-const SURE: usize = 12;
+const SURE: [usize; 2] = [12, 4];
 
 const REFUSED: &str = "needs more than the chosen lines to be formatted";
 
@@ -48,7 +48,9 @@ pub(super) fn chosen(
         (without_space, false),
         (as_written, false),
     ];
-    let aligned = std::iter::once_with(|| aligned(text, formatted, span)).flatten();
+    let aligned = SURE
+        .into_iter()
+        .filter_map(|sure| aligned(text, formatted, span, sure));
     let compared = ways
         .into_iter()
         .filter_map(|(key, is_paired)| splice(text, formatted, span, key, is_paired));
@@ -87,7 +89,8 @@ impl Letters {
         let mut bytes = Vec::with_capacity(text.len());
         let mut ends = Vec::new();
         for line in text.split_inclusive('\n') {
-            bytes.extend(line.split_whitespace().flat_map(str::bytes));
+            let letters = line.split_whitespace().flat_map(str::bytes);
+            bytes.extend(letters.map(|byte| if byte == b'\'' { b'"' } else { byte }));
             ends.push(bytes.len());
         }
         Self { bytes, ends }
@@ -115,12 +118,17 @@ impl Letters {
     }
 }
 
-fn gap(old: &Letters, new: &Letters, (at, to): (usize, usize)) -> Option<(usize, usize)> {
+fn gap(
+    old: &Letters,
+    new: &Letters,
+    (at, to): (usize, usize),
+    sure: usize,
+) -> Option<(usize, usize)> {
     let is_same = |skipped: usize, added: usize| {
         let start = at + skipped;
         let line = old.lines_up_to(start);
         let left = old.ends.get(line).map_or(0, |end| end - start);
-        let length = SURE.min(left);
+        let length = sure.min(left);
         let (Some(before), Some(after)) = (old.bytes.get(start..), new.bytes.get(to + added..))
         else {
             return false;
@@ -134,7 +142,7 @@ fn gap(old: &Letters, new: &Letters, (at, to): (usize, usize)) -> Option<(usize,
     })
 }
 
-fn aligned(text: &str, formatted: &str, span: Span) -> Option<String> {
+fn aligned(text: &str, formatted: &str, span: Span, sure: usize) -> Option<String> {
     let (first, last) = span.lines(text);
     let (old, new) = (Letters::of(text), Letters::of(formatted));
     let mut pairs: Vec<Pair> = Vec::new();
@@ -173,7 +181,7 @@ fn aligned(text: &str, formatted: &str, span: Span) -> Option<String> {
         if at == old.bytes.len() && to == new.bytes.len() {
             break;
         }
-        let (skipped, added) = gap(&old, &new, (at, to))?;
+        let (skipped, added) = gap(&old, &new, (at, to), sure)?;
         if let (Some(before), Some(after)) = (
             old.last_end(&(at..at + skipped)),
             new.last_end(&(to..to + added)),
@@ -288,7 +296,7 @@ mod tests {
     fn one_line_of_many_changes_alone() {
         let old: String = "f(){a}\n".repeat(5) + "\n\n" + &"f(){a}\n".repeat(5);
         let new = "f() {\n  a;\n}\n".repeat(5) + "\n" + &"f() {\n  a;\n}\n".repeat(5);
-        let one = aligned(&old, &new, Span::Lines(3, 3)).unwrap();
+        let one = aligned(&old, &new, Span::Lines(3, 3), 12).unwrap();
         assert_eq!(
             one,
             old.replacen(
@@ -297,9 +305,9 @@ mod tests {
                 1
             )
         );
-        let gap = aligned(&old, &new, Span::Lines(6, 6)).unwrap();
+        let gap = aligned(&old, &new, Span::Lines(6, 6), 12).unwrap();
         assert_eq!(gap, old.replacen("\n\n\n", "\n\n", 1));
-        let all = aligned(&old, &new, Span::Lines(1, 12)).unwrap();
+        let all = aligned(&old, &new, Span::Lines(1, 12), 12).unwrap();
         assert_eq!(all, new);
     }
 

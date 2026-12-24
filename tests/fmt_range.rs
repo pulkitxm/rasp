@@ -165,6 +165,21 @@ fn one_line_of_a_file_that_changes_everywhere_is_formatted_alone() {
 }
 
 #[test]
+fn one_case_of_a_long_switch_is_formatted_alone() {
+    let dir = messy_repo();
+    let line = "    case 'x0': return 'y'\n";
+    let wrap = |cases: String| format!("function f(a) {{\n  switch (a) {{\n{cases}  }}\n}}\n");
+    let output = rasp(
+        dir.path(),
+        &["fmt", "--range", "10-10", "--stdin-filepath", "a.js"],
+        Some(&wrap(line.repeat(60))),
+    );
+    let expected = "    case \"x0\":\n      return \"y\";\n";
+    let wanted = wrap(line.repeat(7) + expected + &line.repeat(52));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), wanted);
+}
+
+#[test]
 fn text_from_stdin_that_rasp_cannot_format_comes_back_unchanged() {
     let dir = messy_repo();
     let notebook = "{\"cells\":[],\"metadata\":{\"language_info\":{\"name\":\"R\"}},\"nbformat\":4,\"nbformat_minor\":5}\n";
