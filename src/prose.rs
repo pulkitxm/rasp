@@ -19,17 +19,29 @@ static INLINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static BRACKETS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\[\[[^\]\n]*\]\]|\[[^\[\]\n]*\]").ok());
 
-fn inline_values(text: &str, from: usize) -> impl Iterator<Item = Span> {
-    let labels = BRACKETS
+fn only_with<'r>(
+    regex: &'r LazyLock<Option<Regex>>,
+    marks: &[&str],
+    text: &str,
+) -> Option<&'r Regex> {
+    marks
         .iter()
+        .any(|mark| text.contains(mark))
+        .then(|| regex.as_ref())
+        .flatten()
+}
+
+fn inline_values(text: &str, from: usize) -> impl Iterator<Item = Span> {
+    let labels = only_with(&BRACKETS, &["["], text)
+        .into_iter()
         .flat_map(move |regex| regex.find_iter(text))
         .filter(move |found| {
             !text
                 .get(found.end()..)
                 .is_some_and(|rest| rest.starts_with('('))
         });
-    INLINE
-        .iter()
+    only_with(&INLINE, &["](", "<", "://"], text)
+        .into_iter()
         .flat_map(move |regex| regex.find_iter(text))
         .chain(labels)
         .map(move |found| (from + found.start(), from + found.end()))
@@ -241,7 +253,8 @@ static TAG: LazyLock<Option<Regex>> =
 fn paired_tags(text: &str) -> Vec<Span> {
     let mut open: HashMap<&str, usize> = HashMap::new();
     let mut found = Vec::new();
-    for tag in TAG.iter().flat_map(|regex| regex.captures_iter(text)) {
+    let regex = only_with(&TAG, &["{%", "{{"], text);
+    for tag in regex.iter().flat_map(|regex| regex.captures_iter(text)) {
         let (Some(all), Some(name)) = (tag.get(0), tag.get(2).or_else(|| tag.get(4))) else {
             continue;
         };

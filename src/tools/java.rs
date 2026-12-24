@@ -594,12 +594,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     }
 }
 
-const LARGE_FILE: u64 = 128 * 1024;
-
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
-    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files
-        .iter()
-        .partition(|path| std::fs::metadata(path).is_ok_and(|file| file.len() > LARGE_FILE));
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
+    });
     large
         .chunks(1)
         .chain(small.chunks(256))
@@ -643,11 +642,7 @@ impl std::fmt::Display for Crashed {
 
 impl std::error::Error for Crashed {}
 
-const CRASHES: &[&str] = &[
-    "Exception in thread",
-    "java.lang.OutOfMemoryError",
-    "java.lang.StackOverflowError",
-];
+const ERRORS: &[&str] = &["java.lang.OutOfMemoryError", "java.lang.StackOverflowError"];
 const FATAL: &[&str] = &[
     "A fatal error has been detected by the Java Runtime Environment",
     "There is insufficient memory for the Java Runtime Environment",
@@ -658,7 +653,9 @@ fn crash(output: &Output) -> Option<Crashed> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let line = stderr
         .lines()
-        .find(|line| CRASHES.iter().any(|crash| line.contains(crash)))
+        .find(|line| {
+            line.contains("Exception in thread") || ERRORS.iter().any(|error| line.contains(error))
+        })
         .or_else(|| {
             let mut lines = stderr.lines().chain(stdout.lines());
             lines.find(|line| {
@@ -823,11 +820,13 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
             line.split_once("Exception: ")
                 .or_else(|| line.split_once("Error: "))
         })
-        .map_or("it could not be parsed", |(_, reason)| reason.trim());
-    Some(Unparsable {
-        index,
-        reason: reason.to_owned(),
-    })
+        .map(|(_, reason)| reason.trim().to_owned())
+        .or_else(|| {
+            let error = ERRORS.iter().find(|error| stderr.contains(**error))?;
+            Some(format!("java ran into {error}"))
+        })
+        .unwrap_or_else(|| "it could not be parsed".to_owned());
+    Some(Unparsable { index, reason })
 }
 
 fn run_checkstyle(
@@ -851,7 +850,7 @@ fn run_checkstyle(
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )
 }
 
@@ -894,10 +893,8 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let is_done = stdout.contains("Audit done.");
-    let finished = matched || is_done;
+    let finished = matched || stdout.contains("Audit done.");
     if stopped.is_none()
-        && !is_done
         && let Some(crashed) = crash(&output)
     {
         return Err(crashed.into());
@@ -934,14 +931,20 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         &args,
         None,
         root,
-        crate::child::Limits::per_file(sources.len()),
+        crate::child::Limits::per_batch(sources.len()),
     )?;
+    let crashed = crash(&output);
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        if let Some(crashed) = crash(&output) {
+        if let Some(crashed) = crashed {
             return Err(crashed.into());
         }
         bail!("pmd failed: {}", super::reason(&output));
     };
+    if report.processing_errors.is_empty()
+        && let Some(crashed) = crashed
+    {
+        return Err(crashed.into());
+    }
     let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
