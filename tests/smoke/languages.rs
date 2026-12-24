@@ -264,7 +264,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         messy: ("Dockerfile", "FROM debian\nRUN true\n"),
         clean: ("image/Dockerfile", "FROM debian:12\nRUN true\n"),
-        broken: broken(&[("bad/Dockerfile", "FRMO debian:12\n")], &["lint"]),
+        broken: broken(&[("bad/Dockerfile", "BASE debian:12\n")], &["lint"]),
         formatted: false,
         planted: Some(("hadolint/DL3006", Level::Error)),
         ..plain("dockerfile")
