@@ -360,7 +360,10 @@ fn a_large_file_is_checked_when_its_budget_is_off() {
     expect(dir.path(), &arguments, 2, "big.js");
     let mut binary = vec![0; 11 * 1024 * 1024];
     binary[0] = b'a';
-    std::fs::write(dir.path().join("big.js"), binary).unwrap();
+    std::fs::write(dir.path().join("big.js"), &binary).unwrap();
+    expect(dir.path(), &arguments, 2, "big.js");
+    std::fs::remove_file(dir.path().join("big.js")).unwrap();
+    std::fs::write(dir.path().join("big.bin"), binary).unwrap();
     expect(dir.path(), &arguments, 0, "");
 }
 
