@@ -349,6 +349,43 @@ fn fmt_leaves_broken_dart_alone() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 }
 
+#[test]
+fn fmt_of_many_files_matches_dart_format() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let (_expected_dir, expected) = project();
+    let names: Vec<String> = (0..80)
+        .map(|index| format!("lib/part{}/f{index}.dart", index % 3))
+        .collect();
+    for (index, name) in names.iter().enumerate() {
+        for root in [&root, &expected] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = format!(
+                "void  f{index}( ) {{ print(\"aaaaaaaaaaaaaaaaaaaa\", \"é😀 {index}\"); }}\n"
+            );
+            std::fs::write(path, text).unwrap();
+        }
+    }
+    let output = rasp(&root, None, &["fmt", "lib"]);
+    assert!(output.status.success(), "{output:?}");
+    let official = Command::new(&dart)
+        .args(["format", "--language-version=3.10", "lib"])
+        .current_dir(&expected)
+        .output()
+        .unwrap();
+    assert!(official.status.success(), "{official:?}");
+    for name in &names {
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            std::fs::read_to_string(expected.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+}
+
 const FIXABLE: &[(&str, &str)] = &[
     (
         "app/pubspec.yaml",

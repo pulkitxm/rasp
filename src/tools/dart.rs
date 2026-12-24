@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
@@ -342,8 +342,7 @@ fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let mut options: std::collections::HashMap<PathBuf, Option<globset::GlobSet>> =
-        std::collections::HashMap::new();
+    let mut options: HashMap<PathBuf, Option<globset::GlobSet>> = HashMap::new();
     files
         .iter()
         .filter(|file| {
