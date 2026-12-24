@@ -2192,6 +2192,15 @@ When a file ends with a line of only spaces directly below `|+` or `>+`, some YA
 
 Prettier 3.10.3 prints `"\b"` and `"\u0000"` as the raw control characters, which older GraphQL parsers do not allow in a file. rasp prints `\b`, `\f`, `\n` and `\r`, and every other control character except the tab as `\u` with four digits.
 
+## YAML: a key keeps its tag or anchor when a comment follows it
+
+```yaml
+? !name # comment
+  key
+```
+
+Prettier 3.10.3 prints `!name # comment` and `key:` below it, which tags the whole mapping instead of the key. rasp keeps the `?`. In a `!!set`, the keys `-` and `?` stay `-:` and `?:`, because `? -` is a list.
+
 ## Markdown: text between two rules stays as written
 
 ```md
@@ -2202,7 +2211,7 @@ Some text
 ---
 ```
 
-Prettier 3.10.3 takes this start of a page for front matter and removes the empty lines, which turns the text into a heading for every tool that reads two rules here. rasp leaves the block as written when it holds a text and no keys.
+Prettier 3.10.3 takes this start of a page for front matter and removes the empty lines, which turns the text into a heading for every tool that reads two rules here. rasp leaves the block as written when it holds a text and no keys, and also when an empty line opens it and no key follows, as in a title between two rules.
 
 ## PHP: a page without an opening tag of PHP is never turned into code
 
@@ -2243,3 +2252,7 @@ Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, wh
 ## Markdown: three empty lists in each other do not become a rule
 
 `- * *` is a list in a list in a list. Prettier 3.10.3 prints `- - -`, which is a horizontal rule. rasp prints `* - -`.
+
+## Markdown: a line of stars that would join into a rule gets a backslash
+
+`**` with `*` on the next line is a text. Prettier 3.10.3 prints `** *`, which is a horizontal rule. rasp prints `\** *`. A line of `---` in emphasis gets a backslash too, as it does outside emphasis, because without its indent it makes a heading of the line above.

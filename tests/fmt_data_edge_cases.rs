@@ -80,6 +80,7 @@ fn a_flow_scalar_may_end_in_a_hyphen() {
             ("{y:: , a: 1}\n", "{ y:: , a: 1 }\n"),
         ],
     );
+    refuses("a.yaml", &[": 1\n\t#\n k\n"]);
     refuses("a.yaml", &["[-]\n", "{a: -}\n", "[ -, b]\n"]);
 }
 
@@ -158,6 +159,9 @@ fn prose_between_two_markdown_rules_stays_prose() {
         "a.md",
         &[
             ("---\n\nfoo\n\n---\n\nbar\n", "---\n\nfoo\n\n---\n\nbar\n"),
+            ("---\n\n# a\n\n---\n", "---\n\n# a\n\n---\n"),
+            ("---\n\n- a\n- b\n---\n", "---\n\n- a\n- b\n---\n"),
+            ("---\n- a:   1\n---\n", "---\n- a: 1\n---\n"),
             (
                 "---\n\ntitle:   x\n\n---\n\nbar\n",
                 "---\ntitle: x\n---\n\nbar\n",
@@ -238,6 +242,30 @@ fn nested_empty_lists_do_not_become_a_rule() {
             ("- * *\n", "* - -\n"),
             ("1. - * *\n", "1. * - -\n"),
             ("- * + -  a\n", "- - - - a\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_joined_or_unindented_markdown_line_stays_text() {
+    becomes(
+        "a.md",
+        &[
+            ("**\n*\n", "\\** *\n"),
+            ("*a\n    ---\nb*\n", "_a\n\\---\nb_\n"),
+            ("{{a}}\n\n  {% b\n%}\n", "{{a}}\n\n  {% b\n%}\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_yaml_key_keeps_its_tag_and_its_kind() {
+    becomes(
+        "a.yaml",
+        &[
+            ("? !a # c\n b\n", "? !a # c\n  b\n"),
+            ("- ? &a # c\n   b\n", "- ? &a # c\n    b\n"),
+            ("!!set\n-:\n?:\nb:\n", "!!set\n-:\n?:\n? b\n"),
         ],
     );
 }

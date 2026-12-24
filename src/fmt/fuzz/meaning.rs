@@ -239,16 +239,11 @@ pub(super) fn yaml(before: &str, after: &str) -> Result<bool, String> {
         return Ok(false);
     }
     compare(before, after, |text| {
-        let text = text.replace(['\u{85}', '\u{2028}', '\u{2029}'], "x");
-        let text = &text
-            .split_inclusive('\n')
-            .map(|line| line.trim_start_matches([' ', '\u{feff}']).len())
-            .zip(text.split_inclusive('\n'))
-            .map(|(kept, line)| {
-                line[..line.len() - kept].replace('\u{feff}', "") + &line[line.len() - kept..]
-            })
-            .collect::<String>();
-        serde_yaml_ng::Deserializer::from_str(text)
+        let text = text
+            .replace(['\u{85}', '\u{2028}', '\u{2029}'], "x")
+            .trim_start_matches('\u{feff}')
+            .replace('\u{feff}', "x");
+        serde_yaml_ng::Deserializer::from_str(&text)
             .map(|document| {
                 serde_yaml_ng::Value::deserialize(document)
                     .ok()
@@ -353,7 +348,9 @@ fn json_text(text: &str) -> String {
 
 pub(super) fn json(before: &str, after: &str) -> Result<bool, String> {
     let split = |text: &str| {
-        text.replace('\u{2028}', "\n\u{2028}")
+        text.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\u{2028}', "\n\u{2028}")
             .replace('\u{2029}', "\n\u{2029}")
     };
     lexed(&split(before), &split(after), &JSON, |token| match token {
@@ -686,21 +683,17 @@ fn squeezed(text: &str) -> String {
 }
 
 pub(super) fn markdown(before: &str, after: &str) -> Result<bool, String> {
-    compare(before, after, |text| {
-        (!text.contains("$$") && !is_read_in_two_ways(text)).then(|| rendered(&page(text)))
-    })
+    if before.contains("$$") {
+        return Ok(false);
+    }
+    compare(before, after, |text| Some(rendered(&page(text))))
 }
 
-fn is_read_in_two_ways(text: &str) -> bool {
-    let follows =
-        |line: &str| line.contains('|') || line.trim_start_matches(['>', ' ']).starts_with("{%");
-    let indented = |line: &str| line.starts_with("    ") || line.starts_with('\t');
-    let one_column = |line: &str| line.split('|').filter(|cell| cell.contains('-')).count() < 2;
-    text.lines()
-        .zip(text.lines().skip(1))
-        .any(|(above, below)| {
-            follows(above) && indented(below) || is_delimiter_row(below) && one_column(below)
-        })
+fn cells(line: &str) -> usize {
+    let line = line.trim_start_matches(['>', ' ']).trim_end();
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').unwrap_or(line);
+    line.replace("\\|", "").matches('|').count() + 1
 }
 
 fn page(text: &str) -> String {
@@ -726,14 +719,40 @@ fn page(text: &str) -> String {
         }
         _ => text,
     };
+    let text = if text.starts_with("+++\n+++\n") {
+        text.replacen("+++\n+++\n", "+++\n+++\n\n", 1)
+    } else {
+        text
+    };
+    let text = match text.strip_prefix('\u{feff}') {
+        Some(rest) => rest.trim_start_matches(' ').to_owned(),
+        None => text,
+    };
+    let mut fence: Option<char> = None;
     let mut page: Vec<String> = Vec::new();
+    let (mut in_table, mut after_tag, mut below_tag) = (false, false, false);
     for line in text.lines() {
         let line = line.trim_end_matches('\u{c}');
-        let line = match line.as_bytes() {
-            [.., b'\t', b' '] | [.., b'\t'] => line.trim_end(),
+        let line = match () {
+            _ if line[line.trim_end_matches([' ', '\t']).len()..].contains('\t') => line.trim_end(),
+            _ if line.trim_start().starts_with("{%") => line.trim_end(),
             _ => line,
         };
         let content = line.trim_start_matches([' ', '\t']);
+        let opener = content.trim_start_matches(['>', ' ']).chars().next();
+        if ["```", "~~~"]
+            .iter()
+            .any(|run| content.trim_start_matches(['>', ' ']).starts_with(run))
+        {
+            fence = match fence {
+                None => opener,
+                open if open == opener => None,
+                open => open,
+            };
+        } else if fence.is_some() && !line.starts_with("  ") {
+            page.push(line.to_owned());
+            continue;
+        }
         let indent = line[..line.len() - content.len()]
             .chars()
             .fold(0, |column, c| {
@@ -757,24 +776,63 @@ fn page(text: &str) -> String {
         {
             page.push(line[..quotes(&line)].to_owned());
         }
-        if is_delimiter_row(&line) {
-            line = line.replace('\t', " ");
-        }
-        if is_delimiter_row(&line)
-            && let [.., above, header] = page.as_slice()
-            && header.contains('|')
-            && above.len() > quotes(above)
+        let blank = |line: &str| line.len() == quotes(line);
+        if indent < 4
+            && is_delimiter_row(&line)
+            && let Some(header) = page.pop()
         {
-            page.insert(page.len() - 1, header[..quotes(header)].to_owned());
+            let is_item =
+                matches!(header.trim(), "-" | "*" | "+") || header.trim().starts_with('#');
+            if !blank(&header) && !is_item && cells(&header) == cells(&line) {
+                in_table = true;
+                if page.last().is_some_and(|above| !blank(above)) {
+                    page.push(header[..quotes(&header)].to_owned());
+                }
+                line = line[..quotes(&line)].to_owned() + &"| - ".repeat(cells(&line)) + "|";
+                page.push(if header.contains('|') {
+                    header
+                } else {
+                    header + "|"
+                });
+            } else {
+                page.push(header);
+            }
+        } else if in_table && (indent >= 4 || blank(&line)) {
+            in_table = false;
+            page.push(String::new());
         }
+        if content.starts_with("- ")
+            && content.contains('|')
+            && page.last().is_some_and(|last| last.contains('|'))
+        {
+            page.push(line[..quotes(&line)].to_owned());
+        }
+        if below_tag && indent < 4 && !blank(&line) {
+            page.push(String::new());
+        }
+        let is_tag = content.starts_with("{%");
+        below_tag = indent >= 4 && (below_tag || after_tag);
+        after_tag = is_tag;
         match page.last_mut().filter(|last| {
             last.ends_with("- [x]") || last.ends_with("- [X]") || last.ends_with("- [ ]")
         }) {
-            Some(last) if content.starts_with(char::is_alphanumeric) => {
+            Some(last)
+                if !content.is_empty()
+                    && !content.starts_with(['-', '*', '+', '>', '#', '`', '~', '|', '<']) =>
+            {
                 last.push(' ');
                 last.push_str(content);
             }
             _ => page.push(line),
+        }
+    }
+    for line in &mut page {
+        for (task, word) in [("[x]", "(x)"), ("[X]", "(x)"), ("[ ]", "( )")] {
+            if let Some(marker) = line.trim_end().strip_suffix(task)
+                && marker.trim_start_matches(['>', ' ']).trim_end().len() < 5
+            {
+                *line = marker.to_owned() + word;
+            }
         }
     }
     page.join("\n") + "\n"
@@ -904,6 +962,35 @@ impl ruff_python_ast::visitor::transformer::Transformer for Docstrings {
             }
         }
         ruff_python_ast::visitor::transformer::walk_body(self, body);
+    }
+
+    fn visit_expr(&self, expr: &mut ruff_python_ast::Expr) {
+        use ruff_python_ast::{Expr, FStringPart, FStringPartRef, FStringValue};
+        ruff_python_ast::visitor::transformer::walk_expr(self, expr);
+        if let Expr::FString(text) = expr
+            && text.value.is_implicit_concatenated()
+        {
+            let mut parts: Vec<FStringPart> = text
+                .value
+                .iter()
+                .map(|part| match part {
+                    FStringPartRef::Literal(part) => FStringPart::Literal(part.clone()),
+                    FStringPartRef::FString(part) => FStringPart::FString(part.clone()),
+                })
+                .filter(|part| !matches!(part, FStringPart::Literal(part) if part.is_empty()))
+                .collect();
+            text.value = match (parts.len(), parts.pop()) {
+                (1, Some(FStringPart::FString(only))) => FStringValue::single(only),
+                (0 | 1, last) => match last {
+                    Some(last) => FStringValue::concatenated(vec![last.clone(), last]),
+                    None => return,
+                },
+                (_, last) => {
+                    parts.extend(last);
+                    FStringValue::concatenated(parts)
+                }
+            };
+        }
     }
 }
 
