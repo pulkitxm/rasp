@@ -457,7 +457,8 @@ async function axeFaults(page) {
 
 function focusState({ again, last }) {
   const element = document.activeElement;
-  if (!element || element === document.body) return { done: true };
+  if (!element || element === document.body)
+    return { done: !again, faults: [] };
   if (!again) {
     if (window.auditVisited.has(element)) return { done: true };
     window.auditVisited.add(element);

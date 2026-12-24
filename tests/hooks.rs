@@ -269,7 +269,7 @@ run = "echo from-two; touch two.start; i=0; while [ ! -f one.start ] && [ $i -lt
     write(
         dir.path(),
         "rasp.toml",
-        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 1000; touch slow.log\" }]\n",
+        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 300; touch slow.log\" }]\n",
     );
     write(dir.path(), "b.txt", "b\n");
     drop(git(dir.path(), &["add", "b.txt"]));
