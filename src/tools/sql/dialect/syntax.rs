@@ -18,6 +18,7 @@ const SIGNS: &[Sign] = &[
     ),
     ("$$", &[(Postgres, 2), (Snowflake, 1)]),
     ("@>", &[(Postgres, 2)]),
+    ("$1", &[(Postgres, 2), (Snowflake, 1), (Duckdb, 1)]),
     ("[ ]", &[(Postgres, 3), (Duckdb, 2)]),
     ("~SERIAL", &[(Postgres, 3)]),
     ("~BIGSERIAL", &[(Postgres, 4)]),
@@ -411,10 +412,17 @@ fn end_of_dollars(text: &str) -> Option<usize> {
 }
 
 fn stands_alone(before: &str, after: &str) -> bool {
-    let start = before.rsplit('\n').next().unwrap_or(before);
-    let end = after.lines().next().unwrap_or_default();
-    let end = end.trim().trim_end_matches(';');
-    start.trim().is_empty() && end.chars().all(|letter| letter.is_ascii_digit())
+    let is_blank = |letter: char| letter != '\n' && letter.is_whitespace();
+    let start = before.trim_end_matches(is_blank);
+    let end = after
+        .trim_start_matches(is_blank)
+        .trim_start_matches(|letter: char| letter.is_ascii_digit())
+        .trim_start_matches(';')
+        .trim_start_matches(is_blank);
+    [start.chars().next_back(), end.chars().next()]
+        .into_iter()
+        .flatten()
+        .all(|letter| letter == '\n')
 }
 
 fn bracketed(before: &str, rest: &str) -> Option<usize> {
@@ -482,6 +490,13 @@ impl Tokens {
             {
                 words.push("$$");
                 end
+            } else if letter == '$'
+                && rest
+                    .get(1..)
+                    .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()))
+            {
+                words.push("$1");
+                1
             } else if letter == '['
                 && arrays == 0
                 && let Some(end) = bracketed(before, rest)

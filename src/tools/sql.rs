@@ -7,13 +7,11 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 
-use sqruff_lib_core::dialects::init::DialectKind;
-
 use self::config::{Settings, settings};
-use self::dialect::{Choice, Sign};
 pub(crate) use self::dialect::{configure, take_note};
-use self::fixed::{Rewritten, Setup, TOO_LARGE, UNPARSABLE, Use, same_code};
+use self::fixed::{Rewritten, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
+use self::reader::Reader;
 use super::lint_cache::Linted;
 use super::{Corrected, FileFailure, Found};
 use crate::diagnostic::Severity;
@@ -35,9 +33,11 @@ mod names;
 mod noqa;
 mod pieces;
 mod plsql;
+mod reader;
 mod rows;
 mod rules;
 mod shapes;
+mod sources;
 mod template;
 mod trail;
 mod withheld;
@@ -53,130 +53,6 @@ fn quiet() {
     }
 }
 
-struct Reader<'a> {
-    path: &'a Path,
-    text: &'a str,
-    settings: Settings,
-    used_for: Use,
-}
-
-impl Reader<'_> {
-    fn read<T>(
-        self,
-        read: impl Fn(&Setup, &Settings) -> Result<T>,
-        failure: impl Fn(&Setup, &T) -> Option<String>,
-    ) -> Result<(T, Option<String>)> {
-        let Self {
-            path,
-            text,
-            settings,
-            used_for,
-        } = self;
-        dialect::forget(path);
-        let attempt = |settings: Settings| -> Result<std::result::Result<T, (Option<T>, String)>> {
-            let setup = Setup::of(settings.clone(), text, used_for)?;
-            Ok(match read(&setup, &settings) {
-                Ok(result) => match failure(&setup, &result) {
-                    None => Ok(result),
-                    Some(reason) => Err((Some(result), reason)),
-                },
-                Err(error) => Err((None, error.downcast::<Left>()?.0)),
-            })
-        };
-        let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
-        let (result, mut reason) = match attempt(settings.clone())? {
-            Ok(result) => return Ok((result, None)),
-            Err((None, reason)) if is_set => (None, reason),
-            Err((None, reason)) => return Err(Left(reason).into()),
-            Err((Some(result), reason)) => (Some(result), reason),
-        };
-        let choices = if is_set {
-            Vec::new()
-        } else {
-            dialect::choices(path, text)
-        };
-        let chosen = |dialect| config::choose_dialect(settings.clone(), dialect);
-        let mut reasons = HashMap::new();
-        for choice in &choices {
-            match attempt(chosen(choice.dialect))? {
-                Ok(result) => {
-                    dialect::remember(path, choice.clone());
-                    return Ok((result, None));
-                }
-                Err((_, reason)) => drop(reasons.insert(choice.dialect, reason)),
-            }
-        }
-        let hint = template::hint(text);
-        let sign = choices.first().map_or(Sign::Syntax, |choice| choice.sign);
-        let is_a_guess = !is_set && sign != Sign::Proof;
-        let is_too_large = used_for == Use::Format && text.len() > pieces::LARGEST_WHOLE;
-        let mut furthest: Option<(usize, Settings, Option<DialectKind>)> = None;
-        let mut read_more = |choice: Option<&Choice>| -> Result<Option<T>> {
-            if is_too_large {
-                return Ok(None);
-            }
-            let settings = choice.map_or_else(|| settings.clone(), |choice| chosen(choice.dialect));
-            let settings = config::read_more(settings);
-            let setup = Setup::of(settings.clone(), text, used_for)?;
-            let Some(line) = setup.unread_line(path, text)? else {
-                return Ok(attempt(settings)?.ok());
-            };
-            let is_refused = line == usize::MAX;
-            let is_further = |(most, ..): &(usize, Settings, Option<DialectKind>)| {
-                is_a_guess && !is_refused && line > *most
-            };
-            if furthest.as_ref().is_none_or(is_further) {
-                furthest = Some((line, settings, choice.map(|choice| choice.dialect)));
-            }
-            Ok(None)
-        };
-        for choice in &choices {
-            if let Some(result) = read_more(Some(choice))? {
-                dialect::remember(path, choice.clone());
-                return Ok((result, None));
-            }
-        }
-        if (is_set || is_a_guess)
-            && let Some(result) = read_more(None)?
-        {
-            return Ok((result, None));
-        }
-        if is_a_guess && sign == Sign::Syntax && hint.is_none() {
-            for choice in dialect::others(path, text, &choices) {
-                if let Some(result) = read_more(Some(&choice))? {
-                    dialect::remember(path, choice);
-                    return Ok((result, None));
-                }
-            }
-        }
-        let first = choices.first().map(|choice| choice.dialect);
-        let tried = match &furthest {
-            Some((.., choice)) => *choice,
-            None => first.filter(|_| is_too_large),
-        };
-        if let Some(found) = tried.and_then(|tried| reasons.remove(&tried)) {
-            reason = found;
-        }
-        if let Some((_, settings, _)) = furthest
-            && let Err((_, found)) = attempt(settings)?
-            && !found.contains(TOO_LARGE)
-        {
-            reason = found;
-        }
-        if !is_set {
-            dialect::remember_failure(path, tried, choices.first());
-        }
-        let reason = match hint {
-            Some(hint) => format!("{reason}: {hint}"),
-            None => reason,
-        };
-        match result {
-            Some(result) => Ok((result, Some(reason))),
-            None => Err(Left(reason).into()),
-        }
-    }
-}
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
@@ -188,9 +64,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         used_for: Use::Format,
     };
     let read = |setup: &Setup, settings: &Settings| pieces::format(setup, settings, path, text);
-    let failure = |_: &Setup, rewritten: &Rewritten| rewritten.failure();
+    let failure = |_: &Setup, rewritten: &Rewritten| rewritten.unparsed().cloned();
     match crate::fmt::on_large_stacks(|| reader.read(read, failure))?? {
-        (_, Some(reason)) => Err(Left(reason).into()),
+        (_, Some(unparsed)) => Err(Left(unparsed.to_string()).into()),
         (Rewritten::Text(fixed), None) => Ok(fixed),
         (Rewritten::Unparsed(unparsed), None) => Err(Left(unparsed.to_string()).into()),
         (Rewritten::Refused(difference), None) => Err(refused(&difference)),
@@ -393,8 +269,9 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
         used_for: Use::Fix,
     };
     let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
-    let (fixed, failed) = reader.read(read, |_, (rewritten, _)| rewritten.failure())?;
-    Ok(failed.map_or(fixed, |reason| (Rewritten::Unparsed(reason.into()), None)))
+    let failure = |_: &Setup, (rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
+    let (fixed, failed) = reader.read(read, failure)?;
+    Ok(failed.map_or(fixed, |unparsed| (Rewritten::Unparsed(unparsed), None)))
 }
 
 fn fix_until_it_stays(
@@ -495,16 +372,16 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     };
     let failure = |setup: &Setup, result: &LintedFile| {
         let failed = result.has_parse_or_templating_errors();
-        failed.then(|| setup.unparsed(result.violations()).to_string())
+        failed.then(|| setup.unparsed(result.violations()))
     };
     let read = |setup: &Setup, _: &Settings| setup.lint(file, &text);
     let (result, failed) = reader.read(read, failure)?;
+    let chosen = dialect::remembered(file);
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
         path: rel.to_owned(),
         reason: format!("it {reason}"),
     }));
-    let chosen = dialect::remembered(file);
     let misfires = |rule: &str| {
         chosen.is_some_and(|dialect| config::misfires(rule, dialect, &settings, &text))
     };

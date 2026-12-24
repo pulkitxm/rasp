@@ -1,5 +1,6 @@
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
@@ -8,7 +9,8 @@ use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::core::rules::ErasedRule;
 use sqruff_lib_core::dialects::Dialect;
-use sqruff_lib_core::errors::SQLBaseError;
+use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::errors::{SQLBaseError, SQLParseError};
 use sqruff_lib_core::parser::segments::Tables;
 
 use super::client::{self, Script};
@@ -26,13 +28,14 @@ use super::withheld::{folds_names, never_changes_case};
 use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
-pub(super) const TOO_LARGE: &str = "Maximum parse";
+const TOO_LARGE: &str = "Maximum parse";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Unparsed {
     reason: String,
     line: Option<usize>,
+    hint: Option<String>,
     pub(super) too_large: bool,
 }
 
@@ -44,12 +47,17 @@ pub(super) struct Piece<'a> {
 }
 
 impl Unparsed {
-    pub(super) const fn has_line(&self) -> bool {
-        self.line.is_some()
+    pub(super) const fn line(&self) -> Option<usize> {
+        self.line
     }
 
     pub(super) fn later(mut self, lines: usize) -> Self {
         self.line = self.line.map(|line| line + lines);
+        self
+    }
+
+    pub(super) fn because(mut self, hint: String) -> Self {
+        self.hint = Some(hint);
         self
     }
 }
@@ -57,8 +65,12 @@ impl Unparsed {
 impl std::fmt::Display for Unparsed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.reason)?;
-        self.line
-            .map_or(Ok(()), |line| write!(f, " at line {line}"))
+        if let Some(line) = self.line {
+            write!(f, " at line {line}")?;
+        }
+        self.hint
+            .as_ref()
+            .map_or(Ok(()), |hint| write!(f, ": {hint}"))
     }
 }
 
@@ -73,15 +85,16 @@ impl From<String> for Unparsed {
         Self {
             reason,
             line: None,
+                hint: None,
             too_large: false,
         }
     }
 }
 
 impl Rewritten {
-    pub(super) fn failure(&self) -> Option<String> {
+    pub(super) const fn unparsed(&self) -> Option<&Unparsed> {
         match self {
-            Self::Unparsed(unparsed) => Some(unparsed.to_string()),
+            Self::Unparsed(unparsed) => Some(unparsed),
             _ => None,
         }
     }
@@ -186,6 +199,10 @@ struct Known {
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 const MOST_KNOWN: usize = 64;
 
+type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
+
+static PLAIN: Mutex<BTreeMap<DialectKind, Plain>> = Mutex::new(BTreeMap::new());
+
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
         if config::has_inline(text) {
@@ -205,7 +222,11 @@ impl Setup {
         if known.len() >= MOST_KNOWN {
             known.clear();
         }
-        known.push(found);
+        let is_known =
+            |other: &Known| other.used_for == used_for && other.settings == found.settings;
+        if !known.iter().any(is_known) {
+            known.push(found);
+        }
         drop(known);
         Ok(setup)
     }
@@ -391,11 +412,13 @@ impl Setup {
             None => Unparsed {
                 reason: not_parsed,
                 line: None,
+                hint: None,
                 too_large: false,
             },
             Some(problem) if problem.description == UNPARSABLE => Unparsed {
                 reason: not_parsed,
                 line: Some(problem.line_no.max(1)),
+                hint: None,
                 too_large: false,
             },
             Some(problem) => Unparsed {
@@ -404,9 +427,29 @@ impl Setup {
                     problem.description.trim_end_matches('.')
                 ),
                 line: None,
+                hint: None,
                 too_large: problem.description.starts_with(TOO_LARGE),
             },
         }
+    }
+
+    pub(super) fn plain(dialect: DialectKind) -> Option<Arc<Self>> {
+        let plain = {
+            let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(known.entry(dialect).or_default())
+        };
+        plain
+            .get_or_init(|| {
+                let settings = config::choose_dialect(Settings::new(), dialect);
+                let config = FluffConfig::new(settings, None, None);
+                Self::new(config, Use::Lint).ok().map(Arc::new)
+            })
+            .clone()
+    }
+
+    pub(super) fn reads(&self, path: &Path, statement: &str) -> bool {
+        self.parse(&Tables::default(), path, statement)
+            .is_ok_and(|(parsed, _)| parsed.tree.is_some() && parsed.violations.is_empty())
     }
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
@@ -445,12 +488,17 @@ impl Setup {
             rendered.templated_file = file;
         }
         rules::start_file(script.routines);
-        let parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
+        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
             && let Some(tree) = &parsed.tree
-            && let Some(doubt) = dialect::doubt(tree, self.config.dialect_kind(), self.reads_more)
+            && let Some(misread) =
+                dialect::misread(self.config.dialect_kind(), tree, self.reads_more)
         {
-            return Err(Left(doubt).into());
+            let error = SQLParseError {
+                description: misread.to_owned(),
+                segment: None,
+            };
+            parsed.violations.push(error.into());
         }
         match script.problem {
             Some(problem) if engine::unread_line(&parsed).is_none() => Err(Left(problem).into()),

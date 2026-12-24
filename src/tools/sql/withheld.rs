@@ -10,6 +10,7 @@ use sqruff_lib_core::parser::segments::ErasedSegment;
 use super::config::is_guess;
 use super::guard::TYPES;
 use super::lexer::{NESTED_TYPES, joins_operators};
+use super::rules::explains_its_changes;
 
 const KEEP_RESULTS: &[&str] = &[
     "AL01", "AL02", "AL05", "AL09", "AM02", "AM03", "AM05", "CP01", "CP02", "CP03", "CP04", "CP05",
@@ -105,20 +106,23 @@ const BIGQUERY_FUNCTIONS: &[&str] = &[
     "UPPER",
 ];
 
+pub(super) const fn folds_case(dialect: DialectKind) -> bool {
+    matches!(
+        dialect,
+        DialectKind::Postgres
+            | DialectKind::Greenplum
+            | DialectKind::Materialize
+            | DialectKind::Oracle
+            | DialectKind::Snowflake
+            | DialectKind::Db2
+            | DialectKind::Exasol
+            | DialectKind::Hive
+            | DialectKind::Impala
+    )
+}
+
 pub(super) fn folds_names(config: &FluffConfig) -> bool {
-    !is_guess(config)
-        && matches!(
-            config.dialect_kind(),
-            DialectKind::Postgres
-                | DialectKind::Greenplum
-                | DialectKind::Materialize
-                | DialectKind::Oracle
-                | DialectKind::Snowflake
-                | DialectKind::Db2
-                | DialectKind::Exasol
-                | DialectKind::Hive
-                | DialectKind::Impala
-        )
+    !is_guess(config) && folds_case(config.dialect_kind())
 }
 
 pub(super) fn never_changes_case(code: &str, config: &FluffConfig) -> bool {
@@ -213,6 +217,7 @@ pub(super) fn withhold(
     let segment = &context.segment;
     let raw = segment.raw();
     let all = !can_fix(code)
+        || (is_guess(context.config) && explains_its_changes(code))
         || never_changes_case(code, context.config)
         || match code {
             "AL01" => removes_text(results) || among(raw, AFTER_A_TABLE),

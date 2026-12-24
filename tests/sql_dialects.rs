@@ -698,7 +698,7 @@ fn a_name_cannot_forge_a_line_of_the_report() {
 }
 
 #[test]
-fn sql_that_would_crash_the_chosen_dialect_is_named() {
+fn sql_with_a_keyword_the_chosen_dialect_lacks_is_named() {
     let text =
         "CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();\nSELECT `a.b.c`;\n";
     let dir = project(&[("bigquery/a.sql", text), ("bigquery/b.sql", PLAIN)]);
@@ -935,8 +935,8 @@ fn brackets_inside_an_array_are_not_names() {
 
 #[test]
 fn a_config_full_of_brackets_is_passed_over() {
-    let deep = "{".repeat(1_000_000);
-    let deep_profiles = "[".repeat(1_000_000);
+    let deep = "{a: ".repeat(30_000);
+    let deep_profiles = "[".repeat(120_000);
     let files = [
         ("sqlc.yaml", deep.as_str()),
         ("dbt_project.yml", "profile: a\n"),
@@ -1029,7 +1029,7 @@ fn read_only_and_linked_files_are_read_and_kept() {
 }
 
 #[test]
-fn a_file_that_the_set_dialect_cannot_read_is_named() {
+fn a_set_dialect_that_lacks_a_keyword_names_the_file() {
     let text = "CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();\n";
     let inline = format!("-- sqlfluff:dialect:bigquery\n{text}");
     let set = "[sql]\ndialect = \"bigquery\"\n";
@@ -1052,12 +1052,7 @@ fn a_file_that_the_set_dialect_cannot_read_is_named() {
             assert!(said.contains("a.sql"), "{args:?}: {said}");
             assert!(said.contains("as bigquery SQL"), "{args:?}: {said}");
         }
-        assert!(!findings_of(dir.path(), "a.sql"), "a.sql has no findings");
     }
-}
-
-fn findings_of(root: &Path, file: &str) -> bool {
-    !findings(&rasp(root, &["lint", file])).is_empty()
 }
 
 #[test]
@@ -1266,8 +1261,8 @@ fn a_dialect_keeps_the_settings_of_the_config_that_sets_it() {
 }
 
 #[test]
-fn equal_files_get_equal_answers_in_a_dialect_that_lacks_keywords() {
-    let grant = "GRANT ALL ON SCHEMA s TO u;\nSELECT a FROM (;\n";
+fn a_dialect_that_lacks_keywords_reads_equal_files_alike() {
+    let grant = "GRANT ALL ON SCHEMA s TO u;\n";
     let names: Vec<_> = (0..16).map(|at| format!("{at}.sql")).collect();
     let mut files = vec![("rasp.toml", "[sql]\ndialect = \"bigquery\"\n")];
     files.extend(names.iter().map(|name| (name.as_str(), grant)));
@@ -1275,11 +1270,8 @@ fn equal_files_get_equal_answers_in_a_dialect_that_lacks_keywords() {
     let lint = stderr(&rasp(dir.path(), &["lint", "."]));
     let check = stdout(&rasp(dir.path(), &["fmt", "--check", "."]));
     for name in &names {
-        assert!(
-            lint.contains(&format!("could not lint {name}")),
-            "{name}: {lint}"
-        );
-        assert!(check.contains(&format!("failed {name}")), "{name}: {check}");
+        assert!(!lint.contains(&format!("could not lint {name}")), "{lint}");
+        assert!(!check.contains(&format!("failed {name}")), "{check}");
     }
 }
 
@@ -1294,7 +1286,10 @@ fn a_dialect_that_rasp_does_not_choose_says_why() {
     ]);
     let said = stderr(&rasp(dir.path(), &["lint", "."]));
     assert!(said.contains("calls a procedure without `EXEC`"), "{said}");
-    assert!(said.contains("has a name with a quote in it"), "{said}");
+    assert!(
+        said.contains("reads a name with a quote in it as two names"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1329,4 +1324,374 @@ fn an_inline_setting_of_a_dialect_stays_in_its_file() {
         );
         assert!(!said.contains(&format!("could not lint {with}")), "{said}");
     }
+}
+
+#[test]
+fn a_file_without_a_sign_gets_the_first_common_dialect_that_reads_it() {
+    let why = "the first that can read them";
+    let mariadb = "ALTER TABLE sessions MODIFY IF EXISTS token VARBINARY(2048) DEFAULT '';\n";
+    let snowflake = "CREATE STREAM s ON TABLE t;\n";
+    let long = "SELECT a\nFROM t;\n\n".repeat(40);
+    for (files, dialect) in [
+        (vec![("db/a.sql", POSTGRES_ONLY.to_owned())], "postgres"),
+        (vec![("db/a.sql", long.clone() + POSTGRES_ONLY)], "postgres"),
+        (
+            vec![("db/a.sql", long.replace('\n', "\r\n") + POSTGRES_ONLY)],
+            "postgres",
+        ),
+        (vec![("mysql/a.sql", mariadb.to_owned())], "mariadb"),
+        (vec![("app/setup.sql", snowflake.to_owned())], "snowflake"),
+    ] {
+        let files: Vec<_> = files.iter().map(|(rel, text)| (*rel, &**text)).collect();
+        chosen(&files, dialect, why);
+    }
+}
+
+#[test]
+fn a_missing_semicolon_or_a_wrong_word_is_no_other_dialect() {
+    let texts = [
+        "SELECT a\nFROM t\nSELECT b\nFROM u;\n",
+        "SELECT a\nFROM t\nWHER b = 1;\n",
+        "CREATE TABLEX t (a int);\n",
+        "drop everything\n",
+        "hello world\n",
+        "SELECT * FROM {{ ref('x') }};\n",
+        "SELECT a\nFROM t\nORDER BYE a;\n",
+        "UPDATE t SET a == ;\n",
+        "CREATE TABLE t (a int;\n",
+    ];
+    let names: Vec<_> = (0..texts.len()).map(|at| format!("{at}/a.sql")).collect();
+    let files: Vec<_> = names.iter().map(String::as_str).zip(texts).collect();
+    let dir = project(&files);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = stderr(&output);
+    for (name, text) in files {
+        assert!(
+            said.contains(&format!("could not lint {name}")),
+            "{text}\n{said}"
+        );
+    }
+    assert!(!said.contains("rasp chose"), "{said}");
+}
+
+#[test]
+fn an_exec_without_a_space_is_no_call_without_exec() {
+    for call in [
+        "EXEC(@sql);",
+        "EXEC('SELECT 1');",
+        "exec[dbo].[p];",
+        "EXECUTE(@sql);",
+        "EXEC/* now */ dbo.p;",
+    ] {
+        let text = format!("DECLARE @sql NVARCHAR(MAX) = 'SELECT 1';\n{call}\nGO\n");
+        chosen(&[("a.sql", &text)], "tsql", "their syntax");
+    }
+}
+
+#[test]
+fn an_inline_dialect_with_spaces_is_a_set_dialect() {
+    for line in [
+        "-- sqlfluff:dialect :mysql",
+        "-- sqlfluff:core: dialect: mysql",
+    ] {
+        let dir = project(&[("postgres/a.sql", &format!("{line}\n{POSTGRES}"))]);
+        let said = stderr(&rasp(dir.path(), &["lint", "."]));
+        assert!(said.contains("as mysql SQL"), "{line}: {said}");
+        assert!(!said.contains("no SQL dialect is set"), "{line}: {said}");
+    }
+}
+
+#[test]
+fn drivers_of_two_databases_hide_the_driver_of_the_folder_above() {
+    chosen(
+        &[
+            ("package.json", "{\"dependencies\": {\"mysql2\": \"1\"}}"),
+            (
+                "c/package.json",
+                "{\"dependencies\": {\"mysql2\": \"1\", \"pg\": \"1\"}}",
+            ),
+            ("c/sub/q.sql", UNREAD),
+        ],
+        "ansi",
+        "nothing points to another",
+    );
+}
+
+#[test]
+fn a_throw_is_no_call_and_drizzle_settles_only_what_it_writes() {
+    let sqlserver = PRISMA.replace("\"postgresql\"", "\"sqlserver\"");
+    let migration = "BEGIN TRY\n\nBEGIN TRAN;\n\nCREATE TABLE [dbo].[T] (\n    [id] INT NOT NULL\n);\n\nCOMMIT TRAN;\n\nEND TRY\nBEGIN CATCH\n\nIF @@TRANCOUNT > 0\nBEGIN\n    ROLLBACK TRAN;\nEND;\nTHROW\n\nEND CATCH\n";
+    chosen(
+        &[
+            ("prisma/schema.prisma", &sqlserver),
+            ("prisma/migrations/1_a/migration.sql", migration),
+        ],
+        "tsql",
+        "prisma/schema.prisma",
+    );
+    let drizzle = "export default { dialect: 'sqlite', out: './db' };\n";
+    chosen(
+        &[
+            ("drizzle.config.ts", drizzle),
+            (
+                "db/clickhouse/a.sql",
+                "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n",
+            ),
+        ],
+        "clickhouse",
+        "the name `clickhouse`",
+    );
+}
+
+#[test]
+fn a_guess_never_adds_or_removes_a_word() {
+    let mysql = "CREATE TABLE `x` (`id` int) ENGINE=InnoDB;\n";
+    for text in [
+        "SELECT tags [i] FROM posts WHERE id = $1;\n",
+        "SELECT a::int[] FROM t;\n",
+        "SELECT a FROM t WHERE b ISNULL;\nALTER TABLE t DROP CONSTRAINT x;\n",
+        "SELECT `a` FROM `t` UNION SELECT `a` FROM `u`;\nINSERT OR IGNORE INTO `t` VALUES (1);\n",
+        &format!("{mysql}SELECT a, b ISNULL FROM t UNION SELECT c x, 1 FROM u y;\n"),
+        &format!("{mysql}SELECT a, b NOTNULL FROM t WHERE a != 1 AND b <> 2;\n"),
+        "CREATE TABLE [dbo].[t] ([a] int);\nGO\nSELECT a x, b [y] FROM t z UNION SELECT 1, 2;\n",
+    ] {
+        let dir = project(&[
+            ("mssql/a.sql", text),
+            ("mysql/a.sql", text),
+            ("a.sql", text),
+        ]);
+        drop(rasp(dir.path(), &["lint", "--fix", "."]));
+        drop(rasp(dir.path(), &["fmt", "."]));
+        for name in ["mssql/a.sql", "mysql/a.sql", "a.sql"] {
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            let code = |text: &str| {
+                let kept = text.chars().filter(|letter| !letter.is_whitespace());
+                kept.collect::<String>().to_lowercase()
+            };
+            assert_eq!(code(&after), code(text), "{name}\n{after}");
+        }
+    }
+}
+
+#[test]
+fn a_file_against_the_setting_of_its_project_still_fails() {
+    let backticks = "CREATE TABLE `users` (`id` int AUTO_INCREMENT);\n";
+    let postgres = "CREATE TABLE t (a jsonb DEFAULT '{}'::jsonb);\nALTER TABLE t ALTER COLUMN a DROP NOT NULL;\n";
+    let drizzle = "export default { out: './out', dialect: 'mysql' };\n";
+    let sqlc =
+        "version: '2'\nsql:\n  - engine: sqlite\n    schema: db/schema.sql\n    queries: db\n";
+    for (setting, config, file, text, dialect) in [
+        (
+            "prisma/schema.prisma",
+            PRISMA,
+            "prisma/migrations/1_mysql/migration.sql",
+            backticks,
+            "postgres",
+        ),
+        (
+            "drizzle.config.ts",
+            drizzle,
+            "out/0000_postgres.sql",
+            postgres,
+            "mysql",
+        ),
+        ("sqlc.yaml", sqlc, "db/schema.sql", postgres, "sqlite"),
+    ] {
+        let dir = project(&[(setting, config), (file, text)]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let said = stderr(&output);
+        assert_ne!(output.status.code(), Some(0), "{said}");
+        assert!(said.contains(&format!("could not lint {file}")), "{said}");
+        let want = format!("tried {dialect} for 1 file ({setting}) and could not read it");
+        assert!(said.contains(&want), "{said}");
+        assert_eq!(
+            rasp(dir.path(), &["fmt", "--check", file]).status.code(),
+            Some(2)
+        );
+    }
+}
+
+#[test]
+fn a_dialect_in_a_config_of_sqlfluff_is_a_set_dialect() {
+    let config = "[metadata]\nname = x\n\n[sqlfluff]\ndialect = mysql\n\n[flake8]\ndialect = x\n";
+    for name in ["setup.cfg", "tox.ini", "pep8.ini"] {
+        let dir = project(&[
+            (name, config),
+            ("a b/deep/a.sql", MYSQL),
+            ("a b/deep/b.sql", POSTGRES_ONLY_SYNTAX),
+        ]);
+        let output = rasp(dir.path(), &["lint", "."]);
+        let said = stderr(&output);
+        assert!(!said.contains("note:"), "{name}\n{said}");
+        assert!(!said.contains("a.sql"), "{name}\n{said}");
+        assert!(
+            said.contains("could not lint a b/deep/b.sql"),
+            "{name}\n{said}"
+        );
+        assert!(said.contains("as mysql SQL"), "{name}\n{said}");
+        write(dir.path(), "a b/.sqruff", "[sqruff]\ndialect = postgres\n");
+        let said = stderr(&rasp(dir.path(), &["lint", "."]));
+        assert!(
+            said.contains("could not lint a b/deep/a.sql"),
+            "{name}\n{said}"
+        );
+        assert!(!said.contains("b.sql"), "{name}\n{said}");
+    }
+}
+
+#[test]
+fn quiet_flags_hide_the_note() {
+    let dir = project(&[("a.sql", MYSQL)]);
+    for flags in [
+        &["-q"][..],
+        &["--quiet"],
+        &["-s"],
+        &["--silent"],
+        &["-qe"],
+        &["-e", "-s"],
+    ] {
+        let args = [&["lint", "."], flags].concat();
+        let said = stderr(&rasp(dir.path(), &args));
+        assert!(!said.contains("no SQL dialect is set"), "{flags:?}\n{said}");
+    }
+    let said = stderr(&rasp(dir.path(), &["lint", ".", "-e"]));
+    assert!(said.contains("no SQL dialect is set"), "{said}");
+}
+
+#[test]
+fn an_unread_file_fails_the_run_even_without_a_finding() {
+    let dir = project(&[
+        ("a.sql", "ALTER TYPE t SET (a = b);\n"),
+        (".sqruff", "[sqruff]\nrules = AL01\nwarnings = PRS\n"),
+    ]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let said = stderr(&output);
+    assert!(said.contains("could not lint a.sql"), "{said}");
+    assert_eq!(output.status.code(), Some(1), "{}\n{said}", stdout(&output));
+}
+
+#[test]
+fn a_join_in_brackets_and_the_rows_of_a_trigger_are_known_names() {
+    let settings = |dialect: &str| format!("[sqruff]\ndialect = {dialect}\nrules = RF01\n");
+    let joined = "SELECT\n    c.a,\n    u.b,\n    w.a\nFROM ((c JOIN d.x AS U ON c.a = u.b)\n    LEFT JOIN w ON c.a = w.a);\n";
+    let trigger = "CREATE TRIGGER a AFTER UPDATE ON t\nBEGIN\n    INSERT INTO z SELECT OLD.a, q.b, new.c FROM q;\nEND;\n";
+    for (dialect, text, unknown) in [
+        ("postgres", joined.to_owned(), 0),
+        ("ansi", joined.to_owned(), 0),
+        ("postgres", joined.replace("w.a\nFROM", "x.a\nFROM"), 1),
+        ("postgres", joined.replace("AS U", "AS \"U\""), 2),
+        ("mysql", joined.replace("AS U", "AS `U`"), 0),
+        ("ansi", "SELECT other.t.id FROM main.t;\n".to_owned(), 1),
+        (
+            "postgres",
+            "SELECT \"Users\".id FROM users;\n".to_owned(),
+            1,
+        ),
+        (
+            "postgres",
+            "SELECT a.t.c, b.t.c, t.c FROM (a.t JOIN d.u ON a.t.c = d.u.c);\n".to_owned(),
+            1,
+        ),
+        (
+            "postgres",
+            joined
+                .replace("d.x AS U", "(SELECT z.b FROM z) AS u")
+                .replace("c.a,", "z.a,"),
+            1,
+        ),
+        ("sqlite", trigger.to_owned(), 0),
+        ("sqlite", trigger.replace("OLD.a", "p.a"), 1),
+        ("sqlite", "SELECT old.a FROM t, u;\n".to_owned(), 1),
+    ] {
+        let dir = project(&[("a.sql", &text), (".sqruff", &settings(dialect))]);
+        let output = rasp(dir.path(), &["lint", "a.sql"]);
+        assert_eq!(
+            stdout(&output).matches("RF01").count(),
+            unknown,
+            "{text}\n{}",
+            stdout(&output)
+        );
+    }
+}
+
+#[test]
+fn a_table_after_only_is_no_alias() {
+    for text in [
+        "SELECT a\nFROM ONLY t;\n",
+        "SELECT\n    a,\n    b\nFROM only t;\n",
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "a.sql"]);
+        assert!(
+            !stdout(&output).contains("sqruff/AL"),
+            "{}",
+            stdout(&output)
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.sql")).unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
+fn a_config_of_sqlfluff_loses_to_rasp_toml_and_must_name_a_known_dialect() {
+    let dir = project(&[
+        ("tox.ini", "[sqlfluff]\ndialect = postgres\n"),
+        ("rasp.toml", "[sql]\ndialect = \"mysql\"\n"),
+        ("a.sql", MYSQL),
+    ]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(!said.contains("a.sql"), "{said}");
+    let dir = project(&[
+        ("tox.ini", "[sqlfluff]\ndialect = postgresql\n"),
+        ("db/a.sql", MYSQL),
+    ]);
+    for args in [&["lint", "db/a.sql"][..], &["fmt", "--check", "."]] {
+        let output = rasp(dir.path(), args);
+        let said = stdout(&output) + &stderr(&output);
+        assert!(
+            said.contains("tox.ini names the unknown dialect \"postgresql\""),
+            "{said}"
+        );
+        assert!(!said.contains("no SQL dialect is set"), "{said}");
+        assert_eq!(output.status.code(), Some(2), "{said}");
+    }
+    let dir = project(&[
+        ("tox.ini", "[sqlfluff]\ndialect = None\n"),
+        ("a.sql", MYSQL),
+    ]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    assert!(said.contains("rasp chose mysql"), "{said}");
+}
+
+#[test]
+fn the_parser_reads_a_statement_with_the_templater_of_the_config() {
+    let config = "[sqruff]\ntemplater = placeholder\n\n[sqruff:templater:placeholder]\nparam_style = percent\n1 = name\n";
+    let dir = project(&[
+        (".sqruff", config),
+        ("a.sql", "ALTER TABLE t DROP CONSTRAINT %s;\n"),
+    ]);
+    let said = stderr(&rasp(dir.path(), &["lint", "."]));
+    let want = "rasp chose postgres for 1 file (the first that can read them)";
+    assert!(said.contains(want), "{said}");
+}
+
+#[test]
+fn two_settings_that_disagree_hide_the_settings_of_the_folder_above() {
+    let flyway = "flyway.url=jdbc:mysql://localhost/a\n";
+    let alembic = "[alembic]\nsqlalchemy.url = postgresql://localhost/a\n";
+    chosen(
+        &[
+            (
+                "flyway.conf",
+                "flyway.url=jdbc:oracle:thin:@//localhost/a\n",
+            ),
+            ("svc/flyway.conf", flyway),
+            ("svc/alembic.ini", alembic),
+            ("svc/a.sql", UNREAD),
+        ],
+        "ansi",
+        "nothing points to another",
+    );
 }

@@ -11,9 +11,17 @@ use super::text::{Piece, lines, pieces, values};
 pub(super) enum Rank {
     Prisma,
     Drizzle,
+    Sqlc,
+    Beside,
     Tool,
     Extension,
     Driver,
+}
+
+impl Rank {
+    pub(super) const fn settles(self) -> bool {
+        matches!(self, Self::Prisma | Self::Drizzle | Self::Sqlc)
+    }
 }
 
 #[derive(Debug)]
@@ -22,6 +30,7 @@ enum Scope {
     Under(PathBuf),
     Glob(PathBuf, globset::GlobMatcher),
     Migrations(PathBuf),
+    Written(PathBuf),
 }
 
 impl Scope {
@@ -56,6 +65,12 @@ impl Evidence {
             Scope::Glob(folder, glob) => file
                 .strip_prefix(folder)
                 .is_ok_and(|inside| glob.is_match(inside)),
+            Scope::Written(folder) => {
+                let own = file.parent();
+                own == Some(folder)
+                    || (file.ends_with("migration.sql")
+                        && own.and_then(Path::parent) == Some(folder))
+            }
             Scope::Migrations(folder) => {
                 file.strip_prefix(folder).is_ok_and(is_versioned_migration)
             }
@@ -120,6 +135,12 @@ fn only(dialects: impl IntoIterator<Item = DialectKind>) -> Option<DialectKind> 
     dialects.first().copied().filter(|_| dialects.len() == 1)
 }
 
+fn agreed(found: Vec<(DialectKind, PathBuf)>) -> Option<(DialectKind, PathBuf)> {
+    let dialect = only(found.iter().map(|(dialect, _)| *dialect))?;
+    let (_, source) = found.into_iter().next()?;
+    Some((dialect, source))
+}
+
 pub(super) fn normal(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
@@ -133,6 +154,7 @@ pub(super) fn normal(path: &Path) -> PathBuf {
 }
 
 const LARGEST_CONFIG: u64 = 1024 * 1024;
+const DEEPEST_YAML: usize = 64;
 const LARGEST_YAML: usize = 128 * 1024;
 
 pub(super) fn read(path: &Path, most: u64) -> Option<String> {
@@ -146,11 +168,41 @@ pub(super) fn read(path: &Path, most: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+fn nests_deeply(text: &str) -> bool {
+    let mut depth = 0_usize;
+    text.bytes().any(|byte| {
+        match byte {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > DEEPEST_YAML
+    })
+}
+
 fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
-    if text.len() > LARGEST_YAML {
+    if text.len() > LARGEST_YAML || nests_deeply(text) {
         return None;
     }
     serde_yaml_ng::from_str(text).ok()
+}
+
+pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
+    let text = config(path)?;
+    let mut inside = false;
+    let mut found = None;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            inside = line.trim_end() == "[sqlfluff]";
+        } else if inside
+            && !line.starts_with(char::is_whitespace)
+            && let Some((key, value)) = line.split_once(['=', ':'])
+            && key.trim() == "dialect"
+        {
+            found = Some(value.trim().to_owned());
+        }
+    }
+    found.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
 }
 
 fn config(path: &Path) -> Option<String> {
@@ -220,16 +272,27 @@ impl Folder<'_> {
             .into_iter()
             .filter_map(|(path, text)| Some((datasource(&text)?, path)))
             .collect();
-        if let Some(dialect) = only(providers.iter().map(|(dialect, _)| *dialect))
-            && let Some((_, source)) = providers.into_iter().next()
-        {
-            let whole = self.path.ends_with("prisma");
-            let folder = if whole {
-                self.path.to_path_buf()
-            } else {
-                self.path.join("migrations")
-            };
-            self.add(Rank::Prisma, dialect, source, Scope::Under(folder));
+        if let Some((dialect, source)) = agreed(providers) {
+            if self.path.ends_with("prisma") {
+                let beside = Scope::Under(self.path.to_path_buf());
+                self.add(Rank::Beside, dialect, source.clone(), beside);
+            }
+            let migrations = Scope::Under(self.path.join("migrations"));
+            self.add(Rank::Prisma, dialect, source, migrations);
+        }
+    }
+
+    fn written(&mut self, dialect: Option<DialectKind>, source: impl AsRef<Path>, out: &Path) {
+        if let Some(dialect) = dialect {
+            let source = self.path.join(source);
+            let written = Scope::Written(out.to_path_buf());
+            self.add(Rank::Drizzle, dialect, source.clone(), written);
+            self.add(
+                Rank::Beside,
+                dialect,
+                source,
+                Scope::Under(out.to_path_buf()),
+            );
         }
     }
 
@@ -244,11 +307,11 @@ impl Folder<'_> {
         };
         if self.names.contains("meta") {
             let journal = config(&self.path.join("meta/_journal.json")).and_then(snapshot);
-            self.here(Rank::Drizzle, journal, "meta/_journal.json");
+            self.written(journal, "meta/_journal.json", self.path);
         }
         if self.names.contains("migration.sql") {
             let beside = self.text("snapshot.json").and_then(snapshot);
-            self.here(Rank::Drizzle, beside, "snapshot.json");
+            self.written(beside, "snapshot.json", self.path);
         }
         let configs =
             self.matching(|name| name.starts_with("drizzle") && name.contains(".config."));
@@ -273,13 +336,14 @@ impl Folder<'_> {
                 )
             });
             if outs.is_empty() && !written {
-                let out = Scope::Under(self.path.join("drizzle"));
-                self.add(Rank::Drizzle, dialect, source, out);
+                let source = source.strip_prefix(self.path).unwrap_or(&source);
+                self.written(Some(dialect), source, &self.path.join("drizzle"));
                 continue;
             }
             for out in outs {
-                let out = Scope::Under(normal(&self.path.join(out)));
-                self.add(Rank::Drizzle, dialect, source.clone(), out);
+                let out = normal(&self.path.join(out));
+                let source = source.strip_prefix(self.path).unwrap_or(&source);
+                self.written(Some(dialect), source, &out);
             }
         }
     }
@@ -352,7 +416,7 @@ impl Folder<'_> {
                     for path in many.chain([paths]).filter_map(|path| path.as_str()) {
                         let scope = Scope::of_pattern(self.path, path);
                         self.found.extend(scope.map(|scope| Evidence {
-                            rank: Rank::Tool,
+                            rank: Rank::Sqlc,
                             dialect,
                             source: source.clone(),
                             scope,
@@ -387,18 +451,16 @@ impl Folder<'_> {
                 known
                     .iter()
                     .filter(|(name, _)| has_word(text, name))
-                    .map(move |(_, dialect)| (*dialect, path))
+                    .map(move |(_, dialect)| (*dialect, path.clone()))
             })
             .collect();
-        if let Some(dialect) = only(named.iter().map(|(dialect, _)| *dialect))
-            && let Some((_, source)) = named.first()
-        {
-            let scope = if rank == Rank::Driver {
-                Scope::Hint
-            } else {
-                Scope::Migrations(self.path.to_path_buf())
-            };
-            self.add(rank, dialect, (*source).clone(), scope);
+        if rank == Rank::Driver {
+            for (dialect, source) in named {
+                self.add(rank, dialect, source, Scope::Hint);
+            }
+        } else if let Some((dialect, source)) = agreed(named) {
+            let scope = Scope::Migrations(self.path.to_path_buf());
+            self.add(rank, dialect, source, scope);
         }
     }
 
@@ -427,13 +489,11 @@ impl Folder<'_> {
             .flat_map(|(path, text)| {
                 url_dialects(text)
                     .into_iter()
-                    .map(move |known| (known, path))
+                    .map(move |known| (known, path.clone()))
             })
             .collect();
-        if let Some(dialect) = only(found.iter().map(|(dialect, _)| *dialect))
-            && let Some((_, source)) = found.first()
-        {
-            self.add(Rank::Tool, dialect, (*source).clone(), scope(self.path));
+        if let Some((dialect, source)) = agreed(found) {
+            self.add(Rank::Tool, dialect, source, scope(self.path));
         }
     }
 
@@ -464,9 +524,7 @@ impl Folder<'_> {
                 ))
             })
             .collect();
-        if let Some(dialect) = only(found.iter().map(|(dialect, _)| *dialect))
-            && let Some((_, source)) = found.into_iter().next()
-        {
+        if let Some((dialect, source)) = agreed(found) {
             let scope = Scope::Under(self.path.join("db"));
             self.add(Rank::Tool, dialect, source, scope);
         }
@@ -492,9 +550,9 @@ impl Folder<'_> {
         let file: PathBuf = self.path.join(module.replace('.', "/"));
         let mut files = vec![file.with_extension("py"), file.join("__init__.py")];
         if let Some(folder) = file.parent().filter(|folder| folder.ends_with("settings")) {
-            files.extend(["base.py", "common.py", "production.py"].map(|name| folder.join(name)));
+            files.extend(SETTINGS.map(|name| folder.join(name)));
         }
-        files.extend(["base.py", "common.py", "production.py"].map(|name| file.join(name)));
+        files.extend(SETTINGS.map(|name| file.join(name)));
         let mut found = Vec::new();
         for path in files {
             if let Some(text) = config(&path) {
@@ -511,9 +569,7 @@ impl Folder<'_> {
                 found.extend(engines.map(|dialect| (dialect, path.clone())));
             }
         }
-        if let Some(dialect) = only(found.iter().map(|(dialect, _)| *dialect))
-            && let Some((_, source)) = found.into_iter().next()
-        {
+        if let Some((dialect, source)) = agreed(found) {
             let scope = Scope::Under(self.path.to_path_buf());
             self.add(Rank::Tool, dialect, source, scope);
         }
@@ -613,6 +669,8 @@ fn has_word(text: &str, word: &str) -> bool {
         !before.ends_with(is_name) && !after.starts_with(is_name)
     })
 }
+
+const SETTINGS: [&str; 3] = ["base.py", "common.py", "production.py"];
 
 const SCHEMES: &[&str] = &[
     "postgres",

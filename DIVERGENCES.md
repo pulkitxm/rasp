@@ -558,25 +558,37 @@ does the same first, and a file that `ansi` can read gives the findings and the
 formatting of `ansi`. For any other file rasp goes through the settings of the
 migration tool, the files of a Postgres extension, the name of the file and its
 folders, the SQL itself, the SQL files around it and the database drivers of the
-project. It tries up to four dialects, takes the first that can read the file,
-and prints what it chose and why. A file that none of them can read keeps its
-findings as `ansi` and is named as one that could not be checked. The dialect of
-a `.sqruff` or `.sqlfluff` file and of an inline `-- sqlfluff:dialect:` line is
-used as it is.
+project. It tries up to four dialects and takes the first that can read the file.
+When none of them can, it tries the statement that failed in the common dialects,
+except `tsql`, and takes the first of those that can read the whole file. For a
+file in the migrations folder of Prisma, the `out` folder of Drizzle or a path of
+`sqlc.yaml`, rasp tries only the dialect of that setting, and `mariadb` beside
+`mysql`, so a file in the wrong dialect still fails. It prints what it chose and
+why. A file that none of them can read keeps its findings as `ansi` and is named
+as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
+and of an inline `-- sqlfluff:dialect:` line is used as it is. Without one, rasp
+also uses the `dialect` under `[sqlfluff]` in `setup.cfg`, `tox.ini` and
+`pep8.ini`, which sqlfluff reads and sqruff does not. `dialect` in `rasp.toml` wins
+over these three.
 
 When rasp chose the dialect itself, it differs from sqruff in these places:
 
 - `RF01` is left out for `oracle`, because sqruff does not find the table of
   `SELECT t.a FROM t` there and reports the correct reference. It still runs
-  when `rules` in the config names `RF01`.
+  when `rules` in the config of sqruff names `RF01`.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names. rasp does not choose them for such
   a file.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
-  it for a file that calls a procedure without `EXEC`.
-- `CP02`, `AL09` and, for functions that are not well-known ones such as
-  `COUNT`, `CP03` report names, and `rasp lint --fix` does not change them,
-  because in some databases `Orders` and `orders` are two names.
+  it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
+  `tsql` reads as a name.
+- `rasp lint --fix` only moves text and changes the case of keywords, literals,
+  known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
+  `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
+  SQLite cannot read.
+- `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
+  report names and do not fix them, because in some databases `Orders` and
+  `orders` are two names.
 
 In some dialects, such as `bigquery`, a few statements need a keyword that
 sqruff never defined, and sqruff ends there with a crash. rasp defines the
@@ -629,6 +641,15 @@ A file that still cannot be parsed is named, and `rasp lint` exits with code 1
 even when nothing else is wrong. When it holds a tag such
 as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says that it looks like a
 template, with the line of the tag.
+
+## SQL: a name that the query does define is not reported
+
+sqruff 0.44.0 does not look into the brackets of `FROM (a JOIN b ON a.x = b.x)`,
+the form in which `pg_dump` writes every view, and reports each `a.x` and `b.x`
+with `RF01`. It does the same for `NEW` and `OLD` in the body of a trigger. rasp
+leaves out these findings. As `ansi`, sqruff reads the table of
+`SELECT a FROM ONLY t;` as an alias that nothing uses, and its fix removes the
+table. rasp neither reports nor removes it.
 
 ## SQL: a fix that would change the code is not written
 

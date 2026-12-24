@@ -21,6 +21,7 @@ use super::indents::{after_a_gap, indented_as_if_split};
 use super::lexer::{Kind, Lexer, Syntax, joins_operators};
 use super::literals::Kept;
 use super::names;
+use super::sources;
 use super::withheld::{WordsOfStatement, can_fix, folds_names, is_called, is_join_word, withhold};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -399,6 +400,7 @@ impl Rule for Guarded {
             }
             _ => {}
         }
+        sources::keep_true(self.code(), &mut results, context);
         RECORDING.with_borrow(|recording| {
             keep_lines(self.code(), &mut results, &recording.routines);
         });

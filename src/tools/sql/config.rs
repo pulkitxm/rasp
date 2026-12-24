@@ -20,16 +20,23 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
         .try_load_config_up_to_path(path, None, false)
         .map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
-    if !sets_dialect(&settings)
-        && let Some(dialect) = super::dialect::configured()
-    {
-        set_dialect(&mut settings, dialect);
+    if !sets_dialect(&settings) {
+        let configured = super::dialect::configured();
+        let found =
+            configured.map_or_else(|| super::dialect::of_sqlfluff(path), |set| Ok(Some(set)));
+        if let Some(dialect) = found? {
+            set_dialect(&mut settings, dialect);
+        }
     }
     Ok(settings)
 }
 
 pub(super) fn sets_dialect(settings: &Settings) -> bool {
     core(settings, "dialect").is_some_and(|dialect| !dialect.is_none())
+}
+
+pub(super) fn sets_templater(settings: &Settings) -> bool {
+    core(settings, "templater").is_some_and(|templater| !templater.is_none())
 }
 
 pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
@@ -76,20 +83,25 @@ pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, te
         Value::Array(rules) => rules.iter().filter_map(Value::as_string).any(names),
         rules => rules.as_string().is_some_and(names),
     });
-    let is_asked_for_in_the_file = directives(text).any(|directive| {
-        let directive = directive.trim_start();
-        let directive = directive.strip_prefix("core:").unwrap_or(directive);
-        directive.strip_prefix("rules:").is_some_and(names)
-    });
+    let is_asked_for_in_the_file =
+        directives(text).any(|directive| option_of(directive, "rules").is_some_and(names));
     !is_named && !is_asked_for_in_the_file
 }
 
 pub(super) fn names_dialect(text: &str) -> bool {
-    directives(text).any(|directive| {
-        let directive = directive.trim_start();
-        let directive = directive.strip_prefix("core:").unwrap_or(directive);
-        directive.starts_with("dialect:")
-    })
+    directives(text).any(|directive| option_of(directive, "dialect").is_some())
+}
+
+fn option_of<'a>(directive: &'a str, option: &str) -> Option<&'a str> {
+    let mut parts = directive.split(':').map(str::trim);
+    let first = parts.next()?;
+    let name = if first == "core" {
+        parts.next()?
+    } else {
+        first
+    };
+    let value = parts.next()?;
+    (name == option && parts.next().is_none()).then_some(value)
 }
 
 pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
