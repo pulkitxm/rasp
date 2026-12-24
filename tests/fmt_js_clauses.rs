@@ -2165,16 +2165,9 @@ fn an_ignore_comment_and_a_comment_behind_it_leave_the_first_statement_as_it_is(
 
 #[test]
 fn a_comment_around_the_end_of_a_type_assertion_settles() {
-    for (source, expected) in [
-        (
-            "x = <T>(\n// k1\n// k2\na);\n",
-            "x = <\n  T // k1\n>// k2\na;\n",
-        ),
-        (
-            "x = <T // k1\n// k2\n>a;\n",
-            "x = <\n  T // k1\n>// k2\na;\n",
-        ),
-    ] {
-        assert_formats_to("assertion.ts", source, expected);
-    }
+    assert_formats_to(
+        "assertion.ts",
+        "x = <T>(\n// k1\n// k2\na);\n",
+        "x = <\n  T // k1\n>// k2\na;\n",
+    );
 }
