@@ -5,6 +5,7 @@ use oxc_formatter_core::{
     spec::split_bom, write,
 };
 use oxc_span::Span;
+use oxc_toml::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::{context::TomlFormatContext, options::TomlFormatOptions, print::write_root};
 
@@ -65,5 +66,16 @@ fn parse_for_format(source_text: &str) -> Result<oxc_toml::Parse<'_>, OxcDiagnos
         return Err(OxcDiagnostic::error(format!("Syntax error: {}", error.message))
             .with_label(Span::new(error.range.start, error.range.end)));
     }
+    if let Some(header) =
+        parse.root.children().iter().filter_map(SyntaxElement::as_node).find(|node| is_open(node))
+    {
+        return Err(OxcDiagnostic::error("Syntax error: expected \"]]\"")
+            .with_label(Span::new(header.span.start, header.span.end)));
+    }
     Ok(parse)
+}
+
+fn is_open(node: &SyntaxNode) -> bool {
+    let closing = node.children().iter().filter(|part| part.kind() == SyntaxKind::BRACKET_END);
+    node.kind() == SyntaxKind::TABLE_ARRAY_HEADER && closing.count() < 2
 }
