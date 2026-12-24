@@ -735,7 +735,11 @@ pub(super) fn tells(lint_failure: &str, fix_failure: &anyhow::Error) -> bool {
     let reason = fix_failure
         .strip_prefix(AUTOCORRECT)
         .unwrap_or(&fix_failure);
-    lint_failure.contains(reason) || (reason.contains(COP_ERROR) && lint_failure.contains(CRASHED))
+    let crashed = reason
+        .split_once(COP_ERROR)
+        .and_then(|(_, crash)| crash.split_once(" cop was inspecting "))
+        .is_some_and(|(cop, _)| lint_failure.contains(&format!("{CRASHED}{cop},")));
+    lint_failure.contains(reason) || crashed
 }
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
@@ -935,6 +939,9 @@ impl Run {
             ..Inspected::default()
         };
         let Some(answer) = self.answer else {
+            if let (Some(failed), Some(missing)) = (&mut inspected.failed, &missing) {
+                failed.push_str(&missing.beside());
+            }
             return inspected;
         };
         inspected.ran = true;
@@ -1201,7 +1208,7 @@ mod tests {
     use rayon::prelude::*;
 
     use super::{
-        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding,
+        Answer, Plugins, argument, available, first_of, format, format_all, other_encoding, tells,
         together,
     };
 
@@ -1220,6 +1227,17 @@ mod tests {
         assert!(first_of(&files(20)).ends_with(", 0019"));
         assert!(first_of(&files(21)).ends_with(", 0019 and 1 more file"));
         assert!(first_of(&files(2031)).ends_with(", 0019 and 2011 more files"));
+    }
+
+    #[test]
+    fn a_crash_while_fixing_is_told_unless_lint_told_the_same_cop() {
+        let told = "RuboCop itself failed in Style/One, so that cop did not finish";
+        for (cop, wanted) in [("Style/One", true), ("Style/OneMore", false)] {
+            let crash = anyhow::anyhow!(
+                "rubocop --autocorrect failed: An error occurred while {cop} cop was inspecting a.rb:1:0."
+            );
+            assert_eq!(tells(told, &crash), wanted, "{cop}");
+        }
     }
 
     #[test]

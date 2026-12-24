@@ -671,3 +671,108 @@ fn a_plugin_that_loaded_is_not_called_missing_for_a_cop_it_does_not_have() {
         assert_eq!(shown.code, Some(1), "{}", shown.text);
     }
 }
+
+const OWN_COP: &str = "module RuboCop\n  module Cop\n    module RSpec\n      class Mine < Base\n        def on_int(node)\n          add_offense(node, message: 'mine')\n        end\n      end\n    end\n  end\nend\n";
+
+#[test]
+fn a_cop_of_the_project_does_not_hide_the_missing_plugin_of_its_department() {
+    let config = format!(
+        "plugins: rubocop-rspec\nrequire: ./cop.rb\nRSpec/ExampleLength:\n  Enabled: false\n{QUIET}"
+    );
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("cop.rb", OWN_COP),
+        ("a.rb", UGLY),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    for told in [
+        "rubocop-rspec did not load",
+        "RSpec/Mine",
+        "Layout/ExtraSpacing",
+    ] {
+        assert!(shown.text.contains(told), "{told}: {}", shown.text);
+    }
+    assert!(!shown.text.contains("unrecognized"), "{}", shown.text);
+    let shown = project.rasp(&["fmt", "."]);
+    assert_eq!(shown.code, Some(0), "{}", shown.text);
+    assert_eq!(project.read("a.rb"), NEAT);
+}
+
+#[test]
+fn a_config_that_is_wrong_in_another_way_still_names_the_missing_gem() {
+    let config = format!("plugins: rubocop-graphql\nStyle/NoSuchCop:\n  Enabled: false\n{QUIET}");
+    let Some(project) = with(&config) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(shown.text.contains("Style/NoSuchCop"), "{}", shown.text);
+    assert!(
+        shown
+            .text
+            .contains("rubocop-graphql did not load either; run `gem install rubocop-graphql`"),
+        "{}",
+        shown.text
+    );
+}
+
+#[test]
+fn a_plugin_that_the_missing_style_may_load_is_not_to_be_listed() {
+    let config = format!(
+        "inherit_gem:\n  acme-style: rubocop.yml\nRails/Output:\n  Enabled: false\n{QUIET}"
+    );
+    let Some(project) = with(&config) else {
+        return;
+    };
+    for args in [["lint", "."], ["fmt", "."]] {
+        let shown = project.rasp(&args);
+        assert!(
+            shown.text.contains("gem install acme-style`"),
+            "{}",
+            shown.text
+        );
+        assert!(!shown.text.contains("rubocop-rails"), "{}", shown.text);
+    }
+}
+
+#[test]
+fn a_plugin_of_the_project_itself_is_not_taken_for_a_gem() {
+    for plugins in [
+        "plugins: ./lib/mine\n",
+        "plugins:\n  - mine:\n      require_path: ./lib/mine\n",
+    ] {
+        let Some(project) = with(&format!("{plugins}{QUIET}")) else {
+            return;
+        };
+        let shown = project.rasp(&["lint", "."]);
+        assert_eq!(shown.code, Some(1), "{}", shown.text);
+        assert!(shown.text.contains("mine did not load"), "{}", shown.text);
+        assert!(!shown.text.contains("gem install"), "{}", shown.text);
+    }
+}
+
+#[test]
+fn a_gem_that_is_no_plugin_yet_is_to_be_updated() {
+    let home = "at = Gem::Specification.new('rubocop-rake', '0.6.0')\nGem.loaded_specs['rubocop-rake'] = at\n$LOAD_PATH.unshift(File.join(__dir__, 'lib'))\n";
+    let config = format!("plugins: rubocop-rake\nrequire: ./old.rb\n{QUIET}");
+    let Some(project) = Project::new(&[&[
+        (".rubocop", "--require ./old.rb\n"),
+        (".rubocop.yml", &config),
+        ("old.rb", home),
+        ("lib/rubocop-rake.rb", ""),
+        ("a.rb", UGLY),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp(&["lint", "."]);
+    assert_eq!(shown.code, Some(1), "{}", shown.text);
+    assert!(
+        shown.text.contains("run `gem update rubocop-rake`"),
+        "{}",
+        shown.text
+    );
+    assert!(!shown.text.contains("gem install"), "{}", shown.text);
+}

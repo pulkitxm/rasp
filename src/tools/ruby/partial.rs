@@ -27,6 +27,7 @@ pub(super) struct Missing {
     #[serde(rename = "missing")]
     names: Vec<String>,
     gems: Vec<String>,
+    outdated: Vec<String>,
     key: String,
     unlisted: Vec<String>,
     skipped: Vec<String>,
@@ -128,7 +129,8 @@ impl Missing {
                     .iter()
                     .any(|name| name.replace('/', "-") == gem)
             };
-            let known = self.gems.iter().filter(|gem| blocks(gem)).count() == self.blockers.len();
+            let gems = self.gems.iter().chain(&self.outdated);
+            let known = gems.filter(|gem| blocks(gem)).count() == self.blockers.len();
             let remedy = self.install(|gem| blocks(gem) || !known);
             format!("{names} did not load and can change the layout{remedy}")
         });
@@ -145,17 +147,36 @@ impl Missing {
         }
     }
 
-    fn install(&self, wanted: impl Fn(&str) -> bool) -> String {
-        let gems = self.gems.iter().map(String::as_str);
-        let gems: Vec<&str> = gems.filter(|gem| wanted(gem)).collect();
-        if gems.is_empty() {
+    pub(super) fn beside(&self) -> String {
+        if self.names.is_empty() {
             return String::new();
         }
-        if std::env::var_os("BUNDLE_GEMFILE").is_some() {
-            let gems = gems.join(", ");
-            return format!("; add {gems} to the Gemfile and run `bundle install`");
-        }
-        format!("; run `gem install {}`", gems.join(" "))
+        let names = listed(&self.names);
+        format!("; {names} did not load either{}", self.install(|_| true))
+    }
+
+    fn install(&self, wanted: impl Fn(&str) -> bool) -> String {
+        let bundled = std::env::var_os("BUNDLE_GEMFILE").is_some();
+        let chosen = |gems: &[String], separator| {
+            let gems = gems.iter().map(String::as_str);
+            let gems: Vec<&str> = gems.filter(|gem| wanted(gem)).collect();
+            (!gems.is_empty()).then(|| gems.join(separator))
+        };
+        let absent = if bundled {
+            chosen(&self.gems, ", ")
+                .map(|gems| format!("; add {gems} to the Gemfile and run `bundle install`"))
+        } else {
+            chosen(&self.gems, " ").map(|gems| format!("; run `gem install {gems}`"))
+        };
+        let update = if bundled {
+            "bundle update"
+        } else {
+            "gem update"
+        };
+        let outdated = chosen(&self.outdated, " ").map(|gems| {
+            format!("; run `{update} {gems}`, because the installed version cannot be a plugin")
+        });
+        absent.into_iter().chain(outdated).collect()
     }
 
     fn unlisted_remedy(&self) -> String {

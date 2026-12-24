@@ -85,6 +85,10 @@ module Partial
       @gems ||= []
     end
 
+    def outdated
+      @outdated ||= []
+    end
+
     def required
       @required ||= []
     end
@@ -125,6 +129,7 @@ module Partial
       raise if e.is_a?(RuboCop::Error) && !plugin
       raise if e.is_a?(StandardError) && !plugin && missing.empty?
 
+      outdated << name if plugin && Gem.loaded_specs.key?(name)
       wanted = e.path.to_s if e.is_a?(::LoadError)
       note(wanted) if own_cops(wanted)
       named = plugin || (wanted && (own_cops(name) || names?(name, wanted)))
@@ -151,7 +156,8 @@ module Partial
     end
 
     def skipped
-      DIRECTIVES + missing.flat_map { |name| own_cops(name).to_a }
+      @known ||= RuboCop::Cop::Registry.global.map(&:cop_name)
+      DIRECTIVES & @known | missing.flat_map { |name| own_cops(name).to_a }
     end
 
     def corrects?(cop)
@@ -198,7 +204,8 @@ module Partial
     def report
       {
         'missing' => missing,
-        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted,
+        'gems' => (gems & missing).map { |name| name.tr('/', '-') } - unlisted - outdated,
+        'outdated' => outdated & missing,
         'key' => defined?(RuboCop::Plugin) ? 'plugins' : 'require',
         'unlisted' => unlisted,
         'skipped' => skipped,
@@ -228,8 +235,10 @@ module Partial
   module Resolver
     def resolve_plugins(config, plugins)
       Array(plugins).flat_map do |plugin|
-        name = plugin.is_a?(Hash) ? plugin.keys.first : plugin
-        Array(Partial.attempt(name, gem: true) { super(config, [plugin]) })
+        name, settings = plugin.is_a?(Hash) ? plugin.first : plugin
+        path = settings.is_a?(Hash) && settings['require_path']
+        gem = [name, path || name].none? { |part| part.to_s.match?(%r{\A\.|\A/|\A[A-Za-z]:}) }
+        Array(Partial.attempt(name, gem: gem) { super(config, [plugin]) })
       end
     end
 
@@ -265,7 +274,7 @@ module Partial
       return if Partial.syntax_only?
 
       loaded = RuboCop::Cop::Registry.global.departments.map(&:to_s)
-      there = loaded.map { |name| Partial::DEPARTMENTS[name.split('/').first] }
+      there = loaded.map { |name| Partial::DEPARTMENTS[name.split('/').first] } - Partial.missing
       absent = Partial::DEPARTMENTS.reject { |_, gem| there.include?(gem) }
       of_plugins, others = names.partition { |name| absent.key?(name.split('/').first) }
       of_plugins.each { |name| Partial.note_unlisted(absent[name.split('/').first]) }
@@ -277,7 +286,7 @@ module Partial
     def violated?
       return false unless super
 
-      Partial.note_unlisted(gem)
+      Partial.note_unlisted(gem) unless Partial.syntax_only?
       false
     end
   end
