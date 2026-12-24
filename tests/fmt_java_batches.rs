@@ -71,6 +71,7 @@ fn a_broken_file_is_named_whatever_its_name_holds() {
     let tools = tempfile::tempdir().unwrap();
     let formatter = tools.path().join("formatter");
     let script = r#"#!/bin/sh
+failed=0
 for file in "$@"; do
   case "$file" in
     -) echo "<stdin>:1:1: error: class expected" >&2; failed=1 ;;
@@ -78,7 +79,7 @@ for file in "$@"; do
     *) echo "$file:1:1: error: class expected" >&2; failed=1 ;;
   esac
 done
-exit ${failed:-0}
+exit $failed
 "#;
     std::fs::write(&formatter, script).unwrap();
     std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -88,7 +89,7 @@ exit ${failed:-0}
         ["a.java", "b\nc.java"],
     ] {
         let folder = project.path().join(names[1]);
-        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
         for name in names {
             std::fs::write(folder.join(name), "class A {").unwrap();
         }
