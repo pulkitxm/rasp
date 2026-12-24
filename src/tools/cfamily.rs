@@ -901,7 +901,7 @@ impl Tidy<'_> {
             return Ok(own.or_first());
         }
         if alone && !part {
-            let (mut languages, likely) = other_languages(&self.root.join(rel));
+            let (mut languages, mut likely) = other_languages(&self.root.join(rel));
             if !likely && !languages.is_empty() {
                 let cpp = self.includers.has_cpp(self.root);
                 own.cpp = Some(cpp);
@@ -920,6 +920,7 @@ impl Tidy<'_> {
                     return Ok(run.after(own.consulted()));
                 }
                 if run.compile_error().is_some() && !run.is_worse(&own, likely) {
+                    likely = false;
                     own = run.after(own.consulted());
                     own.cpp = cpp;
                 } else {
