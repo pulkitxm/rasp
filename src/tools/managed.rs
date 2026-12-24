@@ -407,6 +407,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         use std::process::Command;
 
+        use crate::process_tree::ProcessTree;
+
         let dir = tempfile::tempdir().unwrap();
         let tool = dir.path().join("tool");
         std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
@@ -417,15 +419,40 @@ mod tests {
             Some(ErrorKind::ExecutableFileBusy),
             "a plain spawn fails while the file is open for writing"
         );
-        let closer = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(40));
-            drop(writer);
-        });
-        let mut child = super::spawn(&mut Command::new(&tool)).unwrap();
+        let mut writer = Some(writer);
+        let mut attempts = 0;
+        let mut child = retry_while_busy(Duration::ZERO, || {
+            attempts += 1;
+            if attempts == 3 {
+                drop(writer.take());
+            }
+            ProcessTree::spawn(&mut Command::new(&tool))
+        })
+        .unwrap();
+        assert!(attempts >= 3, "{attempts} attempts");
         assert!(
             child.wait().unwrap().success(),
             "the retried spawn ran the tool"
         );
-        closer.join().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tool_that_stays_open_for_writing_is_waited_for_then_reported() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("tool");
+        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
+        let started = std::time::Instant::now();
+        let spawned = super::spawn(&mut std::process::Command::new(&tool));
+        assert_eq!(
+            spawned.err().map(|error| error.kind()),
+            Some(ErrorKind::ExecutableFileBusy)
+        );
+        assert!(started.elapsed() >= Duration::from_millis(630));
+        drop(writer);
     }
 }

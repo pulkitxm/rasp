@@ -363,6 +363,7 @@ fn project_root() -> Result<PathBuf> {
 
 fn cache_clean(all: bool) -> Result<ExitCode> {
     let root = project_root()?;
+    let left = crate::cache::finish_removals(&root, &pipeline::cache_dir(&root));
     let (tasks, tasks_removed) = pipeline::clean(&root)?;
     let cleaned = crate::cache::clean(&root, all)?;
     let mut out = std::io::stdout().lock();
@@ -398,6 +399,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     if cleaned.stale > 0 {
         writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
+    left?;
     crate::footer::say("Cleaned the cache");
     Ok(ExitCode::SUCCESS)
 }

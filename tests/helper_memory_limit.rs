@@ -1,17 +1,15 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::path::PathBuf;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 const FAKE_ACTIONLINT: &str = r#"#!/bin/sh
 for file; do :; done
 case "$*" in
 *"-shellcheck= "*) ;;
 *big.yml)
-  python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)' &
-  echo $! > "$HELPER_PID"
+  python3 -c 'import time; print("started", flush=True); held = b"x" * (600 * 1024 * 1024); time.sleep(30); print("outlived the limit")' > "$HELPER_SAYS" &
   wait
   ;;
 esac
@@ -25,12 +23,6 @@ fn script(path: PathBuf, text: &str) -> PathBuf {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
     path
-}
-
-fn is_running(pid: &Path) -> bool {
-    let pid = std::fs::read_to_string(pid).unwrap_or_else(|error| panic!("{error}"));
-    let pid = pid.trim().parse().unwrap_or_else(|error| panic!("{error}"));
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
 }
 
 #[test]
@@ -49,22 +41,26 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let actionlint = script(tools.path().join("actionlint"), FAKE_ACTIONLINT);
     let shellcheck = script(tools.path().join("shellcheck"), "#!/bin/sh\nexit 0\n");
-    let helper = tools.path().join("helper.pid");
+    let says = tools.path().join("helper");
+    nix::unistd::mkfifo(&says, nix::sys::stat::Mode::S_IRWXU)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let helper = std::fs::File::options()
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(&says)
+        .unwrap_or_else(|error| panic!("{error}"));
     let lint = |clean: &str| {
-        let started = Instant::now();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json", "."])
             .current_dir(root)
             .env("RASP_ACTIONLINT", &actionlint)
             .env("RASP_SHELLCHECK", &shellcheck)
             .env("RASP_NO_CACHE", "1")
-            .env("HELPER_PID", &helper)
+            .env("HELPER_SAYS", &says)
             .env("CLEAN", clean)
             .env_remove("GITHUB_ACTIONS")
             .output()
-            .unwrap_or_else(|error| panic!("{error}"));
-        assert!(started.elapsed() < Duration::from_secs(20));
-        output
+            .unwrap_or_else(|error| panic!("{error}"))
     };
     let clean = lint("1");
     assert_eq!(clean.status.code(), Some(1));
@@ -96,9 +92,11 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
         ],
         "{report}"
     );
-    let stopped = Instant::now();
-    while is_running(&helper) {
-        assert!(stopped.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    _ = nix::fcntl::fcntl(
+        &helper,
+        nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::empty()),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let said = std::io::read_to_string(helper).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(said, "started\nstarted\n");
 }

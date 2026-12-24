@@ -198,6 +198,14 @@ fn the_installed_lychee_starts_on_any_linux() {
     let earlier = tools.path().join("lychee-0.24.2");
     std::fs::create_dir_all(&earlier).unwrap();
     std::fs::write(earlier.join("lychee"), "a build that needs /lib64/ld-linux").unwrap();
+    let shared = std::env::var_os("RASP_TOOLS_DIR").map(PathBuf::from);
+    for folder in shared.iter().flat_map(|shared| shared.read_dir()).flatten() {
+        let folder = folder.unwrap();
+        let link = tools.path().join(folder.file_name());
+        if link != earlier && folder.file_name().to_string_lossy().starts_with("lychee-") {
+            std::os::unix::fs::symlink(folder.path(), link).unwrap();
+        }
+    }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
@@ -220,6 +228,12 @@ fn the_installed_lychee_starts_on_any_linux() {
             .windows(loader.len())
             .any(|window| window == loader),
         "lychee needs the system's glibc"
+    );
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        report.contains("docs/nope.md"),
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 
