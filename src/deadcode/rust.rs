@@ -241,8 +241,10 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .map(|i| regex::escape(i))
             .collect::<Vec<_>>()
             .join("|");
-        let path_use = Regex::new(&format!(r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*::"))?;
-        let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+::?\s*({alternation})\b"))?;
+        let path_use = Regex::new(&format!(
+            r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*(?:::|\bas\s)"
+        ))?;
+        let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+(?:::\s*)?({alternation})\b"))?;
         let mut used: BTreeSet<&str> = BTreeSet::new();
         for regex in [&path_use, &item_use] {
             for capture in regex.captures_iter(&code) {
