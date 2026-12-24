@@ -656,24 +656,34 @@ impl<'a> Doctor<'a> {
     fn odd_box(&self, image: &ElementRef<'_>) -> Result<(), String> {
         let styles = &self.entry.page.styles;
         let entry = self.entry;
-        let vertical = entry.recall("vertical", || {
-            let source = &entry.page.source;
-            ["vertical-", "sideways-", "tb-rl", "tb-lr"]
-                .iter()
-                .any(|mode| {
-                    (source.contains("writing-mode") && source.contains(mode))
-                        || (styles.mentions("writing-mode") && styles.mentions(mode))
-                })
-        });
-        if vertical {
-            return Err("the page writes some of its text vertically".to_owned());
-        }
         let any = |property: &str, plain: &[&str]| {
             styles
                 .values(image, property)
                 .iter()
                 .any(|value| !plain.contains(&value.as_str()))
         };
+        let turned = || {
+            image
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|parent| {
+                    styles
+                        .values(&parent, "writing-mode")
+                        .iter()
+                        .any(|value| value != "horizontal-tb")
+                })
+        };
+        let named = || {
+            entry.recall("vertical", || {
+                entry.page.source.contains("writing-mode") || styles.mentions("writing-mode")
+            })
+        };
+        let vertical = any("writing-mode", &["horizontal-tb"])
+            || (named()
+                && (entry.code != Code::Nothing || styles.unclear(&["writing-mode"]) || turned()));
+        if vertical {
+            return Err("the page may write the text around it vertically".to_owned());
+        }
         if any("content", &["normal", "none", "initial", "unset"]) {
             return Err("the CSS shows another picture in its place".to_owned());
         }
@@ -1638,7 +1648,7 @@ fn may_stretch(entry: &SitePage, image: &ElementRef<'_>, follows: bool) -> bool 
             return true;
         }
         if has("flex") || has("grid") {
-            return !(follows && keeps_its_size(entry, image, &parent, has("flex")));
+            return !(follows && keeps_its_size(entry, image, &parent, (has("flex"), has("grid"))));
         }
         if !has("contents") {
             return false;
@@ -1651,7 +1661,7 @@ fn keeps_its_size(
     entry: &SitePage,
     image: &ElementRef<'_>,
     parent: &ElementRef<'_>,
-    flex: bool,
+    (flex, grid): (bool, bool),
 ) -> bool {
     const LOOSE: [&str; 6] = [
         "baseline",
@@ -1682,31 +1692,27 @@ fn keeps_its_size(
                 .all(|value| value == "visible")
         });
     let aligned = visible
-        && !entry.recall("turned or animated", || {
-            entry.page.source.contains("writing-mode")
-                || styles.mentions("writing-mode")
-                || styles.shifts()
-        })
+        && !styles.shifts()
         && styles.values(parent, "all").is_empty()
         && !styles.unclear(&ALIGNS)
         && loose(parent, "align-items")
         && loose(image, "align-self");
-    if flex {
-        aligned
-            && styles.sets_everywhere(parent, "align-items")
+    let in_a_row = || {
+        styles.sets_everywhere(parent, "align-items")
             && styles.values(parent, "place-items").is_empty()
             && unset(&["place-self", "flex", "flex-grow", "flex-basis"])
-    } else {
+    };
+    let in_a_grid = || {
         let widest = styles.values(image, "max-width");
-        aligned
-            && styles.sets_everywhere(image, "max-width")
+        styles.sets_everywhere(image, "max-width")
             && widest.iter().all(|value| value.ends_with('%'))
             && loose(parent, "justify-items")
             && loose(parent, "place-items")
             && ["justify-self", "place-self"]
                 .iter()
                 .all(|property| loose(image, property))
-    }
+    };
+    aligned && (!flex || in_a_row()) && (!grid || in_a_grid())
 }
 
 fn swaps_source(entry: &SitePage, image: &ElementRef<'_>) -> bool {

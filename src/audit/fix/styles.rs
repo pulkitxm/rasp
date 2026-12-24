@@ -7,7 +7,7 @@ use scraper::{ElementRef, Selector};
 
 use super::assets::without_comments;
 
-const TRACKED: [&str; 43] = [
+const TRACKED: [&str; 44] = [
     "align-items",
     "align-self",
     "all",
@@ -50,6 +50,7 @@ const TRACKED: [&str; 43] = [
     "position",
     "visibility",
     "width",
+    "writing-mode",
     "zoom",
 ];
 
@@ -252,6 +253,9 @@ fn screens_of(query: &str) -> Screens {
 }
 
 fn shorthand(name: &str) -> &str {
+    if name.ends_with("-writing-mode") {
+        return "writing-mode";
+    }
     let name = name
         .strip_prefix("-webkit-")
         .filter(|name| name.starts_with("align-"))

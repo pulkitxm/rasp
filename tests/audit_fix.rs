@@ -4534,6 +4534,9 @@ fn a_script_that_makes_a_row_changes_what_is_safe() {
             false,
         ),
         (".r{writing-mode:vertical-rl;}", "", false),
+        ("body{-webkit-writing-mode:vertical-rl;}", "", false),
+        ("aside{writing-mode:vertical-rl;}", "", true),
+        ("aside{writing-mode:vertical-rl;}", switch, false),
     ] {
         let page = whole(
             &format!("<style>img{{max-width:100%;height:auto;}}\n{css}</style>\n"),
