@@ -857,9 +857,11 @@ fn clear(folder: &Path) {
     let started = Instant::now();
     let mut gone = 0;
     while gone < GONE_FOR && started.elapsed() < CLEAR_WITHIN {
+        let unused = gone + 1 < GONE_FOR || !is_named_by_a_process(folder);
         if let Err(error) = std::fs::remove_dir_all(folder)
             && error.kind() == ErrorKind::NotFound
             && !folder.exists()
+            && unused
         {
             gone += 1;
         } else {
@@ -869,6 +871,28 @@ fn clear(folder: &Path) {
             thread::sleep(CLEAR_EVERY);
         }
     }
+}
+
+fn is_named_by_a_process(folder: &Path) -> bool {
+    let Some(name) = folder.file_name().map(std::ffi::OsStr::to_string_lossy) else {
+        return false;
+    };
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_cmd(sysinfo::UpdateKind::Always),
+    );
+    system
+        .processes()
+        .values()
+        .filter(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+        .any(|process| {
+            let mut words = process.cmd().iter();
+            words.any(|word| word.to_string_lossy().contains(&*name))
+        })
 }
 
 #[derive(Debug)]
