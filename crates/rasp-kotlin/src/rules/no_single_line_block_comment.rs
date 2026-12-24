@@ -27,15 +27,13 @@ impl Rule for NoSingleLineBlockCommentRule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if tree.kind(node) != BLOCK_COMMENT
-            || tree.has_line_break(node)
-            || is_plain_directive(comment_content(tree.leaf_text(node)))
-        {
+        if tree.kind(node) != BLOCK_COMMENT || tree.has_line_break(node) {
             return Ok(());
         }
         let end = space_after_or_self(tree, node);
         if on_same_line(tree, tree.next_leaf(end)).is_some()
-            || !emitter.emit(
+            || !emitter.emit_unless(
+                is_plain_directive(comment_content(tree.leaf_text(node))),
                 tree.start(node),
                 "Replace the block comment with an EOL comment",
             )

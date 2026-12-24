@@ -283,3 +283,20 @@ fn a_file_named_only_by_its_extension_still_has_its_name_checked() {
         "{findings:?}"
     );
 }
+
+#[test]
+fn a_block_comment_with_a_directive_is_reported_but_not_rewritten() {
+    let config = config(&[]);
+    let source = "fun f() {\n    /* ktlint-disable no-multi-spaces */\n    g(A,  B)\n    /* ktlint-enable no-multi-spaces */\n    /* why */\n    g(A, B)\n}\n";
+    let (findings, failure) = lint(source, "A.kt", &config);
+    assert!(failure.is_none(), "{failure:?}");
+    let found: Vec<(usize, bool)> = findings
+        .iter()
+        .filter(|finding| finding.rule == "standard:no-single-line-block-comment")
+        .map(|finding| (finding.line, finding.fixable))
+        .collect();
+    assert_eq!(found, [(2, false), (4, false), (5, true)]);
+    let formatted = format(source, "A.kt", &config).unwrap();
+    assert!(!formatted.contains("// ktlint-"), "{formatted}");
+    assert!(formatted.contains("// why"), "{formatted}");
+}
