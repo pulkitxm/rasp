@@ -42,8 +42,20 @@ struct Known {
     content: Option<u128>,
 }
 
+#[cfg(not(windows))]
 pub(super) fn stamp(path: &Path) -> Option<Stamp> {
     std::fs::metadata(path).ok().map(|meta| stamp_of(&meta))
+}
+
+#[cfg(windows)]
+pub(super) fn stamp(path: &Path) -> Option<Stamp> {
+    let Ok(open) = winapi_util::Handle::from_path_any(path) else {
+        return std::fs::metadata(path).ok().map(|meta| stamp_of(&meta));
+    };
+    let stamp = open.as_file().metadata().ok().map(|meta| stamp_of(&meta))?;
+    let file = winapi_util::file::information(&open).ok();
+    let file = file.map(|info| (info.volume_serial_number(), info.file_index()));
+    Some(Stamp { file, ..stamp })
 }
 
 #[cfg(unix)]
