@@ -668,11 +668,8 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         runs.lines()
             .filter(|line| line.starts_with("analyze"))
             .collect::<Vec<_>>(),
-        [format!(
-            "analyze --format=machine {} {}",
-            root.join("alone").display(),
-            shared.display()
-        )]
+        [root.join("alone"), shared]
+            .map(|folder| format!("analyze --format=machine {}", folder.display()))
     );
 }
 
