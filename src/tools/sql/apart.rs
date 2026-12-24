@@ -13,6 +13,7 @@ use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
 pub(super) const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL\n");
+const ROOM_TO_WORK: usize = 64 << 20;
 
 #[cfg(unix)]
 mod native {
@@ -266,6 +267,13 @@ pub(crate) fn serve() -> ExitCode {
     }
 }
 
+fn find_room_to_work() -> Result<(), Error> {
+    let mut room = Vec::<u8>::new();
+    room.try_reserve_exact(ROOM_TO_WORK)?;
+    drop(std::hint::black_box(room));
+    Ok(())
+}
+
 fn answer_all() -> Result<(), Error> {
     let (requests, waiting) = mpsc::channel();
     let waiting = Arc::new(Mutex::new(waiting));
@@ -275,6 +283,7 @@ fn answer_all() -> Result<(), Error> {
         worker.spawn(move || answer_each(&waiting)).map(drop)
     };
     start_a_worker()?;
+    find_room_to_work()?;
     let mut out = std::io::stdout();
     out.write_all(READY.as_bytes())?;
     out.flush()?;
