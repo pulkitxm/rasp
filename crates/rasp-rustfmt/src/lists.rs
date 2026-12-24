@@ -586,15 +586,11 @@ pub(crate) fn extract_post_comment(
 
     let post_snippet = post_snippet.cut(..comment_end).trim();
 
-    let last_inline_comment_ends_with_separator = if is_last {
-        if let Some(line) = post_snippet.lines().last() {
-            line.ends_with(separator) && line.trim().starts_with("//")
-        } else {
-            false
-        }
-    } else {
-        false
-    };
+    let last_inline_comment_ends_with_separator = is_last
+        && post_snippet
+            .lines()
+            .last()
+            .is_some_and(|line| line.ends_with(separator) && line.trim().starts_with("//"));
 
     let post_snippet_trimmed = if post_snippet.starts_with([',', ':']) {
         post_snippet.cut(1..).trim_matches(white_space)
