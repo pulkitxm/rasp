@@ -1280,6 +1280,10 @@ pub(super) fn flush_glued_comments(prev_end: u32, upper_bound: u32, f: &mut CssF
     });
 }
 
+pub(super) fn flush_comments_before(upper_bound: u32, f: &mut CssFormatter<'_, '_>) {
+    flush_trailing_comments_while(0, upper_bound, f, |_, _, _| true);
+}
+
 /// A word with the comments around it: own-line ones before it lead it (`flush_value_comments`),
 /// the run glued after it trails it (`flush_glued_comments`, bounded by `upper_bound`).
 /// The shape of every structured prelude word (`@import` parts, `@media` words, `@supports` terms, ...).

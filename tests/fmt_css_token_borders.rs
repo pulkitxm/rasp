@@ -134,6 +134,25 @@ fn a_dot_before_a_hyphen_is_refused_where_it_would_name_a_class() {
 }
 
 #[test]
+fn what_stops_the_parser_is_refused_before_it() {
+    assert_refused("a.css", "a:nth-child(+-){}", "`+-` starts no name");
+    assert_refused("a.scss", "a{@extend b !-;}", "`!-` starts no name");
+    assert_refused("a.less", "a{url(.-}", "a class name cannot start this way");
+    let reason = "a call of `@a` is no media query";
+    assert_refused("a.less", "@media screen and @a(){}", reason);
+    let kept = "/* @media @a() :nth-child(+-) */\n@media @b and (c) {\n  @a();\n}\n";
+    assert_formats("a.less", kept, kept);
+    let kept = "a {\n  b: \"!-\";\n  c: 1+-2;\n}\n";
+    assert_formats("a.scss", kept, kept);
+}
+
+#[test]
+fn a_comment_before_a_comma_that_goes_stays() {
+    assert_formats("a.css", "@if a/*b*/,{}", "@if a /*b*/ {\n}\n");
+    assert_formats("a.less", "@media @a /*b*/,{}", "@media @a /*b*/ {\n}\n");
+}
+
+#[test]
 fn what_never_closes_is_refused() {
     assert_refused("a.css", "a{r:a(\"\n)}", "unterminated string");
     assert_refused("a.css", "{@r\"\n}", "unterminated string");

@@ -559,9 +559,15 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
-        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-            .with_label(Span::new(at, at + 2)));
+    if let Some((start, end)) = unreadable_name(parse_source.as_bytes(), options.variant) {
+        let found = &parse_source[start as usize..end as usize];
+        let message = match found.as_bytes() {
+            [b'.', ..] => "a class name cannot start this way".to_owned(),
+            [b'@', ..] => format!("a call of `{found}` is no media query"),
+            _ => format!("`{found}` starts no name"),
+        };
+        return Err(OxcDiagnostic::error(format!("Syntax error: {message}"))
+            .with_label(Span::new(start, end)));
     }
 
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
@@ -738,7 +744,7 @@ fn starts_selector(value: &[u8]) -> bool {
     }
 }
 
-fn takes_selectors(before: &[u8]) -> bool {
+fn takes_selectors(name: &[u8]) -> bool {
     const NAMES: [&[u8]; 12] = [
         b"not",
         b"is",
@@ -753,37 +759,57 @@ fn takes_selectors(before: &[u8]) -> bool {
         b"cue-region",
         b"host",
     ];
-    let name = before
-        .rsplit(|&byte| !byte.is_ascii_alphanumeric() && byte != b'-')
-        .next()
-        .unwrap_or_default();
     NAMES.iter().any(|known| name.eq_ignore_ascii_case(known))
 }
 
-fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
-    if variant == CssVariant::Scss {
+const QUERY_RULES: [&[u8]; 3] = [b"@media", b"@import", b"@custom-media"];
+
+fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
+    let less = variant == CssVariant::Less;
+    let scss = variant == CssVariant::Scss;
+    let lone_hyphen = |at: usize| {
+        source.get(at) == Some(&b'-')
+            && source.get(at + 1).is_none_or(|&next| {
+                !(next.is_ascii_alphabetic()
+                    || matches!(next, b'-' | b'_' | b'\\')
+                    || !next.is_ascii())
+            })
+    };
+    let has = |mark: &[u8]| memmem::find_iter(source, mark).any(|at| lone_hyphen(at + 1));
+    let calls = less
+        && memmem::find_iter(source, b"@").any(|at| {
+            let rest = &source[at..];
+            QUERY_RULES.iter().any(|rule| {
+                rest.get(..rule.len()).is_some_and(|name| name.eq_ignore_ascii_case(rule))
+            }) && rest[1..]
+                .split(|byte| b"{;".contains(byte))
+                .next()
+                .unwrap_or_default()
+                .contains(&b'@')
+        });
+    if !(has(b"+-") || (scss && has(b"!-")) || (!scss && has(b".-")) || calls) {
         return None;
     }
-    let less = variant == CssVariant::Less;
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
     let mut candidate = None;
     let mut in_value = false;
+    let mut in_query = false;
+    let mut in_extend = false;
     let mut reads_as_selector = false;
     let mut arguments = 0_usize;
     let mut depth = 0_usize;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
-            (at + open..source.len())
-                .find(|&end| source[end..].starts_with(close))
-                .map_or(source.len(), |end| end + close.len())
+            memmem::find(&source[at + open..], close)
+                .map_or(source.len(), |end| at + open + end + close.len())
         };
         match byte {
             b'\\' => at += 2,
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
-            b'/' if less && starts_with(at, b"//") => at = end_of(2, b"\n"),
+            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
             b'"' | b'\'' => {
                 at += 1;
                 while let Some(&inner) = source.get(at)
@@ -795,30 +821,42 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                 at += 1;
             }
             b'u' | b'U' if starts_with(at, b"url(") => {
-                let quoted = source[at + 4..]
-                    .iter()
-                    .find(|byte| !byte.is_ascii_whitespace())
-                    .is_some_and(|byte| matches!(byte, b'"' | b'\''));
-                at = if quoted { at + 4 } else { end_of(4, b")") };
+                let end = end_of(4, b")");
+                let address = source.get(at + 4..end - 1).unwrap_or_default().trim_ascii();
+                let is_plain = source[end - 1] == b')'
+                    && !address.iter().any(|byte| b"\"'( \t\n".contains(byte));
+                at = if is_plain { end } else { at + 3 };
             }
-            b'.' if starts_with(at, b".-")
-                && source.get(at + 2).is_none_or(|&next| {
-                    !(next.is_ascii_alphabetic()
-                        || matches!(next, b'-' | b'_' | b'\\')
-                        || !next.is_ascii())
-                }) =>
-            {
+            b'.' if !scss && lone_hyphen(at + 1) => {
                 if less || !in_value || (reads_as_selector && arguments == 0) {
-                    return u32::try_from(at).ok();
+                    return Some(offsets((at, at + 2)));
                 }
                 candidate = candidate.or(Some(at));
                 at += 2;
             }
+            b'!' if in_extend && lone_hyphen(at + 1) => return Some(offsets((at, at + 2))),
+            b'@' => {
+                in_extend = starts_with(at, b"@extend");
+                let name = source[at + 1..]
+                    .iter()
+                    .take_while(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(byte))
+                    .count();
+                let end = at + 1 + name;
+                let is_rule =
+                    QUERY_RULES.iter().any(|rule| source[at..end].eq_ignore_ascii_case(rule));
+                if in_query && name > 0 && source.get(end) == Some(&b'(') {
+                    return Some(offsets((at, end)));
+                }
+                in_query |= less && is_rule;
+                at = end;
+            }
             b'{' => {
-                if let Some(at) = candidate {
-                    return u32::try_from(at).ok();
+                if candidate.is_some() {
+                    break;
                 }
                 in_value = false;
+                in_query = false;
+                in_extend = false;
                 depth += 1;
                 at += 1;
             }
@@ -829,6 +867,8 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                 }
                 candidate = None;
                 in_value = false;
+                in_query = false;
+                in_extend = false;
                 at += 1;
             }
             b':' => {
@@ -839,8 +879,17 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
                     reads_as_selector = starts_selector(&source[at..]);
                 }
             }
-            b'(' if arguments > 0 || !takes_selectors(&source[..at]) => {
-                arguments += 1;
+            b'(' => {
+                let name = name_before(&source[..at]);
+                if name.len() > 4 && name[..4].eq_ignore_ascii_case(b"nth-") {
+                    let start = after_blanks(source, at + 1, variant);
+                    if source.get(start) == Some(&b'+') && lone_hyphen(start + 1) {
+                        return Some(offsets((start, start + 2)));
+                    }
+                }
+                if arguments > 0 || !takes_selectors(name) {
+                    arguments += 1;
+                }
                 at += 1;
             }
             b')' => {
@@ -850,7 +899,31 @@ fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
             _ => at += 1,
         }
     }
-    candidate.and_then(|at| u32::try_from(at).ok())
+    candidate.map(|at| offsets((at, at + 2)))
+}
+
+fn offsets((start, end): (usize, usize)) -> (u32, u32) {
+    (u32::try_from(start).unwrap_or_default(), u32::try_from(end).unwrap_or_default())
+}
+
+fn after_blanks(source: &[u8], mut at: usize, variant: CssVariant) -> usize {
+    loop {
+        let rest = &source[at..];
+        let blanks = rest.iter().take_while(|byte| byte.is_ascii_whitespace()).count();
+        let closes: &[u8] = match rest.get(blanks..blanks + 2) {
+            Some(b"/*") => b"*/",
+            Some(b"//") if variant != CssVariant::Css => b"\n",
+            _ => return at + blanks,
+        };
+        let Some(end) = memmem::find(&rest[blanks + 2..], closes) else {
+            return source.len();
+        };
+        at += blanks + 2 + end + closes.len();
+    }
+}
+
+fn name_before(before: &[u8]) -> &[u8] {
+    before.rsplit(|&byte| !byte.is_ascii_alphanumeric() && byte != b'-').next().unwrap_or_default()
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {

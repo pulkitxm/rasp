@@ -530,6 +530,7 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
                 } else {
                     write!(f, indent(&body));
                 }
+                value::flush_comments_before(list.span.end, f);
             }
             SassAtRootKind::Query(query) => value::write_verbatim(to_span(query.span()), f),
         },
@@ -616,7 +617,7 @@ fn write_selector_tokens<'a>(tokens: &[TokenWithSpan<'a>], f: &mut CssFormatter<
                 }
             }
             in_brackets |= matches!(tok.token, Token::LBracket(_));
-            if !matches!(tok.token, Token::Comma(_)) || i + 1 < tokens.len() {
+            if !matches!(tok.token, Token::Comma(_)) || i == 0 || i + 1 < tokens.len() {
                 write!(f, text(source.text_for(&to_span(tok.span))));
             }
         }
@@ -760,9 +761,16 @@ fn write_token_value<'a>(
         }
     }
     groups.push(&tokens[start..]);
-    if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
+    let dropped_comma =
+        commas.last().copied().filter(|_| groups.last().is_some_and(|group| group.is_empty()));
+    if dropped_comma.is_some() {
         groups.pop();
     }
+    let write_dropped = move |f: &mut CssFormatter<'_, 'a>| {
+        if let Some(comma) = dropped_comma {
+            value::flush_comments_before(comma, f);
+        }
+    };
 
     if groups.len() == 1 {
         let only = groups[0];
@@ -778,6 +786,7 @@ fn write_token_value<'a>(
         } else {
             write_token_comma_group_grouped(only, false, f);
         }
+        write_dropped(f);
         return;
     }
     let groups_ref = &groups;
@@ -799,6 +808,7 @@ fn write_token_value<'a>(
             filler.finish();
         });
         write!(f, group(&indent(&body)));
+        write_dropped(f);
     } else {
         // Inside parens: `join(line, ...)` when the paren group breaks,
         // every group goes on its own line;
@@ -821,6 +831,7 @@ fn write_token_value<'a>(
             }
             write_token_comma_group_grouped(group_tokens, false, f);
         }
+        write_dropped(f);
     }
 }
 

@@ -204,11 +204,11 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         None if tail_end > span.end => tail_end - 1,
         None => span.end,
     };
-    let raw = source.slice_range(span.start, end).trim_end();
     let ends_with_line_comment =
         f.context().comments().take_before(end).last().is_some_and(|comment| comment.inline);
-    let (name, args) = raw.split_at((call.callee.span.end - span.start) as usize);
-    write!(f, text(name));
+    let name_end = call.callee.span.end;
+    write!(f, text(source.slice_range(span.start, name_end)));
+    let args = source.slice_range(name_end, end.max(name_end)).trim_end();
     if !args.is_empty() {
         value::write_adjusted_verbatim(args, f);
     }
