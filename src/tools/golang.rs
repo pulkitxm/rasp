@@ -98,7 +98,7 @@ struct Module<'a> {
 impl Module<'_> {
     fn command(&self) -> Command {
         let mut command = Command::new(self.go);
-        _ = command.current_dir(self.dir);
+        _ = command.current_dir(self.dir).env_remove("PWD");
         if !self.online {
             _ = command.env("GOPROXY", "off").env("GONOPROXY", "none");
         }
@@ -187,19 +187,25 @@ fn compile_error(
     root: &Path,
     module: &Path,
     line: &str,
-    package: impl FnOnce() -> Option<PathBuf>,
+    package: impl FnOnce() -> Option<Option<PathBuf>>,
 ) -> Option<Found> {
     let error = ["vet: ", "vet.exe: "]
         .iter()
         .find_map(|program| line.strip_prefix(program))
         .unwrap_or(line);
     let (posn, message) = error.split_once(": ")?;
-    let is_bare = !posn.contains(['/', '\\']);
+    let file = Path::new(posn.rsplitn(3, ':').nth(2)?);
+    let is_go = file.extension().is_some_and(|extension| extension == "go");
+    let is_plain = file.is_absolute() || is_go && file.components().count() > 1;
     let (mut path, line, column) = position(root, module, posn)?;
-    if is_bare && let Some(dir) = package() {
-        (path, ..) = position(root, &dir, posn)?;
-        if !root.join(&path).is_file() {
-            return None;
+    if !is_plain && let Some(dir) = package() {
+        let dir = dir?;
+        let is_in = |path: &str| Path::new(path).starts_with(crate::engine::relative(root, &dir));
+        if !is_in(&path) || !root.join(&path).is_file() {
+            (path, ..) = position(root, &dir, posn)?;
+            if !root.join(&path).is_file() {
+                return None;
+            }
         }
     }
     Some(Found {
@@ -248,7 +254,7 @@ fn compile_errors(target: &Module<'_>, lines: &[String]) -> (Vec<Found>, Option<
             unread = unread.or_else(|| heading.take());
         } else if let Some(error) = compile_error(target.root, target.dir, line, || {
             let folder = || package_dir(target, package);
-            folders.entry(package).or_insert_with(folder).clone()
+            (!package.is_empty()).then(|| folders.entry(package).or_insert_with(folder).clone())
         }) {
             heading = None;
             found.push(error);

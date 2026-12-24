@@ -334,6 +334,10 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
         ("app/bridge.c", "\n\n"),
         ("pkg/native/a.go", "package native\n\nimport \"C\"\n"),
         ("pkg/native/bridge.c", "\n#include \"no_such_file.h\"\n"),
+        ("inc/x.h", "\n"),
+        ("pkg/header/a.go", "package header\n\nimport \"C\"\n"),
+        ("pkg/header/x.c", "#include \"inc/x.h\"\n"),
+        ("pkg/header/inc/x.h", "\n#error broken\n"),
     ]);
     let report = project.lint(&[("RASP_GO", &go), ("CGO_ENABLED", Path::new("1"))]);
     assert!(
@@ -343,6 +347,14 @@ fn an_error_in_a_c_file_is_reported_in_the_folder_of_its_package() {
         "{:?} {:?}",
         report.rules,
         report.failed
+    );
+    let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
+    assert_eq!(
+        vetted.collect::<Vec<_>>(),
+        [
+            "pkg/header/inc/x.h:2 govet/compile",
+            "pkg/native/bridge.c:2 govet/compile"
+        ]
     );
     assert_eq!(report.code, Some(1));
 }
@@ -488,6 +500,33 @@ fn an_error_in_a_module_cache_inside_the_project_names_what_imports_it() {
         report.failed
     );
     assert_eq!(report.code, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_project_reached_through_a_link_keeps_its_paths() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("p/a.go", "package p\n\nfunc F(x int) {\n\tx = x\n}\n"),
+        ("c/a.go", "package c\n\nimport \"C\"\n"),
+        ("c/x.c", "#include \"no_such_file.h\"\n"),
+    ]);
+    let link = project.dir.path().join("link");
+    std::os::unix::fs::symlink(project.root(), &link).unwrap();
+    let env = [
+        ("RASP_GO", &*go),
+        ("CGO_ENABLED", Path::new("1")),
+        ("PWD", &*link),
+    ];
+    let report = Project::lint_in(&link, &["."], &env);
+    let vetted = report.rules.iter().filter(|rule| rule.contains(" govet/"));
+    assert_eq!(
+        vetted.collect::<Vec<_>>(),
+        ["c/x.c:1 govet/compile", "p/a.go:4 govet/assign"]
+    );
 }
 
 fn loose_files() -> Vec<(&'static str, String)> {
