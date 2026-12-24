@@ -88,29 +88,45 @@ pub(crate) struct Files {
     ignored: Vec<String>,
 }
 
+pub(crate) struct Excludes<'a> {
+    pub(crate) tree: &'a Tree,
+    pub(crate) project: &'a Path,
+    pub(crate) root: &'a Path,
+}
+
+impl Excludes<'_> {
+    pub(crate) fn cover(&self, path: &Path) -> Result<bool> {
+        let path = path
+            .strip_prefix(self.root)
+            .map_or_else(|_| path.to_path_buf(), |rel| self.project.join(rel));
+        let home = self.tree.home(path.parent().unwrap_or(self.project))?;
+        Ok(home.excludes(&path))
+    }
+}
+
 impl Files {
     pub(crate) fn collect(
         root: &Path,
         paths: &[PathBuf],
         patterns: Vec<String>,
-        tree: &Tree,
+        excludes: &Excludes<'_>,
     ) -> Result<Self> {
         let ignored = crate::config::globset(&patterns)?;
         let mut files = Self {
             ignored: patterns,
             ..Self::default()
         };
-        let walked: Vec<PathBuf> = crate::engine::walk(paths, false)
+        let mut all: Vec<PathBuf> = crate::engine::walk(paths, false)
             .into_iter()
             .filter(|entry| !entry.is_dir)
             .map(|entry| entry.path)
             .filter(|path| !ignored.is_match(crate::engine::relative(root, path)))
             .collect();
-        let mut all: Vec<PathBuf> = tree
-            .groups(walked)?
-            .into_iter()
-            .flat_map(|group| group.files)
-            .collect();
+        for path in std::mem::take(&mut all) {
+            if !excludes.cover(&path)? {
+                all.push(path);
+            }
+        }
         all.retain(|path| {
             let large = std::fs::metadata(path)
                 .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()));
@@ -276,7 +292,7 @@ fn native(
             root,
             tree: &tree,
             paths: paths.to_vec(),
-            only: Some(files.all.iter().cloned().collect()),
+            only: None,
             fix: false,
             rule_filter: Vec::new(),
         },

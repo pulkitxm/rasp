@@ -1026,6 +1026,9 @@ pub(crate) fn project_dir(linter: Linter, home: &crate::config::Home) -> PathBuf
         Linter::Hadolint => holds(&[".hadolint.yaml", ".hadolint.yml"], dir),
         Linter::Java => java::has_rules(dir, &home.config.lint.java),
         Linter::Lychee => holds(&["lychee.toml", ".lycheeignore"], dir),
+        Linter::Buf => holds(&["buf.yaml", "buf.work.yaml"], dir),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => holds(&[".sqruff", ".sqruffignore"], dir),
         Linter::Swiftlint => holds(&[".swiftlint.yml"], dir),
         Linter::Tflint => terraform::has_config(dir),
         _ => false,

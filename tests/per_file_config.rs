@@ -631,6 +631,10 @@ fn doctor_reads_the_excludes_of_every_config_and_still_finds_hidden_files() {
         ("gen/g.ts", "debugger;\n"),
         ("src/a.ts", "debugger;\n"),
         (".storybook/m.js", "debugger;\n"),
+        (
+            ".github/workflows/c.yml",
+            "<<<<<<< HEAD\na: 1\n=======\na: 2\n>>>>>>> b\n",
+        ),
         (".eslintignore", "old/\n"),
         ("old/o.js", "debugger;\n"),
         ("web/rasp.toml", "[files]\nexclude = [\"made/**\"]\n"),
@@ -640,7 +644,12 @@ fn doctor_reads_the_excludes_of_every_config_and_still_finds_hidden_files() {
     let run = repo.rasp("", &["doctor", "--format", "json"]);
     let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
     let text = report.to_string();
-    for shown in ["src/a.ts", ".storybook/m.js", "web/w.ts"] {
+    for shown in [
+        "src/a.ts",
+        ".storybook/m.js",
+        "web/w.ts",
+        "conflict-markers",
+    ] {
         assert!(text.contains(shown), "{shown}: {text}");
     }
     for hidden in ["gen/g.ts", "old/o.js", "web/made/m.ts"] {
@@ -1135,7 +1144,7 @@ fn a_package_without_python_still_gets_a_report() {
         serde_json::from_str::<serde_json::Value>(&run.stdout)
             .unwrap_or_else(|_| panic!("{}", run.both())),
     );
-    assert!(!repo.rasp("", &["lint", "web"]).stdout.is_empty());
+    assert_ne!(repo.rasp("", &["lint", "web"]).stdout, "");
 }
 
 #[test]
@@ -1205,6 +1214,8 @@ fn python_that_only_ruff_finds_keeps_the_config_of_its_folder() {
         ("gen/sub/d.py", UNUSED),
         ("web/rasp.toml", "[lint.python]\nselect = [\"E\"]\n"),
         ("web/c.py", UNUSED),
+        ("twin/rasp.toml", "[lint.python]\nselect = [\"F\"]\n"),
+        ("twin/e.py", "x = 1\n"),
     ]);
     let run = repo.rasp("", &["lint", "--output-format", "concise"]);
     assert_eq!(run.code, Some(1), "{}", run.both());
@@ -1214,5 +1225,70 @@ fn python_that_only_ruff_finds_keeps_the_config_of_its_folder() {
         ("web/c.py", false),
     ] {
         assert_eq!(run.stdout.contains(name), found, "{name}: {}", run.both());
+    }
+}
+
+#[test]
+fn doctor_compares_both_sides_with_the_config_of_today() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "bogus = 1\n"),
+        ("gen/g.ts", "debugger;\n"),
+        ("a.ts", "export const a = 1;\n"),
+    ]);
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+            .args(args)
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "a"]);
+    std::fs::write(repo.root.join("rasp.toml"), "").unwrap();
+    let run = repo.rasp("", &["doctor", "--base", "HEAD", "--fail-on", "error"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_file_outside_the_repository_keeps_the_config_of_the_project() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[rules]\ntodo-comments = \"error\"\n[lint.python]\nselect = [\"W\"]\n",
+        ),
+        ("web/rasp.toml", "[lint.python]\nselect = [\"E\"]\n"),
+        ("web/w.py", "x = 1\n"),
+    ]);
+    let outside = tempfile::tempdir().unwrap();
+    for (name, text) in [("o.py", UNUSED), ("o.ts", TODO)] {
+        std::fs::write(outside.path().join(name), text).unwrap();
+        std::os::unix::fs::symlink(outside.path().join(name), repo.root.join(name)).unwrap();
+    }
+    for args in [&["lint"][..], &["lint", "o.py"]] {
+        let run = repo.rasp("", args);
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+    let run = repo.rasp("", &["check", "o.ts"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+}
+
+#[test]
+fn a_linter_without_a_config_runs_from_the_folder_of_the_only_rasp_config() {
+    let messy = "SELECT a  from  b\n";
+    let repo = Repo::new(&[
+        ("app/rasp.toml", ""),
+        ("app/.sqruffignore", "skip/\n"),
+        ("app/skip/a.sql", messy),
+        ("app/b.sql", messy),
+    ]);
+    for (dir, target) in [("app", "."), ("", "app"), ("", ".")] {
+        std::fs::write(repo.root.join("app/b.sql"), messy).unwrap();
+        drop(repo.rasp(dir, &["lint", "--fix", target]));
+        let text = |name: &str| std::fs::read_to_string(repo.root.join(name)).unwrap();
+        assert_eq!(text("app/skip/a.sql"), messy, "{dir} {target}");
+        assert_ne!(text("app/b.sql"), messy, "{dir} {target}");
     }
 }

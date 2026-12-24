@@ -386,18 +386,19 @@ fn evaluate(
     root: &Path,
     paths: &[PathBuf],
     effective: &Effective,
-    tree: &crate::config::Tree,
+    (tree, project): (&crate::config::Tree, &Path),
 ) -> Result<Evaluated> {
-    let project = tree.home(root)?;
-    let ignored = engines::ignored(effective, &project.config);
-    let files = engines::Files::collect(root, paths, ignored, tree)?;
+    let excludes = engines::Excludes {
+        tree,
+        project,
+        root,
+    };
+    let ignored = engines::ignored(effective, &tree.home(project)?.config);
+    let files = engines::Files::collect(root, paths, ignored, &excludes)?;
     let mut collected = engines::run(root, paths, &files, effective);
-    collected.diagnostics.retain(|found| {
-        let path = root.join(&found.path);
-        !path
-            .parent()
-            .is_some_and(|dir| tree.home(dir).is_ok_and(|home| home.excludes(&path)))
-    });
+    collected
+        .diagnostics
+        .retain(|found| !excludes.cover(&root.join(&found.path)).unwrap_or(false));
     let all = findings(root, collected.diagnostics, effective);
     let size = kloc(&files.all);
     let counted: Vec<score::Counted<'_>> = all
@@ -423,7 +424,7 @@ struct Scope<'a> {
     paths: &'a [PathBuf],
     effective: &'a Effective,
     config: &'a crate::config::Config,
-    explicit: Option<&'a Path>,
+    tree: &'a crate::config::Tree,
 }
 
 fn ran(engines: &[engines::EngineRun]) -> BTreeSet<&'static str> {
@@ -448,8 +449,12 @@ fn against_base(
                 .join(path.strip_prefix(scope.root).unwrap_or(path))
         })
         .collect();
-    let base_tree = crate::config::Tree::new(&tree.root, scope.explicit)?;
-    let base = evaluate(&tree.root, &paths, scope.effective, &base_tree)?;
+    let base = evaluate(
+        &tree.root,
+        &paths,
+        scope.effective,
+        (scope.tree, scope.root),
+    )?;
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
@@ -593,15 +598,15 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         args.locked,
     )?;
     let effective = effective(&root, &packs, &project_config);
+    let project_tree = crate::config::Tree::new(&root, args.config.as_deref())?;
     let scope = Scope {
         root: &root,
         paths: &paths,
         effective: &effective,
         config: &project_config,
-        explicit: args.config.as_deref(),
+        tree: &project_tree,
     };
-    let project_tree = crate::config::Tree::new(&root, args.config.as_deref())?;
-    let mut head = evaluate(&root, &paths, &effective, &project_tree)?;
+    let mut head = evaluate(&root, &paths, &effective, (&project_tree, &root))?;
     let mut notes = Vec::new();
     let compared = match base_commit(args, &root, &mut notes)? {
         Some(commit) => match against_base(&scope, &commit, &mut head) {

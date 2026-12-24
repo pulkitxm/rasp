@@ -474,10 +474,14 @@ impl Home {
     }
 
     pub(crate) fn excludes(&self, path: &Path) -> bool {
-        !self.excludes.is_empty()
-            && self
-                .excludes
-                .is_match(path.strip_prefix(&self.base).unwrap_or(path))
+        if self.excludes.is_empty() {
+            return false;
+        }
+        if path.to_str().is_none() {
+            return self.excludes.is_match(self.rel(path));
+        }
+        self.excludes
+            .is_match(path.strip_prefix(&self.base).unwrap_or(path))
     }
 
     pub(crate) fn shown(&self, root: &Path, rel: &str) -> String {
@@ -543,6 +547,26 @@ impl Tree {
     }
 
     pub(crate) fn home(&self, dir: &Path) -> Result<Arc<Home>> {
+        let home = self.governing(dir)?;
+        if home.layers.is_empty()
+            && self.single.is_none()
+            && !self.inside(dir)
+            && !self.root.starts_with(dir)
+            && !self.in_repository(dir)
+        {
+            return self.governing(&self.root);
+        }
+        Ok(home)
+    }
+
+    fn in_repository(&self, dir: &Path) -> bool {
+        self.root
+            .ancestors()
+            .find(|folder| folder.join(".git").exists())
+            .is_some_and(|repository| dir.starts_with(repository))
+    }
+
+    fn governing(&self, dir: &Path) -> Result<Arc<Home>> {
         if let Some(single) = &self.single {
             return Ok(Arc::clone(single));
         }
@@ -556,7 +580,7 @@ impl Tree {
         }
         let above = match dir.parent() {
             Some(parent) if self.inside(dir) || !dir.join(".git").exists() => {
-                Some(self.home(parent)?)
+                Some(self.governing(parent)?)
             }
             _ => None,
         };

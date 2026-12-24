@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -114,7 +114,14 @@ impl Homes<'_> {
                 .files
                 .iter()
                 .map(|file| self.cwd.join(file))
-                .map(|file| canonical.path(&file).unwrap_or(file))
+                .map(|file| {
+                    let real = if file.is_dir() {
+                        canonical.path(&file)
+                    } else {
+                        canonical.entry(&file)
+                    };
+                    real.unwrap_or(file)
+                })
                 .collect()
         };
         let mut found: BTreeMap<String, Territory> = BTreeMap::new();
@@ -176,79 +183,120 @@ impl Homes<'_> {
             return Ok(None);
         };
         let options = python::without_files(mode, invocation);
-        let vendored = self.tree.home(self.root)?.config.files.vendored;
-        let mut canonical = Canonical::default();
+        let mut claims = Claims::default();
         let mut parts = Vec::with_capacity(territories.len());
-        let mut seen: BTreeSet<String> = territories.keys().cloned().collect();
-        let mut waiting = territories;
-        while let Some((own_key, Territory { home, named, inner })) = waiting.pop_first() {
-            let targets: Vec<PathBuf> = named.iter().chain(&inner).cloned().collect();
-            let mut config = home.config.clone();
-            config.files.vendored = vendored;
-            let found = python::overrides(&config, &home.base, &targets, &options)?;
-            self.all_known(&found.unreadable, &targets)?;
-            let overrides = found.values;
-            let mut owners: HashMap<PathBuf, (String, Arc<Home>)> = HashMap::new();
-            let mut strays: Vec<(String, Arc<Home>, PathBuf)> = Vec::new();
-            let mut problem = None;
-            let mut own = |path: &Path| {
-                let path = canonical.path(path).unwrap_or_else(|_| path.to_path_buf());
-                let dir = path.parent().unwrap_or(self.root);
-                if !owners.contains_key(dir) {
-                    match self.tree.home(dir) {
-                        Ok(home) => drop(owners.insert(dir.to_path_buf(), (key(&home), home))),
-                        Err(error) => problem = Some(error),
-                    }
-                }
-                let Some((owner, home)) = owners.get(dir) else {
-                    return false;
-                };
-                if !seen.contains(owner) {
-                    strays.push((owner.clone(), Arc::clone(home), path.clone()));
-                }
-                *owner == own_key
-            };
-            let mut files = BTreeSet::new();
-            let mut blocks = Blocks::default();
-            for (paths, forced) in [(named, false), (inner, true)] {
-                if paths.is_empty() {
-                    continue;
-                }
-                let force = forced.then(|| OsString::from("--force-exclude"));
-                let args: Vec<OsString> = force
-                    .into_iter()
-                    .chain(options.iter().cloned())
-                    .chain(
-                        paths
-                            .iter()
-                            .map(|path| dunce::simplified(path).as_os_str().to_owned()),
-                    )
-                    .collect();
-                let picked = python::selected(mode, &args, &overrides)?;
-                files.extend(picked.files.into_iter().filter(|path| own(path)));
-                blocks.extend(picked.blocks, &mut own);
+        for (own_key, territory) in territories {
+            parts.push(self.part(mode, &options, &own_key, territory, &mut claims)?);
+        }
+        for (own_key, territory) in claims.unclaimed() {
+            parts.push(self.part(mode, &options, &own_key, territory, &mut claims)?);
+        }
+        Ok(Some(parts))
+    }
+
+    fn part(
+        &self,
+        mode: Mode,
+        options: &[OsString],
+        own_key: &str,
+        Territory { home, named, inner }: Territory,
+        claims: &mut Claims,
+    ) -> Result<Part> {
+        let targets: Vec<PathBuf> = named.iter().chain(&inner).cloned().collect();
+        let mut config = home.config.clone();
+        config.files.vendored = self.tree.home(self.root)?.config.files.vendored;
+        let found = python::overrides(&config, &home.base, &targets, options)?;
+        self.all_known(&found.unreadable, &targets)?;
+        let overrides = found.values;
+        let mut problem = None;
+        let mut own = |path: &Path| match claims.owned(self, own_key, path) {
+            Ok(owned) => owned,
+            Err(error) => {
+                problem = Some(error);
+                false
             }
-            if let Some(error) = problem {
-                return Err(error);
+        };
+        let mut files = BTreeSet::new();
+        let mut blocks = Blocks::default();
+        for (paths, forced) in [(named, false), (inner, true)] {
+            if paths.is_empty() {
+                continue;
             }
-            for (owner, home, path) in strays {
-                waiting
-                    .entry(owner)
-                    .or_insert_with(|| Territory {
-                        home,
-                        named: Vec::new(),
-                        inner: Vec::new(),
-                    })
-                    .inner
-                    .push(path);
-            }
-            seen.extend(waiting.keys().cloned());
-            parts.push(Part {
+            let force = forced.then(|| OsString::from("--force-exclude"));
+            let args: Vec<OsString> = force
+                .into_iter()
+                .chain(options.iter().cloned())
+                .chain(
+                    paths
+                        .iter()
+                        .map(|path| dunce::simplified(path).as_os_str().to_owned()),
+                )
+                .collect();
+            let picked = python::selected(mode, &args, &overrides)?;
+            files.extend(picked.files.into_iter().filter(|path| own(path)));
+            blocks.extend(picked.blocks, &mut own);
+        }
+        match problem {
+            Some(error) => Err(error),
+            None => Ok(Part {
                 overrides,
                 files: files.into_iter().collect(),
                 blocks,
-            });
+            }),
         }
-        Ok(Some(parts))
+    }
+}
+
+#[derive(Default)]
+struct Claims {
+    canonical: Canonical,
+    owners: HashMap<PathBuf, (String, Arc<Home>)>,
+    claimed: HashSet<PathBuf>,
+    passed_on: BTreeSet<PathBuf>,
+}
+
+impl Claims {
+    fn owned(&mut self, homes: &Homes<'_>, own_key: &str, path: &Path) -> Result<bool> {
+        let path = self
+            .canonical
+            .entry(path)
+            .unwrap_or_else(|_| path.to_path_buf());
+        let dir = path.parent().unwrap_or(homes.root);
+        let owner = if let Some((owner, _)) = self.owners.get(dir) {
+            owner
+        } else {
+            let home = homes.tree.home(dir)?;
+            let owner = (key(&home), home);
+            &self.owners.entry(dir.to_path_buf()).or_insert(owner).0
+        };
+        let owned = owner == own_key;
+        if owned {
+            _ = self.claimed.insert(path);
+        } else {
+            _ = self.passed_on.insert(path);
+        }
+        Ok(owned)
+    }
+
+    fn unclaimed(&mut self) -> BTreeMap<String, Territory> {
+        let mut found = BTreeMap::new();
+        for path in std::mem::take(&mut self.passed_on) {
+            if self.claimed.contains(&path) {
+                continue;
+            }
+            let Some((owner, home)) = path.parent().and_then(|dir| self.owners.get(dir)) else {
+                continue;
+            };
+            found
+                .entry(owner.clone())
+                .or_insert_with(|| Territory {
+                    home: Arc::clone(home),
+                    named: Vec::new(),
+                    inner: Vec::new(),
+                })
+                .inner
+                .push(path);
+        }
+        found
     }
 }
