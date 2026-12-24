@@ -1000,3 +1000,42 @@ fn a_project_reached_through_another_name_keeps_its_answers() {
     assert_eq!(through(&other), plain);
     assert_eq!(through(&other), plain);
 }
+
+#[test]
+fn what_a_run_left_out_is_named_again_from_memory() {
+    let place = Place::new();
+    place.write("work/a.dart", "void main( ){}\n");
+    place.write("work/package-lock.json", "{}\n");
+    let programs = place.at("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|folder| folder.join("git"))
+        .find(|path| path.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(git, programs.join("git")).unwrap();
+    std::thread::sleep(SETTLED);
+    let run = |args: &[&str]| {
+        let mut command = place.command(args);
+        let output = command.env("PATH", &programs).output().unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        let lines = String::from_utf8(text).unwrap();
+        lines
+            .lines()
+            .filter(|line| !line.contains("debug build"))
+            .map(|line| line.rsplit_once(" in ").map_or(line, |(line, _)| line))
+            .fold(format!("{:?}\n", output.status.code()), |all, line| {
+                all + line + "\n"
+            })
+    };
+    let commands: [&[&str]; 2] = [&["lint", "--no-fix"], &["fmt", "--check"]];
+    let first = commands.map(run);
+    for answer in &first {
+        assert!(answer.starts_with("Some(2)\n"), "{answer}");
+        assert!(answer.contains("the Dart SDK is not installed"), "{answer}");
+    }
+    assert!(first.concat().contains("1 file skipped"), "{first:#?}");
+    assert_eq!(place.records().len(), commands.len());
+    place.forget_findings();
+    assert_eq!(commands.map(run), first);
+    assert!(!place.ruff_ran());
+}
