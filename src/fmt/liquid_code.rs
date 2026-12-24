@@ -86,7 +86,7 @@ fn blocks(text: &str) -> Vec<Range<usize>> {
     blocks
 }
 
-fn fence_marker(line: &str) -> Option<&str> {
+pub(super) fn fence_marker(line: &str) -> Option<&str> {
     let first = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let length = line.len() - line.trim_start_matches(first).len();
     let info = line.get(length..)?;

@@ -882,6 +882,29 @@ Whether white space in a page can be seen depends on the styles of an element. P
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
 
+## HTML: Markdown inside an element stays as written
+
+Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
+
+With the source:
+
+```html
+<div class="grid cards" markdown>
+
+- one
+- two
+
+</div>
+```
+
+Prettier prints the following, which renders one paragraph:
+
+```text
+<div class="grid cards" markdown>- one - two</div>
+```
+
+rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
+
 ## HTML: pages with server code stay as written
 
 Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
@@ -1258,11 +1281,7 @@ rasp keeps the source.
 
 ## Markdown: the blocks inside a definition stay there
 
-Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
-
-## Markdown: front matter ends only at a line of its own
-
-A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do.
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written. That includes a line with a tag such as `<br>` directly below a list in it.
 
 With the source:
 
@@ -1280,7 +1299,215 @@ term
 : def
 
 second paragraph
+```
 
+## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
+
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+
+With the source:
+
+```text
+* TOC
+{:toc}
+
+## Install *it*
+{: #install}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+{: .wide}
+```
+
+Prettier prints:
+
+```text
+- TOC
+  {:toc}
+
+## Install _it_
+
+{: #install}
+
+| a         | b   |
+| --------- | --- |
+| 1         | 2   |
+| {: .wide} |
+```
+
+rasp prints:
+
+```text
+- TOC
+{:toc}
+
+## Install _it_
+{: #install}
+
+| a   | b   |
+| --- | --- |
+| 1   | 2   |
+{: .wide}
+```
+
+## Markdown: code keeps the spaces at the end of its lines
+
+Spaces at the end of a line can count in code: a line of context in a diff may hold only a space, and a backslash before a space means something else than one at the end of the line. Prettier 3.10.3 removes them from every code block that it does not format itself. rasp keeps the code as it is, in Markdown and in MDX.
+
+With the source, where `·` stands for a space:
+
+````text
+```diff
+·a
+·
+-b·
++b
+```
+````
+
+Prettier prints the following, rasp keeps the source:
+
+````text
+```diff
+·a
+
+-b
++b
+```
+````
+
+## Markdown: a heading keeps the `#` in its text
+
+Only the last run of `#` in a heading is its closing sequence. Everything before it is text. Prettier 3.10.3 prints that text without a closing sequence of its own, so the next reader takes the `#` in the text for one and drops it. rasp prints a closing `#` when the text ends in a `#` after a space, in Markdown and in MDX.
+
+The source, a heading with the text `C #`:
+
+```text
+# C # #
+```
+
+Prettier prints the following, a heading with the text `C`. rasp keeps the source:
+
+```text
+# C #
+```
+
+## HTML: Markdown inside an element stays as written
+
+Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
+
+With the source:
+
+```html
+<div class="grid cards" markdown>
+
+- one
+- two
+
+</div>
+```
+
+Prettier prints the following, which renders one paragraph:
+
+```text
+<div class="grid cards" markdown>- one - two</div>
+```
+
+rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
+
+## MDX: a file is never formatted into something MDX reads differently
+
+prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was, with a note such as `warning: page.mdx was left unformatted: formatting it would change what MDX reads`, and the exit code does not change.
+
+Text on the same line as its component gets no paragraph, text on its own line gets one. The source:
+
+```text
+<Trans>Hello <Name/>, you have {count} new messages and {rest} more to read.</Trans>
+```
+
+prettier prints the following, which wraps the text in a `<p>`. rasp leaves the block as written:
+
+```text
+<Trans>
+  Hello <Name />, you have {count} new messages and {rest} more to read.
+</Trans>
+```
+
+A code block with a blank line, indented inside a component:
+
+````text
+<Note>
+  ```js
+  start()
+
+  stop()
+  ```
+</Note>
+````
+
+prettier prints the following, which moves the end of the code block and starts a second one that never ends. rasp leaves the file as it was:
+
+````text
+<Note>
+  ```js
+  start()
+
+stop()
+
+```
+</Note>
+```
+````
+
+An empty line inside a template. The source:
+
+```text
+export const code = `
+first   line
+
+    indented
+`
+```
+
+prettier ends the export at the empty line and prints the rest as Markdown, so the string changes:
+
+```text
+export const code = `
+first   line
+
+    indented
+
+`
+```
+
+rasp reads the export to its end, as MDX 2 and 3 do, and adds only the semicolon. The same holds for an attribute such as ``<CodeBlock code={`...`} />`` and for `{...}` between two paragraphs.
+
+rasp also differs from prettier in these cases:
+
+- Code in braces, such as `{t("a  b")}` or `{a * b * c}`, is code and not prose: it is not wrapped, its spaces stay, and `*` and `_` start no emphasis. prettier prints `{t("a b")}` and `{a _ b _ c}`. When such code runs over several lines, only the indentation of its lines goes, as in prettier, and not when it holds a template, a comment or a string that crosses a line.
+
+- An underscore inside a word, as in `MAX_SIZE and _restart_`, starts no emphasis. prettier prints `MAX*SIZE and \_restart*`.
+- A block that a tab indents and that holds a template keeps its tabs, because MDX 2 and 3 take them off the lines of the template. prettier replaces the tabs with spaces, which end up in the string.
+- `*` and `_` next to a character outside of the basic plane, such as most emoji, stay as written, because MDX parsers do not agree on what they mean there.
+- An explicit `{" "}` between two elements that stand alone is kept. prettier replaces it with a plain space or a line break, which MDX 2 and 3 drop there.
+- A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
+- Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
+- A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
+- The printed file is the one a second run leaves alone. prettier needs several runs for some files.
+- A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
+
+The code in both files is compared as a syntax tree: strings, templates, regular expressions, numbers, names and comments must have exactly the same value. Only these differences are allowed, because they do not change what the code does: quotes around the same value, semicolons, trailing commas, parentheses without meaning, quotes around a property name, `{"text"}` and `"text"` as an attribute, spaces between class names in `class` and `className`, line breaks in the text of an element where JSX drops them, and the layout of CSS and GraphQL in `css`, `styled`, `gql` and `graphql` templates. Such a template, and a code block in a language that rasp formats, may differ only when formatting both versions gives the same result.
+
+Checked with remark-mdx 3.1.1.
+
+## Markdown: front matter ends only at a line of its own
+
+A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do. The one exception is the section name of an Internet-Draft, such as `--- abstract`.
+
+With the source:
+
+```text
 ---
 
 a | b
@@ -1963,6 +2190,58 @@ a
 
 Prettier prints the first line as ` ```run id:[a] b&c `. rasp prints it as written.
 
+## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
+
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+
+With the source:
+
+```text
+* TOC
+{:toc}
+
+## Install *it*
+{: #install}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+{: .wide}
+```
+
+Prettier prints:
+
+```text
+- TOC
+  {:toc}
+
+## Install _it_
+
+{: #install}
+
+| a         | b   |
+| --------- | --- |
+| 1         | 2   |
+| {: .wide} |
+```
+
+rasp prints:
+
+```text
+- TOC
+{:toc}
+
+## Install _it_
+{: #install}
+
+| a   | b   |
+| --- | --- |
+| 1   | 2   |
+{: .wide}
+```
+
+When indented text follows such a line below a list, rasp prints the list and that text as written, as it does below a template tag, because the text may belong to the last item.
+
 ## Vue: a function as event handler stays as written
 
 Vue calls a function that is the whole event handler. Prettier 3.10.3 moves a longer one to a line of its own and ends the statements in it with a `;`. Vue 3.5 reads a handler that holds a `;` as statements and does not call the function, and Vue 2.7 does not compile a function without a name that starts on a new line.
@@ -2133,3 +2412,131 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## Markdown: code keeps the spaces at the end of its lines
+
+Spaces at the end of a line can count in code: a line of context in a diff may hold only a space, and a backslash before a space means something else than one at the end of the line. Prettier 3.10.3 removes them from every code block that it does not format itself. rasp keeps the code as it is, in Markdown and in MDX.
+
+With the source, where `·` stands for a space:
+
+````text
+```diff
+·a
+·
+-b·
++b
+```
+````
+
+Prettier prints the following, rasp keeps the source:
+
+````text
+```diff
+·a
+
+-b
++b
+```
+````
+
+## Markdown: a heading keeps the `#` in its text
+
+Only the last run of `#` in a heading is its closing sequence. Everything before it is text. Prettier 3.10.3 prints that text without a closing sequence of its own, so the next reader takes the `#` in the text for one and drops it. rasp prints a closing `#` when the text ends in a `#` after a space, in Markdown and in MDX.
+
+The source, a heading with the text `C #`:
+
+```text
+# C # #
+```
+
+Prettier prints the following, a heading with the text `C`. rasp keeps the source:
+
+```text
+# C #
+```
+
+## MDX: a file is never formatted into something MDX reads differently
+
+prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was: `rasp fmt` names it, such as `page.mdx cannot be formatted safely (formatting it would change what MDX reads), so it was left unformatted`, and `rasp fmt --check` reports it as not checked and fails; list it in `.prettierignore` to skip it.
+
+Text on the same line as its component gets no paragraph, text on its own line gets one. The source:
+
+```text
+<Trans>Hello <Name/>, you have {count} new messages and {rest} more to read.</Trans>
+```
+
+prettier prints the following, which wraps the text in a `<p>`. rasp leaves the block as written:
+
+```text
+<Trans>
+  Hello <Name />, you have {count} new messages and {rest} more to read.
+</Trans>
+```
+
+A code block with a blank line, indented inside a component:
+
+````text
+<Note>
+  ```js
+  start()
+
+  stop()
+  ```
+</Note>
+````
+
+prettier prints the following, which moves the end of the code block and starts a second one that never ends. rasp leaves the file as it was:
+
+````text
+<Note>
+  ```js
+  start()
+
+stop()
+
+```
+</Note>
+```
+````
+
+An empty line inside a template. The source:
+
+```text
+export const code = `
+first   line
+
+    indented
+`
+```
+
+prettier ends the export at the empty line and prints the rest as Markdown, so the string changes:
+
+```text
+export const code = `
+first   line
+
+    indented
+
+`
+```
+
+rasp reads the export to its end, as MDX 2 and 3 do, and adds only the semicolon. The same holds for an attribute such as ``<CodeBlock code={`...`} />`` and for `{...}` between two paragraphs.
+
+rasp also differs from prettier in these cases:
+
+- Code in braces, such as `{t("a  b")}` or `{a * b * c}`, is code and not prose: it is not wrapped, its spaces stay, and `*` and `_` start no emphasis. prettier prints `{t("a b")}` and `{a _ b _ c}`. When such code runs over several lines, only the indentation of its lines goes, as in prettier, and not when it holds a template, a comment or a string that crosses a line.
+
+- An underscore inside a word, as in `MAX_SIZE and _restart_`, starts no emphasis. prettier prints `MAX*SIZE and \_restart*`.
+- A block that a tab indents and that holds a template keeps its tabs, because MDX 2 and 3 take them off the lines of the template. prettier replaces the tabs with spaces, which end up in the string.
+- `*` and `_` next to a character outside of the basic plane, such as most emoji, stay as written, because MDX parsers do not agree on what they mean there.
+- An explicit `{" "}` between two elements that stand alone is kept. prettier replaces it with a plain space or a line break, which MDX 2 and 3 drop there.
+- A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
+- Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
+- A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
+- A paragraph with a `:::note` line, or one that starts with `[!NOTE]`, keeps its line breaks at any `proseWrap`, because Docusaurus and GitHub read the marker only on a line of its own. With `proseWrap` set to `always` or `never` prettier joins the lines, and the page shows the marker as text. When formatting would move a `:::note` line into the list or quote above it, take a `:::` out of the block that it closes, or turn it into a heading, or join a numbered list inside an admonition with one below it, the file is left as it was.
+- The printed file is the one a second run leaves alone. prettier needs several runs for some files.
+- A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
+
+The code in both files is compared as a syntax tree: strings, templates, regular expressions, numbers, names and comments must have exactly the same value. Only these differences are allowed, because they do not change what the code does: quotes around the same value, semicolons, trailing commas, parentheses without meaning, quotes around a property name, `{"text"}` and `"text"` as an attribute, spaces between class names in `class` and `className`, line breaks in the text of an element where JSX drops them, and the layout of CSS and GraphQL in `css`, `styled`, `gql` and `graphql` templates. Such a template, and a code block in a language that rasp formats, may differ only when formatting both versions gives the same result.
+
+Checked with remark-mdx 3.1.1.

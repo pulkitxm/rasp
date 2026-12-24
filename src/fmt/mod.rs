@@ -12,12 +12,17 @@ mod external_cache;
 mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod mdx;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+mod range;
+#[cfg(feature = "js")]
+mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
 mod sort_order;
@@ -46,6 +51,8 @@ pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config}
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
+pub(crate) use self::range::Span;
+use self::range::{Printer, Yaml, formatted_part};
 pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
@@ -137,7 +144,7 @@ impl Kind {
                 oxc::Language::Json(_) => Group::Json,
                 oxc::Language::Css(_) => Group::Css,
                 oxc::Language::Yaml => Group::Yaml,
-                oxc::Language::Markdown => Group::Markdown,
+                oxc::Language::Markdown | oxc::Language::Mdx => Group::Markdown,
                 oxc::Language::Toml => Group::Toml,
                 oxc::Language::Graphql => Group::Graphql,
                 oxc::Language::Html(_) => Group::Html,
@@ -174,7 +181,8 @@ const fn parsed_language(kind: Kind, parser: Parser) -> Result<oxc::Language, Pa
         (Parser::Css, _) => Language::Css(CssVariant::Css),
         (Parser::Scss, _) => Language::Css(CssVariant::Scss),
         (Parser::Less, _) => Language::Css(CssVariant::Less),
-        (Parser::Markdown | Parser::Mdx, _) => Language::Markdown,
+        (Parser::Markdown, _) => Language::Markdown,
+        (Parser::Mdx, _) => Language::Mdx,
         (Parser::Yaml, _) => Language::Yaml,
         (Parser::Graphql, _) => Language::Graphql,
         (Parser::Html, _) => Language::Html(HtmlishVariant::Html),
@@ -255,6 +263,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         }
         "md" | "markdown" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"
         | "workbook" => Language::Markdown,
+        "mdx" => Language::Mdx,
         "html" if name.ends_with(".component.html") => Language::Html(HtmlishVariant::Angular),
         "html" | "htm" | "hta" => Language::Html(HtmlishVariant::Html),
         "xhtml" | "xht" => Language::Html(HtmlishVariant::Xhtml),
@@ -324,6 +333,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Yaml => depth::Syntax::Yaml,
         Group::Toml => depth::Syntax::Toml,
         Group::Graphql => depth::Syntax::Graphql,
+        Group::Markdown if is_mdx(kind) => depth::Syntax::Mdx,
         Group::Markdown => depth::Syntax::Markdown,
         Group::Html if ext == "astro" => depth::Syntax::Astro,
         Group::Html => depth::Syntax::Markup {
@@ -333,6 +343,18 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Python => depth::Syntax::Python,
         Group::External => return None,
     })
+}
+
+const fn is_mdx(kind: Kind) -> bool {
+    #[cfg(feature = "js")]
+    {
+        matches!(kind, Kind::Oxc(oxc::Language::Mdx))
+    }
+    #[cfg(not(feature = "js"))]
+    {
+        let _ = kind;
+        false
+    }
 }
 
 const fn ignores_require_pragma(kind: Kind) -> bool {
@@ -389,7 +411,10 @@ fn format_or_leave(
 ) -> Result<String> {
     #[cfg(not(any(feature = "js", feature = "markup")))]
     let _ = kept;
-    if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
+    if options.require_pragma == Some(true)
+        && !ignores_require_pragma(kind)
+        && !has_pragma(kind, text)
+    {
         return Ok(text.to_owned());
     }
     if is_xml(path, text) || is_machine_description(path, text) {
@@ -480,7 +505,13 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
     .ok()
 }
 
-fn has_pragma(text: &str) -> bool {
+fn has_pragma(kind: Kind, text: &str) -> bool {
+    #[cfg(feature = "js")]
+    if matches!(kind, Kind::Oxc(oxc::Language::Mdx)) {
+        return mdx::has_pragma(text);
+    }
+    #[cfg(not(feature = "js"))]
+    let _ = kind;
     let head = text.trim_start();
     let end = head
         .find("*/")
@@ -492,63 +523,6 @@ fn has_pragma(text: &str) -> bool {
         || head.starts_with('#')
         || head.starts_with("<!--");
     leading_comment && (block.contains("@format") || block.contains("@prettier"))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Span {
-    Lines(usize, usize),
-    Bytes(usize, usize),
-}
-
-impl Span {
-    fn lines(self, text: &str) -> (usize, usize) {
-        match self {
-            Self::Lines(start, end) => (start.saturating_sub(1), end.saturating_sub(1)),
-            Self::Bytes(start, end) => {
-                let line = |at: usize| {
-                    text.as_bytes()
-                        .get(..at.min(text.len()))
-                        .map_or(0, |head| memchr::memchr_iter(b'\n', head).count())
-                };
-                (line(start), line(end))
-            }
-        }
-    }
-}
-
-pub(crate) fn splice_range(original: &str, formatted: &str, span: Span) -> String {
-    let (start, end) = span.lines(original);
-    let old: Vec<&str> = original.split_inclusive('\n').collect();
-    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
-    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &old, &new);
-    let mut out = String::with_capacity(original.len());
-    for op in diff {
-        let old_range = op.old_range();
-        let new_range = op.new_range();
-        if matches!(op.tag(), similar::DiffTag::Replace) && old_range.len() == new_range.len() {
-            for (line, replacement) in old_range.zip(new_range) {
-                let pick = if (start..=end).contains(&line) {
-                    new.get(replacement)
-                } else {
-                    old.get(line)
-                };
-                out.extend(pick.copied());
-            }
-            continue;
-        }
-        let touches = if old_range.is_empty() {
-            old_range.start >= start && old_range.start <= end + 1
-        } else {
-            old_range.start <= end && old_range.end > start
-        };
-        let lines = if matches!(op.tag(), similar::DiffTag::Equal) || !touches {
-            old.get(old_range)
-        } else {
-            new.get(new_range)
-        };
-        out.extend(lines.unwrap_or_default().iter().copied());
-    }
-    out
 }
 
 #[derive(Debug)]
@@ -637,6 +611,11 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .to_string()
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn as_written(reason: &str) -> anyhow::Error {
+    Left(format!("cannot be formatted safely ({reason})")).into()
+}
+
 pub(crate) fn format_file(
     root: &Path,
     resolver: &Resolver,
@@ -650,9 +629,16 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(
-            resolver, path, rel, text, settled, range,
-        )));
+        let printer = external_printer(formatter, path, resolver.external());
+        return settled_text(
+            resolver,
+            path,
+            rel,
+            text,
+            settled,
+            range.map(|span| (span, &printer)),
+        )
+        .map(Some);
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip {
@@ -661,23 +647,36 @@ pub(crate) fn format_file(
     let Ok(kind) = kind.with_parser(settings.options.parser) else {
         return Ok(None);
     };
-    let (settled, kept) = on_large_stack(|| {
+    let (text, kept, is_clean) = on_large_stack(|| {
         let kept = Cell::default();
-        let settled = stable::settle(text, |text| {
-            format_or_leave(path, kind, text, &settings.options, &kept)
-        })
-        .map(|settled| left_for_template(kind, text, &settings.options, settled));
-        (settled, kept.get())
+        let printer = Printer {
+            yaml: yaml_in(kind),
+            grows: true,
+            format: |text: &str| format_or_leave(path, kind, text, &settings.options, &kept),
+        };
+        let settled = stable::settle(text, &printer.format)
+            .map(|settled| left_for_template(kind, text, &settings.options, settled));
+        let is_clean = matches!(settled, Ok(Settled::Clean));
+        let note = kept.get();
+        let text = settled.and_then(|settled| {
+            settled_text(
+                resolver,
+                path,
+                rel,
+                text,
+                settled,
+                range.map(|span| (span, &printer)),
+            )
+        });
+        (text, note, is_clean)
     })?;
-    let settled = settled?;
-    if (kept == Kept::Part || matches!(settled, Settled::Clean))
+    let text = text?;
+    if (kept == Kept::Part || is_clean)
         && let Some(note) = kept.note(rel)
     {
         resolver.warn(note);
     }
-    Ok(Some(settled_text(
-        resolver, path, rel, text, settled, range,
-    )))
+    Ok(Some(text))
 }
 
 fn formatted_range(
@@ -685,13 +684,14 @@ fn formatted_range(
     text: &str,
     formatted: &str,
     span: Span,
-) -> std::result::Result<String, &'static str> {
-    let spliced = splice_range(text, formatted, span);
-    if crate::tools::keeps_code(path, text, &spliced) {
-        Ok(spliced)
+    printer: &Printer<impl Fn(&str) -> Result<String>>,
+) -> Result<std::result::Result<String, &'static str>> {
+    let part = formatted_part(text, formatted, span, printer)?;
+    Ok(if crate::tools::keeps_code(path, text, &part) {
+        Ok(part)
     } else {
         Err("needs more than the chosen lines to be formatted")
-    }
+    })
 }
 
 fn settled_text(
@@ -700,17 +700,18 @@ fn settled_text(
     rel: &str,
     text: &str,
     settled: Settled,
-    range: Option<Span>,
-) -> String {
-    match settled {
+    range: Option<(Span, &Printer<impl Fn(&str) -> Result<String>>)>,
+) -> Result<String> {
+    Ok(match settled {
         Settled::Clean => text.to_owned(),
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
-                resolver.leave(rel, reason);
-                text.to_owned()
-            }),
+            Some((span, printer)) => formatted_range(path, text, &formatted, span, printer)?
+                .unwrap_or_else(|reason| {
+                    resolver.leave(rel, reason);
+                    text.to_owned()
+                }),
             None => formatted,
         },
         Settled::Never => {
@@ -721,7 +722,7 @@ fn settled_text(
             resolver.leave(rel, &reason);
             text.to_owned()
         }
-    }
+    })
 }
 
 fn settle_external(
@@ -1023,17 +1024,20 @@ fn native(
     mode: &Mode,
 ) -> (FileOutcome, Option<String>) {
     let kept = Cell::default();
-    let settled = stable::settle(text, |text| {
-        format_with_blocks(path, kind, text, options, mode, &kept)
-    })
-    .map(|settled| left_for_template(kind, text, options, settled));
+    let printer = Printer {
+        yaml: yaml_in(kind),
+        grows: true,
+        format: |text: &str| format_with_blocks(path, kind, text, options, mode, &kept),
+    };
+    let settled = stable::settle(text, &printer.format)
+        .map(|settled| left_for_template(kind, text, options, settled));
     let note = kept.get().note(rel);
     match settled {
         Ok(Settled::Clean) if kept.get() == Kept::Page => {
             (note.map_or(FileOutcome::Clean, FileOutcome::Left), None)
         }
         Ok(settled) => {
-            let outcome = finish(path, rel, text, &settled, mode);
+            let outcome = finish(path, rel, text, &settled, mode, &printer);
             (outcome, note.filter(|_| kept.get() == Kept::Part))
         }
         Err(error) => {
@@ -1058,7 +1062,7 @@ fn left_for_template(kind: Kind, text: &str, options: &Options, settled: Settled
 fn leaves_template(kind: Kind, text: &str, options: &Options) -> bool {
     let yaml = oxc::Language::Yaml;
     matches!(kind, Kind::Oxc(oxc::Language::Yaml))
-        && (options.require_pragma != Some(true) || has_pragma(text))
+        && (options.require_pragma != Some(true) || has_pragma(kind, text))
         && erb::leaves_as_written(text, |text| oxc::format(options, yaml, text))
 }
 
@@ -1115,6 +1119,26 @@ fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<Strin
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
+const fn yaml_in(kind: Kind) -> Yaml {
+    match kind.group() {
+        Group::Yaml => Yaml::All,
+        Group::Markdown | Group::Css => Yaml::FrontMatter,
+        _ => Yaml::None,
+    }
+}
+
+fn external_printer<'a>(
+    tool: crate::tools::Formatter,
+    path: &'a Path,
+    config: &'a crate::config::FmtConfig,
+) -> Printer<impl Fn(&str) -> Result<String> + use<'a>> {
+    Printer {
+        yaml: Yaml::None,
+        grows: !crate::tools::compares_code(path),
+        format: move |text: &str| crate::tools::format(tool, path, text, config),
+    }
+}
+
 fn external(
     caches: &external_cache::Caches,
     tool: crate::tools::Formatter,
@@ -1123,11 +1147,12 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
+    let printer = external_printer(tool, path, config);
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
         external_cache::Cached::Known(settled) => {
             if let Some(text) = source(tool, path, rel) {
-                return Some(finish(path, rel, &text, &settled, mode));
+                return Some(finish(path, rel, &text, &settled, mode, &printer));
             }
             None
         }
@@ -1136,11 +1161,11 @@ fn external(
     let Some(text) = source(tool, path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::NotText(rel.to_owned()));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = stable::settle(&text, &printer.format);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
-            finish(path, rel, &text, &settled, mode)
+            finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
     })
@@ -1202,7 +1227,15 @@ fn format_batch(
             }
             external_cache::Cached::Known(settled) => {
                 if let Some(text) = source(tool, path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
+                    let outcome = finish(
+                        path,
+                        rel,
+                        &text,
+                        &settled,
+                        mode,
+                        &external_printer(tool, path, config),
+                    );
+                    outcomes.push((outcome, None));
                     continue;
                 }
                 None
@@ -1242,7 +1275,15 @@ fn format_batch(
             match passes.step(output) {
                 Ok(Some(settled)) => {
                     caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
+                    let outcome = finish(
+                        path,
+                        rel,
+                        passes.original(),
+                        &settled,
+                        mode,
+                        &external_printer(tool, path, config),
+                    );
+                    outcomes.push((outcome, None));
                 }
                 Ok(None) => unsettled.push((path, rel, passes, pending)),
                 Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
@@ -1264,7 +1305,14 @@ fn kept(rel: &str, reason: &str, mode: &Mode) -> FileOutcome {
     })
 }
 
-fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
+fn finish(
+    path: &Path,
+    rel: &str,
+    text: &str,
+    settled: &Settled,
+    mode: &Mode,
+    printer: &Printer<impl Fn(&str) -> Result<String>>,
+) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
         Settled::Never => return FileOutcome::Left(stable::unsettled(rel)),
@@ -1273,9 +1321,10 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
     };
     let formatted = match mode.range {
         None => formatted.to_owned(),
-        Some(span) => match formatted_range(path, text, formatted, span) {
-            Ok(formatted) => formatted,
-            Err(reason) => return kept(rel, reason, mode),
+        Some(span) => match formatted_range(path, text, formatted, span, printer) {
+            Ok(Ok(formatted)) => formatted,
+            Ok(Err(reason)) => return kept(rel, reason, mode),
+            Err(error) => return FileOutcome::external_error(rel, &error),
         },
     };
     if formatted == text {

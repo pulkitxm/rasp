@@ -33,20 +33,20 @@ fn is_cj(c: char) -> bool {
     is_cjk(c) && (is_punctuation(c) || !is_hangul(c))
 }
 
-fn is_variation_selector(c: char) -> bool {
+pub fn is_variation_selector(c: char) -> bool {
     matches!(u32::from(c), 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
 }
 
-fn is_cjk(c: char) -> bool {
+pub fn is_cjk(c: char) -> bool {
     !c.is_ascii() && in_ranges(CJK, c)
 }
 
-fn is_hangul(c: char) -> bool {
+pub fn is_hangul(c: char) -> bool {
     in_ranges(HANGUL, c)
 }
 
 /// U+3000, U+FF5E, or Unicode general category P (only asked about CJK characters).
-fn is_punctuation(c: char) -> bool {
+pub fn is_punctuation(c: char) -> bool {
     matches!(c, '\u{3000}' | '\u{FF5E}') || in_ranges(PUNCTUATION, c)
 }
 
