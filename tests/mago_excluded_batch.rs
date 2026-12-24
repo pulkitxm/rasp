@@ -90,3 +90,52 @@ fn a_batch_of_files_mago_excludes_does_not_hide_other_findings() {
         .collect();
     assert_eq!(found, ["src/a.php".to_owned()].into());
 }
+
+#[test]
+fn files_linted_in_several_parts_have_the_findings_of_one_run() {
+    let Some(mago) = official("RASP_PARITY_MAGO", "mago") else {
+        return;
+    };
+    let texts: Vec<(String, String)> = (0..700)
+        .map(|n| {
+            let text = match n % 7 {
+                0 => String::new(),
+                1 => format!("<?php\r\n\r\n$a = array({n});\r\necho $a;\r\n"),
+                2 => format!("\u{feff}<?php\nfunction same($a) {{ return array('\u{e9}{n}'); }}"),
+                3 => "<?php\nfunction broken( {\n".to_owned(),
+                4 => "<?php\n\nclass Same { var $a = array(); }\n".to_owned(),
+                _ => format!("<?php\n\n$a = array({n});\necho $a;\n"),
+            };
+            (format!("dir {}/f{n:03}.php", n % 5), text)
+        })
+        .collect();
+    let files: Vec<_> = texts
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    let (_dir, root) = project(&files);
+    let output = Command::new(mago)
+        .args(["lint", "--reporting-format", "json"])
+        .args(files.iter().map(|(name, _)| name))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut expected: Vec<Key> = Vec::new();
+    for issue in report["issues"].as_array().unwrap() {
+        let annotations = issue["annotations"].as_array().unwrap();
+        let at = annotations
+            .iter()
+            .find(|a| a["kind"] == "Primary")
+            .unwrap_or(&annotations[0]);
+        expected.push((
+            at["span"]["file_id"]["name"].as_str().unwrap().to_owned(),
+            at["span"]["start"]["line"].as_u64().unwrap(),
+            at["span"]["start"]["column"].as_u64().unwrap(),
+            format!("mago/{}", issue["code"].as_str().unwrap()),
+        ));
+    }
+    let expected: BTreeSet<Key> = expected.into_iter().collect();
+    assert!(expected.len() > 700, "{}", expected.len());
+    assert_eq!(rasp_findings(&root, &[]), expected);
+}

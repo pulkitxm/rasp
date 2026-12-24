@@ -68,6 +68,24 @@ fn one_terraform_formats_many_files() {
 }
 
 #[test]
+fn many_files_are_shared_by_one_terraform_per_core() {
+    let tools = tempfile::tempdir().unwrap();
+    let terraform = tools.path().join("terraform");
+    std::fs::write(&terraform, FAKE_TERRAFORM).unwrap();
+    std::fs::set_permissions(&terraform, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let starts = tools.path().join("starts");
+    let project = tempfile::tempdir().unwrap();
+    for name in 0..128 {
+        std::fs::write(project.path().join(format!("{name}.tf")), "a = 1\n").unwrap();
+    }
+    let output = rasp(project.path(), Some(&terraform), &starts);
+    assert!(output.status.success());
+    let count = std::fs::read_to_string(&starts).unwrap().lines().count();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    assert_eq!(count, cores.min(4));
+}
+
+#[test]
 fn files_formatted_together_come_out_as_they_do_alone() {
     let sources = [
         ("main.tf", "locals {\na=1\n  b   = \"${var.x}\"\n}\n"),

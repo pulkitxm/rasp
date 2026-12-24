@@ -791,7 +791,10 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, argument, available, format, format_all, other_encoding, together};
+    use super::{
+        Answer, BATCH, argument, available, format, format_all, governs, other_encoding,
+        shared_by_size, together,
+    };
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -799,6 +802,49 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_large_file_does_not_wait_with_the_others() {
+        let sizes = [10, 900, 10, 10, 10, 10, 10, 10];
+        let group: Vec<usize> = (0..sizes.len()).collect();
+        let chunks = shared_by_size(&group, 3, |index| sizes[index]);
+        assert_eq!(chunks.len(), 3);
+        assert!(chunks.contains(&vec![1]), "{chunks:?}");
+        let mut all = chunks.concat();
+        all.sort_unstable();
+        assert_eq!(all, group);
+
+        assert_eq!(shared_by_size(&[4], 8, |_| 0), [vec![4]]);
+        assert!(shared_by_size(&[], 8, |_| 0).is_empty());
+        let many: Vec<usize> = (0..BATCH * 3 + 1).collect();
+        let chunks = shared_by_size(&many, 2, |index| usize::from(index == 0) * 1_000_000);
+        assert!(chunks.iter().all(|chunk| chunk.len() <= BATCH));
+        let mut all = chunks.concat();
+        all.sort_unstable();
+        assert_eq!(all, many);
+    }
+
+    #[test]
+    fn a_config_governs_the_files_that_find_it_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let shared = root.join(".config").join("rubocop").join("config.yml");
+        write(root, ".config/rubocop/config.yml", "");
+        write(root, "own/.rubocop.yml", "");
+        assert!(governs(
+            &root.join(".config/rubocop/config.yml"),
+            &root.join("lib/a.rb")
+        ));
+        assert!(!governs(&shared, &root.join("own/a.rb")));
+        assert!(governs(
+            &root.join("own/.rubocop.yml"),
+            &root.join("own/b/a.rb")
+        ));
+        assert!(!governs(
+            &root.join("own/.rubocop.yml"),
+            &root.join("lib/a.rb")
+        ));
     }
 
     #[test]
