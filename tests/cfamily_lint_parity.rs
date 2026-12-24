@@ -585,6 +585,11 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
+    std::fs::write(
+        root.join("src/table.inl"),
+        "static const int table[] = {1, 2, 3};\n",
+    )
+    .unwrap();
     let commands = serde_json::json!([
         {"directory": root, "file": "src/ok.c", "arguments": ["clang", "-c", "src/ok.c"]},
         {"directory": root, "file": "src/table.c", "arguments": ["clang", "-c"]},
@@ -628,8 +633,6 @@ fn headers_are_linted_in_the_language_of_their_project() {
         "#pragma once\nstatic inline bool same(int *p) { return sizeof(p) / sizeof(int *); }\n";
     let files = [
         ("vec.h", class.as_str(), 3),
-        ("vec.inl", &class, 3),
-        ("vec.ipp", &class, 3),
         ("vec.h++", &class, 3),
         ("shared.h", shared, 4),
         ("twin.h", twin, 2),
@@ -859,7 +862,7 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             "tail.ipp",
             "inline float Tail::length() const { return x; }\n",
         ),
-        ("own.inl", size),
+        ("own.h", size),
         (
             "ring.h",
             "static inline int *ring(void *from) {\n  int *p = from;\n  int namespace;\n  namespace = 1;\n  return namespace ? p : 0;\n}\n",
@@ -914,7 +917,7 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             .collect();
         assert_eq!(
             found,
-            [("own.inl", "clang-tidy/bugprone-sizeof-expression")],
+            [("own.h", "clang-tidy/bugprone-sizeof-expression")],
             "{value}"
         );
         let failed: Vec<&str> = value["failed"]
@@ -923,14 +926,12 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
             .iter()
             .map(|f| f["message"].as_str().unwrap())
             .collect();
-        assert_eq!(failed.len(), 4, "{value}");
-        for rel in ["calls.inl", "table.h++", "tail.ipp", "vec.inl"] {
-            assert!(
-                failed.iter().any(|message| message.contains(rel)
-                    && message.contains("without the file that includes it")),
-                "{rel}: {failed:?}"
-            );
-        }
+        assert_eq!(failed.len(), 1, "{value}");
+        assert!(
+            failed[0].contains("table.h++")
+                && failed[0].contains("without the file that includes it"),
+            "{failed:?}"
+        );
     }
 }
 
@@ -948,7 +949,7 @@ fn a_broken_header_keeps_the_errors_of_its_own_language() {
         ),
         ("bar.cpp", "int bar() { return 1; }\n"),
         (
-            "part.inl",
+            "part.h++",
             "#include <vector>\nMissing first();\nAlsoMissing second();\n",
         ),
     ] {
@@ -967,7 +968,7 @@ fn a_broken_header_keeps_the_errors_of_its_own_language() {
         assert_eq!(failed.len(), 1, "{value}");
         let message = failed[0]["message"].as_str().unwrap();
         assert!(
-            message.contains("part.inl") && message.contains("'Missing'"),
+            message.contains("part.h++") && message.contains("'Missing'"),
             "{message}"
         );
     }
@@ -988,7 +989,7 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\ncase \"$*\" in *part.inl*) echo run >> '{}';; esac\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\ncase \"$*\" in *part.h++*) echo run >> '{}';; esac\nexec '{}' \"$@\"\n",
             log.display(),
             tidy.display()
         ),
@@ -996,7 +997,7 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
-        root.join("part.inl"),
+        root.join("part.h++"),
         "inline int Vec::size() const { return 1; }\n",
     )
     .unwrap();
@@ -1013,17 +1014,6 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
     assert_eq!(second["failed"], first["failed"]);
     assert_eq!(second["failed"].as_array().unwrap().len(), 1, "{second}");
     assert_eq!(runs(), cold, "the second run started clang-tidy again");
-    std::fs::write(
-        root.join("part.h"),
-        "class Vec {\npublic:\n  int size() const;\n};\n",
-    )
-    .unwrap();
-    let third = lint_json(&root, &fake, true);
-    assert_eq!(third["failed"].as_array().unwrap().len(), 1, "{third}");
-    assert!(
-        runs() > cold,
-        "a new header beside the part changed nothing"
-    );
 }
 
 #[test]
@@ -1047,7 +1037,7 @@ fn a_warning_that_the_project_makes_an_error_is_still_reported() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join(".clang-tidy"), config).unwrap();
-        for rel in ["a.ipp", "b.cu", "c.h", "d.inl"] {
+        for rel in ["a.h++", "b.cu", "c.h", "d.hpp"] {
             std::fs::write(root.join(rel), format!("{start}{unused}")).unwrap();
         }
         let cast = "static inline int cut(double d) { return (int)d; }\n";
@@ -1062,7 +1052,7 @@ fn a_warning_that_the_project_makes_an_error_is_still_reported() {
             .filter(|d| d["severity"] == "error")
             .map(|d| d["path"].as_str().unwrap())
             .collect();
-        let mut wanted = vec!["a.ipp", "b.cu", "c.h", "d.inl"];
+        let mut wanted = vec!["a.h++", "b.cu", "c.h", "d.hpp"];
         if !start.is_empty() {
             wanted.push("e.h");
         }

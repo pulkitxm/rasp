@@ -254,17 +254,14 @@ fn languages(file: &Path) -> Vec<Option<&'static str>> {
     let extension = file.extension().and_then(std::ffi::OsStr::to_str);
     match extension {
         Some("cuh") => vec![Some("cuda")],
-        Some("ipp" | "h++") => vec![Some("c++-header")],
-        Some("inl") if is_cpp_header(file) => vec![Some("c++-header"), Some("c-header")],
-        Some("inl") => vec![Some("c-header"), Some("c++-header")],
+        Some("h++") => vec![Some("c++-header")],
         Some("h") if is_cpp_header(file) => vec![Some("c++-header"), None],
         _ => vec![None],
     }
 }
 
 fn is_part(file: &Path) -> bool {
-    file.extension()
-        .is_some_and(|extension| extension == "inl" || extension == "ipp" || extension == "h++")
+    file.extension().is_some_and(|extension| extension == "h++")
 }
 
 fn is_cpp_header(file: &Path) -> bool {
@@ -277,11 +274,6 @@ fn is_cpp_header(file: &Path) -> bool {
         return false;
     }
     has_twin(&["cc", "cpp", "cxx", "c++"])
-        || (is_part(file)
-            && (has_twin(&["hh", "hpp", "hxx"])
-                || Some(file.with_extension("h"))
-                    .filter(|header| header.is_file())
-                    .is_some_and(|header| is_cpp_header(&header))))
         || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
 }
 
@@ -478,10 +470,7 @@ fn lint_cached(
             pending.filter(|_| !run.needs_cuda),
             watched(&run.stderr, &root.join(&rel)),
         ) {
-            (Some(pending), Some((mut deps, bases))) => {
-                if is_part(file) {
-                    deps.push(file.with_extension("h"));
-                }
+            (Some(pending), Some((deps, bases))) => {
                 let digest = stamps.digest(&deps, &bases, &missing);
                 let cached = Cached {
                     found: run.found,
@@ -883,6 +872,11 @@ impl Merged {
     }
 }
 
+pub(crate) fn is_include_fragment(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "inl" | "ipp"))
+}
+
 pub(crate) fn is_c_family(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| {
         matches!(
@@ -905,6 +899,96 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    match files {
+        [_, _, ..] => format_together(files),
+        _ => None,
+    }
+    .unwrap_or_else(|| {
+        files
+            .iter()
+            .map(|(path, text)| format(path, text))
+            .collect()
+    })
+}
+
+fn format_together(files: &[(&Path, &str)]) -> Option<Vec<Result<String>>> {
+    let on_disk =
+        |path: &Path, text: &str| std::fs::read(path).is_ok_and(|disk| disk == text.as_bytes());
+    if !files.iter().all(|(path, text)| on_disk(path, text)) {
+        return None;
+    }
+    let mut args = vec![
+        "--output-replacements-xml".to_owned(),
+        "--verbose".to_owned(),
+    ];
+    for (path, _) in files.iter().filter(|(_, text)| !text.is_empty()) {
+        let name = path.to_str().filter(|name| !name.contains('\n'))?;
+        args.push(name.to_owned());
+    }
+    if args.len() == 2 {
+        return None;
+    }
+    let limits = crate::child::Limits::per_file(1);
+    let output = run_tool(&CLANG_FORMAT, &args, None, None, limits).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let notes = String::from_utf8(output.stderr).ok()?;
+    let listed: Vec<&str> = notes
+        .lines()
+        .filter_map(|line| line.strip_prefix("Formatting [")?.split_once("] "))
+        .map(|(_, path)| path)
+        .collect();
+    let edits = String::from_utf8(output.stdout).ok()?;
+    let mut edits = edits.split("<?xml version='1.0'?>").skip(1);
+    if edits.clone().count() != listed.len() {
+        return None;
+    }
+    let mut listed = listed.into_iter().peekable();
+    let formatted: Option<Vec<Result<String>>> = files
+        .iter()
+        .map(|(path, text)| {
+            if !on_disk(path, text) {
+                return None;
+            }
+            if listed.next_if(|name| path.to_str() == Some(name)).is_some() {
+                return apply_edits(text, edits.next()?).map(Ok);
+            }
+            Some(if text.is_empty() {
+                Ok(String::new())
+            } else {
+                format(path, text)
+            })
+        })
+        .collect();
+    formatted.filter(|_| listed.next().is_none())
+}
+
+fn apply_edits(text: &str, edits: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for edit in edits.split("<replacement ").skip(1) {
+        let (place, rest) = edit.split_once('>')?;
+        let (raw, _) = rest.split_once("</replacement>")?;
+        let (offset, length) = place.split_once(' ')?;
+        let number = |field: &str, name: &str| -> Option<usize> {
+            field
+                .strip_prefix(name)?
+                .strip_prefix("='")?
+                .strip_suffix('\'')?
+                .parse()
+                .ok()
+        };
+        let start = number(offset, "offset")?;
+        out.push_str(text.get(done..start)?);
+        out.push_str(&quick_xml::escape::unescape(raw).ok()?);
+        done = start + number(length, "length")?;
+    }
+    out.push_str(text.get(done..)?);
+    Some(out)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let args = [format!("--assume-filename={}", path.display())];
     let output = run_tool(
@@ -924,7 +1008,27 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Found, Merged, Severity, languages, reads_as_cpp};
+    use super::{
+        Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
+    };
+
+    #[test]
+    fn include_fragments_are_formatted_but_not_linted_on_their_own() {
+        for name in ["examples/testcard.inl", "detail/impl.ipp"] {
+            assert!(is_c_family(name), "{name}");
+            assert!(is_include_fragment(name), "{name}");
+        }
+        for name in [
+            "main.c",
+            "api.h",
+            "lib.cpp",
+            "view.mm",
+            "inl",
+            "dir.inl/file.c",
+        ] {
+            assert!(!is_include_fragment(name), "{name}");
+        }
+    }
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -958,14 +1062,11 @@ mod tests {
     fn headers_clang_does_not_know_get_a_language() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
-        let (c, cpp, cuda) = (Some("c-header"), Some("c++-header"), Some("cuda"));
+        let (cpp, cuda) = (Some("c++-header"), Some("cuda"));
         for (file, expected) in [
-            ("vec.ipp", vec![cpp]),
             ("vec.h++", vec![cpp]),
             ("vec.cuh", vec![cuda]),
-            ("vec.inl", vec![cpp, c]),
             ("vec.h", vec![None]),
-            ("table.inl", vec![c, cpp]),
             ("table.h", vec![None]),
             ("table.hpp", vec![None]),
             ("table.c", vec![None]),
