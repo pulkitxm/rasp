@@ -6,7 +6,7 @@ use super::yaml;
 #[derive(Debug)]
 pub(super) enum Action {
     Skip,
-    Tool(&'static str, Option<String>),
+    Tool(String, Option<String>),
     Run(Vec<Step>),
     Refuse(&'static str),
     Unknown,
@@ -116,6 +116,10 @@ const REPORTING: &[&str] = &[
     "stale",
 ];
 
+pub(super) fn is_ready(uses: &str) -> bool {
+    matches!(of(uses, &|_| None), Action::Skip | Action::Tool(..))
+}
+
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let (name, version) = uses.split_once('@').unwrap_or((uses, ""));
     let is = |known: &&&str| known.eq_ignore_ascii_case(name);
@@ -135,17 +139,36 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         let from_ref = (*tool == "rust" && !version.is_empty() && version != "master")
             .then(|| version.to_owned())
             .filter(|_| name.eq_ignore_ascii_case("dtolnay/rust-toolchain"));
-        return Action::Tool(tool, pinned.or(from_ref));
-    }
-    if let Some(run) = equivalent(&name.to_ascii_lowercase(), with) {
-        return run;
+        return Action::Tool((*tool).to_owned(), pinned.or(from_ref));
     }
     let lower = name.to_ascii_lowercase();
+    let short = lower
+        .split_once('/')
+        .map_or(lower.as_str(), |(_, short)| short);
+    if short.contains("checkout") || short.contains("cache") {
+        return Action::Skip;
+    }
+    if lower == "taiki-e/install-action" {
+        let tools = with("tool").unwrap_or_else(|| version.to_owned());
+        return Action::Tool(tools.replace(',', " and "), None);
+    }
+    if lower == "dtolnay/install" {
+        return Action::Tool(version.to_owned(), None);
+    }
+    if let Some(run) = equivalent(&lower, with) {
+        return run;
+    }
     if PUBLISHING.iter().any(|part| lower.contains(part)) {
         return Action::Refuse("publishes or deploys");
     }
     if REPORTING.iter().any(|part| lower.contains(part)) {
         return Action::Refuse("reports to a service");
+    }
+    if short.contains("toolchain") {
+        return Action::Tool("rust".to_owned(), with("toolchain"));
+    }
+    if let Some((_, tool)) = short.split_once("setup-") {
+        return Action::Tool(tool.trim_end_matches("-action").to_owned(), None);
     }
     Action::Unknown
 }
@@ -154,14 +177,18 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
     let given = |key: &str| with(key).unwrap_or_default();
     let in_dir = |run: String, key: &str| {
         Action::Run(vec![Step {
-            dir: with(key),
+            dir: with(key).filter(|dir| !dir.is_empty()),
             ..Step::plain(run.split_whitespace().collect::<Vec<_>>().join(" "))
         }])
     };
     Some(match name {
         "pulkitxm/rasp" => Action::Refuse("already runs a rasp pipeline"),
-        "actions-rs/cargo" => in_dir(format!("cargo {} {}", given("command"), given("args")), ""),
-        "actions-rs/clippy-check" => in_dir(format!("cargo clippy {}", given("args")), ""),
+        "actions-rs/cargo" | "clementtsang/cargo-action" => {
+            in_dir(format!("cargo {} {}", given("command"), given("args")), "")
+        }
+        "actions-rs/clippy-check" | "actions-rs-plus/clippy-check" | "giraffate/clippy-action" => {
+            in_dir(format!("cargo clippy {}", given("args")), "")
+        }
         "golangci/golangci-lint-action" => in_dir(
             format!("golangci-lint run {}", given("args")),
             "working-directory",
@@ -194,13 +221,13 @@ fn equivalent(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Option<Actio
             ),
             "",
         ),
-        "biomejs/setup-biome" => Action::Tool("biome", with("version")),
+        "biomejs/setup-biome" => Action::Tool("biome".to_owned(), with("version")),
         "ludeeus/action-shellcheck" => in_dir(
             "git ls-files -z '*.sh' | xargs -0 shellcheck".to_owned(),
             "",
         ),
         "gradle/gradle-build-action" => with("arguments").map_or_else(
-            || Action::Tool("gradle", with("gradle-version")),
+            || Action::Tool("gradle".to_owned(), with("gradle-version")),
             |args| in_dir(format!("./gradlew {args}"), "build-root-directory"),
         ),
         "bahmutov/npm-install" => in_dir("npm ci".to_owned(), "working-directory"),

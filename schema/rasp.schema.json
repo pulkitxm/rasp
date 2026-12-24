@@ -1899,11 +1899,30 @@
             "null"
           ]
         },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "run": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "shell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shell"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setup": {
+          "type": "boolean"
         },
         "step": {
           "anyOf": [
@@ -1935,6 +1954,9 @@
           ]
         },
         "outputs": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "creates": {
           "$ref": "#/$defs/OneOrMany"
         },
         "cache": {
@@ -1969,6 +1991,14 @@
           ]
         }
       }
+    },
+    "Shell": {
+      "type": "string",
+      "enum": [
+        "sh",
+        "bash",
+        "pwsh"
+      ]
     },
     "Step": {
       "type": "string",

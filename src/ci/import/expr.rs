@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use super::script::live;
 
@@ -9,6 +10,7 @@ pub(super) enum Value {
     Null,
     Event,
     Person,
+    Gate,
     Unknown,
 }
 
@@ -22,6 +24,9 @@ impl Value {
     }
 
     fn equals(&self, other: &Self) -> Option<bool> {
+        if *self == Self::Gate || *other == Self::Gate {
+            return None;
+        }
         match (self.text(), other.text()) {
             (Some(left), Some(right)) => Some(left.eq_ignore_ascii_case(&right)),
             (Some(text), None) if other.is_never(&text) => Some(false),
@@ -35,6 +40,7 @@ impl Value {
             Self::Text(text) => Some(!text.is_empty() && text != "0"),
             Self::Bool(flag) => Some(*flag),
             Self::Null => Some(false),
+            Self::Gate => Some(true),
             Self::Event | Self::Person | Self::Unknown => None,
         }
     }
@@ -44,7 +50,7 @@ impl Value {
             Self::Text(text) => Some(text.clone()),
             Self::Bool(flag) => Some(flag.to_string()),
             Self::Null => Some(String::new()),
-            Self::Event | Self::Person | Self::Unknown => None,
+            Self::Event | Self::Person | Self::Gate | Self::Unknown => None,
         }
     }
 }
@@ -56,7 +62,10 @@ pub(super) struct Scope {
     pub(super) matrix: Values,
     pub(super) env: Values,
     pub(super) inputs: Values,
+    pub(super) steps: Values,
     pub(super) repository: Option<String>,
+    pub(super) event: Option<&'static str>,
+    pub(super) root: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +175,9 @@ impl Parser<'_> {
         ] {
             if self.take(symbol) {
                 let right = self.single()?;
+                if left == Value::Gate || right == Value::Gate {
+                    return Some(Value::Gate);
+                }
                 let equal = left.equals(&right);
                 return Some(match (equal, wanted) {
                     (Some(equal), Some(wanted)) => Value::Bool(equal == wanted),
@@ -182,9 +194,12 @@ impl Parser<'_> {
             return None;
         }
         let value = if self.take("!") {
-            self.single()?
-                .truth()
-                .map_or(Value::Unknown, |truth| Value::Bool(!truth))
+            match self.single()? {
+                Value::Gate => Value::Gate,
+                value => value
+                    .truth()
+                    .map_or(Value::Unknown, |truth| Value::Bool(!truth)),
+            }
         } else if self.take("(") {
             let inner = self.either()?;
             if !self.take(")") {
@@ -218,6 +233,12 @@ impl Parser<'_> {
             match (name.to_ascii_lowercase().as_str(), texts.as_deref()) {
                 ("always" | "success", _) => Value::Bool(true),
                 ("failure" | "cancelled", _) => Value::Bool(false),
+                ("hashfiles", Some(files)) if !files.iter().any(|file| file.contains('*')) => {
+                    let exists = files
+                        .iter()
+                        .any(|file| self.scope.root.join(file).is_file());
+                    Value::Text(if exists { "present" } else { "" }.to_owned())
+                }
                 ("contains", Some([whole, part])) => {
                     Value::Bool(lower(whole).contains(&lower(part)))
                 }
@@ -252,7 +273,18 @@ fn lookup(name: &str, scope: &Scope) -> Value {
         "github.repository" => {
             return scope.repository.clone().map_or(Value::Unknown, Value::Text);
         }
-        "github.event_name" => return Value::Event,
+        "github.repository_owner" => {
+            return scope
+                .repository
+                .as_ref()
+                .and_then(|name| name.split('/').next())
+                .map_or(Value::Unknown, |owner| Value::Text(owner.to_owned()));
+        }
+        "github.event_name" => {
+            return scope
+                .event
+                .map_or(Value::Event, |event| Value::Text(event.to_owned()));
+        }
         "github.actor" | "github.event.pull_request.user.login" => return Value::Person,
         "github.workspace" => return Value::Text(live("$RASP_ROOT")),
         "github.sha" => return Value::Text(live("$(git rev-parse HEAD)")),
@@ -276,6 +308,10 @@ fn lookup(name: &str, scope: &Scope) -> Value {
         Some(("matrix", key)) => known(&scope.matrix, key, Value::Null),
         Some(("env", key)) => known(&scope.env, key, Value::Unknown),
         Some(("inputs", key)) => known(&scope.inputs, key, Value::Unknown),
+        Some(("steps", key)) if key.ends_with(".outputs.cache-hit") => Value::Null,
+        Some(("steps", key)) => known(&scope.steps, key, Value::Unknown),
+        Some(("needs", key)) if key.ends_with(".result") => Value::Text("success".to_owned()),
+        Some(("needs", key)) if key.contains(".outputs.") => Value::Gate,
         _ => Value::Unknown,
     }
 }
@@ -303,7 +339,23 @@ pub(super) fn condition(text: &str, scope: &Scope) -> Option<bool> {
         .and_then(|rest| rest.strip_suffix("}}"))
         .filter(|inner| !inner.contains("${{"))
         .unwrap_or(text);
-    evaluate(inner, scope).truth()
+    if !inner.contains("github.event_name") {
+        return evaluate(inner, scope).truth();
+    }
+    let answers = ["push", "pull_request"].map(|event| {
+        let scope = Scope {
+            event: Some(event),
+            ..scope.clone()
+        };
+        evaluate(inner, &scope).truth()
+    });
+    if answers.contains(&Some(true)) {
+        Some(true)
+    } else if answers.contains(&None) {
+        None
+    } else {
+        Some(false)
+    }
 }
 
 pub(super) fn fill(text: &str, scope: &Scope) -> Result<String, String> {
@@ -359,13 +411,25 @@ mod tests {
             ("startsWith(matrix.os, 'ubuntu')", Some(true)),
             (
                 "contains(matrix.os, 'win') || github.event_name == 'push'",
-                None,
+                Some(true),
             ),
             ("matrix['node'] == '20'", Some(true)),
             ("(matrix.node == '20'", None),
             ("steps.changes.outputs.web == 'true'", None),
             ("github.event_name != 'schedule'", Some(true)),
-            ("github.event_name == 'pull_request'", None),
+            ("github.event_name == 'pull_request'", Some(true)),
+            ("github.event_name != 'pull_request'", Some(true)),
+            ("github.event_name == 'merge_group'", Some(false)),
+            (
+                "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+                None,
+            ),
+            ("needs.changes.outputs.web == 'true'", Some(true)),
+            ("!needs.changes.outputs.docs_only", Some(true)),
+            ("needs.changes.outputs.docs_only == 'false'", Some(true)),
+            ("needs.lint.result == 'success'", Some(true)),
+            ("steps.cache.outputs.cache-hit != 'true'", Some(true)),
+            ("hashFiles('no-such-file') == ''", Some(true)),
             ("github.actor != 'dependabot[bot]'", Some(true)),
             ("", None),
         ] {

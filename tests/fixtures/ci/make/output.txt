@@ -1,0 +1,6 @@
+imported 3 tasks from Makefile into rasp.toml
+  ci-lint
+  fmt-check
+  test
+note: ci-lint and fmt-check can write to the same folder, so the pipeline runs one task at a time; raise `parallel` when they do not
+next: read the tasks, then run `rasp ci`

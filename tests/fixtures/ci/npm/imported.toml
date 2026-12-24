@@ -1,0 +1,66 @@
+[tasks.pnpm-install]
+source = "package.json"
+setup = true
+inputs = ["**/package.json", "!**/node_modules/**", "pnpm-lock.yaml"]
+creates = ["node_modules/.modules.yaml"]
+env = { CI = "true" }
+run = "pnpm install --frozen-lockfile"
+
+[tasks.ci-lint]
+source = "package.json#lint"
+deps = ["pnpm-install"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run lint"
+
+[tasks.format-check]
+source = "package.json#format:check"
+deps = ["pnpm-install"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run format:check"
+
+[tasks.typecheck]
+source = "package.json#typecheck"
+deps = ["pnpm-install"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run typecheck"
+
+[tasks.test-unit]
+source = "package.json#test:unit"
+deps = ["pnpm-install"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run test:unit"
+
+[tasks.test-types]
+source = "package.json#test:types"
+deps = ["pnpm-install"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run test:types"
+
+[tasks.build]
+source = "package.json#build"
+deps = ["pnpm-install"]
+env = { CI = "true" }
+shell = "bash"
+run = "pnpm run build"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = [
+  "ci-lint",
+  "format-check",
+  "typecheck",
+  "test-unit",
+  "test-types",
+  "build",
+]

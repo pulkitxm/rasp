@@ -1,0 +1,8 @@
+imported 6 tasks from package.json into rasp.toml
+  ci-lint
+  format-check
+  typecheck
+  test-unit
+  test-types
+  build
+next: read the tasks, then run `rasp ci`

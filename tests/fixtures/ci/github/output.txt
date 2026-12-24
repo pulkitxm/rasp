@@ -1,0 +1,30 @@
+imported 11 tasks from .github/workflows/ci.yml into rasp.toml
+  ci-lint
+  build
+  test-memory
+  test-disk
+  test-all-features-remote
+  scripts
+  ci-audit
+  shared-smoke
+  integration (not in the ci pipeline: needs the services postgres; run it with `rasp ci --job integration`)
+  mac (not in the ci pipeline: needs macOS; run it with `rasp ci --job mac`)
+  nightly (not in the ci pipeline: it is allowed to fail; run it with `rasp ci --job nightly`)
+left out, these stay on your hosted CI:
+  test / Install system packages: `sudo apt-get install -y` changes the system, install what it needs yourself
+  test / Upload coverage: reports to a service
+  test / Sync the catalog: needs the secret CATALOG_KEY
+  test / Only for releases: runs only if `startsWith(github.ref, 'refs/tags/')`
+  test: its Windows and macOS runs need that system
+  scripts / git push origin main: `git push origin main` changes the git repository or its settings
+  scripts / acme/unknown-action@v1: the action acme/unknown-action@v1 has no local equivalent rasp knows
+  elsewhere: calls the workflow acme/workflows/.github/workflows/check.yml@v2
+  planned: its matrix is computed while the workflow runs
+  deploy: deploys to production
+  .github/workflows/nightly.yaml: runs on schedule, workflow_dispatch, not on a push or a pull request
+  .github/workflows/release.yml: runs on a pushed tag, not on a push or a pull request
+note: uses the node installed on your machine (hosted CI sets up 22)
+note: uses the rust installed on your machine (hosted CI sets up stable)
+note: nightly runs in the container rustlang/rust:nightly on hosted CI and directly on your machine here
+note: scripts looks for changes with git, so it fails while you have changes that are not staged
+next: read the tasks, then run `rasp ci`

@@ -177,14 +177,16 @@ struct Built {
     steps: Vec<Step>,
     outputs: Vec<String>,
     loses_outputs: bool,
+    toolchain: Option<String>,
 }
 
+#[derive(Clone, Copy)]
 struct Place<'a> {
     scope: &'a Scope,
     job: &'a str,
     env: &'a Environment,
-    shell: Option<String>,
-    dir: Option<String>,
+    shell: Option<&'a str>,
+    dir: Option<&'a str>,
     system: System,
     depth: usize,
 }
@@ -202,6 +204,7 @@ impl Reader<'_> {
         Scope {
             repository: self.repository.clone(),
             inputs: self.inputs.clone(),
+            root: self.root.to_path_buf(),
             ..Scope::default()
         }
     }
@@ -298,8 +301,26 @@ impl Reader<'_> {
                 format!("its {} runs need that system", names.join(" and ")),
             );
         }
+        let toolchains: BTreeSet<Option<String>> = built
+            .iter()
+            .filter(|(_, system, _)| *system == home)
+            .map(|(_, _, job)| job.toolchain.clone())
+            .collect();
+        let mut built = built;
+        if toolchains.len() > 1 {
+            built.sort_by_key(|(_, _, job)| job.toolchain.as_deref() != Some("stable"));
+        }
         let mut kept: Vec<(Values, Job)> = Vec::new();
-        for (leg, system, candidate) in built {
+        for (leg, system, mut candidate) in built {
+            if let Some(version) = candidate.toolchain.take()
+                && toolchains.len() == 1
+                && version != "stable"
+            {
+                _ = candidate
+                    .env
+                    .entry("RUSTUP_TOOLCHAIN".to_owned())
+                    .or_insert(version);
+            }
             let is_new = !kept.iter().any(|(_, other)| {
                 other.steps == candidate.steps
                     && other.env == candidate.env
@@ -334,22 +355,13 @@ impl Reader<'_> {
             );
             kept.truncate(1);
         }
-        let varying: Vec<String> = kept.first().map_or_default(|(first, _)| {
-            let mut keys: BTreeSet<&String> = kept.iter().flat_map(|(leg, _)| leg.keys()).collect();
-            keys.retain(|key| kept.iter().any(|(leg, _)| leg.get(*key) != first.get(*key)));
-            keys.into_iter().cloned().collect()
-        });
+        let suffixes = suffixes(&kept);
         let needs: Vec<String> = yaml::strings(job.get("needs"))
             .into_iter()
             .map(|need| format!("{}#{}{need}", self.file, self.prefix))
             .collect();
-        for (leg, mut candidate) in kept {
-            let suffix: Vec<&str> = varying
-                .iter()
-                .filter_map(|key| leg.get(key))
-                .map(String::as_str)
-                .collect();
-            candidate.name = slug(&[&[shown], suffix.as_slice()].concat().join("-"));
+        for ((_, mut candidate), suffix) in kept.into_iter().zip(suffixes) {
+            candidate.name = slug(&format!("{shown}-{suffix}"));
             candidate.source = format!("{}#{}{id}", self.file, self.prefix);
             candidate.needs.clone_from(&needs);
             if home != System::Linux && candidate.outside.is_none() {
@@ -368,12 +380,13 @@ impl Reader<'_> {
                 .into_iter()
                 .find_map(|owner| yaml::text(owner.get("defaults")?.get("run")?, key))
         };
+        let (shell, dir) = (default("shell"), default("working-directory"));
         let place = Place {
             scope,
             job: shown,
             env: &env,
-            shell: default("shell"),
-            dir: default("working-directory"),
+            shell: shell.as_deref(),
+            dir: dir.as_deref(),
             system,
             depth: 0,
         };
@@ -389,13 +402,20 @@ impl Reader<'_> {
             env: env.known,
             outputs: built.outputs,
             uncached: built.loses_outputs,
+            toolchain: built.toolchain,
             ..Job::default()
         })
     }
 
     fn steps(&mut self, steps: Option<&Yaml>, place: &Place<'_>, built: &mut Built) -> Result<()> {
-        let scope = place.scope;
+        let mut known = place.scope.clone();
         for step in steps.and_then(Yaml::as_sequence).into_iter().flatten() {
+            let place = &Place {
+                scope: &known,
+                ..*place
+            };
+            let scope = place.scope;
+            let uses = yaml::text(step, "uses");
             let label = label(step, scope);
             let mut only_on = None;
             if let Some(text) = step.get("if").and_then(yaml::scalar) {
@@ -404,6 +424,7 @@ impl Reader<'_> {
                     Some(true) => {}
                     Some(false) => continue,
                     None if only_on.is_some() => {}
+                    None if uses.as_deref().is_some_and(actions::is_ready) => continue,
                     None => {
                         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
                         self.found
@@ -412,8 +433,15 @@ impl Reader<'_> {
                     }
                 }
             }
-            if let Some(uses) = yaml::text(step, "uses") {
+            if let Some(uses) = uses {
                 self.action(&uses, step, &label, place, built)?;
+                if let (Some(id), Some(version)) = (yaml::text(step, "id"), &built.toolchain) {
+                    drop(
+                        known
+                            .steps
+                            .insert(format!("{id}.outputs.name"), version.clone()),
+                    );
+                }
             } else if let Some(run) = yaml::text(step, "run") {
                 match command(&run, step, place) {
                     Ok(found) => {
@@ -431,12 +459,19 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn push(&mut self, step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
+    fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
+        let (kept, dropped) = commands::without_installs(&step.run);
+        for why in dropped {
+            self.found.leave_out(place.job, label, why);
+        }
+        if kept.trim().is_empty() {
+            return;
+        }
+        step.run = kept;
         if let Some(why) = blocked(&step, place.env) {
             self.found.leave_out(place.job, label, why);
             return;
         }
-        let mut step = step;
         for (name, value) in &place.env.live {
             _ = step
                 .env
@@ -486,20 +521,17 @@ impl Reader<'_> {
         match actions::of(uses, &with) {
             Action::Skip => {}
             Action::Tool(tool, version) => {
-                let version = version
-                    .filter(|version| !version.is_empty())
-                    .map_or_default(|version| {
-                        format!(" (hosted CI sets up {})", one_line(&version))
-                    });
-                self.found.note(format!(
-                    "uses the {tool} installed on your machine{version}"
-                ));
+                let version = version.map(|version| one_line(&version));
+                if tool == "rust" {
+                    built.toolchain.clone_from(&version);
+                }
+                self.found.tool(tool, version);
             }
             Action::Run(steps) => {
                 for found in steps {
                     let found = Step {
                         name: name(step, scope),
-                        dir: found.dir.or_else(|| place.dir.clone()),
+                        dir: found.dir.or_else(|| place.dir.map(str::to_owned)),
                         ..found
                     };
                     self.push(found, label, place, built);
@@ -591,6 +623,40 @@ impl Reader<'_> {
     }
 }
 
+const LONGEST_SUFFIX: usize = 32;
+
+fn suffixes(legs: &[(Values, Job)]) -> Vec<String> {
+    if legs.len() < 2 {
+        return vec![String::new(); legs.len()];
+    }
+    let keys: BTreeSet<&String> = legs.iter().flat_map(|(leg, _)| leg.keys()).collect();
+    let value = |leg: &Values, key: &String| slug(leg.get(key).map_or("", String::as_str));
+    let mut ranked: Vec<(bool, usize, &String)> = keys
+        .into_iter()
+        .filter_map(|key| {
+            let values: BTreeSet<String> = legs.iter().map(|(leg, _)| value(leg, key)).collect();
+            let longest = values.iter().map(String::len).max().unwrap_or(0);
+            (values.len() > 1).then_some((values.len() < legs.len(), longest, key))
+        })
+        .collect();
+    ranked.sort_unstable();
+    let mut names = vec![String::new(); legs.len()];
+    for (_, _, key) in ranked {
+        for (name, (leg, _)) in names.iter_mut().zip(legs) {
+            *name = slug(&format!("{name}-{}", value(leg, key)));
+        }
+        let distinct: BTreeSet<&String> = names.iter().collect();
+        if distinct.len() == legs.len() {
+            break;
+        }
+    }
+    let distinct: BTreeSet<&String> = names.iter().collect();
+    if distinct.len() < legs.len() || names.iter().any(|name| name.len() > LONGEST_SUFFIX) {
+        return (1..=legs.len()).map(|number| number.to_string()).collect();
+    }
+    names
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(", ")
 }
@@ -626,7 +692,10 @@ fn one_line_name(name: &str) -> String {
 
 fn label(step: &Yaml, scope: &Scope) -> String {
     name(step, scope)
-        .or_else(|| yaml::text(step, "uses"))
+        .or_else(|| {
+            let uses = yaml::text(step, "uses")?;
+            Some(uses.split('@').next().unwrap_or_default().to_owned())
+        })
         .unwrap_or_else(|| Step::plain(yaml::text(step, "run").unwrap_or_default()).label())
 }
 
@@ -688,7 +757,7 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
     }
     let run = expr::fill(run, &scope).map_err(|expression| unknown(&expression))?;
     found.run = script::in_script(&run);
-    let shell = yaml::text(step, "shell").or_else(|| place.shell.clone());
+    let shell = yaml::text(step, "shell").or_else(|| place.shell.map(str::to_owned));
     match shell
         .as_deref()
         .map(|shell| shell.split_whitespace().next().unwrap_or_default())
@@ -703,7 +772,7 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
     if found.lang == Lang::Pwsh && place.system != System::Windows {
         return Err("runs in PowerShell".to_owned());
     }
-    let dir = yaml::text(step, "working-directory").or_else(|| place.dir.clone());
+    let dir = yaml::text(step, "working-directory").or_else(|| place.dir.map(str::to_owned));
     if let Some(dir) = dir {
         let dir = expr::fill(&dir, &scope).map_err(|expression| unknown(&expression))?;
         let root = script::live("$RASP_ROOT");

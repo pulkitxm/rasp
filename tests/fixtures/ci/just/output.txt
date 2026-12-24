@@ -1,0 +1,5 @@
+imported 2 tasks from justfile into rasp.toml
+  ci-check
+  test
+note: ci-check and test can write to the same folder, so the pipeline runs one task at a time; raise `parallel` when they do not
+next: read the tasks, then run `rasp ci`

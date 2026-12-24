@@ -18,7 +18,7 @@ use clap::{Args, ValueEnum};
 
 use self::commands::Install;
 use self::script::Step;
-use crate::pipeline::config::{Step as BuiltIn, Task};
+use crate::pipeline::config::{DEFAULT_PIPELINE, Step as BuiltIn, Task};
 use crate::style::plural;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
@@ -75,6 +75,7 @@ struct Job {
     needs: Vec<String>,
     outputs: Vec<String>,
     uncached: bool,
+    toolchain: Option<String>,
     outside: Option<String>,
 }
 
@@ -90,6 +91,7 @@ struct Found {
     files: Vec<String>,
     jobs: Vec<Job>,
     left_out: Vec<LeftOut>,
+    tools: BTreeMap<String, BTreeSet<String>>,
     notes: Vec<String>,
 }
 
@@ -112,11 +114,17 @@ impl Found {
         }
     }
 
+    fn tool(&mut self, tool: String, version: Option<String>) {
+        let versions = self.tools.entry(tool).or_default();
+        versions.extend(version.filter(|version| !version.is_empty()));
+    }
+
     fn join(&mut self, other: Self) {
         self.files.extend(other.files);
         self.jobs.extend(other.jobs);
         self.left_out.extend(other.left_out);
         self.notes.extend(other.notes);
+        self.tools.extend(other.tools);
     }
 }
 
@@ -175,7 +183,11 @@ struct Names<'a> {
 
 impl Names<'_> {
     fn pick(&mut self, wanted: &str, source: &str) -> String {
-        let wanted = if wanted.is_empty() { "job" } else { wanted };
+        let wanted = match wanted {
+            "" => "job",
+            DEFAULT_PIPELINE => "ci-job",
+            other => other,
+        };
         let file = source.split('#').next().unwrap_or_default();
         let stem = file.rsplit('/').next().unwrap_or_default();
         let stem = slug(
@@ -577,6 +589,17 @@ fn report(found: &Found, out: &mut impl std::io::Write) -> Result<()> {
             };
             writeln!(out, "  {}{step}: {}", item.job, item.why)?;
         }
+    }
+    for (tool, versions) in &found.tools {
+        let set_up = if versions.is_empty() {
+            "one".to_owned()
+        } else {
+            versions.iter().cloned().collect::<Vec<_>>().join(", ")
+        };
+        writeln!(
+            out,
+            "note: uses the {tool} on your machine; hosted CI sets up {set_up}"
+        )?;
     }
     for note in &found.notes {
         writeln!(out, "note: {note}")?;

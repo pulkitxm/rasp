@@ -170,7 +170,7 @@ fn keeps_what_a_person_wrote_in_rasp_toml() {
     let dir = project(".");
     let root = dir.path();
     write(root, CI, WORKFLOW);
-    let own = "# our settings\n[files]\nexclude = [\"vendor/**\"] # not ours\n\n# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\nfail_fast = true\n";
+    let own = "# our settings\n[files]\nexclude = [\"vendor/**\"] # not ours\n\n# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n\n[pipelines.ci]\ntasks = [\"unit\"] # in order\nfail_fast = true\n# parallel = 2\n";
     write(root, "rasp.toml", own);
     drop(ok(root, &["ci", "import"]));
     let config = read(root, "rasp.toml");
@@ -178,9 +178,9 @@ fn keeps_what_a_person_wrote_in_rasp_toml() {
         "# our settings\n",
         "# not ours\n",
         "# started by hand\n[tasks.unit]\nrun = \"echo mine\"\n",
-        "fail_fast = true\n",
+        "fail_fast = true\n# parallel = 2\n",
         "[tasks.ci-unit]\n",
-        "tasks = [\"unit\", \"ci-unit\", \"docs\"]\n",
+        "tasks = [\"unit\", \"ci-unit\", \"docs\"] # in order\n",
     ] {
         assert!(config.contains(kept), "no {kept:?} in:\n{config}");
     }

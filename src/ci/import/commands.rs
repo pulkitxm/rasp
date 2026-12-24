@@ -75,6 +75,9 @@ struct Risk {
 
 const PUBLISHES: &str = "publishes or deploys";
 const SYSTEM: &str = "changes the system, install what it needs yourself";
+const TOOLCHAIN: &str = "changes which toolchain is installed";
+const TOOL: &str = "installs a tool, install it yourself";
+const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL];
 const WORK_TREE: &str = "changes the git repository or its settings";
 
 const RISKS: &[Risk] = &[
@@ -262,12 +265,12 @@ const RISKS: &[Risk] = &[
             "rustup", "nvm", "fnm", "pyenv", "rbenv", "asdf", "mise", "sdk", "volta",
         ],
         any: &[],
-        why: "changes which toolchain is installed",
+        why: TOOLCHAIN,
     },
     Risk {
         programs: &["cargo", "go", "pipx", "gem"],
         any: &["install", "binstall"],
-        why: "installs a tool, install it yourself",
+        why: TOOL,
     },
 ];
 
@@ -357,6 +360,49 @@ fn changes_git(words: &[String]) -> bool {
         }
     }
     false
+}
+
+const BLOCKS: &[&str] = &[
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "{",
+    "}", "function",
+];
+
+pub(super) fn without_installs(script: &str) -> (String, Vec<String>) {
+    let is_flat = !script.contains("<<")
+        && !script.contains("\\\n")
+        && !script.contains("\\\r\n")
+        && script.lines().all(|line| {
+            let starts_a_block = line
+                .split_whitespace()
+                .next()
+                .is_some_and(|word| BLOCKS.contains(&word));
+            let has_open_quote = ['\'', '"', '`']
+                .iter()
+                .any(|quote| line.matches(*quote).count() % 2 == 1);
+            !starts_a_block
+                && !has_open_quote
+                && !line.contains("() {")
+                && !line.trim_end().ends_with(['|', '&', '('])
+        });
+    let mut dropped = Vec::new();
+    if !is_flat {
+        return (script.to_owned(), dropped);
+    }
+    let kept: Vec<&str> = script
+        .lines()
+        .filter(|line| {
+            let found = commands(line);
+            let only_installs = !found.is_empty()
+                && found
+                    .iter()
+                    .all(|words| risk_of(words).is_some_and(|why| INSTALLS.contains(&why)));
+            if only_installs {
+                dropped.extend(risk(line));
+            }
+            !only_installs
+        })
+        .collect();
+    (kept.join("\n"), dropped)
 }
 
 pub(super) fn risk(script: &str) -> Option<String> {

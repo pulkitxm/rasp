@@ -9,6 +9,7 @@ use crate::config::{Config, FILE_NAMES};
 use crate::pipeline::config::{DEFAULT_PIPELINE, Shell, Task};
 
 const BOM: &str = "\u{feff}";
+const END: &str = "[rasp-ci-import-end-of-file]\n";
 
 #[derive(Debug)]
 pub(super) struct Target {
@@ -121,9 +122,13 @@ impl Target {
         let has_bom = self.before.starts_with(BOM);
         let has_crlf = self.before.contains("\r\n");
         let text = self.before.trim_start_matches(BOM).replace("\r\n", "\n");
-        let mut document: DocumentMut = text
-            .parse()
-            .with_context(|| format!("invalid {}", self.name))?;
+        let mut document: DocumentMut = if text.trim_end().is_empty() {
+            DocumentMut::new()
+        } else {
+            format!("{}\n{END}", text.trim_end())
+                .parse()
+                .with_context(|| format!("invalid {}", self.name))?
+        };
         let kept = self.still_used(imported);
         let owned: BTreeSet<&String> = self
             .config
@@ -150,7 +155,7 @@ impl Target {
             drop(tasks.insert(name, Item::Table(written)));
         }
         self.pipeline(&mut document, imported, &owned)?;
-        let mut after = document.to_string();
+        let mut after = document.to_string().replace(END, "");
         if !after.ends_with('\n') {
             after.push('\n');
         }
@@ -225,7 +230,11 @@ impl Target {
                 )
             })?;
         if old.is_none_or(|old| old.tasks != names) {
-            drop(pipeline.insert("tasks", toml_edit::value(Array::from_iter(names))));
+            let mut listed = Value::from(Array::from_iter(names));
+            if let Some(old) = pipeline.get("tasks").and_then(Item::as_value) {
+                *listed.decor_mut() = old.decor().clone();
+            }
+            drop(pipeline.insert("tasks", Item::Value(listed)));
         }
         if imported.one_at_a_time && old.is_none_or(|old| old.parallel.is_none()) {
             drop(pipeline.insert("parallel", toml_edit::value(1)));

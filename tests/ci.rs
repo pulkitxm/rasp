@@ -210,7 +210,8 @@ fn works_outside_git_and_without_a_pipeline() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "a.json", "{ \"a\": 1 }\n");
     drop(exits(dir.path(), &["ci"], 0));
-    write(dir.path(), ".github/workflows/ci.yml", "on: push\n");
+    let workflow = "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo a\n";
+    write(dir.path(), ".github/workflows/ci.yml", workflow);
     let out = exits(dir.path(), &["ci"], 0);
     assert!(out.contains("`rasp ci import` brings in"), "{out}");
 }
