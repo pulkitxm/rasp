@@ -1221,6 +1221,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
             });
     })
     .filter(|path| actions::is_workflow(path));
+    let named = roots.to_vec();
     paths(roots, move |builder| {
         _ = builder.hidden(false).filter_entry(move |entry| {
             entry.file_name() != ".git"
@@ -1230,6 +1231,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                     || !engine::is_vendored(entry.path()))
         });
     })
+    .filter(move |path| !dart::is_left_out(&named, path))
     .chain(workflows)
 }
 

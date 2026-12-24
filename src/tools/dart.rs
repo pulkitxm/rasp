@@ -372,7 +372,38 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn is_hidden_in(package: &Path, file: &Path) -> bool {
+    file.strip_prefix(package).is_ok_and(|inside| {
+        inside
+            .components()
+            .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
+pub(super) fn is_left_out(roots: &[PathBuf], file: &Path) -> bool {
+    let is_linted = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| is_dart(name) || is_dart_config(name));
+    let root = roots
+        .iter()
+        .filter(|root| file.starts_with(root))
+        .max_by_key(|root| root.components().count());
+    let outermost = || {
+        file.ancestors()
+            .skip(1)
+            .filter(|dir| dir.join("pubspec.yaml").is_file())
+            .last()
+    };
+    is_linted
+        && root.is_some_and(|root| is_hidden_in(root, file))
+        && outermost().is_some_and(|package| is_hidden_in(package, file))
+}
+
 fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    if is_hidden_in(package, file) {
+        return file.to_path_buf();
+    }
     let holds_another = |dir: &Path| {
         packages
             .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
