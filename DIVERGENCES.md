@@ -2511,7 +2511,7 @@ TOML allows no such character in a string, and Python's `tomllib` rejects it. As
 
 ## Rust: two inputs are refused because rustfmt would break them
 
-rustfmt 1.11.0 prints `impl A { pub type B = impl C; }` without the `pub`. In a macro call it prints `const _` with a comment and `: u` below as `:: u`, which is a path. rasp reports these files and leaves them as they are.
+rustfmt 1.11.0 prints `impl A { pub type B = impl C; }` without the `pub`. In a macro call it prints `const _` with a comment and `: u` below as `:: u`, which is a path, and `const D:/* e */ ::F = 1;` gets a second colon in front of the comment. rasp reports these files and leaves them as they are.
 
 ## Protocol Buffers: a broken file that buf would grow is refused
 
