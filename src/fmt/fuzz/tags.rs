@@ -569,7 +569,7 @@ impl<'a> Reader<'a> {
             let rest = self.rest();
             self.at += rest.len() - rest.trim_start_matches(|c| self.is_blank(c)).len();
             let rest = self.rest();
-            if self.dialect == Dialect::Astro && rest.starts_with("//") {
+            if expressions && rest.starts_with("//") {
                 let end = rest.find('\n')?;
                 attributes.push((self.take(end), None));
             } else if expressions && let Some(comment) = rest.strip_prefix("/*") {
@@ -663,7 +663,8 @@ impl<'a> Reader<'a> {
             }
             let after = self.rest();
             if self.dialect == Dialect::Svelte
-                && !after.starts_with(|c| self.is_blank(c) || matches!(c, '>' | '/'))
+                && !after.starts_with(|c| self.is_blank(c) || c == '>')
+                && !after.starts_with("/>")
             {
                 return None;
             }
@@ -683,7 +684,7 @@ impl<'a> Reader<'a> {
             self.at += 1;
             Value::Text(text)
         } else {
-            let ends = |c: char| c == '>' || blank(c);
+            let ends = |c: char| c == '>' || blank(c) || wide && "\"'=<`".contains(c);
             let rest = self.rest();
             let closing = rest.find("/>").filter(|_| wide);
             let length = rest.find(ends).unwrap_or(rest.len());
@@ -777,7 +778,7 @@ fn attribute(dialect: Dialect, name: &str, value: Option<Value<'_>>) -> String {
             }
             format!("{name}={}", code(dialect, value))
         }
-        Some(Value::Text(value)) if name == "generic" && is_code => {
+        Some(Value::Text(value)) if dialect == Dialect::Vue && is_code => {
             format!("{name}={}", code(dialect, &comments_last(value)))
         }
         Some(Value::Text(value)) if is_code || lower == "style" || lower.starts_with("on") => {
@@ -810,6 +811,7 @@ struct Walk {
     gap: bool,
     free: bool,
     line: bool,
+    page: bool,
     rejected: bool,
 }
 
@@ -848,7 +850,7 @@ impl Walk {
     }
 
     fn name(&self, name: &str) -> String {
-        if self.dialect == Dialect::Html {
+        if self.dialect == Dialect::Html || self.page {
             name.to_ascii_lowercase()
         } else {
             name.to_owned()
@@ -1098,6 +1100,21 @@ fn units(text: &str, dialect: Dialect) -> Read {
     } else {
         text.trim_end_matches(is_space)
     };
+    let mut with_spaces = text.to_owned();
+    if dialect == Dialect::Svelte {
+        with_spaces = with_spaces.replace("&nbsp;", "\u{a0}");
+        for wide in [
+            '\u{1680}', '\u{2028}', '\u{2029}', '\u{202f}', '\u{205f}', '\u{3000}',
+        ]
+        .into_iter()
+        .chain('\u{2000}'..='\u{200a}')
+        .chain(['\u{85}', '\u{feff}'])
+        {
+            with_spaces =
+                with_spaces.replace(&format!("&#{};", u32::from(wide)), &wide.to_string());
+        }
+    }
+    let text = with_spaces.as_str();
     let mut reader = Reader {
         text,
         at: 0,
@@ -1119,6 +1136,7 @@ fn units(text: &str, dialect: Dialect) -> Read {
         gap: false,
         free: true,
         line: false,
+        page: dialect == Dialect::Vue && text.to_ascii_lowercase().contains("<html"),
         rejected: false,
     };
     let walked = pieces.and_then(|pieces| {

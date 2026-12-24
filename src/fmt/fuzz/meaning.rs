@@ -159,6 +159,10 @@ pub(super) fn code_words_of(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find(|c| part(c) || c == '.').map(|at| &rest[at..]) {
+        if let Some(after) = start.strip_prefix("...") {
+            rest = after;
+            continue;
+        }
         let length = numeric(start).unwrap_or(0);
         rest = &start[length..];
         if length > 0 {
