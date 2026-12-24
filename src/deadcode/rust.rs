@@ -262,7 +262,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         .hidden(false)
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git")
         .build();
-    for entry in walker.flatten() {
+    for entry in walker.filter_map(crate::skipped::or_walk_error) {
         let path = entry.path();
         if nested
             .iter()
@@ -313,11 +313,12 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         let path_use = Regex::new(&format!(
             r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({alternation})\s*(?:::|\bas\s)"
         ))?;
+        let string_use = Regex::new(&format!(r#"=\s*"({alternation})""#))?;
         let item_use = Regex::new(&format!(
             r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
         ))?;
         let mut used: BTreeSet<&str> = BTreeSet::new();
-        for regex in [&path_use, &item_use] {
+        for regex in [&path_use, &item_use, &string_use] {
             for capture in regex.captures_iter(&code) {
                 if let Some(m) = capture.get(1) {
                     _ = used.insert(m.as_str());

@@ -461,7 +461,7 @@ mod checker {
                         let reason = bytes
                             .as_deref()
                             .filter(|bytes| {
-                                (is_binary || is_odd_utf16(bytes)) && !*explicit && !policy.binary
+                                is_binary && !*explicit && !policy.binary || is_odd_utf16(bytes)
                             })
                             .and_then(|bytes| engine::why_unread(&rel, bytes));
                         let source = bytes.and_then(|bytes| decode(bytes, *explicit, policy));

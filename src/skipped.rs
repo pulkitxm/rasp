@@ -178,6 +178,10 @@ pub(crate) fn walk_failed(path: &Path, error: &std::io::Error) {
     }
 }
 
+pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
+    entry.map_err(|error| walk_error(&error)).ok()
+}
+
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
         ignore::Error::WithPath { path, err } if is_io(err) => unchecked(path, &reason(err)),

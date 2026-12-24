@@ -302,7 +302,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
         .require_git(false)
         .build();
     let files: Vec<PathBuf> = walker
-        .flatten()
+        .filter_map(crate::skipped::or_walk_error)
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|p| {

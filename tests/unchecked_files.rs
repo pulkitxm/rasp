@@ -628,6 +628,7 @@ fn spell_names_utf16_that_it_cannot_decode() {
     let odd = [&b"\xff\xfe"[..], b"/\0/\0 \0a\0", b"x"].concat();
     let dir = project(&[("odd.js", &odd)]);
     expect(dir.path(), &["spell"], 2, "odd.js");
+    expect(dir.path(), &["spell", "odd.js"], 2, "odd.js");
 }
 
 #[test]
@@ -711,6 +712,7 @@ fn a_dependency_of_rust_that_is_used_or_named_by_a_feature_stays() {
         ("", "fn f(x: Vec<::log::T>) {}\n"),
         ("", "impl A for ::log::T {}\n"),
         ("", "fn f() -> ::log::T {}\n"),
+        ("", "#[serde(with = \"log\")]\nstruct A;\n"),
         ("", "use {log, std::fmt};\n"),
         ("", "use {std::{fmt, io}, log};\n"),
         ("", "use {std::fmt, r#log};\n"),
@@ -831,4 +833,42 @@ fn an_entry_of_another_kind_lists_nothing() {
         ("a.js", b"let a = 1;  \n"),
     ]);
     expect(dir.path(), &["check", "--fix"], 0, "fixed 1 problem");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_without_permission_stops_the_search_for_dead_code() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let cargo = b"[package]\nname = \"a\"\nversion = \"0.1.0\"\n[dependencies]\nlog = \"1\"\n";
+    let python = b"[project]\nname = \"a\"\ndependencies = [\"requests\"]\n";
+    for (manifest, text, root, file, code) in [
+        (
+            "Cargo.toml",
+            &cargo[..],
+            "src/lib.rs",
+            "src/m/mod.rs",
+            &b"use log::a;\n"[..],
+        ),
+        (
+            "pyproject.toml",
+            python,
+            "a.py",
+            "src/m/b.py",
+            b"import requests\n",
+        ),
+    ] {
+        let dir = project(&[(manifest, text), (root, b"\n"), (file, code)]);
+        let folder = dir.path().join("src/m");
+        let set = |mode| {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o000);
+        if std::fs::read_dir(&folder).is_err() {
+            expect(dir.path(), &["deadcode", "--fix"], 2, "src/m");
+            let now = std::fs::read(dir.path().join(manifest)).unwrap();
+            assert_eq!(now, text);
+        }
+        set(0o755);
+    }
 }

@@ -1042,6 +1042,25 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
     })
 }
 
+fn or_named(
+    entry: Result<ignore::DirEntry, ignore::Error>,
+    paths: &[PathBuf],
+) -> Option<ignore::DirEntry> {
+    entry
+        .map_err(|error| {
+            let mut inner = &error;
+            while let ignore::Error::WithDepth { err, .. } = inner {
+                inner = err;
+            }
+            if let ignore::Error::WithPath { path, .. } = inner
+                && walked(paths, Some(path)).any(|walked| walked == *path)
+            {
+                crate::skipped::walk_error(&error);
+            }
+        })
+        .ok()
+}
+
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -1052,7 +1071,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
                 .standard_filters(false)
                 .build();
             let mut found: Vec<PathBuf> = walker
-                .flatten()
+                .filter_map(|entry| or_named(entry, paths))
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
                 .map(ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
