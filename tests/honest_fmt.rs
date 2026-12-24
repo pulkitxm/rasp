@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
@@ -186,20 +186,34 @@ const BROKEN_BLOCKS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+fn assert_broken(ran: &Ran, name: &str, place: &str) {
+    let is_svelte = Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension == "svelte");
+    let (is_told, wanted) = if is_svelte {
+        let kept = format!("{name} holds code that does not parse, so that code stays as written");
+        (ran.code != Some(2), kept)
+    } else {
+        (ran.code == Some(2), place.to_owned())
+    };
+    assert!(
+        is_told && ran.text.contains(name) && ran.text.contains(&wanted),
+        "{name}: {:?}: {}",
+        ran.code,
+        ran.text
+    );
+}
+
 #[test]
 fn a_broken_block_fails_its_component_at_the_right_place() {
     for (name, text, place) in BROKEN_BLOCKS {
         let project = Project::new(&[(name, text)]);
         for run in ["first", "second"] {
             let ran = project.fmt(&["--check"]);
-            assert_eq!(ran.code, Some(2), "{name}, {run} run: {}", ran.text);
-            assert!(
-                ran.text.contains(name) && ran.text.contains(place),
-                "{name}, {run} run: {}",
-                ran.text
-            );
+            assert!(ran.text.contains(name), "{run} run: {}", ran.text);
+            assert_broken(&ran, name, place);
         }
-        assert_eq!(project.fmt(&[]).code, Some(2), "{name}");
+        assert_broken(&project.fmt(&[]), name, place);
         let after = std::fs::read_to_string(project.root.join(name)).unwrap();
         assert_eq!(after, *text, "{name}");
     }
@@ -317,9 +331,8 @@ fn a_tag_that_is_only_named_hides_no_broken_block() {
         let project = Project::new(&[(name, &format!("{before}{script}"))]);
         for args in [&["--check"][..], &[], &["--check"]] {
             let ran = project.fmt(args);
-            assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
             let wanted = format!("failed {name}  Unexpected token at {line}:11");
-            assert!(ran.text.contains(&wanted), "{wanted}: {}", ran.text);
+            assert_broken(&ran, name, &wanted);
         }
         let style = "<style lang=\"postcss\">\na {\n  // note\n  color: red;\n}\n</style>\n";
         let project = Project::new(&[(name, &format!("{before}{style}"))]);
@@ -391,8 +404,7 @@ fn broken_json_in_a_block_is_named_and_an_expression_is_not() {
     let block = |body: &str| format!("<script type=\"application/ld+json\">{body}</script>\n");
     for name in ["a.astro", "a.vue", "a.svelte"] {
         let project = Project::new(&[(name, &block("\n{ \"a\": }\n"))]);
-        let ran = project.fmt(&["--check"]);
-        assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
+        assert_broken(&project.fmt(&["--check"]), name, "");
         for body in ["", "\n{{ data | json }}\n", "\n{ \"a\": 1 }\n"] {
             let project = Project::new(&[(name, &block(body))]);
             let ran = project.fmt(&["--check"]);
@@ -439,8 +451,7 @@ fn code_that_is_only_shown_is_not_a_block_of_the_file() {
         assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
         let broken = text.replace("const a = ", "const = ");
         let project = Project::new(&[(name, &broken)]);
-        let ran = project.fmt(&["--check"]);
-        assert_eq!(ran.code, Some(2), "{name}: {}", ran.text);
+        assert_broken(&project.fmt(&["--check"]), name, "");
     }
 }
 

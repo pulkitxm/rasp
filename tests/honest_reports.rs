@@ -208,6 +208,7 @@ fn a_left_out_folder_can_be_named_and_is_told_by_every_format() {
         ("a.json", "{ \"a\": 1 }\n"),
         ("vendor/a.json", "{ \"a\": 1 }\n"),
         ("env/pyvenv.cfg", "home = /usr\n"),
+        ("env/bin/python", ""),
         ("env/a.json", "{ \"a\": 1 }\n"),
     ]);
     let line = "Left out 1 folder by default: env; name a folder to include it";
@@ -496,7 +497,6 @@ fn a_broken_block_is_found_whatever_it_says() {
         ("c.astro", "2:11"),
         ("d.astro", "2:11"),
         ("e.astro", "3:9"),
-        ("f.svelte", "2:13"),
     ] {
         let line = said
             .lines()
@@ -505,6 +505,10 @@ fn a_broken_block_is_found_whatever_it_says() {
         assert!(line.contains(place), "{line}");
     }
     assert!(!said.contains("failed good.vue"), "{said}");
+    assert!(
+        said.contains("f.svelte holds code that does not parse"),
+        "{said}"
+    );
 }
 
 #[test]

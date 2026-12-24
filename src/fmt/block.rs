@@ -298,7 +298,10 @@ impl<'a> Own<'a> {
         });
         let body = || TAGS.into_iter().find_map(|tag| self.body(tag, code));
         let Some(start) = front.or_else(|| Some(body()?.start)) else {
-            return if self.text.contains(code) {
+            let is_held = TAGS
+                .into_iter()
+                .any(|tag| self.holding(tag, code).next().is_some());
+            return if is_held || self.text.contains(code) {
                 Place::Elsewhere
             } else {
                 Place::Unknown
@@ -424,6 +427,15 @@ mod tests {
                 "{foreign}"
             );
         }
+    }
+
+    #[test]
+    fn a_foreign_block_that_is_indented_speaks_for_its_own_code() {
+        let text = "<style lang=\"postcss\">\n  a {\n    color: red;\n  }\n</style>\n";
+        assert!(matches!(
+            place(text, "\na {\n  color: red;\n}\n"),
+            Place::Elsewhere
+        ));
     }
 
     #[test]

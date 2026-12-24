@@ -1005,7 +1005,7 @@ fn cached_check(
         });
         match read {
             Some(Ok(found)) => found,
-            Some(Err(binary)) => return Checked::Skipped(not_text(binary)),
+            Some(Err(binary)) => return Checked::Skipped(not_text(rel, binary)),
             None => {
                 return match std::fs::read(path) {
                     Err(error) => unreadable(path, &error),
@@ -1217,8 +1217,10 @@ impl FilePlan<'_> {
     }
 }
 
-const fn not_text(is_binary: bool) -> &'static str {
-    if is_binary {
+fn not_text(rel: &str, is_binary: bool) -> &'static str {
+    if is_binary && crate::fmt::Kind::detect(rel).is_some() {
+        "contains a NUL byte"
+    } else if is_binary {
         "binary"
     } else {
         "not UTF-8 text"
@@ -1232,7 +1234,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     let bytes = read_bytes(path)?;
     let is_binary = is_binary(&bytes);
     let Some(text) = decode(bytes) else {
-        crate::skipped::asked(path, not_text(is_binary));
+        crate::skipped::asked(path, not_text(rel, is_binary));
         return None;
     };
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
