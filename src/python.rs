@@ -836,10 +836,11 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             continue;
         };
         if hash(&bytes) != digest
+            && wide_integers(&bytes).is_empty()
             && let Some(sorted) = sort_notebook(&bytes, &integers)
             && sorted != bytes
         {
-            crate::write::replace(&path, sorted)?;
+            crate::write::put_back(&path, &bytes, sorted)?;
         }
     }
     Ok(status)
@@ -990,7 +991,7 @@ fn sort_notebook(bytes: &[u8], integers: &[WideInteger]) -> Option<Vec<u8>> {
     for (index, integer) in integers.iter().enumerate() {
         if let Some(rounded) = value
             .pointer_mut(&integer.pointer)
-            .filter(|now| now.is_f64())
+            .filter(|now| now.is_f64() && now.as_f64() == integer.digits.parse().ok())
         {
             *rounded = format!("{mark}{index}").into();
         }

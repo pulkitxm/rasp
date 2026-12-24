@@ -18,6 +18,7 @@ use crate::engine::ToolFailure;
 use crate::python;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
+const GO_SCRATCH: &str = "GOTMPDIR";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Target<'a> {
@@ -150,8 +151,8 @@ impl Runner<'_> {
             _ = command.env_remove(name);
         }
         let scratch = scratch::folder()?;
-        for name in ["TMPDIR", "TMP", "TEMP"] {
-            _ = command.env(name, scratch.path());
+        if std::env::var_os(GO_SCRATCH).is_none_or(|folder| folder.is_empty()) {
+            _ = command.env(GO_SCRATCH, scratch.path());
         }
         Ok(child::run_unless(&mut command, self.cancelled)?)
     }

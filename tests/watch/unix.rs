@@ -473,3 +473,33 @@ fn what_a_link_leads_to_can_move_and_come_back() {
     std::fs::rename(project.path("v2"), project.path("v1")).unwrap();
     drop(watch.until(|summary| summary.names("ruff/F401")));
 }
+
+#[test]
+fn a_cancelled_go_tool_leaves_nothing_in_the_temp_folder() {
+    let project = Project::new(&[("go.mod", "module a\n"), ("a.go", "package a\n")]);
+    let scratch = tempfile::tempdir().unwrap();
+    let go = fake(
+        &project,
+        "go",
+        "mkdir \"$GOTMPDIR/build\" && echo \"$TMPDIR\" > \"$0.ran\"\nsleep 60",
+    );
+    let mut watch = project.watch_with(
+        &["--only", "lint"],
+        &[
+            ("RASP_GO", &go),
+            ("TMPDIR", scratch.path()),
+            ("GOTMPDIR", Path::new("")),
+        ],
+    );
+    let ran = go.with_extension("ran");
+    let end = Instant::now() + Duration::from_secs(60);
+    while !ran.exists() {
+        assert!(Instant::now() < end, "go never ran");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    watch.signal("INT");
+    assert!(watch.wait().success());
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
+    let given = std::fs::read_to_string(ran).unwrap();
+    assert_eq!(Path::new(given.trim()), scratch.path());
+}

@@ -321,7 +321,7 @@ impl<'a> Writer<'a> {
         })?;
         let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
         if !held.is_empty() {
-            failed.retain(|failure| !failure.message.contains(IS_HELD));
+            failed.retain(|failure| failure.must_be_told() || !failure.message.contains(IS_HELD));
             self.untouched.later.extend(held);
         }
         self.failed.extend(failed);
@@ -492,7 +492,8 @@ impl Work {
                 if self.fmt {
                     writer.format(files)?;
                 }
-                failed = writer.failed;
+                failed.retain(Failure::must_be_told);
+                failed.extend(writer.failed);
                 Some(writer.untouched)
             },
         )?;

@@ -65,6 +65,12 @@ pub(super) struct Failure {
     pub(super) files: Covered,
 }
 
+impl Failure {
+    pub(super) fn must_be_told(&self) -> bool {
+        self.message.contains(rasp_write::KEPT)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Findings {
     by_file: BTreeMap<Source, BTreeMap<String, Vec<Diagnostic>>>,

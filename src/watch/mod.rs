@@ -777,7 +777,8 @@ impl<'a> Session<'a> {
                 if args.fmt {
                     writer.format(files)?;
                 }
-                failed = writer.failed;
+                failed.retain(Failure::must_be_told);
+                failed.extend(writer.failed);
                 Some(writer.untouched)
             },
         )?;

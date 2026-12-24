@@ -5,6 +5,8 @@ use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub const KEPT: &str = "what it held for a moment is now in";
+
 static WRITING: RwLock<()> = RwLock::new(());
 static GUARD: OnceLock<Guard> = OnceLock::new();
 
@@ -153,13 +155,19 @@ fn exchange(
     staged.disable_cleanup(true);
     let lost = |error: io::Error| {
         io::Error::other(format!(
-            "the file changed while rasp was running, and what it held is now in {}: {error}",
+            "the file changed while rasp was running, and {KEPT} {}: {error}",
             staged.display()
         ))
     };
-    let allowed = read.guard.map_or(Ok(()), |guard| guard(&staged, target));
+    let is_open = |at: &Path| read.guard.map_or(Ok(()), |guard| guard(at, target));
+    let is_known = |text: &[u8]| text == read.text || text == contents;
     let mut displaced = std::fs::read(&staged).map_err(lost)?;
-    let is_same = displaced == read.text || displaced == contents;
+    let mut allowed = Ok(());
+    if is_known(&displaced) {
+        allowed = is_open(&staged);
+        displaced = std::fs::read(&staged).map_err(lost)?;
+    }
+    let is_same = is_known(&displaced);
     if !is_same || allowed.is_err() {
         let mut placed = contents.to_vec();
         loop {
@@ -170,6 +178,10 @@ fn exchange(
             }
             placed = std::mem::replace(&mut displaced, now);
         }
+        if !is_known(&placed) {
+            return Err(lost(changed()));
+        }
+        is_open(&staged).map_err(lost)?;
     }
     staged.disable_cleanup(false);
     allowed?;
