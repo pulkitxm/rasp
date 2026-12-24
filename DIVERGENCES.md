@@ -1474,6 +1474,26 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+## Python: a file that ruff could not read again stays as written
+
+Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
+
+With the source:
+
+```text
+def describe():
+    return *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+```
+
+ruff prints the following, which `ruff format --no-cache` does not read any more, and rasp keeps the source:
+
+```text
+def describe():
+    return (
+        *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
+    )
+```
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example

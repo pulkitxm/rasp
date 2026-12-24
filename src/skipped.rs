@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 const MIB: u64 = 1024 * 1024;
@@ -8,8 +9,14 @@ const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static ANY: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn any() -> bool {
+    ANY.load(Ordering::Relaxed)
+}
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
+    ANY.store(true, Ordering::Relaxed);
     let first = REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -24,6 +31,7 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {
+    ANY.store(true, Ordering::Relaxed);
     match error {
         ignore::Error::WithPath { path, err } => report(path, &reason(err)),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
