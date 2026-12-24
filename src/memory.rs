@@ -296,6 +296,7 @@ impl Memory {
     pub(crate) fn keep<T: Serialize>(&self, trail: Trail, reach: &Reach, answer: &T) -> Option<()> {
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
+            || rasp_write::has_left_texts()
             || !cache::keeps_folder_times(&self.root)
             || !on_one_device(&trail)
             || !reach.ignores_like_git

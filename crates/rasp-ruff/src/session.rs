@@ -1,6 +1,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Result, bail};
 use ruff_workspace::FormatterSettings;
@@ -65,13 +65,17 @@ impl DepthLimit {
     pub(crate) fn refuses(&self, path: &Path, text: &str) -> bool {
         let refused = (self.exceeded)(path, text);
         if refused {
-            self.by.lock().unwrap().push(path.to_path_buf());
+            self.by
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(path.to_path_buf());
         }
         refused
     }
 
     pub(crate) fn take(&self) -> Vec<PathBuf> {
-        let mut paths = std::mem::take(&mut *self.by.lock().unwrap());
+        let mut paths =
+            std::mem::take(&mut *self.by.lock().unwrap_or_else(PoisonError::into_inner));
         paths.sort_unstable();
         paths
     }
