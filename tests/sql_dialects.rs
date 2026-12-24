@@ -2303,7 +2303,7 @@ fn a_task_of_a_pipeline_sees_the_signs_that_an_earlier_task_writes() {
     let dir = project(&[
         (
             "rasp.toml",
-            "[tasks.one]\nstep = \"lint\"\n[tasks.write]\nrun = \"cp drizzle.txt drizzle.config.ts\"\ndeps = [\"one\"]\n[tasks.two]\nstep = \"lint\"\ndeps = [\"write\"]\ninputs = [\"m/*.sql\"]\n",
+            "[tasks.one]\nstep = \"lint\"\n[tasks.write]\nrun = \"cp drizzle.txt drizzle.config.ts\"\ninputs = [\"drizzle.txt\"]\noutputs = [\"drizzle.config.ts\"]\n[tasks.two]\nstep = \"lint\"\ndeps = [\"write\"]\ninputs = [\"m/*.sql\"]\n[pipelines.all]\ntasks = [\"one\", \"two\"]\nparallel = 1\n",
         ),
         (
             "drizzle.txt",
@@ -2311,7 +2311,7 @@ fn a_task_of_a_pipeline_sees_the_signs_that_an_earlier_task_writes() {
         ),
         ("m/a.sql", "CREATE EXTENSION a;\n"),
     ]);
-    let run = || rasp(dir.path(), &["run", "two"]);
+    let run = || rasp(dir.path(), &["run", "all"]);
     let first = run();
     assert!(first.status.success(), "{first:?}");
     let second = run();
@@ -2863,6 +2863,78 @@ fn many_files_around_a_file_speak_against_the_name_of_their_folder() {
         unread.iter().any(|line| line.contains("migrations/a/")),
         "{unread:?}"
     );
+}
+
+#[test]
+fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() {
+    let postgres = "alter table a   alter column b type text using b::text;\nupdate a set b = 1 where b like '10\\%' escape '\\'; -- don't match others\n";
+    let sqlite = "SELECT   REPLACE(path, '\\', '/') AS p, datetime('now') AS n FROM files; -- the file's path\n";
+    let insert = "INSERT INTO t VALUES (1, 'windows uses \\', '0', '{\"a\": \"b\"}'), (2, 'c', 'd', 'e');\nSELECT a::text FROM t;\n";
+    let plain = "INSERT INTO paths (p) VALUES   ('C:\\temp\\') ON CONFLICT DO NOTHING; -- the user's folder\n";
+    let dir = project(&[
+        (
+            "prisma/migrations/migration_lock.toml",
+            "provider = \"postgresql\"\n",
+        ),
+        ("prisma/migrations/1/migration.sql", postgres),
+        ("db/postgres/a.sql", postgres),
+        ("sqlite/a.sql", sqlite),
+        ("other/a.sql", plain),
+        ("postgres/b.sql", insert),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    drop(rasp(dir.path(), &["fmt", "."]));
+    for (name, kept) in [
+        (
+            "db/postgres/a.sql",
+            "like '10\\%' escape '\\'; -- don't match others",
+        ),
+        ("sqlite/a.sql", "'\\', '/'"),
+        ("other/a.sql", "('C:\\temp\\') ON CONFLICT"),
+    ] {
+        let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert!(after.contains(kept), "{after}");
+    }
+}
+
+#[test]
+fn an_open_comment_passes_as_no_other_database() {
+    let function = "create function f1(a jsonb) returns trigger language plpgsql as $$ begin return new; end $$;\n";
+    let open = "/* files in db/*.sql */\nselect a::int from t;\ndrop table secrets;\n";
+    let mut files = vec![("a.sql".to_owned(), open)];
+    files.extend((1..7).map(|at| (format!("{at}.sql"), function)));
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let alone = "select a::int /* a /* b */ from t; /* c */\n";
+    for files in [files, vec![("a.sql", alone)]] {
+        let dir = project(&files);
+        let unread = unread(dir.path());
+        assert!(
+            unread.iter().any(|line| line.contains("a.sql")),
+            "{unread:?}"
+        );
+    }
+}
+
+#[test]
+fn a_column_without_a_type_and_a_bound_without_brackets_are_not_read() {
+    for (text, failing) in [
+        ("ALTER TABLE u ADD COLUMN IF NOT EXISTS emailtext;\n", 1),
+        ("ALTER TABLE u ADD COLUMN IF NOT EXISTS email text;\n", 0),
+        (
+            "CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN 5);\n",
+            1,
+        ),
+        (
+            "CREATE TABLE t (a INT) PARTITION BY RANGE (a) (PARTITION p0 VALUES LESS THAN (5), PARTITION p1 VALUES LESS THAN MAXVALUE);\n",
+            0,
+        ),
+    ] {
+        let dir = project(&[("a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), failing, "{text}");
+    }
 }
 
 #[test]

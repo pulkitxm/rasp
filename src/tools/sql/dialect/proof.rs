@@ -183,7 +183,30 @@ fn has_a_slip(tree: &ErasedSegment) -> bool {
         return true;
     }
     words.retain(ErasedSegment::is_code);
-    words.iter().any(takes_a_statement_for_a_name) || words.windows(2).any(lacks_a_comma)
+    words.iter().any(takes_a_statement_for_a_name)
+        || words.windows(2).any(lacks_a_comma)
+        || lacks_a_type_or_a_bracket(&words)
+}
+
+fn lacks_a_type_or_a_bracket(words: &[ErasedSegment]) -> bool {
+    let is = |word: &ErasedSegment, other: &str| word.raw().eq_ignore_ascii_case(other);
+    let starts = |at: usize, with: &[&str]| {
+        let words = words.get(at..).unwrap_or_default();
+        words.len() >= with.len() && words.iter().zip(with).all(|(word, with)| is(word, with))
+    };
+    (0..words.len()).any(|at| {
+        if starts(at, &["LESS", "THAN"]) {
+            let bound = words.get(at + 2);
+            return !bound.is_some_and(|word| is(word, "(") || is(word, "MAXVALUE"));
+        }
+        if !starts(at, &["ADD", "COLUMN"]) {
+            return false;
+        }
+        let condition = ["IF", "NOT", "EXISTS"];
+        let name = at + 2 + if starts(at + 2, &condition) { 3 } else { 0 };
+        let of_the_column = words.get(name + 1);
+        of_the_column.is_none_or(|word| is(word, ";") || is(word, ","))
+    })
 }
 
 fn hides_code(word: &ErasedSegment) -> bool {

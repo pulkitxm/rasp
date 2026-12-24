@@ -18,3 +18,5 @@
 - A file with `\'` in its strings, whose only reading cuts them at another place than its database does, stays unread. Main read one such file of ClickHouse as `postgres`.
 - A name such as `price_oracle.sql` shows Oracle, although the file may hold the prices of an oracle. It costs only a try: the other signs still follow, but the parser alone does not decide then.
 - `duckdb` and `trino` are also plain words, so they count as drivers only with a version or alone on a line of `requirements.txt`. A name in quotes, such as `"pg"`, counts only as a key of `package.json` or after `gem`, so the keywords of a package show nothing.
+- A string with `\'` counts as uncertain only when the other reading of the file makes sense. It does not when a string of that reading ends at an apostrophe inside a comment, or when a word stands between two strings without a blank, because then the other reading only cuts the strings at the wrong places.
+- A file with a comment that starts in a comment and stays open passes only in a dialect that a sign shows. The parser alone would pass a broken Postgres file as `mysql`.
