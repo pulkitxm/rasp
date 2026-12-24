@@ -153,7 +153,8 @@ fn leading_whitespace_len(line: &str) -> usize {
 /// (`"` and `\` escaped, newline as `\n`, everything else verbatim).
 fn write_escaped_string<'a>(value: &'a str, f: &mut GraphqlFormatter<'_, 'a>) {
     write!(f, "\"");
-    if !value.bytes().any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r')) {
+    let is_escaped = |c: char| matches!(c, '"' | '\\') || (c < ' ' && c != '\t');
+    if !value.contains(is_escaped) {
         if !value.is_empty() {
             write!(f, text(value));
         }
@@ -168,6 +169,9 @@ fn write_escaped_string<'a>(value: &'a str, f: &mut GraphqlFormatter<'_, 'a>) {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            _ if is_escaped(c) => out.push_str(&format!("\\u{:04X}", u32::from(c))),
             _ => out.push(c),
         }
     }

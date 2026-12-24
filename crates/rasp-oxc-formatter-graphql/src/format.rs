@@ -5,7 +5,10 @@ use oxc_formatter_core::{
     builders::{hard_line_break, text},
     write,
 };
-use oxc_graphql_parser::{Parser, ast::Document as GraphQLDocument};
+use oxc_graphql_parser::{
+    Parser,
+    ast::{Definition, Document as GraphQLDocument},
+};
 use oxc_span::Span;
 
 use crate::{
@@ -132,6 +135,15 @@ fn parse_document<'a>(
             .into_arena_slice();
 
     let document = allocator.alloc(ast.into_root());
+    if let Some(schema) = document.definitions.iter().find_map(|definition| match definition {
+        Definition::Schema(schema) if schema.root_operations.is_empty() => Some(schema),
+        _ => None,
+    }) {
+        return Err(OxcDiagnostic::error(
+            "Syntax error: a schema names at least one operation type",
+        )
+        .with_label(to_span(schema.span)));
+    }
 
     Ok((document, comments))
 }
