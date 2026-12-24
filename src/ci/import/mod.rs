@@ -3,6 +3,7 @@ mod commands;
 mod expr;
 mod github;
 mod gitlab;
+mod intent;
 mod known;
 mod merge;
 mod places;
@@ -349,22 +350,39 @@ fn made_by(root: &Path, install: &Install) -> (Option<Vec<String>>, Vec<String>)
     (Some(inputs), made)
 }
 
-fn ancestors(jobs: &[Job], start: usize) -> BTreeSet<usize> {
-    let mut seen = BTreeSet::new();
-    let mut queue = vec![start];
-    while let Some(index) = queue.pop() {
-        let needs = jobs.get(index).map_or_default(|job| job.needs.clone());
-        for (other, job) in jobs.iter().enumerate() {
-            if needs.contains(&job.source) && seen.insert(other) {
-                queue.push(other);
-            }
-        }
+fn ancestors(jobs: &[Job]) -> Vec<BTreeSet<usize>> {
+    let mut of_source: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, job) in jobs.iter().enumerate() {
+        of_source.entry(&job.source).or_default().push(index);
     }
-    seen
+    let needs = |index: usize| {
+        let job = jobs.get(index);
+        job.into_iter()
+            .flat_map(|job| &job.needs)
+            .filter_map(|need| of_source.get(need.as_str()))
+            .flatten()
+            .copied()
+    };
+    (0..jobs.len())
+        .map(|start| {
+            let mut seen = BTreeSet::new();
+            let mut queue = vec![start];
+            while let Some(index) = queue.pop() {
+                queue.extend(needs(index).filter(|other| seen.insert(*other)));
+            }
+            seen
+        })
+        .collect()
 }
 
 fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
     let mut writers: Vec<(usize, String)> = Vec::new();
+    let ancestors = ancestors(jobs);
+    let follows = |one: usize, other: usize| {
+        ancestors
+            .get(one)
+            .is_some_and(|before| before.contains(&other))
+    };
     for (index, job) in jobs
         .iter()
         .enumerate()
@@ -384,8 +402,8 @@ fn share_a_folder(jobs: &[Job]) -> Option<(String, String)> {
                 let clash = writers.iter().find(|(other, used)| {
                     *other != index
                         && *used == dir
-                        && !ancestors(jobs, index).contains(other)
-                        && !ancestors(jobs, *other).contains(&index)
+                        && !follows(index, *other)
+                        && !follows(*other, index)
                 });
                 if let Some((other, _)) = clash {
                     let name =
@@ -449,6 +467,75 @@ fn setup_env(install: &Install) -> BTreeMap<String, String> {
 
 fn is_additive(install: &Install) -> bool {
     matches!(install.family, "python" | "go" | "cargo")
+}
+
+fn packages(install: &Install) -> BTreeMap<String, &str> {
+    install
+        .command
+        .split_whitespace()
+        .skip_while(|word| *word != "install")
+        .skip(1)
+        .filter(|word| !word.starts_with('-'))
+        .filter_map(|word| {
+            let name = word
+                .split(['=', '<', '>', '~', '!', '[', ';', '@'])
+                .next()?;
+            Some((name.to_ascii_lowercase(), word))
+        })
+        .collect()
+}
+
+fn contradict(one: &Install, other: &Install) -> bool {
+    if one.family != other.family || one.dir != other.dir {
+        return false;
+    }
+    match one.family {
+        "ruby" => one.env != other.env,
+        "python" if one != other => {
+            let sets_everything = |install: &Install| {
+                let manager = install.command.split_whitespace().next();
+                manager.is_some_and(|name| matches!(name, "uv" | "poetry" | "pdm" | "pipenv"))
+            };
+            let theirs = packages(other);
+            sets_everything(one) && sets_everything(other)
+                || packages(one)
+                    .iter()
+                    .any(|(name, word)| theirs.get(name).is_some_and(|given| given != word))
+        }
+        _ => false,
+    }
+}
+
+fn keep_apart(found: &mut Found) {
+    let all: Vec<Install> = found
+        .jobs
+        .iter()
+        .flat_map(|job| job.installs.iter().cloned())
+        .collect();
+    let is_shared = |install: &Install| !all.iter().any(|other| contradict(install, other));
+    let mut apart = Vec::new();
+    for job in &mut found.jobs {
+        if job.installs.iter().all(is_shared) {
+            continue;
+        }
+        let (own, shared): (Vec<Install>, Vec<Install>) = std::mem::take(&mut job.installs)
+            .into_iter()
+            .partition(|install| matches!(install.family, "python" | "ruby"));
+        job.installs = shared;
+        let steps = own.into_iter().map(|install| Step {
+            dir: install.dir,
+            env: install.env,
+            ..Step::plain(install.command)
+        });
+        drop(job.steps.splice(0..0, steps));
+        apart.push(job.name.clone());
+    }
+    if !apart.is_empty() {
+        found.note(format!(
+            "{} install different versions into one environment, so each installs its own when it runs",
+            apart.join(", ")
+        ));
+    }
 }
 
 fn one_install_per_folder(found: &mut Found) {
@@ -568,6 +655,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
+    keep_apart(found);
     one_install_per_folder(found);
     let taken = target.taken();
     let mut names = Names {

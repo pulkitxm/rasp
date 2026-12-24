@@ -914,3 +914,152 @@ fn an_unknown_command_waits_for_its_name_in_allow() {
     assert!(config.contains("frobnicate --all"), "{config}");
     assert!(config.starts_with("[ci]\nallow"), "{config}");
 }
+
+#[test]
+fn jobs_that_install_different_versions_do_not_share_an_environment() {
+    let dir = project(".");
+    let root = dir.path();
+    let matrix = |install: &str| {
+        format!(
+            "on: push\njobs:\n  test:\n    strategy:\n      matrix:\n        six: ['1.15.0', '1.17.0']\n    runs-on: ubuntu-latest\n    steps:\n      - run: {install}\n      - run: python -m pytest\n"
+        )
+    };
+    write(root, CI, &matrix("pip install six==${{ matrix.six }}"));
+    let shown = ok(root, &["ci", "import"]);
+    assert!(shown.contains("into one environment"), "{shown}");
+    let config = read(root, "rasp.toml");
+    assert!(!config.contains("setup = true"), "{config}");
+    assert!(config.contains("parallel = 1"), "one at a time: {config}");
+    for version in ["six==1.15.0", "six==1.17.0"] {
+        let task = config
+            .split("[tasks.")
+            .find(|task| task.contains(version))
+            .unwrap();
+        assert!(task.contains("python -m pytest"), "{version}: {task}");
+    }
+    write(root, CI, &matrix("pip install six"));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert_eq!(config.matches("pip install six").count(), 1, "{config}");
+    assert!(config.contains("setup = true"), "{config}");
+}
+
+#[test]
+fn many_jobs_that_wait_for_each_other_are_read_quickly() {
+    use std::fmt::Write as _;
+    let dir = project(".");
+    let root = dir.path();
+    let mut text = "on: push\njobs:\n".to_owned();
+    for index in 0..200 {
+        let needs = if index == 0 {
+            String::new()
+        } else {
+            format!("    needs: j{}\n", index - 1)
+        };
+        write!(
+            text,
+            "  j{index}:\n{needs}    runs-on: ubuntu-latest\n    steps:\n      - run: make build\n"
+        )
+        .unwrap();
+    }
+    write(root, CI, &text);
+    write(root, "Makefile", "build:\n\techo built\n");
+    let started = std::time::Instant::now();
+    drop(ok(root, &["ci", "import"]));
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert!(read(root, "rasp.toml").contains("j199"));
+}
+
+#[test]
+fn text_that_grows_without_end_is_not_followed() {
+    use std::fmt::Write as _;
+    let dir = project(".");
+    let root = dir.path();
+    let mut env = "      A0: xxxxxxxx\n".to_owned();
+    for index in 1..40 {
+        let before = index - 1;
+        writeln!(
+            env,
+            "      A{index}: ${{{{ env.A{before} }}}}${{{{ env.A{before} }}}}"
+        )
+        .unwrap();
+    }
+    write(
+        root,
+        CI,
+        &format!(
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    env:\n{env}    steps:\n      - run: cargo test\n      - run: echo ${{{{ env.A39 }}}}\n"
+        ),
+    );
+    let axis = |name: &str| {
+        let values: Vec<String> = (0..60).map(|value| format!("'{value}'")).collect();
+        format!("          {name}: [{}]\n", values.join(", "))
+    };
+    write(
+        root,
+        ".gitlab-ci.yml",
+        &format!(
+            "big:\n  script: [echo big]\n  parallel:\n    matrix:\n      - A: ['x']\n{}{}{}{}{}",
+            axis("B").replacen("          ", "        ", 1),
+            axis("C").replacen("          ", "        ", 1),
+            axis("D").replacen("          ", "        ", 1),
+            axis("E").replacen("          ", "        ", 1),
+            axis("F").replacen("          ", "        ", 1),
+        ),
+    );
+    let started = std::time::Instant::now();
+    let out = rasp(root, &["ci", "import"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert!(read(root, "rasp.toml").len() < 200_000);
+}
+
+#[test]
+fn a_reference_of_the_toolchain_action_is_only_a_toolchain_when_it_names_one() {
+    let dir = project(".");
+    let root = dir.path();
+    for (reference, wanted) in [
+        ("1.80.0", true),
+        ("nightly", true),
+        ("v1", false),
+        ("b3b07ba8b418998c39fb20f53e8b695cdcc8de1b", false),
+    ] {
+        write(
+            root,
+            CI,
+            &workflow(&format!(
+                "      - uses: dtolnay/rust-toolchain@{reference}\n      - run: cargo test\n"
+            )),
+        );
+        drop(ok(root, &["ci", "import"]));
+        let config = read(root, "rasp.toml");
+        assert_eq!(config.contains(reference), wanted, "{reference}: {config}");
+        assert!(config.contains("cargo test"), "{config}");
+    }
+}
+
+#[test]
+fn every_powershell_step_runs_on_its_own() {
+    let dir = project(".");
+    let root = dir.path();
+    write(
+        root,
+        CI,
+        "on: push\njobs:\n  a:\n    runs-on: windows-latest\n    steps:\n      - run: |\n          $value = 'left over'\n          Write-Output 'one'\n        shell: pwsh\n      - run: |\n          Write-Output \"two[$value]\"\n        shell: pwsh\n",
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    if !config.contains("Write-Output") {
+        return;
+    }
+    assert!(config.matches("-Command {").count() >= 2, "{config}");
+    let has_pwsh = Command::new("pwsh")
+        .args(["-NoProfile", "-Command", "exit 0"])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    let runs_here = has_pwsh && (cfg!(windows) || !config.contains("os = "));
+    if runs_here {
+        let shown = ok(root, &["ci", "--verbose"]);
+        assert!(shown.contains("two[]"), "{shown}");
+    }
+}

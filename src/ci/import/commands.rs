@@ -210,24 +210,6 @@ pub(super) fn writes(script: &str) -> bool {
         })
 }
 
-pub(super) fn is_dated(words: &[String]) -> bool {
-    const FRESH: &[&str] = &[
-        "audit",
-        "outdated",
-        "deny",
-        "advisories",
-        "lychee",
-        "snyk",
-        "safety",
-        "osv-scanner",
-        "trivy",
-        "grype",
-    ];
-    words.iter().any(|word| {
-        word.split([':', '-']).any(|part| FRESH.contains(&part)) || FRESH.contains(&word.as_str())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::install;
