@@ -24,6 +24,15 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
 ];
 
+fn official(name: &str) -> bool {
+    let found = std::env::var_os(name).is_some();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "{name} must point at the official tool in CI"
+    );
+    found
+}
+
 fn fmt(root: &Path) -> (Option<i32>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("fmt")
@@ -52,6 +61,9 @@ fn project(files: &[&str]) -> tempfile::TempDir {
 
 #[test]
 fn a_page_without_a_php_tag_is_never_turned_into_code() {
+    if !official("RASP_PARITY_MAGO") {
+        return;
+    }
     let project = project(PAGES);
     let (code, printed) = fmt(project.path());
     for (at, text) in PAGES.iter().enumerate() {
@@ -69,6 +81,9 @@ fn a_page_without_a_php_tag_is_never_turned_into_code() {
 
 #[test]
 fn a_script_that_names_a_glued_tag_in_a_string_is_formatted() {
+    if !official("RASP_PARITY_MAGO") {
+        return;
+    }
     let sources: Vec<&str> = SCRIPTS.iter().map(|(source, _)| *source).collect();
     let project = project(&sources);
     let (code, printed) = fmt(project.path());

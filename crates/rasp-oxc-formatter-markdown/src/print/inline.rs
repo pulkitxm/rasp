@@ -933,8 +933,11 @@ fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_
         }
         stars += line.bytes().filter(|byte| *byte == b'*').count();
         lines += 1;
+        if lines >= 2 && stars >= 3 {
+            return true;
+        }
     }
-    lines >= 2 && stars >= 3
+    false
 }
 
 fn opens_note(text: &str) -> bool {

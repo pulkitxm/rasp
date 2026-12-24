@@ -508,7 +508,12 @@ fn dispatch_js<'a>(
 }
 
 fn holds_comment_mark(code: &str) -> bool {
-    code.contains("<!--") || code.contains("-->")
+    let starts_a_line = |(at, _)| {
+        let line = code.get(..at).and_then(|before| before.lines().next_back());
+        let before = line.unwrap_or_default().trim_end();
+        before.is_empty() || before.ends_with("*/")
+    };
+    code.contains("<!--") || code.match_indices("-->").any(starts_a_line)
 }
 
 pub(super) fn without_html_comments(source_type: SourceType, code: &str) -> SourceType {

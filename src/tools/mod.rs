@@ -34,7 +34,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -336,33 +336,36 @@ const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -
 }
 
 fn lost_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
-    let mut missing: HashMap<&str, usize> = HashMap::new();
-    for word in missing_words(before, after) {
-        *missing.entry(word).or_default() += 1;
-    }
-    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
-    let signs = |text: &str| {
+    let read = |text: &str| {
         let comments = crate::comments::find(text, lang).into_iter();
-        comments
+        let bodies: Vec<String> = comments
             .map(|comment| comment.body.trim().to_owned())
-            .filter(|body| !body.is_empty() && body.chars().all(is_joint))
-            .collect::<Vec<_>>()
+            .collect();
+        bodies
     };
-    let mut comments = crate::comments::find(before, lang).into_iter();
-    let words = comments.find_map(|comment| {
-        let mut words = comment.body.split(is_joint).filter(|word| !word.is_empty());
+    let (written, left) = (read(before), read(after));
+    let (all_written, all_left) = (written.join("\n"), left.join("\n"));
+    let gone: HashSet<&str> = missing_words(before, after).into_iter().collect();
+    let gone_from_comments: HashSet<&str> =
+        missing_words(&all_written, &all_left).into_iter().collect();
+    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
+    let is_sign = |body: &&String| !body.is_empty() && body.chars().all(is_joint);
+    let words = written.iter().find_map(|body| {
+        let mut words = body.split(is_joint).filter(|word| !word.is_empty());
         let first = words.clone().next()?.to_owned();
         words
-            .all(|word| missing.contains_key(word))
+            .all(|word| gone.contains(word) && gone_from_comments.contains(word))
             .then_some(first)
     });
     words.or_else(|| {
-        let mut kept = signs(after);
-        signs(before).into_iter().find(|body| {
+        let mut kept: Vec<&String> = left.iter().filter(is_sign).collect();
+        let mut signs = written.iter().filter(is_sign);
+        let lost = signs.find(|body| {
             let found = kept.iter().position(|other| other == body);
             found.map(|at| kept.swap_remove(at)).is_none()
                 && before.matches(body.as_str()).count() > after.matches(body.as_str()).count()
-        })
+        });
+        lost.cloned()
     })
 }
 

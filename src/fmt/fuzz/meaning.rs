@@ -119,6 +119,22 @@ const TERRAFORM: Syntax = Syntax {
     ..C_LIKE
 };
 
+const SQL: Syntax = Syntax {
+    line_comments: &["--"],
+    quotes: &[
+        Quote {
+            escapes: false,
+            ..LINES
+        },
+        Quote {
+            escapes: false,
+            ..SINGLE_LINES
+        },
+        BACKTICK,
+    ],
+    ..C_LIKE
+};
+
 pub(super) fn first_difference(before: &[String], after: &[String]) -> Result<bool, String> {
     let shared = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     if shared == before.len() && shared == after.len() {
@@ -175,8 +191,37 @@ pub(super) fn words(before: &str, after: &str) -> Result<bool, String> {
     first_difference(&wordy(before), &wordy(after))
 }
 
-pub(super) fn code_words(before: &str, after: &str) -> Result<bool, String> {
-    first_difference(&code_words_of(before), &code_words_of(after))
+fn signs(text: &str, kept: &str) -> Vec<String> {
+    text.chars()
+        .filter(|&c| kept.contains(c))
+        .map(String::from)
+        .collect()
+}
+
+fn words_and_signs(before: &str, after: &str, kept: &str) -> Result<bool, String> {
+    _ = words(before, after)?;
+    first_difference(&signs(before, kept), &signs(after, kept))
+}
+
+fn sorted_signs(before: &str, after: &str, kept: &str) -> Result<bool, String> {
+    let read = |text: &str| {
+        let mut signs = signs(text, kept);
+        signs.sort_unstable();
+        signs
+    };
+    first_difference(&read(before), &read(after))
+}
+
+pub(super) fn sql(before: &str, after: &str) -> Result<bool, String> {
+    _ = first_difference(&code_words_of(before), &code_words_of(after))?;
+    lexed(before, after, &SQL, |token| match token {
+        Token::Code(text) => Some(text.to_lowercase()),
+        Token::Number(_) | Token::Text(_) | Token::Comment(_) => verbatim(token),
+    })
+}
+
+pub(super) fn ruby(before: &str, after: &str) -> Result<bool, String> {
+    words_and_signs(before, after, "<>=!&|+-*/%^~?@$.:\"'`")
 }
 
 pub(super) fn markup_words(text: &str) -> Vec<String> {
@@ -637,7 +682,9 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
         found.dedup();
         expected.dedup();
     }
-    first_difference(&expected, &found)
+    _ = first_difference(&expected, &found)?;
+    let read = |text: &str| signs(&text.replace("\\\n", ""), "\"'<>=!&|+*%^~?@-");
+    first_difference(&read(before), &read(after))
 }
 
 pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
@@ -656,7 +703,8 @@ pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
         words.sort_unstable();
         words
     };
-    first_difference(&read(before), &read(after))
+    _ = first_difference(&read(before), &read(after))?;
+    sorted_signs(before, after, "=!&|-%^~?")
 }
 
 fn php_uses_apart(text: &str) -> String {
@@ -696,11 +744,13 @@ pub(super) fn php(before: &str, after: &str) -> Result<bool, String> {
         words.sort_unstable();
         words
     };
-    first_difference(&read(before), &read(after))
+    _ = first_difference(&read(before), &read(after))?;
+    sorted_signs(before, after, "<>=!&|+-*/%^~?@$")
 }
 
 pub(super) fn proto(before: &str, after: &str) -> Result<bool, String> {
-    sorted_words(before, after)
+    _ = sorted_words(before, after)?;
+    sorted_signs(before, after, "=+-\"'")
 }
 
 fn squeezed(text: &str) -> String {

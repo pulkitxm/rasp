@@ -27,6 +27,8 @@ const QUICK_CASES: usize = 400;
 const MOST_FINDINGS_OF_A_KIND: usize = 6;
 const SHRINK_RUNS: usize = 4000;
 const SHRINK_EXTERNAL_RUNS: usize = 250;
+const SHRINKS_FOR: Duration = Duration::from_secs(60);
+const MOST_SKIPPED_PERCENT: usize = 70;
 const HANGS_AFTER: Duration = Duration::from_secs(120);
 const SAVED: &str = "tests/fixtures/fuzz";
 const SAVED_FOR_TOOLS: &str = "tests/fixtures/fuzz-tools";
@@ -148,6 +150,7 @@ fn is_external(kind: Option<Kind>) -> bool {
 fn check(target: &Target, path: &Path, texts: &[&str]) -> Vec<Outcome> {
     let kind = Kind::detect(target.file).unwrap_or_else(|| panic!("no formatter: {}", target.file));
     let external = is_external(Some(kind));
+    let _watch = Watch::start(texts.join("\n=====\n"), target.name);
     let mut outcomes: BTreeMap<usize, Outcome> = BTreeMap::new();
     let mut active: Vec<Running<'_>> = texts
         .iter()
@@ -408,10 +411,7 @@ fn round(run: &Run<'_>, folder: &Path, pool: &mut Vec<String>, random: &mut Rand
     std::fs::write(folder.join("current"), texts.join("\n=====\n"))
         .unwrap_or_else(|error| panic!("{error}"));
     let start = Instant::now();
-    let outcomes = {
-        let _watch = Watch::start(folder.join("current"), target.name);
-        check(target, &path, &texts)
-    };
+    let outcomes = check(target, &path, &texts);
     let took = start.elapsed();
     {
         let mut slowest = held(&tally.slowest);
@@ -455,13 +455,12 @@ fn round(run: &Run<'_>, folder: &Path, pool: &mut Vec<String>, random: &mut Rand
 struct Watch(Option<std::sync::mpsc::Sender<()>>);
 
 impl Watch {
-    fn start(current: PathBuf, name: &'static str) -> Self {
+    fn start(texts: String, name: &'static str) -> Self {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         drop(std::thread::spawn(move || {
-            if stopped.recv_timeout(HANGS_AFTER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-            {
-                let text = std::fs::read_to_string(&current).unwrap_or_default();
-                let message = format!("{name} hangs on {text:?}\n");
+            let limit = number("RASP_FUZZ_SECONDS").map_or(HANGS_AFTER * 5, |_| HANGS_AFTER);
+            if stopped.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                let message = format!("{name} hangs on {texts:?}\n");
                 drop(std::io::stderr().write_all(message.as_bytes()));
                 std::process::abort();
             }
@@ -492,6 +491,7 @@ fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tall
     if known(&finding) {
         return;
     }
+    let start = Instant::now();
     let mut runs = 0;
     let allowed = if external {
         SHRINK_EXTERNAL_RUNS
@@ -504,6 +504,7 @@ fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tall
     let text = smallest(text, |shorter| {
         runs += 1;
         runs <= allowed
+            && start.elapsed() < SHRINKS_FOR
             && check(target, path, &[shorter])
                 .first()
                 .and_then(|outcome| outcome.finding.as_ref())
@@ -523,9 +524,26 @@ fn keep(target: &Target, path: &Path, text: &str, finding: Finding, tally: &Tall
     let mut findings = held(&tally.findings);
     let same = findings.entry(finding.kind).or_default();
     if !same.iter().any(|(known, _)| *known == text) {
+        save(target, finding.kind, same.len(), &text);
         same.push((text, finding));
     }
     drop(findings);
+}
+
+fn findings_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tmp/fuzz")
+}
+
+fn saved_name(target: &Target, kind: &str, at: usize) -> String {
+    let extension = target.file.trim_start_matches('f');
+    format!("{}-{at}{extension}", kind.replace(' ', "-"))
+}
+
+fn save(target: &Target, kind: &str, at: usize, text: &str) {
+    let folder = findings_folder();
+    std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(folder.join(saved_name(target, kind, at)), text)
+        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
@@ -540,30 +558,24 @@ fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
         held(&tally.slowest),
     );
     let left = tally.left.into_inner();
+    let mut skipped = tally.refused.load(Ordering::Relaxed) + tally.unread.load(Ordering::Relaxed);
     for (reason, (count, text)) in left.unwrap_or_else(|error| panic!("{error}")) {
+        skipped += count;
         println!(
             "{}: left {count} files alone: {reason}\nsuch as {text:?}",
             target.name
         );
     }
-    let skipped = tally.refused.load(Ordering::Relaxed) + tally.unread.load(Ordering::Relaxed);
     assert!(
-        skipped * 10 < cases * 9,
-        "{} compared too few files",
+        skipped * 100 < cases * MOST_SKIPPED_PERCENT,
+        "{} skipped {skipped} of {cases} files",
         target.name
     );
     let findings = tally.findings.into_inner();
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/tmp/fuzz");
     let mut summary = Vec::new();
     for (kind, same) in findings.unwrap_or_else(|error| panic!("{error}")) {
         for (at, (text, finding)) in same.iter().enumerate() {
-            let name = format!(
-                "{}-{at}{}",
-                kind.replace(' ', "-"),
-                target.file.trim_start_matches('f')
-            );
-            std::fs::create_dir_all(&directory).unwrap_or_else(|error| panic!("{error}"));
-            std::fs::write(directory.join(&name), text).unwrap_or_else(|error| panic!("{error}"));
+            let name = saved_name(target, kind, at);
             summary.push(format!(
                 "{name}: {kind}\nsource {text:?}\n{}",
                 finding.detail
@@ -574,7 +586,7 @@ fn report(target: &Target, tally: Tally, took: Duration, seed: u64) {
         summary.is_empty(),
         "{} findings, saved in {}, keep each in {SAVED} once it is fixed\n{}",
         summary.len(),
-        directory.display(),
+        findings_folder().display(),
         summary.join("\n\n")
     );
 }
@@ -641,13 +653,13 @@ targets! {
     #[cfg(feature = "markup")] svelte SVELTE "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") svelte;
     #[cfg(feature = "js")] graphql GRAPHQL "f.graphql" ["# " "\n"] ("{a" "}") graphql;
     #[cfg(feature = "python")] python PYTHON "f.py" ["  # " "\n"] ("(" ")") python;
-    #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") code_words;
+    #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") sql;
     go GO "f.go" ["/* " " */", "// " "\n"] ("{" "}") go;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") php;
-    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] ruby RUBY "f.rb" [" # " "\n"] ("(" ")") words;
+    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] ruby RUBY "f.rb" [" # " "\n"] ("(" ")") ruby;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] rust RUST "f.rs" ["/* " " */", "// " "\n"] ("(" ")") rust;

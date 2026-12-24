@@ -1,6 +1,15 @@
 use std::path::Path;
 use std::process::Command;
 
+fn official(name: &str) -> bool {
+    let found = std::env::var_os(name).is_some();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "{name} must point at the official tool in CI"
+    );
+    found
+}
+
 fn fmt(root: &Path) -> (Option<i32>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("fmt")
@@ -30,6 +39,9 @@ fn formatted(name: &str, text: &str, config: &str) -> String {
 
 #[test]
 fn an_address_in_a_page_is_no_comment() {
+    if !official("RASP_PARITY_MAGO") {
+        return;
+    }
     let page = "<p>Visit https://example.com/docs <?php if($a){echo $b;} ?></p>\n";
     let after = formatted("page.php", page, "");
     assert!(after.contains("https://example.com/docs"), "{after}");
@@ -39,6 +51,9 @@ fn an_address_in_a_page_is_no_comment() {
 
 #[test]
 fn a_comment_mark_in_a_heredoc_is_no_comment() {
+    if !official("RASP_PARITY_MAGO") {
+        return;
+    }
     let script = "<?php\n\n$a = <<<EOT\nimage/*\nEOT;\n$f = NULL;\n";
     let after = formatted("a.php", script, "");
     assert!(after.contains("image/*"), "{after}");
@@ -47,6 +62,9 @@ fn a_comment_mark_in_a_heredoc_is_no_comment() {
 
 #[test]
 fn a_minified_script_may_lose_its_comments() {
+    if !official("RASP_PARITY_SHFMT") {
+        return;
+    }
     let config = "[fmt.shell]\nminify = true\n";
     let after = formatted(
         "a.sh",
@@ -54,4 +72,27 @@ fn a_minified_script_may_lose_its_comments() {
         config,
     );
     assert_eq!(after, "#!/bin/sh\nif a;then\nb\nfi\n");
+}
+
+#[test]
+fn a_word_changed_in_the_code_is_not_lost_from_a_comment() {
+    let rust = "use a::{b as b}; // b\nuse a::b;\n";
+    let after = formatted("a.rs", rust, "");
+    assert!(after.contains("// b"), "{after}");
+    if !official("RASP_PARITY_MAGO") {
+        return;
+    }
+    for (script, comment) in [
+        ("<?php\n$a = NULL; // NULL\n", "// NULL"),
+        ("<?php\n$a = TRUE;\n/* TRUE */\n", "/* TRUE */"),
+        (
+            "<?php\nreturn ['debug' => TRUE, // TRUE\n  'b' => 1];\n",
+            "// TRUE",
+        ),
+        ("<?php\n// Array\n$a = Array(1,2);\n", "// Array"),
+    ] {
+        let after = formatted("a.php", script, "");
+        assert!(after.contains(comment), "{after}");
+        assert_ne!(after, script);
+    }
 }

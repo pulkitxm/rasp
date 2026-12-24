@@ -4,8 +4,20 @@ const SOURCE: &str = "syntax=\"proto3\"; // a\r\npackage a; // b\r\n/* c */\r\nm
 const WANT: &str =
     "syntax = \"proto3\"; // a\npackage a; // b\n/* c */\nmessage A {\n  int32 b = 1; // d\n}\n";
 
+fn official(name: &str) -> bool {
+    let found = std::env::var_os(name).is_some();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "{name} must point at the official tool in CI"
+    );
+    found
+}
+
 #[test]
 fn a_proto_file_with_windows_line_endings_gets_one_kind_of_line_ending() {
+    if !official("RASP_PARITY_BUF") {
+        return;
+    }
     for copies in [1, 3] {
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project.path().join(".git")).unwrap();
