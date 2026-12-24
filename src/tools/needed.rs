@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_yaml_ng::Value;
 
-use super::{Formatter, Linter, dart, project_formatter, ruby, rust, swift, take_unusable};
+use super::{Formatter, Linter, dart, project_formatter, proto, ruby, rust, swift, take_unusable};
 use crate::fmt::{LeftAlone, turns_ktlint_off};
 use crate::skipped::Skipped;
 
@@ -60,6 +60,7 @@ pub(super) fn in_scope(
         ),
         Linter::Swiftlint => (swift::in_scope(root, &files), "left out by .swiftlint.yml"),
         Linter::Ktlint => (with_ktlint(&files), "left out by .editorconfig"),
+        Linter::Buf => (proto::in_scope(root, &files), "left out by buf.yaml"),
         _ => return files,
     };
     if needed.len() < files.len() {

@@ -169,12 +169,15 @@ struct Module {
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn module(root: &Path, file: &Path) -> Module {
-    let configured = file
-        .ancestors()
+fn configured<'file>(root: &Path, file: &'file Path) -> Option<&'file Path> {
+    file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
+        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file())
+}
+
+fn module(root: &Path, file: &Path) -> Module {
+    let configured = configured(root, file);
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
@@ -281,6 +284,94 @@ fn out_of_reach(reason: &str) -> Option<&'static str> {
         .iter()
         .find(|(said, _)| reason.contains(said))
         .map(|(_, why)| *why)
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    version: String,
+    #[serde(default)]
+    modules: Vec<ModuleSettings>,
+    #[serde(default)]
+    build: Build,
+    lint: Option<Ignored>,
+}
+
+#[derive(Default, Deserialize)]
+struct Build {
+    #[serde(default)]
+    excludes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Ignored {
+    #[serde(default)]
+    ignore: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ModuleSettings {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    includes: Vec<String>,
+    #[serde(default)]
+    excludes: Vec<String>,
+    lint: Option<Ignored>,
+}
+
+impl Settings {
+    fn leaves_out(&self, path: &str) -> bool {
+        let holds = |folders: &[String]| folders.iter().any(|folder| is_below(path, folder));
+        let is_ignored =
+            |lint: Option<&Ignored>| lint.is_some_and(|lint| holds(lint.ignore.as_slice()));
+        if self.version == "v1" {
+            return holds(&self.build.excludes) || is_ignored(self.lint.as_ref());
+        }
+        if self.version != "v2" {
+            return false;
+        }
+        if self.modules.is_empty() {
+            return is_ignored(self.lint.as_ref());
+        }
+        self.modules
+            .iter()
+            .filter(|module| is_below(path, &module.path))
+            .all(|module| {
+                holds(&module.excludes)
+                    || (!module.includes.is_empty() && !holds(&module.includes))
+                    || is_ignored(module.lint.as_ref().or(self.lint.as_ref()))
+            })
+    }
+}
+
+fn is_below(path: &str, folder: &str) -> bool {
+    let folder = folder.trim_start_matches("./").trim_end_matches('/');
+    matches!(folder, "" | ".")
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut known: HashMap<&Path, Option<Settings>> = HashMap::new();
+    files
+        .iter()
+        .filter(|file| {
+            let Some(dir) = configured(root, file) else {
+                return true;
+            };
+            let settings = known.entry(dir).or_insert_with(|| {
+                let text = crate::engine::read_text(dir.join("buf.yaml")).ok()?;
+                let is_alone = !dir.join("buf.work.yaml").exists();
+                is_alone.then(|| serde_yaml_ng::from_str(&text).ok())?
+            });
+            let path = crate::engine::relative(dir, file);
+            !settings
+                .as_ref()
+                .is_some_and(|settings| settings.leaves_out(&path))
+        })
+        .cloned()
+        .collect()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

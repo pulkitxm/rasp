@@ -157,3 +157,83 @@ fn kotlin_files_that_editorconfig_turns_ktlint_off_for_are_named() {
     assert_left_out(&ran, &[("made/b.kt", "left out by .editorconfig")]);
     assert_found(&ran.1, "a.kt");
 }
+
+#[test]
+fn swift_files_that_swiftlint_excludes_are_named() {
+    let Some(swiftlint) = official("RASP_PARITY_SWIFTLINT") else {
+        return;
+    };
+    let ran = lint(
+        &[
+            (
+                ".swiftlint.yml",
+                "excluded:\n  - ./Old/\n  - Sources/my b.swift\n",
+            ),
+            ("Sources/a.swift", "let a = b as! Int\n"),
+            ("Sources/my b.swift", "let b = a as! Int\n"),
+            ("Old/c.swift", "let c = a as! Int\n"),
+            ("Older/d.swift", "let d = a as! Int\n"),
+        ],
+        ("RASP_SWIFTLINT", &swiftlint),
+    );
+    assert_left_out(
+        &ran,
+        &[
+            ("Old/c.swift", "left out by .swiftlint.yml"),
+            ("Sources/my b.swift", "left out by .swiftlint.yml"),
+        ],
+    );
+    assert_found(&ran.1, "Sources/a.swift");
+    assert_found(&ran.1, "Older/d.swift");
+}
+
+#[test]
+fn protobuf_files_that_buf_leaves_out_are_named() {
+    let Some(buf) = official("RASP_PARITY_BUF") else {
+        return;
+    };
+    let text = |package: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage {package}.v1;\nmessage foo_bar {{\n  string Name = 1;\n}}\n"
+        )
+    };
+    let (first, second, third, fourth) = (text("a"), text("ig"), text("ex"), text("away"));
+    let v2 = "version: v2\nmodules:\n  - path: proto\n    excludes:\n      - proto/ex\nlint:\n  ignore:\n    - proto/ig\n";
+    let ran = lint(
+        &[
+            ("buf.yaml", v2),
+            ("proto/a/v1/a.proto", &first),
+            ("proto/ig/v1/b.proto", &second),
+            ("proto/ex/v1/c.proto", &third),
+            ("away/v1/d.proto", &fourth),
+        ],
+        ("RASP_BUF", &buf),
+    );
+    assert_left_out(
+        &ran,
+        &[
+            ("away/v1/d.proto", "left out by buf.yaml"),
+            ("proto/ex/v1/c.proto", "left out by buf.yaml"),
+            ("proto/ig/v1/b.proto", "left out by buf.yaml"),
+        ],
+    );
+    assert_found(&ran.1, "proto/a/v1/a.proto");
+    let v1 = "version: v1\nbuild:\n  excludes:\n    - ex\nlint:\n  ignore:\n    - ig/v1/b.proto\n";
+    let ran = lint(
+        &[
+            ("proto/buf.yaml", v1),
+            ("proto/a/v1/a.proto", &first),
+            ("proto/ig/v1/b.proto", &second),
+            ("proto/ex/v1/c.proto", &third),
+        ],
+        ("RASP_BUF", &buf),
+    );
+    assert_left_out(
+        &ran,
+        &[
+            ("proto/ex/v1/c.proto", "left out by buf.yaml"),
+            ("proto/ig/v1/b.proto", "left out by buf.yaml"),
+        ],
+    );
+    assert_found(&ran.1, "proto/a/v1/a.proto");
+}

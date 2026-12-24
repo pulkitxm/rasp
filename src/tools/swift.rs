@@ -212,6 +212,9 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
 #[serde(default)]
 struct Scope {
     included: Option<Paths>,
+    excluded: Option<Paths>,
+    parent_config: Option<serde_yaml_ng::Value>,
+    child_config: Option<serde_yaml_ng::Value>,
 }
 
 #[derive(Deserialize)]
@@ -222,11 +225,15 @@ enum Paths {
 }
 
 impl Paths {
-    fn matcher(self) -> Option<GlobSet> {
-        let paths = match self {
+    fn list(self) -> Vec<String> {
+        match self {
             Self::One(path) => vec![path],
             Self::Many(paths) => paths,
-        };
+        }
+    }
+
+    fn matcher(self) -> Option<GlobSet> {
+        let paths = self.list();
         if paths.is_empty() || paths.iter().any(|path| path.contains("${")) {
             return None;
         }
@@ -249,22 +256,42 @@ impl Paths {
     }
 }
 
-fn included(root: &Path) -> Option<GlobSet> {
-    let text = crate::engine::read_text(root.join(".swiftlint.yml")).ok()?;
-    serde_yaml_ng::from_str::<Scope>(&text)
-        .ok()?
-        .included?
-        .matcher()
+impl Scope {
+    fn read(root: &Path) -> Option<Self> {
+        let text = crate::engine::read_text(root.join(".swiftlint.yml")).ok()?;
+        serde_yaml_ng::from_str(&text).ok()
+    }
+
+    fn left_out(&mut self) -> Vec<String> {
+        if self.parent_config.is_some() || self.child_config.is_some() {
+            return Vec::new();
+        }
+        let mut paths = self.excluded.take().map_or_default(Paths::list);
+        paths.retain(|path| !path.contains(['*', '?', '[', '{', '$', '\\', '~']));
+        for path in &mut paths {
+            *path = path
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .to_owned();
+        }
+        paths.retain(|path| !matches!(path.as_str(), "" | "."));
+        paths
+    }
 }
 
 pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    let included = included(root);
+    let mut scope = Scope::read(root).unwrap_or_default();
+    let left_out = scope.left_out();
+    let included = scope.included.and_then(Paths::matcher);
     files
         .iter()
         .filter(|file| {
-            included
-                .as_ref()
-                .is_none_or(|set| set.is_match(crate::engine::relative(root, file)))
+            let path = crate::engine::relative(root, file);
+            let is_left_out = left_out.iter().any(|folder| {
+                path.strip_prefix(folder.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            });
+            !is_left_out && included.as_ref().is_none_or(|set| set.is_match(&path))
         })
         .cloned()
         .collect()
