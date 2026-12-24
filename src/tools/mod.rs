@@ -17,6 +17,8 @@ mod mirror;
 pub(crate) mod php;
 #[cfg(feature = "php")]
 pub(crate) mod php_format;
+#[cfg(feature = "php")]
+mod php_meaning;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
@@ -331,9 +333,6 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    if formatter == Formatter::Mago && text.is_empty() {
-        return Ok(String::new());
-    }
     if docker::is_image(path, text) {
         return Ok(text.to_owned());
     }

@@ -12,7 +12,7 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_syntax::cst::{Argument, Expression, Node, Program};
+use mago_syntax::cst::{ArgumentList, Expression, Literal, Node, Program};
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
@@ -23,13 +23,13 @@ use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
+use super::php_meaning::{Meaning, Reordered, with_unix_lines};
 use super::tool_key::Key;
 use crate::fmt::depth::MAX_NESTING;
 
 const MAX_TREE_DEPTH: usize = 5_000;
 const MAX_TYPE_MEMBERS: usize = 8_000;
-const COPIES_OF_AN_ARGUMENT: u64 = 3;
-const MAX_COPIED_NODES: u64 = 1_500_000;
+const MAX_COPIED_NODES: u64 = 500_000;
 
 fn shared_names() -> impl Iterator<Item = &'static str> {
     CONFIG_NAMES
@@ -427,49 +427,56 @@ fn too_deep(program: &Program<'_>) -> Option<String> {
                 "too many calls inside closures and arrays of other calls to format".to_owned(),
             );
         }
-        let repeated = repeated_argument(&node);
-        node.visit_children(|child| {
-            let again = matches!((child, repeated), (Node::Argument(child), Some(argument)) if std::ptr::eq(child, argument));
-            let times = if again {
-                copies.saturating_mul(COPIES_OF_AN_ARGUMENT)
-            } else {
-                copies
-            };
-            pending.push((child, depth + 1, times));
+        let copies = copies.saturating_mul(match node {
+            Node::ArgumentList(list) => copies_of(list),
+            _ => 1,
         });
+        node.visit_children(|child| pending.push((child, depth + 1, copies)));
     }
     None
 }
 
-fn repeated_argument<'ast, 'arena>(node: &Node<'ast, 'arena>) -> Option<&'ast Argument<'arena>> {
-    let Node::ArgumentList(list) = node else {
-        return None;
-    };
-    let [first, _] = list.arguments.as_slice() else {
-        return None;
-    };
-    may_break(first.value()).then_some(first)
+fn copies_of(list: &ArgumentList<'_>) -> u64 {
+    match list.arguments.as_slice() {
+        [first, _] if may_break(first.value()) => 3,
+        [_, .., last] if may_break(last.value()) => 2,
+        _ => 1,
+    }
 }
 
 fn may_break(value: &Expression<'_>) -> bool {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
-        match value {
+        let list = match value {
             Expression::Closure(_)
             | Expression::ArrowFunction(_)
             | Expression::Array(_)
             | Expression::LegacyArray(_)
             | Expression::List(_)
             | Expression::Match(_)
-            | Expression::AnonymousClass(_) => return true,
-            Expression::Binary(operation) => pending.push(operation.lhs),
-            Expression::Instantiation(new) => pending.extend(
-                new.argument_list
-                    .iter()
-                    .flat_map(|list| &list.arguments)
-                    .map(Argument::value),
-            ),
-            _ => {}
+            | Expression::AnonymousClass(_)
+            | Expression::CompositeString(_) => return true,
+            Expression::Literal(Literal::String(string)) if string.raw.contains(&b'\n') => {
+                return true;
+            }
+            Expression::Binary(operation) => {
+                pending.push(operation.lhs);
+                None
+            }
+            Expression::Parenthesized(inner) => {
+                pending.push(inner.expression);
+                None
+            }
+            Expression::Instantiation(new) => new.argument_list.as_ref(),
+            Expression::Call(call) => Some(call.get_argument_list()),
+            _ => None,
+        };
+        if let Some(list) = list {
+            match list.arguments.as_slice() {
+                [first, .., last] => pending.extend([first.value(), last.value()]),
+                [only] => pending.push(only.value()),
+                [] => {}
+            }
         }
     }
     false
@@ -511,6 +518,9 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if text.is_empty() {
+        return Ok(String::new());
+    }
     let path = std::path::absolute(path)?;
     let dir = path.parent().unwrap_or(&path);
     let root = dir
@@ -542,9 +552,85 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .map_or_default(FormatterPreset::settings);
     let style = settings.formatter.settings.merge_with(base);
     let formatted = Formatter::new(&arena, settings.php_version, style).format(&file, program);
-    let output = File::ephemeral(file.name.clone(), Cow::Owned(formatted.to_vec()));
-    if let Some(error) = parse(&arena, &output, short_tags).errors.first() {
+    let formatted = if settings.php_version < PHPVersion::PHP84 {
+        without_exit_commas(formatted.to_vec(), lexer)
+    } else {
+        formatted.to_vec()
+    };
+    if formatted == text.as_bytes() {
+        return Ok(text.to_owned());
+    }
+    let output = File::ephemeral(file.name.clone(), Cow::Owned(formatted));
+    let written = parse(&arena, &output, short_tags);
+    if let Some(error) = written.errors.first() {
         bail!("mago would break this file, so it is left as it is: {error}");
     }
+    let reordered = Reordered::by(&style);
+    let before = Meaning::of(&file, program, lexer, reordered);
+    let after = Meaning::of(&output, written, lexer, reordered);
+    if before.code != after.code {
+        let unix = File::ephemeral(
+            file.name.clone(),
+            Cow::Owned(with_unix_lines(text.as_bytes())),
+        );
+        let program = parse(&arena, &unix, short_tags);
+        if Meaning::of(&unix, program, lexer, reordered).code == after.code {
+            bail!(
+                "mago would turn the Windows line endings inside a string of this file into Unix ones, \
+                 which changes the string, so it is left as it is; convert the file to Unix line endings first"
+            );
+        }
+        bail!("mago would change what this file does, so it is left as it is");
+    }
+    if before.comments != after.comments {
+        bail!("mago would change the comments of this file, so it is left as it is");
+    }
     Ok(String::from_utf8(output.contents.into_owned())?)
+}
+
+fn without_exit_commas(text: Vec<u8>, lexer: LexerSettings) -> Vec<u8> {
+    let calls = [&b"exit("[..], b"die("];
+    if !calls
+        .iter()
+        .any(|call| text.windows(call.len()).any(|found| found == *call))
+    {
+        return text;
+    }
+    let commas = exit_commas(&text, lexer);
+    let mut kept = 0..;
+    text.into_iter()
+        .filter(|_| {
+            kept.next()
+                .is_some_and(|offset| commas.binary_search(&offset).is_err())
+        })
+        .collect()
+}
+
+fn exit_commas(text: &[u8], settings: LexerSettings) -> Vec<u32> {
+    let file = File::ephemeral(Cow::Borrowed(b""), Cow::Owned(text.to_vec()));
+    let mut lexer = Lexer::new(Input::from_file(&file), settings);
+    let mut open = Vec::new();
+    let mut commas = Vec::new();
+    let mut last: Option<(TokenKind, u32)> = None;
+    while let Some(Ok(token)) = lexer.advance() {
+        if token.kind.is_trivia() {
+            continue;
+        }
+        let previous = last.replace((token.kind, token.start.offset));
+        match token.kind {
+            TokenKind::LeftParenthesis => open.push(matches!(
+                previous,
+                Some((TokenKind::Exit | TokenKind::Die, _))
+            )),
+            TokenKind::RightParenthesis => {
+                if open.pop() == Some(true)
+                    && let Some((TokenKind::Comma, offset)) = previous
+                {
+                    commas.push(offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    commas
 }

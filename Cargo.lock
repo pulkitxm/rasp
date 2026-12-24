@@ -4675,6 +4675,7 @@ dependencies = [
  "mago-database",
  "mago-formatter",
  "mago-php-version",
+ "mago-span",
  "mago-syntax",
  "mago-syntax-core",
  "memchr",

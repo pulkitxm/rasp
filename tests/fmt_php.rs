@@ -207,6 +207,10 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         ("class", "f(new class { public $a = ", "; }, $b)"),
         ("sum", "f([", "] + $c, $b)"),
         ("object", "f(new A([", "]), $b)"),
+        ("call", "f(g([", "]), $b)"),
+        ("block", "f(function () { return ", "; }, 1)"),
+        ("last", "f(1, 2, function () { return ", "; })"),
+        ("lines", "f(\"a\nb\", 2, [", "])"),
     ];
     let nested = |(_, open, close): (&str, &str, &str), depth: usize| {
         format!(
@@ -221,12 +225,12 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
         write(
             dir.path(),
             &format!("few-{}.php", shape.0),
-            &nested(shape, 5),
+            &nested(shape, 6),
         );
         write(
             dir.path(),
             &format!("many-{}.php", shape.0),
-            &nested(shape, 24),
+            &nested(shape, 40),
         );
     }
     let output = rasp(dir.path(), &["fmt", "."]);
@@ -237,8 +241,150 @@ fn arguments_that_mago_copies_without_end_fail_alone() {
     assert_eq!(read(dir.path(), "a.php"), TIDY);
     for shape in shapes {
         let few = read(dir.path(), &format!("few-{}.php", shape.0));
-        assert_ne!(few, nested(shape, 5), "{shown}");
+        assert_ne!(few, nested(shape, 6), "{shown}");
         let many = read(dir.path(), &format!("many-{}.php", shape.0));
-        assert_eq!(many, nested(shape, 24));
+        assert_eq!(many, nested(shape, 40));
     }
+}
+
+#[test]
+fn plain_calls_inside_each_other_are_formatted() {
+    let source = format!("<?php\n$a={}1{};\n", "f(".repeat(200), ")".repeat(200));
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", &source);
+    let output = rasp(dir.path(), &["fmt", "a.php"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(read(dir.path(), "a.php").starts_with("<?php\n\n$a = f("));
+}
+
+#[test]
+fn trees_just_below_the_limits_are_formatted() {
+    let trees = [
+        (
+            "calls.php",
+            format!("<?php\n$a={}1{};\n", "f(".repeat(400), ")".repeat(400)),
+        ),
+        (
+            "chain.php",
+            format!("<?php\n$a=$b{};\n", "->b()".repeat(1200)),
+        ),
+        (
+            "concat.php",
+            format!("<?php\n$a=1{};\n", " . 1".repeat(1600)),
+        ),
+        (
+            "arrays.php",
+            format!("<?php\n$a={}{};\n", "[".repeat(400), "]".repeat(400)),
+        ),
+        (
+            "union.php",
+            format!("<?php\nfunction f(int{} $a){{}}\n", "|A".repeat(1600)),
+        ),
+        (
+            "blocks.php",
+            format!("<?php\n{}{}\n", "{".repeat(400), "}".repeat(400)),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (rel, source) in &trees {
+        write(dir.path(), rel, source);
+        let output = rasp(dir.path(), &["fmt", rel]);
+        assert!(output.status.success(), "{rel}: {}", text(&output));
+        assert_ne!(read(dir.path(), rel), *source, "{rel}");
+    }
+}
+
+#[test]
+fn exit_gets_no_comma_that_old_php_refuses() {
+    let long = "a word that is repeated until the line is too long, ".repeat(4);
+    let source = format!("<?php\nif ($a) die('{long}' . $b);\nexit('{long}' . $b);\n");
+    let dir = tempfile::tempdir().unwrap();
+    let format = |php: &str| {
+        write(dir.path(), "a.php", &source);
+        write(dir.path(), "composer.json", php);
+        let output = rasp(dir.path(), &["fmt", "a.php"]);
+        assert!(output.status.success(), "{}", text(&output));
+        assert!(
+            rasp(dir.path(), &["fmt", "--check", "a.php"])
+                .status
+                .success()
+        );
+        read(dir.path(), "a.php")
+    };
+    let old = format("{\"require\": {\"php\": \"^8.3\"}}");
+    assert_eq!(old.matches(". $b\n").count(), 2, "{old}");
+    assert!(!old.contains(". $b,"), "{old}");
+    let new = format("{\"require\": {\"php\": \"^8.4\"}}");
+    assert_eq!(new.matches(". $b,\n").count(), 2, "{new}");
+}
+
+#[test]
+fn a_string_with_windows_lines_is_not_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (rel, source) in [
+        (
+            "heredoc.php",
+            "<?php\r\n$a = <<<EOF\r\none\r\ntwo\r\nEOF;\r\n",
+        ),
+        ("double.php", "<?php\r\n$a = \"one\r\n$b\";\r\n"),
+    ] {
+        write(root, rel, source);
+        let output = rasp(root, &["fmt", rel]);
+        assert_eq!(output.status.code(), Some(2), "{rel}: {}", text(&output));
+        assert!(text(&output).contains("Windows line endings"), "{rel}");
+        assert!(text(&output).contains(rel), "{rel}");
+        assert_eq!(read(root, rel), source);
+        assert_eq!(
+            rasp(root, &["fmt", "--check", rel]).status.code(),
+            Some(2),
+            "{rel}"
+        );
+    }
+    write(root, "page.php", "<p>\r\n<?php $a=1; ?>\r\n<b>\r\n</b>\r\n");
+    let output = rasp(root, &["fmt", "page.php"]);
+    assert!(output.status.success(), "{}", text(&output));
+    write(
+        root,
+        "plain.php",
+        "<?php\r\n$a = 'one\r\ntwo';\r\nb( );\r\n",
+    );
+    let output = rasp(root, &["fmt", "plain.php"]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        read(root, "plain.php"),
+        "<?php\n\n$a = 'one\r\ntwo';\nb();\n"
+    );
+}
+
+#[test]
+fn unusual_files_keep_their_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (rel, source, wanted) in [
+        ("empty.php", "", ""),
+        (
+            "bom.php",
+            "\u{feff}<?php\n$a=1;\n",
+            "\u{feff}<?php\n\n$a = 1;\n",
+        ),
+        ("a folder/no end.php", "<?php\n$a=1;", "<?php\n\n$a = 1;\n"),
+        (
+            "wide.php",
+            "<?php\n$ünï=\"日本語 é\";\n",
+            "<?php\n\n$ünï = '日本語 é';\n",
+        ),
+        ("text.php", "no code\n", "no code\n"),
+    ] {
+        write(root, rel, source);
+        let output = rasp(root, &["fmt", rel]);
+        assert!(output.status.success(), "{rel}: {}", text(&output));
+        assert_eq!(read(root, rel), wanted, "{rel}");
+    }
+    let broken = "<?php\nif (\n";
+    write(root, "broken.php", broken);
+    let output = rasp(root, &["fmt", "--check", "broken.php"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output).contains("broken.php"));
+    assert_eq!(read(root, "broken.php"), broken);
 }
