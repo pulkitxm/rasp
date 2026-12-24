@@ -186,6 +186,154 @@ do {} while // c
  (/* d */ a);
 "#;
 
+const COMMENTS_AROUND_TYPES_AND_HERITAGE: &str = r#"class A extends // é
+ B {}
+class A extends // c
+ B {a}
+class A extends
+// c
+ B {a}
+class A extends
+/* c */
+ B {a}
+class A implements // c
+ C {a}
+class A implements // c
+ C, D {a}
+interface A extends // c
+ B {a}
+let v // c
+: A = b;
+let v /* c */ : A = b;
+let v
+// c
+: A = b;
+function f(a // c
+: A) {}
+function f(a // c
+: A, b) {}
+function f(a? // c
+: A, b) {}
+function f(a /* c */ ?: A, b) {}
+function f(a, b // c
+: A) {}
+function f(a
+// c
+: A, b) {}
+type F = (a // c
+: A) => B;
+type F = (a // c
+: A, b: 1) => B;
+type F = (a, ...b /* c */ : A) => B;
+interface A { m(a // c
+: A): B }
+interface A { [k /* c */ : string]: any }
+interface A { [k: string] /* c */ : any }
+class A { x /* c */ : number = 1 }
+class A { x: number // c
+ = 1 }
+class A { x // c
+ = 1 }
+class A { declare y /* c */ : 2 }
+export const a /* c */ : 1 = b;
+declare const a /* c */ : 1;
+declare const a // c
+ : 1;
+type F = (a: A) // c
+ => B;
+class A extends // c
+ B<T> {}
+class A extends // c
+ B implements C {a}
+class A extends // c
+ (a, b) {a}
+class A extends // c
+ a.b.c {a}
+class A extends // c
+ f(b) {a}
+class A<T> extends // c
+ B {a}
+class A<T> extends // c
+ // d
+ B {a}
+class A extends // c
+
+ // d
+ B {a}
+class A /* b */ extends // c
+ B {a}
+class A // b
+ extends // c
+ B {a}
+x = class A extends // c
+ B {a}
+class A extends /* c */
+ B {a}
+class A extends /* c */ // d
+ B {a}
+interface A extends /* c */
+ B {a}
+interface A<T> extends // c
+ B {a}
+interface A<T> extends // c
+ B, C {a}
+interface A extends // c
+ B, C {a}
+interface A extends // c
+ B {}
+interface A extends // c
+ B<T> {}
+interface A extends // c
+ B.C {}
+class A extends // c
+ B<T> implements C, D {}
+class A implements // c
+ C.D {}
+type F = new (a) // c
+ => B;
+type F = <T>(a) // c
+ => B;
+type F = ({a}) // c
+ => B;
+class A { [x] // c
+ = 1 }
+class A { x = // c
+ 1 }
+class A { x?: B // c
+ = 1 }
+class A { accessor x // c
+ = 1 }
+class A { x // prettier-ignore
+ = 1 }
+class A { x = // é
+ "s" }
+class A { x // c
+ = "s" }
+class A { x = // c
+ a + b }
+class A { x // c
+ = a + b }
+class A { x = // c
+ class {} }
+class A { x = // c
+ true }
+class A { x = // c
+ 1; y = 2 }
+class A { x // c
+ = 1; y = 2 }
+class A { #x = // c
+ 1; y = 2 }
+class A { static x = // c
+ 1; y = 2 }
+class A { x = // c
+ (a, b) }
+"#;
+
+#[test]
+fn comments_around_types_heritage_and_class_values() {
+    assert_matches_prettier("members.ts", COMMENTS_AROUND_TYPES_AND_HERITAGE);
+}
+
 #[test]
 fn nested_patterns_break_in_signatures() {
     assert_matches_prettier("signatures.ts", NESTED_PATTERNS_IN_SIGNATURES);
