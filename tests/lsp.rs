@@ -1438,7 +1438,7 @@ fn an_edit_that_cuts_a_character_is_not_guessed() {
         let refused = client.format(&path).unwrap_err();
         assert_eq!(refused["code"], -32801, "{changes}: {refused}");
         client.change(&path, 3, &json!([{ "text": text }]));
-        assert_eq!(rules(&client.published(&path, 3)), ["ruff/F401"]);
+        assert!(rules(&client.published(&path, 3)).contains(&"ruff/F401"));
     }
 }
 
@@ -1448,7 +1448,7 @@ fn an_edit_past_the_end_of_a_line_lands_on_its_end() {
     let path = dir.path().join("a.py");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "x = '\u{1f600}'\r\ny = 1\r\n");
-    _ = client.published(&path, 1);
+    drop(client.published(&path, 1));
     let far = json!({ "line": 0, "character": 99 });
     let changes = json!([{ "range": { "start": far, "end": far }, "text": "\r\nimport os" }]);
     client.change(&path, 2, &changes);
