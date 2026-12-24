@@ -530,15 +530,14 @@ impl<'a, 'l, 's> LineJoiner<'a, 'l, 's> {
             style.allow_short_compound_requirement_on_a_single_line
         } else if is_wrappable_record_l_brace(last) {
             return self.merge_record(index, limit);
-        } else if line.in_pp_directive.get()
-            || line
-                .first
-                .is_none_of((Kind::KwClass, Kind::KwEnum, Kind::KwStruct, Kind::KwUnion))
-        {
-            !style.brace_wrapping.after_function
-                || (next_line.first.is(Kind::RBrace) && !style.brace_wrapping.split_empty_function)
         } else {
-            false
+            let is_record =
+                line.first
+                    .is_one_of((Kind::KwClass, Kind::KwEnum, Kind::KwStruct, Kind::KwUnion));
+            let is_empty = next_line.first.is(Kind::RBrace);
+            (line.in_pp_directive.get() || !is_record)
+                && (!style.brace_wrapping.after_function
+                    || (is_empty && !style.brace_wrapping.split_empty_function))
         };
         if should_merge {
             self.merge_simple_block(index, limit)
