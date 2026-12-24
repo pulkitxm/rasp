@@ -90,6 +90,15 @@ class ToolsAtFaultTest(unittest.TestCase):
                 self.blamed(kind, {"tool_failures": failed}), ["oxlint", "sqruff"]
             )
 
+    def test_a_file_that_a_tool_cannot_read_is_not_blamed_for_the_error_exit(self):
+        failed = [
+            {"tool": "sqruff", "problem": "fileFailed"},
+            {"tool": "oxlint", "problem": "failed"},
+        ]
+        record = {"tool_failures": failed}
+        self.assertEqual(self.blamed("error exit", record), ["oxlint"])
+        self.assertEqual(self.blamed("tool failure", record), ["oxlint", "sqruff"])
+
 
 class LostFindingsTest(unittest.TestCase):
     def test_a_finding_the_new_build_misses_is_lost(self):

@@ -211,7 +211,12 @@ def tools_at_fault(result, failure):
         return sorted({heaviest, *command.get("heavy", {})})
     if failure["class"] in ("tool failure", "error exit"):
         return sorted(
-            {str(entry["tool"]) for entry in command.get("tool_failures", [])}
+            {
+                str(entry["tool"])
+                for entry in command.get("tool_failures", [])
+                if failure["class"] == "tool failure"
+                or entry.get("problem") != "fileFailed"
+            }
         )
     return []
 
