@@ -839,7 +839,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Option<(u32, u32)> {
                 in_extend = starts_with(at, b"@extend");
                 let name = source[at + 1..]
                     .iter()
-                    .take_while(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(byte))
+                    .take_while(|byte| {
+                        byte.is_ascii_alphanumeric() || b"-_".contains(byte) || !byte.is_ascii()
+                    })
                     .count();
                 let end = at + 1 + name;
                 let is_rule =

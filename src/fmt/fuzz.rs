@@ -321,7 +321,7 @@ fn seeds(target: &Target) -> Vec<String> {
     let directories: &[&str] = if long {
         &["tests/fixtures", "site/src", "docs"]
     } else {
-        &["tests/fixtures/fuzz-seeds", SAVED]
+        &["tests/fixtures/fuzz-seeds"]
     };
     for directory in directories {
         collect(&root.join(directory), extension, &mut seeds);
