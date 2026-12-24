@@ -41,11 +41,14 @@ pub(crate) fn doc_line_parts<'a>(
     lines: &[&'a str],
     shared: usize,
 ) -> impl Iterator<Item = &'a str> {
-    let mut code = CodeLines::default();
-    lines.iter().flat_map(move |line| {
-        let line = line.get(shared..).unwrap_or_default();
+    let lines: Vec<&str> = lines
+        .iter()
+        .map(|line| line.get(shared..).unwrap_or_default())
+        .collect();
+    let kept = lines_that_keep_tabs(&lines);
+    lines.into_iter().zip(kept).flat_map(|(line, is_kept)| {
         let (indent, text) = line.split_at_checked(indent_of(line)).unwrap_or((line, ""));
-        let keeps_tabs = code.holds(line) && indent.contains('\t');
+        let keeps_tabs = is_kept && indent.contains('\t');
         let width = if keeps_tabs { 0 } else { columns(line) };
         std::iter::repeat_n(SPACES, width >> 6).chain([
             if keeps_tabs {
@@ -58,26 +61,56 @@ pub(crate) fn doc_line_parts<'a>(
     })
 }
 
-#[derive(Default)]
-struct CodeLines<'a> {
-    fence: Option<&'a str>,
-    is_text_above: bool,
+fn lines_that_keep_tabs(lines: &[&str]) -> Vec<bool> {
+    let mut kept = vec![false; lines.len()];
+    if !lines.iter().any(|line| line.contains('\t')) {
+        return kept;
+    }
+    let mut fence: Option<(&str, bool)> = None;
+    let mut is_text_above = false;
+    let mut code: Vec<usize> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let found = fence_of(line);
+        if let Some((open, _)) = fence {
+            if found.is_some_and(|(mark, info)| mark.starts_with(open) && info.is_empty()) {
+                keep_tabs_in_strings(lines, &std::mem::take(&mut code), &mut kept);
+                fence = None;
+            } else if fence.is_some_and(|(_, is_rust)| is_rust) {
+                code.push(index);
+            } else if let Some(kept) = kept.get_mut(index) {
+                *kept = true;
+            }
+            continue;
+        }
+        let is_blank = line.trim().is_empty();
+        if !is_text_above && (is_blank || columns(line) >= 4) {
+            code.push(index);
+            continue;
+        }
+        keep_tabs_in_strings(lines, &std::mem::take(&mut code), &mut kept);
+        fence = found.map(|(mark, info)| (mark, is_rust(info)));
+        is_text_above = !is_blank && fence.is_none();
+    }
+    keep_tabs_in_strings(lines, &code, &mut kept);
+    kept
 }
 
-impl<'a> CodeLines<'a> {
-    fn holds(&mut self, line: &'a str) -> bool {
-        let fence = fence_of(line);
-        if let Some(open) = self.fence {
-            if fence.is_some_and(|(mark, info)| mark.starts_with(open) && info.is_empty()) {
-                self.fence = None;
-                return false;
+fn keep_tabs_in_strings(lines: &[&str], code: &[usize], kept: &mut [bool]) {
+    let text: Vec<&str> = code
+        .iter()
+        .filter_map(|index| lines.get(*index).copied())
+        .collect();
+    let mut line = 0_usize;
+    for (kind, token) in tokens(&text.join("\n")) {
+        let end = line.plus(token.matches('\n').count());
+        if matches!(kind, TokenKind::Literal { .. }) {
+            for index in code.get(line.plus(1)..=end).unwrap_or_default() {
+                if let Some(kept) = kept.get_mut(*index) {
+                    *kept = true;
+                }
             }
-            return true;
         }
-        self.fence = fence.map(|(mark, _)| mark);
-        let is_code = !self.is_text_above && columns(line) >= 4;
-        self.is_text_above = !line.trim().is_empty() && !is_code;
-        is_code
+        line = end;
     }
 }
 
@@ -680,10 +713,14 @@ struct Fence<'a> {
 
 fn canonical_markdown(text: &str, reads_code: bool) -> String {
     let shared = shared_indent(text.lines());
-    let written: Vec<(String, &str)> = text
+    let exact: Vec<&str> = text
         .lines()
         .map(|line| line.get(shared..).unwrap_or_default())
-        .map(|line| (expanded(line), line))
+        .collect();
+    let written: Vec<(String, Option<&str>)> = exact
+        .iter()
+        .zip(lines_that_keep_tabs(&exact))
+        .map(|(line, is_kept)| (expanded(line), is_kept.then_some(*line)))
         .collect();
     let mut markdown = Markdown::default();
     let mut open: Option<Fence<'_>> = None;
@@ -716,7 +753,7 @@ fn canonical_markdown(text: &str, reads_code: bool) -> String {
                 markdown.lines.push(line.trim().to_owned());
                 open = None;
             } else {
-                let code = match after_columns(exact, block.indent) {
+                let code = match after_columns(exact.unwrap_or(line), block.indent) {
                     Cow::Borrowed(code) => Cow::Borrowed(code.trim_end()),
                     Cow::Owned(code) => Cow::Owned(code.trim_end().to_owned()),
                 };
