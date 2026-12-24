@@ -889,6 +889,7 @@ fn checkstyle_until_stopped(
             fixes: Vec::new(),
         });
     }
+    found.shrink_to_fit();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
     let finished = matched || stdout.contains("Audit done.");

@@ -113,6 +113,24 @@ fn relative(root: &Path, path: &str) -> String {
         .replace('\\', "/")
 }
 
+fn checkstyle_findings(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
+    let pattern =
+        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
+            .unwrap();
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| pattern.captures(line))
+        .map(|caps| {
+            (
+                relative(root, &caps[1]),
+                caps[2].parse().unwrap(),
+                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
+                format!("checkstyle/{}", &caps[4]),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn lint_matches_checkstyle() {
     let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
@@ -128,21 +146,7 @@ fn lint_matches_checkstyle() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
-            .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| pattern.captures(line))
-        .map(|caps| {
-            (
-                relative(&root, &caps[1]),
-                caps[2].parse().unwrap(),
-                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
-                format!("checkstyle/{}", &caps[4]),
-            )
-        })
-        .collect();
+    let want = checkstyle_findings(&root, &output);
     assert!(want.len() >= 5, "{want:?}");
     assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
 }
@@ -176,27 +180,71 @@ fn lint_over_many_chunks_matches_one_checkstyle_run() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
-            .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| pattern.captures(line))
-        .map(|caps| {
-            (
-                relative(&root, &caps[1]),
-                caps[2].parse().unwrap(),
-                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
-                format!("checkstyle/{}", &caps[4]),
-            )
-        })
-        .collect();
+    let want = checkstyle_findings(&root, &output);
     let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
     assert_eq!(
         files.len(),
         names.len() + FILES.len(),
         "every file has findings"
     );
+    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
+}
+
+#[test]
+fn files_with_and_without_a_text_block_match_checkstyle() {
+    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
+    else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let long = "word ".repeat(30);
+    let block = format!(
+        "package demo;\n\nclass Block {{\n  String text =\n      \"\"\"\n{long}\n      \"\"\";\n   int off = 1;\n  // {long}\n}}\n"
+    );
+    let at_the_margin = format!(
+        "package demo;\n\nclass Margin {{\n  String text =\n\"\"\"\n{long}\n\"\"\";\n   int off = 1;\n}}\n"
+    );
+    let in_a_comment = format!(
+        "package demo;\n\nclass Comment {{\n  // \"\"\"\n   int off = 1;\n  // {long}\n}}\n"
+    );
+    let plain = format!("package demo;\n\nclass Plain {{\n   int off = 1;\n  // {long}\n}}\n");
+    let files = [
+        ("Block.java", block.clone()),
+        ("BlockCrlf.java", block.replace('\n', "\r\n")),
+        ("Margin.java", at_the_margin),
+        ("Comment.java", in_a_comment),
+        ("Bom.java", format!("\u{feff}{plain}")),
+        ("Empty.java", String::new()),
+        ("Cut.java", plain.trim_end().to_owned()),
+        ("Größe.java", plain.replace("off", "größe")),
+        ("Plain Crlf.java", plain.replace('\n', "\r\n")),
+        ("Plain.java", plain),
+    ];
+    for (name, text) in &files {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let output = Command::new(&java)
+        .arg("-Dfile.encoding=UTF-8")
+        .arg("-Dsun.jnu.encoding=UTF-8")
+        .arg("-Dstdout.encoding=UTF-8")
+        .env("LC_ALL", "C.UTF-8")
+        .arg("-jar")
+        .arg(&jar)
+        .args(["-c", "/google_checks.xml"])
+        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(files.iter().map(|(name, _)| *name))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let want = checkstyle_findings(&root, &output);
+    let rules = |file: &str, rule: &str| {
+        want.iter()
+            .filter(|key| key.0 == file && key.3 == format!("checkstyle/{rule}"))
+            .count()
+    };
+    assert_eq!(rules("Block.java", "LineLength"), 1, "{want:?}");
+    assert_eq!(rules("Comment.java", "LineLength"), 0, "{want:?}");
+    assert_eq!(rules("Plain.java", "LineLength"), 1, "{want:?}");
     assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
 }
 

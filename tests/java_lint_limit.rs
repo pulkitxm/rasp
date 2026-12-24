@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,9 +9,16 @@ use std::time::{Duration, Instant};
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
+next=
+for word in "$@"; do
+  if [ "$next" = config ] && [ -f "$word" ]; then sed 's/^/config: /' "$word" >> "$LOG"; fi
+  next=
+  if [ "$word" = -c ]; then next=config; fi
+done
 case "$*" in *Slow.java*) sleep 30 ;; esac
 for file in "$@"; do
   case "$file" in
+  *Heavy.java) sleep 2; echo "[WARN] $file:1:1: Found. [Rule]" ;;
   *Deep.java)
     echo "java.lang.Error: Error was thrown while processing Deep.java" >&2
     echo "Caused by: java.lang.StackOverflowError" >&2
@@ -29,6 +37,10 @@ fn fake_java(dir: &Path) -> PathBuf {
 }
 
 fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
+    lint_with(files, None)
+}
+
+fn lint_with(files: &[(&str, &str)], rules: Option<&str>) -> (serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("rasp.toml"), "[limits]\ntimeout = 1\n").unwrap();
@@ -37,12 +49,28 @@ fn lint(files: &[(&str, &str)]) -> (serde_json::Value, String) {
     }
     let tools = tempfile::tempdir().unwrap();
     let log = tools.path().join("runs.log");
+    let java = fake_java(tools.path());
+    let checkstyle = rules.map_or_else(
+        || java.clone(),
+        |rules| {
+            let path = tools.path().join("checkstyle.jar");
+            let mut jar = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            jar.start_file(
+                "google_checks.xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            jar.write_all(rules.as_bytes()).unwrap();
+            drop(jar.finish().unwrap());
+            path
+        },
+    );
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(dir.path())
-        .env("RASP_JAVA", fake_java(tools.path()))
-        .env("RASP_CHECKSTYLE", tools.path().join("java"))
+        .env("RASP_JAVA", java)
+        .env("RASP_CHECKSTYLE", checkstyle)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .env_remove("GITHUB_ACTIONS")
@@ -128,4 +156,75 @@ fn a_large_file_runs_alone_so_that_its_time_limit_is_its_own() {
         .lines()
         .any(|run| run.ends_with(" Large.java") && !run.contains("A.java"));
     assert!(alone, "{runs}");
+}
+
+#[test]
+fn a_large_file_gets_more_time_than_a_small_one() {
+    let large = format!("class Heavy {{\n{}}}\n", "  int x;\n".repeat(80_000));
+    let (value, _) = lint(&[("A.java", "class A {}\n"), ("Heavy.java", &large)]);
+    assert_eq!(linted(&value), ["A.java", "Heavy.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Heavy.java", "class Heavy {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+}
+
+const RULES: &str = r#"<module name="Checker">
+<module name="SuppressWithPlainTextCommentFilter">
+  <property name="checkFormat" value="LineLength"/>
+  <property name="offCommentFormat" value='^.*"""\s*$'/>
+</module>
+<module name="LineLength"/>
+</module>
+"#;
+
+#[test]
+fn only_files_with_a_text_block_pay_for_the_rules_about_them() {
+    let (value, runs) = lint_with(
+        &[
+            ("A.java", "class A {}\n"),
+            (
+                "Block.java",
+                "class Block { String x = \"\"\"\n  x\"\"\"; }\n",
+            ),
+            ("Z.java", "class Z {}\n"),
+        ],
+        Some(RULES),
+    );
+    assert_eq!(
+        linted(&value),
+        ["A.java", "Block.java", "Z.java"],
+        "{value}"
+    );
+    let with = |file: &str| {
+        runs.lines()
+            .find(|run| !run.starts_with("config: ") && run.contains(file))
+            .unwrap()
+    };
+    assert!(
+        with("Block.java").contains("-c /google_checks.xml"),
+        "{runs}"
+    );
+    assert!(!with("Block.java").contains("A.java"), "{runs}");
+    assert_eq!(with("A.java"), with("Z.java"), "{runs}");
+    assert!(!with("A.java").contains("-c /google_checks.xml"), "{runs}");
+    assert!(
+        runs.contains("config: <module name=\"LineLength\"/>"),
+        "{runs}"
+    );
+    assert!(
+        !runs.contains("SuppressWithPlainTextCommentFilter"),
+        "{runs}"
+    );
+}
+
+#[test]
+fn rules_without_a_filter_for_text_blocks_are_used_as_they_are() {
+    let rules = "<module name=\"Checker\"><module name=\"LineLength\"/></module>\n";
+    let (value, runs) = lint_with(&[("A.java", "class A {}\n")], Some(rules));
+    assert_eq!(linted(&value), ["A.java"], "{value}");
+    assert!(runs.contains("-c /google_checks.xml"), "{runs}");
 }
