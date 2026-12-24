@@ -514,8 +514,17 @@ fn text_below_a_table_wraps_into_no_new_row() {
 }
 
 #[test]
+fn an_item_with_a_wide_marker_is_formatted() {
+    assert_eq!(
+        formatted("*      a\n  b\n*      c\n"),
+        "-      a\n  b\n-      c\n"
+    );
+}
+
+#[test]
 fn a_lone_plus_below_a_line_break_is_no_list() {
     assert_kept("*  x\n\na  \n+\n", "change what MDX reads");
+    assert_kept("1.  x\n+\n", "change what MDX reads");
     assert_eq!(formatted("*  x\n\n+\n"), "- x\n\n*\n");
 }
 
@@ -689,8 +698,9 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
         ("*  x\n\n:::note\n```js\nx\n:::\n", "inside of a code block"),
         (
             "x  y\n\n   :::note\n1. b\n\n\tc\n",
-            "left of the admonition",
+            "not in line with the block",
         ),
+        ("-\t  a\n    - b\n", "not in line with the block"),
     ] {
         assert_kept(text, reason);
     }

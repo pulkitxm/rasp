@@ -13,10 +13,15 @@ struct Open {
     column: usize,
 }
 
+struct Item {
+    start: usize,
+    least: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Admonitions {
     open: Vec<Open>,
-    items: Vec<usize>,
+    items: Vec<Item>,
     quotes: usize,
     is_below_text: bool,
     is_unclear: bool,
@@ -58,7 +63,7 @@ fn is_rule(text: &str) -> bool {
     })
 }
 
-fn item(text: &str, indent: usize) -> Option<(usize, &str)> {
+fn item(text: &str, indent: usize) -> Option<(Item, &str)> {
     let after = text.strip_prefix(['-', '*', '+']).or_else(|| {
         let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
         let digits = text.len() - after.len();
@@ -73,12 +78,14 @@ fn item(text: &str, indent: usize) -> Option<(usize, &str)> {
     }
     let marker = indent + text.len() - after.len();
     let blank = after.strip_suffix(content).unwrap_or_default();
-    let start = width_from(marker, blank);
-    if content.is_empty() || start > marker + 4 {
-        Some((marker + 1, after.get(1..).unwrap_or_default()))
+    let least = marker + 1;
+    let start = if content.is_empty() {
+        least
     } else {
-        Some((start, content))
-    }
+        width_from(marker, blank)
+    };
+    let least = if start > marker + 4 { least } else { start };
+    Some((Item { start, least }, content))
 }
 
 fn is_titled_in_place(before: &str) -> bool {
@@ -132,11 +139,16 @@ impl Admonitions {
         self.closed_by(&Place::of(line)).is_some()
     }
 
-    fn leave(&mut self, place: &Place<'_>) -> bool {
+    fn leave(&mut self, place: &Place<'_>, is_below_text: bool) -> bool {
         if place.quotes != self.quotes {
             self.items.clear();
         }
-        self.items.retain(|item| *item <= place.indent);
+        self.is_unclear |= (!is_below_text || item(place.content, place.indent).is_some())
+            && self
+                .items
+                .iter()
+                .any(|item| (item.least..item.start).contains(&place.indent));
+        self.items.retain(|item| item.start <= place.indent);
         let left = self.open.iter().position(|open| {
             open.quotes > place.quotes
                 || (open.quotes == place.quotes && open.indent > place.indent)
@@ -156,13 +168,13 @@ impl Admonitions {
                 text = after.trim_start();
                 let blank = after.strip_suffix(text).unwrap_or_default();
                 indent = width_from(0, blank.strip_prefix(' ').unwrap_or(blank));
-            } else if let Some((start, content)) = item(text, indent) {
+            } else if let Some((item, content)) = item(text, indent) {
                 self.is_unclear |= self
                     .open
                     .iter()
                     .any(|open| open.quotes == quotes && open.column > indent);
-                self.items.push(start);
-                indent = start;
+                indent = item.start;
+                self.items.push(item);
                 text = content;
             } else {
                 break;
@@ -183,7 +195,7 @@ impl Admonitions {
         if let Some(closed) = closed {
             let indent = self.open.get(closed).map_or(0, |open| open.indent);
             self.open.truncate(closed);
-            self.items.retain(|item| *item <= indent);
+            self.items.retain(|item| item.start <= indent);
             let quotes = place.prefix.trim_end_matches([' ', '\t']);
             let space = if quotes.is_empty() { "" } else { " " };
             return Line::Marker {
@@ -191,7 +203,7 @@ impl Admonitions {
                 text: place.content,
             };
         }
-        let is_outside = self.leave(&place);
+        let is_outside = self.leave(&place, is_below_text);
         let (text, column) = self.enter(&place);
         let before = line.strip_suffix(text).unwrap_or_default();
         if let Some((Marker::Open(size), name)) = lines(text).next().and_then(|line| line.marker)
@@ -201,7 +213,7 @@ impl Admonitions {
             self.open.push(Open {
                 size,
                 quotes: self.quotes,
-                indent: self.items.last().copied().unwrap_or(0),
+                indent: self.items.last().map_or(0, |item| item.start),
                 column,
             });
             return Line::Marker {

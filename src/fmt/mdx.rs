@@ -492,7 +492,7 @@ impl Marks {
                 Line::Plain
             };
             if admonitions.is_unclear() {
-                return Err("a list starts left of the admonition around it".to_owned());
+                return Err("a list is not in line with the block around it".to_owned());
             }
             match fence {
                 Some(open) if info.is_empty() && marker.starts_with(open) => fence = None,
@@ -889,13 +889,13 @@ impl Outline {
 
     fn children(&mut self, node: &Node) {
         let mut below_table = false;
-        let mut below_paragraph = false;
+        let mut above = None;
         for child in node.children().into_iter().flatten() {
-            if below_paragraph && self.ends_no_paragraph(child) && !self.follows_blank_line(child) {
+            if above.is_some_and(|above| self.ends_no_paragraph(above, child)) {
                 self.items
                     .push(Item::Leaf("a line of the paragraph".to_owned()));
             }
-            below_paragraph = matches!(child, Node::Paragraph(_));
+            above = Some(child);
             if below_table && matches!(child, Node::Paragraph(_)) && !self.follows_blank_line(child)
             {
                 let rows = self.text_of(child).map_or(0, |text| text.lines().count());
@@ -949,15 +949,20 @@ impl Outline {
         self.source.get(position.start.offset..position.end.offset)
     }
 
-    fn ends_no_paragraph(&self, node: &Node) -> bool {
+    fn ends_no_paragraph(&self, above: &Node, node: &Node) -> bool {
         let Node::List(list) = node else {
             return false;
         };
         let first = self
             .text_of(node)
             .and_then(|text| text.trim_start().lines().next());
-        list.start.is_some_and(|start| start != 1)
-            || first.is_none_or(|line| !line.trim_end().contains([' ', '\t']))
+        let is_empty = first.is_none_or(|line| !line.trim_end().contains([' ', '\t']));
+        let is_text = match above {
+            Node::Paragraph(_) => is_empty || list.start.is_some_and(|start| start != 1),
+            Node::List(_) => is_empty,
+            _ => false,
+        };
+        is_text && !self.follows_blank_line(node)
     }
 
     fn loses_a_tab(&self, fence: &Node, code: &str) -> bool {
