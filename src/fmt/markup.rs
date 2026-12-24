@@ -88,7 +88,8 @@ mod embed {
 
     fn holds_jsx(code: &str) -> bool {
         let allocator = Allocator::default();
-        (code.contains("</") || code.contains("/>"))
+        code.contains('/')
+            && (code.contains("</") || code.contains("/>"))
             && oxc_parser::Parser::new(&allocator, code, SourceType::ts())
                 .parse_expression()
                 .is_err()

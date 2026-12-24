@@ -535,7 +535,7 @@ fn holds_comment_mark(code: &str) -> bool {
         let before = before.rsplit(breaks).next().unwrap_or_default().trim();
         before.is_empty() || before.ends_with("*/")
     };
-    code.contains("<!--") || code.match_indices("-->").any(starts_a_line)
+    code.contains('-') && (code.contains("<!--") || code.match_indices("-->").any(starts_a_line))
 }
 
 pub(super) fn without_html_comments(source_type: SourceType, code: &str) -> SourceType {

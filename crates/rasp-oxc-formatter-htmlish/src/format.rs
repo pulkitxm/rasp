@@ -226,34 +226,45 @@ fn parse_root<'a>(
 }
 
 fn broken_tag(root: &Root<'_>, source: &str) -> Option<(&'static str, Span)> {
+    let bytes = source.as_bytes();
+    let has_two_slashes = |tag: Span| bytes.get(tag.start as usize + 2) == Some(&b'/');
     root.nodes.iter().find_map(|node| match &node.kind {
         NodeKind::Element(el) => {
-            let is_open = !el.start_tag.slice(source).ends_with('>');
-            let end = el.end_tag.map(|tag| tag.span).filter(|tag| {
-                let rest = tag.slice(source).strip_prefix("<//");
-                rest.is_some_and(|rest| rest.trim_ascii_start() != ">")
-            });
-            is_open
-                .then_some(("unterminated start tag", el.start_tag))
-                .or_else(|| end.map(|tag| ("unexpected end tag", tag)))
+            let last = (el.start_tag.end as usize).checked_sub(1);
+            if last.and_then(|at| bytes.get(at)) != Some(&b'>') {
+                return Some(("unterminated start tag", el.start_tag));
+            }
+            if let Some(tag) = &el.end_tag
+                && has_two_slashes(tag.span)
+                && let Some(rest) = tag.span.slice(source).strip_prefix("<//")
+                && rest.trim_ascii_start() != ">"
+            {
+                return Some(("unexpected end tag", tag.span));
+            }
+            if !matches!(el.key, "script" | "style") {
+                return None;
+            }
+            std::iter::successors(node.first_child, |&child| root[child].next).find_map(|child| {
+                let child = &root[child];
+                (matches!(child.kind, NodeKind::Text(_))
+                    && ends_with_open_end_tag(child.span.slice(source), el.key))
+                .then_some(("unterminated end tag", child.span))
+            })
         }
         NodeKind::EndTag(_) if node.span.slice(source).starts_with("<//") => {
             Some(("unexpected end tag", node.span))
         }
-        NodeKind::Text(_) => {
-            let NodeKind::Element(el) = &root[node.parent?].kind else { return None };
-            let text = node.span.slice(source).trim_ascii_end();
-            let ends_early = matches!(el.key, "script" | "style")
-                && text
-                    .len()
-                    .checked_sub(el.key.len() + 2)
-                    .and_then(|at| text.get(at..))
-                    .and_then(|end| end.strip_prefix("</"))
-                    .is_some_and(|name| name.eq_ignore_ascii_case(el.key));
-            ends_early.then_some(("unterminated end tag", node.span))
-        }
         _ => None,
     })
+}
+
+fn ends_with_open_end_tag(text: &str, name: &str) -> bool {
+    let text = text.trim_ascii_end();
+    text.len()
+        .checked_sub(name.len() + 2)
+        .and_then(|at| text.get(at..))
+        .and_then(|end| end.strip_prefix("</"))
+        .is_some_and(|end| end.eq_ignore_ascii_case(name))
 }
 
 /// The context over the preprocess table [`Tree::build`] computes from the AST.
