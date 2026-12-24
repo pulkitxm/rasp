@@ -47,6 +47,10 @@ pub(super) fn format_html_doc<'a>(
         let has_trailing_ws = cooked.ends_with(|c: char| c.is_ascii_whitespace());
         let ws_ignore = f.options().html_whitespace_sensitivity_ignore;
 
+        if has_trailing_ws && ends_in_kept_text(cooked) {
+            return false;
+        }
+
         let context = html_in_js_template(has_leading_ws, has_trailing_ws, ws_ignore);
         let Some(ir) = dispatch_fragment_ir(f, embedded_language, cooked, Some(&context)) else {
             return false;
@@ -84,6 +88,10 @@ pub(super) fn format_html_doc<'a>(
     let has_leading_ws = joined.starts_with(|c: char| c.is_ascii_whitespace());
     let has_trailing_ws = joined.ends_with(|c: char| c.is_ascii_whitespace());
     let ws_ignore = f.options().html_whitespace_sensitivity_ignore;
+
+    if has_trailing_ws && ends_in_kept_text(joined) {
+        return false;
+    }
 
     // Phase 2: Format via the dispatcher (IR path)
     let context = html_in_js_template(has_leading_ws, has_trailing_ws, ws_ignore);
@@ -151,6 +159,22 @@ pub(super) fn format_html_doc<'a>(
         ws_ignore,
     );
     true
+}
+
+fn ends_in_kept_text(html: &str) -> bool {
+    ["pre", "listing", "textarea", "plaintext"].iter().any(|name| {
+        let last = |mark: &str| {
+            html.match_indices(mark)
+                .filter(|(at, _)| {
+                    html[at + mark.len()..]
+                        .get(..name.len())
+                        .is_some_and(|tag| tag.eq_ignore_ascii_case(name))
+                })
+                .map(|(at, _)| at)
+                .last()
+        };
+        last("<") > last("</")
+    })
 }
 
 /// The child indents its content only where the backticks hug it (the last case of [`write_html_template`]).

@@ -44,12 +44,8 @@ pub fn reads_raw_text(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> boo
 /// The edges of `element`'s children, where a text is at one.
 fn text_edges<'a>(element: &JSXElement<'a>) -> Option<(RawEdge, RawEdge)> {
     let edge = |child: Option<&JSXChild<'a>>, spaced: fn(&str) -> bool| match child {
-        Some(JSXChild::Text(text)) if !text.value.trim().is_empty() => {
-            if spaced(&text.value) {
-                RawEdge::Spaced
-            } else {
-                RawEdge::Glued
-            }
+        Some(JSXChild::Text(text)) if !text.value.trim_ascii().is_empty() => {
+            if spaced(&text.value) { RawEdge::Spaced } else { RawEdge::Glued }
         }
         _ => RawEdge::Free,
     };
@@ -63,7 +59,7 @@ fn text_edges<'a>(element: &JSXElement<'a>) -> Option<(RawEdge, RawEdge)> {
 /// A `{" "}` is at an edge of `element`'s children (whitespace holding a line break aside):
 /// printed flat, it would be a space of a text at that edge, which reads otherwise ([`text_edges`]).
 fn has_space_expression_edge(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    let breaks = |child: &&JSXChild<'_>| matches!(child, JSXChild::Text(text) if text.value.trim().is_empty() && text.value.contains(['\n', '\r']));
+    let breaks = |child: &&JSXChild<'_>| matches!(child, JSXChild::Text(text) if text.value.trim_ascii().is_empty() && text.value.contains(['\n', '\r']));
     let is_space = |child: Option<&JSXChild<'_>>| {
         matches!(child, Some(JSXChild::ExpressionContainer(container))
             if is_whitespace_jsx_expression(container, f.context().comments()))
