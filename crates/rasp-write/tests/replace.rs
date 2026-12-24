@@ -324,3 +324,43 @@ fn a_file_that_another_program_holds_is_left_alone_until_it_lets_go() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     assert_eq!(names(directory.path()), ["a.txt"]);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_file_that_another_program_reads_for_a_moment_is_replaced_after_it() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const READ: u32 = 1;
+    const READ_WRITE: u32 = 3;
+
+    for (share, edit, known) in [
+        (READ, None, true),
+        (READ_WRITE, None, true),
+        (READ_WRITE, Some("mine"), true),
+        (READ_WRITE, Some("mine"), false),
+    ] {
+        let (directory, path) = file("a.txt");
+        let old = fs::read(&path).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(&path)
+            .unwrap();
+        let written = std::thread::scope(|scope| {
+            let _reader = scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                if let Some(edit) = edit {
+                    fs::write(&path, edit).unwrap();
+                }
+                drop(held);
+            });
+            if known {
+                rasp_write::update(&path, &old, "new")
+            } else {
+                rasp_write::replace(&path, "new")
+            }
+        });
+        assert_eq!(written.is_ok(), edit.is_none(), "{written:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), edit.unwrap_or("new"));
+        assert_eq!(names(directory.path()), ["a.txt"]);
+    }
+}

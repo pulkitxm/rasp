@@ -86,7 +86,12 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 
 fn put(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
     let _writing = writing();
-    put_locked(rooms, path, read, contents)
+    let write = || put_locked(rooms, path, read, contents);
+    if read.is_some() {
+        platform::while_held(write)
+    } else {
+        write()
+    }
 }
 
 fn put_locked(rooms: &Rooms, path: &Path, read: Option<&[u8]>, contents: &[u8]) -> io::Result<()> {
@@ -334,6 +339,10 @@ mod platform {
         std::fs::rename(staged, target)
     }
 
+    pub(super) fn while_held(write: impl Fn() -> io::Result<()>) -> io::Result<()> {
+        write()
+    }
+
     #[cfg(test)]
     mod tests {
         use super::{first_mode, group_has_no_say};
@@ -370,7 +379,11 @@ mod platform {
 mod platform {
     use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 
-    use super::{ErrorKind, File, Metadata, OpenOptions, Path, io};
+    use super::{Duration, ErrorKind, File, Metadata, OpenOptions, Path, io};
+
+    const DELETE: u32 = 0x1_0000;
+    const SHARING_VIOLATION: i32 = 32;
+    const PAUSES: [u64; 6] = [10, 20, 40, 80, 160, 320];
 
     const HIDDEN: u32 = 0x2;
     const SYSTEM: u32 = 0x4;
@@ -415,13 +428,34 @@ mod platform {
         let (Some(from), Some(to)) = (staged.to_str(), target.to_str()) else {
             return Err(ErrorKind::InvalidInput.into());
         };
-        let replaced = winsafe::ReplaceFile(to, from, None, winsafe::co::REPLACEFILE::default());
-        if replaced.is_ok() {
-            return Ok(());
+        if let Err(error) = OpenOptions::new().access_mode(DELETE).open(target)
+            && is_held(&error)
+        {
+            return Err(error);
         }
+        let replaced = winsafe::ReplaceFile(to, from, None, winsafe::co::REPLACEFILE::default());
+        let Err(refused) = replaced else {
+            return Ok(());
+        };
         if target.try_exists().unwrap_or(false) {
-            return Err(io::Error::other("the file could not be replaced"));
+            return Err(io::Error::from_raw_os_error(refused.raw().cast_signed()));
         }
         std::fs::rename(staged, target)
+    }
+
+    fn is_held(error: &io::Error) -> bool {
+        error.raw_os_error() == Some(SHARING_VIOLATION)
+    }
+
+    pub(super) fn while_held(write: impl Fn() -> io::Result<()>) -> io::Result<()> {
+        for pause in PAUSES {
+            match write() {
+                Err(error) if is_held(&error) => {
+                    std::thread::sleep(Duration::from_millis(pause));
+                }
+                written => return written,
+            }
+        }
+        write()
     }
 }
