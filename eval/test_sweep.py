@@ -357,6 +357,10 @@ class ToolFailureTest(unittest.TestCase):
         }
         record = sweep.outcome("lint", result)
         self.assertEqual(record["classes"], ["tool failure"])
+        failed = sweep.outcome("lint", {**result, "exit": 2})
+        self.assertEqual(failed["classes"], ["tool failure"])
+        silent = sweep.outcome("lint", {**result, "exit": 2, "stdout": ""})
+        self.assertEqual(silent["classes"], ["error exit"])
         self.assertEqual(
             record["tool_failures"],
             [

@@ -605,6 +605,7 @@ def outcome(name, result, root=None):
         return {"stopped_by_budget": True, "seconds": result["seconds"]}
     classes = []
     failed_files = unformattable(name, result, root)
+    failures = tool_failures(result)
     if result.get("memory_killed"):
         classes.append("memory limit")
     elif result["timed_out"]:
@@ -613,7 +614,11 @@ def outcome(name, result, root=None):
         classes.append("panic")
     elif result["exit"] < 0 and not result.get("memory_killed"):
         classes.append(f"signal {-result['exit']}")
-    elif result["exit"] not in EXPECTED_EXITS[name] and not failed_files:
+    elif (
+        result["exit"] not in EXPECTED_EXITS[name]
+        and not failed_files
+        and not (result["exit"] == 2 and failures)
+    ):
         classes.append(
             "error exit" if result["exit"] == 2 else f"exit {result['exit']}"
         )
@@ -621,7 +626,6 @@ def outcome(name, result, root=None):
         classes.append("orphan")
     if (result["peak_rss_mb"] or 0) > HIGH_MEMORY_MB:
         classes.append("high memory")
-    failures = tool_failures(result)
     if failures:
         classes.append("tool failure")
     record = {

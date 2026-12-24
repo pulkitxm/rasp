@@ -924,7 +924,8 @@ impl Setup {
 
     fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.config.lint.strict);
-        strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
+        let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
+        strict::conclude(skipped, strict, quiet)
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -2517,16 +2518,12 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             writeln!(err, "warning: {note}")?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
-        for file in report
-            .skipped
-            .iter()
-            .filter(|file| !file.said && !fmt::is_partly_formatted(file))
-        {
-            let kind = file
-                .reason
-                .split_once(" (")
-                .map_or(file.reason.as_str(), |(kind, _)| kind);
-            by_reason.entry(kind).or_default().push(file);
+        let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
+        for file in report.skipped.iter().filter(to_say) {
+            by_reason
+                .entry(crate::skipped::kind(&file.reason))
+                .or_default()
+                .push(file);
         }
         for files in by_reason.into_values() {
             let named = if files.len() > MANY_SKIPPED {

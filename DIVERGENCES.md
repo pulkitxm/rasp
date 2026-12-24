@@ -1572,7 +1572,7 @@ rasp prints the source. This holds for `markdown` without a value and with the v
 
 ## MDX: a file is never formatted into something MDX reads differently
 
-prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was, with a note such as `warning: page.mdx was left unformatted: formatting it would change what MDX reads`, and the exit code does not change.
+prettier 3.10.3 reads `.mdx` with an MDX 1 parser, where a blank line ends a JSX block and single-line and multi-line components mean the same. MDX 2 and 3 read both differently, so prettier's output can change the page or stop it from compiling. rasp prints what prettier prints, then reads the source and the result as MDX 3. When they differ, the JSX blocks, imports and exports that cause it stay as written. When that is not enough, the whole file stays as it was, with a note such as `warning: page.mdx is not safe to format: formatting it would change what MDX reads, so it was left unformatted`. `rasp fmt` then exits 0, and `rasp fmt --check` exits 2.
 
 Text on the same line as its component gets no paragraph, text on its own line gets one. The source:
 
