@@ -9,7 +9,7 @@ use sqruff_lib_core::parser::grammar::Ref;
 use sqruff_lib_core::parser::grammar::anyof::{AnyNumberOf, one_of};
 use sqruff_lib_core::parser::grammar::delimited::Delimited;
 use sqruff_lib_core::parser::grammar::sequence::{Bracketed, Sequence};
-use sqruff_lib_core::parser::lexer::Matcher;
+use sqruff_lib_core::parser::lexer::{Cursor, Matcher, Pattern};
 use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, MatchableTraitImpl};
 use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::meta::MetaSegment;
@@ -160,9 +160,20 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
         }
         DialectKind::Mysql | DialectKind::Mariadb => {
             add_delimiters(dialect);
+            end_comments_at_their_first_end(dialect);
             MYSQL
         }
-        DialectKind::Sqlite => SQLITE,
+        DialectKind::Sqlite => {
+            end_comments_at_their_first_end(dialect);
+            SQLITE
+        }
+        DialectKind::Ansi
+        | DialectKind::Oracle
+        | DialectKind::Snowflake
+        | DialectKind::Bigquery => {
+            end_comments_at_their_first_end(dialect);
+            return;
+        }
         _ => return,
     };
     for (name, forms) in added {
@@ -175,6 +186,56 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
         let forms = known.into_iter().chain(forms).collect();
         dialect.replace_grammar(name, one_of(forms).to_matchable());
     }
+}
+
+fn closed_comment(cursor: &mut Cursor<'_>) -> bool {
+    ends_a_comment(cursor) == Some(true)
+}
+
+fn closed_or_open_comment(cursor: &mut Cursor<'_>) -> bool {
+    ends_a_comment(cursor).is_some()
+}
+
+fn ends_a_comment(cursor: &mut Cursor<'_>) -> Option<bool> {
+    if (cursor.shift(), cursor.shift()) != ('/', '*') {
+        return None;
+    }
+    loop {
+        match cursor.shift() {
+            '\0' => return Some(false),
+            '*' if cursor.peek() == '/' => {
+                _ = cursor.shift();
+                return Some(true);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn end_comments_at_their_first_end(dialect: &mut Dialect) {
+    let flat = |name, ends: fn(&mut Cursor<'_>) -> bool| {
+        let line_end = Pattern::legacy("newline", |_| true, r"\r\n|\n", SyntaxKind::Newline);
+        let blanks = Pattern::legacy(
+            "whitespace",
+            |_| true,
+            r"[^\S\r\n]+",
+            SyntaxKind::Whitespace,
+        );
+        Matcher::native(name, ends, SyntaxKind::BlockComment)
+            .subdivider(line_end)
+            .post_subdivide(blanks)
+    };
+    match dialect.name() {
+        DialectKind::Ansi => {
+            let comment = flat("comment_that_does_not_nest", closed_comment);
+            dialect.insert_lexer_matchers(vec![comment], "single_quote");
+        }
+        DialectKind::Sqlite => {
+            dialect.patch_lexer_matchers(vec![flat("block_comment", closed_or_open_comment)]);
+        }
+        _ => dialect.patch_lexer_matchers(vec![flat("block_comment", closed_comment)]),
+    }
+    dialect.expand();
 }
 
 pub(super) fn add_at_parameters(dialect: &mut Dialect) {

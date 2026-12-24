@@ -2980,6 +2980,39 @@ fn a_comment_of_sqlite_ends_at_its_first_end() {
 }
 
 #[test]
+fn a_comment_ends_at_its_first_end_where_the_database_does_not_nest_them() {
+    let broken = "/* used by db/*.sql */\nDROP TABLE t u v;\nSELECT a FROM (;\n/* next */\n";
+    let correct = "/* used by db/*.sql */\nSELECT a\nFROM t;\n\n/* a\n   b */\nSELECT b\nFROM t;\n";
+    let nested = "/* a /* b */ c */\nSELECT a\nFROM t;\n";
+    for dialect in [
+        "mysql",
+        "mariadb",
+        "oracle",
+        "snowflake",
+        "bigquery",
+        "ansi",
+    ] {
+        let config = format!("[sql]\ndialect = \"{dialect}\"\n");
+        let dir = project(&[
+            ("rasp.toml", &config),
+            ("a.sql", broken),
+            ("b.sql", correct),
+        ]);
+        let found = unread(dir.path());
+        assert_eq!(found.len(), 1, "{dialect}: {found:?}");
+        assert!(found[0].contains("a.sql"), "{dialect}: {found:?}");
+        let output = rasp(dir.path(), &["fmt", "--check", "b.sql"]);
+        assert_eq!(output.status.code(), Some(0), "{dialect}: {output:?}");
+    }
+    let dir = project(&[("a.sql", broken), ("b.sql", correct), ("c.sql", nested)]);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("a.sql"), "{found:?}");
+    let output = rasp(dir.path(), &["fmt", "--check", "b.sql", "c.sql"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
 fn a_broken_file_of_a_project_with_one_database_passes_as_no_other() {
     let flyway = "flyway.url=jdbc:postgresql://localhost/a\n";
     let conflict = "INSERT INTO t (a) VALUES (1) ON CONFLICT CONFLICT(a) DO NOTHING;\n";
