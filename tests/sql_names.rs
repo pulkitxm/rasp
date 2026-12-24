@@ -218,8 +218,8 @@ fn a_keyword_that_touches_a_number_changes_only_its_own_letters() {
     for (dialect, before, wanted) in [
         (
             "exasol",
-            "select 1as Day from t;\n",
-            "SELECT 1AS day FROM t;\n",
+            "select 1as Total from t;\n",
+            "SELECT 1AS total FROM t;\n",
         ),
         (
             "postgres",
