@@ -1,0 +1,153 @@
+import type { CommandGuide } from "../commands";
+import ciAgain from "../../../../tests/fixtures/docs/ci-again/output.txt?raw";
+import ciFailure from "../../../../tests/fixtures/docs/ci-failure/output.txt?raw";
+
+const guide: CommandGuide = {
+  group: "Pipelines",
+  lead: "`rasp ci` runs the project's CI on your machine: the `ci` pipeline of `rasp.toml`, with a summary and the time of each task. `rasp ci import` fills that pipeline from the CI a project already has. The [local CI guide](/docs/local-ci/) walks through both on an example.",
+  sections: [
+    {
+      title: "How it works",
+      blocks: [
+        "`rasp ci` builds the same graph as [`rasp run ci`](/docs/commands/run/): dependencies first, independent tasks in parallel, unchanged tasks from the cache. It differs in what it prints and in what it remembers.",
+        {
+          list: [
+            "It prints the output of a task only when the task fails. `--verbose` prints all of it.",
+            "It ends with a table of every task, its state and its time, and the command that runs a failed task alone.",
+            "When everything passes, it remembers the exact files that passed. As long as they are the same, the next `rasp ci` has nothing to run, also after you commit them.",
+          ],
+        },
+        "The files are compared as git would store them: every tracked and untracked file that git does not ignore. rasp works on a copy of the git index, so nothing is staged and nothing is added to the repository. The memory lasts 24 hours and is dropped when `rasp.toml`, the rasp version or a `pass_env` value changes. A run is not remembered when a task changes the files while it runs, when a submodule has uncommitted changes, or when git was told to ignore changes in a tracked file (`--assume-unchanged`, `--skip-worktree`).",
+      ],
+    },
+    {
+      title: "Options",
+      blocks: [
+        {
+          options: [
+            {
+              flag: "--job <NAME>",
+              text: "Run one task of the pipeline and what it depends on, or every task that was imported from the hosted CI job of this name. Repeatable.",
+            },
+            {
+              flag: "--verbose",
+              text: "Print the output of every task, not only of those that fail.",
+            },
+            {
+              flag: "--affected [<REF>]",
+              text: "Limit workspace tasks to the packages changed since `REF` and those that depend on them, and the built-in steps to what changed. Without a value it compares with `HEAD`.",
+            },
+            {
+              flag: "-j, --parallel <N>",
+              text: "Run at most `N` tasks at once.",
+              default: "the pipeline's `parallel`, or the number of CPUs",
+            },
+            {
+              flag: "--force",
+              text: "Run every task, whatever passed before.",
+            },
+            { flag: "--no-cache", text: "Neither read nor write the cache." },
+            {
+              flag: "--fail-fast, --no-fail-fast",
+              text: "Stop starting tasks after the first failure, or keep going.",
+              default: "the pipeline's `fail_fast`",
+            },
+            {
+              flag: "--report <FORMAT=PATH>",
+              text: "Write a report file, as [`rasp run`](/docs/commands/run/) does.",
+            },
+            {
+              flag: "--config <CONFIG>",
+              text: "Read this `rasp.toml` instead of searching for one.",
+            },
+          ],
+        },
+        { h3: "rasp ci import" },
+        {
+          options: [
+            {
+              flag: "--dry-run",
+              text: "Print the change to `rasp.toml` as a diff and write nothing.",
+            },
+            {
+              flag: "--from <ORIGIN,...>",
+              text: "Read only these: `github`, `gitlab`, `make`, `just`, `task` or `npm`.",
+              default:
+                "GitHub Actions and GitLab CI, or the first task runner file when there is no hosted CI",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: "Output and exit codes",
+      blocks: [
+        "A failure shows its output, the tasks that could not run because of it, and how to run it again:",
+        { code: ciFailure },
+        "The same files are not run twice:",
+        { code: ciAgain },
+        {
+          table: {
+            head: ["Exit code", "Meaning"],
+            rows: [
+              ["`0`", "Every task passed, now or before for the same files."],
+              ["`1`", "At least one task failed."],
+              [
+                "`2`",
+                "rasp could not start: an invalid `rasp.toml`, an unknown job, a CI file that is not valid YAML, or nothing to import.",
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      title: "Recipes",
+      blocks: [
+        {
+          recipes: [
+            {
+              command: "rasp ci import --dry-run",
+              text: "See what the import would add to `rasp.toml`.",
+            },
+            {
+              command: "rasp ci import --from make",
+              text: "Import the check targets of the Makefile, even when there are workflows.",
+            },
+            { command: "rasp ci", text: "Run everything." },
+            {
+              command: "rasp ci --job test --verbose",
+              text: "Run one hosted CI job and watch its output.",
+            },
+            {
+              command: "rasp ci --affected origin/main",
+              text: "In a monorepo, run only what the branch touches.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: "Limits and troubleshooting",
+      blocks: [
+        {
+          list: [
+            "Tasks run on your machine with the tools installed there. An imported job that needs another system, a service container or a secret stays out of the pipeline.",
+            "rasp cannot see files git ignores, such as `.env`, or a new version of a compiler. Use `--force` after changing one.",
+            "Without a `ci` pipeline in `rasp.toml`, `rasp ci` runs `check`, `fmt` and `lint`.",
+            "A task that starts `rasp ci` again is stopped with an error instead of looping.",
+          ],
+        },
+      ],
+    },
+  ],
+  related: [
+    { href: "/docs/local-ci/", label: "Local CI guide" },
+    { href: "/docs/pipelines/", label: "Pipelines guide" },
+    { href: "/docs/commands/run/", label: "rasp run" },
+    { href: "/docs/hooks/", label: "Git hooks" },
+    { href: "/docs/ci/", label: "Hosted CI" },
+  ],
+};
+
+export default guide;

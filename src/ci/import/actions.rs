@@ -57,11 +57,6 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
         &["toolchain"],
     ),
     ("moonrepo/setup-rust", "rust", &["channel"]),
-    (
-        "taiki-e/install-action",
-        "the cargo tools it installs",
-        &["tool"],
-    ),
     ("pnpm/action-setup", "pnpm", &["version"]),
     ("oven-sh/setup-bun", "bun", &["bun-version"]),
     ("denoland/setup-deno", "deno", &["deno-version"]),

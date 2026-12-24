@@ -1,0 +1,232 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import imported from "../../../../tests/fixtures/docs/ci-import/output.txt?raw";
+import ran from "../../../../tests/fixtures/docs/ci-run/output.txt?raw";
+import workflow from "../../../../tests/fixtures/docs/ci-import/files/.github/workflows/ci.yml?raw";
+
+const task = `[tasks.test-green]
+source = ".github/workflows/ci.yml#test"
+deps = ["style"]
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "sh scripts/brew.sh green"`;
+
+const setup = `[tasks.npm-ci]
+source = ".github/workflows/ci.yml"
+setup = true
+inputs = ["**/package.json", "!**/node_modules/**", "package-lock.json"]
+creates = ["node_modules/.package-lock.json"]
+env = { CI = "true" }
+run = "npm ci"`;
+---
+
+<Docs
+  title="Local CI"
+  description="Import the CI a project already has and run it on your machine before you push, so hosted CI has less to do."
+>
+  <h1>Local CI</h1>
+  <p class="lead">
+    Most hosted CI minutes repeat what a laptop could have said before the push.
+    <code>rasp ci import</code> turns the CI a project already has into tasks in{" "}
+    <code>rasp.toml</code>, and <code>rasp ci</code> runs them on your machine,
+    in parallel, with a cache.
+  </p>
+
+  <h2>Walkthrough</h2>
+  <p>
+    A tea shop has a style check, a test job with a matrix, and a deploy:
+  </p>
+  <pre data-title=".github/workflows/ci.yml"><code>{workflow}</code></pre>
+  <ol class="steps">
+    <li>
+      <p>
+        Import it. <code>--dry-run</code> prints the change as a diff first:
+      </p>
+      <pre><code>{`$ rasp ci import\n${imported}`}</code></pre>
+      <p>
+        The workflow is only read. rasp says what it left out and why, so you
+        know what your hosted CI still has to do.
+      </p>
+    </li>
+    <li>
+      <p>
+        Read the tasks in <code>rasp.toml</code>. Each one is a plain task you
+        can change:
+      </p>
+      <pre data-title="rasp.toml"><code>{task}</code></pre>
+    </li>
+    <li>
+      <p>Run it:</p>
+      <pre><code>{`$ rasp ci\n${ran}`}</code></pre>
+    </li>
+    <li>
+      <p>
+        Run it again, now or after the commit. The files are the ones that
+        passed, so there is nothing to do and it says so at once.
+      </p>
+    </li>
+  </ol>
+
+  <h2>What is imported</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>What becomes a task</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>.github/workflows/*.yml</code>
+        </td>
+        <td>
+          Each job of a workflow that runs on a push or a pull request, with its{" "}
+          <code>needs</code>, <code>env</code>, <code>working-directory</code>,{" "}
+          <code>shell</code> and <code>if</code>. Local composite actions and
+          local reusable workflows are read too.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>.gitlab-ci.yml</code>
+        </td>
+        <td>
+          Each job that runs on a branch or a merge request, with{" "}
+          <code>extends</code>, <code>!reference</code>, <code>default</code>,{" "}
+          <code>variables</code>, <code>needs</code>, <code>parallel:matrix</code>{" "}
+          and local <code>include</code> files.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>Makefile</code>, <code>justfile</code>,{" "}
+          <code>Taskfile.yml</code>, <code>package.json</code>
+        </td>
+        <td>
+          Targets that check something: <code>ci</code>, <code>check</code>,{" "}
+          <code>lint</code>, <code>test</code>, <code>typecheck</code>,{" "}
+          <code>build</code>, <code>fmt-check</code> and names built from them.
+          The task calls <code>make lint</code>, so the recipe stays where it
+          is. Read only when there is no hosted CI, or with <code>--from</code>.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>Steps are mapped like this:</p>
+  <ul>
+    <li>
+      <code>checkout</code>, <code>cache</code>, <code>upload-artifact</code>{" "}
+      and <code>download-artifact</code> need nothing on your machine.
+    </li>
+    <li>
+      <code>setup-node</code>, <code>setup-python</code>, <code>setup-go</code>,
+      Rust toolchain actions and their kind use the tool you have installed; the
+      import prints the version hosted CI sets up. A job that sets up one Rust
+      toolchain other than stable gets it through <code>RUSTUP_TOOLCHAIN</code>.
+    </li>
+    <li>
+      A matrix becomes one task for each combination that runs something
+      different, up to 8. Combinations that differ only in the machine or the
+      installed version run once.
+    </li>
+    <li>
+      Commands that install dependencies, such as <code>npm ci</code>, become
+      one shared <a href="#setup">setup task</a>.
+    </li>
+    <li>
+      Actions with a known command, such as{" "}
+      <code>golangci/golangci-lint-action</code> or{" "}
+      <code>pre-commit/action</code>, become that command.
+    </li>
+  </ul>
+
+  <h2>What stays on hosted CI</h2>
+  <p>
+    The import leaves a step or a job out, and says why, when it cannot or
+    should not run on your machine:
+  </p>
+  <ul>
+    <li>It needs a secret, or a value only the CI host knows.</li>
+    <li>
+      It publishes or deploys: <code>npm publish</code>, <code>docker push</code>,
+      cloud and release commands, or a job with an <code>environment</code>.
+    </li>
+    <li>
+      It changes your system or your repository: <code>sudo</code>, system
+      packages, toolchain changes, a script piped from the network into a shell,{" "}
+      <code>git</code> commands that write, or <code>rm</code> outside a named
+      folder of the project.
+    </li>
+    <li>
+      It uses an action rasp does not know, or a workflow from another
+      repository.
+    </li>
+  </ul>
+  <p>
+    A job that needs a service container, another system, or that is allowed to
+    fail is written as a task but kept out of the pipeline. Run it with{" "}
+    <code>rasp ci --job integration</code> once its service is up. Workflows that
+    run only on a schedule, a tag or by hand are not imported.
+  </p>
+
+  <h2>Import again</h2>
+  <p>
+    An imported task has a <code>source</code> key that names the job it came
+    from. Run <code>rasp ci import</code> again after the workflow changes: tasks
+    with a <code>source</code> are written anew, tasks of jobs that are gone are
+    removed, and everything else in <code>rasp.toml</code> stays as it is. To
+    keep your own version of a task, delete its <code>source</code> line.
+  </p>
+
+  <h2 id="setup">Setup tasks</h2>
+  <p>
+    A task with <code>setup = true</code> prepares the machine for others. It
+    runs only when a task that depends on it has to run, and it is skipped when
+    its <code>inputs</code> are the ones it last ran with and the files in{" "}
+    <code>creates</code> have not been touched since:
+  </p>
+  <pre data-title="rasp.toml"><code>{setup}</code></pre>
+  <p>
+    <code>pip install</code> gets <code>PIP_REQUIRE_VIRTUALENV</code>, so it
+    never installs into the Python of your system. Activate the project's
+    virtual environment first.
+  </p>
+
+  <h2>Limits</h2>
+  <ul>
+    <li>
+      Your machine is not the CI machine. A pass here says the commands passed
+      with your tools, on your system.
+    </li>
+    <li>
+      A job that checks for changes with <code>git diff --exit-code</code> fails
+      while you have changes that are not staged.
+    </li>
+    <li>
+      Jobs that may write the same folder at the same time make the pipeline run
+      one task at a time. The import says so; raise <code>parallel</code> when
+      you know better.
+    </li>
+    <li>
+      rasp does not start service containers.
+    </li>
+  </ul>
+
+  <h2>Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/commands/ci/">rasp ci</a>
+    </li>
+    <li>
+      <a href="/docs/pipelines/">Pipelines</a>
+    </li>
+    <li>
+      <a href="/docs/hooks/">Git hooks</a>
+    </li>
+    <li>
+      <a href="/docs/ci/">Hosted CI</a>
+    </li>
+  </ul>
+</Docs>

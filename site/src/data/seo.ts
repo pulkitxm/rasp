@@ -8,6 +8,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/languages/": "Supported languages, formatters and linters",
   "/docs/hooks/": "Git hooks from rasp.toml, replacing husky and lefthook",
   "/docs/pipelines/": "Pipelines: cached, parallel tasks with rasp run",
+  "/docs/local-ci/": "Local CI: import your workflows and run them before a push",
   "/docs/ci/": "Run rasp in CI with GitHub Actions or GitLab",
   "/docs/monorepos/": "Monorepos: workspaces and affected-only checks",
   "/docs/deadcode/":
@@ -47,6 +48,7 @@ export const commandTitles: Record<string, string> = {
   audit: "Lighthouse budgets and regressions",
   new: "create a workspace package",
   run: "cached, parallel tasks and pipelines",
+  ci: "run the project's CI on your machine",
   plan: "preview a task graph before running it",
   tasks: "list tasks and pipelines",
   deadcode: "unused files, exports and dependencies",

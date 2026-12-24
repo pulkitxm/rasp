@@ -170,9 +170,9 @@ fn already(receipt: &Receipt, args: &CiArgs, graph: &Graph) -> Result<ExitCode> 
 fn rough(age: Duration) -> String {
     let minutes = age.as_secs().div_euclid(60);
     match minutes {
-        0 => plural(usize::try_from(age.as_secs()).unwrap_or(0), "second"),
-        1..=59 => plural(usize::try_from(minutes).unwrap_or(0), "minute"),
-        _ => plural(usize::try_from(minutes.div_euclid(60)).unwrap_or(0), "hour"),
+        0 => format!("{}s", age.as_secs()),
+        1..=59 => format!("{minutes}m"),
+        _ => format!("{}h", minutes.div_euclid(60)),
     }
 }
 

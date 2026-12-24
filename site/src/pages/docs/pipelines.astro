@@ -332,6 +332,16 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       </tr>
       <tr>
         <td>
+          <code>shell</code>
+        </td>
+        <td>string</td>
+        <td>
+          The shell for <code>run</code>: <code>sh</code> (the default),{" "}
+          <code>bash</code> or <code>pwsh</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>step</code>
         </td>
         <td>string</td>
@@ -385,6 +395,37 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           Globs of files the task writes. They are stored with a passing result,
           restored on a cache hit, and never counted as inputs.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>setup</code>
+        </td>
+        <td>bool</td>
+        <td>
+          The task prepares others, such as <code>npm ci</code>. It runs only
+          when a task that depends on it runs.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>creates</code>
+        </td>
+        <td>string or list</td>
+        <td>
+          Files a <code>setup</code> task makes. While they are untouched and
+          its <code>inputs</code> are the same, the task is not run again.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>source</code>
+        </td>
+        <td>string</td>
+        <td>
+          The CI job the task was <a href="/docs/local-ci/">imported from</a>.
+          The next import writes the task anew; delete the key to keep your own
+          version.
         </td>
       </tr>
       <tr>

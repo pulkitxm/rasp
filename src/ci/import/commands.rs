@@ -77,7 +77,8 @@ const PUBLISHES: &str = "publishes or deploys";
 const SYSTEM: &str = "changes the system, install what it needs yourself";
 const TOOLCHAIN: &str = "changes which toolchain is installed";
 const TOOL: &str = "installs a tool, install it yourself";
-const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL];
+const CLEANS: &str = "throws away what the build has cached";
+const INSTALLS: &[&str] = &[SYSTEM, TOOLCHAIN, TOOL, CLEANS];
 const WORK_TREE: &str = "changes the git repository or its settings";
 
 const RISKS: &[Risk] = &[
@@ -266,6 +267,11 @@ const RISKS: &[Risk] = &[
         ],
         any: &[],
         why: TOOLCHAIN,
+    },
+    Risk {
+        programs: &["cargo"],
+        any: &["clean"],
+        why: CLEANS,
     },
     Risk {
         programs: &["cargo", "go", "pipx", "gem"],
