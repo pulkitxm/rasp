@@ -10,7 +10,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     context::YamlFormatContext,
-    print::{YamlFormatter, column_of, format_with, write_block_source},
+    print::{YamlFormatter, column_of, format_with, write_block_source, write_moved_lines},
     yaml_parser::ast::BlockScalar,
 };
 
@@ -301,14 +301,20 @@ pub fn write_suppressed_node(
     // The source is already normalized to `\n`-only line breaks before parsing,
     // so the raw slice is safe for the IR (which forbids `\r`).
     let raw = f.context().source_text().text_for(&span);
+    let column = own_line_column(&f.context().source_text(), span.start);
     if let Some(block) = last_block.filter(|block| block.content_start < block.span.end) {
-        write_block_source(raw, block, f);
+        write_block_source(raw, column, block, f);
     } else {
-        write!(f, text(raw.trim_end_matches([' ', '\t', '\n'])));
+        write_moved_lines(raw.trim_end_matches([' ', '\t', '\n']), column, f);
     }
     // The verbatim text already includes inside-span comments;
     // advance the cursor so they aren't re-emitted later.
     let _ = f.context().comments().take_before(span.end);
+}
+
+fn own_line_column(source: &str, start: u32) -> Option<usize> {
+    let line = source[..start as usize].rsplit('\n').next()?;
+    line.trim_start_matches(' ').is_empty().then_some(line.len())
 }
 
 pub fn has_container_end_comment(

@@ -23,7 +23,7 @@ mod span;
 
 pub use block::{
     ends_in_unterminated_block, last_descendant_block_scalar, last_descendant_end,
-    write_block_source,
+    write_block_source, write_moved_lines,
 };
 pub use document::{first_key_start, write_root};
 pub use span::to_span;

@@ -2524,3 +2524,26 @@ buf 1.76.0 prints `option (a) = <` with an open comment behind it with a second 
 ## Markdown: a rule below a template tag stays a rule
 
 Prettier 3.10.3 prints `***` below `{% endif %}` as `---`, and the line with the tag becomes a heading on GitHub. rasp keeps `***` and `___` there and prints every other rule than `---` as `***`.
+
+## YAML: all lines of an ignored part move with their parent
+
+```yaml
+steps:
+- name: a
+  # prettier-ignore
+  with:
+  - x
+  - y
+```
+
+Prettier 3.10.3 indents the list below `steps` and moves only the first line of the ignored part with it, so `x` and `y` become steps and `with` is empty. A text such as `b: |2` gets more spaces in its value the same way. rasp moves every line of an ignored part by the same number of columns and changes nothing else in it.
+
+## YAML: a flow key with a value over several lines keeps its `?`
+
+```yaml
+? [o: a
+  A]
+: 0
+```
+
+A key without `?` has to fit on one line. rasp keeps the `?` where a text inside the key keeps its line breaks.

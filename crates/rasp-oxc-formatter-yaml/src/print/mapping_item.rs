@@ -1,4 +1,4 @@
-use crate::yaml_parser::ast::{Content, MappingItem, Node};
+use crate::yaml_parser::ast::{Content, FlowSequenceEntry, MappingItem, Node};
 use oxc_formatter_core::{
     Format, GroupId, MemoizeFormat, best_fitting,
     builders::{
@@ -298,6 +298,8 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
+    let key_keeps_lines = !key_single_line && key_content.is_some_and(|key| keeps_lines(key, f));
+
     // Separator between `:` and the value.
     // A props-carrying block collection is NOT pinned:
     // like a block scalar it takes the width-based routing below
@@ -325,7 +327,13 @@ pub fn write_mapping_item<'a>(
             return;
         }
         // A key that may break must not stay implicit: a multi-line implicit key is invalid YAML
-        let group_id = write_grouped_key(&format_with(|f| write_key(item, f)), f);
+        let group_id = write_grouped_key(
+            &format_with(|f| {
+                write!(f, key_keeps_lines.then_some(expand_parent()));
+                write_key(item, f);
+            }),
+            f,
+        );
         // The key's same-line comment:
         // the line suffix lands at the end of whichever line the printer is on (`key: # c` flat, `? key # c` broken),
         // so one write serves both forms;
@@ -400,7 +408,13 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
-    let group_id = write_grouped_key(&key, f);
+    let group_id = write_grouped_key(
+        &format_with(|f: &mut YamlFormatter<'_, 'a>| {
+            write!(f, key_keeps_lines.then_some(expand_parent()));
+            write!(f, key);
+        }),
+        f,
+    );
     write_explicit_value(group_id, &value_content_fmt, f);
     write!(
         f,
@@ -576,6 +590,27 @@ fn has_forced_break_when_folded(node: Option<&Node<'_>>, f: &YamlFormatter<'_, '
     // Defensive: non-scalars never re-fold
     let Some((raw, _)) = scalar_raw(node, f) else { return true };
     has_blank_line(raw) || has_backslash_continuation(raw)
+}
+
+fn keeps_lines(node: &Node<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    let item_keeps_lines = |item: &MappingItem<'_>| {
+        [item.key_content(), item.value_content()]
+            .into_iter()
+            .flatten()
+            .any(|node| keeps_lines(node, f))
+    };
+    match &node.content {
+        Content::FlowMapping(flow) => flow.children.iter().any(item_keeps_lines),
+        Content::FlowSequence(flow) => flow.children.iter().any(|entry| match entry {
+            FlowSequenceEntry::Item(node) => keeps_lines(node, f),
+            FlowSequenceEntry::Pair(item) => item_keeps_lines(item),
+        }),
+        _ => scalar_raw(node, f).is_some_and(|(_, multiline)| {
+            multiline
+                && (f.options().prose_wrap == ProseWrap::Preserve
+                    || has_forced_break_when_folded(Some(node), f))
+        }),
+    }
 }
 
 /// Is there a pending comment on the key's line, BEFORE the value starts?

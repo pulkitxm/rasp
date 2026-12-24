@@ -138,6 +138,9 @@ pub(super) fn case(
     for _ in 0..random.below(4) {
         text = change(target, &text, seeds, gentle, random);
     }
+    if takes_ignore_comments(target.name) && random.below(8) == 0 {
+        text = with_ignored_line(target, &text, random);
+    }
     if random.below(12) == 0 {
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }
@@ -145,6 +148,39 @@ pub(super) fn case(
         text.truncate(text.trim_end().len());
     }
     text
+}
+
+fn takes_ignore_comments(name: &str) -> bool {
+    [
+        "yaml", "markdown", "mdx", "graphql", "toml", "jsonc", "json5",
+    ]
+    .contains(&name)
+}
+
+fn with_ignored_line(target: &Target, text: &str, random: &mut Random) -> String {
+    let mut lines = lines(text);
+    let place = random.below(lines.len() + 1);
+    let next = lines.get(place).copied().unwrap_or_default();
+    let indent = &next[..next.len() - next.trim_start_matches([' ', '\t', '-', '>']).len()];
+    let indent = if random.below(4) == 0 {
+        indent.to_owned()
+    } else {
+        indent.replace('-', " ")
+    };
+    let (open, close) = target.comments[random.below(target.comments.len())];
+    let words = random.pick(&[
+        "prettier-ignore",
+        "prettier-ignore",
+        "oxfmt-ignore",
+        "prettier-ignore-start",
+        "prettier-ignore-end",
+        "fmt: off",
+        "fmt: skip",
+        "fmt: on",
+    ]);
+    let line = format!("{indent}{open} {words} {}\n", close.trim_end());
+    lines.insert(place, &line);
+    lines.concat()
 }
 
 fn change(

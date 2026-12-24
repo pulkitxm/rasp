@@ -31,8 +31,29 @@ fn arena_newlines<'a>(count: usize, f: &YamlFormatter<'_, 'a>) -> &'a str {
     }
 }
 
+pub fn write_moved_lines<'a>(raw: &'a str, column: Option<usize>, f: &mut YamlFormatter<'_, 'a>) {
+    let Some(column) = column else {
+        write!(f, text(raw));
+        return;
+    };
+    let mut breaks = 0;
+    for (at, line) in raw.split('\n').enumerate() {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let line = if at == 0 { line } else { &line[indent.min(column)..] };
+        if !line.is_empty() {
+            if breaks > 0 {
+                write!(f, exact_line_breaks(breaks));
+            }
+            write!(f, text(line));
+            breaks = 0;
+        }
+        breaks += 1;
+    }
+}
+
 pub fn write_block_source<'a>(
     mut raw: &'a str,
+    column: Option<usize>,
     block: &BlockScalar,
     f: &mut YamlFormatter<'_, 'a>,
 ) {
@@ -44,7 +65,7 @@ pub fn write_block_source<'a>(
         raw = above;
         breaks += 1;
     }
-    write!(f, text(raw));
+    write_moved_lines(raw, column, f);
     let is_last = block.span.end >= f.context().last_descendant_end();
     if block.chomping == Chomping::Keep && (breaks > 1 || is_last && breaks == 1) {
         write!(f, dedent_to_root(&text(arena_newlines(breaks, f))));

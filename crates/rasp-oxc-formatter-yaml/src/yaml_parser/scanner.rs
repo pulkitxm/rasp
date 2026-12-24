@@ -953,7 +953,9 @@ impl<'a> Scanner<'a> {
         }
         if alias && self.src[self.pos - 1] == b':' && is_blank_or_breakz(self.peek()) {
             let line = self.src[..start].rsplit(|&b| is_break(b)).next().unwrap_or_default();
-            if line.iter().all(|&b| is_blank(b)) {
+            let mut below =
+                self.src[self.pos..].iter().skip_while(|&&b| is_blank(b) || is_break(b));
+            if line.iter().all(|&b| is_blank(b)) || below.next() == Some(&b'#') {
                 return Err(self.error(ErrorKind::AliasEndsWithColon, start));
             }
         }

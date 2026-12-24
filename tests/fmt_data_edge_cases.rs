@@ -528,6 +528,48 @@ fn an_ignored_yaml_text_keeps_its_empty_lines() {
 }
 
 #[test]
+fn an_ignored_yaml_part_moves_with_its_parent() {
+    becomes(
+        "a.yaml",
+        &[
+            (
+                "steps:\n- name: a\n  # prettier-ignore\n  with:\n  - x\n  - y\n",
+                "steps:\n  - name: a\n    # prettier-ignore\n    with:\n    - x\n    - y\n",
+            ),
+            (
+                "a:\n    # prettier-ignore\n    b: |2\n          x\n",
+                "a:\n  # prettier-ignore\n  b: |2\n        x\n",
+            ),
+            (
+                "a:\n    # prettier-ignore\n    b: |+\n        x  \n          \n\n\n    c: 1\n",
+                "a:\n  # prettier-ignore\n  b: |+\n      x  \n        \n\n\n  c: 1\n",
+            ),
+            (
+                "a:\n    # oxfmt-ignore\n    b: [x,\n      y,\n        z\n    ]\n",
+                "a:\n  # oxfmt-ignore\n  b: [x,\n    y,\n      z\n  ]\n",
+            ),
+            (
+                "a:\n    # prettier-ignore\n    b: &x\n        # c\n        d:   1\n  # e\n        e: *x\n",
+                "a:\n  # prettier-ignore\n  b: &x\n      # c\n      d:   1\n  # e\n      e: *x\n",
+            ),
+            (
+                "a:\r\n    # prettier-ignore\r\n    b:\r\n    -   - 1\r\n        -   2\r\n",
+                "a:\n  # prettier-ignore\n  b:\n  -   - 1\n      -   2\n",
+            ),
+            ("a: {{ x\n  y }}\n", "a: {{ x\n  y }}\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_yaml_flow_key_over_lines_keeps_its_question_mark() {
+    becomes(
+        "a.yaml",
+        &[("? [o: a\nA]\n: 0\n", "? [o: a\n      A]\n: 0\n")],
+    );
+}
+
+#[test]
 fn an_ignored_list_in_a_markdown_quote_gets_one_empty_line() {
     becomes(
         "a.md",
