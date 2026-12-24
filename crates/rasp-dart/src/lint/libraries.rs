@@ -533,10 +533,10 @@ impl Libraries {
             };
             let files = &self.library(&library, settings).files;
             let is_whole = files.contains(path)
-                || dunce::canonicalize(path).is_ok_and(|path| {
+                || path.canonicalize().is_ok_and(|path| {
                     files
                         .iter()
-                        .any(|file| dunce::canonicalize(file).is_ok_and(|file| file == path))
+                        .any(|file| file.canonicalize().is_ok_and(|file| file == path))
                 });
             return Some(if is_whole {
                 library
@@ -544,7 +544,7 @@ impl Libraries {
                 path.to_path_buf()
             });
         }
-        let path = dunce::canonicalize(path).ok()?;
+        let path = path.canonicalize().ok()?;
         for folder in path.ancestors().skip(1) {
             let key = (settings.scope().clone(), folder.to_path_buf());
             let owners = cached(&self.owners, &key, || {
@@ -756,7 +756,7 @@ impl Libraries {
             };
             for part in &unit.parts {
                 if let Place::File(part) = settings.place(part, &file)
-                    && let Ok(part) = dunce::canonicalize(part)
+                    && let Ok(part) = part.canonicalize()
                 {
                     _ = owners.entry(part).or_insert_with(|| file.clone());
                 }
@@ -957,7 +957,7 @@ mod tests {
     fn reads(rule: &str) -> usize {
         const FILES: usize = 30;
         let dir = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(dir.path()).unwrap();
+        let root = dir.path().canonicalize().unwrap();
         std::fs::write(
             root.join("pubspec.yaml"),
             "name: app\nenvironment:\n  sdk: ^3.8.0\n",
