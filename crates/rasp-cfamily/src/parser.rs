@@ -98,6 +98,8 @@ pub struct UnwrappedLineParser<'a, 's> {
     nested_too_deep: Vec<bool>,
     nested_lambdas: Vec<bool>,
     is_in_a_declaration: bool,
+    is_in_a_call: bool,
+    saw_a_comma: bool,
     is_decltype_auto_function: bool,
     pp_stack: Vec<Branch>,
     pp_branch_level: i32,
@@ -160,6 +162,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             nested_too_deep: Vec::new(),
             nested_lambdas: Vec::new(),
             is_in_a_declaration: false,
+            is_in_a_call: false,
+            saw_a_comma: false,
             is_decltype_auto_function: false,
             pp_stack: Vec::new(),
             pp_branch_level: -1,
@@ -206,6 +210,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
         self.nested_too_deep.clear();
         self.nested_lambdas.clear();
         self.is_in_a_declaration = false;
+        self.is_in_a_call = false;
+        self.saw_a_comma = false;
         self.pp_stack.clear();
         if !self.unexpanded.is_empty() {
             for tok in &self.all_tokens {

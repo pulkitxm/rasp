@@ -602,6 +602,26 @@ fn is_closing_angle(code: &str) -> bool {
     !code.is_empty() && code.bytes().all(|byte| byte == b'>')
 }
 
+pub fn may_name_a_macro(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
+        && !matches!(
+            word,
+            "if" | "while"
+                | "for"
+                | "switch"
+                | "return"
+                | "co_return"
+                | "co_await"
+                | "co_yield"
+                | "throw"
+                | "catch"
+                | "case"
+                | "else"
+                | "do"
+                | "goto"
+        )
+}
+
 pub fn names_a_macro(name: &str) -> bool {
     let mut has_letter = false;
     for byte in name.bytes() {

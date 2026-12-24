@@ -254,6 +254,15 @@ fn comment_split(
     if space_offset.is_none_or(|offset| last_non_blank_before(bytes, offset).is_none()) {
         let first_non_whitespace = first_non_blank(bytes)?;
         space_offset = first_blank_from(bytes, max_split_bytes.max(first_non_whitespace));
+        while let Some(offset) = space_offset
+            && let Some(last_non_blank) = last_non_blank_before(bytes, offset)
+            && bytes.get(last_non_blank) == Some(&b'\\')
+        {
+            space_offset = bytes
+                .get(offset..)
+                .and_then(first_non_blank)
+                .and_then(|word| first_blank_from(bytes, offset + word));
+        }
     }
     let offset = space_offset.filter(|offset| *offset != 0)?;
     if offset == 1 && bytes.first() == Some(&b'*') {

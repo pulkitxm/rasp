@@ -8,7 +8,8 @@ use crate::style::{
     SortUsingDeclarationsOptions,
 };
 use crate::token::{
-    follows_a_result_type, holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration,
+    follows_a_result_type, holds_an_angle, is_in_angles, may_name_a_macro, names_a_macro,
+    starts_a_declaration,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -20,8 +21,8 @@ pub(super) fn difference<'a>(
     names: &Names<'_>,
 ) -> Option<String> {
     let may_change_braces = style.insert_braces || style.remove_braces_llvm;
-    let left = normalized(style, left);
-    let right = normalized(style, right);
+    let left = normalized(style, left, names);
+    let right = normalized(style, right, names);
     if may_change_braces {
         return compared(&without_braces(&left), &without_braces(&right)).or_else(|| {
             match (braced(style, &left, names), braced(style, &right, names)) {
@@ -41,19 +42,29 @@ fn compared(left: &[Item<'_>], right: &[Item<'_>]) -> Option<String> {
     Some(format!("{} is only on one side", describe(extra)))
 }
 
-pub(super) fn normalized<'a>(style: &FormatStyle, mut items: Vec<Item<'a>>) -> Vec<Item<'a>> {
+pub(super) fn normalized<'a>(
+    style: &FormatStyle,
+    mut items: Vec<Item<'a>>,
+    names: &Names<'_>,
+) -> Vec<Item<'a>> {
     if style.remove_semicolon {
         items = without_empty_statements(items);
     }
     if trailing_commas_may_change(style) {
         let keeps_lists = style.enum_trailing_comma != EnumTrailingCommaStyle::Remove;
-        items = without_trailing_commas(items, keeps_lists);
+        items = without_trailing_commas(items, keeps_lists, names);
     }
     if style.remove_parentheses != RemoveParenthesesStyle::Leave {
-        items = without_double_parentheses(style, items);
+        loop {
+            let known = items.len();
+            items = without_double_parentheses(style, items);
+            if items.len() == known || is_spent() {
+                break;
+            }
+        }
     }
     if style.qualifier_alignment != QualifierAlignmentStyle::Leave {
-        items = with_qualifiers_in_front(&style.qualifier_order, items);
+        items = with_qualifiers_in_front(&style.qualifier_order, items, names);
     }
     if !style.objc_property_attribute_order.is_empty() {
         items = with_sorted_attributes(items);
@@ -244,12 +255,16 @@ fn without_empty_statements(items: Vec<Item<'_>>) -> Vec<Item<'_>> {
     kept(items, &is_dropped)
 }
 
-fn without_trailing_commas(items: Vec<Item<'_>>, keeps_lists: bool) -> Vec<Item<'_>> {
+fn without_trailing_commas<'a>(
+    items: Vec<Item<'a>>,
+    keeps_lists: bool,
+    names: &Names<'_>,
+) -> Vec<Item<'a>> {
     let mut is_dropped = vec![false; items.len()];
     for (index, item) in items.iter().enumerate() {
         if item.is("}")
             && let Some(comma) = trailing_comma(up_to(&items, index))
-            && !(keeps_lists && ends_with_a_list_macro(up_to(&items, comma)))
+            && !(keeps_lists && ends_with_a_list_macro(up_to(&items, comma), names))
         {
             mark(&mut is_dropped, comma);
         }
@@ -257,13 +272,16 @@ fn without_trailing_commas(items: Vec<Item<'_>>, keeps_lists: bool) -> Vec<Item<
     kept(items, &is_dropped)
 }
 
-fn ends_with_a_list_macro(items: &[Item<'_>]) -> bool {
+fn ends_with_a_list_macro(items: &[Item<'_>], names: &Names<'_>) -> bool {
     let code: Vec<&str> = items
         .iter()
         .rev()
         .take(4096)
         .filter_map(Item::code)
         .collect();
+    if code.first().is_some_and(|last| names.ends_a_list(last)) {
+        return true;
+    }
     let mut depth = 0_usize;
     let Some(open) = code.iter().position(|code| {
         match *code {
@@ -279,9 +297,12 @@ fn ends_with_a_list_macro(items: &[Item<'_>]) -> bool {
         && code
             .get(open + 1)
             .is_some_and(|name| starts_with_a_letter(name))
-        && code
-            .get(open + 2)
-            .is_none_or(|before| matches!(*before, "," | "{" | ")"))
+        && (code
+            .get(open + 1)
+            .is_some_and(|name| names.ends_a_list(name))
+            || code
+                .get(open + 2)
+                .is_none_or(|before| matches!(*before, "," | "{" | ")")))
 }
 
 fn trailing_comma(items: &[Item<'_>]) -> Option<usize> {
@@ -305,7 +326,11 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let returns = style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement;
     let deduced = bodies_that_deduce_references(&items, &partners);
     let lambdas = bodies_with_their_own_results(&items, &partners);
-    let is_argument_of_a_macro = arguments_of_macros(&items, &partners);
+    let local = function_macros(&items);
+    let is_argument_of_a_macro = arguments_of(&items, &partners, |name| {
+        names_a_macro(name) || local.contains(name)
+    });
+    let is_argument_of_a_call = arguments_of(&items, &partners, may_name_a_macro);
     let is_argument_of_a_declaration = arguments_of_declarations(&items, &partners);
     let is_marked = |marks: &[bool], index: usize| marks.get(index) != Some(&false);
     for (open, close) in partners.iter().enumerate() {
@@ -321,7 +346,13 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         let before = codes_backwards(up_to(&items, open)).next().flatten();
         let may_declare = is_marked(&is_argument_of_a_declaration, open)
             && matches!(codes_backwards(content).next(), Some(Some(")" | "]")));
-        if is_marked(&is_argument_of_a_macro, open) || may_declare || holds_comma_or_fold(content) {
+        let holds_arguments =
+            is_marked(&is_argument_of_a_call, open) && holds_a_comma_outside_parentheses(content);
+        if is_marked(&is_argument_of_a_macro, open)
+            || may_declare
+            || holds_arguments
+            || holds_comma_or_fold(content)
+        {
             continue;
         }
         let is_in_parentheses = code_before(&items, open) == Some("(");
@@ -399,13 +430,20 @@ fn names_a_variable(items: &[Item<'_>]) -> bool {
     starts_a_declaration(codes_backwards(items))
 }
 
-fn arguments_of_macros(items: &[Item<'_>], partners: &[Option<usize>]) -> Vec<bool> {
-    let local: FxHashSet<&str> = items
+fn function_macros<'i>(items: &'i [Item<'_>]) -> FxHashSet<&'i str> {
+    items
         .iter()
         .zip(items.iter().skip(1))
         .filter(|(_, next)| **next == Item::FunctionMacro)
         .filter_map(|(name, _)| name.code())
-        .collect();
+        .collect()
+}
+
+fn arguments_of(
+    items: &[Item<'_>],
+    partners: &[Option<usize>],
+    is_wanted: impl Fn(&str) -> bool,
+) -> Vec<bool> {
     let mut is_argument = vec![false; items.len()];
     let mut end = 0;
     for (index, (item, is_argument)) in items.iter().zip(&mut is_argument).enumerate() {
@@ -413,13 +451,25 @@ fn arguments_of_macros(items: &[Item<'_>], partners: &[Option<usize>]) -> Vec<bo
         if index >= end
             && item.is("(")
             && let Some(close) = partner(partners, index)
-            && let Some(name) = code_before(items, index)
-            && (names_a_macro(name) || local.contains(name))
+            && code_before(items, index).is_some_and(&is_wanted)
         {
             end = close;
         }
     }
     is_argument
+}
+
+fn holds_a_comma_outside_parentheses(content: &[Item<'_>]) -> bool {
+    let mut depth = 0_usize;
+    content.iter().any(|item| {
+        match item.code() {
+            Some("(") => depth += 1,
+            Some(")") => depth = depth.saturating_sub(1),
+            Some(",") => return depth == 0,
+            _ => {}
+        }
+        false
+    })
 }
 
 fn is_deduced(deduced: &[Range<usize>], lambdas: &[Range<usize>], at: usize) -> bool {
@@ -568,7 +618,7 @@ fn holds_comma_or_fold(content: &[Item<'_>]) -> bool {
     })
 }
 
-fn start_of_specifiers(items: &[Item<'_>]) -> usize {
+fn start_of_specifiers(items: &[Item<'_>], names: &Names<'_>) -> usize {
     let skip_group = |close: usize, opener: &str, closer: &str| {
         let mut depth = 0_usize;
         let mut parentheses = 0_usize;
@@ -597,8 +647,8 @@ fn start_of_specifiers(items: &[Item<'_>]) -> usize {
         && let Some(item) = items.get(previous)
     {
         match item {
-            Item::Comment(_) => start = previous,
             Item::Code(code) => match code.as_ref() {
+                name if names.is_unlike_a_type(name) => break,
                 ">" => match skip_group(previous, "<", ">") {
                     Some(open) => start = open,
                     None => break,
@@ -648,13 +698,14 @@ fn start_of_specifiers(items: &[Item<'_>]) -> usize {
             _ => break,
         }
     }
-    while matches!(items.get(start), Some(Item::Comment(_))) {
-        start += 1;
-    }
     start
 }
 
-fn with_qualifiers_in_front<'a>(order: &[String], items: Vec<Item<'a>>) -> Vec<Item<'a>> {
+fn with_qualifiers_in_front<'a>(
+    order: &[String],
+    items: Vec<Item<'a>>,
+    names: &Names<'_>,
+) -> Vec<Item<'a>> {
     let mut out: Vec<Item<'a>> = Vec::with_capacity(items.len());
     let mut moved: Vec<(usize, Item<'a>)> = Vec::new();
     let mut items = items.into_iter().peekable();
@@ -668,7 +719,7 @@ fn with_qualifiers_in_front<'a>(order: &[String], items: Vec<Item<'a>>) -> Vec<I
             .and_then(Item::code)
             .is_some_and(|code| matches!(code, "struct" | "class" | "enum" | "union"));
         if is_qualifier && opens_nothing && !follows_a_class_key {
-            moved.push((start_of_specifiers(&out), item));
+            moved.push((start_of_specifiers(&out, names), item));
         } else {
             out.push(item);
         }

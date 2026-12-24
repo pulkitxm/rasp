@@ -1,5 +1,5 @@
 use super::lists::Lists;
-use super::{Definition, Source, is_a_word};
+use super::{Definition, LITERAL, Source, is_a_word};
 use crate::budget::is_late;
 use crate::passes::splits_a_word;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -18,6 +18,12 @@ pub enum Gap {
     Free,
     Touching,
     Spaced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Becomes {
+    Text,
+    PartOfAName,
 }
 
 #[derive(Debug, Default)]
@@ -260,15 +266,15 @@ impl<'a> Source<'a> {
         pastes
     }
 
-    fn quoting(&self) -> Quoting<'a> {
-        let mut quoting = Quoting::default();
+    fn quoted_parameters(&self) -> FxHashMap<&'a str, Quoted> {
+        let mut macros: FxHashMap<&str, Quoted> = FxHashMap::default();
         for definition in &self.definitions {
             for at in definition.body.clone() {
-                if self.code(at) == "#"
+                if matches!(self.code(at), "#" | "#@")
                     && definition.body.contains(&(at + 1))
                     && let Some(parameter) = definition.parameter(self.code(at + 1))
                 {
-                    let quoted = quoting.macros.entry(definition.name).or_default();
+                    let quoted = macros.entry(definition.name).or_default();
                     quoted.as_written.insert(parameter);
                     if self.code(at + 1) == "__VA_OPT__"
                         && let Some(close) = self.partner(at + 2)
@@ -281,6 +287,38 @@ impl<'a> Source<'a> {
                 }
             }
         }
+        macros
+    }
+
+    fn pasted_parameters(&self) -> FxHashMap<&'a str, Quoted> {
+        let mut macros: FxHashMap<&str, Quoted> = FxHashMap::default();
+        for definition in &self.definitions {
+            let mut paste = |at: usize| {
+                if let Some(parameter) = definition.parameter(self.code(at)) {
+                    let quoted = macros.entry(definition.name).or_default();
+                    quoted.as_written.insert(parameter);
+                }
+            };
+            for at in definition.body.clone().skip(1) {
+                if self.code(at) == "##" && self.code(at - 1) != "," {
+                    paste(at - 1);
+                    if definition.body.contains(&(at + 1)) {
+                        paste(at + 1);
+                    }
+                }
+            }
+        }
+        macros
+    }
+
+    fn quoting(&self, becomes: Becomes) -> Quoting<'a> {
+        let mut quoting = Quoting {
+            macros: match becomes {
+                Becomes::Text => self.quoted_parameters(),
+                Becomes::PartOfAName => self.pasted_parameters(),
+            },
+            ..Quoting::default()
+        };
         if quoting.macros.is_empty() {
             return quoting;
         }
@@ -661,11 +699,16 @@ impl<'a> Source<'a> {
             .collect()
     }
 
-    fn quoted_ranges(&self) -> Vec<Range<usize>> {
-        let quoting = self.quoting();
-        let mut arguments = self.included_names();
+    fn ranges(&self, becomes: Becomes) -> Vec<Range<usize>> {
+        let quoting = self.quoting(becomes);
+        let mut arguments = match becomes {
+            Becomes::Text => self.included_names(),
+            Becomes::PartOfAName => Vec::new(),
+        };
         if !quoting.macros.is_empty() {
-            arguments.extend(self.quoted_options());
+            if becomes == Becomes::Text {
+                arguments.extend(self.quoted_options());
+            }
             arguments.extend(self.quoted_within(0..self.words.len(), &quoting));
         }
         let mut ranges = Vec::new();
@@ -703,12 +746,14 @@ impl<'a> Source<'a> {
             );
         }
         ranges.retain(|range| !range.is_empty());
+        ranges.sort_unstable_by_key(|range| (range.start, range.end));
+        ranges.dedup();
         ranges
     }
 
     pub fn spelled(&self) -> Vec<Spelled> {
         let mut gaps: FxHashMap<usize, (Gap, bool)> = FxHashMap::default();
-        for range in self.quoted_ranges() {
+        for range in self.ranges(Becomes::Text) {
             let holds_statements = range
                 .clone()
                 .any(|at| matches!(self.code(at), "{" | "}" | ";"));
@@ -741,33 +786,56 @@ impl<'a> Source<'a> {
     }
 
     #[must_use]
-    pub fn quoted_places(&self) -> Vec<Range<usize>> {
+    pub fn places_to_keep(&self) -> Vec<Range<usize>> {
+        let mut ranges = self.ranges(Becomes::Text);
+        ranges.extend(self.ranges(Becomes::PartOfAName));
+        ranges.sort_unstable_by_key(|range| range.start);
         let mut places: Vec<Range<usize>> = Vec::new();
-        for word in self.spelled() {
+        for range in ranges {
+            let (Some(first), Some(last)) =
+                (self.words.get(range.start), self.words.get(range.end - 1))
+            else {
+                continue;
+            };
             match places.last_mut() {
-                Some(last) if word.gap != Gap::Free => last.end = word.end,
-                _ => places.push(word.start..word.end),
+                Some(known) if first.start < known.end => known.end = known.end.max(last.end),
+                _ => places.push(first.start..last.end),
             }
         }
         places
     }
 
     pub fn quoted_texts(&self) -> Vec<String> {
-        let mut ranges = self.quoted_ranges();
-        ranges.sort_unstable_by_key(|range| (range.start, range.end));
-        ranges.dedup();
-        ranges
-            .into_iter()
-            .map(|range| {
-                let mut text = String::new();
-                for at in range.clone() {
-                    if at > range.start && !self.touches(at) {
-                        text.push(' ');
-                    }
-                    text.push_str(self.code(at));
+        let text = |range: Range<usize>| {
+            let mut text = String::new();
+            for at in range.clone() {
+                if at > range.start && !self.touches(at) {
+                    text.push(' ');
                 }
-                text
-            })
-            .collect()
+                text.push_str(self.code(at));
+            }
+            text
+        };
+        self.ranges(Becomes::Text).into_iter().map(text).collect()
+    }
+
+    pub fn pasted_texts(&self) -> Vec<String> {
+        let text = |range: Range<usize>| {
+            let words = self.words.get(range).unwrap_or_default();
+            let mut codes: Vec<&str> = words
+                .iter()
+                .map(|word| {
+                    if word.kind.is_string_literal() {
+                        LITERAL
+                    } else {
+                        word.code
+                    }
+                })
+                .collect();
+            codes.dedup_by(|next, last| *next == LITERAL && *last == LITERAL);
+            codes.join(" ")
+        };
+        let ranges = self.ranges(Becomes::PartOfAName);
+        ranges.into_iter().map(text).collect()
     }
 }

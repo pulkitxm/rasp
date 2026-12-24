@@ -89,7 +89,10 @@ fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &st
                 skip = false;
             }
         } else if !skip && token.kind == Kind::NumericConstant {
-            visit(start, text);
+            let number = text
+                .find(|c: char| c.is_ascii_digit() || c == '.')
+                .unwrap_or(0);
+            visit(start + number, text.get(number..).unwrap_or_default());
         }
     }
 }

@@ -7,6 +7,7 @@ use crate::analyzer::{Analyzer, Context};
 use crate::annotator::TokenAnnotator;
 use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::Line;
+use crate::macros::Names;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
 use crate::token::{FormatToken, OptTok, Tok, follows_a_result_type, names_a_macro};
@@ -259,10 +260,11 @@ fn remove_semi(annotator: &TokenAnnotator<'_>, lines: &[Line<'_>], result: &mut 
     }
 }
 
-#[derive(Default)]
-pub struct EnumTrailingCommaEditor;
+pub struct EnumTrailingCommaEditor<'n> {
+    pub names: &'n Names<'n>,
+}
 
-impl Analyzer for EnumTrailingCommaEditor {
+impl Analyzer for EnumTrailingCommaEditor<'_> {
     fn analyze<'a>(
         &mut self,
         _context: &Context<'a, '_>,
@@ -270,7 +272,7 @@ impl Analyzer for EnumTrailingCommaEditor {
         lines: &[Line<'a>],
     ) -> (Replacements, u32) {
         let mut result = Replacements::default();
-        edit_enum_trailing_comma(style.enum_trailing_comma, lines, &mut result);
+        edit_enum_trailing_comma(style.enum_trailing_comma, self.names, lines, &mut result);
         (result, 0)
     }
 }
@@ -307,22 +309,28 @@ fn called_name(last: Tok<'_>) -> Option<Tok<'_>> {
         .filter(|name| name.is(Kind::Identifier))
 }
 
-fn calls_a_list_macro(last: Tok<'_>) -> bool {
+fn ends_with_a_list_macro(last: Tok<'_>, names: &Names<'_>) -> bool {
+    if names.ends_a_list(last.text.get()) {
+        return true;
+    }
     called_name(last).is_some_and(|name| {
-        name.previous_non_comment()
-            .is_none_or(|before| before.is((Kind::Comma, Kind::LBrace, Kind::RParen)))
+        names.ends_a_list(name.text.get())
+            || name
+                .previous_non_comment()
+                .is_none_or(|before| before.is((Kind::Comma, Kind::LBrace, Kind::RParen)))
     })
 }
 
 fn edit_enum_trailing_comma(
     style: EnumTrailingCommaStyle,
+    names: &Names<'_>,
     lines: &[Line<'_>],
     result: &mut Replacements,
 ) {
     let mut in_enum_braces = false;
     let mut before_r_brace: Option<Tok<'_>> = None;
     for line in lines {
-        edit_enum_trailing_comma(style, &line.children.borrow(), result);
+        edit_enum_trailing_comma(style, names, &line.children.borrow(), result);
         for tok in unfinalized(line) {
             if tok.is_not(TT::EnumRBrace) {
                 if tok.is(TT::EnumLBrace) {
@@ -342,7 +350,9 @@ fn edit_enum_trailing_comma(
                 if style == EnumTrailingCommaStyle::Remove {
                     replace_token(before, before.nxt(), result, "");
                 }
-            } else if style == EnumTrailingCommaStyle::Insert && !calls_a_list_macro(before) {
+            } else if style == EnumTrailingCommaStyle::Insert
+                && !ends_with_a_list_macro(before, names)
+            {
                 let _ = result.add(Replacement::new(before.end_loc(), 0, ","));
             }
             before.has_enum_trailing_comma_handled.set(true);

@@ -13,7 +13,7 @@ use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::Line;
 use crate::line_formatter::{FormattingAttemptStatus, UnwrappedLineFormatter};
 use crate::literal_fixers::{fix_integer_literal_separators, fix_numeric_literal_case};
-use crate::macros::{Source, may_quote};
+use crate::macros::{Names, Source, may_quote};
 use crate::namespace_comments::NamespaceEndCommentsFixer;
 use crate::objc_property::ObjCPropertyAttributeOrderFixer;
 use crate::presets::{
@@ -289,9 +289,9 @@ struct Runner<'c> {
     penalty: u32,
 }
 
-fn outside_quoted_text(code: &str, lang: LangOpts, fixes: Replacements) -> Replacements {
+fn outside_kept_places(code: &str, lang: LangOpts, fixes: Replacements) -> Replacements {
     let strings = Arena::new();
-    let places = Source::read(code, lang, &strings).quoted_places();
+    let places = Source::read(code, lang, &strings).places_to_keep();
     if places.is_empty() {
         return fixes;
     }
@@ -300,11 +300,11 @@ fn outside_quoted_text(code: &str, lang: LangOpts, fixes: Replacements) -> Repla
         let start = fix.offset as usize;
         let end = start + fix.length as usize;
         let at = places.partition_point(|place| place.start <= start);
-        let is_quoted = at
+        let is_kept = at
             .checked_sub(1)
             .and_then(|at| places.get(at))
             .is_some_and(|place| end <= place.end);
-        if !is_quoted && kept.add(fix).is_err() {
+        if !is_kept && kept.add(fix).is_err() {
             return Replacements::default();
         }
     }
@@ -316,7 +316,7 @@ impl Runner<'_> {
         let env = self.current_env();
         let (mut fixes, penalty) = pass(&env);
         if !fixes.is_empty() && may_quote(env.code) {
-            fixes = outside_quoted_text(env.code, self.lang, fixes);
+            fixes = outside_kept_places(env.code, self.lang, fixes);
         }
         if fixes.is_empty() {
             self.penalty = self.penalty.wrapping_add(penalty);
@@ -491,6 +491,15 @@ pub fn internal_reformat(
 }
 
 fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runner<'_>) {
+    let strings = Arena::new();
+    let names = if style.qualifier_alignment != QualifierAlignmentStyle::Leave
+        || style.enum_trailing_comma != EnumTrailingCommaStyle::Leave
+    {
+        Source::read(runner.env.code, runner.lang, &strings).names()
+    } else {
+        Names::default()
+    };
+
     if style.qualifier_alignment != QualifierAlignmentStyle::Leave {
         let passes = prepare_passes(&expanded.qualifier_order);
         let left = passes.left.iter().map(|&qualifier| (qualifier, false));
@@ -502,6 +511,7 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
                     qualifier,
                     &passes.configured,
                     right_align,
+                    &names,
                 );
                 process(env, expanded, false, &mut fixer)
             });
@@ -533,7 +543,14 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
     }
 
     if style.enum_trailing_comma != EnumTrailingCommaStyle::Leave {
-        runner.run(|env| process(env, expanded, true, &mut EnumTrailingCommaEditor));
+        runner.run(|env| {
+            process(
+                env,
+                expanded,
+                true,
+                &mut EnumTrailingCommaEditor { names: &names },
+            )
+        });
     }
 }
 

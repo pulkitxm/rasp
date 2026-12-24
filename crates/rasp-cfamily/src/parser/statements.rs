@@ -38,6 +38,10 @@ fn is_unmatched(left_brace: Option<Tok<'_>>) -> bool {
     left_brace.is_some_and(|left_brace| left_brace.matching().is_none())
 }
 
+fn is_partly_kept(line: &UnwrappedLine<'_>) -> bool {
+    line.tokens.iter().any(|node| node.tok.finalized.get())
+}
+
 impl<'a> UnwrappedLineParser<'a, '_> {
     fn has_modules(&self) -> bool {
         self.style.language != LanguageKind::C && self.style.standard >= LanguageStandard::Cpp20
@@ -124,7 +128,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             } else {
                 Some(last.tok)
             };
-            tok = tok.filter(|tok| tok.brace_count.get() >= 0);
+            tok = tok.filter(|tok| tok.brace_count.get() >= 0 && !is_partly_kept(&self.line));
             if let Some(tok) = tok {
                 tok.brace_count.set(-1);
             }
@@ -143,16 +147,19 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if may_be_several && let Some(tok) = tok.take() {
             tok.brace_count.set(0);
         }
-        if tok.is_some() {
+        if let Some(tok) = tok {
             let last = self
                 .current_lines()
                 .iter()
                 .rev()
                 .find(|line| !line.in_pp_directive && last_non_comment(line).is_some())
+                .filter(|line| !is_partly_kept(line))
                 .and_then(|line| line.tokens.last());
             if let Some(last) = last {
                 let brace_count = &last.tok.brace_count;
                 brace_count.set(brace_count.get().wrapping_add(1));
+            } else {
+                tok.brace_count.set(0);
             }
         }
 
@@ -243,6 +250,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let mut needs_unwrapped_line = false;
         self.keep_ancestor_braces();
 
+        let depth = self.nested_too_deep.len();
         let mut if_left_brace = None;
         let mut if_block_kind = IfStmtKind::NotIf;
 
@@ -274,6 +282,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             keep_if_braces = keep_if_braces
                 || is_unmatched(if_left_brace)
                 || self.is_nested_too_deep()
+                || self.may_take_the_else(depth)
                 || matches!(if_block_kind, IfStmtKind::IfOnly | IfStmtKind::IfElseIf);
         }
 
@@ -368,6 +377,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
 
         if_left_brace
+    }
+
+    fn may_take_the_else(&self, depth: usize) -> bool {
+        self.format_tok.is(Kind::KwElse) && self.nested_too_deep.len() > depth
     }
 
     fn is_nested_too_deep(&self) -> bool {
@@ -549,6 +562,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
 
     fn parse_loop_body(&mut self, keep_braces: bool, wrap_right_brace: bool) {
         self.keep_ancestor_braces();
+        let depth = self.nested_too_deep.len();
 
         if self.format_tok.is(Kind::LBrace) {
             self.format_tok
@@ -557,7 +571,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             let old_level = self.enter_compound_statement();
             self.parse_block(false, 1, true, keep_braces, None, false);
             self.set_previous_r_brace_type(TT::ControlStatementRBrace);
-            if !keep_braces && !self.is_nested_too_deep() {
+            if !keep_braces && !self.is_nested_too_deep() && !self.may_take_the_else(depth) {
                 mark_optional_braces(Some(left_brace));
             }
             if wrap_right_brace {

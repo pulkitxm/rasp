@@ -245,6 +245,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         }
         self.flush_comments(self.is_on_new_line(self.format_tok));
         let previous = self.format_tok;
+        self.saw_a_comma |= previous.is(Kind::Comma);
         self.push_token(previous);
         self.read_token(level_difference);
         self.format_tok.previous.set(Some(previous));

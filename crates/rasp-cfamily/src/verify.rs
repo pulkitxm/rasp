@@ -10,7 +10,7 @@ use crate::macros::{Names, Source, may_quote};
 use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
-    NumericLiteralCaseStyle,
+    NumericLiteralCaseStyle, QualifierAlignmentStyle,
 };
 use comments::{names_only, push_comment, shown};
 use rustc_hash::FxHashSet;
@@ -69,22 +69,54 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
         numbers: style.integer_literal_separator != IntegerLiteralSeparatorStyle::default()
             || style.numeric_literal_case != NumericLiteralCaseStyle::default(),
     };
-    changed_code(&rules, before, after).or_else(|| changed_text(rules.lang, before, after))
-}
-
-fn changed_code(rules: &Rules<'_>, before: &str, after: &str) -> Option<String> {
     let left = rules.scan(before);
     let right = rules.scan(after);
-    if left == right {
-        return None;
-    }
+    let difference = if left == right {
+        rules
+            .numbers
+            .then(|| changed_names(rules.lang, before, after))
+    } else {
+        Some(
+            changed_code(&rules, before, left, right)
+                .or_else(|| changed_names(rules.lang, before, after)),
+        )
+    };
+    difference
+        .flatten()
+        .or_else(|| changed_text(rules.lang, before, after))
+}
+
+fn changed_code<'a>(
+    rules: &Rules<'_>,
+    before: &str,
+    left: Vec<Item<'a>>,
+    right: Vec<Item<'a>>,
+) -> Option<String> {
     let strings = Arena::new();
-    let names = if rules.style.insert_braces || rules.style.remove_braces_llvm {
+    let names = if rules.reads_macros() {
         Source::read(before, rules.lang, &strings).names()
     } else {
         Names::default()
     };
     rewrites::difference(rules.style, left, right, &names)
+}
+
+fn changed_names(lang: LangOpts, before: &str, after: &str) -> Option<String> {
+    if !may_quote(before) {
+        return None;
+    }
+    let strings = Arena::new();
+    let left = Source::read(before, lang, &strings).pasted_texts();
+    let right = Source::read(after, lang, &strings).pasted_texts();
+    if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
+        return Some(format!(
+            "a macro argument that becomes a part of a name was {} and is now {}",
+            shortened(a),
+            shortened(b)
+        ));
+    }
+    (left.len() != right.len())
+        .then(|| "a macro argument that becomes a part of a name is only on one side".to_owned())
 }
 
 fn changed_text(lang: LangOpts, before: &str, after: &str) -> Option<String> {
@@ -581,6 +613,13 @@ impl<'a> Scan<'a> {
 }
 
 impl Rules<'_> {
+    fn reads_macros(&self) -> bool {
+        self.style.insert_braces
+            || self.style.remove_braces_llvm
+            || self.style.qualifier_alignment != QualifierAlignmentStyle::Leave
+            || trailing_commas_may_change(self.style)
+    }
+
     fn namespace_name(&self, items: &[Item<'_>]) -> Option<Vec<String>> {
         let mut words = Vec::new();
         for item in items.iter().rev() {
@@ -838,7 +877,8 @@ impl Rules<'_> {
                 });
             let item = match content {
                 Some((LanguageKind::Cpp | LanguageKind::C, content)) => {
-                    let inner = rewrites::normalized(self.style, self.scan(content));
+                    let inner =
+                        rewrites::normalized(self.style, self.scan(content), &Names::default());
                     let inner: Vec<String> = inner.iter().map(serialized).collect();
                     Item::Code(format!("R\"({})\"", inner.join(" ")).into())
                 }

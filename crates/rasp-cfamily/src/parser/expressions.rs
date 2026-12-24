@@ -7,7 +7,8 @@ use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
 use crate::token::{
-    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, names_a_macro, starts_a_declaration,
+    BlockKind, OptTok, Tok, holds_an_angle, is_in_angles, may_name_a_macro, names_a_macro,
+    starts_a_declaration,
 };
 
 use super::UnwrappedLineParser;
@@ -294,6 +295,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let is_argument_of_a_declaration = self.is_in_a_declaration;
         self.is_in_a_declaration = self.style.remove_parentheses != RemoveParenthesesStyle::Leave
             && previous.is_some_and(names_a_variable);
+        let is_in_a_call = self.is_in_a_call;
+        self.is_in_a_call |= previous.is_some_and(|name| may_name_a_macro(name.text.get()));
+        let saw_a_comma = std::mem::take(&mut self.saw_a_comma);
         self.next_token();
         let might_be_stmt_expr = self.format_tok.is(Kind::LBrace);
         if !in_macro_call
@@ -325,6 +329,8 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                             .previous_non_comment()
                             .is((Kind::RParen, Kind::RSquare));
                     self.is_in_a_declaration = is_argument_of_a_declaration;
+                    self.is_in_a_call = is_in_a_call;
+                    let holds_a_comma = std::mem::replace(&mut self.saw_a_comma, saw_a_comma);
                     self.next_token();
                     if let Some(previous) = previous {
                         self.finish_parens(&ParenContext {
@@ -335,13 +341,18 @@ impl<'a> UnwrappedLineParser<'a, '_> {
                                 || might_be_fold_expr
                                 || seen_comma
                                 || in_macro_call
-                                || may_declare,
+                                || may_declare
+                                || is_in_a_call && holds_a_comma,
                             seen_equal,
                         });
                     }
                     return seen_equal;
                 }
-                Kind::RBrace => return seen_equal,
+                Kind::RBrace => {
+                    self.is_in_a_call = is_in_a_call;
+                    self.saw_a_comma |= saw_a_comma;
+                    return seen_equal;
+                }
                 Kind::LSquare => {
                     self.try_to_parse_lambda();
                 }

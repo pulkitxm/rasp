@@ -6,6 +6,7 @@ Translated to Rust and changed for rasp. */
 use crate::analyzer::{Analyzer, Context};
 use crate::kinds::{Kind, Kw, LangOpts, TT};
 use crate::line::Line;
+use crate::macros::Names;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
 use crate::token::{FormatToken, OptTok, Tok};
@@ -171,6 +172,29 @@ pub struct LeftRightQualifierAlignmentFixer<'q> {
     configured: &'q [Kind],
     right_align: bool,
     lang: LangOpts,
+    names: &'q Names<'q>,
+}
+
+fn may_cross(first: Tok<'_>, last: Tok<'_>, names: &Names<'_>) -> bool {
+    let mut closer = None;
+    let mut tok = Some(first);
+    while let Some(current) = tok {
+        if current.is(Kind::Comment)
+            || closer.is_none() && names.is_unlike_a_type(current.text.get())
+        {
+            return false;
+        }
+        if closer.is_tok(current) {
+            closer = None;
+        } else if closer.is_none() && current.is(TT::TemplateOpener) {
+            closer = current.matching();
+        }
+        if current.same(last) {
+            break;
+        }
+        tok = current.nxt();
+    }
+    true
 }
 
 const fn qualifier_text(qualifier: Kind) -> &'static str {
@@ -192,12 +216,14 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
         qualifier: Kind,
         configured: &'q [Kind],
         right_align: bool,
+        names: &'q Names<'q>,
     ) -> Self {
         Self {
             qualifier,
             configured,
             right_align,
             lang: LangOpts::new(style),
+            names,
         }
     }
 
@@ -231,6 +257,12 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 };
                 tok = analyzed.nxt();
             }
+        }
+    }
+
+    fn rotate(&self, fixes: &mut Replacements, first: Tok<'_>, last: Tok<'_>, left: bool) {
+        if may_cross(first, last, self.names) {
+            rotate_tokens(fixes, first, last, left);
         }
     }
 
@@ -281,7 +313,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
 
         if is_right_qualifier {
             if !last_qualifier.same(tok) {
-                rotate_tokens(fixes, tok, last_qualifier, false);
+                self.rotate(fixes, tok, last_qualifier, false);
             }
             return tok;
         }
@@ -306,13 +338,13 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 last_specifier = following;
             }
 
-            rotate_tokens(fixes, tok, last_specifier, false);
+            self.rotate(fixes, tok, last_specifier, false);
             return last_specifier;
         }
 
         if previous_check.is_some_and(|previous| previous.is_type_name(&self.lang)) {
             if !last_qualifier.same(tok) {
-                rotate_tokens(fixes, tok, last_qualifier, false);
+                self.rotate(fixes, tok, last_qualifier, false);
             }
             return tok;
         }
@@ -378,6 +410,9 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 type_token = following;
             }
 
+            if !may_cross(tok, type_token, self.names) {
+                return tok;
+            }
             insert_qualifier_after(fixes, type_token, qualifier_text(self.qualifier));
             if let Some(following) = tok.nxt() {
                 replace(
@@ -421,7 +456,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                     first_qualifier = previous;
                 }
                 if !first_qualifier.same(tok) {
-                    rotate_tokens(fixes, first_qualifier, tok, true);
+                    self.rotate(fixes, first_qualifier, tok, true);
                 }
                 return tok;
             }
@@ -450,7 +485,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 last_specifier = preceding;
             }
 
-            rotate_tokens(fixes, last_specifier, tok, true);
+            self.rotate(fixes, last_specifier, tok, true);
             return tok;
         }
 
@@ -479,6 +514,7 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
             }
 
             if previous.is_none_or_not((Kind::KwStruct, Kind::KwClass, Kind::KwEnum, Kind::KwUnion))
+                && may_cross(type_token, tok, self.names)
             {
                 insert_qualifier_before(fixes, type_token, qualifier_text(self.qualifier));
                 remove_token(fixes, tok);

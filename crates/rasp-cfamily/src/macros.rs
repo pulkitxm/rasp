@@ -21,6 +21,11 @@ const CONTROL: [&str; 12] = [
     "goto",
 ];
 
+const NEVER_IN_A_PLAIN_TYPE: [&str; 17] = [
+    "*", "&", "&&", "^", "(", "[", "{", ";", "=", ",", "struct", "class", "union", "enum",
+    "typename", "template", "##",
+];
+
 const TAKES_A_BLOCK_BEFORE: [&str; 4] = ["else", "catch", "__except", "__finally"];
 
 #[derive(Debug, Clone, Copy)]
@@ -301,6 +306,46 @@ impl<'a> Source<'a> {
         !open.is_empty()
     }
 
+    fn unlike_a_type(&self) -> FxHashSet<&'a str> {
+        let is_unlike = |definition: &&Definition<'a>| {
+            definition.is_called()
+                || definition
+                    .body
+                    .clone()
+                    .any(|at| NEVER_IN_A_PLAIN_TYPE.contains(&self.code(at)))
+        };
+        let unlike = self.definitions.iter().filter(is_unlike);
+        self.with_users(unlike.map(|definition| definition.name).collect())
+    }
+
+    fn ending_a_list(&self) -> FxHashSet<&'a str> {
+        let mut found = FxHashSet::default();
+        loop {
+            let known = found.len();
+            for definition in &self.definitions {
+                let body = definition.body.clone();
+                let ends = body.end.checked_sub(1).filter(|_| !body.is_empty());
+                let ends_a_list = ends.is_none_or(|last| {
+                    let code = self.code(last);
+                    let called = || {
+                        let open = self.partner(last).filter(|_| code == ")")?;
+                        Some(self.code(open.checked_sub(1)?))
+                    };
+                    matches!(code, "," | "{")
+                        || definition.parameter(code).is_some()
+                        || found.contains(code)
+                        || called().is_some_and(|name| found.contains(name))
+                });
+                if ends_a_list {
+                    found.insert(definition.name);
+                }
+            }
+            if found.len() == known {
+                return found;
+            }
+        }
+    }
+
     #[must_use]
     pub fn names(&self) -> Names<'a> {
         let mut open: Vec<&str> = self
@@ -318,6 +363,8 @@ impl<'a> Source<'a> {
         }
         Names {
             defined: self.by_name.keys().copied().collect(),
+            unlike_a_type: self.unlike_a_type(),
+            ending_a_list: self.ending_a_list(),
             open: self.with_users(open),
             taking_a_block: self.starting_with(&TAKES_A_BLOCK_BEFORE),
             ending_a_loop: self.starting_with(&["while"]),
@@ -431,7 +478,21 @@ fn words<'a>(text: &'a str, lang: LangOpts, strings: &'a Arena<String>) -> Vec<W
 #[derive(Debug, Default)]
 pub struct Names<'a> {
     defined: FxHashSet<&'a str>,
+    unlike_a_type: FxHashSet<&'a str>,
+    ending_a_list: FxHashSet<&'a str>,
     open: FxHashSet<&'a str>,
     taking_a_block: FxHashSet<&'a str>,
     ending_a_loop: FxHashSet<&'a str>,
+}
+
+impl Names<'_> {
+    #[must_use]
+    pub fn is_unlike_a_type(&self, name: &str) -> bool {
+        self.unlike_a_type.contains(name)
+    }
+
+    #[must_use]
+    pub fn ends_a_list(&self, name: &str) -> bool {
+        self.ending_a_list.contains(name)
+    }
 }
