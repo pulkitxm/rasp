@@ -119,6 +119,7 @@ pub(crate) fn parse(
     user_args: &[OsString],
     _: &[String],
 ) -> Result<Invocation, clap::Error> {
+    let stdin_name = stdin_name(user_args);
     Ok(Invocation {
         user_args: user_args.to_vec(),
         files: user_args
@@ -126,14 +127,30 @@ pub(crate) fn parse(
             .filter(|arg| !arg.to_string_lossy().starts_with('-'))
             .map(PathBuf::from)
             .collect(),
-        stdin: false,
-        stdin_name: None,
+        stdin: stdin_name.is_some() || user_args.iter().any(|arg| arg == "-"),
+        stdin_name,
         range: None,
         standalone: false,
     })
 }
 
-pub(crate) fn run(_: Invocation) -> Result<u8> {
+fn stdin_name(user_args: &[OsString]) -> Option<PathBuf> {
+    let mut args = user_args.iter().filter_map(|arg| arg.to_str());
+    while let Some(arg) = args.next() {
+        if arg == "--stdin-filename" {
+            return args.next().map(PathBuf::from);
+        }
+        if let Some(name) = arg.strip_prefix("--stdin-filename=") {
+            return Some(PathBuf::from(name));
+        }
+    }
+    None
+}
+
+pub(crate) fn run(invocation: Invocation) -> Result<u8> {
+    if invocation.stdin {
+        bail!("this build of rasp has no Python, so it cannot read Python from stdin");
+    }
     Ok(0)
 }
 

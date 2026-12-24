@@ -57,9 +57,8 @@ pub fn resolve(
     // `PyprojectDiscoveryStrategy::Hierarchical`, we'll end up finding the "closest"
     // `pyproject.toml` file for every Python file later on, so these act as the
     // "default" settings.)
-    if let Some(pyproject) = pyproject::find_settings_toml(
-        stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path)),
-    )? {
+    let start = stdin_filename.map_or_else(|| cwd.clone(), |path| cwd.join(path));
+    if let Some(pyproject) = pyproject::find_settings_toml(&start)? {
         debug!(
             "Using configuration file (via parent) at: {}",
             pyproject.display()
@@ -107,7 +106,7 @@ pub fn resolve(
         // `pyproject::find_settings_toml`.)
         // However, there may be a `pyproject.toml` with a `requires-python`
         // specified, and that is what we look for in this step.
-        let fallback = find_fallback_target_version(stdin_filename.unwrap_or(&cwd));
+        let fallback = find_fallback_target_version(&start);
         if let Some(version) = fallback {
             debug!("Derived `target-version` from found `requires-python`: {version:?}");
         }

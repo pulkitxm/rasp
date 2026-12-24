@@ -16,7 +16,7 @@ use serde_json::value::RawValue;
 pub(crate) use crate::ruff_excludes::Unreadable;
 use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, SourceType, Stmt};
 use ruff_text_size::Ranged;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 use ruff_workspace::{FormatterSettings, Settings};
@@ -626,15 +626,11 @@ impl Invocation {
             Mode::Check => check_config(&self.user_args, &self.overrides)?,
         };
         let project = ruff::resolve::resolve(&config, Some(path))?;
-        Ok(path.extension().is_some_and(|ext| {
-            project
-                .project
-                .settings
-                .formatter
-                .extension
-                .extensions()
-                .any(|known| ext == known.as_str())
-        }))
+        let mapping = &project.project.settings.formatter.extension;
+        let is_mapped = path
+            .extension()
+            .is_some_and(|ext| mapping.extensions().any(|known| ext == known.as_str()));
+        Ok(is_mapped && matches!(mapping.get_source_type(path), SourceType::Python(_)))
     }
 }
 

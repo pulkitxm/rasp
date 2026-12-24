@@ -931,9 +931,7 @@ fn prepare(mode: python::Mode, raw: Vec<OsString>) -> Result<Prepared> {
     let setup = setup(raw, Gone::Format)?;
     let first = python::parse(mode, &setup.extras.rest, &setup.overrides)
         .unwrap_or_else(|error| error.exit());
-    if first.stdin {
-        refuse_scope(&setup.extras)?;
-    }
+    refuse_files_beside_stdin(&setup.extras, &first)?;
     prepare_parsed(mode, setup, first)
 }
 
@@ -1158,9 +1156,18 @@ fn names_input(args: &[OsString]) -> bool {
         .any(|arg| arg == "-" || arg.starts_with("--stdin-file"))
 }
 
-fn refuse_scope(extras: &Extras) -> Result<()> {
+fn refuse_files_beside_stdin(extras: &Extras, python: &python::Invocation) -> Result<()> {
+    if !python.stdin {
+        return Ok(());
+    }
     if extras.scoped() {
         bail!("--staged, --changed and --affected choose files, so they do not work with stdin");
+    }
+    if let Some(file) = python.files.iter().find(|file| file.as_os_str() != "-") {
+        bail!(
+            "{} was not checked: a file cannot be given beside stdin",
+            file.display()
+        );
     }
     Ok(())
 }
@@ -1172,15 +1179,15 @@ fn lint_input(
 ) -> Result<ExitCode> {
     if let Some(path) = &python.stdin_name
         && !is_python_input(path, python::Mode::Check)
-        && is_other_language(path)
+        && !is_plain_name(path)
         && !python.maps(path)?
     {
         bail!(
-            "{} was not checked: rasp lint reads only Python from stdin",
+            "{} was not checked: rasp lint reads only Python from stdin, and ruff's `extension` setting names other extensions that hold Python",
             path.display()
         );
     }
-    refuse_scope(&setup.extras)?;
+    refuse_files_beside_stdin(&setup.extras, &python)?;
     setup.stdin = true;
     setup.unreadable.clear();
     finish_lint(setup, Some(python), None, to_file)
@@ -1703,7 +1710,12 @@ fn lint_to_file(
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    if setup.stdin {
+        let style = Style::detect(std::io::stderr().is_terminal());
+        output::summary(&mut std::io::stderr().lock(), &outcome, style)?;
+    } else {
+        output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    }
     Ok(ExitCode::from(code))
 }
 
@@ -2193,11 +2205,26 @@ fn is_python_input(path: &Path, mode: python::Mode) -> bool {
     is_shouted
         || python::is_python(path)
         || python::is_named(path, mode)
-        || (!path.starts_with("/dev") && path.is_file() && python_script(path))
+        || (!is_stream(path) && python_script(path))
 }
 
 fn is_python_file(path: &Path, mode: python::Mode) -> bool {
-    python::is_python(path) || python::is_named(path, mode) || python_script(path)
+    python::is_python(path)
+        || python::is_named(path, mode)
+        || is_stream(path)
+        || python_script(path)
+}
+
+fn is_stream(path: &Path) -> bool {
+    path.starts_with("/dev") || (path.exists() && !path.is_file() && !path.is_dir())
+}
+
+fn is_plain_name(path: &Path) -> bool {
+    path.extension().is_none()
+        && !is_other_language(path)
+        && path
+            .file_name()
+            .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -2373,11 +2400,9 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
     if let Some(path) = &flags.stdin_filepath {
         rest.retain(|arg| arg != "-");
-        if cfg!(feature = "python") {
-            let mut name = OsString::from("--stdin-filename=");
-            name.push(path);
-            rest.insert(0, name);
-        }
+        let mut name = OsString::from("--stdin-filename=");
+        name.push(path);
+        rest.insert(0, name);
     }
     if flags.no_config {
         rest.insert(0, "--isolated".into());

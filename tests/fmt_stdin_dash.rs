@@ -18,13 +18,10 @@ fn rasp(command: &str, dir: &Path, args: &[&str], source: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(source.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
+    let written = child.stdin.take().unwrap().write_all(source.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    assert!(written.is_ok() || !out.status.success(), "{out:?}");
+    out
 }
 
 #[test]
@@ -144,6 +141,15 @@ fn lint_refuses_input_of_another_language_instead_of_reading_it_as_python() {
         ("run.sh", "a=1\n"),
         ("Dockerfile", "a\n"),
         ("NOTES.MD", "a\n"),
+        ("A.JS", "var a = 1\n"),
+        ("N.IPYNB", "{\"cells\": []}\n"),
+        ("data.csv", "1,2\n"),
+        ("a.lua", "print(a)\n"),
+        ("pnpm-lock.yaml", "lockfileVersion: 9\n"),
+        ("package-lock.json", "{}\n"),
+        ("poetry.lock", "[a]\n"),
+        (".gitignore", "#a\n"),
+        ("sub/.env", "A=1\n"),
     ] {
         for args in [
             vec!["--stdin-filename", name],
@@ -171,7 +177,6 @@ fn lint_reads_python_from_stdin() {
         vec!["--stdin-filename", "stdin", "-"],
         vec!["--stdin-filename", "new_script"],
         vec!["--stdin-filename", "SConstruct", "-"],
-        vec!["--stdin-filename", "site.wsgi", "-"],
         vec!["--stdin-filename", "manage", "-"],
         vec![
             "--extension",
@@ -422,20 +427,24 @@ fn a_broken_config_elsewhere_does_not_touch_a_report_on_stdin() {
 #[test]
 fn a_named_stream_is_still_linted_and_formatted() {
     let dir = tempfile::tempdir().unwrap();
-    let source = "#!/usr/bin/env python3\nimport os\nx  =  1\n";
-    let script = dir.path().join("manage");
-    std::fs::write(&script, source).unwrap();
-    for args in [
-        vec!["lint", "/dev/stdin"],
-        vec!["fmt", "--check", "/dev/stdin"],
+    let input = dir.path().join("input");
+    for source in [
+        "import os\nx  =  1\n",
+        "#!/usr/bin/python3\nimport os\nx  =  1\n",
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(&args)
-            .current_dir(dir.path())
-            .stdin(std::fs::File::open(&script).unwrap())
-            .output()
-            .unwrap();
-        assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        std::fs::write(&input, source).unwrap();
+        for args in [
+            vec!["lint", "/dev/stdin"],
+            vec!["fmt", "--check", "/dev/stdin"],
+        ] {
+            let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(&args)
+                .current_dir(dir.path())
+                .stdin(std::fs::File::open(&input).unwrap())
+                .output()
+                .unwrap();
+            assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
+        }
     }
 }
 
@@ -471,4 +480,68 @@ fn the_config_of_a_parent_folder_applies_to_stdin_as_it_does_to_the_file() {
         std::fs::read_to_string(sub.join("a.py")).unwrap(),
         "import os\n\nx = 'a'\n"
     );
+}
+
+#[test]
+fn an_extension_mapped_to_markdown_is_not_python() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "extension = { md = \"markdown\", foo = \"markdown\" }\n",
+    )
+    .unwrap();
+    for name in ["a.md", "a.foo"] {
+        let out = rasp("lint", dir.path(), &["--stdin-filename", name], "# t\n");
+        assert_eq!(out.status.code(), Some(2), "{name}: {out:?}");
+    }
+    let out = fmt(dir.path(), &["--stdin-filepath", "a.foo"], "x  =  1\n");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+}
+
+#[test]
+fn the_python_version_of_a_parent_folder_applies_to_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        dir.path().join("pyproject.toml"),
+        "[project]\nname = \"a\"\nversion = \"1\"\nrequires-python = \">=3.8\"\n",
+    )
+    .unwrap();
+    let source = "match x:\n    case 1:\n        pass\n";
+    std::fs::write(sub.join("a.py"), source).unwrap();
+    for args in [vec!["a.py"], vec!["--stdin-filename", "a.py", "-"]] {
+        let out = rasp("lint", &sub, &args, source);
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("Python 3.8"),
+            "{args:?}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_beside_stdin_is_named_and_not_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["b.md", "b.py"] {
+        std::fs::write(dir.path().join(file), "x  =  1\n").unwrap();
+    }
+    for (command, args) in [
+        ("fmt", ["--check", "--stdin-filepath", "a.md", "b.md"]),
+        ("fmt", ["--check", "--stdin-filepath", "a.py", "b.py"]),
+        ("lint", ["--no-cache", "--stdin-filename", "a.py", "b.py"]),
+    ] {
+        let out = rasp(command, dir.path(), &args, "");
+        assert_eq!(out.status.code(), Some(2), "{command} {args:?}: {out:?}");
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(error.contains(args[3]), "{command} {args:?}: {error}");
+    }
+}
+
+#[test]
+fn the_fixed_input_is_alone_on_stdout_when_the_report_goes_to_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let args = ["--fix", "-o", "r.json", "--stdin-filename", "a.py", "-"];
+    let out = rasp("lint", dir.path(), &args, "import os\nx = 1\n");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "x = 1\n");
 }
