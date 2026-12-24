@@ -592,7 +592,7 @@ impl Setup {
             reads_more: self.reads_more,
             only_the_parser_chose: config::only_the_parser_chose(&self.config),
             shown: config::shown(&self.config),
-            has_no_comments_with_a_hash: has_no_comments,
+            hash: config::hash(&self.config),
         };
         dialect::misread(guess, tree)
     }

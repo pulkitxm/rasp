@@ -3465,3 +3465,195 @@ fn a_hash_in_a_project_of_postgres_is_a_comment_in_no_dialect() {
     )]);
     assert_eq!(unread(dir.path()).len(), 1);
 }
+
+#[test]
+fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
+    let dump = "-- MySQL dump 10.13\nCREATE TABLE t (\n    id INT NOT NULL, # key\n    PRIMARY KEY (id)\n);\n";
+    let engine = "CREATE TABLE t (a int AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;\nSELECT a # b, c\nFROM t;\n";
+    let plain = "SELECT id # the key\nFROM t;\n";
+    for files in [
+        &[("db/sqlite/legacy.sql", dump)][..],
+        &[("db/postgres/a.sql", engine)],
+        &[("db/oracle/a.sql", plain), ("package.json", MYSQL2)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+    let dir = project(&[("db/oracle/a.sql", plain)]);
+    assert_eq!(unread(dir.path()).len(), 1);
+}
+
+#[test]
+fn a_name_in_the_sql_does_not_speak_against_the_project() {
+    let both = "{\"dependencies\": {\"pg\": \"8\", \"mysql2\": \"3\"}}\n";
+    for (manifest, text) in [
+        (
+            MYSQL2,
+            "INSERT INTO codec (name) SELECT name FROM t WHERE x == 1;\n",
+        ),
+        (MYSQL2, "SELECT stored AS x FROM t WHERE a = = 1;\n"),
+        (MYSQL2, "SELECT current_setting FROM t;\nSELECT FROM t;\n"),
+        (
+            MYSQL2,
+            "SELECT c.name FROM film f JOIN language c ON c.id = f.id;\nSELECT FROM t;\n",
+        ),
+        (MYSQL2, "SELECT type AS enum FROM t;\nSELECT FROM t;\n"),
+        (PG, "UPDATE t SET a = N'x', WHERE b = 2;\n"),
+        (PG, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
+        (
+            PG,
+            "UPDATE flags SET global = true;\nINSERT flags (a, b) VALUES (1, 2);\n",
+        ),
+        (
+            PG,
+            "UPDATE t SET names = 'a';\nINSERT t (a, b) VALUES (1, 2);\n",
+        ),
+        (
+            PG,
+            "SELECT delimiter, name FROM formats;\nINSERT t (a, b) VALUES (1, 2);\n",
+        ),
+        (PG, "UPDATE dbo.t SET a = 1, WHERE b = 2;\n"),
+        (PG, "SELECT value from user_prefs settings key = 'a';\n"),
+        (
+            both,
+            "SELECT DISTINCT ON (a) a, b FROM t WHERE a IN (1, 2,);\n",
+        ),
+        (
+            both,
+            "SELECT a::text FROM t WHERE x = $1 AND a IN (1, 2,);\n",
+        ),
+        (both, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
+    ] {
+        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{text}");
+    }
+    let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
+    let dir = project(&[("package.json", PG), ("db/a.sql", mergetree)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
+    let mysql = "CREATE TABLE `t` (`a` VARCHAR(9) NOT NULL DEFAULT 'it\\'s') ENGINE = InnoDB;\n-- don't drop\nSELECT 1;\n";
+    let postgres = "SELECT a::text FROM t WHERE b = 'C:\\';\n-- it's\n";
+    let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
+    let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
+    let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    let insert = "INSERT INTO `t` VALUES (1, 'it\\'s');\n\n-- don't remove\nSELECT 1;\n";
+    for files in [
+        &[
+            ("prisma/schema.prisma", schema),
+            ("prisma/migrations/1_a/migration.sql", mysql),
+        ][..],
+        &[("db/a.sql", mysql)],
+        &[("db/a.sql", insert)],
+        &[("package.json", MYSQL2), ("db/a.sql", mysql)],
+        &[("db/a.sql", &dump)],
+        &[("postgres/a.sql", postgres)],
+        &[("db/a.sql", replaced)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+        let before = contents(dir.path());
+        assert!(rasp(dir.path(), &["fmt"]).status.success(), "{files:?}");
+        let strings = |text: &str| text.matches('\'').count();
+        let count = |texts: &[String]| texts.iter().map(|text| strings(text)).sum::<usize>();
+        assert_eq!(count(&contents(dir.path())), count(&before), "{files:?}");
+    }
+}
+
+fn contents(root: &Path) -> Vec<String> {
+    let files = [
+        "prisma/migrations/1_a/migration.sql",
+        "db/a.sql",
+        "postgres/a.sql",
+    ];
+    let files = files.iter();
+    files
+        .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+        .collect()
+}
+
+#[test]
+fn clear_signs_of_mysql_let_an_unclear_hash_start_a_comment() {
+    let duplicate = "INSERT INTO t (a) VALUES (1) #- note\nON DUPLICATE KEY UPDATE a = 2;\n";
+    let mariadb = "SELECT a #- note\nFROM t;\nALTER TABLE t DROP COLUMN IF EXISTS b;\n";
+    for files in [
+        &[("package.json", PG), ("db/a.sql", duplicate)][..],
+        &[("postgres/a.sql", duplicate)],
+        &[("package.json", MYSQL2), ("db/a.sql", mariadb)],
+        &[("mysql/a.sql", mariadb)],
+    ] {
+        let dir = project(files);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
+    }
+}
+
+#[test]
+fn clear_forms_of_another_database_are_read_beside_a_driver() {
+    let delimiter =
+        "DELIMITER //\nCREATE PROCEDURE p()\nBEGIN\n    SELECT 1;\nEND //\nDELIMITER ;\n";
+    for (manifest, text) in [
+        (PG, delimiter),
+        (
+            PG,
+            "ALTER TABLE `t` ADD COLUMN `a` int(11) NOT NULL AFTER `b`;\n",
+        ),
+        (
+            PG,
+            "CREATE TABLE `t` (`a` int(11), UNIQUE KEY `k` (`a`));\n",
+        ),
+        (
+            MYSQL2,
+            "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO NOTHING;\n",
+        ),
+        (MYSQL2, "CREATE TYPE a AS ENUM ('b', 'c');\n"),
+    ] {
+        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn the_files_around_a_file_speak_against_the_name_of_a_folder_with_proof_or_together() {
+    let around = "CREATE TABLE t (a int) USING PARQUET;\n";
+    let view = "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1 AS a;\n";
+    let quoted = "SELECT 1 AS `not null`;\n";
+    let broken = "SELECT (a FROM t;\n";
+    for (count, unclear) in [(2, 2), (5, 1)] {
+        let around: Vec<_> = (0..count)
+            .map(|at| (format!("postgres/{at}.sql"), around))
+            .collect();
+        let mut files: Vec<_> = around
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
+        files.push(("postgres/view.sql", view));
+        files.push(("postgres/quoted.sql", quoted));
+        files.push(("postgres/broken.sql", broken));
+        let dir = project(&files);
+        let found = unread(dir.path());
+        assert_eq!(found.len(), unclear, "{found:?}");
+        assert!(
+            found.iter().all(|line| !line.contains("view.sql")),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_is_dropped_when_a_vote_of_a_neighbour_changes() {
+    let task = "[tasks.ci]\nstep = \"lint\"\nargs = [\"a\"]\ninputs = [\"a/**\"]\n";
+    let dir = project(&[
+        ("rasp.toml", task),
+        ("a/x.sql", "DROP ACCESS METHOD m;\n"),
+        ("b/m.sql", "INSERT IGNORE INTO t (a) VALUES (1);\n"),
+        ("b/p.sql", "SELECT a::text, '{}'::jsonb FROM t;\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "ci"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    assert!(stdout(&run()).contains("cached"));
+    write(dir.path(), "b/p.sql", "PRAGMA foreign_keys = ON;\n");
+    assert!(!run().status.success());
+}

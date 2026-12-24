@@ -362,6 +362,16 @@ const SAMPLES_OF_EXTENSIONS: &[(&str, &str)] = &[
         "SELECT list_transform(a, LAMBDA x : x + 1) FROM t;",
     ),
     ("RETURNING", "DELETE FROM t RETURNING a;"),
+    (
+        "ON CONFLICT",
+        "INSERT INTO t (a) VALUES (1) ON CONFLICT DO NOTHING;",
+    ),
+    (
+        "CREATE TYPE x AS ENUM (",
+        "CREATE TYPE a AS ENUM ('b', 'c');",
+    ),
+    ("UNIQUE KEY x", "CREATE TABLE t (a int, UNIQUE KEY k (a));"),
+    ("AFTER x", "ALTER TABLE t ADD COLUMN a int AFTER b;"),
     ("REINDEX", "REINDEX TABLE t;"),
     ("VACUUM", "VACUUM t;"),
     ("CALL", "CALL p(1);"),

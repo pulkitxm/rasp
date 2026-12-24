@@ -4,7 +4,7 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
-use super::Guess;
+use super::{Guess, Hash, are_kin};
 
 pub(super) const WITH_COMMENTS: &[DialectKind] = &[
     DialectKind::Ansi,
@@ -92,15 +92,21 @@ pub(super) fn misreads_a_hash(guess: Guess, tree: &ErasedSegment) -> bool {
         return true;
     }
     let has_no_comments =
-        guess.has_no_comments_with_a_hash || !WITH_COMMENTS.contains(&guess.dialect);
+        guess.hash == Hash::StartsNoComment || !WITH_COMMENTS.contains(&guess.dialect);
     if has_no_comments && !comments.is_empty() {
         return true;
     }
-    if guess.shown == Some(guess.dialect) {
+    if guess
+        .shown
+        .is_some_and(|shown| are_kin(shown, guess.dialect))
+    {
         return false;
     }
     let is_unclear = comments.iter().any(|word| may_be_an_operator(word.raw()));
-    if is_unclear && guess.shown == Some(DialectKind::Postgres) {
+    if is_unclear
+        && guess.shown == Some(DialectKind::Postgres)
+        && guess.hash != Hash::StartsAComment
+    {
         return true;
     }
     let mysql = [Some(DialectKind::Mysql), Some(DialectKind::Mariadb)];
