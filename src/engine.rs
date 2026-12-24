@@ -1716,8 +1716,8 @@ mod tests {
     fn a_tool_path_without_the_verbatim_prefix_is_relative_to_a_verbatim_root() {
         assert_eq!(
             super::relative(
-                std::path::Path::new(r"\\?\C:\work\repo"),
-                std::path::Path::new("C:/work/repo/src/ok.c")
+                Path::new(r"\\?\C:\work\repo"),
+                Path::new("C:/work/repo/src/ok.c")
             ),
             "src/ok.c"
         );
