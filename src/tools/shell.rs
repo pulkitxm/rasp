@@ -378,7 +378,7 @@ fn grouped<'a>(root: &Path, rels: &'a [String]) -> Vec<(&'a [String], BTreeSet<S
         } else if chunk.len() <= FEW {
             groups.push((chunk, BTreeSet::new()));
         } else {
-            let (first, rest) = chunk.split_at(chunk.len() / 2);
+            let (first, rest) = chunk.split_at(chunk.len().div_ceil(2));
             queue.push_front(rest);
             queue.push_front(first);
         }

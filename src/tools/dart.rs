@@ -577,6 +577,27 @@ fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
         })
 }
 
+fn drop_left_out(
+    root: &Path,
+    targets: &mut BTreeMap<PathBuf, Target>,
+    included: &mut Included,
+    wanted: &mut BTreeSet<String>,
+) {
+    let holders: BTreeSet<PathBuf> = targets.keys().cloned().collect();
+    targets.retain(|path, target| {
+        let is_out = path
+            .ancestors()
+            .filter(|folder| holders.contains(*folder))
+            .any(|holder| included.leaves_out_package(holder, path));
+        if is_out {
+            for file in &target.files {
+                _ = wanted.remove(&crate::engine::relative(root, file));
+            }
+        }
+        !is_out
+    });
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     if !available() {
         return Ok(Linted::default());
@@ -605,19 +626,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .files
             .push(file.clone());
     }
-    let holders: BTreeSet<PathBuf> = targets.keys().cloned().collect();
-    targets.retain(|path, target| {
-        let is_out = path
-            .ancestors()
-            .filter(|folder| holders.contains(*folder))
-            .any(|holder| included.leaves_out_package(holder, path));
-        if is_out {
-            for file in &target.files {
-                _ = wanted.remove(&crate::engine::relative(root, file));
-            }
-        }
-        !is_out
-    });
+    drop_left_out(root, &mut targets, &mut included, &mut wanted);
     let (with_plugins, plain): (Vec<Target>, Vec<Target>) =
         dart_runs::merged(targets, FILES_PER_RUN, |holder, target| {
             let mut files = target.files.iter();
